@@ -8,11 +8,13 @@ import {
   storageLinkSchema,
 } from "@stll/api-contract/storage-link";
 import { fetchWithTimeout } from "@stll/fetch";
+import type { FetchTimeout } from "@stll/fetch";
 import {
   readBodyJsonWithIdleDeadline,
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { sessionFetch } from "@/lib/account/session-fetch";
 import {
   browserApiBaseUrl,
   isBrowserApiUrl,
@@ -59,6 +61,23 @@ const fileUrlRefusal = ({
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const METADATA_BODY_MAX_BYTES = 64 * 1024;
 
+type FetchSignedFileOptions = {
+  timeout: FetchTimeout;
+  signal?: AbortSignal | undefined;
+};
+
+/** Storage reads the signature alone: no cookie, and not which page asks. */
+const fetchSignedFile = async (
+  url: string,
+  { timeout, signal }: FetchSignedFileOptions,
+) =>
+  await fetchWithTimeout(url, {
+    timeout,
+    signal,
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+
 // A cross-origin redirect from the API to storage would send Origin: null.
 // Start a new request to the signed destination so storage sees the web origin.
 const fetchFileResponse = async (
@@ -95,12 +114,7 @@ const fetchFileResponse = async (
   );
   return {
     fileUrl: link.url,
-    response: await fetchWithTimeout(link.url, {
-      timeout,
-      signal,
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    }),
+    response: await fetchSignedFile(link.url, { timeout, signal }),
   };
 };
 
@@ -216,16 +230,10 @@ const readDownloadBlob = async (
     });
   });
 
-/**
- * Fetch a generated file from the delivery URL the API answered with, under
- * bounded header and idle-body deadlines.
- */
-export const fetchDeliveredFile = async (
-  downloadUrl: string,
+const readDeliveredFile = async (
+  request: () => ReturnType<typeof fetchFileResponse>,
 ): Promise<Result<Blob, APIError | UnhandledException>> => {
-  const responseResult = await Result.tryPromise(
-    async () => await fetchFileResponse(downloadUrl, DOWNLOAD_TIMEOUT_MS),
-  );
+  const responseResult = await Result.tryPromise(request);
   if (Result.isError(responseResult)) {
     return Result.err(responseResult.error);
   }
@@ -242,6 +250,45 @@ export const fetchDeliveredFile = async (
   }
   return await readDownloadBlob(response);
 };
+
+/**
+ * Fetch a stored file from the API route that serves it: the session asks for
+ * its storage link, and a request without the cookie reads the bytes.
+ */
+export const fetchStoredFileByLink = async (
+  routeUrl: string,
+): Promise<Result<Blob, unknown>> => {
+  const linkUrl = new URL(routeUrl);
+  linkUrl.searchParams.set("delivery", LINK_DELIVERY.link);
+  const answer = await fetchAuthenticatedDownload({ url: linkUrl.href });
+  if (Result.isError(answer)) {
+    return Result.err(answer.error);
+  }
+  const link = await Result.tryPromise(async () =>
+    v.parse(storageLinkSchema, JSON.parse(await answer.value.blob.text())),
+  );
+  if (Result.isError(link)) {
+    return Result.err(link.error);
+  }
+  const fileUrl = link.value.url;
+  return await readDeliveredFile(async () => ({
+    fileUrl,
+    response: await fetchSignedFile(fileUrl, {
+      timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
+    }),
+  }));
+};
+
+/**
+ * Fetch a generated file from the delivery URL the API answered with, under
+ * bounded header and idle-body deadlines.
+ */
+export const fetchDeliveredFile = async (
+  downloadUrl: string,
+): Promise<Result<Blob, APIError | UnhandledException>> =>
+  await readDeliveredFile(
+    async () => await fetchFileResponse(downloadUrl, DOWNLOAD_TIMEOUT_MS),
+  );
 
 type FetchAuthenticatedDownloadOptions = {
   jsonBody?: object;
@@ -265,7 +312,7 @@ export const fetchAuthenticatedDownload = async ({
 > => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(url, {
+      await sessionFetch(url, {
         ...(jsonBody
           ? {
               method: "POST",
@@ -273,7 +320,6 @@ export const fetchAuthenticatedDownload = async ({
               body: JSON.stringify(jsonBody),
             }
           : {}),
-        credentials: "include",
         timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
       }),
   );

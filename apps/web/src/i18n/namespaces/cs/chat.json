@@ -428,6 +428,12 @@
     "extractingContent": "Extrahování obsahu…",
     "fileThreadRebound": "Chat k tomuto souboru už byl zahájen v jiné relaci. Vaše zpráva zůstala zachována; odešlete ji znovu.",
     "fileTooLarge": "Soubor překračuje limit {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# soubor nebyl přidán} few {# soubory nebyly přidány} many {# souboru nebylo přidáno} other {# souborů nebylo přidáno}}",
+      "tooLarge": "Soubor může mít nejvýše {maxSize}.",
+      "tooMany": "K jedné zprávě lze přiložit nejvýše {count} souborů.",
+      "unreadable": "Tento typ souboru stella neumí přečíst."
+    },
     "focusSuggestion": "Zaměřit návrh: {topic}",
     "folioCitationFallback": "str. {n}",
     "forkFromHere": "Vytvořit odsud nový chat",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Tento spis není dostupný",
       "older": "Starší",
-      "previous7Days": "Předchozích 7 dní"
+      "previous7Days": "Předchozích 7 dní",
+      "search": "Hledat v chatech"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop byl ve vašem počítači znovu propojen, takže se tato odpověď zastavila. Odešlete ji znovu.",
       "errorRestoring": "Váš počítač ještě vrací změny souborů. Odešlete to znovu za chvíli.",
       "errorToolsUnavailable": "Programovací agent ve vašem počítači se nemohl připojit k nástrojům aplikace stella, takže tato odpověď neproběhla. Ověřte, že se váš počítač může připojit k aplikaci stella, a zkuste to znovu.",
+      "errorTurnedOff": "Volba „Agenti na vašem počítači“ byla vypnuta, takže agent skončil. Zapněte ji v Nastavení a zkuste to znovu.",
       "errorUnavailable": "Váš počítač přestal tuto odpověď zpracovávat. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
+      "errorUnlinked": "Váš počítač byl odpojen od aplikace stella, takže agent na něm skončil. Znovu ho připojte v aplikaci stella desktop a zkuste to znovu.",
       "filesNotShared": "Soubory, které se nepodařilo sdílet, zůstávají ve vašem počítači: {fileNames}",
       "folderApprovalDescription": "Povolte agentovi {harness} pracovat ve složce „{folder}“ ve vašem počítači. Může v ní číst, měnit a mazat soubory a přiložené soubory se do ní kopírují.",
       "folderApprove": "Povolit ve složce {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Zpráva neobsahuje žádný text k odeslání. Napište dotaz nebo přiložte soubor a pak ji odešlete.",
     "sendErrorModelUnavailable": "Nastavený AI model už není dostupný. Požádejte správce pracovního prostoru, aby model aktualizoval v nastavení organizace.",
     "sendErrorNotStarted": "Konverzace je stále zaneprázdněná. Chvíli počkejte a zkuste to znovu.",
+    "sendErrorPdfHiddenText": "PDF obsahuje text, který není vidět, a stella ho nedokázala vynechat. Vyžádejte si čistou kopii, nebo zprávu odešlete bez souboru.",
     "sendErrorPreparationFailed": "Zprávu se nepodařilo připravit. Znovu otevřete chat a zkuste to znovu.",
     "sendErrorProviderBilling": "Poskytovatel AI nahlásil problém s fakturací. Obraťte se na správce pracovního prostoru.",
     "sendErrorProviderCredentialsRejected": "Poskytovatel AI odmítl nastavené přihlašovací údaje. Požádejte správce pracovního prostoru, aby zkontroloval klíč API v nastavení organizace.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "z {source}",
       "sources": "Zdroje",
       "toggleDescription": "Umožnit modelu v této konverzaci vyhledávat na veřejném webu a číst stránky.",
-      "toggleLabel": "Vyhledávání na webu",
       "toggleOff": "Vypnout vyhledávání na webu",
       "toggleOn": "Zapnout vyhledávání na webu"
     },

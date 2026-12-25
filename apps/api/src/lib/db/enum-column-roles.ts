@@ -418,6 +418,11 @@ export const ENUM_COLUMN_ROLES = {
   desktop_runners: {
     connection: ATTRIBUTE,
   },
+  document_citations: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    resolution: ATTRIBUTE,
+  },
   document_naming_runs: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -492,6 +497,7 @@ export const ENUM_COLUMN_ROLES = {
     category: ATTRIBUTE,
   },
   extracted_content: {
+    citations_outcome: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
   },
   extraction_runs: {
@@ -644,6 +650,9 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
     error_code: ATTRIBUTE,
   },
+  legal_lists: {
+    purpose: ATTRIBUTE,
+  },
   legal_reader_annotations: {
     color: ATTRIBUTE,
     kind: ATTRIBUTE,
@@ -766,6 +775,12 @@ export const ENUM_COLUMN_ROLES = {
     personal_api_key_policy: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
+  },
+  pdf_hidden_text_checks: {
+    entity_feature_gate: ATTRIBUTE,
+    not_checked_reason: ATTRIBUTE,
+    // The latest reading's result; any may follow any other.
+    outcome: ATTRIBUTE,
   },
   pdf_signing_sessions: {
     close_reason: ATTRIBUTE,

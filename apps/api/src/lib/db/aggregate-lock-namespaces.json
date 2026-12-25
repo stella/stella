@@ -6,6 +6,7 @@
   "caseLawSitemapMonth": "0x0f10ccb5::integer",
   "chatOwnerStoredContentEgress": "0x0f10ccb4::integer",
   "chatStoredContentEgress": "0x0f10ccb3::integer",
+  "chatThreadSearchRebuild": "0x0f10ccbb::integer",
   "chatToolGrants": "hashtext('chat.tool-grants')",
   "contactCapacity": "hashtext('contact_capacity')",
   "corpusProjectionOfflineRequest": "0x0f10ccb7::integer",

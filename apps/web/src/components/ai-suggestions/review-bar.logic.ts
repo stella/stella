@@ -5,10 +5,12 @@ import {
   REVIEW_UNSPECIFIED_AREA,
 } from "@/components/ai-suggestions/review-store";
 import type {
+  acceptedInDraftOf,
   ReviewSuggestion,
   ReviewSuggestionStatus,
 } from "@/components/ai-suggestions/review-store";
 import { folioOperationBlockId } from "@/components/ai-suggestions/review-suggestion-builder";
+import type { TranslationKey } from "@/i18n/types";
 
 export type ReviewBarAction = "resolve" | "revert" | "busy" | "resolved";
 
@@ -81,6 +83,16 @@ export const reviewChangeHasMember = (
   suggestionId !== null &&
   change.members.some((member) => member.id === suggestionId);
 
+/** What a suggestion accepted in an unfinished draft says, by whose draft it
+ *  is. A colleague's is never named. */
+export const ACCEPTED_IN_DRAFT_KEYS = {
+  self: "inspector.review.acceptedInDraft",
+  other: "inspector.review.acceptedInOthersDraft",
+} as const satisfies Record<
+  NonNullable<ReturnType<typeof acceptedInDraftOf>>,
+  TranslationKey
+>;
+
 const canRevertReviewSuggestion = (suggestion: ReviewSuggestion): boolean => {
   switch (suggestion.status) {
     case "accepted":
@@ -88,6 +100,7 @@ const canRevertReviewSuggestion = (suggestion: ReviewSuggestion): boolean => {
     case "rejected":
     case "skipped":
       return true;
+    case "accepted-by-other":
     case "applying":
     case "pending":
       return false;
@@ -112,6 +125,8 @@ export const getReviewBarAction = (change: ReviewChange): ReviewBarAction => {
       return "revert";
     case "accepted":
       return canRevertReviewChange(change) ? "revert" : "resolved";
+    case "accepted-by-other":
+      return "resolved";
     default:
       status satisfies never;
       return panic(`Unhandled status: ${String(status)}`);
@@ -376,6 +391,7 @@ const sharesApplyTransaction = (
         previous.undoHandle !== null &&
         previous.undoHandle.id === next.undoHandle?.id
       );
+    case "accepted-by-other":
     case "pending":
     case "applying":
     case "rejected":

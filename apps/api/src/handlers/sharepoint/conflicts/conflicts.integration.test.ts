@@ -51,6 +51,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -60,7 +61,6 @@ import {
   currentDocumentFile,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -95,7 +95,7 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -184,7 +184,7 @@ const seedUnpushedDocument = async (): Promise<SafeId<"entity">> => {
 };
 
 const push = async (entityId: SafeId<"entity">) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await pushSharepointLink.handler(
@@ -446,7 +446,7 @@ describe("deciding a SharePoint sync conflict", () => {
     expect(
       events.find(
         ({ metadata }) =>
-          metadata?.["operation"] === "sharepoint_sync_conflict_resolved",
+          metadata?.operation === "sharepoint_sync_conflict_resolved",
       )?.metadata,
     ).toMatchObject({ resolution: "kept_both", keptEntityId: kept.entityId });
   });

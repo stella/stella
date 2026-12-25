@@ -68,6 +68,7 @@ import {
 import * as projectionModule from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { MASKED_CONTENT_ID } from "@/api/lib/chat/uuid-mask";
 import { encryptContent } from "@/api/lib/content-encryption";
 import {
   createFeatureAccessSnapshot,
@@ -95,8 +96,11 @@ import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-e
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
+import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
+import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
+import { requiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
@@ -105,7 +109,10 @@ import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
-import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
@@ -122,6 +129,7 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { RegistryReadToolName } from "./ref-field-map";
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
+import type { ThirdPartyOutboundReadToolName } from "./run-registry-tool";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -3053,6 +3061,127 @@ const CONTRACT_CORPUS = {
       expectPayloadContains: ["The hearing bundle uses tabs."],
     },
   ],
+  search_library: [
+    {
+      mode: "the list of books",
+      buildArgs: () => ({}),
+      tx: () => ({
+        select: selectQueue([
+          [{ id: uid(80), key: "2026-01-01T00:00:00.000000Z" }],
+          [
+            {
+              id: uid(80),
+              title: "Commentary on leases",
+              authors: ["Jana Horáková", `Author ${uid(86)}`],
+              contributors: null,
+              workKind: "commentary",
+              jurisdiction: "CZE",
+            },
+          ],
+          [],
+          [
+            {
+              id: uid(81),
+              workId: uid(80),
+              editionLabel: "2nd edition",
+              publicationYear: 2025,
+              editorialCutoffDate: "2025-01-01",
+              activeRevisionId: uid(82),
+            },
+          ],
+        ]),
+        selectDistinctOn: selectQueue([
+          [
+            {
+              editionId: uid(81),
+              parseStatus: "ready",
+              citationStatus: "ready",
+              underWay: null,
+            },
+          ],
+        ]),
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        "Commentary on leases",
+        "Jana Horáková",
+        `Author ${MASKED_CONTENT_ID}`,
+        uid(81),
+      ],
+    },
+    {
+      mode: "a search of the text",
+      buildArgs: () => ({ query: "penalty" }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              sectionId: uid(83),
+              title: "Penalties",
+              snippet: "the penalty is due",
+              editionId: uid(81),
+              editionLabel: "2nd edition",
+              workTitle: "Commentary on leases",
+            },
+          ],
+          // The count asks for the readings under way in a query of its own.
+          [],
+          [{ total: 3, beingRead: 1 }],
+          [
+            {
+              id: uid(83),
+              parentSectionId: uid(84),
+              pageProvenance: [{ pdfPageIndex: 3, printedPage: "11" }],
+              matchPosition: 5,
+            },
+          ],
+          [
+            {
+              id: uid(84),
+              title: `Part one ${uid(86)}`,
+              parentSectionId: null,
+            },
+          ],
+        ]),
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        "the penalty is due",
+        `Part one ${MASKED_CONTENT_ID}`,
+        uid(83),
+      ],
+    },
+  ],
+  read_library_section: [
+    {
+      mode: "a section of the current text",
+      buildArgs: () => ({ section_id: uid(83) }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              title: "Penalties",
+              plainText: "Where rent is late, the penalty is due.",
+              pageProvenance: [{ pdfPageIndex: 3, printedPage: "11" }],
+              revisionId: uid(82),
+              sectionIndex: 1,
+              editionId: uid(81),
+              editionLabel: "2nd edition",
+              editorialCutoffDate: "2025-01-01",
+              workTitle: "Commentary on leases",
+            },
+          ],
+          [{ id: uid(85), title: "Rent" }],
+          [],
+        ]),
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        "Where rent is late, the penalty is due.",
+        uid(85),
+      ],
+    },
+  ],
 } as const satisfies Record<ProjectableReadToolName, readonly ContractCall[]>;
 
 /**
@@ -3409,10 +3538,36 @@ describe("registry projection contract", () => {
 });
 
 describe("third-party outbound permit", () => {
-  for (const [toolName, calls] of corpusEntries()) {
-    if (CHAT_READ_SCRIPT_POLICY[toolName] === "script") {
-      continue;
+  // The other reads answer without a permit, and the contract above holds
+  // each of them to sending nothing.
+  const permitHandlers = {
+    lookup_business_registry: mcpToolHandler(
+      MATTER_TOOL_SET,
+      "lookup_business_registry",
+    ),
+    search_boe_legislation: mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    ),
+  } satisfies Record<
+    ProjectableReadToolName & ThirdPartyOutboundReadToolName,
+    object
+  >;
+  const permitReads = corpusEntries().filter(([toolName]) =>
+    Object.hasOwn(permitHandlers, toolName),
+  );
+
+  test("covers the reads that reach a third party, none of them callable from a script", () => {
+    expect(permitReads).toHaveLength(Object.keys(permitHandlers).length);
+    for (const handler of Object.values(permitHandlers)) {
+      expect(requiresThirdPartyOutbound(handler)).toBe(true);
     }
+    for (const [toolName] of permitReads) {
+      expect(CHAT_READ_SCRIPT_POLICY[toolName]).toBe("direct-only");
+    }
+  });
+
+  for (const [toolName, calls] of permitReads) {
     for (const call of calls) {
       test(`${toolName} (${call.mode}) refuses the chat context and sends nothing`, async () => {
         call.setup?.();

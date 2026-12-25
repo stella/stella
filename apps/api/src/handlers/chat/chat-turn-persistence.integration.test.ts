@@ -55,10 +55,14 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-/** A turn that adds no names to a thread whose ledger has not started. */
-const NO_THREAD_NAMES = {
-  added: { refBindings: [], toolCallIds: [] },
-  read: EMPTY_CHAT_THREAD_NAMES_READ,
+/** An answer that adds nothing to what its thread holds, whose ledger has not
+ *  started. */
+const NOTHING_SHOWN = {
+  matters: { newWorkspaceIds: [] },
+  names: {
+    added: { refBindings: [], toolCallIds: [] },
+    read: EMPTY_CHAT_THREAD_NAMES_READ,
+  },
 };
 
 let testDb: TestDatabase;
@@ -401,7 +405,7 @@ describe("durable chat turn persistence", () => {
     unwrap(
       await persistFailedChatTurn({
         unstarted: NO_UNSTARTED_APPROVALS,
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         code: "connector-discovery",
         execution,
         owningAssistantMessage,
@@ -504,9 +508,9 @@ describe("durable chat turn persistence", () => {
     // owning id, no parts, and only this run's metadata.
     unwrap(
       await finalizeAssistantTurn({
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         acceptedSendMode: null,
-        threadNames: NO_THREAD_NAMES,
+        shown: NOTHING_SHOWN,
         existingIds: new Set([userMessageId, assistantMessageId]),
         execution,
         outcome: { error: "unknown", type: "failed" },
@@ -617,10 +621,9 @@ describe("durable chat turn persistence", () => {
     }
 
     const result = await finalizeAssistantTurn({
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       acceptedSendMode: null,
-      threadNames: NO_THREAD_NAMES,
-      dataScopeExpansion: { newWorkspaceIds: [ids.wsA1] },
+      shown: { ...NOTHING_SHOWN, matters: { newWorkspaceIds: [ids.wsA1] } },
       existingIds: new Set([userMessageId]),
       execution,
       outcome: { type: "completed" },
@@ -709,10 +712,9 @@ describe("durable chat turn persistence", () => {
     let auditCalls = 0;
 
     const result = await finalizeAssistantTurn({
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       acceptedSendMode: null,
-      threadNames: NO_THREAD_NAMES,
-      dataScopeExpansion: { newWorkspaceIds: [ids.wsA1] },
+      shown: { ...NOTHING_SHOWN, matters: { newWorkspaceIds: [ids.wsA1] } },
       existingIds: new Set([userMessageId]),
       execution,
       outcome: { type: "completed" },
@@ -1864,7 +1866,7 @@ describe("durable chat turn persistence", () => {
         userId: ids.userA1,
         workspaceId: ids.wsA1,
       },
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       persistencePlan: {
         message: toPersistableChatMessage({
           id: assistantMessageId,
@@ -1877,6 +1879,11 @@ describe("durable chat turn persistence", () => {
       recordAuditEvent: async () => {},
       safeDb,
       threadId,
+      threadSettings: {
+        adoption: null,
+        matters: { type: "created" },
+        runTarget: { requested: undefined, resumed: false },
+      },
       turnAcceptance: createChatTurnAcceptance({
         source: { type: "member" },
         organizationId: ids.orgA,
@@ -2278,9 +2285,9 @@ describe("settling a continuation reports a stored message that breaks the rules
     const analytics = installRecordingAnalytics();
     try {
       const result = await finalizeAssistantTurn({
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         acceptedSendMode: null,
-        threadNames: NO_THREAD_NAMES,
+        shown: NOTHING_SHOWN,
         existingIds: new Set([userMessageId, assistantMessageId]),
         execution,
         outcome: { type: "completed" },

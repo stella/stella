@@ -1,14 +1,19 @@
+import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
   TABLE_CHART_LIMITS,
-  tableChartRequestSchema,
+  tableChartTableSchema,
 } from "@stll/api-contract/table-chart";
 
 import { planTableChart } from "@/api/handlers/chat/table-chart-plan";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
+import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
+import { refusedByCloud } from "@/api/lib/errors/action-unavailable-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   Decision,
   GenerativeUndecidedReason,
@@ -63,7 +68,7 @@ const decisions = () => ({
 const askWith =
   (answers: Record<string, ChartDecision>): TableChartDecisionCaller =>
   async () =>
-    await Promise.resolve({ decisions: answers, model: "test" });
+    await Promise.resolve(Result.ok({ decisions: answers, model: "test" }));
 
 const organizationId = toSafeId<"organization">("org-table-chart");
 const generation = {
@@ -80,12 +85,21 @@ const generation = {
   prompt: "Decide the chart of the supplied table.",
 } as const;
 
+/** The chart's answer; none of these tests runs without a cloud model. */
+const planned = async (options: Parameters<typeof planTableChart>[0]) =>
+  (await planTableChart(options)).unwrap("The chart must be answered");
+
 const plan = async (decide: TableChartDecisionCaller) =>
-  await planTableChart({
+  await planned({
     completion: cloudOnlyCompletionDeps(),
+    storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
     table,
     decide,
-    decisionOptions: { orgAIConfig: null, generation },
+    decisionOptions: {
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      generation,
+    },
   });
 
 describe("table chart decisions", () => {
@@ -159,19 +173,25 @@ describe("table chart decisions", () => {
       await plan(askWith({ ...decisions(), column_1: confident("x") })),
     ).toEqual({ status: "unavailable" });
     expect(
-      await planTableChart({
+      await planned({
         completion: cloudOnlyCompletionDeps(),
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
-        decisionOptions: { orgAIConfig: null, generation },
+        decisionOptions: {
+          orgAIConfig: null,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          generation,
+        },
       }),
     ).toEqual({ status: "unavailable" });
   });
 
   test("a table without a numeric column spends no decision", async () => {
     let calls = 0;
-    const result = await planTableChart({
+    const result = await planned({
       completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table: {
         headers: ["Situace", "Následek"],
         rows: [
@@ -179,10 +199,14 @@ describe("table chart decisions", () => {
           ["Nízká hladina", "Výpověď"],
         ],
       },
-      decisionOptions: { orgAIConfig: null, generation },
+      decisionOptions: {
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        generation,
+      },
       decide: async () => {
         calls += 1;
-        return await Promise.resolve({ decisions: {}, model: null });
+        return await Promise.resolve(Result.ok({ decisions: {}, model: null }));
       },
     });
     expect(result).toEqual({ status: "unavailable" });
@@ -199,14 +223,37 @@ describe("table chart decisions", () => {
     expect(JSON.stringify(analytics.events)).not.toContain("Revenue");
   });
 
+  test("a chart nothing can plan is refused with the reason, without error telemetry", async () => {
+    analytics = installRecordingAnalytics();
+    const refusal = refusedByCloud(
+      { type: "no_desktop_path" },
+      new HandlerError({ status: 403, message: "No cloud model" }),
+    );
+    const result = await planTableChart({
+      completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
+      table,
+      decide: async () => await Promise.resolve(Result.err(refusal)),
+      decisionOptions: {
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        generation,
+      },
+    });
+    expect(Result.isError(result) && result.error).toBe(refusal);
+    expect(analytics.exceptions()).toHaveLength(0);
+  });
+
   test("cancelled planning preserves the table without error telemetry", async () => {
     analytics = installRecordingAnalytics();
     const controller = new AbortController();
-    const result = await planTableChart({
+    const result = await planned({
       completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table,
       decisionOptions: {
         orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         generation,
         abortSignal: controller.signal,
       },
@@ -235,17 +282,22 @@ describe("table chart decisions", () => {
           index === 0 ? "1" : cell.repeat(80),
         );
         const candidate = { headers, rows: [...rows, row] };
-        if (!v.safeParse(tableChartRequestSchema, candidate).success) {
+        if (!v.safeParse(tableChartTableSchema, candidate).success) {
           break;
         }
         rows.push(row);
       }
-      const bounded = v.parse(tableChartRequestSchema, { headers, rows });
+      const bounded = v.parse(tableChartTableSchema, { headers, rows });
       let decided = false;
-      await planTableChart({
+      await planned({
         completion: cloudOnlyCompletionDeps(),
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
         table: bounded,
-        decisionOptions: { orgAIConfig: null, generation },
+        decisionOptions: {
+          orgAIConfig: null,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          generation,
+        },
         decide: async ({ state, questions }) => {
           decided = true;
           const body = serializeSystemOneRequest({
@@ -256,7 +308,7 @@ describe("table chart decisions", () => {
           expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(
             SYSTEM_ONE_MAX_REQUEST_BYTES,
           );
-          return { decisions: {}, model: null };
+          return Result.ok({ decisions: {}, model: null });
         },
       });
       expect(decided).toBe(true);

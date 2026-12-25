@@ -131,7 +131,7 @@ export type SharepointImportResult = {
     }
   | { status: "unchanged"; entityId: SafeId<"entity">; name: string }
   | { status: "failed"; code: string; message: string }
-  /** Not started within this request's time budget; send it again. */
+  /** Not imported before this request ended; send it again. */
   | { status: "deferred" }
 );
 
@@ -381,7 +381,7 @@ const unchangedItem = async ({
 };
 
 type ImportFileOptions = {
-  accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
+  graphAccess: Parameters<typeof getSharepointDriveItem>[0]["graphAccess"];
   ref: { driveId: string; itemId: string };
   target: ImportTarget;
 };
@@ -600,18 +600,19 @@ const storeItem = async ({
 };
 
 /**
- * Imports one item. A revoked grant or Graph throttling fails the request so
- * the caller reconnects or retries it whole; a retry converges, since items
- * already copied at their current content are no-ops.
+ * Imports one item. Lost access or Graph throttling is an error of its own:
+ * the request ends there, and the caller regains access or waits and sends
+ * the rest again. That converges, since items already copied at their current
+ * content are no-ops.
  */
 export const importSharepointFile = async ({
-  accessToken,
+  graphAccess,
   ref,
   target,
 }: ImportFileOptions): Promise<
   Result<SharepointImportResult, SharepointGraphError | SafeDbError>
 > => {
-  const item = await getSharepointDriveItem({ accessToken, ...ref });
+  const item = await getSharepointDriveItem({ graphAccess, ...ref });
   if (Result.isError(item)) {
     return endsSharepointBatch(item.error)
       ? item
@@ -665,7 +666,7 @@ export const importSharepointFile = async ({
     return Result.err(imported.error);
   }
   const bytes = await downloadSharepointFile({
-    accessToken,
+    graphAccess,
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
   });

@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Termina prima l’estrazione in corso e la relativa revisione.",
       "confirmStart": "{units, plural, one {Avvia, # unità} many {Avvia, # unità} other {Avvia, # unità}}",
-      "dialogDescription": "Accetti o rifiuti ogni fatto prima che entri a far parte della documentazione.",
-      "dialogTitle": "Estrai i fatti dai documenti",
+      "dialogDescription": "Ogni fatto va accettato o rifiutato prima che entri nell’elenco.",
       "documentsChosen": "{count, plural, one {# scelto, fino a {max}} many {# scelti, fino a {max}} other {# scelti, fino a {max}}}",
       "documentsLabel": "Documenti da leggere",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Un documento è cambiato o è stato rimosso dopo l’avvio dell’estrazione. Scegli di nuovo i documenti.",
         "unsupportedFormat": "Solo i file DOCX, i PDF e i file con una versione PDF possono essere letti per estrarre i fatti."
       },
-      "extractFromDocuments": "Estrai dai documenti",
       "failedTitle": "Estrazione dei fatti non riuscita",
       "instructionLabel": "Cosa cercare (facoltativo)",
       "instructionPlaceholder": "Ad esempio: pagamenti tra le parti e quando sono stati effettuati",
@@ -197,7 +195,7 @@
       "selectDocument": "Seleziona almeno un documento.",
       "startFailed": "Impossibile avviare l’estrazione dei fatti",
       "starting": "Avvio dell’estrazione dei fatti…",
-      "submit": "{count, plural, =0 {Estrai fatti} one {Estrai fatti da # documento} many {Estrai fatti da # documenti} other {Estrai fatti da # documenti}}"
+      "submit": "{count, plural, =0 {Trova fatti} one {Trova fatti in # documento} many {Trova fatti in # di documenti} other {Trova fatti in # documenti}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "Indirizzo del file",
         "page": "Scaricato da"
       },
+      "citations": {
+        "failed": "Al momento non è stato possibile verificare alcune citazioni.",
+        "itemStates": {
+          "ambiguous": "Norma non chiara",
+          "notChecked": "Non verificata",
+          "unresolved": "Non trovata nella raccolta"
+        },
+        "loadMoreFailed": "Impossibile caricare altre citazioni.",
+        "loadingMore": "Caricamento di altre citazioni…",
+        "maximumReached": "Questo elenco potrebbe essere incompleto: il documento contiene più testo o più citazioni di quanto stella possa verificare.",
+        "noneFound": "Nessuna citazione giuridica trovata in questo documento.",
+        "notIndexed": "Le citazioni di questo documento non sono ancora state verificate."
+      },
       "documentProperties": {
         "empty": "Questo file non registra proprietà proprie",
         "heading": "Proprietà del file",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Accetta modifica",
       "acceptFinding": "Accetta rilievo",
+      "acceptedInDraft": "Accettato in una bozza, non ancora completata",
+      "acceptedInOthersDraft": "Accettato nella bozza di un’altra persona, non ancora completata",
       "addNote": "Aggiungi commento per la controparte",
       "addNotePlaceholder": "Ciò che la controparte deve vedere",
       "addNoteSubmit": "Aggiungi commento",
@@ -716,6 +729,7 @@
       "checks": "Verifiche:",
       "commentFailed": "Non è stato possibile aggiungere il commento",
       "completePositionIssues": "Inserisci una questione per ogni posizione selezionata.",
+      "continueDraft": "Continua a modificare",
       "decidedCount": "{count, number} decise",
       "decision": "Decisione",
       "decisionFailed": "Non è stato possibile registrare la tua decisione",

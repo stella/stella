@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,11 +10,20 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { refreshTestPeakRss } from "./refresh-test-peak-rss";
+import { outdatedTestRssFiles } from "./outdated-test-rss-files";
+import {
+  measuredSoFar,
+  REFRESH_REASON,
+  refreshReason,
+  refreshTable,
+  refreshTestPeakRss,
+  withNewerRows,
+} from "./refresh-test-peak-rss";
 import {
   readTestRssTable,
   type TestRssShard,
   type TestRssTable,
+  testRssTableMeasuredAt,
 } from "./test-batch-plan";
 
 const FIRST = "scripts/first.test.ts";
@@ -25,6 +35,8 @@ const ENVIRONMENT = {
   runnerImage: "ubuntu24:20261001",
 };
 const SOURCE = { runId: "123", job: "measure-1" };
+const COMMIT = "a".repeat(40);
+const EARLIER_COMMIT = "b".repeat(40);
 const MEASURED_AT = "2026-10-04T03:10:00.000Z";
 const LATER_MEASURED_AT = "2026-10-04T03:40:00.000Z";
 const ONLY_SHARD = { index: 1, count: 1 };
@@ -35,16 +47,25 @@ const NOTHING_KEPT = {
   raisedFiles: [],
   failedFiles: [],
   incompleteShards: [],
+  missingFiles: [],
+  carriedFiles: 0,
 };
 const EARLIER_MEASURED_AT = "2026-09-27T03:10:00.000Z";
+const RUNS = { "123": { commit: COMMIT, measuredAt: MEASURED_AT } };
+const EARLIER_RUNS = {
+  "100": { commit: EARLIER_COMMIT, measuredAt: EARLIER_MEASURED_AT },
+};
+/** The row `previous` holds for a file with this peak. */
+const earlierRow = (peakMb: number) => ({
+  peakMb,
+  baselineMb: 30,
+  source: EARLIER_SOURCE,
+});
 /** The committed table of an earlier run, one row per file and peak. */
 const previous = (peaks: Readonly<Record<string, number>>) => ({
-  measuredAt: EARLIER_MEASURED_AT,
+  runs: EARLIER_RUNS,
   files: Object.fromEntries(
-    Object.entries(peaks).map(([file, peakMb]) => [
-      file,
-      { peakMb, baselineMb: 30, source: EARLIER_SOURCE },
-    ]),
+    Object.entries(peaks).map(([file, peakMb]) => [file, earlierRow(peakMb)]),
   ),
 });
 const measurement = (file = FIRST, peakMb = 42, exitCode = 0) => ({
@@ -57,20 +78,23 @@ type ArtifactOptions = {
   baselineMb?: number;
   source?: typeof SOURCE;
   measuredAt?: string;
+  commit?: string;
   shard?: TestRssShard;
-  plannedFiles?: number;
+  plannedFiles?: string[];
 };
 const artifact = ({
   measurements = [measurement()],
   baselineMb = 30,
   source = SOURCE,
   measuredAt = MEASURED_AT,
+  commit = COMMIT,
   shard = ONLY_SHARD,
-  plannedFiles = measurements.length,
+  plannedFiles = measurements.map(({ file }) => file),
 }: ArtifactOptions = {}) => ({
-  version: 3,
+  version: 4,
   environment: ENVIRONMENT,
   source,
+  commit,
   measuredAt,
   shard,
   plannedFiles,
@@ -114,21 +138,21 @@ test("refresh preserves per-shard baselines and provenance in stable sorted byte
     });
     const table = {
       environment: ENVIRONMENT,
-      measuredAt: LATER_MEASURED_AT,
+      runs: { "123": { commit: COMMIT, measuredAt: LATER_MEASURED_AT } },
       baselineMb: 50,
       files: {
         [FIRST]: { peakMb: 42, baselineMb: 50, source: SOURCE },
         [SECOND]: { peakMb: 99.5, baselineMb: 30, source: secondSource },
       },
     } as const satisfies TestRssTable;
-    const expected = `${JSON.stringify(table, null, 2)}\n`;
+    const expected = JSON.stringify(table);
     f.receipt("z.json", secondArtifact);
     f.receipt("shard/a.json", firstArtifact);
-    expect(f.refresh().content).toBe(expected);
+    expect(JSON.stringify(f.refresh().table)).toBe(expected);
     // A peak below its own empty-process baseline is valid measurement noise.
     f.receipt("z.json", firstArtifact);
     f.receipt("shard/a.json", secondArtifact);
-    expect(f.refresh().content).toBe(expected);
+    expect(JSON.stringify(f.refresh().table)).toBe(expected);
     expect(f.refresh().changes).toEqual({
       newFiles: [FIRST, SECOND],
       ...NOTHING_KEPT,
@@ -156,10 +180,7 @@ test("a complete run refreshes a tree that moved on since it was measured", () =
       }),
     );
     const refreshed = f.refresh();
-    expect(Object.keys(JSON.parse(refreshed.content).files)).toEqual([
-      FIRST,
-      SECOND,
-    ]);
+    expect(Object.keys(refreshed.table.files)).toEqual([FIRST, SECOND]);
     expect(refreshed.changes).toEqual({
       newFiles: [FIRST, SECOND],
       ...NOTHING_KEPT,
@@ -220,7 +241,7 @@ test.each(
     null,
     [],
     {},
-    { ...artifact(), version: 2 },
+    { ...artifact(), version: 3 },
     { ...artifact(), measurements: "invalid" },
     { ...artifact(), measurements: [null] },
   ].map((payload) => ({ payload })),
@@ -251,13 +272,31 @@ test.each([
   }
 });
 
-test.each([0, -1, 1.5, "1", null])(
-  "invalid planned file count %s is refused",
-  (plannedFiles) => {
+test.each(
+  [
+    { plannedFiles: 1, message: "Invalid planned files" },
+    { plannedFiles: [], message: "Invalid planned files" },
+    { plannedFiles: [FIRST, 1], message: "Unsafe test path" },
+    { plannedFiles: [FIRST, "../x.test.ts"], message: "Unsafe test path" },
+    { plannedFiles: [FIRST, FIRST], message: "Duplicate planned file" },
+  ].map((refusal) => ({ refusal })),
+)("planned files %j are refused", ({ refusal: { plannedFiles, message } }) => {
+  const f = fixture();
+  try {
+    f.receipt("a.json", { ...artifact(), plannedFiles });
+    expect(() => f.refresh()).toThrow(message);
+  } finally {
+    f.clean();
+  }
+});
+
+test.each([undefined, null, "local", "HEAD", "a".repeat(39), "A".repeat(40)])(
+  "receipt commit %s is refused",
+  (commit) => {
     const f = fixture();
     try {
-      f.receipt("a.json", { ...artifact(), plannedFiles });
-      expect(() => f.refresh()).toThrow("Invalid planned file count");
+      f.receipt("a.json", { ...artifact(), commit });
+      expect(() => f.refresh()).toThrow("Invalid commit in a.json");
     } finally {
       f.clean();
     }
@@ -335,15 +374,16 @@ test("a failed test keeps its previous peak while every passing file takes its n
       "src/gone.test.ts": 300,
     });
     const refreshed = f.refresh(earlier);
-    const table = JSON.parse(refreshed.content);
+    const { table } = refreshed;
+    // Kept rows are that old, so the stale-profile warning still sees them.
+    expect(testRssTableMeasuredAt(table)).toBe(EARLIER_MEASURED_AT);
     expect(table).toEqual({
       environment: ENVIRONMENT,
-      // Kept rows are that old, so the stale-profile warning still sees them.
-      measuredAt: EARLIER_MEASURED_AT,
+      runs: { ...EARLIER_RUNS, ...RUNS },
       // The kept row's baseline still bounds the table's.
       baselineMb: 30,
       files: {
-        [FIRST]: earlier.files[FIRST],
+        [FIRST]: earlierRow(812),
         [raised]: { peakMb: 900, baselineMb: 25, source: SOURCE },
         [SECOND]: { peakMb: 99.5, baselineMb: 25, source: SOURCE },
       },
@@ -355,6 +395,9 @@ test("a failed test keeps its previous peak while every passing file takes its n
       keptFiles: [FIRST],
       raisedFiles: [raised],
       unmeasuredFiles: [added],
+      // The run set out to measure it, and it still has no row.
+      missingFiles: [added],
+      carriedFiles: 0,
       failedFiles: [FIRST, added, raised],
       incompleteShards: [],
       removedFiles: ["src/deleted.test.ts", "src/gone.test.ts"],
@@ -382,7 +425,10 @@ test("a run with no passing measurement writes no table", () => {
     expect(() => f.refresh(previous({ [FIRST]: 812 }))).toThrow(
       "No passing measurement",
     );
-    f.receipt("a.json", artifact({ measurements: [], plannedFiles: 2 }));
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [], plannedFiles: [FIRST, SECOND] }),
+    );
     expect(() => f.refresh(previous({ [FIRST]: 812 }))).toThrow(
       "No passing measurement",
     );
@@ -515,11 +561,11 @@ test("a stopped or missing shard refreshes what was measured and keeps the rest"
   const f = fixture();
   try {
     const earlier = previous({ [SECOND]: 120 });
-    f.receipt("a.json", artifact({ plannedFiles: 2 }));
+    f.receipt("a.json", artifact({ plannedFiles: [FIRST, SECOND] }));
     const stopped = f.refresh(earlier);
-    expect(JSON.parse(stopped.content).files).toEqual({
+    expect(stopped.table.files).toEqual({
       [FIRST]: { peakMb: 42, baselineMb: 30, source: SOURCE },
-      [SECOND]: earlier.files[SECOND],
+      [SECOND]: earlierRow(120),
     });
     expect(stopped.changes).toMatchObject({
       keptFiles: [SECOND],
@@ -542,11 +588,11 @@ test("overfull shards and duplicates cannot replace the table", () => {
       "a.json",
       artifact({
         measurements: [measurement(FIRST), measurement(SECOND)],
-        plannedFiles: 1,
+        plannedFiles: [FIRST],
       }),
     );
     expect(() => f.refresh()).toThrow(
-      "Shard 1/1 in a.json measured 2 files but planned 1",
+      `Shard 1/1 in a.json measured ${SECOND}, which it did not plan`,
     );
     f.receipt("a.json", artifact({ shard: { index: 1, count: 3 } }));
     f.receipt("shard/b.json", artifact({ shard: { index: 1, count: 3 } }));
@@ -580,6 +626,17 @@ test("shards from different measurement runs cannot form a census", () => {
     expect(() => f.refresh()).toThrow(
       "Measurement receipts come from different runs: 123 and 456",
     );
+    f.receipt(
+      "b.json",
+      artifact({
+        measurements: [measurement(SECOND, 99.5)],
+        commit: EARLIER_COMMIT,
+        shard: { index: 2, count: 2 },
+      }),
+    );
+    expect(() => f.refresh()).toThrow(
+      `Measurement receipts come from different commits: ${COMMIT} and ${EARLIER_COMMIT}`,
+    );
   } finally {
     f.clean();
   }
@@ -600,6 +657,214 @@ test("missing receipts, malformed JSON and overflowed peaks fail closed", () => 
     rmSync(path.join(f.apiRoot, FIRST));
     rmSync(path.join(f.apiRoot, SECOND));
     expect(() => f.refresh()).toThrow("API test census is empty");
+  } finally {
+    f.clean();
+  }
+});
+
+test("a run over some files carries every other row over unchanged", () => {
+  const f = fixture();
+  try {
+    const added = "src/added.test.ts";
+    const later = "src/later.test.ts";
+    for (const file of [added, later]) {
+      writeFileSync(path.join(f.apiRoot, file), "");
+    }
+    const earlier = previous({ [FIRST]: 812, [SECOND]: 120 });
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [measurement(added), measurement(SECOND, 90)] }),
+    );
+    const { table, changes } = f.refresh(earlier);
+    expect(table.files).toEqual({
+      [FIRST]: earlierRow(812),
+      [added]: { peakMb: 42, baselineMb: 30, source: SOURCE },
+      [SECOND]: { peakMb: 90, baselineMb: 30, source: SOURCE },
+    });
+    expect(table.runs).toEqual({ ...EARLIER_RUNS, ...RUNS });
+    expect(changes).toMatchObject({
+      newFiles: [added],
+      // Not due, so nothing went wrong with it.
+      keptFiles: [],
+      carriedFiles: 1,
+      // Added after the run started: the next run's work, not this one's gap.
+      unmeasuredFiles: [later],
+      missingFiles: [],
+    });
+    // A run is named for as long as one of its rows is left.
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [measurement(FIRST), measurement(SECOND)] }),
+    );
+    expect(f.refresh(earlier).table.runs).toEqual(RUNS);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a silent shard leaves no unmeasured file unnamed", () => {
+  const f = fixture();
+  try {
+    f.receipt("a.json", artifact({ shard: { index: 1, count: 2 } }));
+    expect(f.refresh().changes).toMatchObject({ missingFiles: [SECOND] });
+  } finally {
+    f.clean();
+  }
+});
+
+const tableOf = (
+  runs: TestRssTable["runs"],
+  source: typeof SOURCE,
+  peaks: Readonly<Record<string, number>>,
+): TestRssTable => ({
+  environment: ENVIRONMENT,
+  runs,
+  baselineMb: 30,
+  files: Object.fromEntries(
+    Object.entries(peaks).map(([file, peakMb]) => [
+      file,
+      { peakMb, baselineMb: 30, source },
+    ]),
+  ),
+});
+
+test("a later run keeps its newer rows and never brings back older ones", () => {
+  const newer = tableOf(RUNS, SOURCE, { [SECOND]: 90 });
+  const older = tableOf(EARLIER_RUNS, EARLIER_SOURCE, {
+    [FIRST]: 812,
+    [SECOND]: 120,
+  });
+  const expected = {
+    runs: { ...EARLIER_RUNS, ...RUNS },
+    files: {
+      [FIRST]: earlierRow(812),
+      [SECOND]: { peakMb: 90, baselineMb: 30, source: SOURCE },
+    },
+  };
+  expect(withNewerRows(older, newer)).toEqual(expected);
+  // Main has a full sweep since: the table left before it changes nothing.
+  expect(withNewerRows(newer, older)).toEqual(expected);
+  // A run whose rows are all measured again is not named any more.
+  expect(
+    withNewerRows(
+      tableOf(EARLIER_RUNS, EARLIER_SOURCE, { [SECOND]: 120 }),
+      newer,
+    ).runs,
+  ).toEqual(RUNS);
+});
+
+test("a lost or unreadable last table leaves the committed one", () => {
+  const f = fixture();
+  const lastTable = path.join(f.artifactDirectory, "table.json");
+  try {
+    const committed = tableOf(EARLIER_RUNS, EARLIER_SOURCE, { [FIRST]: 812 });
+    expect(measuredSoFar(committed, lastTable)).toBe(committed);
+    writeFileSync(lastTable, '{"files":');
+    expect(measuredSoFar(committed, lastTable)).toBe(committed);
+    writeFileSync(
+      lastTable,
+      JSON.stringify(tableOf(RUNS, SOURCE, { [FIRST]: 90 })),
+    );
+    expect(measuredSoFar(committed, lastTable).files[FIRST]?.peakMb).toBe(90);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a run that proposes nothing leaves its rows for the next one", async () => {
+  const f = fixture();
+  try {
+    const outputJson = path.join(f.apiRoot, "output.json");
+    const lastTable = path.join(f.apiRoot, "last/table.json");
+    const refresh = async (committed: TestRssTable) =>
+      await refreshTable({
+        artifactDirectory: f.artifactDirectory,
+        apiRoot: f.apiRoot,
+        committed,
+        outputJson,
+        lastTable,
+      });
+    const due = (table: Pick<TestRssTable, "runs" | "files">) =>
+      outdatedTestRssFiles({
+        files: [FIRST, SECOND],
+        table,
+        // Both files changed after every run but this one.
+        changedSince: (commit) =>
+          new Map(
+            commit === COMMIT
+              ? []
+              : [
+                  [FIRST, 1],
+                  [SECOND, 1],
+                ],
+          ),
+      }).selected;
+    const committed = tableOf(EARLIER_RUNS, EARLIER_SOURCE, {
+      [FIRST]: 130,
+      [SECOND]: 130,
+    });
+    f.receipt("a.json", artifact({ measurements: [measurement(FIRST, 131)] }));
+    expect(await refresh(committed)).toMatchObject({
+      reason: REFRESH_REASON.none,
+    });
+    expect(existsSync(outputJson)).toBe(false);
+    expect(due(committed)).toEqual([FIRST, SECOND]);
+    expect(due(measuredSoFar(committed, lastTable))).toEqual([SECOND]);
+
+    // The next run has a reason, and proposes the earlier row with its own.
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [measurement(SECOND, 1930)] }),
+    );
+    expect(await refresh(committed)).toMatchObject({
+      reason: REFRESH_REASON.plan,
+    });
+    const proposed = readTestRssTable(
+      JSON.parse(readFileSync(outputJson, "utf-8")),
+    );
+    expect(proposed.files[FIRST]?.peakMb).toBe(131);
+    expect(proposed.files[SECOND]?.peakMb).toBe(1930);
+    expect(
+      readTestRssTable(JSON.parse(readFileSync(lastTable, "utf-8"))),
+    ).toEqual(proposed);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a test path with a control character is refused", () => {
+  const f = fixture();
+  try {
+    f.receipt("a.json", artifact({ plannedFiles: ["src/a\nb.test.ts"] }));
+    expect(() => f.refresh()).toThrow("Unsafe test path");
+  } finally {
+    f.clean();
+  }
+});
+
+test("a refresh is proposed for a new row, another plan or a full sweep", async () => {
+  const f = fixture();
+  try {
+    const reason = async (
+      before: Readonly<Record<string, number>>,
+      after: Readonly<Record<string, number>>,
+      carriedFiles = 1,
+    ) =>
+      await refreshReason({
+        apiRoot: f.apiRoot,
+        committed: tableOf(EARLIER_RUNS, EARLIER_SOURCE, before),
+        refreshed: tableOf(RUNS, SOURCE, after),
+        carriedFiles,
+      });
+    const small = { [FIRST]: 130, [SECOND]: 130 };
+    const large = { [FIRST]: 930, [SECOND]: 930 };
+    const grown = { [FIRST]: 530, [SECOND]: 330 };
+    // Four times the increase, and the two still share a process.
+    expect(await reason(small, grown)).toBe(REFRESH_REASON.none);
+    expect(await reason(small, large)).toBe(REFRESH_REASON.plan);
+    expect(await reason(large, small)).toBe(REFRESH_REASON.plan);
+    expect(await reason({ [FIRST]: 130 }, small)).toBe(REFRESH_REASON.newRows);
+    expect(await reason(small, small, 0)).toBe(REFRESH_REASON.sweep);
   } finally {
     f.clean();
   }

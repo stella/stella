@@ -212,8 +212,73 @@
     "email": "E-pasts",
     "empty": "Tukšs",
     "emptyScreen": {
-      "letUsKnowAt": "Rakstiet mums uz",
-      "needHelp": "Nepieciešama palīdzība?"
+      "example": "Piemērs",
+      "scenes": {
+        "clauses": {
+          "before": "Piegādātājs piegādā preci 30 dienu laikā no pasūtījuma.",
+          "courts": {
+            "name": "Piekritība",
+            "text": "Visus strīdus izskata Brno tiesas."
+          },
+          "liability": {
+            "text": "Piegādātāja kopējā atbildība ir ierobežota līdz 15 % no cenas."
+          },
+          "secrecy": {
+            "name": "Konfidencialitāte",
+            "text": "Katra puse piecus gadus glabā otras puses informāciju noslēpumā."
+          }
+        },
+        "contacts": {
+          "amira": "Pretējās puses advokāte lietā „Vltava”",
+          "eva": "Kliente lietās „Meridian” un „Harbour”, kā arī 3 rēķinos",
+          "lukas": "Liecinieks lietā „Atlas”"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Piegādātāja kopējā <hit>atbildība ir ierobežota</hit> līdz 15 % no cenas.",
+            "notice": "Katra puse var izbeigt līgumu, <hit>paziņojot par to trīs mēnešus iepriekš</hit>."
+          },
+          "cap": "Atbildības ierobežojums",
+          "nda": {
+            "cap": "Par konfidencialitātes pārkāpumu <hit>atbildība nav ierobežota</hit>.",
+            "notice": "Konfidencialitātes līgumu var izbeigt, <hit>paziņojot par to 30 dienas iepriekš</hit>."
+          },
+          "notice": "Uzteikuma termiņš",
+          "search": "Meklēt dokumentos"
+        },
+        "invoices": {
+          "call": "Telefonsaruna ar klientu",
+          "draft": "Apelācijas sagatavošana",
+          "number": "Rēķins {number}",
+          "review": "Līguma pārbaude"
+        },
+        "matters": {
+          "deadline": "Iesniegt apelācijas sūdzību",
+          "deadlineWhen": "Termiņš: {date}",
+          "documentsMore": "un vēl {count, plural, zero {# dokumenti} one {# dokuments} other {# dokumenti}}",
+          "invoicePaid": "Apmaksāts {date}",
+          "invoices": "Rēķini",
+          "time": "Laiks",
+          "timeThisMonth": "Reģistrēts šomēnes"
+        },
+        "templates": {
+          "client": "Kas ir klients?",
+          "fee": "Kāda ir atlīdzība?",
+          "feeFixed": "Fiksēta",
+          "feeHourly": "Par stundām",
+          "fixed": "Klients maksā fiksētu atlīdzību <amount></amount> apmērā.",
+          "hourly": "Klients maksā <amount></amount> par katru darba stundu.",
+          "parties": "Šis līgums ir noslēgts ar klientu <client></client>.",
+          "title": "Pakalpojumu līgums"
+        },
+        "workflows": {
+          "approve": "Apstiprināt",
+          "compare": "3 klauzulas atšķiras no jūsu standarta",
+          "read": "Konfidencialitātes līgums izlasīts",
+          "saved": "Saglabāts lietā",
+          "yourTurn": "Jūsu apstiprinājums"
+        }
+      }
     },
     "enterConfirmationPhrase": "Ievadiet apstiprinājuma frāzi.",
     "enterContactMethod": "Ievadiet kontaktinformāciju.",
@@ -596,6 +661,7 @@
       "deeplKeyRejected": "Saglabātā DeepL atslēga tika noraidīta. Aizstājiet to organizācijas iestatījumos.",
       "deeplQuotaExceeded": "Šīs organizācijas DeepL rakstzīmju kvota ir iztērēta.",
       "disposableEmailNotAllowed": "Pagaidu e-pasta adreses nav atļautas. Izmantojiet pastāvīgu e-pasta adresi.",
+      "documentMaskOverLimit": "Šis dokuments ir pārāk garš tik daudziem terminiem, cik ir jūsu organizācijas sarakstā. Noņemiet terminus, kas vairs nav vajadzīgi, vai sadaliet dokumentu.",
       "encryptedContent": "Šifrēta dokumenta saturu nevar izgūt. Noņemiet failam paroli un mēģiniet vēlreiz.",
       "filePropertyTypeImmutable": "Faila īpašības tipu nevar mainīt. Saglabājiet pašreizējo tipu; citām vērtībām izveidojiet pielāgotu īpašību.",
       "fileSecurityRejected": "Drošības pārbaude noraidīja failu. Noņemiet atzīmēto saturu un augšupielādējiet attīrītu kopiju.",

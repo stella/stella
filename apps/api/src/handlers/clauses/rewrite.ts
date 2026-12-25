@@ -20,8 +20,6 @@ import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -29,6 +27,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -38,6 +37,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import type { ClauseBody } from "@/api/lib/clauses/types";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -156,10 +156,7 @@ export const createRewriteClause = (
       getOrgAISettings,
     }) {
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+        aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
 
@@ -205,6 +202,8 @@ export const createRewriteClause = (
                 admission: configuredModelAdmission({ modelAdmission }),
                 task: "short-text",
                 orgAIConfig,
+                orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId,
                 // Root-scoped handler: no workspace id is available here.
@@ -234,6 +233,9 @@ export const createRewriteClause = (
             ),
           catch: (cause) => {
             aiAnalytics.captureError(cause);
+            if (cause instanceof ActionUnavailableError) {
+              return cause;
+            }
             return new HandlerError({
               status: 502,
               code: "internal_error",

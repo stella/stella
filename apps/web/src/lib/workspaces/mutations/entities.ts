@@ -30,7 +30,6 @@ import {
 import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
 import {
   captureDeleteAttempt,
-  invalidateDeletedEntityQueries,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
 
@@ -78,37 +77,40 @@ export const useDeleteEntities = () => {
   const requestDelete = (selection: DeleteEntitiesVars): void => {
     offerDeleteUndo(queryClient, selection, mutation.mutate);
   };
-  const mutation = useMutation({
+  const mutation = useResourceMutation({
+    resource: { mutation: "deleteEntities" },
     // An offline delete must not resume under a different account.
     networkMode: "always",
     retry: false,
+    meta: { showsAhead: [] },
     onMutate: (selection: DeleteEntitiesVars) =>
       captureDeleteAttempt(queryClient, selection),
-    mutationFn: async ({ workspaceId, entityIds }: DeleteEntitiesVars) => {
+    mutationFn: async (selection: DeleteEntitiesVars) => {
+      const { workspaceId, entityIds } = selection;
+      const attempt = captureDeleteAttempt(queryClient, selection);
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .delete({
           entityIds: entityIds.map((entityId) => toSafeId<"entity">(entityId)),
         });
 
-      return unwrapApiResponse(response);
+      unwrapApiResponse(response);
+      // Before the matter's reads refresh, so no open tab reads what is gone.
+      if (attempt.isCurrent()) {
+        closeInspectorTabsForEntities(entityIds);
+      }
+      return { changedEntities: { type: "named", entityIds } } as const;
     },
-    onSuccess: async (_data, { workspaceId, entityIds, name }, attempt) => {
+    onSuccess: (_data, { entityIds, name }, attempt) => {
       if (!attempt.isCurrent()) {
         return;
       }
-      closeInspectorTabsForEntities(entityIds);
       stellaToast.add({
         title:
           name === null
             ? t("common.deletedCount", { count: entityIds.length })
             : t("workspaces.deletedItem", { name }),
         type: "success",
-      });
-      await invalidateDeletedEntityQueries({
-        queryClient,
-        workspaceId,
-        entityIds,
       });
     },
     onError: (error, _selection, attempt): void => {
@@ -267,6 +269,7 @@ export const useRenameEntity = (
   });
 
   const mutation = useMutation({
+    meta: { showsAhead: [] },
     onMutate: async ({
       workspaceId,
       entityId,

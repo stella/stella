@@ -5,6 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { fetch as streamingFetch } from "expo/fetch";
 import { AppState } from "react-native";
 
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import type { ChatLocalRunRequestAnswer } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_LOCAL_RUN_STEER_SOURCE,
@@ -22,7 +23,6 @@ import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { watchNetwork } from "@/native/dictation-device";
-import { mayHaveArrived } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import {
   sendRefusal,
@@ -33,7 +33,9 @@ import type {
   ChatDraft,
   DraftSendMode,
   SendRefusal,
+  ServerSendRefusal,
 } from "@/state/chat-attachments";
+import type { RequestFailure } from "@/state/chat-commands";
 import { sentEntry, steeringAfterPageRead } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import { continuationOf } from "@/state/chat-pending-input";
@@ -42,7 +44,7 @@ import type {
   PendingInput,
   RequestAnswerDelivery,
 } from "@/state/chat-pending-input";
-import { enqueueChatMessage, queuesInstead } from "@/state/chat-queue";
+import { queueChatMessage, queuesInstead } from "@/state/chat-queue";
 import type { QueuedChatItem } from "@/state/chat-queue";
 import { createTurnRecovery } from "@/state/chat-recovery";
 import {
@@ -53,7 +55,6 @@ import {
   continuedAnswer,
   editChatTurn,
   EMPTY_ANSWER,
-  queuedChatSend,
   regenerateChatTurn,
   sendChatMessage,
   steerChatTurn,
@@ -133,6 +134,32 @@ type AnswerCallbacks = {
   readonly onRefused: () => void;
 };
 
+/** Shows why a request of the thread failed, and returns it. */
+type ShowFailure = (
+  failure: RequestFailure,
+  withFiles: boolean,
+) => ServerSendRefusal;
+
+type ShowFailureOptions = {
+  changed: ReturnType<typeof useChanged>;
+  onSettled: () => Promise<boolean>;
+  setSendError: (refusal: SendRefusal) => void;
+};
+
+const showFailureOf =
+  ({ changed, onSettled, setSendError }: ShowFailureOptions): ShowFailure =>
+  (failure, withFiles) => {
+    const refusal = sendRefusal(failure, withFiles);
+    setSendError(refusal);
+    // What may have arrived is looked for in both the thread and its queue,
+    // which are read again so a message already queued settles in the ledger.
+    if (failure.undelivered !== "not_sent") {
+      void onSettled();
+      changed("chatQueues");
+    }
+    return refusal;
+  };
+
 const nowIso = () => new Date(epochMilliseconds()).toISOString();
 
 const newConnection = (turnId: string | undefined): Connection => {
@@ -170,6 +197,7 @@ export const useChatTurn = ({
   activeTurnId,
   activeTurnSteering,
   anonymized,
+  commands,
   matterId,
   onDraftAccepted,
   onSettled,
@@ -181,6 +209,8 @@ export const useChatTurn = ({
   activeTurnSteering: ChatTurnSteering;
   /** The thread has sent anonymized text, so a message sent now is anonymized too. */
   anonymized: boolean;
+  /** The thread's sends and answers whose outcome is open. */
+  commands: ChatCommandLedger;
   matterId: string | undefined;
   onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
@@ -188,6 +218,7 @@ export const useChatTurn = ({
   threadId: string;
 }) => {
   const { end } = useSession();
+  const changed = useChanged();
   // What every request about this thread names.
   const thread = { matterId, source, threadId };
   const turn = useLiveTurn(activeTurnId, activeTurnSteering);
@@ -201,17 +232,21 @@ export const useChatTurn = ({
   const streams = turnStreams({ onSettled, signedOut, thread, turn });
   const { accept, rejoin, start } = streams;
 
-  /**
-   * Sends the draft, unless a turn is still answering. `onRefused` hands the
-   * draft back when the server never took it, so it can be sent again.
-   */
+  const showFailure = showFailureOf({ changed, onSettled, setSendError });
+
   const { enqueue, queue } = useTurnQueue({
     anonymized,
+    commands,
     setSendError,
+    showFailure,
     signedOut,
     thread,
   });
 
+  /**
+   * Sends the draft, unless a turn is still answering. `onRefused` hands the
+   * draft back when the server never took it, so it can be sent again.
+   */
   const send = (
     draft: ChatDraft,
     onRefused: ReturnDraft,
@@ -232,10 +267,13 @@ export const useChatTurn = ({
           ...thread,
           ...draft,
           anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-          commandId: randomUUID(),
+          commands,
           fetch: streamingFetch,
-          messageId,
+          newMessageId: messageId,
           onEvent: turn.applyEvent,
+          onMessageId: (named) => {
+            turn.nameQuestion(opened, named);
+          },
           onTurn: (accepted) => {
             accept(opened, accepted);
             onDraftAccepted();
@@ -243,16 +281,14 @@ export const useChatTurn = ({
           runId: randomUUID(),
           signal: opened.controller.signal,
         }),
-      (error) => {
+      (failure) => {
         // A turn runs or waits, or messages wait ahead: the server starts
-        // nothing and the message waits in the queue, under its own id.
-        if (queuesInstead(error)) {
-          void enqueue({ draft, messageId, mode, onRefused });
+        // nothing and the message waits in the queue.
+        if (queuesInstead(failure)) {
+          void enqueue({ draft, mode, onRefused });
           return;
         }
-        const refusal = sendRefusal(error, draft.files.length > 0);
-        setSendError(refusal);
-        onRefused(refusal);
+        onRefused(showFailure(failure, draft.files.length > 0));
       },
     );
     return DRAFT_TAKEN;
@@ -285,13 +321,14 @@ export const useChatTurn = ({
         const read = await continueChatTurn({
           ...thread,
           anonymized,
-          commandId: randomUUID(),
+          commands,
           continuation: {
             messageId: pending.messageId,
             parentRunId: pending.parentRunId,
             ...settles,
           },
           fetch: streamingFetch,
+          newCommandId: randomUUID(),
           onEvent: turn.applyEvent,
           onTurn: (accepted) => {
             accept(opened, accepted);
@@ -305,7 +342,7 @@ export const useChatTurn = ({
         // Leaving the thread ends the read without an error.
         if (opened.turnId === undefined) {
           onNotTaken?.(
-            Result.isError(read) && !mayHaveArrived(read.error.error)
+            Result.isError(read) && read.error.undelivered === "not_sent"
               ? "reply-not-sent"
               : "reply-unconfirmed",
           );
@@ -321,6 +358,7 @@ export const useChatTurn = ({
     accept,
     anonymized,
     setSendError,
+    showFailure,
     start,
     thread,
     turn,
@@ -400,6 +438,7 @@ function regenerateOf({
   accept,
   anonymized,
   setSendError,
+  showFailure,
   start,
   thread,
   turn,
@@ -408,6 +447,7 @@ function regenerateOf({
   accept: ReturnType<typeof turnStreams>["accept"];
   anonymized: boolean;
   setSendError: (refusal: SendRefusal | undefined) => void;
+  showFailure: ShowFailure;
   start: ReturnType<typeof turnStreams>["start"];
   thread: {
     matterId: string | undefined;
@@ -440,8 +480,8 @@ function regenerateOf({
           runId: randomUUID(),
           signal: opened.controller.signal,
         }),
-      (error) => {
-        setSendError(sendRefusal(error, false));
+      (failure) => {
+        showFailure(failure, false);
       },
     );
     return true;
@@ -485,12 +525,16 @@ function stopTurn({
  */
 function useTurnQueue({
   anonymized,
+  commands,
   setSendError,
+  showFailure,
   signedOut,
   thread: { matterId, source, threadId },
 }: {
   anonymized: boolean;
+  commands: ChatCommandLedger;
   setSendError: (refusal: SendRefusal | undefined) => void;
+  showFailure: ShowFailure;
   signedOut: (error: ApiError) => boolean;
   thread: {
     matterId: string | undefined;
@@ -500,38 +544,32 @@ function useTurnQueue({
 }) {
   const changed = useChanged();
   /**
-   * Queues the draft on the server under `messageId`: it is sent once the
-   * thread is free, after what is queued ahead of it. `onRefused` hands the
-   * draft back when the server did not queue it either.
+   * Queues the draft on the server: it is sent once the thread is free, after
+   * what is queued ahead of it. `onRefused` hands the draft back when the
+   * server did not queue it either.
    */
   const enqueue = async ({
     draft,
-    messageId,
     mode,
     onRefused,
   }: {
     draft: ChatDraft;
-    messageId: string;
     mode: DraftSendMode;
     onRefused: ReturnDraft;
   }): Promise<QueuedChatItem | undefined> => {
-    const queued = await enqueueChatMessage({
+    const queued = await queueChatMessage({
+      ...draft,
+      anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
+      commands,
       fetch,
-      send: queuedChatSend({
-        anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-        files: draft.files,
-        matterId,
-        messageId,
-        text: draft.text,
-      }),
+      matterId,
+      newMessageId: randomUUID(),
       source,
       threadId,
     });
     if (Result.isError(queued)) {
-      if (!signedOut(queued.error)) {
-        const refusal = sendRefusal(queued.error, draft.files.length > 0);
-        setSendError(refusal);
-        onRefused(refusal);
+      if (!signedOut(queued.error.error)) {
+        onRefused(showFailure(queued.error, draft.files.length > 0));
       }
       return undefined;
     }
@@ -542,12 +580,7 @@ function useTurnQueue({
   /** Queues the draft behind the turn answering now and what waits already. */
   const queue = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake => {
     setSendError(undefined);
-    void enqueue({
-      draft,
-      messageId: randomUUID(),
-      mode: "as-thread",
-      onRefused,
-    });
+    void enqueue({ draft, mode: "as-thread", onRefused });
     return DRAFT_TAKEN;
   };
   return { enqueue, queue };
@@ -584,7 +617,9 @@ function requestAnswerOf({
     });
     if (Result.isError(answered)) {
       signedOut(answered.error);
-      return { type: mayHaveArrived(answered.error) ? "unknown" : "not_sent" };
+      // Only the outcome the server names says that it does not have the
+      // answer: an earlier try of the same may have been taken.
+      return { type: "unknown" };
     }
     return answered.value;
   };
@@ -733,7 +768,7 @@ function turnEdit({
       onRefused,
     }: {
       readonly onAccepted: () => void;
-      readonly onRefused: (error: ApiError) => void;
+      readonly onRefused: (failure: RequestFailure) => void;
     },
   ): boolean => {
     if (turn.connection.current !== null) {
@@ -865,7 +900,7 @@ function turnStreams({
   const start = (
     opened: Connection,
     request: () => Promise<Result<StreamEnd, StreamBreak>>,
-    onRefused: (error: ApiError) => void,
+    onRefused: (failure: RequestFailure) => void,
   ) => {
     void (async () => {
       const read = await request();
@@ -877,7 +912,7 @@ function turnStreams({
         turn.close();
         turn.clear(opened);
         if (!signedOut(read.error.error)) {
-          onRefused(read.error.error);
+          onRefused(read.error);
         }
         return;
       }
@@ -993,6 +1028,22 @@ function useLiveTurn(
       setTurnId(undefined);
       setSteering(CHAT_TURN_STEERING.notSteerable);
       return opened;
+    },
+    /** The id the message goes out under, once it is known: an earlier try's
+     *  when this is another of the same. */
+    nameQuestion: (opened: Connection, id: string) => {
+      if (shownFor.current !== opened) {
+        return;
+      }
+      setLive((shown) => {
+        if (shown === null) {
+          return shown;
+        }
+        const { question } = shown;
+        return question === undefined || question.id === id
+          ? shown
+          : { ...shown, question: { ...question, id } };
+      });
     },
     /** A turn the server is running already, which `continues` a stored message. */
     follow: (known: string, continues: string | undefined): Connection => {

@@ -166,6 +166,8 @@ const openDecision = async (page: Page) => {
             providerConfiguration: "allowed",
             deferredServiceTierAvailable: false,
             mockAnswers: false,
+            computer: { status: "none" },
+            computerActionKinds: [],
           }),
         );
         return;

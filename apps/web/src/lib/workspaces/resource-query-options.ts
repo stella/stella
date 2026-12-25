@@ -16,7 +16,8 @@ export type ResourceReads =
       /**
        * Writes of this client that update the reader's cached data in place
        * (an optimistic write the server's answer confirms), so their commit
-       * does not mark it stale. A write whose answer was lost still does, and
+       * does not mark it stale; or writes to a resource it reads that touch
+       * nothing it returns. A write whose answer was lost still does, and
        * so does another client's, through the realtime event.
        */
       keptCurrentBy?: readonly [
@@ -24,13 +25,16 @@ export type ResourceReads =
         ...ResourceMutationName[],
       ];
     }
-  | { type: "independent" };
+  | { type: "independent" }
+  /** The read runs a model or starts paid work: a save or a live event leaves
+   *  its answer in place, and only the person asks for another one. */
+  | { type: "no-live-refresh" };
 
 export type ResourceQueryMeta = Record<string, unknown> & {
   resourceReads?: ResourceReads;
 };
 
-/** Declares resource dependencies or independence without changing cache identity. */
+/** Declares resource dependencies, or why it has none, without changing cache identity. */
 export const resourceQueryOptions = <
   TOptions extends { queryKey: QueryKey; meta?: ResourceQueryMeta },
   TReads extends ResourceReads,

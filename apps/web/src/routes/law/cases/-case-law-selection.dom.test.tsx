@@ -141,6 +141,7 @@ const Fixture = ({
             role: "member",
             capabilities: {
               ai: { type: "available" },
+              chat: { type: "available" },
               deepl: { type: "available" },
               desktop: { type: "available" },
               legalLists: { type: "available" },

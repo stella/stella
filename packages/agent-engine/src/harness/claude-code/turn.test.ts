@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import { createDetached } from "@stll/errors";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { type HarnessEvent, harnessSessionId } from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
+import type { Detached } from "../turn-lifecycle";
 import { signInEndingNotice } from "./errors";
 import {
   AssistantMessageSchema,
@@ -14,7 +16,7 @@ import {
   ToolResultBlockSchema,
   UserMessageSchema,
 } from "./protocol";
-import { ClaudeCodeTurnSession } from "./turn";
+import { ClaudeCodeTurnSession, ClaudeTextRestated } from "./turn";
 
 const SUBAGENT_CALL = "call-agent";
 /** Text only a subagent wrote, thought or was returned. */
@@ -147,13 +149,18 @@ const eventsOf = async (
   last: CliMessage = SUCCESS,
   {
     context = false,
+    detached = () => undefined,
     skillPluginDir = null,
-  }: { context?: boolean; skillPluginDir?: string | null } = {},
+  }: {
+    context?: boolean;
+    detached?: Detached;
+    skillPluginDir?: string | null;
+  } = {},
 ): Promise<HarnessEvent[]> => {
   const session = new ClaudeCodeTurnSession({
     workspaceDir: "/tmp/chat",
     gracePeriodMs: 10,
-    detached: () => undefined,
+    detached,
     stellaServer: "stella",
     sandboxNetworkHosts: new Set<string>(),
     network: "open",
@@ -240,6 +247,318 @@ describe("a Claude Code subagent's messages", () => {
       type: "turn.failed",
       failure: { type: "protocol_violation" },
     });
+  });
+});
+
+describe("the text of a Claude Code response", () => {
+  const stream = (event: { type: string } & Record<string, unknown>) => ({
+    type: "stream_event",
+    event,
+    parent_tool_use_id: null,
+  });
+  const opened = (index: number, type: "text" | "thinking") =>
+    stream({
+      type: "content_block_start",
+      index,
+      content_block: { type, [type]: "" },
+    });
+  const streamed = (index: number, text: string) =>
+    stream({
+      type: "content_block_delta",
+      index,
+      delta: { type: "text_delta", text },
+    });
+  const reported = (
+    responseId: string,
+    block: { type: string } & Record<string, unknown>,
+  ): CliMessage => ({
+    type: "assistant",
+    message: { id: responseId, content: [block] },
+    parent_tool_use_id: null,
+  });
+  const started = (responseId: string) =>
+    stream({ type: "message_start", message: { id: responseId } });
+  const STOPPED = stream({ type: "message_stop" });
+
+  /** The turn's messages, each with its deltas and how often it ended. */
+  const messagesOf = (events: readonly HarnessEvent[]) => {
+    const messages = new Map<string, { written: string; ended: string[] }>();
+    for (const event of events) {
+      if (event.type !== "text.delta" && event.type !== "text.completed") {
+        continue;
+      }
+      const message = messages.get(event.messageId) ?? {
+        written: "",
+        ended: [],
+      };
+      if (event.type === "text.delta") {
+        message.written += event.delta;
+      } else {
+        message.ended.push(event.text);
+      }
+      messages.set(event.messageId, message);
+    }
+    return [...messages.values()];
+  };
+
+  test("a block reported after its response stopped is still one message", async () => {
+    const events = await eventsOf([
+      started("msg-1"),
+      opened(0, "text"),
+      streamed(0, "The second"),
+      STOPPED,
+      reported("msg-1", { type: "text", text: "The second goes on." }),
+    ]);
+    expect(messagesOf(events)).toEqual([
+      { written: "The second goes on.", ended: ["The second goes on."] },
+    ]);
+  });
+
+  test("a block reported in other words keeps the streamed ones, and the run's log says so", async () => {
+    const logged: string[] = [];
+    const events = await eventsOf(
+      [
+        started("msg-1"),
+        opened(0, "text"),
+        streamed(0, "The lease ends."),
+        reported("msg-1", { type: "text", text: "The term ends." }),
+        STOPPED,
+      ],
+      SUCCESS,
+      {
+        detached: createDetached((error, context) => {
+          logged.push(
+            `${context}: ${ClaudeTextRestated.is(error) ? error.message : "?"}`,
+          );
+        }),
+      },
+    );
+    expect(messagesOf(events)).toEqual([
+      { written: "The lease ends.", ended: ["The lease ends."] },
+    ]);
+    expect(logged).toEqual([
+      "claude-turn.completeText: The harness restated a text with other words.",
+    ]);
+  });
+
+  test("a response reported without a stream ends its message before the next one goes on", async () => {
+    const events = await eventsOf([
+      reported("msg-1", { type: "text", text: "First." }),
+      reported("msg-2", { type: "thinking", thinking: "The annex." }),
+    ]);
+    expect(
+      events.flatMap(({ type }) =>
+        type === "text.completed" || type === "reasoning.completed"
+          ? [type]
+          : [],
+      ),
+    ).toEqual(["text.completed", "reasoning.completed"]);
+  });
+
+  test("a late report of an earlier response leaves the message of one without a stream open", async () => {
+    const events = await eventsOf([
+      started("msg-1"),
+      opened(0, "text"),
+      streamed(0, "First."),
+      STOPPED,
+      reported("msg-2", { type: "text", text: "The lease " }),
+      reported("msg-1", { type: "text", text: "First." }),
+      reported("msg-2", { type: "text", text: "ends in 2027." }),
+    ]);
+    expect(messagesOf(events)).toEqual([
+      { written: "First.", ended: ["First."] },
+      {
+        written: "The lease ends in 2027.",
+        ended: ["The lease ends in 2027."],
+      },
+    ]);
+  });
+
+  test.each([
+    {
+      late: "thought",
+      blocks: [opened(0, "text"), streamed(0, "First."), opened(1, "thinking")],
+      frames: [
+        streamed(0, "The lease "),
+        reported("msg-1", { type: "text", text: "First." }),
+        reported("msg-1", { type: "thinking", thinking: "The annex." }),
+        streamed(0, "ends in 2027."),
+        STOPPED,
+      ],
+    },
+    {
+      late: "text",
+      blocks: [opened(0, "text"), streamed(0, "First.")],
+      frames: [
+        streamed(0, "The lease "),
+        STOPPED,
+        reported("msg-1", { type: "text", text: "First." }),
+      ],
+    },
+  ])(
+    "a $late reported while the next response is written leaves that one's message open",
+    async ({ blocks, frames }) => {
+      const events = await eventsOf([
+        started("msg-1"),
+        ...blocks,
+        STOPPED,
+        started("msg-2"),
+        opened(0, "text"),
+        ...frames,
+        reported("msg-2", { type: "text", text: "The lease ends in 2027." }),
+      ]);
+      expect(messagesOf(events)).toEqual([
+        { written: "First.", ended: ["First."] },
+        {
+          written: "The lease ends in 2027.",
+          ended: ["The lease ends in 2027."],
+        },
+      ]);
+    },
+  );
+
+  /** A block of a response, reported `late` messages after it was written. */
+  const blockArb = fc.record({
+    type: fc.constantFrom(
+      "text" as const,
+      "text" as const,
+      "thinking" as const,
+    ),
+    /** The words of a text, and how many of them the CLI streamed. */
+    words: fc.integer({ min: 1, max: 3 }),
+    streams: fc.nat({ max: 3 }),
+    late: fc.oneof(
+      { weight: 3, arbitrary: fc.constant(0) },
+      { weight: 3, arbitrary: fc.nat({ max: 10 }) },
+    ),
+  });
+
+  const responseArb = fc.record({
+    /** The CLI streams a response and reports it, or only reports it. */
+    comes: fc.constantFrom("streamed" as const, "reported" as const),
+    blocks: fc.array(blockArb, { minLength: 1, maxLength: 4 }),
+  });
+
+  // Text blocks with nothing of their response in between are one passage.
+  // What is written of a passage in a row is one message, however late the
+  // CLI reports a block: only words of another passage part it, and the start
+  // of a new response, if the passage's own came without a stream.
+  test("a response's text is one message for each passage", async () => {
+    await assertProperty(
+      "a response's text is one message for each passage",
+      fc.asyncProperty(
+        fc.array(responseArb, { minLength: 1, maxLength: 4 }),
+        async (responses) => {
+          const frames: CliMessage[] = [];
+          const messages: {
+            comes: "streamed" | "reported";
+            /** `null` once nothing more can be of the message. */
+            passage: string | null;
+            text: string;
+          }[] = [];
+          type Source = {
+            comes: "streamed" | "reported";
+            responseId: string;
+            passage: string;
+          };
+          const writes = ({ comes, passage }: Source, text: string) => {
+            const last = messages.at(-1);
+            if (last?.passage === passage) {
+              last.text += text;
+            } else if (text !== "") {
+              messages.push({ comes, passage, text });
+            }
+          };
+          const known = new Set<string>();
+          const hears = (responseId: string) => {
+            const last = messages.at(-1);
+            if (!known.has(responseId) && last?.comes === "reported") {
+              last.passage = null;
+            }
+            known.add(responseId);
+          };
+          const waiting: {
+            due: number;
+            report: CliMessage;
+            source: Source;
+            /** The words only the report brings. */
+            rest: string;
+          }[] = [];
+          /** A report waits for those before it of the same response. */
+          const deliver = (until: number) => {
+            const at = waiting.findIndex(
+              ({ due, source: { responseId } }, index) =>
+                due <= until &&
+                !waiting
+                  .slice(0, index)
+                  .some(({ source }) => source.responseId === responseId),
+            );
+            const next = waiting.at(at);
+            if (at === -1 || next === undefined) {
+              return;
+            }
+            waiting.splice(at, 1);
+            frames.push(next.report);
+            hears(next.source.responseId);
+            writes(next.source, next.rest);
+            deliver(until);
+          };
+          const send = (frame: CliMessage) => {
+            frames.push(frame);
+            deliver(frames.length);
+          };
+          for (const [at, { blocks, comes }] of responses.entries()) {
+            const responseId = `msg-${String(at)}`;
+            const streams = comes === "streamed";
+            let passage = responseId;
+            if (streams) {
+              hears(responseId);
+              send(started(responseId));
+            }
+            for (const [index, block] of blocks.entries()) {
+              const name = `${responseId}-${String(index)}`;
+              const words =
+                block.type === "text"
+                  ? Array.from(
+                      { length: block.words },
+                      (_, word) => `${name}-${String(word)}. `,
+                    )
+                  : [];
+              if (block.type === "thinking") {
+                passage = name;
+              }
+              const source = { comes, passage, responseId };
+              const live = streams ? words.slice(0, block.streams) : [];
+              if (streams) {
+                send(opened(index, block.type));
+              }
+              for (const word of live) {
+                writes(source, word);
+                send(streamed(index, word));
+              }
+              waiting.push({
+                due: frames.length + block.late,
+                report: reported(responseId, {
+                  type: block.type,
+                  [block.type]: block.type === "text" ? words.join("") : name,
+                }),
+                source,
+                rest: words.slice(live.length).join(""),
+              });
+              deliver(frames.length);
+            }
+            if (streams) {
+              send(STOPPED);
+            }
+          }
+          deliver(Number.POSITIVE_INFINITY);
+
+          expect(messagesOf(await eventsOf(frames))).toEqual(
+            messages.map(({ text }) => ({ written: text, ended: [text] })),
+          );
+        },
+      ),
+    );
   });
 });
 
@@ -437,6 +756,7 @@ describe("stella's context ahead of a Claude Code turn's prompt", () => {
       );
       expect(events.map(({ type }) => type)).toEqual([
         "session.started",
+        "text.delta",
         "text.completed",
         "turn.completed",
       ]);

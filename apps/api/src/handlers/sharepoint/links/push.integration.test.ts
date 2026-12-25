@@ -13,7 +13,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -73,7 +72,6 @@ import { createFileKey } from "@/api/lib/file-key";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -83,6 +81,10 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -96,7 +98,6 @@ import {
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -125,7 +126,7 @@ const TAGS = {
   renamed: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},1"' },
 } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
-const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
+const GRAPH_ACCESS = testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN);
 
 let graph: FakeGraph;
 let events: AuditEvent[];
@@ -137,7 +138,7 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -251,9 +252,29 @@ const push = async (
     workspaceStatus = WORKSPACE_STATUS.active,
   }: PushOptions = {},
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     fetch,
     async () => await pushCall(entityId, workspaceStatus),
+  );
+
+/** Graph as a push meets it whose connection is removed before its first request. */
+const graphWithoutConnection = (): typeof globalThis.fetch =>
+  Object.assign(
+    async () => {
+      await testDb
+        .delete(sharepointConnections)
+        .where(
+          and(
+            eq(sharepointConnections.organizationId, ids.orgA),
+            eq(sharepointConnections.userId, ids.userA1),
+          ),
+        );
+      return Response.json(
+        { error: { code: "InvalidAuthenticationToken" } },
+        { status: 401 },
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect },
   );
 
 /** "Check for changes" inside the caller's fetch scope. */
@@ -266,7 +287,7 @@ const checkForChangesCall = async (entityId: SafeId<"entity">) =>
 
 /** "Check for changes": the document takes the file if it changed. */
 const checkForChanges = async (entityId: SafeId<"entity">) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () => await checkForChangesCall(entityId),
   );
@@ -297,7 +318,7 @@ const pushCallWith = async (
   return async (now = new Date(testClock.now())) =>
     (
       await pushLinkedDocument({
-        accessToken: ACCESS_TOKEN,
+        graphAccess: GRAPH_ACCESS,
         link,
         version: { id: versionId, bytes: fakeGraphBytes(TAGS.original.cTag) },
         writer: {
@@ -318,7 +339,7 @@ const pushWith = async (
   recognise: RecognisePush,
   afterRead?: () => Promise<void>,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     await pushCallWith(entityId, recognise, afterRead),
   );
@@ -925,7 +946,7 @@ describe("pushing a document to its file", () => {
       keyIncludes: before.yjsSnapshotFileId,
     });
     const caller = new AbortController();
-    const pushing = withTestFetch(
+    const pushing = withOutboundTestFetch(
       graph.fetch,
       async () =>
         await pushSharepointLink.handler(
@@ -1207,9 +1228,7 @@ describe("pushing a document to its file", () => {
     }
 
     expect(
-      events
-        .slice(recordedBefore)
-        .map(({ metadata }) => metadata?.["operation"]),
+      events.slice(recordedBefore).map(({ metadata }) => metadata?.operation),
     ).not.toContain("sharepoint_sync_conflict_recorded");
     expect(await conflictsOf(entityId)).toMatchObject([
       { remoteVersionId: null, status: "open" },
@@ -1458,6 +1477,39 @@ describe("pushing a document to its file", () => {
       status: SHAREPOINT_FILE_LINK_STATUS.inSync,
       syncedVersionId: before.syncedVersionId,
     });
+  });
+
+  test("without its connection it answers so and settles its attempt; connected again it writes", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(
+      await push(entityId, { fetch: graphWithoutConnection() }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toEqual([
+      {
+        status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+        baseEtag: TAGS.original.eTag,
+        pushedEtag: null,
+        errorCode: SHAREPOINT_WRITE_REFUSAL.upstream,
+      },
+    ]);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: before.syncedVersionId,
+      remoteEtag: before.remoteEtag,
+    });
+
+    await connectSharepointMember(fixture, ids.userA1);
+    await grantWrite();
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
   });
 
   test("two pushes at once write the file once", async () => {
@@ -1799,7 +1851,7 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    await withTestFetch(interleaving, async () => {
+    await withOutboundTestFetch(interleaving, async () => {
       expect(await pushCall(entityId)).toMatchObject({ result: "pushed" });
       // The first push recorded the file SharePoint stored for it while the
       // second was uploading.
@@ -1883,7 +1935,7 @@ describe("a write whose answer never came", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    const outcome = await withTestFetch(
+    const outcome = await withOutboundTestFetch(
       throttleRestart,
       await pushCallWith(entityId, () => PUSH_ORIGIN.ours),
     );
@@ -1968,6 +2020,29 @@ describe("a write whose answer never came", () => {
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
     ]);
+  });
+
+  test("a push that cannot settle an earlier attempt without its connection answers so", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    await seedStartedAttempt(entityId, anHourAgo());
+
+    const refusal = refusalOf(
+      await push(entityId, { fetch: graphWithoutConnection() }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.started, errorCode: null },
+    ]);
+
+    await connectSharepointMember(fixture, ids.userA1);
+    await grantWrite();
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
   });
 
   test("after a crash past the upload, a recognised write converges without writing again", async () => {
@@ -2075,7 +2150,7 @@ describe("a write whose answer never came", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    const outcomes = await withTestFetch(staged, async () => {
+    const outcomes = await withOutboundTestFetch(staged, async () => {
       const running = calls.map(async (call) => await call());
       const first = await Promise.race(running);
       answered.release();

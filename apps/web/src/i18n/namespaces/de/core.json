@@ -212,8 +212,73 @@
     "email": "E-Mail",
     "empty": "Leer",
     "emptyScreen": {
-      "letUsKnowAt": "Schreiben Sie uns an",
-      "needHelp": "Brauchen Sie Hilfe?"
+      "example": "Beispiel",
+      "scenes": {
+        "clauses": {
+          "before": "Der Lieferant liefert die Ware innerhalb von 30 Tagen nach der Bestellung.",
+          "courts": {
+            "name": "Gerichtsstand",
+            "text": "Für alle Streitigkeiten sind die Gerichte in Brno zuständig."
+          },
+          "liability": {
+            "text": "Insgesamt ist die Haftung des Lieferanten auf 15 % des Kaufpreises begrenzt."
+          },
+          "secrecy": {
+            "name": "Vertraulichkeit",
+            "text": "Jede Partei behandelt die Informationen der anderen fünf Jahre lang vertraulich."
+          }
+        },
+        "contacts": {
+          "amira": "Anwältin der Gegenpartei in der Akte Vltava",
+          "eva": "Mandantin in den Akten Meridian und Harbour und auf 3 Rechnungen",
+          "lukas": "Zeuge in der Akte Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Insgesamt ist die <hit>Haftung des Lieferanten auf 15 % des Kaufpreises begrenzt</hit>.",
+            "notice": "Jede Partei kann diesen Vertrag <hit>mit einer Frist von drei Monaten kündigen</hit>."
+          },
+          "cap": "Haftungsbegrenzung",
+          "nda": {
+            "cap": "Bei einem Verstoß gegen die Vertraulichkeit ist die <hit>Haftung nicht begrenzt</hit>.",
+            "notice": "Die Geheimhaltungsvereinbarung ist <hit>mit einer Frist von 30 Tagen kündbar</hit>."
+          },
+          "notice": "Kündigungsfrist",
+          "search": "Dokumente durchsuchen"
+        },
+        "invoices": {
+          "call": "Telefonat mit dem Mandanten",
+          "draft": "Entwurf der Berufung",
+          "number": "Rechnung {number}",
+          "review": "Vertragsprüfung"
+        },
+        "matters": {
+          "deadline": "Berufung einlegen",
+          "deadlineWhen": "Frist bis {date}",
+          "documentsMore": "und {count, plural, one {# weiteres Dokument} other {# weitere Dokumente}}",
+          "invoicePaid": "Bezahlt am {date}",
+          "invoices": "Rechnungen",
+          "time": "Zeit",
+          "timeThisMonth": "Diesen Monat erfasst"
+        },
+        "templates": {
+          "client": "Wer ist der Mandant?",
+          "fee": "Wie wird abgerechnet?",
+          "feeFixed": "Pauschal",
+          "feeHourly": "Nach Stunden",
+          "fixed": "Der Mandant zahlt ein Pauschalhonorar von <amount></amount>.",
+          "hourly": "Der Mandant zahlt <amount></amount> für jede Arbeitsstunde.",
+          "parties": "Dieser Vertrag wird mit <client></client> geschlossen.",
+          "title": "Dienstleistungsvertrag"
+        },
+        "workflows": {
+          "approve": "Genehmigen",
+          "compare": "3 Klauseln weichen von Ihrem Standard ab",
+          "read": "Die NDA wurde gelesen",
+          "saved": "In der Akte gespeichert",
+          "yourTurn": "Ihre Genehmigung"
+        }
+      }
     },
     "enterConfirmationPhrase": "Geben Sie den Bestätigungstext ein.",
     "enterContactMethod": "Geben Sie die Kontaktdaten ein.",
@@ -596,6 +661,7 @@
       "deeplKeyRejected": "Der gespeicherte DeepL-Schlüssel wurde abgelehnt. Ersetzen Sie ihn in den Organisationseinstellungen.",
       "deeplQuotaExceeded": "Das DeepL-Zeichenkontingent dieser Organisation ist aufgebraucht.",
       "disposableEmailNotAllowed": "Temporäre E-Mail-Adressen sind nicht zulässig. Verwenden Sie eine dauerhafte E-Mail-Adresse.",
+      "documentMaskOverLimit": "Dieses Dokument ist für die Anzahl der Begriffe auf der Liste Ihrer Organisation zu lang. Entfernen Sie Begriffe, die Sie nicht mehr benötigen, oder teilen Sie das Dokument auf.",
       "encryptedContent": "Der Inhalt verschlüsselter Dokumente kann nicht extrahiert werden. Entfernen Sie das Passwort aus der Datei und versuchen Sie es erneut.",
       "filePropertyTypeImmutable": "Der Typ einer Dateieigenschaft kann nicht geändert werden. Behalten Sie den bestehenden Typ bei; erstellen Sie für andere Werte eine benutzerdefinierte Eigenschaft.",
       "fileSecurityRejected": "Die Datei wurde von einer Sicherheitsprüfung abgelehnt. Entfernen Sie den beanstandeten Inhalt und laden Sie eine bereinigte Kopie hoch.",

@@ -13,6 +13,8 @@ import type { BrowserExtensionStatus } from "@stll/api-contract";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 import { sha256Hex as legacyHex } from "@stll/sha256/node";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -92,7 +94,7 @@ const FULL_TOOL_AVAILABILITY = {
   docxEditMode: "manual",
   templateAuthoring: true,
   documentReview: true,
-  webResearch: true,
+  webResearch: "search_and_fetch",
   folioAgentDocTools: true,
   library: false,
   subagents: false,
@@ -187,7 +189,7 @@ describe("browser extension line in the chat prompt", () => {
             docxEditMode: null,
             templateAuthoring: false,
             documentReview: false,
-            webResearch: false,
+            webResearch: "none",
             folioAgentDocTools: false,
             library: false,
             subagents: false,
@@ -313,6 +315,31 @@ describe("reader marks in the prompt", () => {
     expect(formatted).toContain("first half second half");
   });
 
+  test("passes a stored annotation quote containing U+FFFC through unchanged", () => {
+    const quote = `decision passage ${OBJECT_SIGN} verbatim`;
+    const formatted = formatAnnotationsForPrompt(
+      {
+        rows: [
+          {
+            ...highlight,
+            blockAnchorId: "p-3",
+            endOffset: quote.length,
+            id: "annotation-sign",
+            quote,
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+        ],
+        total: 1,
+      },
+      [paragraph("p-3", quote)],
+    );
+
+    expect(formatted).toContain(quote);
+    expect(formatted).not.toContain("[stella: text missing here");
+  });
+
   test("names the anchor a re-parse moved the words to, never the stored one", () => {
     // Made when "przepisy ustawy." was its own paragraph p-2; the re-parse
     // joined it to the paragraph before, so p-2 now names the next one.
@@ -432,6 +459,7 @@ describe("active statute prompt", () => {
     versionValidTo: null,
     expressionKind: "consolidation",
     windowDisposition: "effective",
+    windowDispositionBasis: null,
   } as const;
 
   const provision = (anchor: string, chars: number) => [
@@ -514,6 +542,23 @@ describe("active statute prompt", () => {
       expect(prompt).not.toContain("This wording applies from");
     }
 
+    const undated = [
+      { basis: "missing-end", end: "an end on a day it does not state" },
+      { basis: null, end: "no end" },
+    ] as const;
+    for (const { basis, end } of undated) {
+      expect(
+        buildActiveStatutePrompt({
+          ...ACT,
+          fulltext: "",
+          selection,
+          versionValidTo: null,
+          windowDisposition: "invalid-window",
+          windowDispositionBasis: basis,
+        }),
+      ).toContain(`The publisher states this window: 2024-01-01 to ${end}.`);
+    }
+
     const promulgated = buildActiveStatutePrompt({
       ...ACT,
       expressionKind: "promulgated",
@@ -555,6 +600,47 @@ describe("active statute prompt", () => {
 
     expect(prompt).toContain("The act follows in full");
     expect(prompt).not.toContain("not all of it");
+  });
+
+  test("never calls an act complete where words of its source are missing", () => {
+    const prompt = promptFor({
+      blocks: [
+        ...provision("par_1", 40),
+        {
+          anchorId: "par_1-odst_2",
+          id: "p-par_1-odst_2",
+          type: "paragraph",
+          inlines: [
+            { type: "text", text: "The rate is " },
+            textGapInline({ kind: "formula" }),
+          ],
+          plainText: `The rate is ${OBJECT_SIGN}`,
+        },
+      ],
+      maxChars: 5000,
+    });
+
+    expect(prompt).not.toContain("The act follows in full");
+    expect(prompt).toContain(
+      'Places in the text below, each marked "[stella: text missing here ...]": 1. Places in the rest of the act: 0.',
+    );
+    expect(prompt).toContain("[stella: text missing here (formula)");
+    expect(prompt).not.toContain(OBJECT_SIGN);
+  });
+
+  test("leaves flat fulltext unchanged when no parsed blocks exist", () => {
+    const prompt = buildActiveStatutePrompt({
+      ...ACT,
+      fulltext: `Flat text ${OBJECT_SIGN} stays as stored.`,
+      selection: selectStatuteProvisions({
+        annotatedAnchorIds: [],
+        blocks: [],
+        maxChars: 5000,
+      }),
+    });
+
+    expect(prompt).toContain(`Flat text ${OBJECT_SIGN} stays as stored.`);
+    expect(prompt).not.toContain("[stella: text missing here");
   });
 
   test("tells the model to ask by designation when provisions were left out", () => {
@@ -1088,7 +1174,7 @@ describe("chat prompt builders", () => {
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch: false,
+      webResearch: "none",
       folioAgentDocTools: false,
       library: false,
       subagents: false,
@@ -1124,7 +1210,7 @@ describe("chat prompt builders", () => {
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch: false,
+      webResearch: "none",
       folioAgentDocTools: false,
       library: false,
       subagents: true,
@@ -1312,6 +1398,7 @@ describe("chat prompt builders", () => {
     });
     const extended = appendAnonymizedModeHintToChatSafePrompt(
       prompt.safeLayers,
+      { type: "cloud" },
     );
 
     // The hint joins the organization layer; the static layer is untouched.
@@ -2073,7 +2160,7 @@ describe("system prompt tool-reference guard", () => {
     "create-document",
     "suggest_changes",
   ]);
-  // Web research tools: registered only when `webResearch` is true.
+  // Web research tools: registered according to `webResearch` ("none" | "search" | "search_and_fetch").
   const WEB_RESEARCH_TOOL_NAMES = new Set([
     WEB_SEARCH_TOOL_NAME,
     FETCH_URL_TOOL_NAME,
@@ -2157,7 +2244,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: true,
       documentReview: true,
-      webResearch: true,
+      webResearch: "search_and_fetch",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2166,7 +2253,16 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: true,
       documentReview: true,
-      webResearch: false,
+      webResearch: "search",
+      folioAgentDocTools: true,
+      library: false,
+      subagents: false,
+    },
+    {
+      docxEditMode: "manual",
+      templateAuthoring: true,
+      documentReview: true,
+      webResearch: "none",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2175,7 +2271,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: false,
       documentReview: false,
-      webResearch: true,
+      webResearch: "search_and_fetch",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2184,7 +2280,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: false,
       documentReview: false,
-      webResearch: false,
+      webResearch: "none",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2194,10 +2290,12 @@ describe("system prompt tool-reference guard", () => {
   test("every tool named in the prompt is registered for that config", () => {
     for (const availability of AVAILABILITY_MATRIX) {
       const registered = new Set(ALWAYS_REGISTERED_TOOL_NAMES);
-      if (availability.webResearch) {
+      if (availability.webResearch === "search_and_fetch") {
         for (const name of WEB_RESEARCH_TOOL_NAMES) {
           registered.add(name);
         }
+      } else if (availability.webResearch === "search") {
+        registered.add(WEB_SEARCH_TOOL_NAME);
       }
       if (availability.templateAuthoring) {
         registered.add(TEMPLATE_AUTHORING_TOOL_NAME);
@@ -2526,7 +2624,19 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: true,
       documentReview: true,
-      webResearch: false,
+      webResearch: "search",
+      folioAgentDocTools: true,
+      library: false,
+      subagents: false,
+    })) {
+      expect(prompt).toContain(`\`${WEB_SEARCH_TOOL_NAME}\``);
+      expect(prompt).not.toContain(FETCH_URL_TOOL_NAME);
+    }
+    for (const prompt of buildAssembledPrompts({
+      docxEditMode: "manual",
+      templateAuthoring: true,
+      documentReview: true,
+      webResearch: "none",
       folioAgentDocTools: true,
       library: false,
       subagents: false,
@@ -2551,7 +2661,7 @@ describe("system prompt tool-reference guard", () => {
       docxEditMode: "manual",
       templateAuthoring: false,
       documentReview: false,
-      webResearch: true,
+      webResearch: "search_and_fetch",
       folioAgentDocTools: true,
       library: false,
       subagents: false,

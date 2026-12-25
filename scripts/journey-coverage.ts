@@ -7,7 +7,9 @@
 //
 // `workflow-evidence.ts` runs the check. A journey states which screens and
 // queues it covers. The resources it writes are read from its required
-// evidence, so a journey cannot claim a write it never proves.
+// evidence, so a journey cannot claim a write it never proves. What no browser
+// journey can cover counts as covered while `journey-free-surfaces.ts` finds
+// it so in the sources.
 
 import { panic } from "better-result";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -38,6 +40,7 @@ import {
   parseJourneyException,
   parseJourneyGaps,
 } from "./journey-exceptions";
+import { journeyFreeSurfaces } from "./journey-free-surfaces";
 
 const CATALOG = "docs/capability-coverage.md";
 const ROUTES = "apps/web/src/routes/";
@@ -165,16 +168,18 @@ export const coverageFailures = ({
     if (covered.has(surface)) {
       if (Object.hasOwn(gaps, surface)) {
         failures.push(
-          `A journey covers ${surface}: run bun scripts/journey-coverage.ts --write`,
+          `${surface} is covered: run bun scripts/journey-coverage.ts --write`,
         );
       }
       if (excepted.has(surface)) {
         failures.push(
-          `A journey covers ${surface}: remove it from its exception in ${EXCEPTIONS}`,
+          `${surface} is covered: remove it from its exception in ${EXCEPTIONS}`,
         );
       }
     } else if (wasCovered(surface)) {
-      failures.push(`Restore the journey that covers ${surface}`);
+      failures.push(
+        `${surface} was covered: restore its journey, or add one now that it needs one`,
+      );
     } else if (Object.hasOwn(gaps, surface)) {
       if (base !== undefined && base.gaps[surface] !== gaps[surface]) {
         failures.push(
@@ -270,7 +275,7 @@ const currentState = () => {
       })),
       kinds: WRITE_KINDS,
       routes: writeRoutes(catalog),
-    }),
+    }).union(new Set(journeyFreeSurfaces())),
     gaps: readGaps(),
     exceptions: readJourneyExceptions(),
   };

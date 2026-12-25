@@ -438,6 +438,7 @@
       "sent": "Praegune versioon salvestati SharePointi või OneDrive'i.",
       "status": {
         "accessLost": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei saa faili enam avada.",
+        "checkMissed": "Viimane kontroll ei saanud faili lugeda, seega ei pruugi dokument olla ajakohane. stella proovib uuesti.",
         "inSync": "Sünkroonis",
         "nobody": "Ei kontrollita",
         "notInSharepoint": "Praegune versioon pole veel SharePointis ega OneDrive'is.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
-      "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
+      "description": "Pange selle toimiku dokumendid siia, et neis koos otsida, neid võrrelda ja üle vaadata.",
       "title": "Laadige üles esimesed dokumendid"
     },
     "emptyGroup": "Selles rühmas pole ridu.",
     "emptyMatters": {
-      "description": "Looge toimik, et korraldada dokumendid, kontaktid, ülesanded ja tiimi tegevus ühes kohas.",
+      "description": "Kõik ühe kliendi juhtumi kohta ühes kohas: dokumendid, tähtajad, aeg ja arved.",
       "title": "Looge esimene toimik"
     },
     "entitiesCount": "{count, plural, one {# element} other {# elementi}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Sobivaid liikmeid pole"
     },
     "lists": {
-      "alreadyVerified": "See kirje on juba kontrollitud.",
-      "selectColumnToAdd": "Valige lisatav veerg."
+      "addColumn": "Lisa veerg",
+      "addDate": "Lisa kuupäev",
+      "addDocument": "Lisa dokument",
+      "addEntry": "Lisa kirje",
+      "addSection": "Lisa jaotis",
+      "archived": "Loend arhiveeritud",
+      "changeFailed": "Loendit ei õnnestunud muuta",
+      "checked": "Kontrollis",
+      "dates": {
+        "due": "Tähtaeg {date}",
+        "happened": "Kuupäev: {date}",
+        "saveFailed": "Kuupäeva ei õnnestunud salvestada"
+      },
+      "emptySection": "Siin pole veel ühtegi kirjet",
+      "entries": "{count, plural, one {# kirje} other {# kirjet}}",
+      "entriesChecked": "Kontrollitud {checked, number}/{count, number}",
+      "fillIn": "Täida dokumentide põhjal",
+      "markChecked": "Märgi kontrollituks",
+      "newList": "Uus loend",
+      "otherEntries": "Muud kirjed",
+      "proofAndHistory": "Tõendid ja ajalugu",
+      "section": "Vali jaotis",
+      "selectColumnToAdd": "Valige lisatav veerg.",
+      "start": {
+        "description": "Iga kirje võib viidata leheküljele, mis seda tõendab.",
+        "facts": {
+          "description": "stella leiab need teie dokumentidest",
+          "name": "Juhtumi faktid",
+          "title": "Faktid ja nende tõendid"
+        },
+        "open": {
+          "description": "Tühi loend mis tahes kirjete jaoks",
+          "title": "Midagi muud"
+        },
+        "questions": {
+          "description": "Mida on veel vaja välja selgitada",
+          "title": "Lahtised küsimused"
+        },
+        "requirements": {
+          "description": "Due diligence’i või tehingu lõpuleviimise jaoks",
+          "name": "Nõuded",
+          "title": "Kontrollitavad nõuded"
+        },
+        "timeline": {
+          "description": "Juhtum ajateljel",
+          "name": "Ajatelg",
+          "title": "Mis juhtus ja millal"
+        },
+        "title": "Mida soovite jälgida?"
+      }
     },
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Tagasi sirvimisrežiimi",
       "evidence": "Põhjendus",
+      "hiddenText": {
+        "heading": "Peidetud tekst",
+        "hide": "Peida tekst",
+        "noneFound": "Peidetud teksti ei leitud. See kontroll ei näita, kas dokument on ehtne.",
+        "notChecked": {
+          "encrypted": "Selles failis ei saanud peidetud teksti kontrollida, sest fail on parooliga kaitstud. Laadige üles paroolita koopia.",
+          "tooComplex": "Selles failis ei saanud peidetud teksti kontrollida, sest fail on liiga keerukas. Võrrelge tehisintellekti vastuseid lehekülgede endiga.",
+          "unfinished": "Selles failis ei saanud peidetud teksti kontrollida, sest kontroll kestis liiga kaua. Võrrelge tehisintellekti vastuseid lehekülgede endiga.",
+          "unreadable": "Selles failis ei saanud peidetud teksti kontrollida, sest faili sisu ei saanud lugeda. Laadige fail uuesti üles või küsige teist koopiat."
+        },
+        "notYetChecked": "Peidetud teksti pole veel kontrollitud.",
+        "onPage": "Leheküljel {page} on teksti, mida pole näha. stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
+        "onPages": "{count, plural, one {# leheküljel on teksti, mida pole näha.} other {# leheküljel on teksti, mida pole näha.}} stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
+        "reasons": {
+          "clipped": "Raami servast ära lõigatud",
+          "covered": "Muu elemendi all",
+          "layerOff": "Väljalülitatud kihil",
+          "noContrast": "Taustaga sama värvi",
+          "notDrawn": "Failis olemas, kuid leheküljele joonistamata",
+          "outsidePage": "Väljaspool lehekülje serva",
+          "tooSmall": "Lugemiseks liiga väike"
+        },
+        "unlisted": "{count, plural, one {Veel # lõik pole loendis.} other {Veel # lõiku pole loendis.}}"
+      },
       "incorrectPassword": "Vale parool. Proovige uuesti.",
       "nextPage": "Järgmine leht",
       "pageEditor": {

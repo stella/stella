@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use super::harness::{
   FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports, JournaledRun,
-  RunSink,
+  RunSink, ServedAccount,
 };
 use super::journal::{
   Change, Decision, Journal, RunRecord, SharedJournal, run_of, seq_of,
@@ -65,8 +65,11 @@ pub(crate) struct Authorized {
 }
 
 pub(crate) trait RunnerAuth: Send + Sync + 'static {
-  /// The account to connect as, or `None` when no account is linked.
+  /// The account to connect as, or `None` when it is not linked.
   fn authorize(&self) -> BoxFuture<'_, Result<Option<Authorized>, String>>;
+  /// The API refused this computer or its account: whether agents may still
+  /// work here is worth asking now.
+  fn refused(&self) {}
 }
 
 /// Opens the journal of one account. Runs on a blocking thread: opening may
@@ -129,6 +132,10 @@ pub(crate) struct RunnerParts {
 enum Ended {
   Stopped,
   SignedOut,
+  /// The credential no longer authorizes this desktop; it must link again.
+  CredentialRevoked,
+  /// The API does not serve agents to this account now.
+  Refused,
   Woke,
   GoingAway {
     after: Option<Duration>,
@@ -138,6 +145,8 @@ enum Ended {
     current: Option<u32>,
   },
   Replaced,
+  /// The API asked us to wait before trying again (e.g. 429/503 Retry-After).
+  RetryAfter(Duration),
   Failed,
 }
 
@@ -230,6 +239,15 @@ impl Runner {
           self.publish(RunnerState::SignedOut);
           self.config.timing.signed_out_retry
         }
+        Ended::CredentialRevoked => {
+          self.auth.refused();
+          self.publish(RunnerState::SignedOut);
+          self.config.timing.signed_out_retry
+        }
+        Ended::Refused => {
+          self.auth.refused();
+          self.next_delay()
+        }
         Ended::Woke => Duration::ZERO,
         Ended::GoingAway { after } => after.unwrap_or_else(|| self.next_delay()),
         Ended::UpgradeRequired { minimum, current } => {
@@ -245,6 +263,7 @@ impl Runner {
           self.park().await;
           break;
         }
+        Ended::RetryAfter(wait) => wait,
         Ended::Failed => self.next_delay(),
       };
       let signed_out = *self.state.borrow() == RunnerState::SignedOut;
@@ -361,7 +380,10 @@ impl Runner {
       }
     };
     self.ensure_journal(&authorized.namespace).await;
-    self.host.connecting(&authorized.api_base_url);
+    self.host.connecting(ServedAccount {
+      namespace: &authorized.namespace,
+      api_base_url: &authorized.api_base_url,
+    });
     Ok(authorized)
   }
 
@@ -425,7 +447,28 @@ impl Runner {
       Ok(Ok(socket)) => socket,
       Ok(Err(error)) => {
         log_connect_error(&error);
-        return Ended::Failed;
+        return match error {
+          UpgradeError::Refused {
+            status,
+            body,
+            retry_after,
+          } => {
+            match crate::server_answer::classify_bytes(status, &HeaderMap::new(), &body)
+            {
+              crate::server_answer::ServerAnswer::CredentialRefused => {
+                Ended::CredentialRevoked
+              }
+              crate::server_answer::ServerAnswer::Forbidden => Ended::Refused,
+              crate::server_answer::ServerAnswer::RateLimited { .. }
+              | crate::server_answer::ServerAnswer::Retryable { .. }
+              | crate::server_answer::ServerAnswer::DeviceProofRefused
+              | crate::server_answer::ServerAnswer::Rejected { .. } => {
+                retry_after.map_or(Ended::Failed, Ended::RetryAfter)
+              }
+            }
+          }
+          UpgradeError::Request(_) | UpgradeError::Unaccepted => Ended::Failed,
+        };
       }
       Err(_elapsed) => {
         tracing::warn!("desktop runner connection timed out");
@@ -654,9 +697,10 @@ impl Runner {
       let run_id = record.run_id().to_owned();
       let Some(&ack_seq) = resume.get(&run_id) else {
         // The API dropped the run: stop it here too and forget it. Nothing
-        // resends this stop, so one the host does not take is only logged.
-        if !record.cancelled {
-          let _not_taken: Forwarded = self.host.cancel(&run_id);
+        // resends this stop, so a run whose stop the host did not take stays
+        // held, and the next connection stops it.
+        if !record.cancelled && self.host.cancel(&run_id).is_err() {
+          return Err(());
         }
         self.tokens.remove(&run_id);
         self.site_grants.remove(&run_id);
@@ -1053,8 +1097,8 @@ fn closed(frame: Option<&CloseFrame>, notices: &Notices) -> Ended {
       current: notices.upgrade.map(|(_, current)| current),
     },
     Some(CloseCode::Superseded) => Ended::Replaced,
-    // The credential no longer authorizes this desktop; it must link again.
-    Some(CloseCode::CredentialRevoked) => Ended::SignedOut,
+    Some(CloseCode::CredentialRevoked) => Ended::CredentialRevoked,
+    Some(CloseCode::FeatureDisabled) => Ended::Refused,
     None if code == Some(POLICY_VIOLATION_CODE) => {
       // The reason is one of the contract's fixed values.
       let reason = frame.map(|frame| frame.reason.as_str()).unwrap_or_default();
@@ -1155,7 +1199,7 @@ async fn read_failed(socket: &mut Socket, error: &tungstenite::Error) -> Ended {
 /// Logs the kind only: the request's URL and headers carry tokens.
 fn log_connect_error(error: &UpgradeError) {
   match error {
-    UpgradeError::Refused(status) => {
+    UpgradeError::Refused { status, .. } => {
       tracing::warn!(status = %status, "desktop runner socket refused");
     }
     UpgradeError::Unaccepted => {

@@ -45,8 +45,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { professionalUseOptions, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { PresentationPrefsProvider } =
   await import("@/lib/account/presentation-prefs/provider");
 const { defaultPresentationPrefs } =

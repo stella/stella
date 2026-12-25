@@ -7,6 +7,7 @@ const tags = {
   aiEdit: "@core-docx-ai-edit",
   aiAccept: "@core-docx-ai-accept",
   aiAcceptReplay: "@core-docx-ai-accept-replay",
+  aiAcceptUnsaved: "@core-docx-ai-accept-unsaved",
   aiReview: "@core-docx-ai-review",
   allMarkup: "@core-docx-all-markup",
   simpleMarkup: "@core-docx-simple-markup",
@@ -48,6 +49,12 @@ const approved = ["send", "entity", "download", "versions"] as const;
 
 export const documentsArea = {
   tags,
+  covers: {
+    [tags.translateDocument]: {
+      screens: ["/workspaces/$workspaceId/$viewId/document"],
+      queues: ["document-translation-runs"],
+    },
+  },
   required: {
     [tags.close]: published,
     [tags.fullscreen]: published,
@@ -83,6 +90,17 @@ export const documentsArea = {
     [tags.unchanged]: ["finalize", "versions", "entity", "download"],
     [tags.aiAccept]: acceptedDecision,
     [tags.aiAcceptReplay]: acceptedDecision,
+    [tags.aiAcceptUnsaved]: [
+      "send",
+      "propose",
+      "pending-suggestions",
+      "resolve-proposal",
+      "navigation",
+      "pending-suggestions",
+      "versions",
+      "entity",
+      "download",
+    ],
     [tags.aiReview]: [
       "send",
       "propose",

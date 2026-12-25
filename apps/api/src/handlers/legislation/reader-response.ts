@@ -48,6 +48,14 @@ import type {
   LegislationAmendmentStoredCoverage,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
+import {
+  otherGapsResponse,
+  placedGapsResponse,
+  projectOtherGaps,
+  projectPlacedGaps,
+  projectTextGaps,
+  textGapsResponse,
+} from "@/api/lib/legal-search/text-gap-response";
 import { LIMITS } from "@/api/lib/limits";
 import {
   boundedString,
@@ -589,6 +597,10 @@ const foundProvisionHistoryItemSchema = v.object({
    */
   wordingChange: v.picklist(PROVISION_WORDING_CHANGES),
   text: boundedString(readerTextBytes.provisionText),
+  /** Where in `text` words of the source are missing. */
+  gaps: placedGapsResponse(readerTextBytes.provisionText),
+  /** Words missing from the rest of the provision, or from the whole act. */
+  otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
   /**
    * Wording outside the read subdivision that governs it; see
    * `governingWording` in `@stll/legal-ast/provision-preview`.
@@ -599,6 +611,7 @@ const foundProvisionHistoryItemSchema = v.object({
         anchor: boundedString(readerTextBytes.anchor),
         position: v.picklist(GOVERNING_WORDING_POSITIONS),
         text: boundedString(readerTextBytes.provisionText),
+        gaps: placedGapsResponse(readerTextBytes.provisionText),
       }),
     ),
     v.maxLength(LIMITS.legislationGoverningTextMax),
@@ -641,7 +654,11 @@ const provisionPreviewResponseEntries = {
     v.maxLength(PREVIEW_HEADING_MAX),
   ),
   heading: v.union([
-    v.object({ id: boundedString(readerTextBytes.blockId), ...headingFields }),
+    v.object({
+      id: boundedString(readerTextBytes.blockId),
+      ...headingFields,
+      gaps: textGapsResponse(readerTextBytes.heading),
+    }),
     v.null(),
   ]),
   blocks: v.pipe(
@@ -650,6 +667,7 @@ const provisionPreviewResponseEntries = {
         id: boundedString(readerTextBytes.blockId),
         anchorId: boundedString(readerTextBytes.anchor),
         text: boundedString(readerTextBytes.previewText),
+        gaps: textGapsResponse(readerTextBytes.previewText),
       }),
     ),
     v.maxLength(PREVIEW_BLOCK_MAX),
@@ -762,13 +780,24 @@ const projectHistoryVersion = (row: HistoryItem) => ({
   ),
 });
 
+/** A bounded text and its gaps, cut together. */
+const servedWording = ({
+  gaps,
+  text: whole,
+}: Pick<FoundHistoryItem, "gaps" | "text">) => {
+  const textBytes = readerTextBytes.provisionText;
+  const text = truncateTextBytes(whole, textBytes);
+  return { text, ...projectPlacedGaps({ gaps, text, textBytes }) };
+};
+
 const projectFoundProvisionHistoryItem = (
   row: FoundHistoryItem,
 ): FoundHistoryItem => ({
   ...projectHistoryVersion(row),
   status: row.status,
   wordingChange: row.wordingChange,
-  text: truncateTextBytes(row.text, readerTextBytes.provisionText),
+  ...servedWording(row),
+  ...projectOtherGaps(row.otherGaps, LIMITS.legislationOtherTextGapsMax),
   ...(row.governingTextTruncated === true ||
   row.governingText.length > LIMITS.legislationGoverningTextMax
     ? { governingTextTruncated: true as const }
@@ -778,7 +807,7 @@ const projectFoundProvisionHistoryItem = (
     .map((wording) => ({
       anchor: truncateTextBytes(wording.anchor, readerTextBytes.anchor),
       position: wording.position,
-      text: truncateTextBytes(wording.text, readerTextBytes.provisionText),
+      ...servedWording(wording),
     })),
 });
 
@@ -787,6 +816,14 @@ type PreviewTransport = v.InferOutput<
 >;
 type PreviewProjectionInput = ProvisionPreview &
   Omit<PreviewTransport, keyof ProvisionPreview>;
+
+const servedPreviewText = (
+  { gaps, text: whole }: ProvisionPreview["blocks"][number],
+  textBytes: number,
+) => {
+  const text = truncateTextBytes(whole, textBytes);
+  return { text, ...projectTextGaps({ gaps, text, textBytes }) };
+};
 
 export const projectProvisionPreview = (preview: PreviewProjectionInput) =>
   ({
@@ -812,14 +849,11 @@ export const projectProvisionPreview = (preview: PreviewProjectionInput) =>
               preview.heading.anchorId,
               readerTextBytes.anchor,
             ),
-            text: truncateTextBytes(
-              preview.heading.text,
-              readerTextBytes.heading,
-            ),
+            ...servedPreviewText(preview.heading, readerTextBytes.heading),
           },
     blocks: preview.blocks.slice(0, PREVIEW_BLOCK_MAX).map((block) => ({
       id: truncateTextBytes(block.id, readerTextBytes.blockId),
       anchorId: truncateTextBytes(block.anchorId, readerTextBytes.anchor),
-      text: truncateTextBytes(block.text, readerTextBytes.previewText),
+      ...servedPreviewText(block, readerTextBytes.previewText),
     })),
   }) satisfies PreviewTransport & v.InferInput<typeof provisionPreviewOutput>;

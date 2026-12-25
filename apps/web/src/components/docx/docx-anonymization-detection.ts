@@ -1,6 +1,7 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { panic } from "better-result";
 
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
@@ -19,11 +20,16 @@ type StartAnonymizationDetectionOptions = {
     text: string;
     workspaceId: string;
     excludedCanonicals: readonly string[];
-  }) => Promise<{ pairs: readonly { original: string; label: string }[] }>;
+    listedTerms: readonly ListedTerm[];
+  }) => Promise<
+    Record<"listed" | "pairs", readonly { original: string; label: string }[]>
+  >;
   fieldId: string;
   onDetected: (terms: FolioAnonymizationTerm[]) => void;
   /** Read on every run so allowlist changes apply without a restart. */
   readExcludedCanonicals: () => readonly string[];
+  /** Read on every run, like the exclusions. */
+  readListedTerms: () => readonly ListedTerm[];
   /** The live editor view; only its current document is read. */
   view: { readonly state: { readonly doc: PMNode } };
   workspaceId: string;
@@ -122,6 +128,7 @@ export const startAnonymizationDetection = ({
   fieldId,
   onDetected,
   readExcludedCanonicals,
+  readListedTerms,
   view,
   workspaceId,
 }: StartAnonymizationDetectionOptions): AnonymizationDetection => {
@@ -168,12 +175,15 @@ export const startAnonymizationDetection = ({
   const readDetectionInput = () => {
     const text = readText();
     const excludedCanonicals = readExcludedCanonicals();
+    const listedTerms = readListedTerms();
     return {
       text,
       excludedCanonicals,
+      listedTerms,
       cacheKey: buildAnonymizationDetectionKey({
         text,
         excludedCanonicals,
+        listedTerms,
       }),
     };
   };
@@ -193,7 +203,8 @@ export const startAnonymizationDetection = ({
     if (requestStatus === "running") {
       return false;
     }
-    const { text, excludedCanonicals, cacheKey } = readDetectionInput();
+    const { text, excludedCanonicals, listedTerms, cacheKey } =
+      readDetectionInput();
     if (cacheKey === failedKey) {
       setStatus("error");
       return false;
@@ -223,6 +234,7 @@ export const startAnonymizationDetection = ({
       text,
       workspaceId,
       excludedCanonicals,
+      listedTerms,
     })
       .then((result) => {
         requestStatus = "idle";
@@ -240,7 +252,9 @@ export const startAnonymizationDetection = ({
         }
         lastDeliveredKey = cacheKey;
         failedKey = null;
-        onDetected(dedupeDetectedAnonymizationTerms(result.pairs));
+        onDetected(
+          dedupeDetectedAnonymizationTerms([...result.listed, ...result.pairs]),
+        );
         setStatus("ready");
         return;
       })

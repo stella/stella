@@ -33,12 +33,13 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
+import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
@@ -441,6 +442,54 @@ const correctInvoiceKey = (workspaceId: string, invoiceId: string) => [
   "correctInvoice",
 ];
 
+/**
+ * Creates the credit note and the new draft. A retry repeats the unconfirmed
+ * request with its day, also after the dialog or the page was left.
+ */
+const useCorrectInvoice = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
+  const user = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit(
+    correctInvoiceKey(workspaceId, invoice.id),
+  );
+  return resourceMutation({
+    mutation: "correctInvoice",
+    queryClient,
+    mutationFn: async (variables: { workspaceId: string }) => {
+      const today = await readOrganizationToday(queryClient, {
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      });
+      return unwrapApiResponse(
+        await submit.runDated({
+          operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
+          day: { type: "automatic", today },
+          body: {},
+          send: async (_payload, replay) =>
+            await invokeCapability(
+              "invoices.corrections.create",
+              async (request) =>
+                api
+                  .invoices({
+                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
+                  .corrections.post(
+                    { creditNoteDate: replay.day },
+                    {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key": replay.headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
+                    },
+                  ),
+            ),
+        }),
+      );
+    },
+  });
+};
+
 const CorrectInvoiceDialog = ({
   invoice,
   open,
@@ -476,38 +525,10 @@ const CorrectInvoiceForm = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  const correctKey = correctInvoiceKey(workspaceId, invoice.id);
-  const flight = useSharedFlight(correctKey);
-  const submit = useIdempotentSubmit(correctKey);
+  const flight = useSharedFlight(correctInvoiceKey(workspaceId, invoice.id));
+  const correctInvoice = useCorrectInvoice({ invoice, workspaceId });
   const number = invoice.invoiceNumber ?? "";
 
-  const correctInvoice = resourceMutation({
-    mutation: "correctInvoice",
-    queryClient,
-    mutationFn: async (variables: { workspaceId: string }) =>
-      unwrapApiResponse(
-        await submit.run({
-          operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
-          body: { creditNoteDate: localISODate() },
-          send: async (payload, replay) =>
-            await invokeCapability(
-              "invoices.corrections.create",
-              async (request) =>
-                api
-                  .invoices({
-                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
-                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
-                  .corrections.post(payload, {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key": replay.headers["Idempotency-Key"],
-                      ...request.headers,
-                    },
-                  }),
-            ),
-        }),
-      ),
-  });
   const correct = useMutation({
     mutationFn: correctInvoice,
     onSuccess: async (corrected) => {

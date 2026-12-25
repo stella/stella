@@ -712,7 +712,10 @@ const statuteQueryReferences = (
 /**
  * When each act stops being in force: the end of its last version under any
  * title, since a court can keep using a name after the act took another. An
- * act with an open version has no end. Null when there are too many to read.
+ * act with an open version has no end. A version whose source states no end
+ * day counts as one without an end: null is the safe answer here, since an
+ * unknown end must not rule the act out for a citation.
+ * Null when there are too many to read.
  */
 const validityEndsOf = async (
   tx: LegislationReadTransaction,

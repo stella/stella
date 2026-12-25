@@ -85,9 +85,9 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
-import { localISODate } from "@/lib/local-iso-date";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -140,6 +140,7 @@ const TaskDetailPanelContent = ({
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const { id: userId, activeOrganizationId } = useAuthenticatedUser();
+  const isPast = useIsPastOrganizationDay();
 
   const {
     data: task,
@@ -185,6 +186,7 @@ const TaskDetailPanelContent = ({
   const updateMutation = useMutation({
     mutationFn: async (update: TaskUpdate) =>
       await saveTask({ update, workspaceId, entityId: update.taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -257,6 +259,7 @@ const TaskDetailPanelContent = ({
     scope: workflowScope,
     mutationFn: async (update: WorkflowUpdate) =>
       await saveWorkflow({ update, workspaceId, entityId: taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -587,7 +590,7 @@ const TaskDetailPanelContent = ({
     dueDateISO &&
     currentStatus !== "done" &&
     currentStatus !== "cancelled" &&
-    dueDateISO < localISODate();
+    isPast(dueDateISO);
 
   // Drop assignees/links whose related record is null (e.g. a deleted user or
   // entity) so downstream components can rely on a non-null relation.
@@ -617,7 +620,7 @@ const TaskDetailPanelContent = ({
     hardDeadlineDate.length > 0 &&
     workflow?.status !== "completed" &&
     workflow?.status !== "cancelled" &&
-    hardDeadlineDate < localISODate();
+    isPast(hardDeadlineDate);
   const sourceLabel = (() => {
     if (!workflow) {
       return "";
@@ -712,6 +715,7 @@ const TaskDetailPanelContent = ({
 
           <MetadataRow label={t("dueDate")}>
             <DatePickerPopover
+              day="organization"
               isOverdue={isOverdue === true}
               onChange={handleDueDateChange}
               value={
@@ -756,6 +760,7 @@ const TaskDetailPanelContent = ({
 
               <MetadataRow label={t("hardDeadline")}>
                 <DatePickerPopover
+                  day="organization"
                   isOverdue={hardDeadlineOverdue}
                   onChange={(next) =>
                     workflowMutation.mutate(

@@ -10,6 +10,7 @@ const WORKER_DIR_ENV = "STELLA_WORKER_DIR";
 // so the image smoke probe (scripts/image-smoke.ts) verifies exactly the set
 // the runtime can load.
 export const RUNTIME_WORKER_FILES = {
+  documentMask: "document-mask-worker.js",
   extraction: "extraction-worker.js",
   officeEvidence: "office-evidence-worker.js",
   ocrLocal: "ocr-local-worker.js",

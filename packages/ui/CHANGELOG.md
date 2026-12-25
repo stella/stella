@@ -1,5 +1,48 @@
 # @stll/ui
 
+## 0.133.0
+
+### Minor Changes
+
+- [#12558](https://github.com/stella/stella/pull/12558) [`b728cda`](https://github.com/stella/stella/commit/b728cda9eca159faac531da7bacf432f875b551e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A settings section's name stands a size above its rows, and its description takes a line of its own under the name and the action.
+
+- [#12405](https://github.com/stella/stella/pull/12405) [`b70ab46`](https://github.com/stella/stella/commit/b70ab461a098e8cdca6ef85093c6485b7e826243) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `useClockReading` in `@stll/ui/effects` returns what a function makes of the current time, such as a calendar day, and redraws only when that answer changes. `useNow` also updates when the window regains focus.
+
+- [#12553](https://github.com/stella/stella/pull/12553) [`c788f1b`](https://github.com/stella/stella/commit/c788f1bba538c53128be78cff46f1e7b3728ce57) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SetupDocument` can end with its marked clause: `clauseAfter` is optional.
+
+- [#12576](https://github.com/stella/stella/pull/12576) [`6daf8e9`](https://github.com/stella/stella/commit/6daf8e9fb8d14a52c57557a892f52333c139958e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `LandingLayout` keeps one or two columns to the width of the box above them; three still take the full width. `LandingEmpty` is a plain line without a dashed frame.
+
+- [#12524](https://github.com/stella/stella/pull/12524) [`99f78e6`](https://github.com/stella/stella/commit/99f78e6ae8044ab9aee9e268e63524c18a2a75bd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewDecisionActions` takes an `acceptDisabledReason`: accepting is off and says why, while the way out stays open.
+
+- [#12522](https://github.com/stella/stella/pull/12522) [`35da9a2`](https://github.com/stella/stella/commit/35da9a27d673f0ba0778ca38b96bc224222f4ff8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `FindInTableIcon`, a lens over lines of text, for finding a word in the table on screen.
+
+- [#12488](https://github.com/stella/stella/pull/12488) [`568aa35`](https://github.com/stella/stella/commit/568aa350fbc1d762699d53407a1fc5ed21fbbe91) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every sidebar entry in place between the icon rail and the open sidebar: rows keep their height, group labels keep their room, and labels and badges fade in once there is space. `NotificationBellTrigger` and `NotificationPanel` take a `placement`: an icon in a `toolbar`, or a named row in the `sidebar`.
+
+### Patch Changes
+
+- [#12508](https://github.com/stella/stella/pull/12508) [`d8410d6`](https://github.com/stella/stella/commit/d8410d6416de2ddf3c4f34fc4f701c294fc43550) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/theme.css` ships with every stylesheet it imports, at the path it imports it from.
+
+## 0.132.0
+
+### Minor Changes
+
+- [#12361](https://github.com/stella/stella/pull/12361) [`2f7b89c`](https://github.com/stella/stella/commit/2f7b89cc459f3e614556f7d6c3d364a441c46b11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ScrollAreaContent` tells a scroll area when its content grows, so its fading edge and its thumb follow.
+
+- [#12441](https://github.com/stella/stella/pull/12441) [`8ca627f`](https://github.com/stella/stella/commit/8ca627fcace54af72830584b4d3bf7ae8fb13ef5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the parts every setup screen is built from: `setup-frame` (the title with its reason, and the brand's glass a picture stands on), `setup-screen` (a footer with one main action), `setup-choice` (one question with a few answers that each say what they mean), `setup-stage` (the pieces of a picture of the product), `setup-cover` and `setup-arrival` (the first screen of a narrow surface and its picture, on the web and in React Native), `icon-row` (the one row for features, apps and permissions) and `setup-screen-checks`, which measures a rendered setup screen in a Playwright test.
+
+  Removed from `./icons`: `CornerDownLeftIcon` and `TerminalIcon`.
+
+- [#12422](https://github.com/stella/stella/pull/12422) [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InlineRenameInput` requires an `aria-label`: it replaces the text it renames,
+  so nothing else names the field.
+
+- [#12457](https://github.com/stella/stella/pull/12457) [`b645657`](https://github.com/stella/stella/commit/b645657d7b084771530f1a94c82e2200b311305f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewCommentNote` takes a `quote` shown above its text, and sets the text in the foreground colour.
+
+### Patch Changes
+
+- [#12442](https://github.com/stella/stella/pull/12442) [`8d115af`](https://github.com/stella/stella/commit/8d115af0b106fa37929a527bbda04fff3019af79) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let `useKeyedState` start over for any replaced resource, not only a ref
+
+- [#12458](https://github.com/stella/stella/pull/12458) [`7a416de`](https://github.com/stella/stella/commit/7a416debc675bc74f867596c6f48d0a11d3b3a7f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep every line of a dialog title clear of the close button in the corner
+
 ## 0.131.0
 
 ### Minor Changes

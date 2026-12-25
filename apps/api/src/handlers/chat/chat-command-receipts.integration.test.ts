@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
@@ -10,7 +10,7 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import { createTestState } from "@stll/test-state";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db";
 import {
   chatCommandReceipts,
   chatMessages,
@@ -24,9 +24,13 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { answerRefusedChatCommand } from "@/api/handlers/chat/chat-command-receipts";
 import type { IncomingActiveFile } from "@/api/handlers/chat/chat-schema";
+import type { ResponseHeaders } from "@/api/http/context";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { sweepChatCommandReceipts } from "@/api/lib/scheduler/tasks/chat-command-receipt-retention";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
@@ -40,12 +44,13 @@ import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetchInterceptor } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   connectSharepointMember,
   currentDocumentFile,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -156,6 +161,105 @@ const replayed = {
   },
   status: "rejected",
 } as const;
+
+type CommandContext = ReturnType<typeof commandSend>;
+
+/** The command the answer says no attempt of was accepted. */
+const notAcceptedOf = ({ set }: CommandContext) =>
+  set.headers[CHAT_RESPONSE_HEADER.commandNotAccepted];
+
+/** Refusals from checks that run before the send reads its receipt. */
+const EARLY_REFUSALS = [
+  {
+    check: "the route's own checks",
+    refuse: (ctx: CommandContext) => {
+      Object.assign(ctx, {
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+        }),
+      });
+    },
+    status: 503,
+  },
+  {
+    check: "the send's check of its matters",
+    refuse: (ctx: CommandContext) => {
+      ctx.body.forwardedProps.contextMatterIds = [ids.wsB1];
+    },
+    status: 403,
+  },
+] as const;
+
+describe("a send refused before its receipt is read", () => {
+  test.each(EARLY_REFUSALS)(
+    "by $check, names its command when no attempt was accepted",
+    async ({ refuse, status }) => {
+      const harness = createApprovalHarness({
+        model: installScriptedProvider({ testState }),
+        ids,
+        safeDb,
+        scopedDb,
+        testDb,
+      });
+      const threadId = newThreadId();
+      const commandId = Bun.randomUUIDv7();
+      try {
+        const ctx = commandSend({
+          commandId,
+          harness,
+          messageId: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          threadId,
+        });
+        refuse(ctx);
+        expect(await harness.send(ctx)).toMatchObject({
+          rejection: { code: status },
+          status: "rejected",
+        });
+        expect(notAcceptedOf(ctx)).toBe(commandId);
+        expect(ctx.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBeUndefined();
+        expect(await receiptOf(commandId)).toEqual([]);
+      } finally {
+        await harness.close();
+      }
+    },
+  );
+
+  test.each(EARLY_REFUSALS)(
+    "by $check, is answered with the turn an earlier attempt started",
+    async ({ refuse }) => {
+      const harness = createApprovalHarness({
+        model: installScriptedProvider({ testState }),
+        ids,
+        safeDb,
+        scopedDb,
+        testDb,
+      });
+      const threadId = newThreadId();
+      const commandId = Bun.randomUUIDv7();
+      const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+      try {
+        harness.script(threadId, [
+          { finishReason: "stop", text: "It runs for a year.", type: "text" },
+        ]);
+        const first = commandSend({ commandId, harness, messageId, threadId });
+        expect(await harness.send(first)).toEqual({ status: "streamed" });
+        expect(notAcceptedOf(first)).toBeUndefined();
+        const turnId =
+          (await turnsOf(threadId)).at(0)?.id ??
+          panic("The send stored no turn");
+
+        const retry = commandSend({ commandId, harness, messageId, threadId });
+        refuse(retry);
+        expect(await harness.send(retry)).toEqual(replayed);
+        expect(retry.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId);
+        expect(notAcceptedOf(retry)).toBeUndefined();
+        expect(await turnsOf(threadId)).toHaveLength(1);
+      } finally {
+        await harness.close();
+      }
+    },
+  );
+});
 
 describe("a send retried under its command id", () => {
   test("is answered with the first attempt's turn and starts no other", async () => {
@@ -360,6 +464,7 @@ describe("a send retried under its command id", () => {
         status: "rejected",
       });
       expect(reused.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBeUndefined();
+      expect(notAcceptedOf(reused)).toBe(commandId);
       expect(await messagesOf(otherThreadId)).toEqual([]);
       expect(await turnsOf(otherThreadId)).toEqual([]);
     } finally {
@@ -450,7 +555,7 @@ describe("a send retried under its command id", () => {
       supportsDocxEdits: true,
     };
     const toGraph = async <T>(operation: () => Promise<T>) =>
-      await withTestFetchInterceptor(
+      await withOutboundTestFetchInterceptor(
         async (input, init, delegate) =>
           new URL(input instanceof Request ? input.url : String(input))
             .hostname === "graph.microsoft.com"
@@ -635,5 +740,38 @@ describe("the receipt sweep", () => {
     } finally {
       await harness.close();
     }
+  });
+});
+
+describe("the refusal of a command", () => {
+  const command = { commandId: Bun.randomUUIDv7(), type: "send" } as const;
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  const unreadable: SafeDb = async <T>() =>
+    Result.err<T, SafeDbError>(
+      new DatabaseError({ message: "The database is away" }),
+    );
+
+  test("says nothing of a receipt it cannot read", async () => {
+    const headers: ResponseHeaders = {};
+    expect(
+      await answerRefusedChatCommand({
+        command,
+        headers,
+        safeDb: unreadable,
+        threadId,
+      }),
+    ).toBeUndefined();
+    expect(headers).toEqual({});
+  });
+
+  test("leaves an attempt accepted before it failed to its turn header", async () => {
+    const headers: ResponseHeaders = {
+      [CHAT_RESPONSE_HEADER.turnId]: Bun.randomUUIDv7(),
+    };
+    const accepted = { ...headers };
+    expect(
+      await answerRefusedChatCommand({ command, headers, safeDb, threadId }),
+    ).toBeUndefined();
+    expect(headers).toEqual(accepted);
   });
 });

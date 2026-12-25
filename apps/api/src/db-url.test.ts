@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   hasSecureDatabaseTransport,
+  resolveDatabasePasswordSecret,
   resolveDatabaseUrl,
   resolveMaintenanceDatabase,
 } from "@/api/db-url";
@@ -13,6 +14,52 @@ const components = {
   DB_PASSWORD: "pw",
   DB_NAME: "appdb",
 };
+
+describe("resolveDatabasePasswordSecret", () => {
+  const url = "postgres://appuser:pw@db.example:5432/appdb?sslmode=require";
+  const resolve = (secretArn: string | undefined) =>
+    resolveDatabasePasswordSecret({
+      ...components,
+      DB_PASSWORD_SECRET_ARN: secretArn,
+    });
+
+  test.each([undefined, "", " "])("is absent without an ARN: %p", (arn) => {
+    expect(resolve(arn)).toBe(undefined);
+  });
+
+  test.each([
+    ["arn:aws:secretsmanager:eu-west-1:123456789012:secret:login", "eu-west-1"],
+    [
+      "arn:aws:secretsmanager:eu-central-2:123456789012:secret:rds!db-0a1b-XyZ123",
+      "eu-central-2",
+    ],
+    [
+      "arn:aws-us-gov:secretsmanager:us-gov-west-1:123456789012:secret:login",
+      "us-gov-west-1",
+    ],
+  ])("takes the region of %s", (secretArn, region) => {
+    expect(resolve(secretArn)).toEqual({ secretArn, region, url });
+  });
+
+  test.each([
+    "login",
+    "arn:aws:s3:eu-west-1:123456789012:secret:login",
+    "arn:aws-cn:secretsmanager:cn-north-1:123456789012:secret:login",
+    "arn:aws:secretsmanager:-:123456789012:secret:login",
+  ])("refuses %s", (secretArn) => {
+    expect(() => resolve(secretArn)).toThrow("not the ARN of a secret");
+  });
+
+  test("refuses a database URL without a login", () => {
+    expect(() =>
+      resolveDatabasePasswordSecret({
+        DATABASE_URL: "postgres://db.example/appdb",
+        DB_PASSWORD_SECRET_ARN:
+          "arn:aws:secretsmanager:eu-west-1:123456789012:secret:login",
+      }),
+    ).toThrow("needs a database URL with a login");
+  });
+});
 
 describe("resolveMaintenanceDatabase", () => {
   const deployed = {

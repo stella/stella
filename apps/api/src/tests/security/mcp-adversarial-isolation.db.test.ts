@@ -6,7 +6,7 @@
  * `tool-outputs.db.test.ts` by driving the production MCP request context
  * (`buildMcpSecurityPrincipal` -> `resolveMemberAuthorization`,
  * `createMcpOperationDatabases`, `loadAccessibleMcpWorkspaces`,
- * `filterUsableMcpWorkspaces`) across eight
+ * `filterUsableMcpWorkspaces`) across nine
  * adversarial boundaries:
  *
  * 1. Cross-tenant (Org A owner -> Org B resources across all DB-backed tools)
@@ -20,6 +20,8 @@
  *    call without a chat)
  * 7. Memories a run saves (another organization, colleague or matter)
  * 8. Live revocation after matter-assignment removal
+ * 9. The organization's library books (another organization, a key without the
+ *    permission, and a run bound to another organization)
  */
 
 import {
@@ -33,12 +35,14 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
+import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   aiMemories,
   entities,
@@ -47,6 +51,7 @@ import {
   INVOICE_STATUS,
   invoiceLines,
   invoices,
+  libraryWorks,
   properties,
   timeEntries,
   workspaceMembers,
@@ -57,7 +62,6 @@ import { envBase } from "@/api/env-base";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
@@ -66,6 +70,8 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { agentRunScopes } from "@/api/mcp/agent-run-token";
 import { extractMcpSession } from "@/api/mcp/auth";
 import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
+import type { McpMode } from "@/api/mcp/constants";
+import type { McpRequestResources } from "@/api/mcp/context";
 import {
   handleMcpToolCall,
   type McpCallToolName,
@@ -81,7 +87,9 @@ import {
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { seedLibraryBook } from "@/api/tests/helpers/library-book";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import { buildMcpSecurityPrincipal } from "@/api/tests/security/principal";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -186,6 +194,23 @@ const buildContext = async (
       ? {}
       : { tokenWorkspaceIds: options.tokenWorkspaceIds }),
   });
+
+/** The context of a request whose token carries these claims. */
+const buildTokenContext = async (
+  claims: Parameters<typeof extractMcpSession>[0],
+) => {
+  const session = extractMcpSession(claims).unwrap();
+  return await buildMcpSecurityPrincipal({
+    credential: session.credential,
+    db: testDb,
+    grantedScopes: session.scopes,
+    organizationId: toSafeId<"organization">(session.organizationId),
+    tokenWorkspaceIds: session.workspaceIds?.map((id) =>
+      toSafeId<"workspace">(id),
+    ),
+    userId: toSafeId<"user">(session.userId),
+  });
+};
 
 type CallOptions = {
   tokenWorkspaceIds?: readonly SafeId<"workspace">[];
@@ -1225,8 +1250,6 @@ describe("MCP adversarial runtime isolation", () => {
 
   describe("3. Token-scoped workspace narrowing (tokenWorkspaceIds)", () => {
     test("a file delivery text read requires a live upload owned by the caller and visible source matter", async () => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-      onTestFinished(() => resetWorkAdmissionForTesting());
       const {
         ownerA,
         ownerB,
@@ -1324,8 +1347,6 @@ describe("MCP adversarial runtime isolation", () => {
     });
 
     test("save_document refuses a delivery URL it did not issue to the caller before reading storage", async () => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-      onTestFinished(() => resetWorkAdmissionForTesting());
       const { ownerA, ownerB, matterA_accessible } = fx;
       const bytes = await minimalDocx(
         "<w:p><w:r><w:t>Delivered agreement</w:t></w:r></w:p>",
@@ -1392,8 +1413,6 @@ describe("MCP adversarial runtime isolation", () => {
     });
 
     test("save_document saves a delivered file as a new version only where the caller may write that document", async () => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-      onTestFinished(() => resetWorkAdmissionForTesting());
       const { ownerA, ownerB, collabA, matterA_accessible, docA_arch } = fx;
       const store = startFakeS3();
       const uploadIds: SafeId<"fileComparisonUpload">[] = [];
@@ -1994,35 +2013,24 @@ describe("MCP adversarial runtime isolation", () => {
     };
 
     /** The one query every case asks, from a run's chat or, without one, an outside client. */
-    const search = async (actor: Actor, run?: ChatRun, scope?: "matter") => {
-      const session = extractMcpSession({
-        sub: actor.userId,
-        org_id: actor.organizationId,
-        scope: "stella:read stella:chat",
-        ...(run === undefined
-          ? { client_id: "outside-client", iat: 1_767_225_600 }
-          : {
-              purpose: AGENT_RUN_TOKEN_PURPOSE,
-              run_id: run.runId,
-              workspace_ids: run.matterIds,
-            }),
-      }).unwrap();
-      return await handleMcpToolCall({
+    const search = async (actor: Actor, run?: ChatRun, scope?: "matter") =>
+      await handleMcpToolCall({
         mode: run === undefined ? "advanced" : "default",
         toolName: "search_memory",
         args: { query: QUERY, ...(scope === undefined ? {} : { scope }) },
-        context: await buildMcpSecurityPrincipal({
-          credential: session.credential,
-          db: testDb,
-          grantedScopes: session.scopes,
-          organizationId: actor.organizationId,
-          tokenWorkspaceIds: session.workspaceIds?.map((id) =>
-            toSafeId<"workspace">(id),
-          ),
-          userId: actor.userId,
+        context: await buildTokenContext({
+          sub: actor.userId,
+          org_id: actor.organizationId,
+          scope: "stella:read stella:chat",
+          ...(run === undefined
+            ? { client_id: "outside-client", iat: 1_767_225_600 }
+            : {
+                purpose: AGENT_RUN_TOKEN_PURPOSE,
+                run_id: run.runId,
+                workspace_ids: run.matterIds,
+              }),
         }),
       });
-    };
 
     const found = async (actor: Actor, run?: ChatRun, scope?: "matter") => {
       const result = await search(actor, run, scope);
@@ -2345,6 +2353,305 @@ describe("MCP adversarial runtime isolation", () => {
         await callTool(fx.ownerA, "read_document", { document_id: fx.docA1 }),
         "control: ownerA read_document(docA1) after memberA removal",
       );
+    });
+  });
+
+  describe("9. The organization's library books", () => {
+    // Firm A's books hold these words; nothing of firm B's does.
+    const TITLE = "Quillwort Commentary";
+    const HEADING = "Sandpiper clauses";
+    const WORD = "marlinspike";
+    const FIRM_A_WORDS = /quillwort|sandpiper|marlinspike/iu;
+    const ABSENT_WORD = "nonesuch";
+    const OLD_BOOK_B = "Beta Old Handbook";
+    /** One more than a page of the book list holds. */
+    const SHELF_A = 26;
+    const desktopId = Bun.randomUUIDv7();
+
+    type Book = Awaited<ReturnType<typeof seedLibraryBook>>;
+    type Caller = { context: McpRequestResources; mode: McpMode };
+
+    let ready: Book;
+    let queued: Book;
+    let handbookB: Book;
+    /** One person, a member of both firms. */
+    let bothInA: Actor;
+    let bothInB: Actor;
+
+    const answeredHits = v.object({
+      hits: v.array(
+        v.object({ sectionId: v.string(), readFrom: v.nullable(v.string()) }),
+      ),
+      editionsNotProcessedYet: v.number(),
+      editionsWithoutText: v.number(),
+    });
+    const answeredBooks = v.object({
+      books: v.array(v.object({ title: v.string() })),
+      nextCursor: v.nullable(v.string()),
+    });
+
+    testState.beforeAll(async () => {
+      const scopedDb = transactionScopedDb(testDb);
+      const ofFirmA = {
+        organizationId: fx.orgA,
+        scopedDb,
+        userId: fx.ownerA.userId,
+      };
+      ready = await seedLibraryBook({
+        ...ofFirmA,
+        title: TITLE,
+        revisions: [
+          [{ title: HEADING, plainText: `The former ${WORD} rule.` }],
+          [
+            {
+              title: HEADING,
+              plainText: `${"Rent is due monthly. ".repeat(40)}The ${WORD} penalty is due.`,
+            },
+          ],
+        ],
+      });
+      queued = await seedLibraryBook({
+        ...ofFirmA,
+        title: `${TITLE}, new edition`,
+        revisions: [[]],
+        state: "queued",
+      });
+      handbookB = await seedLibraryBook({
+        organizationId: fx.orgB,
+        scopedDb,
+        userId: fx.ownerB.userId,
+        title: "Beta Handbook",
+        revisions: [[{ title: "Terms", plainText: "The beta terms." }]],
+      });
+      await testDb.insert(libraryWorks).values([
+        ...Array.from({ length: SHELF_A }, (_, index) => ({
+          id: createSafeId<"libraryWork">(),
+          organizationId: fx.orgA,
+          title: `Quillwort shelf ${String(index)}`,
+          createdBy: fx.ownerA.userId,
+          updatedAt: FIXED_CREATED_AT,
+        })),
+        {
+          id: createSafeId<"libraryWork">(),
+          organizationId: fx.orgB,
+          title: OLD_BOOK_B,
+          createdBy: fx.ownerB.userId,
+          updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        },
+      ]);
+
+      bothInA = await addOrgMember(fx.orgA, "Alpha and Beta", "member");
+      bothInB = { ...bothInA, organizationId: fx.orgB };
+      await testDb.insert(member).values({
+        id: mintAuthProviderIdValue(),
+        organizationId: fx.orgB,
+        userId: bothInB.userId,
+        role: "member",
+        createdAt: FIXED_CREATED_AT,
+      });
+      for (const owner of [bothInA, bothInB]) {
+        await seedComputer(testDb, { desktopId, owner });
+      }
+    });
+
+    const asClient = async (actor: Actor): Promise<Caller> => ({
+      context: await buildContext(actor),
+      mode: "advanced",
+    });
+
+    /** A run of `chatOf`'s chat, its token bound to `actor`'s organization. */
+    const asRun = async (actor: Actor, chatOf = actor): Promise<Caller> => {
+      const { runId } = await seedChatRun(testDb, {
+        desktopId,
+        owner: chatOf,
+        tokenMatterIds: [],
+      });
+      return {
+        context: await buildTokenContext({
+          sub: actor.userId,
+          org_id: actor.organizationId,
+          scope: agentRunScopes("desktop_chat").join(" "),
+          purpose: AGENT_RUN_TOKEN_PURPOSE,
+          run_id: runId,
+          workspace_ids: [],
+        }),
+        mode: "default",
+      };
+    };
+
+    /** Reads past the row policies: only a query's own filter narrows it. */
+    const pastRowPolicies = ({ context, mode }: Caller): Caller => ({
+      context: {
+        ...context,
+        safeDb: safeDbFromScoped(transactionScopedDb(testDb)),
+      },
+      mode,
+    });
+
+    const search = async (
+      caller: Caller,
+      args: { query?: string; edition_id?: string; cursor?: string },
+    ) =>
+      await handleMcpToolCall({ ...caller, toolName: "search_library", args });
+
+    const read = async (
+      caller: Caller,
+      args: { section_id: string; cursor?: string },
+    ) =>
+      await handleMcpToolCall({
+        ...caller,
+        toolName: "read_library_section",
+        args,
+      });
+
+    const sectionOf = (book: Book, revision = 0) =>
+      book.sectionIds.at(revision)?.at(0) ??
+      expect.unreachable("The revision has a section");
+
+    /** The cursor firm A gets for the place of `WORD` in its book. */
+    const matchCursor = async () => {
+      const found = await search(await asClient(fx.ownerA), { query: WORD });
+      const { hits } = v.parse(answeredHits, found.structuredContent);
+      expect(hits).toMatchObject([{ sectionId: sectionOf(ready, 1) }]);
+      return (
+        hits.at(0)?.readFrom ?? expect.unreachable("The match has a place")
+      );
+    };
+
+    /** Each id of firm A's books is refused exactly as one nobody has. */
+    const expectUnknownBooks = async (caller: Caller) => {
+      const noEdition = await search(caller, {
+        edition_id: createSafeId<"libraryEdition">(),
+        query: WORD,
+      });
+      expectDenied(noEdition, "search_library(no such edition)");
+      for (const { editionId } of [ready, queued]) {
+        const refused = await search(caller, {
+          edition_id: editionId,
+          query: WORD,
+        });
+        expect(refused).toEqual(noEdition);
+      }
+
+      const noSection = await read(caller, {
+        section_id: createSafeId<"librarySection">(),
+      });
+      expectDenied(noSection, "read_library_section(no such section)");
+      for (const args of [
+        { section_id: sectionOf(ready, 0) },
+        { section_id: sectionOf(ready, 1) },
+        { section_id: sectionOf(ready, 1), cursor: await matchCursor() },
+      ]) {
+        expect(await read(caller, args)).toEqual(noSection);
+      }
+      expect(JSON.stringify([noEdition, noSection])).not.toMatch(FIRM_A_WORDS);
+
+      const everywhere = await search(caller, { query: WORD });
+      expect(everywhere).toEqual(await search(caller, { query: ABSENT_WORD }));
+      expect(JSON.stringify(everywhere)).not.toMatch(FIRM_A_WORDS);
+    };
+
+    const outsiders: readonly [string, () => Promise<Caller>][] = [
+      [
+        "a member of another organization",
+        async () => await asClient(fx.ownerB),
+      ],
+      [
+        "a colleague's key without the permission",
+        async () => {
+          const { context, mode } = await asClient(fx.memberA);
+          return {
+            context: {
+              ...context,
+              credentialPermissions: { chat: ["create"] },
+            },
+            mode,
+          };
+        },
+      ],
+      [
+        "a run bound to another organization, though its member is in both",
+        async () => await asRun(bothInB),
+      ],
+      [
+        "another organization's token that names this one's run",
+        async () => await asRun(bothInB, bothInA),
+      ],
+    ];
+
+    for (const [label, outsider] of outsiders) {
+      test(`answer ${label} as if they did not exist`, async () => {
+        const caller = await outsider();
+        await expectUnknownBooks(caller);
+        await expectUnknownBooks(pastRowPolicies(caller));
+      });
+    }
+
+    test("are found and read by the organization's own members and runs", async () => {
+      for (const caller of [
+        await asClient(fx.ownerA),
+        await asClient(fx.memberA),
+        await asRun(bothInA),
+      ]) {
+        const found = await search(caller, {
+          edition_id: ready.editionId,
+          query: WORD,
+        });
+        expectAllowed(found, "search_library(own edition)");
+        expect(textOf(found)).toMatch(/quillwort/iu);
+        const section = await read(caller, {
+          section_id: sectionOf(ready, 1),
+          cursor: await matchCursor(),
+        });
+        expectAllowed(section, "read_library_section(own section)");
+        expect(textOf(section)).toContain(WORD);
+      }
+      const own = await read(await asRun(bothInB), {
+        section_id: sectionOf(handbookB),
+      });
+      expectAllowed(own, "read_library_section(firm B's own section)");
+    });
+
+    test("another organization's search neither finds nor counts them", async () => {
+      const request = await asClient(fx.ownerB);
+      for (const caller of [request, pastRowPolicies(request)]) {
+        const found = await search(caller, { query: WORD });
+        expect(v.parse(answeredHits, found.structuredContent)).toEqual({
+          hits: [],
+          editionsNotProcessedYet: 0,
+          editionsWithoutText: 0,
+        });
+      }
+    });
+
+    test("a cursor taken in one organization opens nothing of it in another", async () => {
+      const list = async (caller: Caller, cursor?: string) =>
+        v.parse(
+          answeredBooks,
+          (await search(caller, cursor === undefined ? {} : { cursor }))
+            .structuredContent,
+        );
+      const firmA = await asClient(fx.ownerA);
+      const { nextCursor } = await list(firmA);
+      const cursor =
+        nextCursor ?? expect.unreachable("The list has a 2nd page");
+      expect((await list(firmA, cursor)).books).not.toEqual([]);
+      const fromMatch = await matchCursor();
+
+      const request = await asClient(fx.ownerB);
+      for (const caller of [request, pastRowPolicies(request)]) {
+        // Only firm B's own book that is older than the cursor's place.
+        expect(await list(caller, cursor)).toEqual({
+          books: [{ title: OLD_BOOK_B }],
+          nextCursor: null,
+        });
+        const refused = await read(caller, {
+          section_id: sectionOf(handbookB),
+          cursor: fromMatch,
+        });
+        expectDenied(refused, "read_library_section(firm A's cursor)");
+        expect(textOf(refused)).not.toMatch(FIRM_A_WORDS);
+      }
     });
   });
 });

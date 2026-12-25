@@ -32,6 +32,7 @@ import {
   ECJ_DECISION_PATTERN,
   ECJ_TOTAL_COUNT_QUERY,
   ecjCaseNumber,
+  ecjJoinedCaseNumbers,
   ecjListingIdentity,
   euEcjAdapter as ecjAdapter,
   readDecisionsByCelex,
@@ -147,6 +148,12 @@ describe("ecjCaseNumber", () => {
     { celex: "61978CJ0120", statements: ["Case 120/78."], expected: "120/78" },
     { celex: "61955CJ0008", statements: ["Case 8-55."], expected: "8/55" },
     { celex: "61987CJ0302", statements: ["Věc 302/87."], expected: "302/87" },
+    // Joined cases of one year print the year once.
+    {
+      celex: "61983CJ0172",
+      statements: ["Joined cases 172 and 226/83."],
+      expected: "172/83",
+    },
     // A case still pending in 1989 took the letter.
     {
       celex: "61988CJ0070",
@@ -174,6 +181,147 @@ describe("ecjCaseNumber", () => {
 
   test("keeps the CELEX reading when the publisher states no docket", () => {
     expect(ecjCaseNumber("62024CJ0436", [])).toBe("C-436/24");
+  });
+});
+
+describe("ecjJoinedCaseNumbers", () => {
+  test.each([
+    {
+      caseNumber: "C-615/20",
+      statements: ["Joined Cases C-615/20 and C-671/20."],
+      expected: ["C-671/20"],
+    },
+    // The publisher's other languages, dashes and spacing.
+    {
+      caseNumber: "C-615/20",
+      statements: ["Sujungtos bylos C‑615/20 ir C‑671/20."],
+      expected: ["C-671/20"],
+    },
+    {
+      caseNumber: "T-371/94",
+      statements: ["T-371/94, T-394/94", "Joined cases T-371/94 and T-394/94."],
+      expected: ["T-394/94"],
+    },
+    // Before 1989, and a span whose inner cases are not printed.
+    {
+      caseNumber: "7/56",
+      statements: ["Joined cases 7/56, 3/57 to 7/57."],
+      expected: ["3/57", "7/57"],
+    },
+    { caseNumber: "C-128/22", statements: ["Case C-128/22."], expected: [] },
+    { caseNumber: "C-128/22", statements: [], expected: [] },
+    // Another decision's statement, and the case an appeal was brought against.
+    {
+      caseNumber: "C-128/22",
+      statements: ["Joined Cases C-6/90 and C-9/90."],
+      expected: [],
+    },
+    {
+      caseNumber: "C-185/95",
+      statements: ["Case C-185/95 P, on appeal from T-145/89."],
+      expected: [],
+    },
+  ])(
+    "$caseNumber in $statements → $expected",
+    ({ caseNumber, statements, expected }) => {
+      expect(ecjJoinedCaseNumbers(caseNumber, statements)).toEqual(expected);
+    },
+  );
+
+  // The publisher's own wording of one joined judgment, in its languages.
+  test.each([
+    "Joined Cases C-615/20 and C-671/20",
+    "Verbundene Rechtssachen C-615/20 und C-671/20",
+    "Spojené věci C-615/20 a C-671/20",
+    "C-615/20. és C-671/20. sz. egyesített ügyek",
+    "Sprawy połączone C-615/20 i C-671/20",
+    "Συνεκδικασθείσες υποθέσεις C-615/20 και C-671/20",
+    "Съединени дела C-615/20 и C-671/20",
+    "Cauze conexate C-615/20 și C-671/20",
+    "Kawżi magħquda C-615/20 u C-671/20",
+    "Joined Cases C‑615/20 P, C‑671/20 P-RENV",
+    "Joined cases C-615/20 P(R) and C-671/20 P(R).",
+    "Joined Cases C-615/20 P (R) and C-671/20 P (R)",
+    "Cauzele C‑615/20 P‑DEP-C‑671/20 P‑DEP",
+    "C-615/20. P. és C-671/20. P. sz. egyesített ügyek",
+    "Cauzele conexate C-615/20 P-C-671/20 P",
+    "Cauze conexate C-615/20 până la C-671/20",
+    "Gevoegde zaken C-615/20 tot en met C-671/20",
+    "Joined Cases C-615/20, and C-671/20",
+    "Joined Cases C‑615/20 P‑R and C‑671/20 P‑R",
+  ])("%s", (statement) => {
+    expect(ecjJoinedCaseNumbers("C-615/20", [statement])).toEqual(["C-671/20"]);
+  });
+
+  test("reads every case of a list with procedure letters", () => {
+    expect(
+      ecjJoinedCaseNumbers("C-584/10", [
+        "Joined Cases C‑584/10 P, C‑593/10 P and C‑595/10 P",
+      ]),
+    ).toEqual(["C-593/10", "C-595/10"]);
+  });
+
+  test.each([
+    ["7/56", "Case 7/56 (1957-07-12)"],
+    ["7/56", "Case 7/56, 12-07-57"],
+    ["7/56", "Case 7/56 (no. 12345/57)"],
+    ["1/17", "Opinion 1/17 of 30/04/19"],
+    ["1/17", "Opinion 1/17 (Directive 95/46)"],
+    ["C-12/20", "Case C-12/20 (EEC-1/90)"],
+    ["T-123/20", "Case T-123/20, formerly T-45/19."],
+    ["C-185/95", "Case C-185/95 P, related to C-100/95."],
+    ["C-185/95", "Case C-185/95 P against C-100/95."],
+    ["T-123/20", "Case T-123/20 formerly T-45/19."],
+    ["7/56", "Case 7/56 of 12/07"],
+    ["7/56", "Case 7/56, 1956-57"],
+    ["7/56", "Chamber 2, 7/56"],
+    ["7/56", "12 July 7/56"],
+    // The list speaks of the case it opens with.
+    ["C-9/90", "Joined Cases C-6/90 and C-9/90"],
+  ])("%s has no joined case in: %s", (caseNumber, statement) => {
+    expect(ecjJoinedCaseNumbers(caseNumber, [statement])).toEqual([]);
+  });
+
+  test.each([
+    ["172/83", "Joined cases 172 and 226/83.", ["226/83"]],
+    ["8/66", "Joined cases 8 to 11-66.", ["11/66"]],
+    [
+      "211/83",
+      "Joined cases 211 and 212/83, 77 and 78/84.",
+      ["212/83", "77/84", "78/84"],
+    ],
+    ["7/56", "Case 7/56 of 12 July", []],
+  ])("%s in %s, a year printed once", (caseNumber, statement, expected) => {
+    expect(ecjJoinedCaseNumbers(caseNumber, [statement])).toEqual(expected);
+  });
+
+  // A reading that tried every split of these would never end.
+  test.each([
+    "11-",
+    "11/12-",
+    "11-12, ",
+    "11 - ",
+    "C-1/20-",
+    "C-1/20 P-",
+    "1. P. ",
+    "1 a ",
+  ])("a long run of %p that is no list gives nothing", (piece) => {
+    expect(
+      ecjJoinedCaseNumbers("11/12", [`${piece.repeat(5000)}11 9 x 9`]),
+    ).toEqual([]);
+  });
+
+  test("a long text that is no list gives nothing", () => {
+    const text = `${"T-1/16 P and ".repeat(20_000)}(12.3.2016)`;
+    expect(ecjJoinedCaseNumbers("T-1/16", [text])).toEqual([]);
+  });
+
+  test("stays within what a decision can store", () => {
+    const list = Array.from(
+      { length: 600 },
+      (_, index) => `T-${String(index + 1)}/16`,
+    ).join(", ");
+    expect(ecjJoinedCaseNumbers("T-1/16", [list])).toHaveLength(510);
   });
 });
 

@@ -427,7 +427,7 @@ type ViewRenameEditorProps = {
   onStop: () => void;
 };
 
-const ViewRenameEditor = ({
+export const ViewRenameEditor = ({
   workspaceId,
   view,
   onStop,
@@ -435,12 +435,14 @@ const ViewRenameEditor = ({
   const { id, name } = view;
   const getNamePlaceholder = useViewNamePlaceholder();
   const t = useTranslations();
+  // Text nobody changed is no new name, even after a rename elsewhere.
+  const [openedWith] = useState(name);
   const [renameValue, setRenameValue] = useState(name);
   const updateView = useUpdateView(workspaceId);
 
   const handleRename = () => {
     const trimmed = renameValue.trim();
-    if (trimmed === name) {
+    if (trimmed === openedWith.trim()) {
       onStop();
       setRenameValue(name);
       return;

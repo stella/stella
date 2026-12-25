@@ -1,6 +1,11 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -8,9 +13,14 @@ import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { stellaToast } from "@stll/ui/toast";
 
-import { getMarkdownDraftSyncDecision } from "@/components/inspector/file-tab-panel.logic";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
+import {
+  dropMarkdownDraft,
+  keepMarkdownDraft,
+  markdownDraft,
+  useMarkdownDraft,
+} from "@/components/inspector/markdown-drafts";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -28,7 +38,7 @@ type UseMarkdownFileDraftOptions = {
 
 /**
  * The editable draft of a workspace Markdown file: the server text, the local
- * draft seeded from it, and the save that uploads the draft as a new version.
+ * draft that stands over it, and the save that uploads the draft as a new version.
  */
 export const useMarkdownFileDraft = ({
   filePropertyId,
@@ -44,14 +54,23 @@ export const useMarkdownFileDraft = ({
     ...textFileOptions({ workspaceId: tab.workspaceId, fieldId: tab.id }),
     enabled: isMarkdownDisplay,
   });
-  const [draft, setDraft] = useState("");
-  const [draftSourceFieldId, setDraftSourceFieldId] = useState<string | null>(
-    null,
-  );
   const text = textQuery.data?.text ?? "";
+  const draft = useMarkdownDraft(tab.id) ?? text;
   const isDirty = draft !== text;
-  const [prevSyncKey, setPrevSyncKey] = useState<string | null>(null);
-  const saveMutation = useMutation({
+  const setDraft = (next: string) => {
+    if (next === text) {
+      dropMarkdownDraft(tab.id);
+    } else {
+      keepMarkdownDraft(tab.id, next);
+    }
+  };
+  // Keyed by tab: a panel mounted again during the upload sees it too.
+  const saveKey = ["markdown-draft-save", tab.id];
+  const isSaving = useIsMutating({ mutationKey: saveKey }) > 0;
+  const { mutate: saveDraft } = useMutation({
+    mutationKey: saveKey,
+    // A paused save would lock the text until the connection is back.
+    networkMode: "always",
     mutationFn: async ({
       entityId,
       fileName,
@@ -80,12 +99,21 @@ export const useMarkdownFileDraft = ({
       return unwrapApiResponse(response);
     },
     onSuccess: async (response, variables) => {
+      const latest = markdownDraft(variables.fieldId);
+      dropMarkdownDraft(variables.fieldId);
       replaceFileFieldId(variables.fieldId, {
         id: response.fieldId,
         mimeType: MARKDOWN_MIME_TYPE,
         pdfFileId: null,
         ...(variables.propertyId ? { propertyId: variables.propertyId } : {}),
       });
+      const isOpen = useInspectorTabsStore
+        .getState()
+        .tabs.some(({ id }) => id === response.fieldId);
+      if (isOpen && latest !== undefined && latest !== variables.text) {
+        // Typed during the upload, over the version just saved.
+        keepMarkdownDraft(response.fieldId, latest);
+      }
       stellaToast.add({
         title: t("workspaces.files.versionUploaded"),
         type: "success",
@@ -109,28 +137,6 @@ export const useMarkdownFileDraft = ({
       });
     },
   });
-  const { isPending: isSaving, mutate: saveDraft } = saveMutation;
-
-  const serverText = textQuery.data?.text;
-  const syncKey = `${tab.id}\0${isDirty ? "1" : "0"}\0${isMarkdownDisplay ? "1" : "0"}\0${serverText === undefined ? "u" : `s:${serverText}`}`;
-  if (prevSyncKey !== syncKey) {
-    setPrevSyncKey(syncKey);
-    if (!isMarkdownDisplay) {
-      setDraftSourceFieldId(null);
-    } else {
-      const decision = getMarkdownDraftSyncDecision({
-        fieldId: tab.id,
-        isDirty,
-        isMarkdownDisplay,
-        lastSyncedFieldId: draftSourceFieldId,
-        serverText,
-      });
-      if (decision.type === "sync") {
-        setDraftSourceFieldId(decision.fieldId);
-        setDraft(decision.text);
-      }
-    }
-  }
 
   const discard = () => {
     if (isSaving) {
@@ -140,7 +146,7 @@ export const useMarkdownFileDraft = ({
     setDraft(text);
   };
   const save = () => {
-    if (isSaving) {
+    if (queryClient.isMutating({ mutationKey: saveKey }) > 0) {
       return;
     }
     const currentTab = useInspectorTabsStore
@@ -173,13 +179,13 @@ export const useMarkdownFileDraft = ({
   };
 
   return {
+    currentText: draft,
     discard,
     editorRef,
     isDirty,
     isSaving,
     save,
     setDraft,
-    text,
     textQuery: textQueryState,
   };
 };

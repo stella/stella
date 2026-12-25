@@ -172,9 +172,9 @@ export type ChatQueueHoldWrite =
     };
 
 /**
- * Hold the thread's queue, only while it has queued messages. A hold already
- * there stands until it is released: a member's pause is never replaced by
- * a reason the server finds later, and any hold keeps the queue alike.
+ * Hold the thread's queue, only while it has queued messages. A member's pause
+ * replaces a `computer-away` hold so the queue does not send when the computer
+ * comes back; every other existing hold stands until released.
  */
 export const holdChatQueueOnTx = async ({
   hold,
@@ -215,6 +215,17 @@ export const holdChatQueueOnTx = async ({
   // the owner when a connection with no member writes it.
   // The table is named in the text so the conflict target reads as this
   // table's key, not a chat turn's (scripts/check-online-index-dependencies.ts).
+  const whenHeld =
+    hold.reason === CHAT_QUEUE_HOLD_REASON.member
+      ? sql`DO UPDATE SET
+          user_id = EXCLUDED.user_id,
+          reason = EXCLUDED.reason,
+          turn_id = EXCLUDED.turn_id,
+          queued_message_id = EXCLUDED.queued_message_id,
+          refusal_code = EXCLUDED.refusal_code,
+          created_at = now()
+        WHERE chat_queue_holds.reason = ${CHAT_QUEUE_HOLD_REASON.computerAway}`
+      : sql`DO NOTHING`;
   // audit: skip — a hold records why queued messages wait; the turn or refusal that caused it is recorded where it happened
   await tx.execute(sql`
     INSERT INTO chat_queue_holds (
@@ -233,7 +244,7 @@ export const holdChatQueueOnTx = async ({
       AND EXISTS (
         SELECT 1 FROM ${chatQueuedMessages} q WHERE q.thread_id = ${threadId}
       )
-    ON CONFLICT (thread_id) DO NOTHING
+    ON CONFLICT (thread_id) ${whenHeld}
   `);
 };
 
@@ -262,19 +273,25 @@ export type MemberMessageAdmission =
 
 /**
  * Admit a member's new message, releasing a held queue in the same statement
- * when it is admitted. The caller holds the thread lock and has refused a
- * running turn; a refusal changes nothing.
+ * when it is admitted. When a message with the same id already waits in this
+ * thread's queue, the send is refused as `queued-ahead` and any hold stays
+ * untouched, so the waiting copy and its files remain in the queue. The
+ * caller holds the thread lock and has refused a running turn; a refusal
+ * changes nothing.
  */
 export const admitMemberMessageOnTx = async ({
+  messageId,
   threadId,
   tx,
 }: {
+  messageId: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<MemberMessageAdmission> => {
-  // One statement on the send path: the waiting turn is read once, the hold
-  // is released only when no turn waits, and a queue the statement did not
-  // release was not held.
+  // One statement on the send path: the waiting turn and any queued message
+  // with this id are read once, the hold is released only when neither waits,
+  // and a queue the statement did not release was either not held or already
+  // holds this message id.
   // audit: skip — releasing a hold changes no stored content; the message it admits is audited in this transaction
   const row = executedRows(
     await tx.execute(sql`
@@ -284,14 +301,22 @@ export const admitMemberMessageOnTx = async ({
           WHERE ${chatTurns.threadId} = ${threadId}
             AND ${chatTurns.status} = 'awaiting-user'
         ) AS yes
+      ), same_id AS (
+        SELECT EXISTS (
+          SELECT 1 FROM ${chatQueuedMessages}
+          WHERE ${chatQueuedMessages.threadId} = ${threadId}
+            AND ${chatQueuedMessages.id} = ${messageId}
+        ) AS yes
       ), released AS (
         DELETE FROM ${chatQueueHolds}
         WHERE ${chatQueueHolds.threadId} = ${threadId}
           AND NOT (SELECT yes FROM awaiting)
+          AND NOT (SELECT yes FROM same_id)
         RETURNING ${chatQueueHolds.threadId}
       )
       SELECT
         (SELECT yes FROM awaiting) AS awaiting,
+        (SELECT yes FROM same_id) AS same_id,
         EXISTS (SELECT 1 FROM released) AS released,
         EXISTS (
           SELECT 1 FROM ${chatQueuedMessages}
@@ -305,6 +330,9 @@ export const admitMemberMessageOnTx = async ({
   if (row["awaiting"] === true) {
     return "turn-awaiting-member";
   }
+  if (row["same_id"] === true) {
+    return "queued-ahead";
+  }
   return row["queued"] === true && row["released"] !== true
     ? "queued-ahead"
     : "admitted";
@@ -314,6 +342,7 @@ export const admitMemberMessageOnTx = async ({
 type QueuedChatHead = {
   id: SafeId<"chatMessage">;
   revision: number;
+  userId: string;
   /** The stored send; `parseQueuedChatSend` reads it. */
   request: unknown;
 };
@@ -344,6 +373,7 @@ export const readChatQueueGateOnTx = async ({
       .select({
         id: chatQueuedMessages.id,
         revision: chatQueuedMessages.revision,
+        userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
       })
       .from(chatQueuedMessages)
@@ -382,6 +412,7 @@ export const readChatQueueGateOnTx = async ({
     head: {
       id: head.id,
       revision: head.revision,
+      userId: head.userId,
       request: head.request,
     },
   };
@@ -468,30 +499,104 @@ export const takeQueuedChatMessageOnTx = async ({
   return removed.type === "removed" ? "taken" : "not-due";
 };
 
+/** Whether the thread's queue may be tried by the drain now, and its head. */
+export type DrainableChatQueueHead =
+  | { type: "due"; head: QueuedChatHead }
+  | { type: "computer-away"; head: QueuedChatHead }
+  | { type: "not-due" };
+
 /**
- * Release every queue of the member held because their computer was away:
- * one of their computers just reported. Answers the threads released, which
- * the caller rings; a computer still away holds them again on the next try.
+ * Like `readChatQueueGateOnTx`, but also surfaces a queue held solely for
+ * `computer-away` (with no active turn) so the drain can try routing it and
+ * release the hold only when routing has a definite answer. Every other hold
+ * reason stays closed. The caller holds the thread lock.
  */
-export const releaseComputerAwayHoldsOnTx = async ({
-  organizationId,
+export const readDrainableChatQueueHeadOnTx = async ({
+  threadId,
   tx,
-  userId,
 }: {
-  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
   tx: Transaction;
-  userId: SafeId<"user">;
-}): Promise<SafeId<"chatThread">[]> => {
+}): Promise<DrainableChatQueueHead> => {
+  const head = (
+    await tx
+      .select({
+        id: chatQueuedMessages.id,
+        revision: chatQueuedMessages.revision,
+        userId: chatQueuedMessages.userId,
+        request: chatQueuedMessages.request,
+      })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId))
+      .orderBy(asc(chatQueuedMessages.position))
+      .limit(1)
+  ).at(0);
+  if (head === undefined) {
+    return { type: "not-due" };
+  }
+  const hold = (
+    await tx
+      .select({ reason: chatQueueHolds.reason })
+      .from(chatQueueHolds)
+      .where(eq(chatQueueHolds.threadId, threadId))
+      .limit(1)
+  ).at(0);
+  if (
+    hold !== undefined &&
+    hold.reason !== CHAT_QUEUE_HOLD_REASON.computerAway
+  ) {
+    return { type: "not-due" };
+  }
+  const active = await tx
+    .select({ id: chatTurns.id })
+    .from(chatTurns)
+    .where(
+      and(
+        eq(chatTurns.threadId, threadId),
+        inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+      ),
+    )
+    .limit(1);
+  if (active.length > 0) {
+    return { type: "not-due" };
+  }
+  return hold === undefined
+    ? { type: "due", head }
+    : { type: "computer-away", head };
+};
+
+/**
+ * Release the `computer-away` hold of `threadId` only if `head` at its exact
+ * revision is still the first queued message under a `computer-away` hold with
+ * no active turn. A concurrent release, pause, edit, or turn leaves it alone
+ * and answers `not-due`. The caller holds the thread lock.
+ */
+export const releaseComputerAwayHoldOfHeadOnTx = async ({
+  head,
+  threadId,
+  tx,
+}: {
+  head: DueQueuedChatMessage;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<"released" | "not-due"> => {
+  const gate = await readDrainableChatQueueHeadOnTx({ threadId, tx });
+  if (
+    gate.type !== "computer-away" ||
+    gate.head.id !== head.id ||
+    gate.head.revision !== head.revision
+  ) {
+    return "not-due";
+  }
   // audit: skip — releasing a hold changes no stored content; the queued message it lets go is audited when sent
-  const released = await tx
+  const deleted = await tx
     .delete(chatQueueHolds)
     .where(
       and(
-        eq(chatQueueHolds.organizationId, organizationId),
-        eq(chatQueueHolds.userId, userId),
+        eq(chatQueueHolds.threadId, threadId),
         eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
       ),
     )
     .returning({ threadId: chatQueueHolds.threadId });
-  return released.map(({ threadId }) => threadId);
+  return deleted.length === 1 ? "released" : "not-due";
 };

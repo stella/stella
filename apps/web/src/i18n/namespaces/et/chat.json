@@ -428,6 +428,12 @@
     "extractingContent": "Sisu ekstraktimine…",
     "fileThreadRebound": "Selle faili vestlus alustati juba teises seansis. Teie sõnum säilitati; saatke see uuesti.",
     "fileTooLarge": "Fail ületab {maxSize} piirangu",
+    "filesRefused": {
+      "title": "{count, plural, one {# faili ei lisatud} other {# faili ei lisatud}}",
+      "tooLarge": "Fail võib olla kuni {maxSize} suur.",
+      "tooMany": "Ühele sõnumile saab lisada kuni {count} faili.",
+      "unreadable": "stella ei oska seda tüüpi faile lugeda."
+    },
     "focusSuggestion": "Fookusta soovitus: {topic}",
     "folioCitationFallback": "lk {n}",
     "forkFromHere": "Alusta siit uut vestlust",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "See toimik pole saadaval",
       "older": "Vanemad",
-      "previous7Days": "Eelmised 7 päeva"
+      "previous7Days": "Eelmised 7 päeva",
+      "search": "Otsi vestlusi"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop seoti teie arvutis uuesti, seega see vastus peatus. Saatke see uuesti.",
       "errorRestoring": "Teie arvuti võtab veel failimuudatusi tagasi. Saatke see hetke pärast uuesti.",
       "errorToolsUnavailable": "Teie arvutis töötav programmeerimisagent ei saanud ühendust rakenduse stella tööriistadega, seega seda vastust ei käivitatud. Veenduge, et teie arvuti saab ühenduse rakendusega stella, ning proovige uuesti.",
+      "errorTurnedOff": "Valik „Agendid teie arvutis“ lülitati välja, seega agent peatus. Lülitage see seadetes sisse ja proovige uuesti.",
       "errorUnavailable": "Teie arvuti lõpetas selle vastuse töötlemise. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
+      "errorUnlinked": "Teie arvuti ühendus rakendusega stella katkestati, seega sealne agent peatus. Ühendage arvuti stella desktopis uuesti ja proovige uuesti.",
       "filesNotShared": "Failid, mida ei õnnestunud jagada, jäävad teie arvutisse: {fileNames}",
       "folderApprovalDescription": "Lubage agendil {harness} töötada teie arvuti kaustas „{folder}“. See saab seal faile lugeda, muuta ja kustutada ning manustatud failid kopeeritakse sinna.",
       "folderApprove": "Luba kaustas {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Selles sõnumis pole saatmiseks teksti. Kirjuta oma küsimus või lisa fail ja saada sõnum seejärel.",
     "sendErrorModelUnavailable": "Seadistatud AI-mudel pole enam saadaval. Palu töökoha administraatoril mudelit organisatsiooni seadetes uuendada.",
     "sendErrorNotStarted": "Vestlus on veel hõivatud. Oodake veidi ja proovige uuesti.",
+    "sendErrorPdfHiddenText": "PDF sisaldab teksti, mida pole näha, ja stella ei saanud seda välja jätta. Küsi puhast koopiat või saada sõnum ilma failita.",
     "sendErrorPreparationFailed": "Sõnumit ei õnnestunud ette valmistada. Avage vestlus uuesti ja proovige veel kord.",
     "sendErrorProviderBilling": "AI-teenusepakkuja teatas arveldusprobleemist. Võta ühendust tööruumi administraatoriga.",
     "sendErrorProviderCredentialsRejected": "AI-teenusepakkuja lükkas seadistatud mandaadi tagasi. Palu töökoha administraatoril kontrollida API-võtit organisatsiooni seadetes.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "allikast {source}",
       "sources": "Allikad",
       "toggleDescription": "Luba mudelil selles vestluses avalikust veebist otsida ja lehti lugeda.",
-      "toggleLabel": "Veebiotsing",
       "toggleOff": "Lülita veebiotsing välja",
       "toggleOn": "Lülita veebiotsing sisse"
     },

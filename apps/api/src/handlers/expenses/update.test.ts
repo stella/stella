@@ -42,7 +42,9 @@ const runUpdate = async (amountCents: number) => {
     update: () => ({
       set: (values: Record<string, unknown>) => {
         written.push(values);
-        return { where: async () => await Promise.resolve() };
+        return {
+          where: () => ({ returning: async () => await Promise.resolve([{}]) }),
+        };
       },
     }),
   });

@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import fc from "fast-check";
 
-import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
 import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_EXTENSION_STATUS,
@@ -21,6 +20,7 @@ import {
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
 } from "@stll/api-contract/library";
+import { nextMacrotask } from "@stll/concurrency/event-loop";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -42,11 +42,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
-import {
-  BROWSER_EXTENSION_CAPABILITY,
-  BROWSER_EXTENSION_LOCAL_RUN,
-  composeBrowserExtensionPromptLine,
-} from "@/api/handlers/chat/browser-extension-capability";
+import { BROWSER_EXTENSION_LOCAL_RUN } from "@/api/handlers/chat/browser-extension-capability";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
@@ -57,6 +53,7 @@ import {
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import { CHAT_CONTEXT_MATTERS_MAX } from "@/api/handlers/chat/chat-schema";
+import { connectorPromptSections } from "@/api/handlers/chat/connector-prompt";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import { buildConsultSynthesisInstructions } from "@/api/handlers/chat/multi-model-consult";
 import {
@@ -80,10 +77,6 @@ import {
   DOCUMENTABLE_CHAT_READ_NAMES,
   MAX_DOCUMENTED_CHAT_READS,
 } from "@/api/handlers/chat/tools/execute/documented-chat-reads";
-import {
-  buildConnectableMcpConnectorsSystemHint,
-  buildExternalMcpSystemHint,
-} from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import {
   NO_SKILL_BINDING_SCOPE,
@@ -123,6 +116,7 @@ import {
   LONGEST_USER_CONTEXT,
   longestIn,
 } from "@/api/tests/helpers/longest-prompt-text";
+import { toolsNamedIn } from "@/api/tests/helpers/prompt-tool-names";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { EMPTY_FENCE } from "@/api/tests/helpers/whole-prompt";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
@@ -193,16 +187,18 @@ const STELLA_TOOLS = [
   "list_properties",
   "read_content_across_matters",
   "read_document",
+  "read_library_section",
   "read_site_notes",
   "save_matter",
   "save_site_notes",
   "search_across_matters",
+  "search_library",
 ] as const;
 const READ_TOOL = "read_content_across_matters";
 
 type Place =
   | { reader: "local_run"; file: RunFile; tools: "none" | "read" | "all" }
-  | { reader: "local_consult_synthesizer" };
+  | { reader: "consult_answer" };
 
 const SERVED = {
   none: [],
@@ -231,24 +227,17 @@ const targetOf = (place: Place, skillCount: number): ChatPromptTarget => {
         stellaWrites: "asks",
         webSearch: "asks",
       };
-    case "local_consult_synthesizer":
-      return {
-        type: "cloud",
-        tools: {
-          docxEditMode: CHAT_EDIT_APPLY_MODE.manual,
-          templateAuthoring: true,
-          documentReview: true,
-          webResearch: true,
-          folioAgentDocTools: true,
-          library: true,
-          subagents: true,
-        },
-      };
+    case "consult_answer":
+      return { type: "consult_answer", writtenOn: "computer" };
     default:
       place satisfies never;
       return panic("Unhandled place");
   }
 };
+
+/** The room its reader gives the prompt, whatever skills it has. */
+const roomOf = (place: Place): number =>
+  systemPromptMaxChars(targetOf(place, 0));
 
 type Sizes = {
   blocks: number;
@@ -597,6 +586,10 @@ const turnSections = async ({
   sizes,
   stored,
 }: TurnOptions) => {
+  // Bun collects garbage when the event loop turns, and the test database
+  // answers without a turn: without this one, the text of every prompt built
+  // here would stay in memory until the last test.
+  await nextMacrotask();
   const promptTarget = targetOf(place, sizes.skillCount);
   const docxEditSnapshot = snapshotOf(sizes);
   const skillBody = filled("Read the lease first.\n", sizes.skillBodyChars);
@@ -701,7 +694,6 @@ const turnSections = async ({
       organizationId: ids.orgA,
       practiceJurisdictions: LONGEST_JURISDICTIONS,
       promptTarget,
-      reader: place.reader,
       refRegistry: createChatRefRegistry(),
       requestedSkillNames: new Set(),
       safeDb: memberSafeDb(testDb, member()),
@@ -713,18 +705,12 @@ const turnSections = async ({
         stored.includes("matter") || open.includes("file") ? ids.wsA1 : null,
     })
   ).unwrap();
-  const connectors = stored.includes("connectors") ? CONNECTORS : [];
   const sections: readonly PromptSection[] = [
     ...parts.untrustedParts,
-    promptSection("connectors", (maxChars) =>
-      buildExternalMcpSystemHint(connectors, maxChars),
-    ),
-    promptSection("connectableConnectors", (maxChars) =>
-      buildConnectableMcpConnectorsSystemHint(
-        stored.includes("connectors") ? CONNECTABLE : undefined,
-        maxChars,
-      ),
-    ),
+    ...connectorPromptSections(promptTarget, {
+      connectable: stored.includes("connectors") ? CONNECTABLE : undefined,
+      connected: stored.includes("connectors") ? CONNECTORS : [],
+    }),
     promptSection("requestedSkills", (maxChars) =>
       buildRequestedSkillsSection(
         {
@@ -753,7 +739,7 @@ const turnSections = async ({
 const systemPrompt = async (options: TurnOptions): Promise<string> => {
   const { parts, sections } = await turnSections(options);
   const untrusted = fitChatUntrustedPrompt({
-    maxChars: systemPromptMaxChars(options.place.reader),
+    maxChars: roomOf(options.place),
     parts: sections,
     safeLayers: parts.safeLayers,
   });
@@ -801,7 +787,9 @@ const expectTakenByTheReader = (place: Place, system: string) => {
         }),
       ).toBe(true);
       return;
-    case "local_consult_synthesizer":
+    case "consult_answer":
+      // It can call nothing, so no section may tell it to.
+      expect(toolsNamedIn(system)).toEqual([]);
       expect(
         consultSynthesisInstructions(
           system,
@@ -830,7 +818,7 @@ const cutSentence = (
       ? `The editor showed ${String(total)} paragraphs when the user sent the message, and none of them fits here.`
       : `the list holds its first ${String(listed)} of ${String(total)} paragraphs. Never say that the ${noun} ends where the list ends.`;
   const unseen = `${count} You cannot see the rest of the ${noun} in this run`;
-  if (open !== "file" || where.reader === "local_consult_synthesizer") {
+  if (open !== "file" || where.reader === "consult_answer") {
     return unseen;
   }
   if (where.file === "in the folder") {
@@ -846,16 +834,13 @@ const PLACES = [
   { reader: "local_run", file: "too large to copy", tools: "all" },
   { reader: "local_run", file: "too large to copy", tools: "none" },
   { reader: "local_run", file: "not handed over", tools: "read" },
-  { reader: "local_consult_synthesizer" },
+  { reader: "consult_answer" },
 ] as const satisfies Place[];
 
-const wordingOf = (where: Place) =>
-  where.reader === "local_run" ? "local_run" : "cloud";
-
-/** The sections the wording has. */
-const sectionsOf = (wording: ReturnType<typeof wordingOf>): string[] =>
+/** The sections the reader's prompt has. */
+const sectionsOf = (reader: Place["reader"]): string[] =>
   Object.entries(PROMPT_SECTION_LEAST_CHARS).flatMap(([section, least]) =>
-    least[wording] === 0 ? [] : [section],
+    least[reader] === 0 ? [] : [section],
   );
 
 const place: fc.Arbitrary<Place> = fc.oneof(
@@ -868,7 +853,7 @@ const place: fc.Arbitrary<Place> = fc.oneof(
     ),
     tools: fc.constantFrom("none" as const, "read" as const, "all" as const),
   }),
-  fc.record({ reader: fc.constant("local_consult_synthesizer" as const) }),
+  fc.record({ reader: fc.constant("consult_answer" as const) }),
 );
 
 /** From nothing to the largest, and the largest often. */
@@ -910,22 +895,18 @@ describe("the instructions of a run on the member's computer", () => {
         sizes: LARGEST,
         stored: STORED,
       });
-      const wording = wordingOf(where);
       const opened = sections.filter(
         ({ fit }) => fit(Number.POSITIVE_INFINITY) !== "",
       );
       // A section this test leaves closed is not proven to keep to its number.
-      if (
-        where.reader === "local_consult_synthesizer" ||
-        where.tools === "all"
-      ) {
+      if (where.reader === "consult_answer" || where.tools === "all") {
         expect(new Set<string>(opened.map(({ section }) => section))).toEqual(
-          new Set(sectionsOf(wording)),
+          new Set(sectionsOf(where.reader)),
         );
       }
       const wrong = opened.flatMap(({ fit, section }) => {
         const text = fit(0);
-        const stated = PROMPT_SECTION_LEAST_CHARS[section][wording];
+        const stated = PROMPT_SECTION_LEAST_CHARS[section][where.reader];
         return text.length > stated || EMPTY_FENCE.test(text)
           ? [{ section, stated, text }]
           : [];
@@ -933,21 +914,14 @@ describe("the instructions of a run on the member's computer", () => {
       expect(wrong).toEqual([]);
       expect(
         chatSafePromptText(
-          where.reader === "local_run"
-            ? appendAnonymizedModeHintToChatSafePrompt(parts.safeLayers)
-            : parts.safeLayers,
+          appendAnonymizedModeHintToChatSafePrompt(
+            parts.safeLayers,
+            targetOf(where, LARGEST.skillCount),
+          ),
         ).length,
-      ).toBeLessThanOrEqual(FIXED_RULES_MAX_CHARS[wording]);
+      ).toBeLessThanOrEqual(FIXED_RULES_MAX_CHARS[where.reader]);
     },
   );
-
-  test("the line about the browser is within its section in every state", () => {
-    for (const row of Object.values(BROWSER_EXTENSION_CAPABILITY)) {
-      expect(composeBrowserExtensionPromptLine(row).length).toBeLessThanOrEqual(
-        PROMPT_SECTION_LEAST_CHARS.browser.cloud,
-      );
-    }
-  });
 
   test("a run's instructions fit and count the paragraphs they list", async () => {
     await assertProperty(
@@ -967,9 +941,7 @@ describe("the instructions of a run on the member's computer", () => {
             stored,
           });
           expectTakenByTheReader(where, system);
-          expect(system.length).toBeLessThanOrEqual(
-            systemPromptMaxChars(where.reader),
-          );
+          expect(system.length).toBeLessThanOrEqual(roomOf(where));
           expect(system.isWellFormed()).toBe(true);
 
           const [listed = []] = listedParagraphs(system);
@@ -1006,9 +978,7 @@ describe("the instructions of a run on the member's computer", () => {
       expectTakenByTheReader(where, system);
       expect(listedParagraphs(system).length).toBeLessThanOrEqual(3);
       // The room is used, not only kept.
-      expect(system.length).toBeGreaterThan(
-        systemPromptMaxChars(where.reader) - 8000,
-      );
+      expect(system.length).toBeGreaterThan(roomOf(where) - 8000);
     },
   );
 

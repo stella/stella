@@ -114,6 +114,7 @@ import type {
   LIBRARY_EDITION_CHANGED_CODE,
   LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
   LIBRARY_EDITION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_WITHOUT_TEXT_CODE,
   LIBRARY_SECTION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
   LIBRARY_TITLE_PAGE_UNREADABLE_CODE,
@@ -131,6 +132,7 @@ import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-
 import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
 import type { LETTERHEAD_NOT_APPLIED_CODE } from "./organization-letterhead";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action-codes";
+import type { PAGE_MEMBER_CHANGED_CODE } from "./page-member";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
   AI_MONEY_COLUMN_UNAVAILABLE_CODE,
@@ -279,6 +281,7 @@ export type DomainApiRefusalCode =
   | typeof LIBRARY_EDITION_CHANGED_CODE
   | typeof LIBRARY_EDITION_FILES_INCOMPLETE_CODE
   | typeof LIBRARY_EDITION_NOT_FOUND_CODE
+  | typeof LIBRARY_EDITION_WITHOUT_TEXT_CODE
   | typeof LIBRARY_SECTION_NOT_FOUND_CODE
   | typeof LIBRARY_SOURCE_EMPTY_CODE
   | typeof LIBRARY_TITLE_PAGE_UNREADABLE_CODE
@@ -294,6 +297,7 @@ export type DomainApiRefusalCode =
   | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
+  | typeof PAGE_MEMBER_CHANGED_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
@@ -410,6 +414,7 @@ export type StructuralApiRefusalCode =
   | "dictation_vocabulary_full"
   | "document_encrypted"
   | "document_format_unsupported"
+  | "document_mask_over_limit"
   | "domain_already_exists"
   | "domain_not_found"
   | "domain_verified_elsewhere"
@@ -508,6 +513,9 @@ export type StructuralApiRefusalCode =
   | "legal_source_structural_repair_required"
   | "list_column_limit_reached"
   | "list_column_overflow"
+  | "list_item_date_needs_list"
+  | "list_item_date_type_unsupported"
+  | "list_item_two_dates"
   | "list_not_found"
   | "list_or_document_not_found"
   | "list_too_many_facts"

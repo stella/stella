@@ -5,11 +5,12 @@ import type { ApiClientOptions } from "@stll/api-client";
 import type { ConnectConnectorDecision } from "@stll/api-contract/chat-connector";
 import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
 import { liveBrowserResponseContract } from "@stll/api-contract/live-browser-operations";
-import { fetchWithTimeout } from "@stll/fetch";
+import type { fetchWithTimeout } from "@stll/fetch";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { externalApiOrigin } from "@/lib/api-origins";
 import {
@@ -98,7 +99,7 @@ export const webApiClientOptions = {
       ? { mode: "strict" }
       : browserSchemaReporting,
   requestReplayRoutes: REPLAY_CAPABLE_ROUTES,
-  fetcher: createWebApiFetcher(fetchWithTimeout),
+  fetcher: createWebApiFetcher(sessionFetch),
   async onRequest() {
     await waitForSimulatedApiDelay();
   },

@@ -60,7 +60,8 @@ const { setChatConsult, takeChatConsult } =
   await import("@/features/chat/chat-consult-store");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
 const { notificationsOptions } =
@@ -117,22 +118,16 @@ const mount = () => {
   const activeRuns = activeChatRunsOptions({
     activeOrganizationId: ORGANIZATION,
     userId: USER,
-  }).queryKey;
+  });
   // The history's pinned section: any grouped list of the reader's chats.
   const chatThreads = groupedChatThreadsOptions({
     activeOrganizationId: ORGANIZATION,
     pinState: "pinned",
     userId: USER,
-  }).queryKey;
+  });
   // One open chat's queue.
   const chatQueue = chatKeys.queue(ORGANIZATION, USER, "thread-one");
-  for (const key of [
-    activeRuns,
-    chatQueue,
-    chatThreads,
-    contactsList,
-    otherFirmContacts,
-  ]) {
+  for (const key of [chatQueue, contactsList, otherFirmContacts]) {
     queryClient.setQueryData(key, { seeded: true });
   }
   // The floating timer, a matter's time totals and the approver's count.
@@ -144,7 +139,14 @@ const mount = () => {
     "2026-10-31",
   );
   const pendingApprovals = timeApprovalPendingOptions(ORGANIZATION, USER);
-  for (const { queryKey, meta } of [timers, matterTime, pendingApprovals]) {
+  // Each query keeps its own `meta`: it names the owner a refresh must match.
+  for (const { queryKey, meta } of [
+    activeRuns,
+    chatThreads,
+    timers,
+    matterTime,
+    pendingApprovals,
+  ]) {
     queryClient.getQueryCache().build(queryClient, { queryKey, meta });
     // The placeholder is no real answer, so the key's data type is set aside.
     const placeholderKey: QueryKey = queryKey;
@@ -168,9 +170,9 @@ const mount = () => {
   const isStale = (key: readonly unknown[]) =>
     queryClient.getQueryState(key)?.isInvalidated === true;
   return {
-    activeRuns,
+    activeRuns: activeRuns.queryKey,
     chatQueue,
-    chatThreads,
+    chatThreads: chatThreads.queryKey,
     contactsList,
     isStale,
     matterTime: matterTime.queryKey,

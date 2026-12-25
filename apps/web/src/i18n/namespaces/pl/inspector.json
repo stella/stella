@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Najpierw zakończ bieżące wyodrębnianie i jego weryfikację.",
       "confirmStart": "{units, plural, one {Uruchom, # jednostka} few {Uruchom, # jednostki} many {Uruchom, # jednostek} other {Uruchom, # jednostki}}",
-      "dialogDescription": "Każdy fakt akceptujesz lub odrzucasz, zanim trafi do rejestru.",
-      "dialogTitle": "Wyodrębnij fakty z dokumentów",
+      "dialogDescription": "Każdy fakt akceptujesz lub odrzucasz, zanim trafi na listę.",
       "documentsChosen": "{count, plural, one {Wybrano #, maksymalnie {max}} few {Wybrano #, maksymalnie {max}} many {Wybrano #, maksymalnie {max}} other {Wybrano #, maksymalnie {max}}}",
       "documentsLabel": "Dokumenty do przeczytania",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Dokument zmienił się lub został usunięty po rozpoczęciu wyodrębniania. Wybierz dokumenty ponownie.",
         "unsupportedFormat": "Fakty można odczytać tylko z plików DOCX, PDF oraz plików z wersją PDF."
       },
-      "extractFromDocuments": "Wyodrębnij z dokumentów",
       "failedTitle": "Wyodrębnianie faktów nie powiodło się",
       "instructionLabel": "Na co zwrócić uwagę (opcjonalnie)",
       "instructionPlaceholder": "Na przykład: płatności między stronami i ich daty",
@@ -197,7 +195,7 @@
       "selectDocument": "Proszę wybrać co najmniej jeden dokument.",
       "startFailed": "Nie udało się rozpocząć wyodrębniania faktów",
       "starting": "Rozpoczyna się wyodrębnianie faktów…",
-      "submit": "{count, plural, =0 {Wyodrębnij fakty} one {Wyodrębnij fakty z # dokumentu} few {Wyodrębnij fakty z # dokumentów} many {Wyodrębnij fakty z # dokumentów} other {Wyodrębnij fakty z # dokumentu}}"
+      "submit": "{count, plural, =0 {Znajdź fakty} one {Znajdź fakty w # dokumencie} few {Znajdź fakty w # dokumentach} many {Znajdź fakty w # dokumentach} other {Znajdź fakty w # dokumentu}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "Adres pliku",
         "page": "Pobrano z"
       },
+      "citations": {
+        "failed": "Nie udało się teraz sprawdzić części cytowań.",
+        "itemStates": {
+          "ambiguous": "Niejednoznaczny przepis",
+          "notChecked": "Niesprawdzone",
+          "unresolved": "Nie znaleziono w bibliotece"
+        },
+        "loadMoreFailed": "Nie udało się wczytać kolejnych cytowań.",
+        "loadingMore": "Wczytywanie kolejnych cytowań…",
+        "maximumReached": "Ta lista może być niepełna: dokument zawiera więcej tekstu lub cytowań, niż stella może sprawdzić.",
+        "noneFound": "W tym dokumencie nie znaleziono cytowań prawnych.",
+        "notIndexed": "Cytowania w tym dokumencie nie zostały jeszcze sprawdzone."
+      },
       "documentProperties": {
         "empty": "Ten plik nie zawiera własnych właściwości",
         "heading": "Właściwości pliku",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Akceptuj zmianę",
       "acceptFinding": "Akceptuj ustalenie",
+      "acceptedInDraft": "Zaakceptowano w wersji roboczej, jeszcze nie ukończono",
+      "acceptedInOthersDraft": "Zaakceptowano w wersji roboczej innej osoby, jeszcze nie ukończono",
       "addNote": "Dodaj komentarz dla kontrahenta",
       "addNotePlaceholder": "Co ma zobaczyć kontrahent",
       "addNoteSubmit": "Dodaj komentarz",
@@ -716,6 +729,7 @@
       "checks": "Sprawdzane jest:",
       "commentFailed": "Nie udało się dodać komentarza",
       "completePositionIssues": "Wpisz kwestię do sprawdzenia dla każdego wybranego stanowiska.",
+      "continueDraft": "Kontynuuj edycję",
       "decidedCount": "rozstrzygnięto {count, number}",
       "decision": "Decyzja",
       "decisionFailed": "Nie udało się zapisać decyzji",

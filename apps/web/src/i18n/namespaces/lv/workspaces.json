@@ -438,6 +438,7 @@
       "sent": "Pašreizējā versija saglabāta pakalpojumā SharePoint vai OneDrive.",
       "status": {
         "accessLost": "Microsoft konts, kas uztur šo dokumentu aktuālu, vairs nevar atvērt failu.",
+        "checkMissed": "Pēdējā pārbaudē failu neizdevās nolasīt, tāpēc dokuments var nebūt aktuāls. stella mēģinās vēlreiz.",
         "inSync": "Sinhronizēts",
         "nobody": "Netiek pārbaudīts",
         "notInSharepoint": "Pašreizējā versija vēl nav pakalpojumā SharePoint vai OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Lietai ar daudziem failiem tas var aizņemt vairākas minūtes. Varat turpināt darbu.",
     "emptyArchivedMatters": "Nav arhivētu lietu",
     "emptyDocuments": {
-      "description": "Augšupielādējiet dokumentus, lai iespējotu tabulu izguvi, dokumentu kārtošanu, rediģēšanu pārlūkā un meklēšanu šajā lietā.",
+      "description": "Ievietojiet šeit šīs lietas dokumentus, lai tajos kopā meklētu, tos salīdzinātu un pārskatītu.",
       "title": "Augšupielādējiet pirmos dokumentus"
     },
     "emptyGroup": "Šajā grupā nav rindu.",
     "emptyMatters": {
-      "description": "Izveidojiet lietu, lai vienuviet organizētu dokumentus, kontaktpersonas, uzdevumus un komandas aktivitātes.",
+      "description": "Viss par viena klienta lietu vienuviet: dokumenti, termiņi, laiks un rēķini.",
       "title": "Izveidojiet pirmo lietu"
     },
     "entitiesCount": "{count, plural, zero {# vienumu} one {# vienums} other {# vienumi}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Nav atbilstošu dalībnieku"
     },
     "lists": {
-      "alreadyVerified": "Šis vienums jau ir pārbaudīts.",
-      "selectColumnToAdd": "Atlasiet kolonnu, ko pievienot."
+      "addColumn": "Pievienot kolonnu",
+      "addDate": "Pievienot datumu",
+      "addDocument": "Pievienot dokumentu",
+      "addEntry": "Pievienot ierakstu",
+      "addSection": "Pievienot sadaļu",
+      "archived": "Saraksts arhivēts",
+      "changeFailed": "Sarakstu neizdevās mainīt",
+      "checked": "Pārbaudīja",
+      "dates": {
+        "due": "Termiņš {date}",
+        "happened": "Datums: {date}",
+        "saveFailed": "Datumu neizdevās saglabāt"
+      },
+      "emptySection": "Šeit vēl nav ierakstu",
+      "entries": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
+      "entriesChecked": "Pārbaudīti {checked, number} no {count, number}",
+      "fillIn": "Aizpildīt no dokumentiem",
+      "markChecked": "Atzīmēt kā pārbaudītu",
+      "newList": "Jauns saraksts",
+      "otherEntries": "Citi ieraksti",
+      "proofAndHistory": "Pierādījumi un vēsture",
+      "section": "Izvēlieties sadaļu",
+      "selectColumnToAdd": "Atlasiet kolonnu, ko pievienot.",
+      "start": {
+        "description": "Katrs ieraksts var norādīt uz lappusi, kas to pierāda.",
+        "facts": {
+          "description": "stella var tos atrast jūsu dokumentos",
+          "name": "Lietas fakti",
+          "title": "Fakti un to pierādījumi"
+        },
+        "open": {
+          "description": "Tukšs saraksts jebkādiem ierakstiem",
+          "title": "Kaut kas cits"
+        },
+        "questions": {
+          "description": "Kas vēl jānoskaidro",
+          "title": "Atklātie jautājumi"
+        },
+        "requirements": {
+          "description": "Padziļinātai izpētei vai darījuma noslēgšanai",
+          "name": "Prasības",
+          "title": "Pārbaudāmās prasības"
+        },
+        "timeline": {
+          "description": "Lieta laika skalā",
+          "name": "Laika skala",
+          "title": "Kas notika un kad"
+        },
+        "title": "Kam vēlaties sekot līdzi?"
+      }
     },
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Atgriezties priekšskatījumā",
       "evidence": "Pamatojums",
+      "hiddenText": {
+        "heading": "Slēpts teksts",
+        "hide": "Paslēpt tekstu",
+        "noneFound": "Slēpts teksts nav atrasts. Šī pārbaude neparāda, vai dokuments ir īsts.",
+        "notChecked": {
+          "encrypted": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tas ir aizsargāts ar paroli. Augšupielādējiet kopiju bez paroles.",
+          "tooComplex": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tas ir pārāk sarežģīts. Salīdziniet AI atbildes ar pašām lappusēm.",
+          "unfinished": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo pārbaude ilga pārāk ilgi. Salīdziniet AI atbildes ar pašām lappusēm.",
+          "unreadable": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tā saturu neizdevās nolasīt. Augšupielādējiet failu vēlreiz vai palūdziet citu kopiju."
+        },
+        "notYetChecked": "Slēpts teksts vēl nav pārbaudīts.",
+        "onPage": "{page}. lappusē ir teksts, kas nav redzams. stella to neizmanto AI atbildēs. Programmēšanas aģents jūsu datorā to tomēr lasa.",
+        "onPages": "{count, plural, zero {# lappusēs ir teksts, kas nav redzams.} one {# lappusē ir teksts, kas nav redzams.} other {# lappusēs ir teksts, kas nav redzams.}} stella to neizmanto AI atbildēs. Programmēšanas aģents jūsu datorā to tomēr lasa.",
+        "reasons": {
+          "clipped": "Nogriezts pie rāmja malas",
+          "covered": "Aizsegts ar citu elementu",
+          "layerOff": "Izslēgtā slānī",
+          "noContrast": "Tādā pašā krāsā kā fons",
+          "notDrawn": "Saglabāts failā, bet lappusē nav attēlots",
+          "outsidePage": "Ārpus lappuses malas",
+          "tooSmall": "Pārāk mazs, lai izlasītu"
+        },
+        "unlisted": "{count, plural, zero {Vēl # fragmentu nav sarakstā.} one {Vēl # fragments nav sarakstā.} other {Vēl # fragmenti nav sarakstā.}}"
+      },
       "incorrectPassword": "Nepareiza parole. Lūdzu, mēģiniet vēlreiz.",
       "nextPage": "Nākamā lappuse",
       "pageEditor": {

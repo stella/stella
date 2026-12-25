@@ -295,7 +295,7 @@
       "lists.graph.paths.list": 2,
       "lists.items.activity.list": 2,
       "lists.items.comments.create": 1,
-      "lists.items.fact-details.update": 2,
+      "lists.items.fact-details.update": 1,
       "lists.items.list": 2,
       "lists.items.reviews.update": 1,
       "lists.items.sources.create": 1,
@@ -759,10 +759,7 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {
-      "idInputNames.edition_id": "the library search that narrows to one edition",
-      "idInputNames.section_id": "the library tool that reads one section"
-    },
+    "awaitingFirstUse": {},
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",

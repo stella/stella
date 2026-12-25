@@ -71,9 +71,9 @@ import {
   makeApprovedChange,
 } from "@/components/ai-suggestions/approved-document-change";
 import {
+  adoptServerIds,
   CREATE_DOCX_SUGGESTIONS_ERROR,
   createDocxSuggestionsRequest,
-  rejectPendingDocxSuggestionsRequest,
   resolveDocxSuggestionRequest,
   revertDocxSuggestionRequest,
 } from "@/components/ai-suggestions/docx-suggestion-persistence";
@@ -93,7 +93,9 @@ import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
+import { rejectPendingReview } from "@/components/ai-suggestions/reject-pending-review";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
 import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
@@ -137,6 +139,10 @@ import {
 } from "@/components/chat/chat-edit-mode-menu";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import {
+  useChatKeyPrompt,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import {
   isApprovalPart,
@@ -168,7 +174,6 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
 import { isPageEscape } from "@/components/page-escape";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   type ChatSendDestination,
@@ -552,7 +557,7 @@ type PersistQueuedSuggestionsOptions = {
  * without this. Only acknowledged server ids can be resolved or reverted.
  * A lost acknowledgement triggers a bounded replay and a warning if
  * the outcome remains unknown.
- * Client ids are echoed as `ref`; `reconcileServerIds` maps them back.
+ * Client ids are echoed as `ref`; `adoptServerIds` maps them back.
  */
 const persistQueuedSuggestions = async ({
   queryClient,
@@ -597,9 +602,7 @@ const persistQueuedSuggestions = async ({
     return;
   }
   const { refToId, createdAt } = result.value;
-  useReviewStore
-    .getState()
-    .reconcileServerIds(entityId, { refToId, createdAt });
+  adoptServerIds({ entityId, refToId, createdAt });
 
   // Persist-window replay: the user can accept / reject a suggestion in the
   // gap between queueing it and this create response landing. Those
@@ -631,7 +634,8 @@ const persistQueuedSuggestions = async ({
   if (replayTargets.length === 0) {
     return;
   }
-  const replayResults = await replayResolvedSuggestions({
+  const { results, reported } = await replayResolvedSuggestions({
+    entityId,
     rows: replayTargets,
     resolve: async (row) =>
       await resolveDocxSuggestionRequest({
@@ -641,6 +645,7 @@ const persistQueuedSuggestions = async ({
         suggestionId: row.id,
         status: row.status,
         appliedMode: row.applyMode ?? "tracked-changes",
+        draftApply: row.draftApply,
       }),
     revert: async (row) =>
       await revertDocxSuggestionRequest({
@@ -663,24 +668,16 @@ const persistQueuedSuggestions = async ({
         write,
       }),
   });
-  if (!replayResults.includes("failed")) {
-    if (replayResults.includes("pending-limit")) {
-      notifyUserProblem(
-        "expected",
-        getTranslator()("docxReview.pendingLimitReached"),
-      );
-    }
-    return;
+  if (results.includes("failed")) {
+    getAnalytics().captureError(
+      new Error("DOCX suggestion resolution replay failed to persist"),
+      {
+        fingerprintKey: "persistQueuedSuggestions:Error",
+        scope: { type: "handler", handlerId: "persistQueuedSuggestions:Error" },
+      },
+    );
   }
-
-  getAnalytics().captureError(
-    new Error("DOCX suggestion resolution replay failed to persist"),
-    {
-      fingerprintKey: "persistQueuedSuggestions:Error",
-      scope: { type: "handler", handlerId: "persistQueuedSuggestions:Error" },
-    },
-  );
-  notifyUserProblem("reported", getTranslator()("docxReview.persistFailed"));
+  notifyReviewFeedback(reported, getTranslator());
 };
 
 // No tools are auto-blocked when an active file is present. The
@@ -1154,6 +1151,24 @@ const useFileChatDocxLifecycle = ({
   return { lastSentDocxEditSnapshotRef };
 };
 
+type DocumentSendBlockOptions = {
+  draftPersistence: CreateDocumentDraftPersistence;
+  editorReady: boolean;
+  hasDocxEditSurface: boolean;
+};
+
+/** Why the open document holds a send back; nothing once it does not. */
+const documentSendBlock = ({
+  draftPersistence,
+  editorReady,
+  hasDocxEditSurface,
+}: DocumentSendBlockOptions) => {
+  if (draftPersistence.status === "saving") {
+    return "draft-saving";
+  }
+  return hasDocxEditSurface && !editorReady ? "editor-loading" : undefined;
+};
+
 type OverlayComposerOptions = Omit<
   Parameters<typeof useChatComposerModels>[0],
   "runOn" | "opensNewChats"
@@ -1180,7 +1195,7 @@ const useOverlayComposerModels = ({
   });
   const composerModels = composer.models;
   const readerTargetPending =
-    runOn === "choice" && composerModels.state === "loading";
+    runOn === "choice" && composerModels.state.type === "loading";
   return { composer, composerModels, readerTargetPending };
 };
 
@@ -1504,11 +1519,12 @@ const FileChatOverlayInner = ({
     useOverlayComposerModels({
       activeOrganizationId,
       threadRef,
-      stored: data,
+      stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
       activeLegal,
       hasDocxEditSurface,
     });
+  const sendGate = useChatSendGate(composer);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget: composer.getRunTarget },
@@ -1590,10 +1606,10 @@ const FileChatOverlayInner = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
     workspaceId,
   });
-  const { ensureAIAvailable, openIfAIUnavailable } = useAIKeyGate();
   const [panelOpen, setPanelOpen] = useState(false);
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
@@ -1602,7 +1618,6 @@ const FileChatOverlayInner = ({
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       draftSaving: isDraftChatFrozen(),
-      ensureAIAvailable,
       awaitPendingSelection: composer.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -1620,7 +1635,7 @@ const FileChatOverlayInner = ({
       if (isDraftChatFrozen() || readerTargetPending) {
         return CHAT_SEND_KEPT;
       }
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       // Don't let a model just chosen from the (+) Models submenu race the
@@ -1673,15 +1688,20 @@ const FileChatOverlayInner = ({
       });
     },
   );
+  const sendDisabledReason = documentSendBlock({
+    draftPersistence,
+    editorReady,
+    hasDocxEditSurface,
+  });
   useQueuedChatSend({
-    ensureAIAvailable,
+    isPageReady: !readerTargetPending && sendDisabledReason === undefined,
+    onSubmitError: capturePromptSubmitError,
+    sendGate,
     submit: handlePromptSubmit,
     threadRef,
   });
 
-  useExternalSyncEffect(() => {
-    openIfAIUnavailable();
-  }, [openIfAIUnavailable]);
+  useChatKeyPrompt(sendGate);
 
   const {
     placeholder: filePlaceholder,
@@ -2342,7 +2362,7 @@ const FileChatOverlayInner = ({
     if (isDraftChatFrozen() || readerTargetPending) {
       return CHAT_SEND_KEPT;
     }
-    if (!(await ensureAIAvailable())) {
+    if (!(await sendGate.ensureAvailable())) {
       return CHAT_SEND_KEPT;
     }
     if (Result.isError(await composer.awaitPendingSelection())) {
@@ -2465,59 +2485,18 @@ const FileChatOverlayInner = ({
       "file-chat-overlay.keep-pending-review",
     );
   };
-  // Reject every row still pending once the session's writes settle, and
-  // repeat until a pass rejects nothing: settling can persist rows (a create
-  // lands) or put rows back to pending (the server refused an accept).
-  // Returns false when the server refused the reject.
-  const rejectPendingReviewRows = async (): Promise<boolean> => {
-    if (reviewEntityId === undefined) {
-      return true;
-    }
-    await settleReviewWrites();
-    const session = useReviewStore.getState().sessions[reviewEntityId];
-    if (session === undefined) {
-      return true;
-    }
-    const pendingItems = session.filter((item) => item.status === "pending");
-    const persistedIds = pendingItems.flatMap((item) =>
-      item.persisted === true ? [item.id] : [],
-    );
-    if (persistedIds.length > 0) {
-      if (activeFile === undefined || workspaceId === undefined) {
-        panic("Persisted DOCX suggestions require a workspace file");
-      }
-      const rejected = await rejectPendingDocxSuggestionsRequest({
-        queryClient,
-        workspaceId,
-        entityId: activeFile.entityId,
-        suggestionIds: persistedIds,
-      });
-      if (Result.isError(rejected)) {
-        getAnalytics().captureError(rejected.error, {
-          fingerprintKey:
-            "FileChatOverlayInner.rejectPendingReviewRows:failure",
-          scope: {
-            type: "handler",
-            handlerId: "FileChatOverlayInner.rejectPendingReviewRows:failure",
-          },
-        });
-        notifyUserError(rejected.error, t("docxReview.persistFailed"));
-        return false;
-      }
-    }
-    // Mirror the server before the rotation resets the session, so a handoff
-    // that fails afterwards leaves no rejected row actionable. Unpersisted
-    // rows never reached the server and are dropped with the session.
-    useReviewStore.getState().setStatusBatch(
+  const rejectPendingReviewRows = async (): Promise<boolean> =>
+    reviewEntityId === undefined ||
+    (await rejectPendingReview({
+      queryClient,
       reviewEntityId,
-      pendingItems.map((item) => item.id),
-      "rejected",
-    );
-    if (persistedIds.length === 0) {
-      return true;
-    }
-    return await rejectPendingReviewRows();
-  };
+      file:
+        activeFile === undefined || workspaceId === undefined
+          ? null
+          : { workspaceId, entityId: activeFile.entityId },
+      settleWrites: settleReviewWrites,
+      t,
+    }));
   const dismissPendingReview = useLatestCallback(async () => {
     if (
       newThreadChoice.status !== NEW_THREAD_CHOICE_STATUS.choosing ||
@@ -2657,12 +2636,6 @@ const FileChatOverlayInner = ({
     stickToBottomRef.current = true;
     el.scrollTop = el.scrollHeight;
   }, [lastMessageId, panelOpen]);
-  let sendDisabledReason: "draft-saving" | "editor-loading" | undefined;
-  if (draftPersistence.status === "saving") {
-    sendDisabledReason = "draft-saving";
-  } else if ((activeFile || activeDraft) && docxEditorRef && !editorReady) {
-    sendDisabledReason = "editor-loading";
-  }
   // While pinned to the bottom, follow every content growth — streaming tokens
   // during "preparation" steps, the reasoning block expanding, and the async
   // follow-up chips arriving after the answer — so the view tracks the content
@@ -2823,7 +2796,7 @@ const FileChatOverlayInner = ({
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
-                      if (!(await ensureAIAvailable())) {
+                      if (!(await sendGate.ensureAvailable())) {
                         return CHAT_SEND_KEPT;
                       }
                       // Same model-race guard as the composer send path.
@@ -2941,6 +2914,7 @@ const FileChatOverlayInner = ({
           }}
           stopping={stopPending}
           onSubmit={handleComposerSubmit}
+          sendGate={sendGate}
           pendingCount={0}
           presets={presets}
           queueWhileGenerating

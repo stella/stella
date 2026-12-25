@@ -7,6 +7,7 @@
  * matter does not hold.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -37,6 +38,11 @@ import {
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import type { VerificationEvidenceFact } from "@/api/lib/lists/verification/contract";
+import {
+  readHeldFactIds,
+  readVerificationEvidence,
+} from "@/api/lib/lists/verification/evidence";
+import { readFactStandings } from "@/api/lib/lists/verification/read-run";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -137,12 +143,25 @@ if (!databaseUrl || !runPostgres) {
           { id: noteFactId, name: "Handwritten note, undated" },
           { id: agreementFactId, name: "Agreement signed in August" },
         ];
+        // An event with a date of its own is on the list but not in the record.
+        const meeting = {
+          id: createSafeId<"entity">(),
+          name: "Board meeting held",
+          listItemType: LIST_ITEM_TYPE.EVENT,
+        };
+        const listed = [
+          ...facts.map((fact) => ({
+            ...fact,
+            listItemType: LIST_ITEM_TYPE.FACT,
+          })),
+          meeting,
+        ];
         await db.insert(entities).values([
-          ...facts.map(({ id, name }) => ({
+          ...listed.map(({ id, name, listItemType }) => ({
             id,
             workspaceId,
             kind: "task" as const,
-            listItemType: LIST_ITEM_TYPE.FACT,
+            listItemType,
             name,
             createdBy: userId,
             agendaKind: "task" as const,
@@ -165,7 +184,7 @@ if (!databaseUrl || !runPostgres) {
           .insert(entityVersions)
           .values({ id: ledgerVersionId, workspaceId, entityId: ledgerId });
         await db.insert(legalListItems).values(
-          facts.map(({ id }, index) => ({
+          listed.map(({ id }, index) => ({
             entityId: id,
             workspaceId,
             listId,
@@ -174,6 +193,14 @@ if (!databaseUrl || !runPostgres) {
           })),
         );
         await db.insert(legalListFactDetails).values([
+          {
+            itemEntityId: meeting.id,
+            workspaceId,
+            listId,
+            occurredOn: "2021-08-20",
+            occurredOnPrecision: "day",
+            updatedBy: userId,
+          },
           {
             itemEntityId: paymentFactId,
             workspaceId,
@@ -259,7 +286,7 @@ if (!databaseUrl || !runPostgres) {
                 for (const event of events) {
                   audited.push({
                     action: event.action,
-                    operation: event.metadata?.["operation"],
+                    operation: event.metadata?.operation,
                   });
                 }
               }),
@@ -308,6 +335,45 @@ if (!databaseUrl || !runPostgres) {
         expect((body ?? "").indexOf("Agreement signed in August")).toBeLessThan(
           (body ?? "").indexOf("Handwritten note"),
         );
+
+        const scope = { tx: db, workspaceId, listId };
+        const evidence = { listId, facts: pinned };
+        const recordOf = async () => {
+          const record = await readVerificationEvidence(scope);
+          return record.type === "read"
+            ? record.evidence.facts.map(({ factEntityId }) => factEntityId)
+            : panic("The record must be readable");
+        };
+        const standings = async () =>
+          await readFactStandings({ tx: db, workspaceId, evidence });
+        expect(await recordOf()).toEqual(facts.map(({ id }) => id));
+        const asPinned = await standings();
+
+        // A fact the run pinned leaves the record as an event: the finished
+        // run keeps the standing it pinned, whatever is stored since.
+        await db
+          .update(legalListFactDetails)
+          .set({ scoring: "held" })
+          .where(eq(legalListFactDetails.itemEntityId, agreementFactId));
+        expect((await standings()).get(agreementFactId)?.scoring).toBe("held");
+        await db
+          .update(entities)
+          .set({ listItemType: LIST_ITEM_TYPE.EVENT })
+          .where(eq(entities.id, agreementFactId));
+        expect(await standings()).toEqual(asPinned);
+        expect(
+          await readHeldFactIds({ ...scope, factIds: [agreementFactId] }),
+        ).toEqual([]);
+        expect(await recordOf()).toEqual([paymentFactId, noteFactId]);
+        const withoutEvent = await download({ listId, format: "csv" });
+        if (!(withoutEvent instanceof Response)) {
+          throw new TypeError("Expected a file");
+        }
+        expect((await withoutEvent.text()).split("\n")).toEqual([
+          "Date,Fact,Source,Citing claims",
+          '2021-08-23,Ledger records the payment on 23 Aug,"Ledger export.pdf, p. 14",Witness statement.docx ¶ 11: The ledger shows the payment. (Supported)',
+          ',"Handwritten note, undated",,',
+        ]);
 
         // A list of a matter outside the caller's scope reads as absent,
         // and so does an id no list has.

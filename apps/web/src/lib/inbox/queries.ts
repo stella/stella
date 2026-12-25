@@ -7,7 +7,6 @@ import type { SignalView } from "@stll/api-contract/signals";
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -24,34 +23,37 @@ const INBOX_STALE_TIME_MS = 60 * 1000;
 export const inboxKeys = {
   all: (organizationId: string, userId: string) =>
     [...myWorkKeys.all, "inbox", organizationId, userId] as const,
-  count: (organizationId: string, userId: string, asOf: string) =>
-    [...inboxKeys.all(organizationId, userId), "count", asOf] as const,
+  count: (organizationId: string, userId: string) =>
+    [...inboxKeys.all(organizationId, userId), "count"] as const,
   detail: (organizationId: string, userId: string, signalId: string) =>
     [...inboxKeys.all(organizationId, userId), "detail", signalId] as const,
 };
 
 /**
- * Badge count: open signals plus the caller's tasks due on or before their
- * own calendar day. Polled gently, never suspends.
+ * Badge count: open signals plus the caller's tasks due by the organization's
+ * calendar day, which the API reads. Polled gently, never suspends.
  */
-export const inboxCountOptions = (organizationId: string, userId: string) => {
-  const asOf = localISODate();
-  return resourceQueryOptions(
+export const inboxCountOptions = (organizationId: string, userId: string) =>
+  resourceQueryOptions(
     queryOptions({
-      queryKey: inboxKeys.count(organizationId, userId, asOf),
+      queryKey: inboxKeys.count(organizationId, userId),
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
-          await api.signals.count.get({ query: { asOf }, fetch: { signal } }),
+          await api.signals.count.get({ query: {}, fetch: { signal } }),
         ),
       staleTime: INBOX_STALE_TIME_MS,
       refetchInterval: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY],
+      // A deleted matter takes its signals along.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );
-};
 
 export const inboxSignalOptions = (
   organizationId: string,
@@ -70,7 +72,14 @@ export const inboxSignalOptions = (
       staleTime: INBOX_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
+      // It names its assignee while they are a member.
+      resources: [
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );

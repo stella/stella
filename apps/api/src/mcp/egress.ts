@@ -6,6 +6,11 @@ import { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anony
 import { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { hasVisibleMoney } from "@/api/lib/billing/money-response";
+import {
+  servedWindowSize,
+  statuteTextGapFields,
+  windowWithGaps,
+} from "@/api/lib/legal-search/statute-text-gaps";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitAnonymizationRefusalMetric } from "@/api/lib/observability/request-metrics";
@@ -691,26 +696,30 @@ const finalizeCompatFetch = async ({
     );
   }
 
+  const gaps = plan.subject.kind === "statute" ? plan.subject.gaps : [];
+  const whole = { gaps, text: plan.text };
   const textWindow = windowTextByCursor({
     cursor: plan.cursor,
-    maxChars: plan.maxChars,
+    maxChars: servedWindowSize(whole, plan.maxChars),
     text: plan.text,
   });
   if (isToolErrorResult(textWindow)) {
     return textWindow;
   }
+  const served = windowWithGaps(whole, textWindow);
 
   return untypedToolDataResult(
     projectionPayload(COMPAT_FETCH_OUTPUT_SCHEMA, {
       id: plan.id,
       title: plan.title,
       ...(plan.reference && { reference: plan.reference }),
-      text: textWindow.text,
+      text: served.text,
       url: plan.url,
       ...(plan.source_url === undefined ? {} : { source_url: plan.source_url }),
       nextCursor: textWindow.nextCursor,
       metadata: {
         ...compatFetchSubjectMetadata(plan.subject),
+        ...statuteTextGapFields(served),
         charCount: textWindow.charCount,
         source: "stella",
         truncated: textWindow.truncated,
@@ -737,7 +746,11 @@ const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
           : { textState: subject.textState }),
       };
     case "statute":
-      return subject;
+      return {
+        kind: subject.kind,
+        documentStatus: subject.documentStatus,
+        wordingCheck: subject.wordingCheck,
+      };
     default:
       subject satisfies never;
       return panic("Unhandled compat fetch subject");

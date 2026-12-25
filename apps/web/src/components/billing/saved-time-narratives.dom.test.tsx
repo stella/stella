@@ -64,7 +64,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { SavedTimeNarratives, savedTimeNarrativesKeys } =
   await import("./saved-time-narratives");
 const messages = (await import("@/i18n/langs/en.json")).default;

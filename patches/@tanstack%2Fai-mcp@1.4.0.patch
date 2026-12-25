@@ -4,11 +4,52 @@ same timeout through task poll/result/cancellation without an aborted signal
 on cancellation. Discovery retains its independently configured timeout.
 Regression: apps/api/src/lib/mcp-upstream/tanstack-ai-mcp-timeout.test.ts.
 
+Walk tools/list once per tools() call on every protocol revision. A spec 2025
+call passes the listed output schema to the SDK callTool, which checks the
+result, so the second walk that filled the SDK cache is gone. A
+tools/list_changed notice drops the schemas, as it dropped that cache.
+Regression: apps/api/src/lib/mcp-upstream/tanstack-ai-mcp-output-check.test.ts.
+
 diff --git a/dist/esm/client.js b/dist/esm/client.js
-index 3afd408..beb7eaf 100644
+index 3afd408..7169dc7 100644
 --- a/dist/esm/client.js
 +++ b/dist/esm/client.js
-@@ -118,7 +118,8 @@ var MCPClientImpl = class {
+@@ -19,6 +19,8 @@ var MCPClientImpl = class {
+ 	#connected = false;
+ 	#events;
+ 	#toolDefinitions;
++	#checkedDefinitions;
++	#listChanges = 0;
+ 	#toolListSubscription;
+ 	prefix;
+ 	#transport;
+@@ -72,6 +74,8 @@ var MCPClientImpl = class {
+ 		try {
+ 			this.#client.setNotificationHandler("notifications/tools/list_changed", () => {
+ 				this.#toolDefinitions = void 0;
++				this.#checkedDefinitions = void 0;
++				this.#listChanges++;
+ 				this.#events.onToolListChanged?.();
+ 			});
+ 			this.#client.onclose = () => {
+@@ -100,6 +104,7 @@ var MCPClientImpl = class {
+ 	async #listTools(options) {
+ 		const client = this.#client;
+ 		const requestOptions = sdkRequestOptions(this.#policy.requestOptions, options?.signal);
++		const listChanges = this.#listChanges;
+ 		const defs = await listPages(async (cursor) => {
+ 			const page = cursor === void 0 ? await client.request({ method: "tools/list" }, requestOptions) : await client.request({
+ 				method: "tools/list",
+@@ -111,14 +116,16 @@ var MCPClientImpl = class {
+ 			};
+ 		});
+ 		this.#toolDefinitions = new Map(defs.map((def) => [def.name, def]));
+-		if (options?.raw !== true && client.getProtocolEra() !== "modern") await client.listTools(void 0, requestOptions);
++		if (options?.raw !== true && listChanges === this.#listChanges) this.#checkedDefinitions = this.#toolDefinitions;
+ 		return defs;
+ 	}
++	#outputSchemaOf = (name) => this.#checkedDefinitions?.get(name)?.outputSchema;
+ 	async tools(defsOrOptions, maybeOptions = {}) {
  		if (this.#closed) throw new MCPConnectionError("MCP client is closed");
  		const isDefs = Array.isArray(defsOrOptions);
  		const options = isDefs ? maybeOptions : defsOrOptions ?? {};
@@ -18,11 +59,49 @@ index 3afd408..beb7eaf 100644
  		const defs = applyToolFilter(await this.#listTools({ signal: options.signal }), toolFilter, serverSupportsTaskCalls(this.#client));
  		let tools;
  		if (isDefs) {
+@@ -129,7 +136,8 @@ var MCPClientImpl = class {
+ 				if (requiresTaskExecution(serverTool) && !serverSupportsTaskCalls(this.#client)) throw new MCPTaskRequiredToolError(def.name);
+ 				const bound = def.server(makeMcpExecute(this.#client, def.name, Boolean(def.outputSchema), requiresTaskExecution(serverTool), requestOptions, serverTool.inputSchema, {
+ 					requestMeta: options.requestMeta,
+-					serverId: this.prefix
++					serverId: this.prefix,
++					outputSchemaOf: this.#outputSchemaOf
+ 				}));
+ 				const existingMcp = bound.metadata?.mcp;
+ 				const mcpBase = existingMcp !== null && typeof existingMcp === "object" ? existingMcp : {};
+@@ -153,7 +161,8 @@ var MCPClientImpl = class {
+ 			lazy: options.lazy,
+ 			needsApproval,
+ 			requestOptions,
+-			requestMeta: options.requestMeta
++			requestMeta: options.requestMeta,
++			outputSchemaOf: this.#outputSchemaOf
+ 		});
+ 		const seen = /* @__PURE__ */ new Set();
+ 		for (const t of tools) {
+@@ -206,7 +215,7 @@ var MCPClientImpl = class {
+ 		const definition = this.#toolDefinitions?.get(name);
+ 		const taskRequired = definition !== void 0 && requiresTaskExecution(definition);
+ 		if (taskRequired && !serverSupportsTaskCalls(this.#client)) throw new MCPTaskRequiredToolError(name);
+-		return await callMcpTool(this.#client, name, isArgs(args) ? args : {}, taskRequired, options?.signal, void 0, this.#policy.requestOptions, definition?.inputSchema, void 0, options?.meta);
++		return await callMcpTool(this.#client, name, isArgs(args) ? args : {}, taskRequired, options?.signal, void 0, this.#policy.requestOptions, definition?.inputSchema, void 0, options?.meta, this.#outputSchemaOf(name));
+ 	}
+ 	request = (async (request, schemaOrOptions, options) => {
+ 		if (this.#closed) throw new MCPConnectionError("MCP client is closed");
 diff --git a/dist/esm/tools.js b/dist/esm/tools.js
-index c0e1426..a55a1aa 100644
+index c0e1426..46f619d 100644
 --- a/dist/esm/tools.js
 +++ b/dist/esm/tools.js
-@@ -122,7 +122,7 @@ async function callMcpTool(client, mcpName, args, taskRequired, signal, inputRes
+@@ -114,7 +114,7 @@ function mcpContentToTanstack(content) {
+ * @param meta - Sent as the request `_meta` on each tools/call of this call.
+ *   Reserved MCP keys are dropped.
+ */
+-async function callMcpTool(client, mcpName, args, taskRequired, signal, inputResponse, requestOptions, inputSchema, askInput, meta) {
++async function callMcpTool(client, mcpName, args, taskRequired, signal, inputResponse, requestOptions, inputSchema, askInput, meta, outputSchema) {
+ 	signal?.throwIfAborted();
+ 	const isModern = client.getProtocolEra() === "modern";
+ 	if (taskRequired && !isModern) return finishToolCall(client, mcpName, await sdkRequest(client, "tools/call", {
+@@ -122,13 +122,18 @@ async function callMcpTool(client, mcpName, args, taskRequired, signal, inputRes
  		arguments: args,
  		task: {},
  		...requestMetaParams(meta)
@@ -31,7 +110,18 @@ index c0e1426..a55a1aa 100644
  	const options = {
  		...sdkRequestOptions(requestOptions, signal),
  		allowInputRequired: true,
-@@ -205,34 +205,34 @@ var passThroughResult = { "~standard": {
+ 		...isModern && inputSchema !== void 0 ? { toolDefinition: {
+ 			name: mcpName,
+ 			inputSchema
++		} } : {},
++		...!isModern && outputSchema !== void 0 ? { toolDefinition: {
++			name: mcpName,
++			inputSchema,
++			outputSchema
+ 		} } : {}
+ 	};
+ 	const params = {
+@@ -205,34 +210,34 @@ var passThroughResult = { "~standard": {
  	}
  } };
  var defaultPollMs = 1e3;
@@ -73,7 +163,7 @@ index c0e1426..a55a1aa 100644
  		case "failed":
  		case "cancelled": throw terminalTaskError(current);
  		default: {
-@@ -241,21 +241,21 @@ async function pollTask(client, mcpName, task, signal) {
+@@ -241,21 +246,21 @@ async function pollTask(client, mcpName, task, signal) {
  		}
  	}
  }
@@ -101,7 +191,7 @@ index c0e1426..a55a1aa 100644
  }
  /**
  * The SDK options for one request: the client `requestOptions` plus the
-@@ -309,8 +309,8 @@ async function sdkRequest(client, method, params, signal, requestOptions) {
+@@ -309,8 +314,8 @@ async function sdkRequest(client, method, params, signal, requestOptions) {
  		throw error;
  	}
  }
@@ -112,6 +202,25 @@ index c0e1426..a55a1aa 100644
  }
  function throwIfInputRequired(value) {
  	if (!isRecord(value)) return;
+@@ -418,7 +423,7 @@ function makeMcpExecute(client, mcpName, preferStructured, taskRequired = false,
+ 			toolName: mcpName,
+ 			args: callArgs
+ 		});
+-		const result = await callMcpTool(client, mcpName, callArgs, taskRequired, ctx?.abortSignal, ctx?.inputResponse, requestOptions, inputSchema, ctx?.askInput, meta);
++		const result = await callMcpTool(client, mcpName, callArgs, taskRequired, ctx?.abortSignal, ctx?.inputResponse, requestOptions, inputSchema, ctx?.askInput, meta, call?.outputSchemaOf?.(mcpName));
+ 		const resultMetadata = appMetadata(result._meta);
+ 		if (resultMetadata !== void 0) ctx?.setResultMetadata?.(resultMetadata);
+ 		if (result.isError) {
+@@ -463,7 +468,8 @@ function toServerTools(client, defs, options) {
+ 			metadata: { mcp: toolMcpMetadata(def, options.prefix) },
+ 			execute: makeMcpExecute(client, def.name, Boolean(def.outputSchema), requiresTaskExecution(def), options.requestOptions, def.inputSchema, {
+ 				requestMeta: options.requestMeta,
+-				serverId: options.prefix
++				serverId: options.prefix,
++				outputSchemaOf: options.outputSchemaOf
+ 			})
+ 		};
+ 		if (options.needsApproval?.(def)) {
 diff --git a/dist/esm/types.d.ts b/dist/esm/types.d.ts
 index 9bee389..9932271 100644
 --- a/dist/esm/types.d.ts
@@ -126,10 +235,73 @@ index 9bee389..9932271 100644
      lazy?: boolean;
      /** Cancels the `tools/list` requests. */
 diff --git a/src/client.ts b/src/client.ts
-index 3347b5b..3881a32 100644
+index 3347b5b..2cd841a 100644
 --- a/src/client.ts
 +++ b/src/client.ts
-@@ -449,7 +449,8 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+@@ -254,6 +254,10 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+   #connected = false
+   readonly #events: ClientEvents
+   #toolDefinitions?: Map<string, McpToolDef>
++  // The definitions whose output schemas check results on spec 2025. Set by
++  // `tools()`, dropped by a tools/list_changed notice.
++  #checkedDefinitions?: Map<string, McpToolDef>
++  #listChanges = 0
+   // Open only after a spec 2026 connect when the server can report tool changes.
+   #toolListSubscription?: McpSubscription
+   private readonly prefix?: string
+@@ -363,6 +367,8 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+         'notifications/tools/list_changed',
+         () => {
+           this.#toolDefinitions = undefined
++          this.#checkedDefinitions = undefined
++          this.#listChanges++
+           this.#events.onToolListChanged?.()
+         },
+       )
+@@ -407,19 +413,17 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+ 
+   // Read every tools/list page into the definition cache.
+   // listPages throws when a cursor repeats or the page cap is passed.
+-  // A raw list does not compile `jsonSchemaValidator`. On spec 2025, SDK
+-  // `callTool` then skips output checks. So `tools()` follows the raw walk
+-  // with `listTools()` to fill the SDK cache and run the validator.
+-  // Spec 2026 calls pass the listed input schema to `callTool` for the
+-  // Mcp-Param-* headers, and do not read that cache. So the second walk is
+-  // skipped there.
+-  // `raw: true` is the lazy `callTool` path. It must stay free of that cache.
++  // One walk serves both the tools and the output checks: each spec 2025 call
++  // passes the listed output schema to `callTool`, which runs the validator.
++  // A list that changed during the walk checks nothing.
++  // `raw: true` is the lazy `callTool` path. It must stay free of the checks.
+   async #listTools(options?: { raw?: boolean; signal?: AbortSignal }) {
+     const client = this.#client
+     const requestOptions = sdkRequestOptions(
+       this.#policy.requestOptions,
+       options?.signal,
+     )
++    const listChanges = this.#listChanges
+     const defs = await listPages(async (cursor) => {
+       const page =
+         cursor === undefined
+@@ -431,12 +435,15 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+       return { items: page.tools, nextCursor: page.nextCursor }
+     })
+     this.#toolDefinitions = new Map(defs.map((def) => [def.name, def]))
+-    if (options?.raw !== true && client.getProtocolEra() !== 'modern') {
+-      await client.listTools(undefined, requestOptions)
++    if (options?.raw !== true && listChanges === this.#listChanges) {
++      this.#checkedDefinitions = this.#toolDefinitions
+     }
+     return defs
+   }
+ 
++  readonly #outputSchemaOf = (name: string) =>
++    this.#checkedDefinitions?.get(name)?.outputSchema
++
+   async tools(
+     defsOrOptions?: ReadonlyArray<AnyToolDefinition> | ToolsOptions,
+     maybeOptions: ToolsOptions = {},
+@@ -449,7 +456,8 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
        : // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
          ((defsOrOptions as ToolsOptions) ?? {}) // SDK interop: defsOrOptions may be undefined at runtime even though TS types it as ToolsOptions here
  
@@ -139,11 +311,61 @@ index 3347b5b..3881a32 100644
      const listed = await this.#listTools({ signal: options.signal })
      const defs = applyToolFilter(
        listed,
+@@ -480,7 +488,11 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+             requiresTaskExecution(serverTool),
+             requestOptions,
+             serverTool.inputSchema,
+-            { requestMeta: options.requestMeta, serverId: this.prefix },
++            {
++              requestMeta: options.requestMeta,
++              serverId: this.prefix,
++              outputSchemaOf: this.#outputSchemaOf,
++            },
+           ),
+         ) as ServerTool
+         // A caller-supplied definition may already carry its own `mcp` block,
+@@ -524,6 +536,7 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+         needsApproval,
+         requestOptions,
+         requestMeta: options.requestMeta,
++        outputSchemaOf: this.#outputSchemaOf,
+       })
+     }
+ 
+@@ -646,6 +659,7 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+       definition?.inputSchema,
+       undefined,
+       options?.meta,
++      this.#outputSchemaOf(name),
+     )
+     // Trust boundary: the server type says what `structuredContent` holds.
+     // The client does not check the wire value against that type.
 diff --git a/src/tools.ts b/src/tools.ts
-index d4c065d..b41e899 100644
+index d4c065d..8554d2d 100644
 --- a/src/tools.ts
 +++ b/src/tools.ts
-@@ -173,7 +173,7 @@ export async function callMcpTool(
+@@ -30,8 +30,12 @@ interface ConvertOptions {
+   needsApproval?: (tool: McpToolDef) => boolean
+   requestOptions?: MCPClientOptions['requestOptions']
+   requestMeta?: MCPRequestMeta
++  outputSchemaOf?: OutputSchemaOf
+ }
+ 
++/** The listed output schema that checks the results of a spec 2025 tool. */
++type OutputSchemaOf = (name: string) => McpToolDef['outputSchema']
++
+ /** Reads the MCP Apps `_meta.ui.resourceUri` link from a tool def, if present. */
+ export function extractUiResourceUri(def: McpToolDef): string | undefined {
+   const meta = def._meta
+@@ -162,6 +166,7 @@ export async function callMcpTool(
+   inputSchema?: McpToolDef['inputSchema'],
+   askInput?: AskInput,
+   meta?: Record<string, unknown>,
++  outputSchema?: McpToolDef['outputSchema'],
+ ) {
+   signal?.throwIfAborted()
+   const isModern = client.getProtocolEra() === 'modern'
+@@ -173,7 +178,7 @@ export async function callMcpTool(
        signal,
        requestOptions,
      )
@@ -152,7 +374,18 @@ index d4c065d..b41e899 100644
    }
  
    const options = {
-@@ -309,12 +309,13 @@ async function finishToolCall(
+@@ -185,6 +190,10 @@ export async function callMcpTool(
+     ...(isModern && inputSchema !== undefined
+       ? { toolDefinition: { name: mcpName, inputSchema } }
+       : {}),
++    // Spec 2025 has no input_required result, so the SDK checks the output.
++    ...(!isModern && outputSchema !== undefined
++      ? { toolDefinition: { name: mcpName, inputSchema, outputSchema } }
++      : {}),
+   }
+   const params = {
+     name: mcpName,
+@@ -309,12 +318,13 @@ async function finishToolCall(
    mcpName: string,
    raw: unknown,
    signal?: AbortSignal,
@@ -167,7 +400,7 @@ index d4c065d..b41e899 100644
    }
    if (isCallToolResult(raw)) return raw
    throw missingTaskResult(mcpName)
-@@ -325,6 +326,7 @@ async function pollTask(
+@@ -325,6 +335,7 @@ async function pollTask(
    mcpName: string,
    task: TaskState,
    signal?: AbortSignal,
@@ -175,7 +408,7 @@ index d4c065d..b41e899 100644
  ) {
    let current = task
    try {
-@@ -336,19 +338,19 @@ async function pollTask(
+@@ -336,19 +347,19 @@ async function pollTask(
          // A spec 2025 task sends its input request on tasks/result, as a
          // request to the client. This client does not answer those requests,
          // so stop here. Polling again would never end.
@@ -198,7 +431,7 @@ index d4c065d..b41e899 100644
        throw abortReason(signal)
      }
      throw error
-@@ -356,7 +358,7 @@ async function pollTask(
+@@ -356,7 +367,7 @@ async function pollTask(
  
    switch (current.status) {
      case 'completed':
@@ -207,7 +440,7 @@ index d4c065d..b41e899 100644
      case 'failed':
      case 'cancelled':
        throw terminalTaskError(current)
-@@ -372,8 +374,9 @@ async function taskResult(
+@@ -372,8 +383,9 @@ async function taskResult(
    mcpName: string,
    taskId: string,
    signal?: AbortSignal,
@@ -218,7 +451,7 @@ index d4c065d..b41e899 100644
    throwIfInputRequired(result)
    if (!isCallToolResult(result)) throw missingTaskResult(mcpName)
    return result
-@@ -384,24 +387,24 @@ async function readPolledTask(
+@@ -384,24 +396,24 @@ async function readPolledTask(
    taskId: string,
    mcpName: string,
    signal?: AbortSignal,
@@ -248,7 +481,7 @@ index d4c065d..b41e899 100644
  }
  
  /**
-@@ -474,8 +477,8 @@ async function sdkRequest(
+@@ -474,8 +486,8 @@ async function sdkRequest(
    }
  }
  
@@ -259,6 +492,41 @@ index d4c065d..b41e899 100644
  }
  
  function throwIfInputRequired(value: unknown) {
+@@ -618,7 +630,12 @@ export function makeMcpExecute(
+   taskRequired = false,
+   requestOptions?: MCPClientOptions['requestOptions'],
+   inputSchema?: McpToolDef['inputSchema'],
+-  call?: { requestMeta?: MCPRequestMeta; serverId?: string },
++  call?: {
++    requestMeta?: MCPRequestMeta
++    serverId?: string
++    /** Read before each call: a tools/list_changed notice drops the schema. */
++    outputSchemaOf?: OutputSchemaOf
++  },
+ ) {
+   return async (
+     args: unknown,
+@@ -647,6 +664,7 @@ export function makeMcpExecute(
+       inputSchema,
+       ctx?.askInput,
+       meta,
++      call?.outputSchemaOf?.(mcpName),
+     )
+     // `_meta` is data for the app, not for the model. Keep all keys except
+     // the reserved `tanstack` key. Set it before an error throw, so that an
+@@ -733,7 +751,11 @@ export function toServerTools(
+           requiresTaskExecution(def),
+           options.requestOptions,
+           def.inputSchema,
+-          { requestMeta: options.requestMeta, serverId: options.prefix },
++          {
++            requestMeta: options.requestMeta,
++            serverId: options.prefix,
++            outputSchemaOf: options.outputSchemaOf,
++          },
+         ),
+       }
+       if (options.needsApproval?.(def)) {
 diff --git a/src/types.ts b/src/types.ts
 index a41810a..b82c82c 100644
 --- a/src/types.ts

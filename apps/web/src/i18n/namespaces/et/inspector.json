@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Lõpetage esmalt käimasolev eraldamine ja selle kontroll.",
       "confirmStart": "{units, plural, one {Käivita, # ühik} other {Käivita, # ühikut}}",
-      "dialogDescription": "Te nõustute iga faktiga või keeldute sellest enne, kui see registrisse lisatakse.",
-      "dialogTitle": "Eralda faktid dokumentidest",
+      "dialogDescription": "Iga fakti kinnitate või lükkate tagasi enne, kui see loendisse jõuab.",
       "documentsChosen": "{count, plural, one {Valitud #, kuni {max}} other {Valitud #, kuni {max}}}",
       "documentsLabel": "Loetavad dokumendid",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Dokumenti muudeti või see eemaldati pärast eraldamise algust. Valige dokumendid uuesti.",
         "unsupportedFormat": "Fakte saab lugeda ainult DOCX-failidest, PDF-idest ja PDF-versiooniga failidest."
       },
-      "extractFromDocuments": "Eralda dokumentidest",
       "failedTitle": "Faktide eraldamine ebaõnnestus",
       "instructionLabel": "Mida otsida (valikuline)",
       "instructionPlaceholder": "Näiteks: poolte vahelised maksed ja nende ajad",
@@ -197,7 +195,7 @@
       "selectDocument": "Valige vähemalt üks dokument.",
       "startFailed": "Faktide eraldamist ei õnnestunud käivitada",
       "starting": "Faktide eraldamist käivitatakse…",
-      "submit": "{count, plural, =0 {Eralda faktid} one {Eralda faktid # dokumendist} other {Eralda faktid # dokumendist}}"
+      "submit": "{count, plural, =0 {Leia faktid} one {Leia faktid # dokumendist} other {Leia faktid # dokumendist}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "Faili aadress",
         "page": "Alla laaditud lehelt"
       },
+      "citations": {
+        "failed": "Mõnda viidet ei saanud praegu kontrollida.",
+        "itemStates": {
+          "ambiguous": "Pole selge, milline õigusakt",
+          "notChecked": "Kontrollimata",
+          "unresolved": "Ei leitud kogust"
+        },
+        "loadMoreFailed": "Rohkem viiteid ei õnnestunud laadida.",
+        "loadingMore": "Laadin rohkem viiteid…",
+        "maximumReached": "See loend võib olla puudulik: dokumendis on rohkem teksti või viiteid, kui stella suudab kontrollida.",
+        "noneFound": "Sellest dokumendist ei leitud õigusviiteid.",
+        "notIndexed": "Selle dokumendi viiteid pole veel kontrollitud."
+      },
       "documentProperties": {
         "empty": "See fail ei sisalda oma atribuute",
         "heading": "Faili atribuudid",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Nõustu muudatusega",
       "acceptFinding": "Aktsepteeri leid",
+      "acceptedInDraft": "Aktsepteeritud mustandis, veel lõpetamata",
+      "acceptedInOthersDraft": "Aktsepteeritud kellegi teise mustandis, veel lõpetamata",
       "addNote": "Lisa kommentaar vastaspoolele",
       "addNotePlaceholder": "Mida vastaspool peaks nägema",
       "addNoteSubmit": "Lisa kommentaar",
@@ -716,6 +729,7 @@
       "checks": "Kontrollitakse:",
       "commentFailed": "Kommentaari lisamine ebaõnnestus",
       "completePositionIssues": "Sisestage iga valitud seisukoha kohta küsimus.",
+      "continueDraft": "Jätka redigeerimist",
       "decidedCount": "{count, number} otsustatud",
       "decision": "Otsus",
       "decisionFailed": "Otsust ei õnnestunud salvestada",

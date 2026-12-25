@@ -1,0 +1,9 @@
+{
+  "name": "read_library_section",
+  "nameChars": 20,
+  "descriptionChars": 181,
+  "inputSchemaChars": 286,
+  "totalChars": 487,
+  "estimatedTokens": 187,
+  "modelVisibleTokens": null
+}

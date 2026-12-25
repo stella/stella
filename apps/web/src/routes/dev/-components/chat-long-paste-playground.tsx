@@ -3,6 +3,7 @@ import { useState } from "react";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { createChatComposerDocument } from "@/components/chat-editor-markdown.logic";
 import {
   CHAT_SEND_KEPT,
@@ -51,6 +52,7 @@ const DraftComposer = ({ threadRef }: { threadRef: ChatThreadRef }) => {
       // The playground sends nowhere, so the draft stays for the next look.
       onSubmit={() => CHAT_SEND_KEPT}
       reservedCommands={{ hasPersistedThread: false }}
+      sendGate={OPEN_CHAT_SEND_GATE}
       variant="large"
     />
   );

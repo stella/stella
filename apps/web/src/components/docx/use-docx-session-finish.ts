@@ -3,8 +3,10 @@ import type { RefObject } from "react";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { sleep } from "@stll/concurrency/sleep";
 import { stellaToast } from "@stll/ui/toast";
 
+import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
@@ -22,13 +24,17 @@ import type {
   OptimisticPreviewFile,
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
+import { finishDocxDraft } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
 import type { SnapshotEditor } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
-import { checkpointLeaveAction } from "./use-edit-session.logic";
+import { activeDraft, checkpointLeaveAction } from "./use-edit-session.logic";
+
+/** Closing never waits longer than this for a decision being saved. */
+const PENDING_DECISIONS_WAIT_MS = 5000;
 
 /** Why the editor could not hand over a document to save. */
 class DocxSaveUnavailableError extends TaggedError("DocxSaveUnavailableError")<{
@@ -140,7 +146,7 @@ export type UseDocxSessionFinishOptions = {
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty">;
+  editSession: Pick<EditSession, "finalize" | "isDirty" | "state">;
   editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
@@ -180,7 +186,7 @@ export const useDocxSessionFinish = ({
     isCollaborativeEditing,
     publishCollaborationVersion,
   } = collaboration;
-  const { finalize: finalizeActiveSession, isDirty } = editSession;
+  const { finalize: finalizeActiveSession, isDirty, state } = editSession;
   const t = useTranslations();
 
   // The server owns the no-change decision. A resumed checkpoint can
@@ -297,6 +303,28 @@ export const useDocxSessionFinish = ({
   };
 
   return {
-    handleFinalize: async () => await finishAfterCheckpoints(finalize),
+    handleFinalize: async () => {
+      if (state.status === "released" && state.reason === "ended") {
+        // The server has the person's text, and there is no session to finish.
+        onClose();
+        return true;
+      }
+      // A decision that comes back refused still changes the document, so one
+      // on its way gets a moment. The last save names an acceptance nobody has
+      // answered yet, and the version accepts it with its text.
+      await Promise.race([
+        settleReviewSessionWrites(entityId),
+        sleep(PENDING_DECISIONS_WAIT_MS),
+      ]);
+      const draft = activeDraft(state);
+      return await finishAfterCheckpoints(
+        draft === null
+          ? finalize
+          : // Its last save is part of the finish: an editor that leaves during
+            // that save leaves the draft to the version as well.
+            async (prepare) =>
+              await finishDocxDraft(draft, async () => await finalize(prepare)),
+      );
+    },
   };
 };

@@ -442,7 +442,8 @@ type ReadFactStandingsArgs = {
 
 /**
  * How each fact a run pinned stands on its list now, for the qualifiers
- * computed at read time. A fact taken off the list since keeps the standing
+ * computed at read time. A fact taken off the list since, or changed into
+ * another type of item, keeps the standing
  * the run pinned: included, with the sources the run read, each of the kind
  * its document has on the list now.
  */
@@ -483,6 +484,14 @@ export const readFactStandings = async ({
       scoring: legalListFactDetails.scoring,
     })
     .from(legalListItems)
+    .innerJoin(
+      entities,
+      and(
+        eq(entities.id, legalListItems.entityId),
+        eq(entities.workspaceId, legalListItems.workspaceId),
+        eq(entities.listItemType, LIST_ITEM_TYPE.FACT),
+      ),
+    )
     .leftJoin(
       legalListFactDetails,
       eq(legalListFactDetails.itemEntityId, legalListItems.entityId),

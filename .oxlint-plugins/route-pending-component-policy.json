@@ -1,5 +1,5 @@
 {
-  "$comment": "What a route's pending half (*.pending.tsx) may import, besides other *.pending modules, *.logic modules and type-only imports. Pending halves ship in the entry chunk, so each entry here must stay small and context-free; __tests__/route-pending-component-closure.test.ts walks every entry's import closure and fails on closureBanned.",
+  "$comment": "What a route's pending half (*.pending.tsx) may import, besides other *.pending modules, *.logic modules and type-only imports. Pending halves ship in the entry chunk, so each entry here must stay small and context-free; __tests__/route-pending-component-closure.test.ts walks every entry's import closure and fails on a specifier that matches a closureBanned pattern.",
   "pendingSafeModules": [
     "react",
     "@stll/api-contract/feature-enrolments",
@@ -67,7 +67,6 @@
     "@/lib/workspaces/portrait-reveal-store",
     "@/lib/workspaces/types",
     "@/routes/knowledge/-components/skill-page-shape",
-    "@/routes/knowledge/-tools/tools-page-shape",
     "@/stores/config-store",
     "@/i18n/message-locale"
   ],
@@ -88,7 +87,7 @@
     "popover",
     "@tanstack/react-query",
     "@/lib/api",
-    "form",
+    "form(?!at)",
     "table-core",
     "@tanstack/react-table",
     "@atlaskit/pragmatic-",

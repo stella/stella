@@ -195,6 +195,10 @@ describe("editing a draft invoice line", () => {
   test("saving sends only what changed and refreshes the invoice and its time", async () => {
     const calls = serveLines();
     const client = mount(draftLine());
+    expect(
+      screen.getByRole("form", { name: "Lease review" }),
+      "each line is named after what it bills",
+    ).toBeDefined();
     // Nothing to save until a value changes.
     expect(
       screen.queryByRole("button", { name: messages.common.save }),

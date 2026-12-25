@@ -370,6 +370,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/entities/:workspaceId/move",
     },
   ],
+  deleteEntities: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/entities/:workspaceId",
+    },
+  ],
   importSharepointFiles: [
     {
       type: "handler-route",
@@ -1478,6 +1485,16 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "POST",
       route: "/workspaces/:workspaceId/recording-transcriptions/runs",
+    },
+  ],
+  updateList: [
+    { type: "handler-route", method: "PATCH", route: "/lists/:workspaceId" },
+  ],
+  updateListItem: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/lists/:workspaceId/items",
     },
   ],
   createListItemSource: [

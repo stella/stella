@@ -47,11 +47,12 @@ export const useFactDetailActions = (scope: ListScope) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
-  const itemsKey = legalListItemsOptions({
+  const itemsQuery = {
     workspaceId: scope.workspaceId,
     listId: scope.listId,
     viewer: { userId: user.id, organizationId: user.activeOrganizationId },
-  }).queryKey;
+  };
+  const itemsKey = legalListItemsOptions(itemsQuery).queryKey;
   const mutationKey = factDetailsMutationKey(scope);
 
   const writeDetails = (
@@ -86,6 +87,7 @@ export const useFactDetailActions = (scope: ListScope) => {
         }),
       );
     },
+    meta: { showsAhead: [{ queryKey: itemsKey, exact: true }] },
     onMutate: async ({
       targetIds: [itemEntityId],
       changes,
@@ -99,8 +101,13 @@ export const useFactDetailActions = (scope: ListScope) => {
       writeDetails(itemEntityId, withFactDetailChanges(previous, changes));
       return { previous };
     },
-    onSuccess: ({ itemEntityId, ...stored }) => {
+    onSuccess: async ({ itemEntityId, ...stored }) => {
       writeDetails(itemEntityId, stored);
+      // A changed date can move the fact in the list read by date.
+      await queryClient.invalidateQueries({
+        queryKey: legalListItemsOptions({ ...itemsQuery, order: "date" })
+          .queryKey,
+      });
     },
     onError: (error, { targetIds: [itemEntityId] }, context) => {
       if (context !== undefined) {

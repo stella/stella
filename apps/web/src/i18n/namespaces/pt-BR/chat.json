@@ -428,6 +428,12 @@
     "extractingContent": "Extraindo conteúdo…",
     "fileThreadRebound": "O chat deste arquivo já foi iniciado em outra sessão. Sua mensagem foi mantida; envie novamente.",
     "fileTooLarge": "O arquivo excede o limite {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# arquivo não foi adicionado} many {# arquivos não foram adicionados} other {# arquivos não foram adicionados}}",
+      "tooLarge": "Um arquivo pode ter no máximo {maxSize}.",
+      "tooMany": "Uma mensagem pode ter no máximo {count} arquivos.",
+      "unreadable": "A stella não consegue ler este tipo de arquivo."
+    },
     "focusSuggestion": "Focar sugestão: {topic}",
     "folioCitationFallback": "pág. {n}",
     "forkFromHere": "Criar um novo chat a partir daqui",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Este caso não está disponível",
       "older": "Mais antigas",
-      "previous7Days": "7 dias anteriores"
+      "previous7Days": "7 dias anteriores",
+      "search": "Pesquisar nos chats"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "O stella desktop foi vinculado de novo no seu computador, então esta resposta parou. Envie-a de novo.",
       "errorRestoring": "Seu computador ainda está desfazendo alterações de arquivos. Envie isto de novo em instantes.",
       "errorToolsUnavailable": "O agente de programação do seu computador não conseguiu se conectar às ferramentas do stella, então esta resposta não foi executada. Verifique se o seu computador consegue acessar o stella e tente de novo.",
+      "errorTurnedOff": "“Agentes no seu computador” foi desativado, então o agente parou. Ative a opção nas configurações e tente de novo.",
       "errorUnavailable": "Seu computador parou de processar esta resposta. Verifique se o stella desktop está aberto e conectado e tente de novo.",
+      "errorUnlinked": "Seu computador foi desconectado da stella, então o agente nele parou. Conecte-o de novo no stella desktop e tente mais uma vez.",
       "filesNotShared": "Os arquivos que não puderam ser compartilhados continuam no seu computador: {fileNames}",
       "folderApprovalDescription": "Permita que o {harness} trabalhe na pasta “{folder}” do seu computador. Ele pode ler, alterar e excluir arquivos nela, e os arquivos que você anexar são copiados para ela.",
       "folderApprove": "Permitir em {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Esta mensagem não tem texto para enviar. Digite sua pergunta ou anexe um arquivo e depois envie a mensagem.",
     "sendErrorModelUnavailable": "O modelo de IA configurado não está mais disponível. Peça ao administrador do espaço de trabalho para atualizar o modelo nas configurações da organização.",
     "sendErrorNotStarted": "A conversa ainda está ocupada. Aguarde um momento e tente novamente.",
+    "sendErrorPdfHiddenText": "Um PDF contém texto que não aparece, e a stella não conseguiu deixá-lo de fora. Peça uma cópia limpa ou envie a mensagem sem o arquivo.",
     "sendErrorPreparationFailed": "Não foi possível preparar sua mensagem. Abra o chat novamente e tente de novo.",
     "sendErrorProviderBilling": "O provedor de IA relatou um problema de faturamento. Fale com o administrador do espaço de trabalho.",
     "sendErrorProviderCredentialsRejected": "O provedor de IA rejeitou as credenciais configuradas. Peça ao administrador do espaço de trabalho para verificar a chave de API nas configurações da organização.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "de {source}",
       "sources": "Fontes",
       "toggleDescription": "Permitir que o modelo pesquise na web pública e leia páginas nesta conversa.",
-      "toggleLabel": "Busca na web",
       "toggleOff": "Desativar busca na web",
       "toggleOn": "Ativar busca na web"
     },

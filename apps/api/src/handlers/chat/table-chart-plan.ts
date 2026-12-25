@@ -8,22 +8,25 @@ import {
   tableChartPlanSchema,
 } from "@stll/api-contract/table-chart";
 import type {
-  TableChartRequest,
   TableChartResponse,
+  TableChartTable,
 } from "@stll/api-contract/table-chart";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   createCompletionSession,
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
 import { headOf } from "@/api/lib/chat/text-head";
+import type { ReadableStoredChat } from "@/api/lib/chat/thread-stored-content-send-mode";
+import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type {
-  decideMany,
-  DecisionGenerationOptions,
+  OwnedDecideManyOptions,
+  OwnedDecideManyResult,
 } from "@/api/lib/workflow/decisions/decide";
 import { choice } from "@/api/lib/workflow/decisions/system-one";
 import type { ChoiceQuestion } from "@/api/lib/workflow/decisions/system-one";
@@ -68,10 +71,12 @@ class TableChartDecisionError extends TaggedError("TableChartDecisionError")<{
   cause: unknown;
 }> {}
 
+type ChartQuestions = Record<string, ChoiceQuestion>;
+
 /** `decideMany` for choice questions; tests substitute their own answers. */
-export type TableChartDecisionCaller = typeof decideMany<
-  Record<string, ChoiceQuestion>
->;
+export type TableChartDecisionCaller = (
+  options: OwnedDecideManyOptions<ChartQuestions>,
+) => Promise<OwnedDecideManyResult<ChartQuestions>>;
 
 /** `planTableChart` adds the completion, whose session spans the chunks. */
 type WithoutCompletion<TGeneration> = TGeneration extends unknown
@@ -79,12 +84,13 @@ type WithoutCompletion<TGeneration> = TGeneration extends unknown
   : never;
 
 type TableChartDecisionOptions = Pick<
-  Parameters<typeof decideMany>[0],
+  OwnedDecideManyOptions<ChartQuestions>,
   "orgAIConfig" | "abortSignal" | "usageMetering"
 > & {
+  orgAIConfigStatus: OrgAIConfigStatus;
   /** The org generative fallback; customer tables never leave admission. */
   generation: WithoutCompletion<
-    Extract<DecisionGenerationOptions, { dataClass: "customer" }>
+    OwnedDecideManyOptions<ChartQuestions>["generation"]
   >;
 };
 
@@ -95,7 +101,8 @@ export type TableChartCompletionDeps = (
   Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
 type PlanTableChartOptions = {
-  table: TableChartRequest;
+  table: TableChartTable;
+  storedChat: ReadableStoredChat;
   decide: TableChartDecisionCaller;
   decisionOptions: TableChartDecisionOptions;
   completion: ReturnType<TableChartCompletionDeps>;
@@ -103,13 +110,16 @@ type PlanTableChartOptions = {
 
 export const planTableChart = async ({
   table,
+  storedChat,
   decide,
   decisionOptions,
   completion,
-}: PlanTableChartOptions): Promise<TableChartResponse> => {
+}: PlanTableChartOptions): Promise<
+  Result<TableChartResponse, ActionUnavailableError>
+> => {
   // No plan could pass the usability check, so no decision is spent on it.
   if (!isTableChartable(table)) {
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const titleCriteria = Object.fromEntries([
     ["none", "No title or not stated"] as const,
@@ -147,13 +157,19 @@ export const planTableChart = async ({
   };
   // One request: its chunks keep the place the first one picks.
   const session = createCompletionSession();
+  const { generation, orgAIConfigStatus, ...callOptions } = decisionOptions;
   const asked = await Result.tryPromise({
     try: async () =>
       await decide({
-        ...decisionOptions,
+        ...callOptions,
         generation: {
-          ...decisionOptions.generation,
-          completion: { ...completion, session },
+          ...generation,
+          completion: {
+            ...completion,
+            orgAIConfigStatus,
+            storedChat,
+            session,
+          },
         },
         id: "chat.table-chart",
         dataClass: "customer",
@@ -173,9 +189,13 @@ export const planTableChart = async ({
         ctx: { source: "chat.table-chart" },
       });
     }
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
-  const { decisions } = asked.value;
+  const decided = asked.value;
+  if (Result.isError(decided)) {
+    return Result.err(decided.error);
+  }
+  const { decisions } = decided.value;
   const selected = (key: string): string | null => {
     const decision = decisions[key];
     return decision?.state === "decided" ? decision.answer.choice : null;
@@ -184,11 +204,11 @@ export const planTableChart = async ({
   const sort = selected("sort");
   const titleKey = selected("title");
   if (kind === null || kind === "none" || sort === null || titleKey === null) {
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const title = titleCriteria[titleKey];
   if (title === undefined) {
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const parsed = v.safeParse(tableChartPlanSchema, {
     kind,
@@ -199,13 +219,15 @@ export const planTableChart = async ({
       role: selected(`column_${index}`),
     })),
   });
-  return parsed.success && isTableChartPlanUsable(parsed.output, table)
-    ? {
-        status: "ready",
-        plan: parsed.output,
-        // Questions stella's decision service settled without a model call
-        // ran in the cloud too.
-        ranOn: session.ranOn() ?? { target: "cloud" },
-      }
-    : { status: "unavailable" };
+  return Result.ok(
+    parsed.success && isTableChartPlanUsable(parsed.output, table)
+      ? {
+          status: "ready",
+          plan: parsed.output,
+          // Questions stella's decision service settled without a model call
+          // ran in the cloud too.
+          ranOn: session.ranOn() ?? { target: "cloud" },
+        }
+      : { status: "unavailable" },
+  );
 };

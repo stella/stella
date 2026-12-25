@@ -717,8 +717,17 @@ export const LIMITS = {
   fileDerivativeDeferDelayMs: 30_000,
   /** Hard timeout for adding a searchable text layer to one PDF. */
   ocrPdfGenerationTimeoutMs: 2 * 60_000,
+  /** Hard timeout for comparing a PDF's text with what its pages show. */
+  visiblePdfTimeoutMs: 2 * 60_000,
   /** Hard timeout (ms) for the sandboxed extraction subprocess. */
   extractionTimeoutMs: 30_000,
+  /** Searching one document's text for the organization's listed terms. With
+   *  `extractionTimeoutMs` for reading the text and
+   *  `workPoolDocumentMaskMaxWaitMs` for a slot, it ends within the 60 s a
+   *  proxy waits for an answer. */
+  documentMaskSearchTimeoutMs: 20_000,
+  /** Resident memory of one such search. */
+  documentMaskWorkerRssMaxBytes: 384 * 1024 * 1024,
   /** Hard timeout for durable background document extraction. */
   documentProcessingExtractionTimeoutMs: 2 * 60_000,
   /**
@@ -976,6 +985,14 @@ export const LIMITS = {
   /** Governing wording entries one provision read carries beside its text. */
   legislationGoverningTextMax: 32,
   /**
+   * Places with missing words one read names; it counts all of them. An act
+   * may print hundreds of figures, and a reader needs their number and the
+   * nearest ones rather than the whole list.
+   */
+  legislationTextGapPlacesMax: 12,
+  /** Gaps outside a provision's own text that one of its wordings carries. */
+  legislationOtherTextGapsMax: 1000,
+  /**
    * Headings a provision read names to place the provision in its act. Codes
    * nest part, title, chapter, division and subdivision above a section, so
    * a deeper path keeps the outermost heading and the nearest ones.
@@ -1152,6 +1169,18 @@ export const LIMITS = {
    *  download is never left without its reference for being large. Stamping
    *  rewrites the archive the same way finalizing an upload strips one. */
   docxStampMaxBytes: UPLOAD_DOCUMENT_MAX_BYTES,
+  /** Max inflated size of a footer, or of a part a DOCX describes itself with
+   *  (custom properties, relationships, content types), that stamping reads.
+   *  Real ones of the latter hold up to some 15 KB; this holds about 19,000
+   *  linked addresses. */
+  docxStampPackagePartMaxBytes: 4 * 1024 * 1024,
+  /** Max inflated size of all footers, with their relationships, that one
+   *  stamp operation parses. The largest in 4,385 public documents hold 82 KB. */
+  docxStampFootersMaxBytes: 4 * 1024 * 1024,
+  /** Max inflated size of the parts one stamp operation only looks through:
+   *  all footers, for a stamp, and the parts beside the document and its
+   *  footers, for bookmark numbers. Real ones hold up to 0.9 MB. */
+  docxStampSearchedPartsMaxBytes: 16 * 1024 * 1024,
   /** Stored document bytes the whole-file work of one API process may hold
    *  at once: upload finalization, which reads, scans and may rewrite the
    *  file (peaking near six copies), and list verification's whole-document
@@ -1189,6 +1218,15 @@ export const LIMITS = {
   /** How long a render waits for the slot before it fails as retryable:
    *  one render's timeout, so the head of the queue always gets its turn. */
   workPoolPdfRenderMaxWaitMs: 60_000,
+  /** Searches for listed terms one process runs at once, apart from the
+   *  short file readings of the sidecar pool, which a long list would
+   *  otherwise keep from starting. */
+  workPoolDocumentMaskSlots: 1,
+  /** Searches that may wait for the slot, each holding its text (at most
+   *  `extractedContentMaxChars`), and how long, before the request fails as
+   *  retryable. */
+  workPoolDocumentMaskMaxWaiters: 8,
+  workPoolDocumentMaskMaxWaitMs: 10_000,
   /** Max distinct footer parts one DOCX stamp operation may update. */
   docxStampFooterPartsMax: 64,
   /** Max org-wide custom blacklist terms for anonymization. */

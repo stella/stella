@@ -122,6 +122,11 @@ export const mattersArea = {
     [tags.taskName]: {
       screens: ["/workspaces/$workspaceId", "/workspaces/$workspaceId/$viewId"],
     },
+    [tags.matterLifecycle]: { screens: ["/workspaces"] },
+    [tags.taskInbox]: { screens: ["/inbox"] },
+    [tags.matterReport]: { queues: ["report-exports"] },
+    [tags.firmSetup]: { screens: ["/settings/organization/billing"] },
+    [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {
     "update-matter": {

@@ -308,7 +308,7 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { INVOICE_PREFILL_PERMISSION } =

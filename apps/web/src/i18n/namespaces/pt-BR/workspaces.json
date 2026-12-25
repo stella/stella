@@ -438,6 +438,7 @@
       "sent": "Versão atual salva no SharePoint ou no OneDrive.",
       "status": {
         "accessLost": "A conta da Microsoft que mantém este documento atualizado não consegue mais abrir o arquivo.",
+        "checkMissed": "A última verificação não conseguiu ler o arquivo, então este documento pode estar desatualizado. A stella tentará novamente.",
         "inSync": "Sincronizado",
         "nobody": "Não verificado",
         "notInSharepoint": "A versão atual ainda não está no SharePoint ou no OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
     "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
-      "description": "Envie documentos para habilitar extração de tabelas, organização de documentos, edição no navegador e pesquisa neste caso.",
+      "description": "Coloque aqui os documentos deste caso para pesquisar neles, compará-los e revisá-los juntos.",
       "title": "Envie seus primeiros documentos"
     },
     "emptyGroup": "Este grupo não tem linhas.",
     "emptyMatters": {
-      "description": "Crie um caso para organizar documentos, contatos, tarefas e atividade da equipe em um só lugar.",
+      "description": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
       "title": "Crie seu primeiro caso"
     },
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Nenhum membro correspondente"
     },
     "lists": {
-      "alreadyVerified": "Este item já foi verificado.",
-      "selectColumnToAdd": "Selecione uma coluna para adicionar."
+      "addColumn": "Adicionar uma coluna",
+      "addDate": "Adicionar uma data",
+      "addDocument": "Adicionar o documento",
+      "addEntry": "Adicionar item",
+      "addSection": "Adicionar uma seção",
+      "archived": "Lista arquivada",
+      "changeFailed": "Não foi possível alterar a lista",
+      "checked": "Conferido por",
+      "dates": {
+        "due": "Vence em {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Não foi possível salvar a data"
+      },
+      "emptySection": "Ainda não há itens aqui",
+      "entries": "{count, plural, one {# item} many {# de itens} other {# itens}}",
+      "entriesChecked": "{checked, number} de {count, number} conferidos",
+      "fillIn": "Preencher com base em documentos",
+      "markChecked": "Marcar como conferido",
+      "newList": "Nova lista",
+      "otherEntries": "Outros itens",
+      "proofAndHistory": "Provas e histórico",
+      "section": "Escolher uma seção",
+      "selectColumnToAdd": "Selecione uma coluna para adicionar.",
+      "start": {
+        "description": "Cada item pode indicar a página que o comprova.",
+        "facts": {
+          "description": "A stella pode encontrá-los nos seus documentos",
+          "name": "Fatos do caso",
+          "title": "Os fatos e suas provas"
+        },
+        "open": {
+          "description": "Uma lista vazia para qualquer tipo de item",
+          "title": "Outra coisa"
+        },
+        "questions": {
+          "description": "O que você ainda precisa descobrir",
+          "title": "Perguntas em aberto"
+        },
+        "requirements": {
+          "description": "Para uma due diligence ou um fechamento",
+          "name": "Requisitos",
+          "title": "Requisitos a conferir"
+        },
+        "timeline": {
+          "description": "O caso em uma linha do tempo",
+          "name": "Linha do tempo",
+          "title": "O que aconteceu e quando"
+        },
+        "title": "O que você quer acompanhar?"
+      }
     },
     "matterInfo": "Informações do caso",
     "mattersCount": "{count, plural, one {# caso} many {# casos} other {# casos}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Voltar para prévia",
       "evidence": "Justificativa",
+      "hiddenText": {
+        "heading": "Texto oculto",
+        "hide": "Ocultar texto",
+        "noneFound": "Nenhum texto oculto encontrado. Esta verificação não indica se o documento é autêntico.",
+        "notChecked": {
+          "encrypted": "Não foi possível verificar se este arquivo tem texto oculto porque ele está protegido por senha. Envie uma cópia sem senha.",
+          "tooComplex": "Não foi possível verificar se este arquivo tem texto oculto porque ele é complexo demais. Compare as respostas da IA com as próprias páginas.",
+          "unfinished": "Não foi possível verificar se este arquivo tem texto oculto porque a verificação demorou demais. Compare as respostas da IA com as próprias páginas.",
+          "unreadable": "Não foi possível verificar se este arquivo tem texto oculto porque o conteúdo não pôde ser lido. Envie o arquivo novamente ou peça outra cópia."
+        },
+        "notYetChecked": "Ainda não foi verificado se há texto oculto.",
+        "onPage": "A página {page} contém texto que não aparece. A stella não o usa nas respostas da IA. Já o agente de programação do seu computador o lê.",
+        "onPages": "{count, plural, one {# página contém texto que não aparece.} many {# de páginas contêm texto que não aparece.} other {# páginas contêm texto que não aparece.}} A stella não o usa nas respostas da IA. Já o agente de programação do seu computador o lê.",
+        "reasons": {
+          "clipped": "Cortado pela borda de um quadro",
+          "covered": "Coberto por outro elemento",
+          "layerOff": "Em uma camada desativada",
+          "noContrast": "Da mesma cor que o fundo",
+          "notDrawn": "Salvo no arquivo, mas não desenhado na página",
+          "outsidePage": "Fora da borda da página",
+          "tooSmall": "Pequeno demais para ler"
+        },
+        "unlisted": "{count, plural, one {Mais # trecho não está na lista.} many {Mais # de trechos não estão na lista.} other {Mais # trechos não estão na lista.}}"
+      },
       "incorrectPassword": "Senha incorreta. Por favor, tente novamente.",
       "nextPage": "Próxima página",
       "pageEditor": {

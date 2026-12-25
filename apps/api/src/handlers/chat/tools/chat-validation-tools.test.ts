@@ -27,10 +27,6 @@ import {
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import {
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
@@ -68,6 +64,10 @@ import {
   SESSION_CREDENTIAL,
 } from "@/api/lib/permission-authorization";
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";

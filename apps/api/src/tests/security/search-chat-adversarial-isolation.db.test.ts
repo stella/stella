@@ -106,7 +106,10 @@ import {
 } from "@/api/lib/feature-access/registry";
 import type { FileKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  refreshRun,
+  upsertChatThreadSearchDocument,
+} from "@/api/lib/search/index-chat";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
@@ -608,7 +611,7 @@ const seedChatThreadWithMessage = async (params: {
   }
 
   await executeRowsDatabase(testDb).transaction(async (tx) => {
-    await upsertChatThreadSearchDocument(threadId, tx);
+    await upsertChatThreadSearchDocument(threadId, refreshRun(tx));
   });
 
   return { threadId, userMessageId, assistantMessageId };
@@ -1802,7 +1805,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
             subagents: false,
             templateAuthoring: false,
             documentReview: false,
-            webResearch: false,
+            webResearch: "none",
           },
         },
         userContext: undefined,
@@ -2068,7 +2071,7 @@ describe("4. Existence & type oracle uniformity", () => {
             scopedDb: memberScoped,
             userId: fx.memberA.userId,
             recordAuditEvent: async () => undefined,
-            upsertSearchDocument: async () => undefined,
+            flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
             body: {
               query: SHARED_NEEDLE,
               title: "Oracle Probe",
@@ -2126,7 +2129,7 @@ describe("5. Live membership revocation", () => {
       userId: fx.memberA.userId,
       featureAccessSnapshot: aiMemorySnapshotFor(fx.memberA),
       recordAuditEvent: async () => undefined,
-      upsertSearchDocument: async () => undefined,
+      flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       body: {
         query: SHARED_NEEDLE,
         title: "Accessible Summary Thread",

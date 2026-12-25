@@ -12,7 +12,9 @@ import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
+  entityFeatureWorkspaceGateColumns,
 } from "../entity-feature-gate-columns";
+import { stateFieldsCheck } from "../state-fields";
 import { chatThreads } from "./chat";
 import {
   type AnyPgColumn,
@@ -25,7 +27,7 @@ import {
   wsDataScopePolicies,
 } from "./common";
 import { documentReviewFindings } from "./document-reviews";
-import { entities } from "./entities";
+import { desktopEditSessions, entities } from "./entities";
 
 /**
  * Lifecycle of a persisted AI DOCX suggestion. A named union, not a
@@ -96,6 +98,7 @@ export const docxSuggestions = p.pgTable(
   "docx_suggestions",
   {
     ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
     id: pUuid<"docxSuggestion">().primaryKey(),
     // No direct workspaces FK: the composite FK below binds (entity_id,
     // workspace_id) to entities, and entities already cascade from a
@@ -143,7 +146,7 @@ export const docxSuggestions = p.pgTable(
       .text("status", { enum: DOCX_SUGGESTION_STATUSES })
       .notNull()
       .default("pending"),
-    /** Mode the op was applied in; null until resolved as accepted. */
+    /** Mode the op was applied in; null until it is accepted or applied in a draft. */
     appliedMode: p.text("applied_mode", { enum: DOCX_SUGGESTION_APPLY_MODES }),
     // Nullable + set-null on user delete, like entities.createdBy: an account
     // deletion is never blocked by an old resolution record.
@@ -151,6 +154,12 @@ export const docxSuggestions = p.pgTable(
       .text("resolved_by_user_id")
       .references(() => user.id, { onDelete: "set null" }),
     resolvedAt: timestamptz("resolved_at"),
+    // The browser edit session that applied this still pending suggestion.
+    // It counts only while that session is open, so nothing withdraws it.
+    // Named FK below: online validation finds the constraint by name.
+    editSessionId: safeUuid<"desktopEditSession">("edit_session_id"),
+    /** Since when that session's stored draft holds the applied text. */
+    draftHeldAt: timestamptz("draft_held_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -159,8 +168,23 @@ export const docxSuggestions = p.pgTable(
       table,
       new Map([
         [table.entityId, { target: "entities", kind: "owned-content" }],
+        [
+          table.editSessionId,
+          { kind: "owned-by-parent", parent: desktopEditSessions },
+        ],
       ]),
     ),
+    // Deleting an account clears who decided, and a decided row can name the
+    // session that applied it, so only these columns follow from the status.
+    stateFieldsCheck({
+      name: "docx_suggestions_state_fields_check",
+      state: table.status,
+      rules: {
+        pending: { absent: [table.resolvedAt, table.resolvedByUserId] },
+        accepted: { required: [table.resolvedAt] },
+        rejected: { required: [table.resolvedAt] },
+      },
+    }),
     // Status-scoped lookups within an entity (task-specified).
     p
       .index("docx_suggestions_ws_entity_status_idx")
@@ -187,6 +211,17 @@ export const docxSuggestions = p.pgTable(
         foreignColumns: [documentReviewFindings.id],
       })
       .onDelete("set null"),
+    p
+      .foreignKey({
+        name: "docx_suggestions_edit_session_fk",
+        columns: [table.editSessionId],
+        foreignColumns: [desktopEditSessions.id],
+      })
+      .onDelete("set null"),
+    p
+      .index("docx_suggestions_edit_session_idx")
+      .on(table.editSessionId)
+      .where(sql`${table.editSessionId} IS NOT NULL`),
     // One suggestion per finding. This is what makes re-finalizing a run
     // converge: the staging insert is a plain `ON CONFLICT DO NOTHING` against
     // this key rather than a read-then-insert that a concurrent replay could

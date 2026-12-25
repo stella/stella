@@ -176,6 +176,7 @@ const ComposerSubmitButton = ({
     grant: ownerGrant(BILLING_MATTER_READ_PERMISSION),
     workspaceId,
     onDone,
+    onSettled: () => undefined,
   });
   return (
     <button

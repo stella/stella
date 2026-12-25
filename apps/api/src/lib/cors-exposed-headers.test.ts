@@ -8,6 +8,7 @@ import {
   CHAT_RESPONSE_HEADERS,
 } from "@stll/api-contract/chat-response-headers";
 import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
+import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
@@ -130,6 +131,10 @@ test("cross-origin downloads expose undecided AI conditions", () => {
   expect(CORS_EXPOSED_HEADERS).toContain(UNDECIDED_CONDITIONS_HEADER);
   expect(CORS_EXPOSED_HEADERS).toContain("X-Ai-Field-Errors");
   expect(CORS_EXPOSED_HEADERS).toContain("Idempotency-Replayed");
+});
+
+test("a page on another origin reads that its session was refused", () => {
+  expect(CORS_EXPOSED_HEADERS).toContain(SESSION_REFUSED_HEADER);
 });
 
 test("a cross-origin answer keeps the headers its handler already exposed", async () => {

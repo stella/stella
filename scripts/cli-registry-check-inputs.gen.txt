@@ -32,6 +32,7 @@ apps/api/src/lib/desktop-runner/doorbell.ts
 apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
+apps/api/src/lib/desktop-runner/run-access.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
 apps/api/src/lib/desktop-runner/runtime.ts
 apps/api/src/lib/desktop-runner/sealed-answers.ts
@@ -40,6 +41,10 @@ apps/api/src/lib/desktop-runner/states.ts
 apps/api/src/lib/desktop-runner/step-contents.ts
 apps/api/src/lib/desktop-runner/store.ts
 apps/api/src/lib/desktop-runner/tool-grants.ts
+apps/api/src/lib/document-citations/extract.ts
+apps/api/src/lib/document-citations/project.ts
+apps/api/src/lib/document-citations/read-links.ts
+apps/api/src/lib/document-citations/resolve.ts
 apps/api/src/lib/document-types/defaults.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
 apps/api/src/lib/docx-authoring/create-template-buffer.ts
@@ -77,11 +82,11 @@ apps/api/src/lib/kill-switches/registry.ts
 apps/api/src/lib/lists/column-error-codes.ts
 apps/api/src/lib/lists/fact-details.ts
 apps/api/src/lib/lists/fact-tiers.ts
-apps/api/src/lib/lists/item-operations.ts
 apps/api/src/lib/lists/lock-list-capacity.ts
 apps/api/src/lib/lists/source-decision-history.ts
 apps/api/src/lib/lists/source-kind.ts
 apps/api/src/lib/lists/source-locator.ts
+apps/api/src/lib/lists/write-item-details.ts
 apps/api/src/lib/load/document-bytes-admission.ts
 apps/api/src/lib/load/request-latency-budget.ts
 apps/api/src/lib/load/work-admission-test-state.ts
@@ -178,6 +183,9 @@ packages/business-registries/src/cpf/validation.ts
 packages/business-registries/src/default-formats.ts
 packages/business-registries/src/fi/registration-history.ts
 packages/business-registries/src/format-clauses.ts
+packages/business-registries/src/fr/client.ts
+packages/business-registries/src/fr/errors.ts
+packages/business-registries/src/fr/section.ts
 packages/calculations/src/index.ts
 packages/chat-limits/src/index.ts
 packages/chat/src/html-to-markdown.ts
@@ -210,6 +218,7 @@ packages/money/src/index.ts
 packages/parameter-store/src/read-parameter.ts
 packages/pdf-engine/image-header.ts
 packages/pdf-engine/image-pdf.ts
+packages/pdf-engine/letters-shown.ts
 packages/pdf-engine/lines.ts
 packages/pdf-engine/page-editor.ts
 packages/pdf-engine/png-pixels.ts
@@ -244,4 +253,5 @@ packages/user-agent/src/parse-user-agent.ts
 packages/uuid-codec/src/index.ts
 scripts/check-mcp-generated-tracking.ts
 scripts/generated-files.ts
+scripts/mcp-app-build-inputs.ts
 scripts/prepare-mcp-apps.ts

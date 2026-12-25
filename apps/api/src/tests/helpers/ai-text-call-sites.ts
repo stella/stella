@@ -19,6 +19,7 @@ import {
   planModelCompaction,
 } from "@/api/handlers/chat/compaction";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import { compactionGenerationRequest } from "@/api/lib/chat/compaction-tokens";
@@ -385,6 +386,7 @@ const emailSummaryDriver = textCallSiteDriver({
       organizationId,
       userId: toSafeId<"user">("user_ai_text_replay"),
       orgAIConfig: replayOrgAIConfig(cassette),
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu",
       caching: { enabled: false, reason: "org-disabled" },
       analytics: createTanStackAIAnalyticsCallbacks({

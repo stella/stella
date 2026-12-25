@@ -428,6 +428,12 @@
     "extractingContent": "Extraction du contenu…",
     "fileThreadRebound": "La conversation sur ce fichier a déjà été lancée dans une autre session. Votre message a été conservé ; envoyez-le à nouveau pour continuer là-bas.",
     "fileTooLarge": "Le fichier dépasse la limite de {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# fichier n’a pas été ajouté} many {# fichiers n’ont pas été ajoutés} other {# fichiers n’ont pas été ajoutés}}",
+      "tooLarge": "Un fichier ne peut pas dépasser {maxSize}.",
+      "tooMany": "Un message peut contenir jusqu’à {count} fichiers.",
+      "unreadable": "stella ne peut pas lire ce type de fichier."
+    },
     "focusSuggestion": "Cibler la suggestion : {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Créer une nouvelle conversation à partir d’ici",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Ce dossier n'est pas disponible",
       "older": "Plus anciennes",
-      "previous7Days": "7 jours précédents"
+      "previous7Days": "7 jours précédents",
+      "search": "Rechercher dans les conversations"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop a été associé à nouveau sur votre ordinateur, cette réponse s'est donc arrêtée. Renvoyez-la.",
       "errorRestoring": "Votre ordinateur annule encore des modifications de fichiers. Renvoyez ceci dans un instant.",
       "errorToolsUnavailable": "L’agent de code de votre ordinateur n’a pas pu se connecter aux outils de stella, cette réponse n’a donc pas été exécutée. Vérifiez que votre ordinateur peut joindre stella, puis réessayez.",
+      "errorTurnedOff": "« Agents sur votre ordinateur » a été désactivé, l’agent s’est donc arrêté. Activez l’option dans les paramètres, puis réessayez.",
       "errorUnavailable": "Votre ordinateur a cessé de traiter cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
+      "errorUnlinked": "Votre ordinateur a été déconnecté de stella, l’agent qui y travaillait s’est donc arrêté. Reconnectez-le dans stella desktop, puis réessayez.",
       "filesNotShared": "Les fichiers qui n'ont pas pu être partagés restent sur votre ordinateur : {fileNames}",
       "folderApprovalDescription": "Autorisez {harness} à travailler dans le dossier « {folder} » de votre ordinateur. L’agent peut y lire, modifier et supprimer des fichiers, et les fichiers joints y sont copiés.",
       "folderApprove": "Autoriser dans {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Ce message ne contient aucun texte à envoyer. Saisissez votre question ou joignez un fichier, puis envoyez-le.",
     "sendErrorModelUnavailable": "Le modèle d’IA configuré n’est plus disponible. Demandez à l’administrateur de l’espace de travail de le mettre à jour dans les paramètres de l’organisation.",
     "sendErrorNotStarted": "La conversation est encore occupée. Patientez un instant et réessayez.",
+    "sendErrorPdfHiddenText": "Un PDF contient du texte que vous ne pouvez pas voir, et stella n’a pas pu l’exclure. Demandez une copie propre ou envoyez votre message sans le fichier.",
     "sendErrorPreparationFailed": "Votre message n’a pas pu être préparé. Rouvrez la conversation et réessayez.",
     "sendErrorProviderBilling": "Le fournisseur d’IA a signalé un problème de facturation. Contactez l’administrateur de l’espace de travail.",
     "sendErrorProviderCredentialsRejected": "Le fournisseur d’IA a rejeté les identifiants configurés. Demandez à l’administrateur de l’espace de travail de vérifier la clé API dans les paramètres de l’organisation.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "depuis {source}",
       "sources": "Sources",
       "toggleDescription": "Autoriser le modèle à rechercher sur le web public et à lire des pages pour cette conversation.",
-      "toggleLabel": "Recherche web",
       "toggleOff": "Désactiver la recherche web",
       "toggleOn": "Activer la recherche web"
     },

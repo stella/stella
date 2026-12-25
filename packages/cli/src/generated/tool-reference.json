@@ -128,7 +128,7 @@
   {
     "access": "read",
     "command": ["document", "read"],
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "name": "read_document",
     "title": "Read document"
   },
@@ -1196,21 +1196,21 @@
   {
     "access": "read",
     "command": ["capability", "docx-suggestions", "list"],
-    "description": "List the redline suggestions queued on one document, oldest first: each suggestion's id, its document operation, comment, severity, area, status (pending, accepted, rejected) and origin (chat or review). Filter by status to find what still awaits a decision; pass a suggestion id to docx-suggestions.resolve or docx-suggestions.revert.",
+    "description": "List the redline suggestions queued on one document, oldest first: each suggestion's id, its document operation, comment, severity, area, status (pending, accepted, rejected) and origin (chat or review). A pending one whose change already sits in an unfinished browser draft names the holder (self or other) in draftHolder. Filter by status to find what still awaits a decision; pass a suggestion id to docx-suggestions.resolve or docx-suggestions.revert.",
     "name": "capability:docx-suggestions.list",
     "title": "docx-suggestions.list"
   },
   {
     "access": "write",
     "command": ["capability", "docx-suggestions", "resolve"],
-    "description": "Record a decision on one pending redline suggestion: accepted (with the mode the change was applied in) or rejected. This records the decision only and does not edit the document file, so accept a suggestion only once its change is in the document. A suggestion that is no longer pending answers { updated: false } and is left as it is; a linked document-review finding takes the same decision.",
+    "description": "Record a decision on one pending redline suggestion: accepted (with the mode the change was applied in) or rejected. This records the decision only and does not edit the document file, so accept a suggestion only once its change is in the document. An acceptance that names the caller's open edit session stays pending until that edit is finished with the change in it. A suggestion left as it is answers { updated: false } with the reason: not_found, decided (no longer pending), applied_by_other (someone else is applying it), held_in_draft (its change is saved in the caller's unfinished edit; continue that edit to take it out) or session_ended. A linked document-review finding takes the same decision.",
     "name": "capability:docx-suggestions.resolve",
     "title": "docx-suggestions.resolve"
   },
   {
     "access": "write",
     "command": ["capability", "docx-suggestions", "revert"],
-    "description": "Return an accepted or rejected redline suggestion to pending, clearing who resolved it and when. This does not undo a change already applied to the document file. A suggestion that is already pending answers { updated: false }; a document at its pending-suggestion limit refuses the revert. A linked document-review finding is reopened with it.",
+    "description": "Return an accepted or rejected redline suggestion to pending, clearing who resolved it and when. This does not undo a change already applied to the document file. A suggestion left as it is answers { updated: false } with the reason: not_found, already_open (pending already), applied_by_other (someone else is applying it) or held_in_draft (its change is saved in the caller's unfinished edit; continue that edit to take it out). A document at its pending-suggestion limit refuses the revert. A linked document-review finding is reopened with it.",
     "name": "capability:docx-suggestions.revert",
     "title": "docx-suggestions.revert"
   },
@@ -1227,6 +1227,13 @@
     "description": "Create a document in a matter whose file is a fresh DOCX built from the stella template, optionally with a starter, stationery or parent folder. Returns the entity, its file field, and the file name, so it can be opened in the editor straight away. Use entities.create for a document with no file at all.",
     "name": "capability:entities.blank-document.create",
     "title": "entities.blank-document.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "entities", "citations-list"],
+    "description": "List legal citations extracted from a document's current version with cursor pagination beyond the initial preview page.",
+    "name": "capability:entities.citations.list",
+    "title": "entities.citations.list"
   },
   {
     "access": "write",
@@ -2071,7 +2078,7 @@
   {
     "access": "write",
     "command": ["capability", "lists", "create"],
-    "description": "Create a list in a matter from a name and an optional description; it starts active and empty. Refused once the matter holds its maximum number of lists. Add structure afterwards with lists.sections.create and lists.columns.create.",
+    "description": "Create a list in a matter from a name, an optional description and what it is for; it starts active and empty. Set `purpose` to `timeline` (events by date), `facts`, `questions` (what is still to be found out), `requirements` (what has to be met) or `open` (none of these); without it the list has no recorded purpose. Refused once the matter holds its maximum number of lists. Add structure afterwards with lists.sections.create and lists.columns.create.",
     "name": "capability:lists.create",
     "title": "lists.create"
   },
@@ -2135,7 +2142,7 @@
   {
     "access": "read",
     "command": ["capability", "lists", "get"],
-    "description": "Read one list with its sections in order, its columns (each bound property with its position and required flag), and how many items it holds. The items themselves come from lists.items.list.",
+    "description": "Read one list with its purpose (null when none was recorded), its sections in order, its columns (each bound property with its position and required flag), and how many items it holds. The items themselves come from lists.items.list.",
     "name": "capability:lists.get",
     "title": "lists.get"
   },
@@ -2177,14 +2184,14 @@
   {
     "access": "write",
     "command": ["capability", "lists", "items-fact-details-update"],
-    "description": "Set evidential details of one fact item. Send at least one; a detail left out keeps its value and null clears it. The details are when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail.",
+    "description": "Set evidential details of one fact item. Send at least one; a detail left out keeps its value and null clears it. The details are when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail; the date of an `event` is set with lists.items.update.",
     "name": "capability:lists.items.fact-details.update",
     "title": "lists.items.fact-details.update"
   },
   {
     "access": "read",
     "command": ["capability", "lists", "items-list"],
-    "description": "List one list's items in list order with cursor pagination. Each item carries its name, item type, task status, priority, due date, section, position, description, and review status, plus the values it holds for the properties the list binds as columns. A fact item also carries its evidential detail (date and precision, evidence kind, medium, confidence and interpretation note), null until it is set, its first source (document id, document name, locator), null when it has none, and its tier: `document` when a source records it, `testimony` when its sources are only witness accounts, `unsourced` without a source (null for other items and for a caller without list verification).",
+    "description": "List one list's items with cursor pagination. `order` is `position` (list order, the default) or `date`: when the item happened, else when it is due, earliest first and items without a date last. A cursor continues only the order it came from. Each item carries its name, item type, task status, priority, due date, section, position, description, and review status. `verified` says when a verified item was last checked and by whom (`member` with the name, or `former` when their account or membership is gone); it is null for an item that is not verified. Each item also carries the values it holds for the properties the list binds as columns. A fact item also carries its evidential detail (date and precision, evidence kind, medium, confidence and interpretation note), null until it is set, and an event its date alone; a fact also carries its first source (document id, document name, locator), null when it has none, and its tier: `document` when a source records it, `testimony` when its sources are only witness accounts, `unsourced` without a source (null for other items and for a caller without list verification).",
     "name": "capability:lists.items.list",
     "title": "lists.items.list"
   },
@@ -2219,14 +2226,14 @@
   {
     "access": "write",
     "command": ["capability", "lists", "items-update"],
-    "description": "Change one list item's section, its ordering position within the list, or its description; only the fields you pass are written, and a section that does not belong to this list is refused. The item's name, status, priority, and due date live on the task behind it, so change those with tasks.update.",
+    "description": "Change one list item's section, its ordering position within the list, its description, or when it happened (`occurredOn`: a date with day, month or year precision, null to clear, for `fact` and `event` items only); only the fields you pass are written, and a section that does not belong to this list is refused. The item's name, status, priority, and due date live on the task behind it, so change those with tasks.update.",
     "name": "capability:lists.items.update",
     "title": "lists.items.update"
   },
   {
     "access": "read",
     "command": ["capability", "lists", "list"],
-    "description": "List a matter's lists, newest first, with cursor pagination, filtered by status (active by default, archived on request). Each entry carries the name, description, status, and timestamps.",
+    "description": "List a matter's lists, newest first, with cursor pagination, filtered by status (active by default, archived on request). Each entry carries the name, description, purpose (null when none was recorded), status, and timestamps.",
     "name": "capability:lists.list",
     "title": "lists.list"
   },
@@ -2724,7 +2731,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "ai-availability-get"],
-    "description": "Report whether AI is usable in this organization: whether the deployment provides a model, whether the organization has configured its own provider, whether either of those makes AI available at all, whether the reduced-cost deferred service tier can be used, and whether a local development stack answers with canned replies instead of a model, why AI is unavailable, and whether this principal may configure the organization's provider. Any member may read it.",
+    "description": "Report whether AI is usable in this organization: whether the deployment provides a model, whether the organization has configured its own provider, whether either of those makes AI available at all, whether the reduced-cost deferred service tier can be used, and whether a local development stack answers with canned replies instead of a model, why AI is unavailable, and whether this principal may configure the organization's provider. Also report whether the member's own computer is ready to run AI actions, or why not, and which kinds of action it runs. Any member may read it.",
     "name": "capability:organization-settings.ai-availability.get",
     "title": "organization-settings.ai-availability.get"
   },
@@ -3420,21 +3427,21 @@
   {
     "access": "destructive",
     "command": ["capability", "search-history", "clear"],
-    "description": "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays. Pass the scope from `search-history.list` to reject a changed sign-in scope; these fields never select a different owner.",
+    "description": "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays.",
     "name": "capability:search-history.clear",
     "title": "search-history.clear"
   },
   {
     "access": "destructive",
     "command": ["capability", "search-history", "delete"],
-    "description": "Delete one entry from your own search history in the active organization. The entry is erased, not hidden; this cannot be undone. Take the id and scope from `search-history.list`. A changed sign-in scope rejects the request.",
+    "description": "Delete one entry from your own search history in the active organization. The entry is erased, not hidden; this cannot be undone. Take the id from `search-history.list`.",
     "name": "capability:search-history.delete",
     "title": "search-history.delete"
   },
   {
     "access": "read",
     "command": ["capability", "search-history", "list"],
-    "description": "List your own search history in the active organization, most recently used first: law searches you ran and the decisions and statutes you opened. Each entry is private to you; nobody else in the organization can read it. Pass `kind` to list one kind, `country` to list one jurisdiction's entries, and `cursor` from `nextCursor` for older entries. Delete an entry with `search-history.delete`, or all of it with `search-history.clear`; pass the returned `scope.organizationId` as `expectedOrganizationId` and `scope.userId` as `expectedUserId` on either mutation.",
+    "description": "List your own search history in the active organization, most recently used first: law searches you ran and the decisions and statutes you opened. Each entry is private to you; nobody else in the organization can read it. Pass `kind` to list one kind, `country` to list one jurisdiction's entries, and `cursor` from `nextCursor` for older entries. Delete an entry with `search-history.delete`, or all of it with `search-history.clear`.",
     "name": "capability:search-history.list",
     "title": "search-history.list"
   },
@@ -3560,7 +3567,7 @@
   {
     "access": "read",
     "command": ["capability", "sharepoint", "links-get"],
-    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode). Returns link: null for a document without a link.",
+    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode). lastCheck missed means the last check could not read the file, so an in_sync document may be out of date. Returns link: null for a document without a link.",
     "name": "capability:sharepoint.links.get",
     "title": "sharepoint.links.get"
   },
@@ -3574,7 +3581,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "links-sync"],
-    "description": "Bring a document imported from SharePoint up to date now, reading the file with the caller's own Microsoft account: a new document version when the file's content changed (result pulled), nothing when it did not (in_sync). While the document is open for editing nothing is written (deferred); superseded means another update landed first. Works for snapshot and synced documents.",
+    "description": "Bring a document imported from SharePoint up to date now, reading the file with the caller's own Microsoft account: a new document version when the file's content changed (result pulled), nothing when it did not (in_sync). While the document is open for editing nothing is written (deferred); superseded means another update landed first. Works for snapshot and synced documents. For the member who keeps a synced document up to date, what the check finds is recorded on the link, also when it is refused.",
     "name": "capability:sharepoint.links.sync",
     "title": "sharepoint.links.sync"
   },
@@ -4019,7 +4026,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "create"],
-    "description": "Create a task in the current matter: name plus optional parent, status, priority, due date, assignees, calendar fields for an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, attendees, recurrence), list placement, and, where the deployment enables governed work, its owner and target and deadline dates. Change one afterwards with tasks.update.",
+    "description": "Create a task in the current matter: name plus optional parent, status, priority, due date, assignees, calendar fields for an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, attendees, recurrence), list placement with, for a fact or an event, the date it happened on, and, where the deployment enables governed work, its owner and target and deadline dates. Change one afterwards with tasks.update.",
     "name": "capability:tasks.create",
     "title": "tasks.create"
   },
@@ -4502,7 +4509,7 @@
   {
     "access": "read",
     "command": ["capability", "time-entries", "report-get"],
-    "description": "Report recorded time by member, matter or client and calendar bucket, with the preceding equal-length period. Reads time entries only. Monetary values are minor currency units and require rate read permission. Ranges contain at most 366 days; reduce the range if the aggregate exceeds 20000 buckets.",
+    "description": "Report recorded time by member, matter or client and calendar bucket, with the preceding equal-length period. Reads time entries only. summary.reviewableEntries counts the entries in the range awaiting the signed-in user's approval, up to 1000. Monetary values are minor currency units and require rate read permission. Ranges contain at most 366 days; reduce the range if the aggregate exceeds 20000 buckets.",
     "name": "capability:time-entries.report.get",
     "title": "time-entries.report.get"
   },

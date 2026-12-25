@@ -107,6 +107,7 @@ const loadOrgSettingsMock = mock(async () => ({
   orgAIConfig: null,
   orgAIConfigStatus: "ok" as const,
   managedAIResidency: "eu" as const,
+  desktopAIActions: "preferred" as const,
   promptCachingEnabled: false,
 }));
 // Waive one capability so the refusal path is exercised; the real table is empty.
@@ -2978,9 +2979,10 @@ describe("capability executor execution", () => {
     const insertTx = {
       execute: async () => [],
       select: () => ({
-        from: () => ({
-          where: async () => [{ size: 0, matches: 0 }],
-        }),
+        from: (table: unknown) =>
+          table === member
+            ? { where: () => ({ limit: async () => [{ id: "member_1" }] }) }
+            : { where: async () => [{ size: 0, matches: 0 }] },
       }),
       insert: () => ({
         values: ({ name }: { name: string }) => ({
@@ -5141,7 +5143,7 @@ describe("personal search history capabilities", () => {
       WRITE_TOOL_REF_FIELD_MAP[MCP_CAPABILITY_EXECUTORS.write].chatProjectable,
     ).toBe(false);
   });
-  test("describes caller-owned history and required mutation scope preconditions", async () => {
+  test("describes caller-owned history, whose owner no input names", async () => {
     for (const capability of [
       "search-history.list",
       "search-history.delete",
@@ -5168,18 +5170,6 @@ describe("personal search history capabilities", () => {
         expect(payload.inputSchema).not.toHaveProperty(
           `${part}.properties.userId`,
         );
-      }
-      if (capability !== "search-history.list") {
-        expect(payload.inputSchema).toHaveProperty(
-          "query.properties.expectedOrganizationId",
-        );
-        expect(payload.inputSchema).toHaveProperty(
-          "query.properties.expectedUserId",
-        );
-        expect(payload.inputSchema).toHaveProperty("query.required", [
-          "expectedOrganizationId",
-          "expectedUserId",
-        ]);
       }
     }
   });
@@ -5226,7 +5216,13 @@ describe("personal search history capabilities", () => {
     expect(queries.at(0)?.params).toEqual(["org_1", "user_1"]);
   });
 
-  test("deletes and clears own history through the shared handlers", async () => {
+  test.each([
+    { caller: "a client that names no scope", former: {} },
+    {
+      caller: "a client installed before the inputs became optional",
+      former: { expectedOrganizationId: "org_1", expectedUserId: "user_1" },
+    },
+  ])("$caller deletes and clears own history", async ({ former }) => {
     const entryId = "a1111111-1111-4111-8111-111111111111";
     for (const capability of [
       "search-history.delete",
@@ -5354,15 +5350,10 @@ describe("personal search history capabilities", () => {
       const result = await handleCapabilityCall({
         args: {
           capability,
-          input: {
-            ...(capability === "search-history.delete"
-              ? { params: { entryId } }
-              : {}),
-            query: {
-              expectedOrganizationId: context.organizationId,
-              expectedUserId: context.userId,
-            },
-          },
+          input:
+            capability === "search-history.delete"
+              ? { params: { entryId }, query: former }
+              : { query: former },
           confirm: true,
         },
         context,
@@ -5450,44 +5441,15 @@ describe("personal search history capabilities", () => {
     },
   );
 
-  test("mutations require both scope preconditions before accessing history", async () => {
-    for (const capability of [
-      "search-history.clear",
-      "search-history.delete",
-    ]) {
-      const database = createScopedDbMock({});
-      const result = await handleCapabilityCall({
-        args: {
-          capability,
-          input: {
-            ...(capability === "search-history.delete"
-              ? { params: { entryId: "a3333333-3333-4333-8333-333333333333" } }
-              : {}),
-            query: {},
-          },
-          confirm: true,
-        },
-        context: createContext(database),
-      });
-      expect(errorEnvelope(result).code).toBe("validation_error");
-      expect(database.getCallCount()).toBe(0);
-    }
-  });
-
   test("deleting history requires write consent and explicit confirmation", async () => {
     for (const capability of [
       "search-history.delete",
       "search-history.clear",
     ]) {
-      const input = {
-        ...(capability === "search-history.delete"
+      const input =
+        capability === "search-history.delete"
           ? { params: { entryId: "a1111111-1111-4111-8111-111111111111" } }
-          : {}),
-        query: {
-          expectedOrganizationId: "org_1",
-          expectedUserId: "user_1",
-        },
-      };
+          : { query: {} };
       const readOnlyResult = await handleCapabilityCall({
         args: { capability, input, confirm: true },
         context: createContext({ grantedScopes: ["stella:read"] }),
@@ -5504,7 +5466,6 @@ describe("personal search history capabilities", () => {
       capability: "search-history.delete",
       input: {
         params: { entryId: "invalid-history-id" },
-        query: { expectedOrganizationId: "org_1", expectedUserId: "user_1" },
       },
       confirm: true,
     });

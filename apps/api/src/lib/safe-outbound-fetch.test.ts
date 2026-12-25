@@ -18,6 +18,7 @@ import { fetchStreamFollowingRedirects } from "@/api/lib/redirect-fetch";
 import {
   isOutboundResponseTooLarge,
   OUTBOUND_IPV6_POLICY,
+  OUTBOUND_URL_LENGTH,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
   responseBodyToReadableStream,
@@ -678,6 +679,124 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  const answeringStatus = async (
+    status: number,
+    run: (options: {
+      permit: ReturnType<typeof grantThirdPartyOutboundPermit>;
+      addresses: [{ address: string; family: 4 }];
+      maxBytes: number;
+      timeoutMs: number;
+      url: URL;
+    }) => Promise<void>,
+  ) => {
+    await withHttpServer(
+      (_request, response) => {
+        response.writeHead(status, { Location: "/elsewhere" });
+        response.end(status === 304 ? undefined : '{"access_token":"x"}');
+      },
+      async (port) => {
+        await run({
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          maxBytes: 1024,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/item`),
+        });
+      },
+    );
+  };
+
+  test.each([300, 301, 302, 303, 304, 305, 306, 307, 308])(
+    "a %i is refused unless the caller asks for it",
+    async (status) => {
+      await answeringStatus(status, async (options) => {
+        for (const redirect of [undefined, "error"] as const) {
+          const streamed = await fetchStreamWithResolvedAddress({
+            ...options,
+            redirect,
+          });
+          expect(streamed.isErr() && streamed.error.message).toBe(
+            "Redirects are not allowed",
+          );
+          const read = await fetchWithResolvedAddress({ ...options, redirect });
+          expect(read.isErr() && read.error.message).toBe(
+            "Redirects are not allowed",
+          );
+        }
+      });
+    },
+  );
+
+  test.each([300, 301, 302, 303, 305, 306, 307, 308])(
+    "a conditional read is refused a %i",
+    async (status) => {
+      await answeringStatus(status, async (options) => {
+        const streamed = await fetchStreamWithResolvedAddress({
+          ...options,
+          redirect: "not-modified",
+        });
+        expect(streamed.isErr() && streamed.error.message).toBe(
+          "Redirects are not allowed",
+        );
+      });
+    },
+  );
+
+  test("a conditional read gets its 304, with nothing in it", async () => {
+    await answeringStatus(304, async (options) => {
+      const streamed = (
+        await fetchStreamWithResolvedAddress({
+          ...options,
+          redirect: "not-modified",
+        })
+      ).unwrap();
+      expect(streamed).toMatchObject({ ok: false, status: 304 });
+      expect(await new Response(streamed.body).text()).toBe("");
+    });
+  });
+
+  test("a streamed request sends a PUT's bytes whole", async () => {
+    const sent = new Uint8Array(200_000).map((_, index) => index % 251);
+    const received: Uint8Array[] = [];
+    await withHttpServer(
+      (request, response) => {
+        request.on("data", (chunk: Uint8Array) => {
+          received.push(chunk);
+        });
+        request.on("end", () => {
+          response.writeHead(202, {
+            "x-method": request.method,
+            "x-length": request.headers["content-length"],
+            "x-range": request.headers["content-range"],
+          });
+          response.end();
+        });
+      },
+      async (port) => {
+        const answered = (
+          await fetchStreamWithResolvedAddress({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            body: sent.subarray(100, 150_100),
+            headers: { "Content-Range": "bytes 100-150099/200000" },
+            maxBytes: 1024,
+            method: "PUT",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/upload`),
+          })
+        ).unwrap();
+        expect(answered.status).toBe(202);
+        expect(answered.headers.get("x-method")).toBe("PUT");
+        expect(answered.headers.get("x-length")).toBe("150000");
+        expect(answered.headers.get("x-range")).toBe("bytes 100-150099/200000");
+        expect(Buffer.concat(received)).toEqual(
+          Buffer.from(sent.subarray(100, 150_100)),
+        );
+        await answered.body.cancel();
+      },
+    );
+  });
+
   test("revalidates streamed redirect targets before another connection", async () => {
     for (const location of [
       "https://127.0.0.1/private?token=secret",
@@ -941,8 +1060,9 @@ describe("fetchWithResolvedAddress", () => {
         const result = await fetchStreamWithResolvedAddress({
           permit: grantThirdPartyOutboundPermit(),
           addresses: [
-            // TCP cannot connect to multicast, regardless of local listeners.
-            { address: "ff02::1", family: 6 },
+            // Nothing answers here, whatever listens on this port of 127.0.0.1
+            // or ::1: the address is unused on Linux and unassigned on macOS.
+            { address: "::ffff:127.0.0.2", family: 6 },
             { address: "127.0.0.1", family: 4 },
           ],
           maxBytes: 1024,
@@ -1032,7 +1152,7 @@ describe("responseBodyToReadableStream", () => {
 
   test("a body over its size limit keeps the limit error when the response sends more", async () => {
     await withoutUncaughtErrors(async () => {
-      const { body, response } = streamOver(1);
+      const { body, requestDestroyed, response } = streamOver(1);
       const responseClosed = deferred<undefined>();
       response.on("close", () => {
         responseClosed.resolve(undefined);
@@ -1042,6 +1162,7 @@ describe("responseBodyToReadableStream", () => {
       const limitError = await rejectionOf(reader.read());
       expect(isOutboundResponseTooLarge(limitError)).toBe(true);
       expect(response.destroyed).toBe(true);
+      expect(requestDestroyed()).toBe(true);
 
       // The stream settles as the limit is crossed; the response it destroys
       // with the limit error emits that error on a later tick, then closes.
@@ -1361,6 +1482,25 @@ describe("validateOutboundFetchTarget", () => {
     controller.abort();
     expect(Result.isError(await pending)).toBe(true);
   });
+
+  test.each([
+    { urlLength: undefined, chars: 2048 },
+    { urlLength: OUTBOUND_URL_LENGTH.usual, chars: 2048 },
+    { urlLength: OUTBOUND_URL_LENGTH.long, chars: 16 * 1024 },
+  ])(
+    "an address of the length $urlLength ends at $chars characters",
+    async ({ urlLength, chars }) => {
+      const address = "https://8.8.8.8/v1?token=".padEnd(chars, "x");
+      expect(
+        Result.isOk(await validateOutboundFetchTarget(address, { urlLength })),
+      ).toBe(true);
+      expect(
+        Result.isError(
+          await validateOutboundFetchTarget(`${address}x`, { urlLength }),
+        ),
+      ).toBe(true);
+    },
+  );
 
   test("rejects an IP-literal private host before any DNS lookup", async () => {
     const result = await validateOutboundFetchTarget("https://127.0.0.1/x");

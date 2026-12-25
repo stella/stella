@@ -11,6 +11,8 @@ import type { FailureTag } from "@/api/lib/observability/failure-tags.gen";
  */
 export const TAGGED_FAILURE_REASON = {
   DoctorError: "tagged_failure",
+  DatabasePasswordError: "pg_auth_failed",
+  DatabaseSecretError: "tagged_failure",
   InstallChannelError: "tagged_failure",
   NativeUpdateError: "tagged_failure",
   AnalysisInputVersionChangedError: "conflict",
@@ -36,6 +38,7 @@ export const TAGGED_FAILURE_REASON = {
   AliasPageTooLarge: "request_invalid",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
+  ApiKeyVerificationError: "tagged_failure",
   ApiProtocolFailure: "tagged_failure",
   AppServerRequestError: "tagged_failure",
   ApnsProviderTokenError: "tagged_failure",
@@ -92,6 +95,7 @@ export const TAGGED_FAILURE_REASON = {
   ChatAnonInputLimitError: "tagged_failure",
   // A retry of a command accepted earlier: answered with its turn, no defect.
   ChatCommandReplayedError: "conflict",
+  ServerStartedTurnPlaceChangedError: "conflict",
   ChatCompactionError: "tagged_failure",
   ChatConfigurationError: "tagged_failure",
   ChatConsultPlanError: "tagged_failure",
@@ -122,6 +126,7 @@ export const TAGGED_FAILURE_REASON = {
   CitationStorageFieldError: "tagged_failure",
   CitationTextGateError: "tagged_failure",
   ClaudeCliRequestError: "tagged_failure",
+  ClaudeTextRestated: "tagged_failure",
   ClientDocumentUnsupportedError: "tagged_failure",
   CodexTerminalListError: "tagged_failure",
   ComparisonAppError: "tagged_failure",
@@ -333,6 +338,8 @@ export const TAGGED_FAILURE_REASON = {
   GithubWriteError: "tagged_failure",
   GoldenQueryFileError: "tagged_failure",
   GotenbergError: "tagged_failure",
+  // The Graph session answers a call with the refusal it carries.
+  GraphAccessRefused: "tagged_failure",
   HandlerError: "tagged_failure",
   HandoffCompletionError: "tagged_failure",
   HarnessProbeError: "tagged_failure",
@@ -342,6 +349,7 @@ export const TAGGED_FAILURE_REASON = {
   HarnessSteerError: "tagged_failure",
   HealthCheckError: "tagged_failure",
   HeavyWorkSlotError: "tagged_failure",
+  HiddenTextNotRemovedError: "tagged_failure",
   HostedCustomerErasureTerminalError: "tagged_failure",
   // Fetched markup that builds more DOM than its reader budgets for.
   HtmlAllocationBudgetExceeded: "publisher_resource_limit",
@@ -438,6 +446,7 @@ export const TAGGED_FAILURE_REASON = {
   McpProbeError: "tagged_failure",
   McpProxyRegistrationError: "tagged_failure",
   McpRunChatUnavailable: "not_found",
+  McpSessionEndError: "upstream_unavailable",
   McpTokenVerificationError: "tagged_failure",
   MemoryWriteRefusedError: "tagged_failure",
   MessageFilesZipFetchError: "tagged_failure",
@@ -447,6 +456,7 @@ export const TAGGED_FAILURE_REASON = {
   MissingFilePropertyError: "tagged_failure",
   MissingOrgClaimError: "tagged_failure",
   ModelDispatchAdmissionSettledError: "tagged_failure",
+  ModelPdfCancelledError: "tagged_failure",
   ModelRunCapError: "tagged_failure",
   NalusRateLimitedError: "tagged_failure",
   NalusResponseError: "tagged_failure",
@@ -485,6 +495,7 @@ export const TAGGED_FAILURE_REASON = {
   PayloadBudgetError: "tagged_failure",
   PdfEngineError: "tagged_failure",
   PdfFirstPageError: "tagged_failure",
+  PdfHiddenTextFindingsError: "tagged_failure",
   PdfRenderError: "tagged_failure",
   PdfRenderInputError: "tagged_failure",
   PdfRevisionAppendError: "tagged_failure",

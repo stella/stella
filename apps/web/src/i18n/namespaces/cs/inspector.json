@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Nejdřív dokončete probíhající vytěžování a jeho kontrolu.",
       "confirmStart": "{units, plural, one {Spustit, # jednotka} few {Spustit, # jednotky} many {Spustit, # jednotky} other {Spustit, # jednotek}}",
-      "dialogDescription": "Každý fakt přijmete, nebo odmítnete, než se dostane do souboru.",
-      "dialogTitle": "Vytěžit fakta z dokumentů",
+      "dialogDescription": "Každý fakt přijmete, nebo odmítnete, než se dostane do seznamu.",
       "documentsChosen": "{count, plural, one {Vybrán #, nejvýše {max}} few {Vybrány #, nejvýše {max}} many {Vybráno #, nejvýše {max}} other {Vybráno #, nejvýše {max}}}",
       "documentsLabel": "Dokumenty ke čtení",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Některý dokument se po spuštění vytěžování změnil nebo byl odstraněn. Vyberte dokumenty znovu.",
         "unsupportedFormat": "Fakta lze vytěžit pouze ze souborů DOCX, PDF a souborů s vygenerovanou verzí PDF."
       },
-      "extractFromDocuments": "Vytěžit z dokumentů",
       "failedTitle": "Vytěžování faktů se nezdařilo",
       "instructionLabel": "Na co se zaměřit (nepovinné)",
       "instructionPlaceholder": "Například: platby mezi stranami a kdy proběhly",
@@ -197,7 +195,7 @@
       "selectDocument": "Vyberte alespoň jeden dokument.",
       "startFailed": "Vytěžování faktů se nepodařilo spustit",
       "starting": "Spouští se vytěžování faktů…",
-      "submit": "{count, plural, =0 {Vytěžit fakta} one {Vytěžit fakta z # dokumentu} few {Vytěžit fakta z # dokumentů} many {Vytěžit fakta z # dokumentu} other {Vytěžit fakta z # dokumentů}}"
+      "submit": "{count, plural, =0 {Najít fakta} one {Najít fakta v # dokumentu} few {Najít fakta v # dokumentech} many {Najít fakta v # dokumentu} other {Najít fakta v # dokumentech}}"
     },
     "factTier": {
       "testimony": {
@@ -521,18 +519,18 @@
   },
   "inspector": {
     "anonymization": {
-      "addPlaceholder": "Výraz k anonymizaci",
+      "addPlaceholder": "Jméno nebo slovo k anonymizaci",
       "blackoutAction": "Stáhnout PDF se začerněnými stránkami",
       "blackoutHint": "Tyto stránky obsahují obrázky nebo kresby, u kterých nelze ověřit, zda neobsahují citlivý text. Můžete si stáhnout kopii, ve které budou všechny uvedené stránky celé začerněné.",
       "contextMenuAddAction": "Anonymizovat výběr",
-      "deleteAction": "Smazat výraz",
+      "deleteAction": "Odebrat ze seznamu",
       "deleteConsequence": "V tomto spisu se už nebude anonymizovat, dokud ho znovu nepřidáte.",
       "detectedHeading": "Nalezeno v dokumentu ({count})",
       "detectingMatches": "Vyhledávání údajů v tomto dokumentu…",
       "downloadAction": "Stáhnout anonymizované PDF",
       "downloadHint": "Exportuje uloženou verzi jako PDF s textem, který nelze vybrat.",
-      "emptyState": "Slovníček je zatím prázdný. Přidejte první výraz výše.",
-      "enterTerm": "Zadejte výraz k anonymizaci.",
+      "emptyState": "Seznam je zatím prázdný. Přidejte první jméno nebo slovo výše.",
+      "enterTerm": "Zadejte jméno nebo slovo, které se má anonymizovat.",
       "ignoreAction": "Ignorovat v tomto dokumentu",
       "ignoreScopeMatter": "Ignorovat v rámci tohoto spisu",
       "ignoreScopeMenuAriaLabel": "Rozsah ignorování",
@@ -540,9 +538,9 @@
       "labelPickerEmpty": "Žádný odpovídající štítek.",
       "labelPickerPlaceholder": "Štítek",
       "matchCount": "{count, plural, one {V tomto dokumentu je zvýrazněn # údaj.} few {V tomto dokumentu jsou zvýrazněny # údaje.} many {V tomto dokumentu je zvýrazněno # údajů.} other {V tomto dokumentu je zvýrazněno # údajů.}}",
-      "matchedOrganizationTermsHeading": "Výrazy organizace nalezené v dokumentu ({count})",
-      "matchedWorkspaceTermsHeading": "Výrazy ze slovníčku nalezené v dokumentu ({count})",
-      "noMatchesInDocument": "Žádný výraz ze slovníčku se v tomto dokumentu nevyskytuje.",
+      "matchedOrganizationTermsHeading": "Vždy anonymizovat v celé organizaci ({count})",
+      "matchedWorkspaceTermsHeading": "Vždy anonymizovat v tomto spisu ({count})",
+      "noMatchesInDocument": "Nic ze seznamu pro tento spis se v dokumentu nevyskytuje.",
       "noText": "V tomto dokumentu není text k anonymizaci. Pokud jde o sken, nejprve na něm spusťte rozpoznávání textu.",
       "openFullViewHint": "Otevřete soubor v plném zobrazení – uvidíte všechny nálezy zvýrazněné v textu a jejich počty.",
       "organizationException": "Ignorováno v celé organizaci",
@@ -550,12 +548,12 @@
       "removeDocumentException": "Odebrat výjimku pro dokument",
       "removeMatterException": "Odebrat výjimku pro spis",
       "scanFailed": "Kontrola selhala. Opakujte ji a vyhledejte shody.",
-      "termAddedToast": "Výraz „{value}“ přidán do slovníčku pro anonymizaci.",
+      "termAddedToast": "„{value}“ se teď bude v tomto spisu vždy anonymizovat.",
       "termMatchCountAriaLabel": "V tomto dokumentu nalezeno {count, plural, one {#×} few {#×} many {#×} other {#×}}.",
-      "title": "Slovníček pro anonymizaci",
+      "title": "Co se má anonymizovat",
       "unsupportedVisualContent": "Tento soubor obsahuje obrázky nebo vektorovou grafiku, u kterých nelze ověřit citlivý text. Export není k dispozici.",
       "waitForMatches": "Počkejte na dokončení kontroly pro anonymizaci.",
-      "workspaceTermsHeading": "Slovníček pro anonymizaci ({count})"
+      "workspaceTermsHeading": "Vždy anonymizovat v tomto spisu ({count})"
     },
     "audioUnplayable": "Tento záznam zde nelze přehrát. Stáhněte si ho a poslechněte.",
     "closeAllTabs": "Zavřít {count, plural, one {# kartu} few {všechny # karty} many {# karty} other {všech # karet}}",
@@ -643,6 +641,19 @@
         "file": "Adresa souboru",
         "page": "Staženo z"
       },
+      "citations": {
+        "failed": "Některé citace se teď nepodařilo ověřit.",
+        "itemStates": {
+          "ambiguous": "Není jasné, který předpis",
+          "notChecked": "Neověřeno",
+          "unresolved": "Nenalezeno v knihovně"
+        },
+        "loadMoreFailed": "Další citace se nepodařilo načíst.",
+        "loadingMore": "Načítání dalších citací…",
+        "maximumReached": "Seznam nemusí být úplný: dokument má více textu nebo citací, než stella dokáže zkontrolovat.",
+        "noneFound": "V tomto dokumentu nebyly nalezeny žádné právní citace.",
+        "notIndexed": "Citace u tohoto dokumentu zatím nebyly zkontrolovány."
+      },
       "documentProperties": {
         "empty": "Tento soubor neobsahuje žádné vlastní vlastnosti",
         "heading": "Vlastnosti souboru",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Přijmout změnu",
       "acceptFinding": "Přijmout zjištění",
+      "acceptedInDraft": "Přijato, úpravy dokumentu ještě nejsou dokončené",
+      "acceptedInOthersDraft": "Přijato jiným členem týmu, úpravy dokumentu ještě nejsou dokončené",
       "addNote": "Přidat komentář pro protistranu",
       "addNotePlaceholder": "Co má protistrana vidět",
       "addNoteSubmit": "Přidat komentář",
@@ -716,6 +729,7 @@
       "checks": "Posuzuje se:",
       "commentFailed": "Komentář se nepodařilo přidat",
       "completePositionIssues": "Zadejte otázku ke každé vybrané pozici.",
+      "continueDraft": "Pokračovat v úpravách",
       "decidedCount": "rozhodnuto {count, number}",
       "decision": "Rozhodnutí",
       "decisionFailed": "Rozhodnutí se nepodařilo uložit",

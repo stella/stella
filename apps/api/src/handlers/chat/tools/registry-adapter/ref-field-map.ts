@@ -13,6 +13,10 @@ import {
   VERIFY_QUOTE_PROJECTION,
 } from "@/api/lib/chat/legal-verification-projections";
 import {
+  READ_LIBRARY_SECTION_PROJECTION,
+  SEARCH_LIBRARY_PROJECTION,
+} from "@/api/lib/chat/library-result-projection";
+import {
   REMEMBER_PROJECTION,
   SEARCH_MEMORY_PROJECTION,
 } from "@/api/lib/chat/memory-result-projection";
@@ -269,6 +273,20 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [],
     projection: SEARCH_MEMORY_PROJECTION,
+  },
+  // A book, its editions and sections belong to no matter: their ids are
+  // direct handles on both surfaces.
+  search_library: {
+    chatProjectable: true,
+    directIds: ["edition_id"],
+    inputRefs: [],
+    projection: SEARCH_LIBRARY_PROJECTION,
+  },
+  read_library_section: {
+    chatProjectable: true,
+    directIds: ["section_id"],
+    inputRefs: [],
+    projection: READ_LIBRARY_SECTION_PROJECTION,
   },
 
   // --- Matters / contacts / content -----------------------------------------

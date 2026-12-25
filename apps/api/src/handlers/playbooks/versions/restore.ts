@@ -1,10 +1,14 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
-import { playbookDefinitions } from "@/api/db/schema";
+import { resultTx } from "@/api/db/safe-db";
+import {
+  playbookDefinitions,
+  type playbookDefinitionVersions,
+} from "@/api/db/schema";
 import { mapPlaybookDocumentTypeError } from "@/api/handlers/playbooks/assert-document-type";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -12,7 +16,46 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
+
+type PlaybookVersionRow = typeof playbookDefinitionVersions.$inferSelect;
+
+/** The version's content: what a restore copies back onto the definition. */
+const RESTORED_VERSION_COLUMNS = {
+  name: true,
+  description: true,
+  scope: true,
+  positions: true,
+} as const;
+
+const UNRESTORED_VERSION_COLUMNS = [
+  // The version's own identity and place in the history.
+  "id",
+  "organizationId",
+  "playbookDefinitionId",
+  "version",
+  "source",
+  // Who stored the version and when; the restore records its own editor.
+  "createdAt",
+  "createdBy",
+] as const satisfies readonly (keyof PlaybookVersionRow)[];
+
+type UnclassifiedVersionColumn = UnprojectedColumns<
+  PlaybookVersionRow,
+  typeof RESTORED_VERSION_COLUMNS,
+  (typeof UNRESTORED_VERSION_COLUMNS)[number]
+>;
+type UnbackedRestoredColumn = UnbackedProjectionKeys<
+  PlaybookVersionRow,
+  typeof RESTORED_VERSION_COLUMNS,
+  (typeof UNRESTORED_VERSION_COLUMNS)[number]
+>;
+true satisfies UnclassifiedVersionColumn extends never ? true : never;
+true satisfies UnbackedRestoredColumn extends never ? true : never;
 
 const restorePlaybookVersionParamsSchema = v.object({
   playbookId: resourceIdSchema("playbookDefinition"),
@@ -70,7 +113,7 @@ const restorePlaybookVersion = createSafeRootHandler(
             id: { eq: playbookId },
             organizationId: { eq: organizationId },
           },
-          columns: { id: true, status: true, positions: true },
+          columns: { id: true, positions: true },
         }),
       ),
     );
@@ -89,12 +132,7 @@ const restorePlaybookVersion = createSafeRootHandler(
             organizationId: { eq: organizationId },
             version: { eq: params.version },
           },
-          columns: {
-            name: true,
-            description: true,
-            scope: true,
-            positions: true,
-          },
+          columns: RESTORED_VERSION_COLUMNS,
         }),
       ),
     );
@@ -119,14 +157,11 @@ const restorePlaybookVersion = createSafeRootHandler(
     );
 
     yield* Result.await(
-      safeDb(async (tx) => {
-        await tx
+      resultTx(safeDb, async (tx) => {
+        const [restored] = await tx
           .update(playbookDefinitions)
           .set({
-            name: version.name,
-            description: version.description,
-            scope: version.scope,
-            positions: version.positions,
+            ...version,
             // A restore produces a fresh draft; clear stale approval metadata
             // so it never carries the pre-restore approver/timestamp.
             status: "draft",
@@ -139,17 +174,32 @@ const restorePlaybookVersion = createSafeRootHandler(
               eq(playbookDefinitions.id, playbookId),
               eq(playbookDefinitions.organizationId, organizationId),
             ),
+          )
+          .returning({
+            previousStatus: sql<
+              (typeof playbookDefinitions.$inferSelect)["status"]
+            >`old.status`,
+          });
+        if (!restored) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "not_found",
+              message: "Playbook not found",
+            }),
           );
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
           resourceId: playbookId,
           changes: {
-            status: { old: playbook.status, new: "draft" },
+            status: { old: restored.previousStatus, new: "draft" },
             restoredFromVersion: { old: null, new: params.version },
           },
         });
+        return Result.ok();
       }).then((result) => result.mapError(mapPlaybookDocumentTypeError)),
     );
 

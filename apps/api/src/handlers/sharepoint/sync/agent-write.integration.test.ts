@@ -13,7 +13,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import * as v from "valibot";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -68,7 +67,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -76,6 +74,10 @@ import {
   fakeGraphBytes,
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   connectSharepointMember,
@@ -85,7 +87,6 @@ import {
   openDesktopEditSession,
   SHAREPOINT_TEST_ACCESS_TOKEN,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -111,7 +112,7 @@ const TAGS = {
   newer: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},3"' },
 } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
-const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
+const GRAPH_ACCESS = testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN);
 const EDITED = new TextEncoder().encode("Revised by an automatic edit.");
 
 let graph: FakeGraph;
@@ -124,7 +125,7 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -209,7 +210,7 @@ const clear = async (
   bytes: Uint8Array = EDITED,
 ) => {
   const { versionId, propertyId } = await fileTarget(entityId);
-  return await withTestFetch(
+  return await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await clearLinkedAgentWrite({
@@ -335,11 +336,11 @@ const pullForCheck = async (entityId: SafeId<"entity">) => {
           await readDocumentLink(tx, { workspaceId: ids.wsA1, entityId }),
       )
     ).unwrap() ?? panic("The document has no link");
-  return await withTestFetch(
+  return await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await pullLink({
-        accessToken: ACCESS_TOKEN,
+        graphAccess: GRAPH_ACCESS,
         link,
         writer: writer(),
         trigger: { type: "refresh" },
@@ -611,7 +612,7 @@ describe("an automatic edit of a linked document", () => {
     );
     const { versionId, propertyId } = await fileTarget(entityId);
 
-    const cleared = await withTestFetch(
+    const cleared = await withOutboundTestFetch(
       revokeRestart,
       async () =>
         await clearLinkedAgentWrite({
@@ -774,7 +775,7 @@ describe("an automatic edit of a linked document", () => {
     const before = await storedLink(entityId);
     const { versionId, propertyId } = await fileTarget(entityId);
 
-    const cleared = await withTestFetch(
+    const cleared = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await clearLinkedAgentWrite({
@@ -868,7 +869,7 @@ describe("an automatic edit of a linked document", () => {
 
 describe("the check before an automatic edit starts", () => {
   const refresh = async (entityId: SafeId<"entity">) =>
-    await withTestFetch(
+    await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await refreshLinkedDocumentBeforeAgentEdit({

@@ -10,6 +10,7 @@ import {
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
+import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatMessages,
@@ -46,11 +47,14 @@ import {
   fileSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
-import { lockFileChatThreadLinks } from "@/api/lib/db/aggregate-lock";
+import {
+  lockChatThreadsBeforeMatterOnTx,
+  lockFileChatThreadLinks,
+} from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamp } from "@/api/lib/document-counter";
 import { insertNamedEntity } from "@/api/lib/entities/sibling-name-insert";
-import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
+import { lockWorkspacesForEntityTransfer } from "@/api/lib/entity-cap-lock";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -954,11 +958,27 @@ export const uploadEntityHandler = async function* ({
     const entityVersionId = createSafeId<"entityVersion">();
     const fieldId = createSafeId<"field">();
 
+    // Repeated after a deadlock or a serialization failure, this is the same
+    // save: the ids and the stored object are fixed above, a failed attempt
+    // leaves no row, and the draft message locked below says whether another
+    // request saved the document meanwhile.
     const writeResult = yield* Result.await(
       safeDb(async (tx) => {
+        if (generatedDraft !== undefined) {
+          await lockChatThreadsBeforeMatterOnTx({
+            threadIds: [
+              generatedDraft.threadId,
+              ...(generatedDraft.draftChatThreadId === undefined
+                ? []
+                : [generatedDraft.draftChatThreadId]),
+            ],
+            tx,
+          });
+        }
         // See `lockWorkspacesForEntityCap` for the canonical lock
-        // order every entity-creating path follows (issue #1139).
-        await lockWorkspacesForEntityCap(tx, [workspaceId]);
+        // order every entity-creating path follows (issue #1139). This one
+        // changes no matter key, so rows that reference the matter pass.
+        await lockWorkspacesForEntityTransfer(tx, [workspaceId]);
         await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
 
         let generatedDraftLocator: {
@@ -1145,7 +1165,7 @@ export const uploadEntityHandler = async function* ({
             threadWorkspaceId: generatedDraftThreadWorkspaceId,
             tx,
           });
-          await tx
+          const linked = await tx
             .update(chatMessages)
             .set({
               content: sql`jsonb_set(
@@ -1155,7 +1175,11 @@ export const uploadEntityHandler = async function* ({
                 false
               )`,
             })
-            .where(eq(chatMessages.id, generatedDraft.messageId));
+            .where(eq(chatMessages.id, generatedDraft.messageId))
+            .returning({ id: chatMessages.id });
+          if (linked.length === 0) {
+            return panic("A locked draft message was not updated");
+          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
@@ -1211,7 +1235,7 @@ export const uploadEntityHandler = async function* ({
           tx,
         });
         return { ok: true as const, resolvedName, status: "created" as const };
-      }),
+      }, defaultDatabaseRetry),
     );
 
     if (!writeResult.ok) {

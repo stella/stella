@@ -437,14 +437,17 @@ const pickDesktop = async (
       });
     }
   }
-  const latest = runners.at(0);
+  const reported = runners.find((runner) =>
+    runner.harnesses.some(({ id }) => id === harness),
+  );
+  const chosen = reported ?? runners.at(0);
   return Result.ok(
-    latest === undefined
+    chosen === undefined
       ? { type: "no_computer" }
       : {
           type: "harness_unavailable",
-          desktopId: latest.desktopId,
-          report: latest.harnesses.find(({ id }) => id === harness) ?? null,
+          desktopId: chosen.desktopId,
+          report: chosen.harnesses.find(({ id }) => id === harness) ?? null,
         },
   );
 };

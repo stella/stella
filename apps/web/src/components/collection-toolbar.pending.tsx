@@ -20,9 +20,9 @@ import { cssPixels as px } from "@/components/collection-toolbar.logic";
  * of every such page draw this one row: the loaded toolbar fills it with live
  * controls, the loading view with their faces, so the pages cannot drift
  * apart from each other or from their own loading views. Its order is fixed:
- * the view switch, the search, a rule, the sort and other view controls, and
- * the create action at the end; every control is one height (`xs` buttons,
- * `sm` tabs and search field).
+ * the view switch where the collection has more than one view, the search, a
+ * rule, the sort and other view controls, and the create action at the end;
+ * every control is one height (`xs` buttons, `sm` tabs and search field).
  */
 
 /** The row's end slot (the create action), whose automatic start margin is
@@ -41,12 +41,13 @@ type CollectionToolbarShellProps = {
    * types people switch between often, a menu with a chevron for a default
    * and a rarely visited alternative. Tabs give way to the menu wherever the
    * row has no room for all of them; the row is a size container
-   * (`collection-toolbar`) for that.
+   * (`collection-toolbar`) for that. Left out by a collection with one view.
    */
-  viewSwitch: ReactNode;
+  viewSwitch?: ReactNode;
   search: ReactNode;
-  /** How the collection is shown (sort, layout), after a rule. */
-  view: ReactNode;
+  /** How the collection is shown (sort, layout), after a rule. Left out by a
+   *  list with one order and one layout, and the rule with it. */
+  view?: ReactNode;
   /** The create action, at the row's end, or nothing. */
   create: ReactNode;
   ref?: Ref<HTMLDivElement> | undefined;
@@ -71,8 +72,12 @@ export const CollectionToolbarShell = ({
   >
     {viewSwitch}
     {search}
-    <span aria-hidden="true" className="bg-border mx-1 h-4 w-px shrink-0" />
-    {view}
+    {view !== undefined && (
+      <>
+        <span aria-hidden="true" className="bg-border mx-1 h-4 w-px shrink-0" />
+        {view}
+      </>
+    )}
     <div
       className="ms-auto flex items-center gap-1"
       data-collection-toolbar-end=""

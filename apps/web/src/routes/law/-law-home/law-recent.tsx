@@ -83,15 +83,36 @@ type LawRecentProps = {
 /** The selected jurisdiction's history: what was searched and opened there. */
 export const LawRecent = ({
   country,
+  onEdit,
   onSearch,
-}: LawRecentProps & { country: LawHistoryCountry }) => {
+}: LawRecentProps & {
+  country: LawHistoryCountry;
+  /** The reader removes an entry or clears the list. */
+  onEdit: () => void;
+}) => {
   const [filter, setFilter] = useState<LawRecentFilter>("all");
   const history = useLawHistory({ filter, country });
   return (
     <LawRecentList
       key={country}
       onSearch={onSearch}
-      history={history}
+      history={{
+        ...history,
+        clear: {
+          ...history.clear,
+          mutate: (owner, options) => {
+            onEdit();
+            history.clear.mutate(owner, options);
+          },
+        },
+        remove: {
+          ...history.remove,
+          mutate: (entry) => {
+            onEdit();
+            history.remove.mutate(entry);
+          },
+        },
+      }}
       filter={filter}
       onFilterChange={setFilter}
     />
@@ -129,6 +150,11 @@ const ScopedLawRecentList = ({
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
   const entries = history.list.status === "ready" ? history.list.entries : [];
+  // A filter that finds nothing keeps the filters; an unused page has none.
+  const isUnused =
+    history.list.status === "ready" &&
+    filter === FILTER_OPTIONS.all.value &&
+    entries.length === 0;
   const visibleEntries = expanded
     ? entries
     : entries.slice(0, RECENT_VISIBLE_COUNT);
@@ -169,26 +195,28 @@ const ScopedLawRecentList = ({
                 </Button>
               )}
             </div>
-            <div
-              aria-label={t("common.filter")}
-              className="flex flex-wrap gap-1 px-2"
-              role="group"
-            >
-              {Object.values(FILTER_OPTIONS).map(({ value, labelKey }) => (
-                <Button
-                  aria-pressed={filter === value}
-                  key={value}
-                  onClick={() => {
-                    setExpanded(false);
-                    onFilterChange(value);
-                  }}
-                  size="xs"
-                  variant={filter === value ? "secondary" : "ghost"}
-                >
-                  {t(labelKey)}
-                </Button>
-              ))}
-            </div>
+            {!isUnused && (
+              <div
+                aria-label={t("common.filter")}
+                className="flex flex-wrap gap-1 px-2"
+                role="group"
+              >
+                {Object.values(FILTER_OPTIONS).map(({ value, labelKey }) => (
+                  <Button
+                    aria-pressed={filter === value}
+                    key={value}
+                    onClick={() => {
+                      setExpanded(false);
+                      onFilterChange(value);
+                    }}
+                    size="xs"
+                    variant={filter === value ? "secondary" : "ghost"}
+                  >
+                    {t(labelKey)}
+                  </Button>
+                ))}
+              </div>
+            )}
           </div>
         }
       >

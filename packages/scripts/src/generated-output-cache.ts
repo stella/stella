@@ -18,6 +18,7 @@ import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 import { withGenerationLock } from "./generation-lock";
 import { untrackedPaths } from "./git-tracked-paths";
+import { openInputHashMemo } from "./input-hash-memo";
 
 const cacheManifestSchema = v.record(
   v.string(),
@@ -91,6 +92,11 @@ export const withGeneratedOutputCache = async ({
     .filter((pattern) => pattern.startsWith("!"))
     .map((pattern) => new Bun.Glob(pattern.slice(1)));
   const inputHash = () => {
+    // Opened per hash: another generator may have remembered more meanwhile.
+    const memo = openInputHashMemo(
+      root,
+      path.join(root, ".cache/generated-output/input-hashes.json"),
+    );
     const hash = createSha256();
     hash.update(
       JSON.stringify([Bun.version, environment, name, inputs, outputs]),
@@ -112,10 +118,9 @@ export const withGeneratedOutputCache = async ({
       ) {
         continue;
       }
-      hash.update(
-        JSON.stringify([file, sha256Hex(readFileSync(path.join(root, file)))]),
-      );
+      hash.update(JSON.stringify([file, memo.hash(file)]));
     }
+    memo.save();
     return hash.digest("hex");
   };
   const cacheRoot = path.join(root, ".cache/generated-output", name);

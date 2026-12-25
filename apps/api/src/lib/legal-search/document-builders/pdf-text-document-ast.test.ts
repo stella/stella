@@ -78,6 +78,7 @@ const textWithoutMarks = (inlines: readonly Inline[]): string =>
         case "subscript":
         case "link":
         case "citation":
+        case "gap":
           return textWithoutMarks(inline.children);
         default:
           inline satisfies never;

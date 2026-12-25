@@ -4,6 +4,7 @@
     "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
+    "scripts/api-test-memory-workflow.test.ts": [".github/workflows/**"],
     "scripts/api-test-preloads.test.ts": ["**"],
     "scripts/api-test-timeout-guard.test.ts": ["**"],
     "scripts/api-worker-imports.test.ts": ["**"],
@@ -242,6 +243,7 @@
     "scripts/core-journeys-playwright.test.ts": ["**"],
     "scripts/core-journeys.test.ts": [
       ".github/workflows/core-journeys.yml",
+      ".github/workflows/local-run-e2e.yml",
       "docs/capability-coverage.md"
     ],
     "scripts/create-release-manifest.test.sh": ["**"],
@@ -364,6 +366,7 @@
     "scripts/install-packed-cli.test.ts": ["**"],
     "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/journey-coverage.test.ts": ["**"],
+    "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
@@ -382,6 +385,7 @@
     "scripts/marketing-capture-wait.test.ts": ["**"],
     "scripts/marketing-screenshot-verdict.test.ts": ["**"],
     "scripts/marketing-screenshots-publish.test.ts": ["**"],
+    "scripts/mcp-app-build-inputs.test.ts": ["**"],
     "scripts/mcp-connect-ratchet.test.ts": ["**"],
     "scripts/mcp-schema-compat.test.ts": [],
     "scripts/merge-hold-census.test.ts": ["**"],

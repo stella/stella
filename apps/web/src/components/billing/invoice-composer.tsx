@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -9,6 +10,7 @@ import { useTranslations } from "use-intl";
 import { INVOICE_DUE_DAY_PRESETS, INVOICE_LANGUAGES } from "@stll/api-contract";
 import type { InvoiceLanguage } from "@stll/api-contract";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import type { InvoiceTotals, VatTreatment } from "@stll/invoicing";
 import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
@@ -50,7 +52,9 @@ import {
   SHORT_DATE,
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
+import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -58,7 +62,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import {
   INVOICE_ISSUE_ERROR_KEYS,
   invoiceIssueFixOf,
@@ -81,7 +85,6 @@ import type {
   InvoiceTransitionAction,
 } from "@/lib/workspaces/mutations/invoices";
 import {
-  clientInvoicesKeys,
   invoiceByIdOptions,
   invoicesKeys,
 } from "@/lib/workspaces/queries/invoices";
@@ -92,6 +95,7 @@ import type {
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 import {
+  billableCurrencies,
   clientInvoiceDetails,
   composeTotals,
   dueDateFor,
@@ -101,16 +105,20 @@ import {
   entryChoice,
   expenseAmount,
   hasBillableItems,
+  heldCurrency,
   includedExpenseIdsOf,
   includedMinutes,
   lastIncludedWorkDate,
+  openingEntryChoices,
   parseHoursInput,
   submitComposedInvoice,
   vatOnSupplyDate,
+  withEntryChoice,
 } from "./invoice-composer.logic";
 import type {
   ComposerVatDecision,
   EntryChoice,
+  EntryChoices,
 } from "./invoice-composer.logic";
 import {
   COMPOSER_STEPS,
@@ -291,11 +299,115 @@ type InvoiceComposerProps = {
    * prefill can change (a client's matters) must own the confirmation.
    */
   onSaved?: (saved: SavedInvoice) => void;
+  /** Tells a parent how a save goes, see `useWorkBeingSaved`. */
+  onSaveProgress?: (progress: SaveProgress) => void;
   /**
    * Submitted time and draft expenses on the matter the viewer may approve;
    * zero for someone who cannot approve them.
    */
   pendingApprovalCount: number;
+};
+
+type SaveOutcome = "saved" | "refused" | "unconfirmed";
+type SaveProgress = "saving" | SaveOutcome;
+
+const FIRST_REFUSAL_STATUS = 400;
+const FIRST_SERVER_ERROR_STATUS = 500;
+
+/**
+ * Only the server's own refusal says that nothing was saved. A reply can be
+ * lost or unreadable, a gateway can answer for a server that goes on saving,
+ * and a repeated request can find its first attempt still being answered.
+ */
+const saveOutcomeOf = (error: unknown): SaveOutcome => {
+  if (error === null) {
+    return "saved";
+  }
+  return APIError.is(error) &&
+    error.status >= FIRST_REFUSAL_STATUS &&
+    error.status < FIRST_SERVER_ERROR_STATUS &&
+    error.code !== IDEMPOTENCY_IN_PROGRESS_CODE
+    ? "refused"
+    : "unconfirmed";
+};
+
+type WorkBeingSaved<TWork> = {
+  work: TWork;
+  status: "saving" | "unconfirmed";
+};
+
+type UseWorkBeingSavedOptions<TWork> = {
+  /** The read of the unbilled work. */
+  query: { data: TWork; refetch: () => Promise<unknown> };
+};
+
+/**
+ * The work a composer shows: as last read, except from sending an invoice
+ * until its outcome is known. A refresh in between may already lack the work
+ * just sent. After a lost reply the same work stays, so sending it again
+ * repeats the request and finds the invoice it may have created.
+ */
+export const useWorkBeingSaved = <TWork,>({
+  query,
+}: UseWorkBeingSavedOptions<TWork>) => {
+  const [sent, setSent] = useState<WorkBeingSaved<TWork> | null>(null);
+  const work = sent === null ? query.data : sent.work;
+  return {
+    work,
+    saving: sent?.status === "saving",
+    /** Goes back to the work as last read, for another period or currency. */
+    release: () => setSent(null),
+    onSaveProgress: (progress: SaveProgress) => {
+      switch (progress) {
+        case "saving":
+        case "unconfirmed":
+          setSent({ work, status: progress });
+          return;
+        case "saved":
+          setSent(null);
+          return;
+        case "refused":
+          // Often the work was billed elsewhere: show what is left.
+          setSent(null);
+          detached(query.refetch(), "invoice-composer.refetch-refused");
+          return;
+        default:
+          progress satisfies never;
+          panic("Unknown invoice save progress");
+      }
+    },
+  };
+};
+
+type PrefillReadProblemProps = {
+  /** The read that failed, was cancelled or waits for a connection. */
+  query: Pick<UseQueryResult, "error" | "fetchStatus" | "refetch">;
+};
+
+/** Says that the unbilled work could not be read. */
+export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
+  const t = useTranslations();
+  const { error, fetchStatus, refetch } = query;
+  if (error !== null) {
+    return (
+      <ContactReadError
+        error={error}
+        onRetry={() => detached(refetch(), "invoice-composer.refetch-prefill")}
+      />
+    );
+  }
+  return (
+    <div className="p-3">
+      <QueryViewFeedback
+        message={
+          fetchStatus === "paused"
+            ? t("common.networkError")
+            : t("billing.clientComposer.loadFailed")
+        }
+        view={{ type: "error", error, retry: refetch }}
+      />
+    </div>
+  );
 };
 
 /**
@@ -310,11 +422,19 @@ export const InvoiceComposer = ({
   prefill,
   client,
   onSaved,
+  onSaveProgress,
   pendingApprovalCount,
 }: InvoiceComposerProps) => {
   const t = useTranslations();
-  const currency = prefill.currency;
   const flatFee = prefill.billingMode === "flat_fee";
+  const [openedCurrency] = useState(prefill.currency);
+  const currency = flatFee
+    ? prefill.currency
+    : heldCurrency({
+        held: openedCurrency,
+        offered: billableCurrencies([prefill]),
+        preferred: prefill.currency,
+      });
   const entries = prefill.timeEntries.filter(
     (entry) => entry.currency === currency,
   );
@@ -323,8 +443,8 @@ export const InvoiceComposer = ({
     : prefill.expenses.filter((expense) => expense.currency === currency);
 
   const [step, setStep] = useState<ComposerStep>("items");
-  const [choices, setChoices] = useState<ReadonlyMap<string, EntryChoice>>(
-    () => new Map(),
+  const [choices, setChoices] = useState<EntryChoices>(() =>
+    openingEntryChoices(entries),
   );
   const [includedExpenseIds, setIncludedExpenseIds] = useState<
     ReadonlySet<string>
@@ -376,6 +496,7 @@ export const InvoiceComposer = ({
         onSaved({ invoice, buyerName: prefill.buyer.buyerName });
       }
     },
+    onSettled: (outcome) => onSaveProgress?.(outcome),
   });
 
   if (issued !== null) {
@@ -447,7 +568,8 @@ export const InvoiceComposer = ({
     );
   }
 
-  const send = (issue: boolean) =>
+  const send = (issue: boolean) => {
+    onSaveProgress?.("saving");
     submit.mutate({
       workspaceId,
       issue,
@@ -474,6 +596,7 @@ export const InvoiceComposer = ({
         ),
       },
     });
+  };
 
   return (
     <ComposerFrame
@@ -508,12 +631,7 @@ export const InvoiceComposer = ({
           expenses={expenses}
           includedExpenseIds={includedExpenseIds}
           onChoice={(entry, change) =>
-            setChoices((current) =>
-              new Map(current).set(entry.id, {
-                ...entryChoice(current, entry),
-                ...change,
-              }),
-            )
+            setChoices((current) => withEntryChoice(current, [entry], change))
           }
           onExpense={(expense, included) =>
             setIncludedExpenseIds((current) => {
@@ -528,16 +646,9 @@ export const InvoiceComposer = ({
           }
           onToggleMatter={(matterEntries, matterExpenses, included) => {
             if (matterEntries.length > 0) {
-              setChoices((current) => {
-                const next = new Map(current);
-                for (const entry of matterEntries) {
-                  next.set(entry.id, {
-                    ...entryChoice(current, entry),
-                    included,
-                  });
-                }
-                return next;
-              });
+              setChoices((current) =>
+                withEntryChoice(current, matterEntries, { included }),
+              );
             }
             if (matterExpenses.length > 0) {
               setIncludedExpenseIds((current) => {
@@ -599,11 +710,13 @@ export const useComposerSubmit = ({
   workspaceId,
   client,
   onDone,
+  onSettled,
 }: {
   grant: BillingReadGrant;
   workspaceId: string;
   client?: ClientComposer;
   onDone: (invoice: ComposedInvoice) => void;
+  onSettled: (outcome: SaveOutcome) => void;
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -768,7 +881,6 @@ export const useComposerSubmit = ({
           timeEntriesKeys.all(id),
           expensesQueryRoot(id),
         ]),
-        ...(client ? [clientInvoicesKeys.prefillRoot(client.clientId)] : []),
       ]) {
         detached(
           queryClient.invalidateQueries({ queryKey }),
@@ -780,6 +892,7 @@ export const useComposerSubmit = ({
     onError: (error) => {
       notifyUserError(error, t("billing.failedToSave"));
     },
+    onSettled: (_, error) => onSettled(saveOutcomeOf(error)),
   });
 };
 
@@ -832,7 +945,7 @@ type ItemsStepProps = {
   currency: string;
   entries: readonly PrefillEntry[];
   expenses: readonly PrefillExpense[];
-  choices: ReadonlyMap<string, EntryChoice>;
+  choices: EntryChoices;
   includedExpenseIds: ReadonlySet<string>;
   onChoice: (entry: PrefillEntry, change: Partial<EntryChoice>) => void;
   onExpense: (expense: PrefillExpense, included: boolean) => void;
@@ -1060,7 +1173,7 @@ const ItemsStep = ({
 
 type TimeEntriesTableProps = {
   entries: readonly PrefillEntry[];
-  choices: ReadonlyMap<string, EntryChoice>;
+  choices: EntryChoices;
   currency: string;
   locked: boolean;
   onChoice: (entry: PrefillEntry, change: Partial<EntryChoice>) => void;
@@ -1338,6 +1451,7 @@ const DetailsStep = ({
                 {t("billing.invoices.invoiceDate")}
               </span>
               <DatePickerPopover
+                day="organization"
                 onChange={(value) =>
                   onInvoiceDate(value ?? prefill.invoiceDate)
                 }
@@ -1773,7 +1887,9 @@ const BilledHoursInput = ({
         inputMode="decimal"
         onBlur={() => {
           const parsed = parseHoursInput(text);
-          if (parsed === null) {
+          // Leaving the field without a change decides nothing, so the entry
+          // goes on following its recorded time.
+          if (parsed === null || parsed === minutes) {
             setText(shown);
             return;
           }

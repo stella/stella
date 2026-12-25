@@ -1013,3 +1013,69 @@ describe("a caption stored run on", () => {
     expect(markup).toContain("ČESKÉ REPUBLIKY\t              21 Cdo 1484/2004");
   });
 });
+
+describe("a dissent carried in furtherEditions", () => {
+  test("stands whole on the page under the English source-text label", () => {
+    const leadText =
+      "The reviewing court holds that the motion was timely and the order stands.";
+    const dissentFirst =
+      "Justice Alden, dissenting. The record does not support summary disposition on the limitations defense.";
+    const dissentSecond =
+      "I would reverse the order and remand for findings on the notice date.";
+    const decisionAst = {
+      ...ast,
+      blocks: [
+        {
+          anchorId: "o21-p-1",
+          id: "o21-b1",
+          inlines: [{ text: leadText, type: "text" }],
+          plainText: leadText,
+          type: "paragraph",
+        },
+      ],
+      furtherEditions: [
+        {
+          sourceRowId: "25",
+          blocks: [
+            {
+              anchorId: "o25-p-1",
+              id: "o25-b1",
+              inlines: [{ text: dissentFirst, type: "text" }],
+              plainText: dissentFirst,
+              type: "paragraph",
+            },
+            {
+              anchorId: "o25-p-2",
+              id: "o25-b2",
+              inlines: [{ text: dissentSecond, type: "text" }],
+              plainText: dissentSecond,
+              type: "paragraph",
+            },
+          ],
+        },
+      ],
+    } satisfies DocumentAst;
+
+    const markup = renderToStaticMarkup(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <WebReaderPresentationProvider>
+            <DecisionText
+              decision={textDecision({
+                country: "USA",
+                documentAst: decisionAst,
+              })}
+              surface="development"
+              decisionId="dec-1"
+            />
+          </WebReaderPresentationProvider>
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+
+    expect(markup).toContain(leadText);
+    expect(markup).toContain("Further text of this decision from the source");
+    expect(markup).toContain(dissentFirst);
+    expect(markup).toContain(dissentSecond);
+  });
+});

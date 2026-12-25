@@ -5,6 +5,7 @@ import updateDocumentAnnotation from "@/api/handlers/entities/annotations/update
 import createBilingualEntity from "@/api/handlers/entities/bilingual/create";
 import createBlankDocument from "@/api/handlers/entities/blank-document/create";
 import checkpointFolioCollabRoom from "@/api/handlers/entities/checkpoint-folio-collab-room";
+import listEntityCitations from "@/api/handlers/entities/citations/list";
 import clipEndpoint from "@/api/handlers/entities/clip";
 import copyToWorkspace from "@/api/handlers/entities/copy";
 import createEntities from "@/api/handlers/entities/create";
@@ -20,6 +21,7 @@ import createFolderFromSelection from "@/api/handlers/entities/folder-from-selec
 import listFolders from "@/api/handlers/entities/folders/list";
 import createFromLegalSource from "@/api/handlers/entities/from-legal-source/create";
 import readEntityById from "@/api/handlers/entities/get";
+import readHiddenText from "@/api/handlers/entities/hidden-text/get";
 import joinFolioCollabRoom from "@/api/handlers/entities/join-folio-collab-room";
 import placeEntityLegalHold from "@/api/handlers/entities/legal-holds/place";
 import releaseEntityLegalHold from "@/api/handlers/entities/legal-holds/release";
@@ -127,6 +129,7 @@ const entities = routes({
   },
   "/entity/:entityId/recovery-drafts": { GET: listDrafts },
   "/entity/:entityId/recovery-drafts/:sessionId": { GET: downloadDraft },
+  "/entity/:entityId/citations": { GET: listEntityCitations },
   "/entity/:entityId/versions": { GET: readVersions },
   "/entity/:entityId/similar": { GET: readSimilarDocuments },
   "/entity/:entityId/versions/:versionId": {
@@ -134,6 +137,7 @@ const entities = routes({
     DELETE: deleteVersion,
   },
   "/entity/:entityId/field/:fieldId/file": { GET: readFieldFile },
+  "/entity/:entityId/field/:fieldId/hidden-text": { GET: readHiddenText },
   "/entity/:entityId/field/:fieldId/annotations": {
     GET: listDocumentAnnotations,
     POST: createDocumentAnnotation,

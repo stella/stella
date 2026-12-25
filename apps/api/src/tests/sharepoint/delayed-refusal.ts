@@ -1,6 +1,6 @@
 import type { PushOutcome } from "@/api/handlers/sharepoint/sync/push-link";
 import type { FakeGraph } from "@/api/tests/helpers/fake-graph";
-import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
+import { withOutboundTestFetchInterceptor } from "@/api/tests/helpers/outbound-test-fetch";
 
 type DelayedRefusalOptions = {
   graph: FakeGraph;
@@ -21,7 +21,7 @@ export const replayDelayedRefusal = async ({
   const settled = Promise.withResolvers<undefined>();
   let original = true;
   graph.failFragments({ type: "refuse", status: 423 });
-  return await withTestFetchInterceptor(
+  return await withOutboundTestFetchInterceptor(
     async (input, init) => {
       if (init?.method !== "PUT") {
         return await graph.fetch(input, init);

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  TIME_ENTRY_REPORT_BUCKETS,
   TIME_ENTRY_REPORT_INTERNAL_ROW_ID,
   TIME_ENTRY_REPORT_NO_CLIENT_ROW_ID,
   type TimeEntryReportRow,
@@ -12,6 +13,7 @@ import { reportSearchSchema } from "./report-search.logic";
 import {
   approvalCellSearch,
   buildPivot,
+  columnRange,
   isInternalReportRow,
   pivotCsv,
   reportColumns,
@@ -19,6 +21,7 @@ import {
   reportRange,
   resolveReportSearch,
   shiftReportRange,
+  withoutFreeDays,
 } from "./report.logic";
 
 describe("report periods", () => {
@@ -106,6 +109,28 @@ describe("report periods", () => {
   });
 });
 
+describe("the days a column adds up", () => {
+  const december = { from: "2026-12-01", to: "2026-12-31" };
+
+  test("a week never names a day outside the period", () => {
+    const weeks = reportColumns(december, "week").map((column) =>
+      columnRange(column, { ...december, bucket: "week" }),
+    );
+    expect(weeks.at(0)).toEqual({ from: "2026-12-01", to: "2026-12-06" });
+    expect(weeks.at(-1)).toEqual({ from: "2026-12-28", to: "2026-12-31" });
+  });
+
+  test("the columns cover every day of the period once", () => {
+    const range = { from: "2026-01-29", to: "2026-04-02" };
+    for (const bucket of TIME_ENTRY_REPORT_BUCKETS) {
+      const days = reportColumns(range, bucket).flatMap((column) =>
+        reportColumns(columnRange(column, { ...range, bucket }), "day"),
+      );
+      expect(days).toEqual(reportColumns(range, "day"));
+    }
+  });
+});
+
 const row = (
   overrides: Partial<TimeEntryReportRow> = {},
 ): TimeEntryReportRow => ({
@@ -113,6 +138,8 @@ const row = (
   rowName: "Anna",
   memberId: "a",
   matterId: null,
+  matterColor: null,
+  clientType: null,
   parentId: null,
   bucket: "2026-10-26",
   minutes: 60,
@@ -124,6 +151,37 @@ const compareNames = compareByLocale("en");
 const byName = (a: TimeEntryReportRow, b: TimeEntryReportRow) =>
   compareNames(a.rowName ?? "", b.rowName ?? "") ||
   compareCodeUnit(a.rowId, b.rowId);
+const byRowName: Parameters<typeof buildPivot>[2] = (a, b) =>
+  byName(a.row, b.row);
+
+describe("free days", () => {
+  const week = reportColumns({ from: "2026-10-26", to: "2026-11-01" }, "day");
+
+  test("a free weekday has a column only once someone worked on it", () => {
+    const weekend = new Set([0, 6]);
+    expect(
+      withoutFreeDays({ columns: week, totals: new Map(), weekend }),
+    ).toEqual(week.slice(0, 5));
+    expect(
+      withoutFreeDays({
+        columns: week,
+        totals: new Map([["2026-11-01", 30]]),
+        weekend,
+      }),
+    ).toEqual([...week.slice(0, 5), "2026-11-01"]);
+  });
+
+  test("follows the reader's own free weekdays", () => {
+    // Friday and Saturday, as across much of the Gulf.
+    expect(
+      withoutFreeDays({
+        columns: week,
+        totals: new Map(),
+        weekend: new Set([5, 6]),
+      }),
+    ).toEqual([...week.slice(0, 4), "2026-11-01"]);
+  });
+});
 
 describe("report pivot", () => {
   test("computes totals without counting expanded matter hours twice", () => {
@@ -140,7 +198,7 @@ describe("report pivot", () => {
         row({ rowId: "member-b", memberId: "b", minutes: 120 }),
       ],
       ["2026-10-26", "2026-10-27"],
-      byName,
+      byRowName,
     );
     expect(pivot.total).toBe(210);
     expect([...pivot.totals.values()]).toEqual([180, 30]);
@@ -256,7 +314,7 @@ describe("report pivot", () => {
         }),
       ],
       ["2026-10-26"],
-      byName,
+      byRowName,
     );
     expect(pivot.rows.map(({ row: entry }) => entry.rowId)).toEqual([
       "member-a",
@@ -282,7 +340,7 @@ describe("report pivot", () => {
         }),
       ],
       columns,
-      byName,
+      byRowName,
     );
     const text = {
       group: "Member",

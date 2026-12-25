@@ -3,6 +3,7 @@ import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
+import type { AgentsPhase } from "../../src/mainview/agents-phase";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
 import { ONBOARDING_STEPS } from "../../src/onboarding/onboarding-types";
 import type {
@@ -228,6 +229,8 @@ type WindowFixture = {
   signingDriver: unknown;
   /** The clipboard settings, where the window shows them. */
   clipboardSettings?: unknown;
+  /** What is left of the agents once they were turned off; on by default. */
+  agentsPhase?: AgentsPhase | undefined;
   /** The page's function that reads the connected account in setup. */
   readAccount?: string;
 };
@@ -485,8 +488,13 @@ const openWindow = async (
           detectCalls: true,
           recordingStatus: "off",
         }) satisfies ActivitySetupSnapshot,
-      // The native defaults: awake while agents work, not on battery.
-      keep_awake_get_settings: () => ({ enabled: true, onBattery: false }),
+      desktop_agents_get_phase: () => data.agentsPhase ?? "serving",
+      // The native defaults: awake while agents work, not on battery. Hidden
+      // once the agents are off, whatever is still at work.
+      keep_awake_get_settings: () =>
+        data.agentsPhase === undefined
+          ? { enabled: true, onBattery: false }
+          : null,
       // Local MCP defaults: off until the member enables a source.
       local_mcp_get_settings: () => ({
         activityBlockedByPolicy: false,
@@ -705,6 +713,7 @@ export const openSettingsWindow = async (
   options: WindowVariant & {
     /** Another account state than the linked fixture account. */
     account?: DesktopAccountSnapshot | null;
+    agentsPhase?: AgentsPhase;
     /** The saved appearance; the system's by default. */
     appearance?: DesktopAppearance;
     /** Another inner width, such as the window's smallest. */
@@ -714,6 +723,7 @@ export const openSettingsWindow = async (
   await openWindow(page, {
     fixture: {
       account: options.account === undefined ? ACCOUNT : options.account,
+      agentsPhase: options.agentsPhase,
       appearance: options.appearance ?? "system",
       // On for every page, so each one is checked with the Activity and
       // Dictation pages in the sidebar.

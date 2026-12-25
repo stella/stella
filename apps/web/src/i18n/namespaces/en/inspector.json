@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Finish the current extraction and its review first.",
       "confirmStart": "{units, plural, one {Start, # unit} other {Start, # units}}",
-      "dialogDescription": "You accept or decline each fact before it joins the record.",
-      "dialogTitle": "Extract facts from documents",
+      "dialogDescription": "You accept or decline each fact before it joins the list.",
       "documentsChosen": "{count, plural, one {# chosen, up to {max}} other {# chosen, up to {max}}}",
       "documentsLabel": "Documents to read",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "A document changed or was removed after the extraction started. Choose the documents again.",
         "unsupportedFormat": "Only DOCX files, PDFs and files with a PDF rendition can be read for facts."
       },
-      "extractFromDocuments": "Extract from documents",
       "failedTitle": "Fact extraction failed",
       "instructionLabel": "What to look for (optional)",
       "instructionPlaceholder": "For example: payments between the parties and when they were made",
@@ -197,7 +195,7 @@
       "selectDocument": "Select at least one document.",
       "startFailed": "Could not start the fact extraction",
       "starting": "Starting fact extraction…",
-      "submit": "{count, plural, =0 {Extract facts} one {Extract facts from # document} other {Extract facts from # documents}}"
+      "submit": "{count, plural, =0 {Find facts} one {Find facts in # document} other {Find facts in # documents}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "File address",
         "page": "Downloaded from"
       },
+      "citations": {
+        "failed": "Some citations could not be checked right now.",
+        "itemStates": {
+          "ambiguous": "Unclear which law",
+          "notChecked": "Not checked yet",
+          "unresolved": "Not found in library"
+        },
+        "loadMoreFailed": "Could not load more citations.",
+        "loadingMore": "Loading more citations…",
+        "maximumReached": "This list may be incomplete: the document has more text or citations than stella can check.",
+        "noneFound": "No legal citations found in this document.",
+        "notIndexed": "Citations have not been checked for this document yet."
+      },
       "documentProperties": {
         "empty": "This file records no properties of its own",
         "heading": "File properties",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Accept change",
       "acceptFinding": "Accept finding",
+      "acceptedInDraft": "Accepted in a draft, not finished yet",
+      "acceptedInOthersDraft": "Accepted in someone else's draft, not finished yet",
       "addNote": "Add comment for counterparty",
       "addNotePlaceholder": "What the counterparty should see",
       "addNoteSubmit": "Add comment",
@@ -716,6 +729,7 @@
       "checks": "Checks:",
       "commentFailed": "Couldn't add the comment",
       "completePositionIssues": "Enter an issue for each selected position.",
+      "continueDraft": "Continue editing",
       "decidedCount": "{count, number} decided",
       "decision": "Decision",
       "decisionFailed": "Couldn't record your decision",

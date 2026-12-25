@@ -1,6 +1,12 @@
 import { afterEach } from "bun:test";
 
-import { resetLoadedWorkAdmissionForTesting } from "../lib/load/work-admission-test-state";
+import {
+  fixAdmissionRssForTesting,
+  resetLoadedWorkAdmissionForTesting,
+} from "../lib/load/work-admission-test-state";
+
+// A test about memory pressure passes its own reading.
+fixAdmissionRssForTesting(0);
 
 // The work pools and their refusal counts are the process's, and one test
 // process runs many files. Every test leaves a fresh admission for the next

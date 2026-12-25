@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+
 import {
   DESKTOP_TELEMETRY_SPANS,
   DESKTOP_TELEMETRY_WINDOWS,
@@ -57,28 +59,31 @@ const afterNextPaint = (callback: () => void) => {
   });
 };
 
+let awaitedPaint = 0;
+
 /**
- * Reports the delay users feel on Cmd+Shift+V with a running app: the hidden
- * window regaining focus until the next painted frame. On macOS WebKit a
- * window hide/show does not flip page visibility, but it does refire window
- * focus. Native code drops the first focus of a window created on demand,
- * which first paint already covers.
+ * Says that the clips are on screen, once the next frame is painted. Native
+ * code holds the time of the request this answers, and drops a paint nobody
+ * waits for: measured here, an open would leave out the time the page itself
+ * needs to wake up.
  */
-export const observeClipboardReopens = () => {
-  const onFocus = () => {
-    const shown = performance.now();
-    afterNextPaint(() => {
-      reportDesktopTiming({
-        durationMs: performance.now() - shown,
-        span: DESKTOP_TELEMETRY_SPANS.clipboardReopenPaint,
-        window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
-      });
-    });
-  };
-  window.addEventListener("focus", onFocus);
-  return () => {
-    window.removeEventListener("focus", onFocus);
-  };
+export const reportClipsPainted = () => {
+  awaitedPaint += 1;
+  const paint = awaitedPaint;
+  afterNextPaint(() => {
+    if (paint !== awaitedPaint) {
+      return;
+    }
+    void invoke("clipboard_report_painted").catch(() => undefined);
+  });
+};
+
+/**
+ * The window was hidden before its paint. A hidden page may draw no frames, so
+ * the report would come with the next open and end that wait too early.
+ */
+export const dropClipsPaintReport = () => {
+  awaitedPaint += 1;
 };
 
 /**
@@ -92,6 +97,7 @@ export const markClipboardSnapshotApplied = (snapshot: ClipboardSnapshot) => {
     afterNextPaint(() => {
       reportSinceNavigation(DESKTOP_TELEMETRY_SPANS.clipboardFirstPaint);
     });
+    reportClipsPainted();
   }
   if (
     snapshot.persistence.status !== "initializing" &&

@@ -438,6 +438,7 @@
       "sent": "Current version saved to SharePoint or OneDrive.",
       "status": {
         "accessLost": "The Microsoft account that keeps this document up to date can no longer open the file.",
+        "checkMissed": "The last check could not read the file, so this document may be out of date. stella will try again.",
         "inSync": "In sync",
         "nobody": "Not checked",
         "notInSharepoint": "The current version is not in SharePoint or OneDrive yet.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "This can take several minutes for a matter with many files. You can keep working.",
     "emptyArchivedMatters": "No archived matters",
     "emptyDocuments": {
-      "description": "Upload documents to enable table extraction, document organization, in-browser editing, and search across this matter.",
+      "description": "Put this matter's documents here to search, compare and review them together.",
       "title": "Upload your first documents"
     },
     "emptyGroup": "This group has no rows.",
     "emptyMatters": {
-      "description": "Create a matter to organize documents, contacts, tasks, and team activity in one place.",
+      "description": "Everything about one client's case in one place: documents, deadlines, time and invoices.",
       "title": "Create your first matter"
     },
     "entitiesCount": "{count, plural, one {# item} other {# items}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "No matching members"
     },
     "lists": {
-      "alreadyVerified": "This item is already verified.",
-      "selectColumnToAdd": "Select a column to add."
+      "addColumn": "Add a column",
+      "addDate": "Add a date",
+      "addDocument": "Add the document",
+      "addEntry": "Add an entry",
+      "addSection": "Add a section",
+      "archived": "List archived",
+      "changeFailed": "The list could not be changed",
+      "checked": "Checked by",
+      "dates": {
+        "due": "Due on {date}",
+        "happened": "Date: {date}",
+        "saveFailed": "The date could not be saved"
+      },
+      "emptySection": "No entries here yet",
+      "entries": "{count, plural, one {# entry in all} other {# entries in all}}",
+      "entriesChecked": "{checked, number} of {count, number} checked",
+      "fillIn": "Fill in from documents",
+      "markChecked": "Mark as checked",
+      "newList": "New list",
+      "otherEntries": "Other entries",
+      "proofAndHistory": "Proof and history",
+      "section": "Choose a section",
+      "selectColumnToAdd": "Select a column to add.",
+      "start": {
+        "description": "Every entry can point to the page that proves it.",
+        "facts": {
+          "description": "stella can find them in your documents",
+          "name": "Facts of the case",
+          "title": "Facts and their proof"
+        },
+        "open": {
+          "description": "An empty list for any kind of entry",
+          "title": "Anything else"
+        },
+        "questions": {
+          "description": "What you still need to find out",
+          "title": "Open questions"
+        },
+        "requirements": {
+          "description": "For due diligence or a closing",
+          "name": "Requirements",
+          "title": "Requirements to check"
+        },
+        "timeline": {
+          "description": "The case as a timeline",
+          "name": "Timeline",
+          "title": "What happened and when"
+        },
+        "title": "What do you want to keep track of?"
+      }
     },
     "matterInfo": "Matter info",
     "mattersCount": "{count, plural, one {# matter} other {# matters}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Back to peek",
       "evidence": "Justification",
+      "hiddenText": {
+        "heading": "Hidden text",
+        "hide": "Hide text",
+        "noneFound": "No hidden text found. This check does not show whether the document is genuine.",
+        "notChecked": {
+          "encrypted": "This file could not be checked for hidden text because it is protected by a password. Upload a copy without the password.",
+          "tooComplex": "This file could not be checked for hidden text because it is too complex. Compare AI answers with the pages themselves.",
+          "unfinished": "This file could not be checked for hidden text because the check took too long. Compare AI answers with the pages themselves.",
+          "unreadable": "This file could not be checked for hidden text because its content could not be read. Upload the file again or ask for another copy."
+        },
+        "notYetChecked": "Not checked for hidden text yet.",
+        "onPage": "Page {page} contains text you cannot see. stella leaves it out of AI answers. The coding agent on your computer still reads it.",
+        "onPages": "{count, plural, one {# page contains text you cannot see.} other {# pages contain text you cannot see.}} stella leaves it out of AI answers. The coding agent on your computer still reads it.",
+        "reasons": {
+          "clipped": "Cut off by the edge of a frame",
+          "covered": "Covered by something else",
+          "layerOff": "On a layer that is switched off",
+          "noContrast": "The same colour as its background",
+          "notDrawn": "Stored in the file but not drawn on the page",
+          "outsidePage": "Outside the edge of the page",
+          "tooSmall": "Too small to read"
+        },
+        "unlisted": "{count, plural, one {# more passage is not listed.} other {# more passages are not listed.}}"
+      },
       "incorrectPassword": "Incorrect password. Please try again.",
       "nextPage": "Next page",
       "pageEditor": {

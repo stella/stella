@@ -906,7 +906,7 @@ export const sourceTextOf = (
   return { paragraphs, paginationCharacters, backlinkCharacters };
 };
 
-const blockText = (block: Block): string => {
+export const publishedBlockText = (block: Block): string => {
   switch (block.type) {
     case "table":
       return block.rows
@@ -936,7 +936,7 @@ export const conservesText = (
 ): boolean => {
   const visibleSource = source.replace(/\s/gu, "");
   const visibleBlocks = units
-    .flatMap(({ blocks }) => blocks.map(blockText))
+    .flatMap(({ blocks }) => blocks.map(publishedBlockText))
     .join(" ")
     .replace(/\s/gu, "");
   return visibleSource === visibleBlocks;

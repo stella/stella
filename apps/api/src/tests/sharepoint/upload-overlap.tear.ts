@@ -1,17 +1,18 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
 import { panic, Result } from "better-result";
-import * as v from "valibot";
 
 import {
   UPLOAD_FRAGMENT_BYTES,
   uploadDriveItemContent,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
-import { secretSchema } from "@/api/lib/secret-brands";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
-import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
+import {
+  testGraphAccess,
+  withOutboundTestFetchInterceptor,
+} from "@/api/tests/helpers/outbound-test-fetch";
 
 const ref = { driveId: "b!drafts", itemId: "01DRAFT" };
-const accessToken = v.parse(secretSchema, "graph-write-token-a1");
+const graphAccess = testGraphAccess("graph-write-token-a1");
 const operations = [
   "takeover",
   "between_fragments",
@@ -67,7 +68,7 @@ const uploads = host<ReturnType<typeof open>, Action, Action, Snapshot>({
     const send = async (bytes: Uint8Array, ifMatch: string) => {
       const result = await uploadDriveItemContent({
         ...ref,
-        accessToken,
+        graphAccess,
         bytes,
         ifMatch,
       });
@@ -76,7 +77,7 @@ const uploads = host<ReturnType<typeof open>, Action, Action, Snapshot>({
     graph.lock(ref.driveId, ref.itemId, op === "locked");
     app.second = "idle";
     let intercepted = false;
-    app.first = await withTestFetchInterceptor(
+    app.first = await withOutboundTestFetchInterceptor(
       async (input, init) => {
         if (
           intercepted ||

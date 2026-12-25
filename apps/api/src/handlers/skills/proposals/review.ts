@@ -14,10 +14,7 @@ import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { lockManagedSkill } from "@/api/lib/agent-skills/access";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
@@ -154,27 +151,17 @@ const reviewSkillProposal = createSafeRootHandler(
 
     const decided = yield* Result.await(
       resultTx(safeDb, async (tx): Promise<ReviewSkillProposalOutcome> => {
-        const loaded = await loadVisibleSkill(tx, {
+        const loaded = await lockManagedSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
-          lock: "update",
+          memberRole,
+          userId: user.id,
+          spends: "update",
         });
         if (loaded.isErr()) {
           return Result.err(loaded.error);
         }
         const skill = loaded.value;
-        if (
-          !canManageSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-            spends: "update",
-          })
-        ) {
-          return Result.err(
-            new HandlerError({ status: 403, message: "Forbidden" }),
-          );
-        }
 
         const acquisition = await withAggregateRowQuery({
           aggregate: "agentSkillProposal",

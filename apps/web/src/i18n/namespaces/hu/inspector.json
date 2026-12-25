@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Előbb fejezze be a folyamatban lévő kinyerést és annak ellenőrzését.",
       "confirmStart": "{units, plural, one {Indítás, # egység} other {Indítás, # egység}}",
-      "dialogDescription": "Minden tényt elfogad vagy elutasít, mielőtt bekerül a nyilvántartásba.",
-      "dialogTitle": "Tények kinyerése iratokból",
+      "dialogDescription": "Minden tényt elfogad vagy elutasít, mielőtt az a listára kerül.",
       "documentsChosen": "{count, plural, one {# kiválasztva, legfeljebb {max}} other {# kiválasztva, legfeljebb {max}}}",
       "documentsLabel": "Elolvasandó iratok",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Egy irat megváltozott vagy törölték a kinyerés indítása után. Válassza ki újra az iratokat.",
         "unsupportedFormat": "Tények csak DOCX-fájlokból, PDF-ekből és PDF-verzióval rendelkező fájlokból nyerhetők ki."
       },
-      "extractFromDocuments": "Kinyerés iratokból",
       "failedTitle": "A tények kinyerése sikertelen",
       "instructionLabel": "Mire figyeljen (nem kötelező)",
       "instructionPlaceholder": "Például: a felek közötti kifizetések és azok időpontja",
@@ -197,7 +195,7 @@
       "selectDocument": "Válasszon ki legalább egy dokumentumot.",
       "startFailed": "A tények kinyerését nem sikerült elindítani",
       "starting": "A tények kinyerésének indítása…",
-      "submit": "{count, plural, =0 {Tények kinyerése} one {Tények kinyerése # iratból} other {Tények kinyerése # iratból}}"
+      "submit": "{count, plural, =0 {Tények keresése} one {Tények keresése # dokumentumban} other {Tények keresése # dokumentumban}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "Fájl címe",
         "page": "Letöltés helye"
       },
+      "citations": {
+        "failed": "Néhány hivatkozást most nem sikerült ellenőrizni.",
+        "itemStates": {
+          "ambiguous": "Nem egyértelmű jogszabály",
+          "notChecked": "Nincs ellenőrizve",
+          "unresolved": "Nem található a könyvtárban"
+        },
+        "loadMoreFailed": "Nem sikerült további hivatkozásokat betölteni.",
+        "loadingMore": "További hivatkozások betöltése…",
+        "maximumReached": "Ez a lista hiányos lehet: a dokumentum több szöveget vagy hivatkozást tartalmaz, mint amennyit a stella ellenőrizni tud.",
+        "noneFound": "Nem találhatók jogi hivatkozások ebben a dokumentumban.",
+        "notIndexed": "Ennek a dokumentumnak a hivatkozásait még nem ellenőriztük."
+      },
       "documentProperties": {
         "empty": "Ez a fájl nem tartalmaz saját tulajdonságokat",
         "heading": "Fájl tulajdonságai",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Módosítás elfogadása",
       "acceptFinding": "Megállapítás elfogadása",
+      "acceptedInDraft": "Piszkozatban elfogadva, még nincs befejezve",
+      "acceptedInOthersDraft": "Valaki más piszkozatában elfogadva, még nincs befejezve",
       "addNote": "Megjegyzés hozzáadása az ellenfélnek",
       "addNotePlaceholder": "Amit az ellenfélnek látnia kell",
       "addNoteSubmit": "Megjegyzés hozzáadása",
@@ -716,6 +729,7 @@
       "checks": "Vizsgált szempont:",
       "commentFailed": "A megjegyzést nem sikerült hozzáadni",
       "completePositionIssues": "Adjon meg vizsgálandó kérdést minden kiválasztott állásponthoz.",
+      "continueDraft": "Szerkesztés folytatása",
       "decidedCount": "{count, number} eldöntve",
       "decision": "Döntés",
       "decisionFailed": "A döntést nem sikerült rögzíteni",

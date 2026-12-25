@@ -428,6 +428,12 @@
     "extractingContent": "Satura izgūšana…",
     "fileThreadRebound": "Šī faila tērzēšana jau ir sākta citā sesijā. Jūsu ziņojums tika saglabāts; nosūtiet to vēlreiz.",
     "fileTooLarge": "Fails pārsniedz {maxSize} ierobežojumu",
+    "filesRefused": {
+      "title": "{count, plural, zero {# failu netika pievienoti} one {# fails netika pievienots} other {# faili netika pievienoti}}",
+      "tooLarge": "Fails nedrīkst būt lielāks par {maxSize}.",
+      "tooMany": "Vienam ziņojumam var pievienot līdz {count} failiem.",
+      "unreadable": "stella nevar nolasīt šāda veida failus."
+    },
     "focusSuggestion": "Fokusēt ieteikumu: {topic}",
     "folioCitationFallback": "lpp. {n}",
     "forkFromHere": "Sākt jaunu tērzēšanu no šejienes",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Šī lieta nav pieejama",
       "older": "Vecākas",
-      "previous7Days": "Iepriekšējās 7 dienas"
+      "previous7Days": "Iepriekšējās 7 dienas",
+      "search": "Meklēt tērzēšanās"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
       "errorToolsUnavailable": "Programmēšanas aģents jūsu datorā nevarēja izveidot savienojumu ar lietotnes stella rīkiem, tāpēc šī atbilde netika izpildīta. Pārliecinieties, ka jūsu dators var sasniegt lietotni stella, un mēģiniet vēlreiz.",
+      "errorTurnedOff": "Opcija „Aģenti jūsu datorā” tika izslēgta, tāpēc aģents apstājās. Ieslēdziet to iestatījumos un mēģiniet vēlreiz.",
       "errorUnavailable": "Jūsu dators pārtrauca apstrādāt šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
+      "errorUnlinked": "Jūsu dators tika atvienots no stella, tāpēc aģents tajā apstājās. Savienojiet to no jauna lietotnē stella desktop un mēģiniet vēlreiz.",
       "filesNotShared": "Faili, kurus neizdevās kopīgot, paliek jūsu datorā: {fileNames}",
       "folderApprovalDescription": "Atļaujiet {harness} strādāt jūsu datora mapē “{folder}”. Tas tajā var lasīt, mainīt un dzēst failus, un pievienotie faili tiek tajā kopēti.",
       "folderApprove": "Atļaut mapē {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Šajā ziņā nav teksta, ko nosūtīt. Ierakstiet savu jautājumu vai pievienojiet failu un pēc tam nosūtiet ziņu.",
     "sendErrorModelUnavailable": "Konfigurētais AI modelis vairs nav pieejams. Sazinieties ar darba telpas administratoru, lai atjauninātu modeli organizācijas iestatījumos.",
     "sendErrorNotStarted": "Saruna joprojām ir aizņemta. Nedaudz uzgaidiet un mēģiniet vēlreiz.",
+    "sendErrorPdfHiddenText": "PDF failā ir teksts, kas nav redzams, un stella nevarēja to izlaist. Palūdziet tīru kopiju vai nosūtiet ziņu bez faila.",
     "sendErrorPreparationFailed": "Neizdevās sagatavot ziņojumu. Atveriet tērzēšanu vēlreiz un mēģiniet vēlreiz.",
     "sendErrorProviderBilling": "AI pakalpojumu sniedzējs ziņoja par norēķinu problēmu. Sazinieties ar darba telpas administratoru.",
     "sendErrorProviderCredentialsRejected": "AI pakalpojumu sniedzējs noraidīja konfigurētos akreditācijas datus. Sazinieties ar darba telpas administratoru, lai pārbaudītu API atslēgu organizācijas iestatījumos.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "no {source}",
       "sources": "Avoti",
       "toggleDescription": "Atļaut modelim šajā sarunā meklēt publiskajā tīmeklī un lasīt lapas.",
-      "toggleLabel": "Meklēšana tīmeklī",
       "toggleOff": "Izslēgt meklēšanu tīmeklī",
       "toggleOn": "Ieslēgt meklēšanu tīmeklī"
     },

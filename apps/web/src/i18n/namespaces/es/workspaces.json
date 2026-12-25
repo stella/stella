@@ -438,6 +438,7 @@
       "sent": "Versión actual guardada en SharePoint u OneDrive.",
       "status": {
         "accessLost": "La cuenta de Microsoft que mantiene este documento actualizado ya no puede abrir el archivo.",
+        "checkMissed": "La última comprobación no pudo leer el archivo, así que este documento puede no estar actualizado. stella lo volverá a intentar.",
         "inSync": "Sincronizado",
         "nobody": "Sin comprobar",
         "notInSharepoint": "La versión actual aún no está en SharePoint ni en OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Puede tardar varios minutos si el asunto tiene muchos archivos. Puedes seguir trabajando.",
     "emptyArchivedMatters": "No hay asuntos archivados",
     "emptyDocuments": {
-      "description": "Suba documentos para habilitar la extracción de tablas, la organización de documentos, la edición en el navegador y la búsqueda en este asunto.",
+      "description": "Los documentos de este asunto, juntos aquí para buscar en ellos, compararlos y revisarlos.",
       "title": "Suba sus primeros documentos"
     },
     "emptyGroup": "Este grupo no tiene filas.",
     "emptyMatters": {
-      "description": "Cree un asunto para organizar documentos, contactos, tareas y actividad del equipo en un solo lugar.",
+      "description": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
       "title": "Cree su primer asunto"
     },
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "No hay miembros coincidentes"
     },
     "lists": {
-      "alreadyVerified": "Este elemento ya está verificado.",
-      "selectColumnToAdd": "Seleccione una columna para añadirla."
+      "addColumn": "Añadir una columna",
+      "addDate": "Añadir una fecha",
+      "addDocument": "Añadir el documento",
+      "addEntry": "Añadir entrada",
+      "addSection": "Añadir una sección",
+      "archived": "Lista archivada",
+      "changeFailed": "No se ha podido cambiar la lista",
+      "checked": "Comprobado por",
+      "dates": {
+        "due": "Vence el {date}",
+        "happened": "Fecha: {date}",
+        "saveFailed": "No se ha podido guardar la fecha"
+      },
+      "emptySection": "Aquí aún no hay entradas",
+      "entries": "{count, plural, one {# entrada} many {# de entradas} other {# entradas}}",
+      "entriesChecked": "{checked, number} de {count, number} comprobadas",
+      "fillIn": "Rellenar a partir de documentos",
+      "markChecked": "Marcar como comprobado",
+      "newList": "Nueva lista",
+      "otherEntries": "Otras entradas",
+      "proofAndHistory": "Pruebas e historial",
+      "section": "Elegir una sección",
+      "selectColumnToAdd": "Seleccione una columna para añadirla.",
+      "start": {
+        "description": "Cada entrada puede remitir a la página que la acredita.",
+        "facts": {
+          "description": "stella puede encontrarlos en sus documentos",
+          "name": "Hechos del caso",
+          "title": "Los hechos y sus pruebas"
+        },
+        "open": {
+          "description": "Una lista vacía para cualquier tipo de entrada",
+          "title": "Otra cosa"
+        },
+        "questions": {
+          "description": "Lo que aún necesita averiguar",
+          "title": "Preguntas abiertas"
+        },
+        "requirements": {
+          "description": "Para una due diligence o un cierre",
+          "name": "Requisitos",
+          "title": "Requisitos por comprobar"
+        },
+        "timeline": {
+          "description": "El caso como cronología",
+          "name": "Cronología",
+          "title": "Qué ocurrió y cuándo"
+        },
+        "title": "¿De qué quiere llevar un seguimiento?"
+      }
     },
     "matterInfo": "Información del asunto",
     "mattersCount": "{count, plural, one {# asunto} other {# asuntos} many {# asuntos}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Volver a la vista previa",
       "evidence": "Justificación",
+      "hiddenText": {
+        "heading": "Texto oculto",
+        "hide": "Ocultar texto",
+        "noneFound": "No se ha encontrado texto oculto. Esta comprobación no indica si el documento es auténtico.",
+        "notChecked": {
+          "encrypted": "No se ha podido comprobar si este archivo tiene texto oculto porque está protegido con contraseña. Suba una copia sin contraseña.",
+          "tooComplex": "No se ha podido comprobar si este archivo tiene texto oculto porque es demasiado complejo. Compare las respuestas de IA con las propias páginas.",
+          "unfinished": "No se ha podido comprobar si este archivo tiene texto oculto porque la comprobación tardó demasiado. Compare las respuestas de IA con las propias páginas.",
+          "unreadable": "No se ha podido comprobar si este archivo tiene texto oculto porque no se pudo leer su contenido. Vuelva a subir el archivo o pida otra copia."
+        },
+        "notYetChecked": "Aún no se ha comprobado si hay texto oculto.",
+        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "reasons": {
+          "clipped": "Cortado por el borde de un marco",
+          "covered": "Tapado por otro elemento",
+          "layerOff": "En una capa desactivada",
+          "noContrast": "Del mismo color que el fondo",
+          "notDrawn": "Guardado en el archivo, pero no dibujado en la página",
+          "outsidePage": "Fuera del borde de la página",
+          "tooSmall": "Demasiado pequeño para leerlo"
+        },
+        "unlisted": "{count, plural, one {# fragmento más no aparece en la lista.} many {# de fragmentos más no aparecen en la lista.} other {# fragmentos más no aparecen en la lista.}}"
+      },
       "incorrectPassword": "Contraseña incorrecta. Inténtelo de nuevo.",
       "nextPage": "Página siguiente",
       "pageEditor": {

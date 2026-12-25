@@ -1370,7 +1370,13 @@ const VariantRow = ({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button size="icon-xs" variant="ghost" />}
+              render={
+                <Button
+                  aria-label={t("common.actions")}
+                  size="icon-xs"
+                  variant="ghost"
+                />
+              }
             >
               <MoreHorizontalIcon />
             </DropdownMenuTrigger>
@@ -1521,13 +1527,17 @@ const VariantFormDialogBody = ({
               await idempotentSubmit.run({
                 operation: `clauses.${clauseId}.variants.create`,
                 body: payload,
-                send: async (creationPayload) =>
+                send: async (creationPayload, replay) =>
                   await invokeCapability(
                     "clauses.variants.create",
                     async (request) =>
-                      api
-                        .clauses({ clauseId })
-                        .variants.put(creationPayload, request),
+                      api.clauses({ clauseId }).variants.put(creationPayload, {
+                        ...request,
+                        headers: {
+                          "Idempotency-Key": replay.headers["Idempotency-Key"],
+                          ...request.headers,
+                        },
+                      }),
                   ),
               }),
             )

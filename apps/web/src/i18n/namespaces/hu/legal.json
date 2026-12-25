@@ -276,7 +276,7 @@
       "expandProvisions": "Rendelkezések kibontása",
       "headMatter": "Az ügy adatai",
       "imagePlaceholder": "[Kép]",
-      "otherEdition": "Másik kiadás",
+      "otherEdition": "A határozat további szövege a forrásból",
       "searchAdaptation": "A szöveget keresésre alkalmassá tettük.",
       "sourceAttribution": "A forrásadatok szabadon elérhetők itt: <link>{source}</link>."
     },
@@ -462,9 +462,12 @@
       "nativeTools": "Beépített eszközök",
       "skills": "Készségek"
     },
-    "filterHint": "Szűrve: {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "A stella csapat által készítve",
+    "firstWords": {
+      "connection": "{name} használatával: ",
+      "lookup": "Forrás: {name}. Keresd meg: "
+    },
     "installFailed": "Telepítés sikertelen",
     "installPack": "{count, plural, one {# eszköz telepítése} other {# eszköz telepítése}}",
     "installed": "{name} telepítve",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# eszköz telepítve} other {# eszköz telepítve}}",
     "packPartial": "{installed} telepítve, {failed} sikertelen",
     "removed": "Ez az eszköz már nem érhető el.",
-    "sectionOthers": "Egyéb",
     "settings": {
       "packTitle": "Ajánlott csomag"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "A csevegésben nem jelenik meg. Olyan eszközt igényel, amely ott nem érhető el: {tools}",
     "toolDescriptions": {
-      "anonymize": "Elrejti az ügyfélneveket, számlaszámokat, címeket és más személyes adatokat, mielőtt az ügy tartalma AI-szolgáltatókhoz kerülne. Az ügyféloldalon visszafordítható; az eredeti szöveg soha nem hagyja el a munkaterületét.",
-      "ares": "Cseh cégek keresése IČO vagy cégnév alapján a nyilvános ARES-nyilvántartásban (a gazdasági szereplők közigazgatási nyilvántartása, a cégnyilvántartás cseh megfelelője).",
-      "boe": "Spanyol egységes szerkezetű jogszabályok, napi hivatalos közlöny és BORME (cégközlöny) a Boletín Oficial del Estado hivatalos nyílt adatos API-jából.",
-      "brreg": "Norvég cégek keresése organisasjonsnummer vagy cégnév alapján a Brreg Enhetsregisteret nyilvános, nyílt API-ján.",
-      "companiesHouse": "Brit cégek keresése Companies House-cégjegyzékszám vagy cégnév alapján a Companies House nyilvános adat-API-ján. Ingyenes API-kulcsot igényel.",
-      "createDocx": "Word-dokumentumokat hoz létre a csevegésből formázással, táblázatokkal, fejlécekkel és beágyazott stílusokkal. Az eredmény letölthető, és Wordben, LibreOffice-ban és Pagesben szerkeszthető.",
-      "denue": "Mexikói telephelyek és gazdasági egységek keresése DENUE-telephelyazonosító, név vagy cégnév alapján az INEGI hivatalos DENUE API-ján. A DENUE telephelyjegyzék, nem a Registro Público de Comercio társasági jogi nyilvántartás. Ingyenes INEGI API-tokent igényel.",
-      "edgar": "Amerikai tőzsdei társaságok keresése Central Index Key (CIK) alapján a SEC EDGAR beadvány-API-ján.",
-      "eru": "Cseh energetikai engedélyek keresése engedélyszám, a jogosult IČO-ja vagy neve, illetve az engedélyezett létesítmény helye alapján a cseh Energiaszabályozási Hivatal nyilvános engedélynyilvántartásában (tájékoztató kivonat).",
-      "gcis": "Tajvani cégek keresése 統一編號 (tongbian, adóazonosító) vagy cégnév alapján a gazdasági minisztérium (MoEA) Commerce Industrial Services portáljának nyílt adatos API-ján.",
-      "infosoud": "Cseh bírósági ügyek keresése és tárgyalási naptár az infosoud.gov.cz oldalról. Ügyszám, bíróság vagy fél alapján lekérheti a tárgyalási időpontokat és az ügy állását.",
-      "krs": "Lengyel cégek keresése KRS-szám alapján az igazságügyi minisztérium Krajowy Rejestr Sądowy (KRS) nyílt API-ján. Kiterjed a Rejestr Przedsiębiorców (kereskedelmi társaságok) és a Rejestr Stowarzyszeń (egyesületek és alapítványok) nyilvántartásra.",
-      "normattiva": "Olasz egységes szerkezetű jogszabályok a Normattiva hivatalos nyílt adatos API-jából: keresés, a cikk adott napon hatályos szövege és jogszabálytípusok.",
-      "orsr": "Szlovák cégek keresése IČO vagy cégnév alapján az igazságügyi minisztérium által működtetett Obchodný register Slovenskej republiky JSON API-ján.",
-      "prh": "Finn cégek keresése Y-tunnus vagy cégnév alapján a Patentti- ja rekisterihallitus (PRH) AvoinData v3 nyílt API-ján.",
-      "rechercheEntreprises": "Francia cégek keresése SIREN, SIRET vagy cégnév alapján a recherche-entreprises.api.gouv.fr nyílt API-n (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Szlovák keresés IČO vagy név alapján a Szlovák Köztársaság Statisztikai Hivatala által vezetett Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO) nyilvántartásban. Kiterjed minden jogi személyre és vállalkozóra, így az egyéni vállalkozókra, egyesületekre, alapítványokra és a cégnyilvántartáson kívüli közszervekre is.",
-      "vies": "Uniós adószámok ellenőrzése az Európai Bizottság héa-információcsere-rendszerének (VIES) REST API-ján. Megerősíti, hogy a szám nyilvántartásba van-e véve a szállító tagállamában, és visszaadja a bejegyzett vállalkozás nevét és címét, ha a tagállam közzéteszi azokat.",
-      "webSearch": "Keres a nyilvános weben, és elolvassa az egyes oldalakat. Ha van beállított joghatóság, a lekérdezések először az elsődleges forrásokat érik el (bíróságok, jogszabály-portálok), egyébként a nyílt webet. Beszélgetésenként kapcsolható be."
+      "anonymize": "Elrejti az ügyfelek nevét, a számlaszámokat és a címeket, mielőtt bármi egy AI-szolgáltatóhoz kerülne, a válaszban pedig visszaállítja őket.",
+      "ares": "Cseh cégek keresése név vagy azonosítószám (IČO) alapján az állami nyilvántartásban.",
+      "boe": "Hatályos spanyol jogszabályok, a napi közlöny és céghirdetmények keresése a hivatalos állami közlönyben.",
+      "brreg": "Norvég cégek keresése név vagy azonosítószám (organisasjonsnummer) alapján az állami nyilvántartásban.",
+      "companiesHouse": "Brit cégek keresése név vagy cégszám alapján a Companies House nyilvántartásában. Ehhez kulcs szükséges, amelyet a Companies House ingyen ad.",
+      "createDocx": "A válaszból címsorokkal és táblázatokkal tagolt, kész Word-dokumentumot készít, amelyet tovább szerkeszthet.",
+      "denue": "Mexikói vállalkozások keresése név vagy DENUE-szám alapján az országos vállalkozásjegyzékben. Ehhez kulcs szükséges, amelyet az INEGI ingyen ad.",
+      "edgar": "Amerikai tőzsdei cégek keresése azonosítószám (CIK) alapján a SEC adatbázisában.",
+      "eru": "Nézze meg, ki rendelkezik cseh energetikai engedéllyel: kereshet név, azonosítószám (IČO) vagy hely szerint.",
+      "gcis": "Tajvani cégek keresése név vagy adószám (統一編號) alapján az állami nyilvántartásban.",
+      "infosoud": "Nézze meg, hol tart egy cseh bírósági ügy, és mikor lesz a tárgyalás: kereshet ügyszám, bíróság vagy fél szerint.",
+      "krs": "Lengyel cégek, egyesületek és alapítványok keresése KRS-szám alapján az állami nyilvántartásban.",
+      "normattiva": "Olasz jogszabályok keresése, és bármelyik cikk elolvasása a kiválasztott napon hatályos szöveggel.",
+      "orsr": "Szlovák cégek keresése név vagy azonosítószám (IČO) alapján a cégnyilvántartásban.",
+      "prh": "Finn cégek keresése név vagy azonosítószám (Y-tunnus) alapján az állami nyilvántartásban.",
+      "rechercheEntreprises": "Francia cégek keresése név vagy azonosítószám (SIREN vagy SIRET) alapján az állami nyilvántartásban.",
+      "rpo": "Bármely szlovák cég, egyéni vállalkozó, egyesület vagy közintézmény keresése név vagy azonosítószám (IČO) alapján.",
+      "vies": "Ellenőrizze, hogy egy cég közösségi adószáma érvényes-e, és ha az adott ország közzéteszi, azt is, hogy kié.",
+      "webSearch": "A nyilvános weben keres választ a kérdésére, és elolvassa a talált oldalakat."
     },
     "toolNames": {
       "anonymize": "Anonimizálás",
-      "createDocx": "DOCX létrehozása",
-      "eru": "ERÚ engedélynyilvántartás",
-      "gcis": "GCIS cégnyilvántartás",
-      "vies": "Uniós adószám-ellenőrzés (VIES)",
+      "createDocx": "Word-dokumentum létrehozása",
+      "eru": "Energetikai engedélyek (ERÚ)",
+      "gcis": "Cégnyilvántartás (GCIS)",
+      "vies": "Közösségi adószámok (VIES)",
       "webSearch": "Webes keresés"
     },
-    "unavailable": "Még nem elérhető"
+    "unavailable": "Még nem elérhető",
+    "useInChat": "Használat a csevegésben",
+    "uses": {
+      "connection": {
+        "description": "Szolgáltatások, amelyeket a stella a csevegésben használhat, ha csatlakoztatja őket.",
+        "title": "Az Ön egyéb programjai"
+      },
+      "document": {
+        "description": "Kész feladatok szerződésekhez, levelekhez és bármilyen más dokumentumhoz.",
+        "title": "Munka a dokumentumokkal"
+      },
+      "lookup": {
+        "description": "Hivatalos nyilvántartások és források, amelyeket a stella átnéz Ön helyett. Írja meg, kit vagy mit keres.",
+        "title": "Információk keresése"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Token beillesztése",
       "urlLabel": "MCP-szerver URL-je",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Használat a csevegésben",
       "whatIsAnMcpServer": "Mi az az MCP-szerver?"
     },
     "playbooks": {
@@ -1405,6 +1421,7 @@
       "addRule": "Szabály",
       "adoptAsIdeal": "Elfogadás ideális szövegként",
       "all": "Minden playbook",
+      "allDescription": "Az Ön saját szabályai a szerződések átnézéséhez. A stella ezek alapján ellenőrzi a dokumentumot, és megjelöli, min kell változtatni.",
       "approval": {
         "approve": "Jóváhagyás",
         "approveFailed": "Nem sikerült jóváhagyni a playbookot",
@@ -1424,10 +1441,12 @@
         "positionsNeedAttention": "Nincs mentve: {count, plural, one {# álláspont} other {# álláspont}} figyelmet igényel"
       },
       "buildWithAi": {
-        "description": "Válaszoljon néhány kérdésre a csevegésben, a playbook pedig menet közben mentődik.",
-        "title": "Létrehozás AI-val"
+        "description": "Mondja el, mit fogad el mindig, és mit nem ír alá soha; a stella menet közben megírja a szabályokat.",
+        "title": "Írja meg a sajátját egy csevegésben"
       },
       "check": "Pontos szabály használata AI helyett",
+      "checkContract": "Szerződés ellenőrzése",
+      "checkFirstWords": "Ellenőrizd a csatolt szerződést ezzel a playbookkal: „{name}”.",
       "checkHint": "Mérhető feltételekhez, például: fizetési határidő ≤ 30 nap.",
       "checkKind": {
         "constraint": "A válasz ellenőrzése feltétellel",
@@ -1485,7 +1504,6 @@
       "gradedNeedsContent": "Adjon hozzá legalább egy szabályt, alternatív bejegyzést vagy ideális megfogalmazást.",
       "guidanceLabel": "Ellenőrzési utasítások hozzáadása",
       "guidancePlaceholder": "Adjon meg egy kivételt vagy utasítást, amelyet a fenti szabályok nem fednek le.",
-      "homeDescription": "Állítsa be egyszer a felülvizsgálati normákat, majd alkalmazza őket következetesen minden dokumentumra.",
       "idealFromClause": "Záradékkönyvtárból",
       "idealInline": "Egyéni szöveg",
       "idealInlinePlaceholder": "Illessze be az ideális megfogalmazást…",
@@ -1522,7 +1540,8 @@
       "positionRemoved": "Álláspont eltávolítva",
       "positions": "Álláspontok",
       "recent": "Nemrég használt",
-      "recommended": "Ajánlott kiindulópontok",
+      "recommended": "Kezdje kész playbookkal",
+      "recommendedDescription": "A sajátja lesz, és bármelyik szabályát módosíthatja.",
       "redLinePlaceholder": "Megfogalmazás, amely soha nem elfogadható",
       "referenceStandard": "A referenciából",
       "removeCheck": "Ellenőrzés eltávolítása",
@@ -1568,9 +1587,9 @@
       "starters": {
         "addedToast": "Playbook hozzáadva",
         "browseButton": "Kezdő playbookok böngészése",
+        "checksCount": "{count, plural, one {# pontot ellenőriz} other {# pontot ellenőriz}}",
         "positionCount": "{count, plural, one {# pozíció} other {# pozíció}}",
-        "title": "Kezdő playbookok",
-        "useStarter": "Kiindulópont használata"
+        "title": "Kezdő playbookok"
       },
       "switchToAuto": "Kérdés és formátum automatikus létrehozása",
       "switchToManual": "A kérdés és a válaszformátum testreszabása",
@@ -1677,7 +1696,6 @@
     "importFailed": "A helyi előzményeket nem sikerült importálni. Továbbra is ezen az eszközön vannak mentve.",
     "inForceFrom": "Hatálybalépés: {date}",
     "noRecent": "Még nincs legutóbbi tevékenység",
-    "noSignals": "Még nincsenek jelzések",
     "prompt": "Mit keres?",
     "recent": "Legutóbbiak",
     "recentCasesFilter": "Határozatok",
@@ -1947,6 +1965,7 @@
     "compareMovedTo": "Áthelyezve ide: {provision}",
     "compareMovedToElsewhere": "Máshová áthelyezve",
     "compareNoChanges": "A szöveg mindkét változatban azonos.",
+    "compareNoChangesTextMissing": "Nem találtunk eltérést, de legalább az egyik változatból hiányzik a szöveg egy része.",
     "compareNoLongerPresent": "Ebben a változatban ez a rendelkezés már nem szerepel. Hatályon kívül helyezték vagy átszámozták.",
     "compareProvisionNeither": "Egyik változat sem tartalmazza ezt a rendelkezést.",
     "compareProvisionTitle": "{provision} változásai a változatok között",
@@ -1966,6 +1985,7 @@
     "diffRemoved": "Törölve:",
     "emptyDocument": "Ehhez a változathoz nem érhető el szöveg.",
     "emptyState": "Nem található jogszabály.",
+    "endNotStated": "záró dátum nincs megadva",
     "expression": {
       "invalidWindow": "A kiadó dátumai ellentmondásosak",
       "promulgated": "Kihirdetett szöveg",
@@ -2023,6 +2043,24 @@
       "neverInForce": "Soha nem lépett hatályba",
       "repealed": "Hatályon kívül helyezett",
       "unknown": "Állapota nem egyértelmű"
+    },
+    "textGap": {
+      "amendsOtherAct": "Ez a rész csak egy másik jogszabályt módosított. A hivatalos adatbázis itt kihagyja.",
+      "characters": "A hivatalos fájl egyes karakterei nem olvashatók, ezért ez a rész kimaradt.",
+      "formula": "Itt egy képlet áll, amely egyszerű szövegként nem jeleníthető meg helyesen.",
+      "leftOut": "A hivatalos adatbázis jelzi, hogy ezt a részt nem közli.",
+      "noteOnly": "A hivatalos adatbázis itt csak megjegyzést közöl, szöveget nem.",
+      "nothingPrinted": "A hivatalos adatbázis csak ennek a résznek a megnevezését közli. Nem tudjuk, miért hiányzik a szöveg.",
+      "openFile": "Hivatalos fájl megnyitása",
+      "openOfficialText": "Hivatalos szöveg megnyitása",
+      "other": "Itt hiányzik a szöveg egy része.",
+      "page": "Lásd a hivatalos PDF {page}. oldalát.",
+      "picture": "Itt egy kép áll (például ábra, képlet vagy táblázat), amelyet nem jelenítünk meg.",
+      "printedElsewhere": "Ez a rész itt nem szerepel. A hivatalos adatbázis a hivatalos lap egyik számára utal.",
+      "separateFile": "A hivatalos adatbázis ezt a részt csak külön fájlként kínálja.",
+      "table": "Itt egy táblázat áll, amelyet nem sikerült megbízhatóan beolvasni, ezért nem jelenítjük meg.",
+      "titlePageOnly": "A hivatalos adatbázis ennek a jogszabálynak csak a címlapját tartalmazza.",
+      "unclearBoundary": "Nem állapítható meg biztosan, hol kezdődik vagy végződik ez a cikk, ezért a szövegét nem jelenítjük meg."
     },
     "title": "Jogszabályok",
     "validity": "Hatályos {from} és {to} között",

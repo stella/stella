@@ -13,7 +13,10 @@ import { createMemoryPressureGate } from "@/api/lib/memory-pressure";
 import { logger } from "@/api/lib/observability/logger";
 import { readProcessMemoryLimit } from "@/api/lib/observability/process-memory-limit";
 
-import { registerWorkAdmissionTestReset } from "./work-admission-test-state";
+import {
+  readAdmissionRssBytes,
+  registerWorkAdmissionTestReset,
+} from "./work-admission-test-state";
 import { createWorkBudget, type WorkBudget } from "./work-budget";
 import { WORK_POOL_LIMITS, type WorkPool } from "./work-pools";
 
@@ -69,7 +72,7 @@ export type AdmittedWork<T> = (
 ) => Promise<T extends GeneratorResult ? never : T>;
 
 export const createWorkAdmission = ({
-  readRssBytes = () => process.memoryUsage.rss(),
+  readRssBytes = readAdmissionRssBytes,
 }: CreateWorkAdmissionOptions = {}) => {
   const memoryLimit = readProcessMemoryLimit();
   const processMemoryBytes =
@@ -101,6 +104,7 @@ export const createWorkAdmission = ({
     "heavy-sidecar": createPoolState("heavy-sidecar"),
     "file-scan": createPoolState("file-scan"),
     "pdf-render": createPoolState("pdf-render"),
+    "document-mask": createPoolState("document-mask"),
   } as const satisfies Record<WorkPool, PoolState>;
 
   type AcquireOptions = {
@@ -220,6 +224,7 @@ export const createWorkAdmission = ({
         "heavy-sidecar": poolMetrics("heavy-sidecar"),
         "file-scan": poolMetrics("file-scan"),
         "pdf-render": poolMetrics("pdf-render"),
+        "document-mask": poolMetrics("document-mask"),
       }) as const satisfies Record<WorkPool, ReturnType<typeof poolMetrics>>,
   };
 };

@@ -3,7 +3,7 @@ import type { Element } from "hast";
 
 import type {
   TableChartPlan,
-  TableChartRequest,
+  TableChartTable,
 } from "@stll/api-contract/table-chart";
 
 import {
@@ -18,7 +18,7 @@ const table = {
     ["July", "12"],
     ["June", "-2"],
   ],
-} satisfies TableChartRequest;
+} satisfies TableChartTable;
 const plan = {
   kind: "bar",
   columns: [
@@ -55,7 +55,7 @@ test("numeric order keeps each series paired with its source coordinate", () => 
       ["10", "12", "A"],
       ["2", "-2", "B"],
     ],
-  } satisfies TableChartRequest;
+  } satisfies TableChartTable;
   const numericPlan = {
     kind: "scatter",
     columns: [
@@ -83,7 +83,7 @@ test("series share the same coordinate for the same category without aggregating
       ["July", "20", "A"],
       ["July", "15", "B"],
     ],
-  } satisfies TableChartRequest;
+  } satisfies TableChartTable;
   const groupedPlan = {
     kind: "line",
     columns: [
@@ -183,7 +183,7 @@ test("the value axis names its one value column and leaves several to the legend
   const twoValues = {
     headers: ["Month", "Hours billed", "Hours written off"],
     rows: [["June", "12", "1.5"]],
-  } satisfies TableChartRequest;
+  } satisfies TableChartTable;
   expect(
     tableChartValueLabel({
       table: twoValues,

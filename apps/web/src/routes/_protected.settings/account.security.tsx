@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { sessionsOptions } from "@/lib/account/queries";
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";

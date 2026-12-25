@@ -30,6 +30,7 @@ import {
   CHAT_RUN_LOG_REFUSAL_KIND,
   ChatRunLogRefusedError,
 } from "@/api/lib/chat/run-log-refusal";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import {
   HTTP_SERVER_ERROR_MIN,
   ModelDeadlineExceededError,
@@ -137,6 +138,8 @@ const RUNTIME_KIND_BY_CODE: ReadonlyMap<string, AIErrorKind> = new Map([
   [AI_FAILURE_CODES.turn_too_large, "turn_too_large"],
   [AI_FAILURE_CODES.local_runner_not_reached, "local_runner_not_reached"],
   [AI_FAILURE_CODES.local_runner_relinked, "local_runner_relinked"],
+  [AI_FAILURE_CODES.local_runner_turned_off, "local_runner_turned_off"],
+  [AI_FAILURE_CODES.local_runner_unlinked, "local_runner_unlinked"],
   [AI_FAILURE_CODES.local_runner_restoring, "local_runner_restoring"],
   [
     AI_FAILURE_CODES.local_runner_folder_unavailable,
@@ -662,6 +665,8 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   turn_too_large: false,
   local_runner_not_reached: true,
   local_runner_relinked: true,
+  local_runner_turned_off: false,
+  local_runner_unlinked: false,
   local_runner_restoring: true,
   local_runner_folder_unavailable: false,
   local_runner_no_computer: false,
@@ -899,8 +904,10 @@ const aiKindHandlerError = (
         }),
         AI_ERROR_KIND_FAILURE_REASON[kind],
       );
-    // A computer's run and a turn's delivery limit end a chat turn, never a
-    // request this maps; the code still names the reason for whoever reads one.
+    // A computer's run and a turn's delivery limit end a chat turn. A request
+    // whose computer gave no answer fails with an `ActionUnavailableError`,
+    // which this never maps; the code still names the reason for whoever reads
+    // one of the rest.
     case "local_runner_needs_login":
     case "local_runner_limit_reached":
     case "local_runner_unavailable":
@@ -910,6 +917,8 @@ const aiKindHandlerError = (
     case "turn_too_large":
     case "local_runner_not_reached":
     case "local_runner_relinked":
+    case "local_runner_turned_off":
+    case "local_runner_unlinked":
     case "local_runner_restoring":
     case "local_runner_folder_unavailable":
     case "local_runner_no_computer":
@@ -946,6 +955,10 @@ export const aiHandlerError = (
   error: unknown,
   fallback: AIHandlerErrorFallback,
 ): HandlerError => {
+  // It already says what the member can do, which the fallback does not.
+  if (error instanceof ActionUnavailableError) {
+    return error;
+  }
   // Raised before any model call, so no provider failure kind describes it.
   if (DocumentTooLargeError.is(error)) {
     return new HandlerError({
@@ -991,11 +1004,16 @@ export const aiHandlerError = (
 
 type AIErrorStatusBody = {
   status: HandlerErrorStatusCode;
-  body: {
-    code: AIFailureCode;
-    message: string;
-    providerDiagnostic?: ProviderDiagnostic;
-  };
+  body:
+    | {
+        code: AIFailureCode;
+        message: string;
+        providerDiagnostic?: ProviderDiagnostic;
+      }
+    | Pick<
+        ActionUnavailableError,
+        "code" | "hint" | "message" | "retryable" | "retryAfterMs"
+      >;
 };
 
 /**
@@ -1009,6 +1027,12 @@ export const aiErrorStatusBody = (
   fallback: { status: HandlerErrorStatusCode; message: string },
 ): AIErrorStatusBody => {
   const handlerError = aiHandlerError(error, fallback);
+  // Its code may be none of the AI failure codes, and it knows when to retry.
+  if (handlerError instanceof ActionUnavailableError) {
+    const { code, hint, message, retryable, retryAfterMs, status } =
+      handlerError;
+    return { status, body: { code, message, hint, retryable, retryAfterMs } };
+  }
   return {
     status: handlerError.status,
     body: {

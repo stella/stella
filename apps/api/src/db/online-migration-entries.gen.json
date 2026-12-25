@@ -195,6 +195,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-desktop-runner-access-ended",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-desktop-runner-question-answers-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -212,6 +217,11 @@
   {
     "id": "constraints-document-review-run-error-code-constraints",
     "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-docx-suggestion-drafts",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -280,6 +290,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legal-list-purpose-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-binding-status-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -287,6 +302,11 @@
   {
     "id": "constraints-legislation-matter-link-constraints",
     "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-legislation-window-missing-end-constraints",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -412,6 +432,11 @@
   {
     "id": "constraints-search-history-country-constraints",
     "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-search-repair-kind-constraints",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -1792,6 +1817,19 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date DESC NULLS LAST, id) WHERE ((redacted_at IS NULL) AND (text_withdrawn_at IS NULL) AND (fulltext IS NULL) AND (document_url IS NOT NULL) AND ((content_hash IS NULL) OR ((content_hash)::text = ANY ((ARRAY[('38c18e8567ab7eb43737fbcb0b460cc715edc003359f072526757949857ba315'::text)::character varying, ('c21295bcba9c492b8fa6894ee2fcd6ca93b825ea61fc4965d00f41ea611071e2'::text)::character varying, ('528e88ac1a9fa9e94fdb3d8125ed6f216fd880cb2281c81c7bec5fa05d051361'::text)::character varying, ('6d30417783c39f6b9d8712cc0ea90d17cf7286e2733ad9c21fc845838ae66469'::text)::character varying])::text[])) OR (document_ast IS NOT NULL)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-docx-suggestion-drafts",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "docx_suggestions_edit_session_idx",
+        "tableName": "docx_suggestions",
+        "isUnique": false,
+        "definitionBody": "ON public.docx_suggestions USING btree (edit_session_id) WHERE (edit_session_id IS NOT NULL)"
       }
     ]
   },
@@ -3200,6 +3238,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-desktop-runner-access-ended",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-desktop-runner-question-answers-constraint-validations",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3222,6 +3265,11 @@
   {
     "id": "repairs-document-review-run-error-code-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-docx-suggestion-drafts",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
@@ -3315,6 +3363,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-legal-list-purpose-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-legal-list-source-decision-backfill",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3327,6 +3380,11 @@
   {
     "id": "repairs-legislation-matter-link-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legislation-window-missing-end-constraint-validation",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
@@ -3482,6 +3540,11 @@
   {
     "id": "repairs-search-history-country-repair",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-search-repair-kind-constraint-validations",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

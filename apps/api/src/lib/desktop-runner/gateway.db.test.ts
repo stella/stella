@@ -1,7 +1,14 @@
 import { EventType, RUN_CANCEL_REASON, type StreamChunk } from "@tanstack/ai";
 import { ChatClient } from "@tanstack/ai-client";
 import { panic, Result } from "better-result";
-import { afterAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -71,9 +78,10 @@ import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
-import { user } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import {
   chatBrowserSiteGrants,
   chatMessageRevisions,
@@ -114,7 +122,7 @@ import {
 import {
   classifyRunErrorChunk,
   processServerChatStream,
-  type StreamChatFinishEvent,
+  type StreamedTurnEnd,
   toChatMessage,
 } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
@@ -158,6 +166,7 @@ import {
   type DesktopRunnerGateway,
 } from "@/api/lib/desktop-runner/gateway";
 import { answerRunRequest } from "@/api/lib/desktop-runner/request-answers";
+import { endRunsWithoutAccess } from "@/api/lib/desktop-runner/run-access";
 import type {
   MintRunToken,
   RunnerTimers,
@@ -165,8 +174,10 @@ import type {
 import {
   type ChatRunSession,
   type DesktopRunnerDb,
+  endRunnersAccess,
   readNewestQueuedCommands,
   recordBackgroundTasks,
+  type RunHolder,
   type RunnerBinding,
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -176,6 +187,10 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
 import { isRecord } from "@/api/lib/type-guards";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -219,11 +234,11 @@ const TIMING = {
 const clock = { now: Date.now() };
 
 /** The real credential check over the test database. */
-const isKeyLive: DesktopKeyLiveness = async (key) =>
+const isKeyLive: DesktopKeyLiveness = async (key, at) =>
   // SAFETY: PGlite and Bun SQL expose the same Drizzle select API.
   await desktopKeyLiveness(
     asTestRaw<Parameters<typeof desktopKeyLiveness>[0]>(db),
-  )(key);
+  )(key, at);
 /** The real feature decision over the test database. */
 const isRunnerEnabled: RunnerFeatureAccess = async (account) =>
   await runnerFeatureAccess({
@@ -301,6 +316,7 @@ let gatewayDb: DesktopRunnerDb;
 const sharedDoorbell = createLocalDoorbell();
 
 type Instance = {
+  instanceId: string;
   gateway: DesktopRunnerGateway;
   server: HttpServer;
   url: string;
@@ -313,6 +329,7 @@ type InstanceOverrides = {
   timers?: RunnerTimers;
   runBell?: DesktopRunnerRunBell;
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
+  announceComputerReady?: (owner: RunnerBinding) => void;
 };
 
 const startInstance = async (
@@ -337,6 +354,9 @@ const startInstance = async (
     ...(overrides.announceBackgroundTasks === undefined
       ? {}
       : { announceBackgroundTasks: overrides.announceBackgroundTasks }),
+    ...(overrides.announceComputerReady === undefined
+      ? {}
+      : { announceComputerReady: overrides.announceComputerReady }),
     isKeyLive,
     isRunnerEnabled,
   });
@@ -348,6 +368,7 @@ const startInstance = async (
     websocket: apiWebSocketHandler,
   });
   const instance = {
+    instanceId,
     gateway,
     server,
     url: `http://127.0.0.1:${String(server.port)}${DESKTOP_RUNNER_PATH}`,
@@ -409,6 +430,44 @@ testState.beforeAll(async () => {
     timing: TIMING,
   });
 }, 120_000);
+
+/** Every desktop the running test opened. */
+const openedDesktops = new Set<FakeDesktop>();
+
+/**
+ * The tests share one account, whose computers, sockets and runs count
+ * against its caps and into its routing: none outlives the test that made it.
+ */
+afterEach(async () => {
+  await Promise.all(
+    [...openedDesktops].map(async (desktop) => await desktop.close()),
+  );
+  openedDesktops.clear();
+  // A task stores that a socket closed after the close itself.
+  await waitFor(
+    async () => {
+      const served = await db
+        .select({ desktopId: desktopRunners.desktopId })
+        .from(desktopRunners)
+        .where(
+          and(
+            eq(desktopRunners.userId, ids.userA1),
+            eq(desktopRunners.connection, "connected"),
+            inArray(
+              desktopRunners.instanceId,
+              instances.map(({ instanceId }) => instanceId),
+            ),
+          ),
+        );
+      return served.length === 0 ? true : undefined;
+    },
+    { description: "every closed socket to be stored as disconnected" },
+  );
+  await db
+    .delete(desktopRunnerRuns)
+    .where(eq(desktopRunnerRuns.userId, ids.userA1));
+  await db.delete(desktopRunners).where(eq(desktopRunners.userId, ids.userA1));
+});
 
 afterAll(async () => {
   for (const instance of instances) {
@@ -531,7 +590,7 @@ const openDesktop = async (
           `socket closed with ${String(settled.code)} while waiting for ${type}`,
         );
   };
-  return {
+  const desktop: FakeDesktop = {
     received,
     closed: closed.promise,
     send,
@@ -570,6 +629,8 @@ const openDesktop = async (
       return await closed.promise;
     },
   };
+  openedDesktops.add(desktop);
+  return desktop;
 };
 
 const helloFrame = (activeRuns: { runId: string; lastSeq: number }[] = []) => ({
@@ -617,6 +678,8 @@ const insertReadyRunner = async (
     "interrupt",
   ],
 ) => {
+  // As after a hello, it is the most recently seen runner.
+  clock.now += 1000;
   await db.insert(desktopRunners).values({
     userId: owner.userId,
     organizationId: owner.organizationId,
@@ -642,14 +705,6 @@ const insertReadyRunner = async (
     connectedAt: now(),
     lastSeenAt: now(),
   });
-};
-
-/** Lets a row from `insertReadyRunner` make room for later installations. */
-const retireRunner = async (desktopId: string) => {
-  await db
-    .update(desktopRunners)
-    .set({ connection: "disconnected" })
-    .where(eq(desktopRunners.desktopId, desktopId));
 };
 
 const runnerRows = async (
@@ -697,8 +752,10 @@ const startInput = (
 });
 
 /** Start a run on `desktopId` and return the id the API minted for it. */
-const assignRun = async (desktopId: string) => {
-  const outcome = (await control.startRun(startInput(desktopId))).unwrap();
+const assignRun = async (desktopId: string, account = owner) => {
+  const outcome = (
+    await control.startRun({ ...startInput(desktopId), owner: account })
+  ).unwrap();
   return outcome.type === "assigned"
     ? outcome.runId
     : panic(`the run was not assigned: ${outcome.type}`);
@@ -770,8 +827,8 @@ const storedSeqs = async (runId: string) =>
     .where(eq(desktopRunnerEvents.runId, runId))
     .orderBy(asc(desktopRunnerEvents.seq));
 
-const runState = async (runId: string) =>
-  (await control.readRun({ owner, runId })).unwrap();
+const runState = async (runId: string, account = owner) =>
+  (await control.readRun({ owner: account, runId })).unwrap();
 
 describe("upgrade authentication", () => {
   test("a token without a proof, another device's proof and a replayed proof are refused before upgrade", async () => {
@@ -994,6 +1051,108 @@ describe("run messages", () => {
     await again.close();
   });
 
+  test("computer-ready announcements fire after hello with harnesses, on any harness status, and never on empty hello, linked folders, or close", async () => {
+    const backgroundAnnounced: string[] = [];
+    const readyAnnounced: string[] = [];
+    const readyWaiters: (() => void)[] = [];
+    const bgWaiters: (() => void)[] = [];
+    const nextReady = async () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      readyWaiters.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    };
+    const nextBackground = async () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      bgWaiters.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    };
+    const instance = await startInstance("api-computer-ready", sharedDoorbell, {
+      announceBackgroundTasks: ({ desktopId }) => {
+        backgroundAnnounced.push(desktopId);
+        bgWaiters.shift()?.();
+      },
+      announceComputerReady: ({ desktopId }) => {
+        readyAnnounced.push(desktopId);
+        readyWaiters.shift()?.();
+      },
+    });
+    const desktopId = Bun.randomUUIDv7();
+
+    // Hello with no harness reports yet: no computer-ready or background announcement.
+    const desktop = await openDesktop(instance, desktopId);
+    desktop.send({
+      ...helloFrame(),
+      harnesses: [],
+    });
+    await desktop.receive("welcome");
+    expect(readyAnnounced).toEqual([]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Any harness status (including needs_login) fires computer-ready so a
+    // waiting message gets its definite answer; background tasks do not.
+    const onNeedsLogin = nextReady();
+    desktop.send({
+      type: "harness.status",
+      harness: {
+        id: "codex",
+        state: "needs_login",
+        version: HARNESS_VERSION,
+      },
+    });
+    await onNeedsLogin;
+    expect(readyAnnounced).toEqual([desktopId]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Harness becomes ready: computer-ready fires again.
+    const onHarnessReady = nextReady();
+    desktop.send({
+      type: "harness.status",
+      harness: {
+        id: "codex",
+        state: "ready",
+        version: HARNESS_VERSION,
+        models: [{ id: MODEL, label: "GPT-5 Codex" }],
+        approvalModes: ["ask"],
+        capabilities: ["approvals", "interrupt"],
+      },
+    });
+    await onHarnessReady;
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Linked folder status does not fire computer-ready; close announces
+    // background tasks only, never computer-ready.
+    desktop.send({
+      type: "linked_folders.status",
+      folders: [
+        {
+          id: Bun.randomUUIDv7(),
+          name: "closing-pack",
+          state: "available",
+        },
+      ],
+    });
+    const onClose = nextBackground();
+    await desktop.close();
+    await onClose;
+    expect(backgroundAnnounced).toEqual([desktopId]);
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
+
+    // Normal reconnect with harnesses in hello and no prior background tasks:
+    // computer-ready fires after welcome; background tasks do not.
+    const onReconnectReady = nextReady();
+    const reconnected = await openDesktop(instance, desktopId);
+    await reconnected.hello();
+    await onReconnectReady;
+    expect(readyAnnounced).toEqual([desktopId, desktopId, desktopId]);
+    expect(backgroundAnnounced).toEqual([desktopId]);
+    await reconnected.close();
+  });
+
   test("an attached file's link is signed on send and never stored", async () => {
     const instance = await startInstance("api-attachments", sharedDoorbell);
     const desktopId = Bun.randomUUIDv7();
@@ -1027,13 +1186,6 @@ describe("run messages", () => {
     expect(stored).toContain("org/file.pdf");
     expect(stored).not.toContain("?signed");
     await desktop.close();
-    // The account's other tests count its installations and open runs.
-    await db
-      .delete(desktopRunnerRuns)
-      .where(eq(desktopRunnerRuns.runId, outcome.runId));
-    await db
-      .delete(desktopRunners)
-      .where(eq(desktopRunners.desktopId, desktopId));
   });
 
   test("a chunk that is not a valid AG-UI event is refused unstored", async () => {
@@ -1356,7 +1508,6 @@ describe("approval modes and reasoning efforts", () => {
       connectedAt: now(),
       lastSeenAt: now(),
     });
-    const runIds: string[] = [];
     for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
       const outcome = (
         await control.startRun(startInput(desktopId, approvals, "claude-code"))
@@ -1365,7 +1516,6 @@ describe("approval modes and reasoning efforts", () => {
         outcome.type === "assigned"
           ? outcome.runId
           : panic(`the run was not assigned: ${outcome.type}`);
-      runIds.push(runId);
       const [queued] = await db
         .select({ payload: desktopRunnerCommands.payload })
         .from(desktopRunnerCommands)
@@ -1390,7 +1540,6 @@ describe("approval modes and reasoning efforts", () => {
       effortful.type === "assigned"
         ? effortful.runId
         : panic(`the run was not assigned: ${effortful.type}`);
-    runIds.push(effortfulId);
     const [queuedEffort] = await db
       .select({ payload: desktopRunnerCommands.payload })
       .from(desktopRunnerCommands)
@@ -1408,17 +1557,56 @@ describe("approval modes and reasoning efforts", () => {
         })
       ).unwrap(),
     ).toEqual({ type: "reasoning_effort_unavailable" });
-    // The account's other tests count its installations and open runs.
-    await db
-      .delete(desktopRunnerRuns)
-      .where(inArray(desktopRunnerRuns.runId, runIds));
-    await db
-      .delete(desktopRunners)
-      .where(eq(desktopRunners.desktopId, desktopId));
   });
 });
 
 describe("routing and delivery across API tasks", () => {
+  test("pickDesktop prefers a computer that reported the harness over a newer one that has not", async () => {
+    const reportedDesktopId = Bun.randomUUIDv7();
+    const silentDesktopId = Bun.randomUUIDv7();
+    const reported = await openDesktop(first, reportedDesktopId);
+    const silent = await openDesktop(second, silentDesktopId);
+    try {
+      // Older computer reports codex as needs_login; newer computer reports
+      // only claude-code (no codex report yet).
+      clock.now += 1000;
+      reported.send({
+        ...helloFrame(),
+        harnesses: [
+          { id: "codex", state: "needs_login", version: HARNESS_VERSION },
+        ],
+      });
+      await reported.receive("welcome");
+      clock.now += 1000;
+      silent.send({
+        ...helloFrame(),
+        harnesses: [
+          { id: "claude-code", state: "needs_login", version: "2.1.0" },
+        ],
+      });
+      await silent.receive("welcome");
+
+      expect(
+        (await control.pickDesktop({ owner, harness: "codex" })).unwrap(),
+      ).toMatchObject({
+        type: "harness_unavailable",
+        desktopId: reportedDesktopId,
+        report: { id: "codex", state: "needs_login" },
+      });
+    } finally {
+      await reported.close();
+      await silent.close();
+      await db
+        .delete(desktopRunners)
+        .where(
+          inArray(desktopRunners.desktopId, [
+            reportedDesktopId,
+            silentDesktopId,
+          ]),
+        );
+    }
+  });
+
   test("the doorbell reaches the task holding the socket, and the sweep delivers a lost ring", async () => {
     const desktopId = Bun.randomUUIDv7();
     const desktop = await openDesktop(second, desktopId);
@@ -1751,23 +1939,10 @@ describe("runner identity", () => {
   test("a relink at the installation cap is admitted: the key it replaces holds no place", async () => {
     const relinked = await createRlsDesktopCredentials(db, ids);
     const account = { userId: owner.userId, organizationId: ids.orgB };
-    // Nothing the cap could evict: every installation of the account counts.
-    await db
-      .update(desktopRunners)
-      .set({ connection: "connected" })
-      .where(
-        and(
-          eq(desktopRunners.userId, account.userId),
-          eq(desktopRunners.organizationId, account.organizationId),
-          eq(desktopRunners.connection, "disconnected"),
-        ),
-      );
     const desktopId = Bun.randomUUIDv7();
-    const placed = (
-      await runnerRows(account.userId, account.organizationId)
-    ).filter(({ connection }) => connection !== "retired").length;
+    // The key it replaces takes the account's one place.
     const capped = await startInstance("api-relink-cap", sharedDoorbell, {
-      limits: { maxRunnersPerAccount: placed + 1 },
+      limits: { maxRunnersPerAccount: 1 },
     });
     const before = await openDesktop(
       capped,
@@ -1947,6 +2122,270 @@ describe("runner feature", () => {
   });
 });
 
+describe("runs whose access ended", () => {
+  /**
+   * A member of their own, with agents on their computers turned on: ending
+   * their access touches no run of another test.
+   */
+  const newMember = async () => {
+    const userId = mintAuthProviderId<"user">();
+    const account = { userId, organizationId: ids.orgA };
+    await db.insert(user).values({
+      id: userId,
+      name: "Runner member",
+      email: `${userId}@example.test`,
+      emailVerified: true,
+    });
+    await db.insert(member).values({
+      ...account,
+      id: mintAuthProviderIdValue(),
+      role: "member",
+      createdAt: now(),
+    });
+    await turnOn(account);
+    const linked = await createRlsDesktopCredentials(db, {
+      ...ids,
+      userA1: userId,
+    });
+    return {
+      account,
+      credential: linked.a,
+      linkAnother: async () => await linked.mint(ids.orgA),
+    };
+  };
+  type Account = typeof owner;
+
+  const turnOn = async (account: Account) => {
+    await db
+      .insert(featureEnrolments)
+      .values({ ...account, featureId: DESKTOP_RUNNER_FEATURE_ID });
+  };
+  const turnOff = async ({ organizationId, userId }: Account) => {
+    await db
+      .delete(featureEnrolments)
+      .where(
+        and(
+          eq(featureEnrolments.userId, userId),
+          eq(featureEnrolments.organizationId, organizationId),
+          eq(featureEnrolments.featureId, DESKTOP_RUNNER_FEATURE_ID),
+        ),
+      );
+  };
+  const leaveOrganization = async ({ organizationId, userId }: Account) => {
+    await db
+      .delete(member)
+      .where(
+        and(
+          eq(member.userId, userId),
+          eq(member.organizationId, organizationId),
+        ),
+      );
+  };
+  const unlink = async (account: Account, keyId: string) => {
+    await revokeDesktopRegistryCredential({
+      ...account,
+      keyId,
+      recordAuditEvent: async () => await Promise.resolve(),
+      // SAFETY: PGlite and Bun SQL expose the same Drizzle transaction API.
+      db: asTestRaw<
+        NonNullable<Parameters<typeof revokeDesktopRegistryCredential>[0]["db"]>
+      >(db),
+    });
+  };
+
+  /** A computer the member linked with `credential`, its agent at work. */
+  const computerAtWork = async (account: Account, credential: Signer) => {
+    const desktopId = Bun.randomUUIDv7();
+    const desktop = await openDesktop(
+      first,
+      desktopId,
+      await upgradeRequest(first, desktopId, credential),
+    );
+    await desktop.hello();
+    const runId = await assignRun(desktopId, account);
+    await desktop.receive("run.start", ofRun(runId));
+    desktop.send({ type: "run.accepted", runId });
+    desktop.send(textEvent(runId, 1, "Working"));
+    await desktop.receive("ack", ofRun(runId));
+    return { desktop, desktopId, runId };
+  };
+
+  test.each([
+    ["turned_off_by_member", turnOff, DESKTOP_RUNNER_CLOSE.featureDisabled],
+    ["access_removed", leaveOrganization, DESKTOP_RUNNER_CLOSE.featureDisabled],
+    ["computer_unlinked", unlink, DESKTOP_RUNNER_CLOSE.credentialRevoked],
+  ] as const)(
+    "a sweep ends every open run as %s, on a computer that is away too, and cancels it on the connected one",
+    async (lostReason, endAccess, { code, reason }) => {
+      const { account, credential } = await newMember();
+      const away = await computerAtWork(account, credential);
+      await away.desktop.close();
+      clock.now += TIMING.leaseMs + 1;
+      await first.gateway.sweep();
+      expect((await runState(away.runId, account))?.state).toBe(
+        "waiting_for_computer",
+      );
+      const connected = await computerAtWork(account, credential);
+
+      await endAccess(account, credential.keyId);
+      await first.gateway.sweep();
+      for (const { runId } of [away, connected]) {
+        expect(await runState(runId, account)).toMatchObject({
+          state: "lost",
+          lostReason,
+        });
+      }
+      // An app from before it followed the account itself works on until it
+      // is told, so the cancel comes before the close.
+      await connected.desktop.receive("run.cancel", ofRun(connected.runId));
+      expect(await connected.desktop.closed).toEqual({ code, reason });
+    },
+  );
+
+  test("a sweep keeps the runs of a computer whose own credential is live", async () => {
+    const { account, credential, linkAnother } = await newMember();
+    const kept = await computerAtWork(account, await linkAnother());
+    const unlinked = await computerAtWork(account, credential);
+    await unlink(account, credential.keyId);
+    await first.gateway.sweep();
+    expect(await runState(unlinked.runId, account)).toMatchObject({
+      state: "lost",
+      lostReason: "computer_unlinked",
+    });
+    expect(await runState(kept.runId, account)).toMatchObject({
+      state: "running",
+      lostReason: null,
+    });
+    await kept.desktop.close();
+  });
+
+  test("a sweep ends open runs once the credential's inactivity window ends", async () => {
+    const { account, credential } = await newMember();
+    const { desktop, runId } = await computerAtWork(account, credential);
+    const before = clock.now;
+    try {
+      // Past the credential's inactivity window, without revoking it.
+      clock.now += 365 * DAY_MS;
+      await first.gateway.sweep();
+      expect(await runState(runId, account)).toMatchObject({
+        state: "lost",
+        lostReason: "computer_unlinked",
+      });
+      await desktop.receive("run.cancel", ofRun(runId));
+      expect(await desktop.closed).toEqual({
+        code: DESKTOP_RUNNER_CLOSE.credentialRevoked.code,
+        reason: DESKTOP_RUNNER_CLOSE.credentialRevoked.reason,
+      });
+    } finally {
+      clock.now = before;
+    }
+  });
+
+  test("a computer let go while agents were off connects again once they are back on, and is not told that another socket took over", async () => {
+    const { account, credential } = await newMember();
+    const { desktop, desktopId, runId } = await computerAtWork(
+      account,
+      credential,
+    );
+    // The ring is late, so the socket learns of the change only afterwards.
+    const holders: RunHolder[] = [];
+    await turnOff(account);
+    await endRunsWithoutAccess({
+      db: gatewayDb,
+      doorbell: {
+        ...createLocalDoorbell(),
+        ring: (holder) => {
+          holders.push(holder);
+        },
+      },
+      runBell: undefined,
+      owner: account,
+      now: now(),
+    });
+    expect((await runState(runId, account))?.lostReason).toBe(
+      "turned_off_by_member",
+    );
+    await turnOn(account);
+    for (const holder of holders) {
+      sharedDoorbell.ring(holder);
+    }
+    await desktop.receive("reconnect");
+    expect((await desktop.closed).code).toBe(
+      DESKTOP_RUNNER_CLOSE.goingAway.code,
+    );
+    const back = await openDesktop(
+      first,
+      desktopId,
+      await upgradeRequest(first, desktopId, credential),
+    );
+    back.send(helloFrame([{ runId, lastSeq: 1 }]));
+    // The run that ended is not taken up again.
+    expect((await back.receive("welcome")).resume).toEqual([]);
+    await back.close();
+  });
+
+  test("ending access and run.finished from the app store one outcome in either order", async () => {
+    // App ends first: run.finished(cancelled) arrives before the server ends access.
+    const appFirst = await newMember();
+    const firstComputer = await computerAtWork(
+      appFirst.account,
+      appFirst.credential,
+    );
+    firstComputer.desktop.send({
+      type: "run.finished",
+      runId: firstComputer.runId,
+      seq: 2,
+      outcome: "cancelled",
+      harnessSessionId: null,
+    });
+    await firstComputer.desktop.receive("ack", ofRun(firstComputer.runId));
+    await turnOff(appFirst.account);
+    await first.gateway.sweep();
+    expect(await runState(firstComputer.runId, appFirst.account)).toMatchObject(
+      {
+        state: "finished",
+        outcome: "cancelled",
+        lostReason: null,
+      },
+    );
+    await firstComputer.desktop.close();
+
+    // Server ends first: endRunsWithoutAccess marks lost, and an in-flight
+    // run.finished(cancelled) before the socket closes does not overwrite it.
+    const serverFirst = await newMember();
+    const secondComputer = await computerAtWork(
+      serverFirst.account,
+      serverFirst.credential,
+    );
+    await turnOff(serverFirst.account);
+    await endRunsWithoutAccess({
+      db: gatewayDb,
+      doorbell: {
+        ...createLocalDoorbell(),
+        ring: () => {},
+      },
+      runBell: undefined,
+      owner: serverFirst.account,
+      now: now(),
+    });
+    secondComputer.desktop.send({
+      type: "run.finished",
+      runId: secondComputer.runId,
+      seq: 2,
+      outcome: "cancelled",
+      harnessSessionId: null,
+    });
+    await secondComputer.desktop.closed;
+    expect(
+      await runState(secondComputer.runId, serverFirst.account),
+    ).toMatchObject({
+      state: "lost",
+      outcome: null,
+      lostReason: "turned_off_by_member",
+    });
+  });
+});
+
 /** Fake timers that remember which handles are still scheduled. */
 const recordingTimers = () => {
   const pending = new Set<Timer>();
@@ -2035,7 +2474,6 @@ describe("runs the API ends", () => {
       deliveredAt: null,
       acceptedAt: null,
     });
-    await retireRunner(desktopId);
   });
 
   test("a run written to its socket survives a drop before its acceptance and completes once the computer is back", async () => {
@@ -2235,10 +2673,15 @@ describe("what one run may store", () => {
     await desktop.close();
     await first.gateway.sweep();
     expect((await runState(runId))?.state).toBe("finished");
-    clock.now += DESKTOP_RUNNER_LIMITS.endedRunRetentionMs + 1;
-    await first.gateway.sweep();
-    expect(await runState(runId)).toBeNull();
-    expect(await storedSeqs(runId)).toEqual([]);
+    const before = clock.now;
+    try {
+      clock.now += DESKTOP_RUNNER_LIMITS.endedRunRetentionMs + 1;
+      await first.gateway.sweep();
+      expect(await runState(runId)).toBeNull();
+      expect(await storedSeqs(runId)).toEqual([]);
+    } finally {
+      clock.now = before;
+    }
   });
 });
 
@@ -2276,10 +2719,11 @@ describe("sweep delivery", () => {
     ).toEqual({ type: "queued" });
     directReads.count = 0;
     await sweeping.gateway.sweep();
-    // One read finds runs no one reads any longer, one finds the socket, one
-    // finds sockets with a folder restore queued; its delivery reads one
-    // page, which matches the socket's runner in the same statement.
-    expect(directReads.count).toBe(4);
+    // One read finds runs whose access ended, one finds runs no one reads any
+    // longer, one finds the socket, one finds sockets with a folder restore
+    // queued; its delivery reads one page, which matches the socket's runner
+    // in the same statement.
+    expect(directReads.count).toBe(5);
     expect(
       (
         await busy.receive(
@@ -2334,11 +2778,12 @@ describe("sweep delivery", () => {
       ).inputId,
     ).toBe(inputId);
     // Once sent, the next sweep finds nothing left to read for the socket:
-    // it reads only which runs no one reads any longer, which sockets have
-    // commands queued, and which have a folder restore queued.
+    // it reads only which runs' access ended, which runs no one reads any
+    // longer, which sockets have commands queued, and which have a folder
+    // restore queued.
     directReads.count = 0;
     await sweeping.gateway.sweep();
-    expect(directReads.count).toBe(3);
+    expect(directReads.count).toBe(4);
     await desktop.close();
   });
 
@@ -2656,7 +3101,6 @@ describe("outbound frames", () => {
       .update(desktopRunnerRuns)
       .set({ state: "lost" })
       .where(eq(desktopRunnerRuns.runId, written));
-    await retireRunner(desktopId);
   });
 });
 
@@ -2729,28 +3173,22 @@ describe("chat turns on a computer", () => {
   const runBell = createLocalRunBell();
   const CHAT_MODEL = MODEL;
   let chatInstance: Instance;
-  /** One computer serves the tests that keep it connected. */
-  const computer: { desktopId: string; desktop: FakeDesktop | null } = {
-    desktopId: Bun.randomUUIDv7(),
-    desktop: null,
-  };
-  const shared = () => ({
-    desktopId: computer.desktopId,
-    desktop: computer.desktop ?? panic("the shared computer is not connected"),
-  });
+  /** The computer each test finds connected. */
+  let computer: { desktopId: string; desktop: FakeDesktop } | null = null;
+  const shared = () =>
+    computer ?? panic("the shared computer is not connected");
 
   testState.beforeAll(async () => {
-    // The account already holds the runners the earlier tests paired.
     chatInstance = await startInstance("api-chat", sharedDoorbell, {
       runBell,
-      limits: { maxRunnersPerAccount: 1000 },
     });
-    computer.desktop = await openDesktop(chatInstance, computer.desktopId);
-    await computer.desktop.hello();
   });
 
-  afterAll(async () => {
-    await computer.desktop?.close();
+  beforeEach(async () => {
+    const desktopId = Bun.randomUUIDv7();
+    const desktop = await openDesktop(chatInstance, desktopId);
+    await desktop.hello();
+    computer = { desktopId, desktop };
   });
 
   /** The thread's live turn: the one its run is started for. */
@@ -3245,6 +3683,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -3322,6 +3761,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -3578,6 +4018,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -3632,6 +4073,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -3689,6 +4131,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const firstStart = chatStartOf(await desktop.receive("run.start"));
@@ -3713,6 +4156,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const secondStart = chatStartOf(
@@ -3772,6 +4216,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       // Each start for the thread is read by the turn that caused it.
@@ -4230,6 +4675,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = chatStartOf(
@@ -4654,6 +5100,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: stop.signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5544,6 +5991,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: stop.signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5579,6 +6027,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5604,6 +6053,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5648,6 +6098,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -5728,6 +6179,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -5763,6 +6215,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     ).done;
     const last = chunks.at(-1);
@@ -5868,9 +6321,10 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       })) {
         chunks.push(chunk);
-        if (isComputerEvent(chunk)) {
+        if (isComputerEvent(chunk) && computerStatus(chunk) === "waiting") {
           toldWaiting.resolve(undefined);
         }
       }
@@ -5928,8 +6382,7 @@ describe("chat turns on a computer", () => {
 
   test("a turn whose run no computer picks up says it waits for the computer, then fails as not reached", async () => {
     const chatThreadId = await newThread();
-    // A sweep with a short window of its own, so the clock moves less than
-    // the shared desktop's freshness and later turns still find it.
+    // A sweep with a short window of its own.
     const UNACCEPTED_MS = 30_000;
     const pickup = await startInstance("api-pickup-window", sharedDoorbell, {
       limits: { unacceptedRunMs: UNACCEPTED_MS },
@@ -5949,6 +6402,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       })) {
         chunks.push(chunk);
         if (isComputerEvent(chunk)) {
@@ -5983,7 +6437,57 @@ describe("chat turns on a computer", () => {
     expect(
       await runState(run?.runId ?? panic("the turn started no run")),
     ).toMatchObject({ state: "lost", deliveredAt: null, acceptedAt: null });
-    await retireRunner(desktopId);
+  });
+
+  test("a turn ends at once when its run ends because agents were turned off, and says so", async () => {
+    const chatThreadId = await newThread();
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId);
+    // Only the bell can wake the reader in the time the test has.
+    const context = { ...contextFor(chatThreadId), pollMs: DAY_MS };
+    const waiting = Promise.withResolvers<undefined>();
+    const turn = (async () => {
+      const chunks: PublicStreamChunk[] = [];
+      for await (const chunk of createLocalChatRun(context, START_PLAN).stream({
+        chatRunId: "chat-run-turned-off",
+        chatTurnId: turnOf(chatThreadId),
+        messages: [{ role: "user", content: "Summarize" }],
+        instructions: "You are stella.",
+        historyTrimmed: false,
+        resume: undefined,
+        abortSignal: new AbortController().signal,
+        handOverSignal: new AbortController().signal,
+      })) {
+        chunks.push(chunk);
+        if (isComputerEvent(chunk)) {
+          waiting.resolve(undefined);
+        }
+      }
+      return chunks;
+    })();
+    await waiting.promise;
+    // This computer alone: the other tests here share the member.
+    const { runIds } = await gatewayDb.transaction(
+      async (tx) =>
+        await endRunnersAccess(tx, {
+          runners: [
+            {
+              ...owner,
+              desktopId,
+              deviceJkt: credentials.a.deviceJkt,
+            },
+          ],
+          loss: "turned_off_by_member",
+          now: now(),
+        }),
+    );
+    for (const runId of runIds) {
+      runBell.ring(runId);
+    }
+    expect((await turn).at(-1)).toMatchObject({
+      type: EventType.RUN_ERROR,
+      code: AI_FAILURE_CODES.local_runner_turned_off,
+    });
   });
 
   /** The run's commands of `kind`, as the gateway stored them. */
@@ -6034,7 +6538,7 @@ describe("chat turns on a computer", () => {
             };
       },
     });
-    const finished: { event: StreamChatFinishEvent | null } = { event: null };
+    const finished: { event: StreamedTurnEnd | null } = { event: null };
     const deadline = new AbortController();
     const emitted: PublicStreamChunk[] = [];
     for await (const chunk of processServerChatStream({
@@ -6062,7 +6566,7 @@ describe("chat turns on a computer", () => {
    * validation and encoding, for a turn of `ownership`.
    */
   const persistTurn = (
-    finish: StreamChatFinishEvent,
+    finish: StreamedTurnEnd,
     ownership: ChatToolCallOwnership,
   ) =>
     validateToolCallParts({
@@ -6154,6 +6658,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6302,6 +6807,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6431,6 +6937,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6676,6 +7183,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6857,6 +7365,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -7326,6 +7835,7 @@ describe("chat turns on a computer", () => {
       resume: undefined,
       abortSignal: new AbortController().signal,
       handOverSignal: new AbortController().signal,
+      historyTrimmed: false,
     });
     const reader = stream[Symbol.asyncIterator]();
     const firstChunk = reader.next();
@@ -7360,6 +7870,7 @@ describe("chat turns on a computer", () => {
       resume: undefined,
       abortSignal: cut.signal,
       handOverSignal: new AbortController().signal,
+      historyTrimmed: false,
     });
     const reader = stream[Symbol.asyncIterator]();
     const firstChunk = reader.next();
@@ -7527,6 +8038,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -7800,10 +8312,7 @@ describe("undoing the file changes made since a message", () => {
   let undoInstance: Instance;
 
   testState.beforeAll(async () => {
-    // The account already holds the runners the earlier tests paired.
-    undoInstance = await startInstance("api-undo", sharedDoorbell, {
-      limits: { maxRunnersPerAccount: 1000 },
-    });
+    undoInstance = await startInstance("api-undo", sharedDoorbell);
   });
 
   const newThread = async (
@@ -8827,10 +9336,7 @@ describe("the member's website approvals while a run goes on", () => {
   let instance: Instance;
 
   testState.beforeAll(async () => {
-    // The account already holds the runners the earlier tests paired.
-    instance = await startInstance("api-site-grants", sharedDoorbell, {
-      limits: { maxRunnersPerAccount: 1000 },
-    });
+    instance = await startInstance("api-site-grants", sharedDoorbell);
   });
 
   /** The member allows exactly `origins` from now on. */
@@ -8893,12 +9399,8 @@ describe("completion runs", () => {
   let instance: Instance;
 
   testState.beforeAll(async () => {
-    // The account already holds the runners the earlier tests paired.
     instance = await startInstance("api-completions", sharedDoorbell, {
-      limits: {
-        maxRunnersPerAccount: 1000,
-        completionRunMs: COMPLETION_RUN_MS,
-      },
+      limits: { completionRunMs: COMPLETION_RUN_MS },
     });
   });
 
@@ -9050,7 +9552,6 @@ describe("completion runs", () => {
       state: "lost",
       acceptedAt: null,
     });
-    await retireRunner(desktopId);
   });
 
   test("an open completion is cancelled once no caller waits for it, and kept only briefly once it ended", async () => {
@@ -9106,7 +9607,6 @@ describe("completion runs", () => {
       "assigned",
       "completion_busy",
     ]);
-    await retireRunner(desktopId);
   });
 });
 
@@ -9129,7 +9629,6 @@ describe("chat runs under the organization's network limit", () => {
     expect((await control.startRun(limited(desktopId))).unwrap()).toEqual({
       type: "network_policy_unavailable",
     });
-    await retireRunner(desktopId);
   });
 
   test("a harness that keeps a limit but cannot ask is routed a closed run and never an ask run", async () => {
@@ -9145,6 +9644,5 @@ describe("chat runs under the organization's network limit", () => {
     expect((await control.startRun(limited(desktopId))).unwrap().type).toBe(
       "assigned",
     );
-    await retireRunner(desktopId);
   });
 });

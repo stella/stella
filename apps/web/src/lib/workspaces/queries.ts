@@ -126,26 +126,56 @@ export type MatterActivityActor = Awaited<
 
 const getInitialMatterActivityActorCursor = (): string | undefined => undefined;
 
-export const overviewActivityActorsOptions = (
-  workspaceId: string,
-  search: string,
-) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...workspacesKeys.overviewActivityAll(workspaceId),
-      "actors",
-      search,
-    ],
-    queryFn: async ({ pageParam, signal }) =>
-      await readOverviewActivityActors({
-        ...(pageParam ? { cursor: pageParam } : {}),
+export const overviewActivityActorsOptions = ({
+  organizationId,
+  search,
+  workspaceId,
+}: {
+  organizationId: string;
+  search: string;
+  workspaceId: string;
+}) =>
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...workspacesKeys.overviewActivityAll(workspaceId),
+        "actors",
         search,
-        signal,
-        workspaceId,
-      }),
-    initialPageParam: getInitialMatterActivityActorCursor(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
+      ],
+      queryFn: async ({ pageParam, signal }) =>
+        await readOverviewActivityActors({
+          ...(pageParam ? { cursor: pageParam } : {}),
+          search,
+          signal,
+          workspaceId,
+        }),
+      initialPageParam: getInitialMatterActivityActorCursor(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    }),
+    // Whatever writes a row or a name it shows. Members change through the
+    // organization, and so do the names of contacts and colleagues.
+    {
+      resources: [
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.USER_FILE,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
+      scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId,
+        resources: [
+          RESOURCE_TYPE.CONTACT,
+          RESOURCE_TYPE.USER,
+          RESOURCE_TYPE.WORKSPACE,
+        ],
+      },
+    },
+  );
 
 const getInitialWorkspaceActivityCursor = (): string | undefined => undefined;
 
@@ -217,8 +247,13 @@ export const workspacesNavigationOptions = (
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      // The page also names the features the member turned on.
-      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
+      // A matter carries its client's name, and the page also names the
+      // features the member turned on.
+      resources: [
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.USER,
+      ],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
   );
@@ -241,7 +276,8 @@ export const workspacesWithArchivedOptions = (
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.WORKSPACE],
+      // A matter carries its client's name.
+      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
   );
@@ -269,26 +305,36 @@ export const workspaceActivityOptions = ({
   activeOrganizationId,
   key,
 }: WorkspaceActivityOptions) =>
-  infiniteQueryOptions({
-    queryKey: workspacesKeys.activity(activeOrganizationId, key),
-    queryFn: async ({ pageParam, signal }) => {
-      const query =
-        pageParam === undefined
-          ? { limit: WORKSPACE_ACTIVITY_PAGE_SIZE }
-          : { cursor: pageParam, limit: WORKSPACE_ACTIVITY_PAGE_SIZE };
-      const response = await api
-        .workspaces({ workspaceId: key.workspaceId })
-        .activity.get({
-          fetch: { signal },
-          query,
-        });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: workspacesKeys.activity(activeOrganizationId, key),
+      queryFn: async ({ pageParam, signal }) => {
+        const query =
+          pageParam === undefined
+            ? { limit: WORKSPACE_ACTIVITY_PAGE_SIZE }
+            : { cursor: pageParam, limit: WORKSPACE_ACTIVITY_PAGE_SIZE };
+        const response = await api
+          .workspaces({ workspaceId: key.workspaceId })
+          .activity.get({
+            fetch: { signal },
+            query,
+          });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: getInitialWorkspaceActivityCursor(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.CHAT_THREAD,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    initialPageParam: getInitialWorkspaceActivityCursor(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 export const invalidateWorkspaceActivity = async (
   queryClient: QueryClient,
@@ -341,23 +387,48 @@ export const overviewActivityOptions = ({
   filters: MatterActivityFilters;
   workspaceId: string;
 }) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...workspacesKeys.overviewActivity(
-        viewer.organizationId,
-        workspaceId,
-        filters,
-      ),
-      viewer.userId,
-    ],
-    queryFn: async ({ pageParam, signal }) =>
-      await readOverviewActivity({
-        ...(pageParam ? { cursor: pageParam } : {}),
-        filters,
-        signal,
-        workspaceId,
-      }),
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...workspacesKeys.overviewActivity(
+          viewer.organizationId,
+          workspaceId,
+          filters,
+        ),
+        viewer.userId,
+      ],
+      queryFn: async ({ pageParam, signal }) =>
+        await readOverviewActivity({
+          ...(pageParam ? { cursor: pageParam } : {}),
+          filters,
+          signal,
+          workspaceId,
+        }),
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // Whatever writes a row or a name it shows. Members change through the
+    // organization, and so do the names of contacts and colleagues.
+    {
+      resources: [
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.USER_FILE,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
+      scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId: viewer.organizationId,
+        resources: [
+          RESOURCE_TYPE.CONTACT,
+          RESOURCE_TYPE.USER,
+          RESOURCE_TYPE.WORKSPACE,
+        ],
+      },
+    },
+  );

@@ -5,9 +5,12 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 
+import {
+  ToolsCataloguePageColumn,
+  ToolsCataloguePending,
+} from "@/features/knowledge/views/tools/tools-catalogue-view.pending";
 import { authClient } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -22,12 +25,8 @@ import {
   subscribeToMcpOAuthOutcome,
 } from "@/lib/mcp-oauth-channel";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { CatalogueBrowserFilterKind } from "@/routes/knowledge/-components/catalogue/catalogue-browser";
-import {
-  ToolsCatalogueSkeleton,
-  ToolsPageShell,
-} from "@/routes/knowledge/-tools/tools-page-shape";
 
 const LazyCatalogueBrowser = lazy(async () => {
   const module =
@@ -100,29 +99,29 @@ export function MemberToolsPage({
   );
 
   return (
-    <ScrollArea axis="vertical" className="flex-1">
-      <ToolsPageShell>
-        <Suspense
-          fallback={
-            <ToolsCatalogueSkeleton
-              addAction={canCreateSkills || canManageCustomTools}
-            />
-          }
-        >
-          <LazyCatalogueBrowser
-            canCreateSkills={canCreateSkills}
-            canManageCustomTools={canManageCustomTools}
-            initialKind={initialKind}
-            initialSlug={initialSlug}
-            // The browser reads both search params once, on mount, so a link that
-            // changes either one remounts it rather than leaving the previous
-            // filter or detail panel in place.
-            key={`${initialKind ?? "all"}:${initialSlug ?? ""}`}
-            organizationId={organizationId}
-            practiceJurisdictions={settings.practiceJurisdictions}
+    <ToolsCataloguePageColumn>
+      <Suspense
+        fallback={
+          <ToolsCataloguePending
+            addAction={
+              canCreateSkills || canManageCustomTools ? "addCustom" : null
+            }
           />
-        </Suspense>
-      </ToolsPageShell>
-    </ScrollArea>
+        }
+      >
+        <LazyCatalogueBrowser
+          canCreateSkills={canCreateSkills}
+          canManageCustomTools={canManageCustomTools}
+          initialKind={initialKind}
+          initialSlug={initialSlug}
+          // The browser reads both search params once, on mount, so a link that
+          // changes either one remounts it rather than leaving the previous
+          // filter or detail panel in place.
+          key={`${initialKind ?? "all"}:${initialSlug ?? ""}`}
+          organizationId={organizationId}
+          practiceJurisdictions={settings.practiceJurisdictions}
+        />
+      </Suspense>
+    </ToolsCataloguePageColumn>
   );
 }

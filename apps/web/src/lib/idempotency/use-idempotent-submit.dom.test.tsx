@@ -8,6 +8,7 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, renderHook } = await import("@testing-library/react");
@@ -23,28 +24,65 @@ afterAll(unregisterDomEnvironment);
 type Payment = { invoice: string; amount: number };
 type Reply = Promise<{ error: null }>;
 
-/** Sends one payment from a view of its own, which is gone before the reply. */
+/** Starts a submission from a view of its own, which is gone before the reply. */
+const fromLeftView = async (
+  client: InstanceType<typeof QueryClient>,
+  invoice: string,
+  start: (submit: ReturnType<typeof useIdempotentSubmit>) => Reply,
+) => {
+  const view = renderHook(() => useIdempotentSubmit(["payment", invoice]), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const attempt = start(view.result.current);
+  view.unmount();
+  return await attempt;
+};
+
 const pay = (
   client: InstanceType<typeof QueryClient>,
   { invoice, amount }: Payment,
   reply: () => Reply,
 ) => {
   const sent: string[] = [];
-  const view = renderHook(() => useIdempotentSubmit(["payment", invoice]), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-  const attempt = view.result.current.run({
-    operation: "payments.create",
-    body: { amount },
-    send: async (_body, request) => {
-      sent.push(request.headers["Idempotency-Key"]);
-      return await reply();
-    },
-  });
-  view.unmount();
+  const attempt = fromLeftView(client, invoice, async (submit) =>
+    submit.run({
+      operation: "payments.create",
+      body: { amount },
+      send: async (_body, request) => {
+        sent.push(request.headers["Idempotency-Key"]);
+        return await reply();
+      },
+    }),
+  );
   return { attempt, id: sent.at(0) ?? panic("The payment was not sent") };
+};
+
+type DatedPayment = Payment & { today: string };
+
+/** The same payment, dated automatically. */
+const payToday = (
+  client: InstanceType<typeof QueryClient>,
+  { invoice, amount, today }: DatedPayment,
+  reply: () => Reply,
+) => {
+  const sent: { id: string; day: string }[] = [];
+  const attempt = fromLeftView(client, invoice, async (submit) =>
+    submit.runDated({
+      operation: "payments.create",
+      body: { amount },
+      day: { type: "automatic", today },
+      send: async (_body, { day, headers }) => {
+        sent.push({ id: headers["Idempotency-Key"], day });
+        return await reply();
+      },
+    }),
+  );
+  return {
+    attempt,
+    sent: sent.at(0) ?? panic("The payment was not sent"),
+  };
 };
 
 const answered = async (): Reply => await Promise.resolve({ error: null });
@@ -124,4 +162,61 @@ test("a submission answered after its visitor left keeps out of the next one's",
   expect(next.id).not.toBe(first.id);
   expect(retried.id).toBe(next.id);
   client.clear();
+});
+
+const day = fc
+  .integer({ min: 0, max: 2 })
+  .map((days) =>
+    Temporal.PlainDate.from("2026-01-05").add({ days }).toString(),
+  );
+
+test("a keyed dated submission keeps its id and its first day until its answer or its visitor's leave", async () => {
+  await assertProperty(
+    "a keyed dated submission keeps its id and its first day until its answer or its visitor's leave",
+    fc.asyncProperty(
+      fc.array(
+        fc.record({
+          event: step,
+          invoice: fc.constantFrom("one", "two"),
+          amount: fc.constantFrom(100, 200),
+          today: day,
+        }),
+        { minLength: 2, maxLength: 12 },
+      ),
+      async (steps) => {
+        const client = new QueryClient();
+        const unanswered = new Map<string, { id: string; day: string }>();
+        const used = new Set<string>();
+        for (const { event, today, ...payment } of steps) {
+          if (event === "visitor left") {
+            releaseClientKeyedState(client);
+            unanswered.clear();
+            continue;
+          }
+          const { attempt, sent } = payToday(
+            client,
+            { ...payment, today },
+            event === "lost" ? lost : answered,
+          );
+          const body = JSON.stringify(payment);
+          const open = unanswered.get(body);
+          if (open === undefined) {
+            expect(sent.day).toBe(today);
+            expect(used.has(sent.id)).toBe(false);
+          } else {
+            expect(sent).toEqual(open);
+          }
+          used.add(sent.id);
+          if (event === "lost") {
+            expect(await rejectionOf(attempt)).toBeInstanceOf(TypeError);
+            unanswered.set(body, sent);
+          } else {
+            await attempt;
+            unanswered.delete(body);
+          }
+        }
+        client.clear();
+      },
+    ),
+  );
 });

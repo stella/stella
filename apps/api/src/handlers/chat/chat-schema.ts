@@ -85,7 +85,7 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { validatePrivateReceipts } from "@/api/handlers/chat/chat-secret-validation";
 import { closeRefusedCall } from "@/api/handlers/chat/chat-turn-settlement";
-import { subagentChildTool } from "@/api/handlers/chat/tools/browse-web-agent-tools";
+import { subagentChildTool } from "@/api/handlers/chat/tools/chat-subagents";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { CHAT_TOOL_SCOPE } from "@/api/handlers/chat/tools/tool-scope";
@@ -320,12 +320,13 @@ const sendMessageCommonProperties = {
    * readonly read API. Non-empty narrows tool authorization so
    * requested matterRefs must be a subset of this set. The set is
    * persisted on the chat thread so subsequent turns reuse it
-   * without re-sending.
+   * without re-sending. A matter named twice is one matter.
    */
   contextMatterIds: v.exactOptional(
     v.pipe(
       v.array(resourceIdSchema("workspace")),
       v.maxLength(CHAT_CONTEXT_MATTERS_MAX),
+      v.transform((matterIds) => [...new Set(matterIds)]),
     ),
   ),
   truncateAfterMessageId: v.exactOptional(resourceIdSchema("chatMessage")),
@@ -774,15 +775,19 @@ const CONTINUATION_TOOL_CALL_PROPERTY_DISPOSITION = {
   ContinuationToolCallProperty,
   "state-independent" | "state-specific"
 >;
-const TOOL_CALL_OUTPUT_VALIDATION = {
-  "awaiting-input": "schema",
+/** What a call's state says of it: `incomplete` while its input streams. */
+const TOOL_CALL_VALIDATION = {
+  "awaiting-input": "incomplete",
   "approval-requested": "schema",
   "approval-responded": "schema",
   complete: "schema",
   error: "error",
   "input-complete": "schema",
-  "input-streaming": "schema",
-} as const satisfies Record<ChatToolCallPart["state"], "error" | "schema">;
+  "input-streaming": "incomplete",
+} as const satisfies Record<
+  ChatToolCallPart["state"],
+  "error" | "incomplete" | "schema"
+>;
 const TOOL_RESULT_VALIDATION = {
   complete: "output",
   error: "error",
@@ -905,7 +910,7 @@ export const validateMessage = async ({
     });
     const { answeredInterrupts, clientAuthoredCallIds } = partsResult.value;
     const toolValidationResult = validateToolCallParts({
-      clientAuthoredCallIds,
+      judgedCallIds: clientAuthoredCallIds,
       message: candidateMessage,
       // A harness call reaches the API only from the computer that ran it: a
       // client may answer one the server stored, never write a new one.
@@ -1641,7 +1646,7 @@ const canonicalizeToolCall = (
       typeof argumentsText === "string"
         ? argumentsText
         : canonicalCall.arguments,
-    input,
+    ...(input === undefined ? {} : { input }),
   };
   if (!isChatPart(candidate) || candidate.type !== "tool-call") {
     panic("Canonical chat tool call violates the tool-call contract");
@@ -1674,7 +1679,7 @@ const canonicalToolCallBase = (
       typeof argumentsText === "string"
         ? argumentsText
         : canonicalCall.arguments,
-    input,
+    ...(input === undefined ? {} : { input }),
   };
 };
 
@@ -2096,8 +2101,13 @@ type ToolPartRefusal = {
 type CheckToolCallPartsOptions = {
   allowPartialInput?: boolean;
   allowDeferredServerInput?: boolean;
-  /** See `ValidatedIncomingChatParts`; `undefined` validates every call. */
-  clientAuthoredCallIds?: ReadonlySet<string> | undefined;
+  /**
+   * The calls to check; `undefined` checks every one. The rest are the
+   * server's own stored copies, valid against the tools of the run that
+   * wrote them, which this turn need not offer. Their owner is checked too:
+   * one message holds the calls of one executor.
+   */
+  judgedCallIds?: ReadonlySet<string> | undefined;
   message: ChatMessage;
   /** Whose calls the validated ones must be; see `ChatToolCallOwnership`. */
   ownership: ChatToolCallOwnership;
@@ -2107,7 +2117,7 @@ type CheckToolCallPartsOptions = {
 const checkToolCallParts = ({
   allowPartialInput = false,
   allowDeferredServerInput = false,
-  clientAuthoredCallIds,
+  judgedCallIds,
   message,
   ownership,
   tools,
@@ -2137,15 +2147,6 @@ const checkToolCallParts = ({
         });
       }
 
-      if (
-        clientAuthoredCallIds !== undefined &&
-        !clientAuthoredCallIds.has(part.id)
-      ) {
-        serverAuthoredCallIds.add(part.id);
-        parts.push(part);
-        continue;
-      }
-
       const owned = checkToolCallOwner({ ownership, part });
       if (Result.isError(owned)) {
         return Result.err({
@@ -2155,6 +2156,13 @@ const checkToolCallParts = ({
           error: owned.error,
         });
       }
+
+      if (judgedCallIds !== undefined && !judgedCallIds.has(part.id)) {
+        serverAuthoredCallIds.add(part.id);
+        parts.push(part);
+        continue;
+      }
+
       const toolCallResult =
         owned.value === "harness"
           ? Result.ok<ValidatedToolCallPart>({
@@ -2232,7 +2240,7 @@ type GeneratedToolCallParts = {
  * refuses the message.
  */
 export const settleGeneratedToolCallParts = (
-  options: Omit<CheckToolCallPartsOptions, "clientAuthoredCallIds">,
+  options: CheckToolCallPartsOptions,
 ): Result<GeneratedToolCallParts, HandlerError<400>> => {
   const refused: ToolPartRefusal[] = [];
   const closed = new Set<string>();
@@ -2322,7 +2330,8 @@ const validateToolCallPart = ({
   tools: ChatToolMap;
 }): Result<ValidatedToolCallPart, HandlerError<400>> => {
   const tool = registeredChatTool(tools, part.name);
-  if (TOOL_CALL_OUTPUT_VALIDATION[part.state] === "error") {
+  const validation = TOOL_CALL_VALIDATION[part.state];
+  if (validation === "error") {
     return validateErrorToolCallPart({ part, tool });
   }
   if (tool === undefined) {
@@ -2336,8 +2345,7 @@ const validateToolCallPart = ({
 
   // Calls queued behind approval reach SDK input validation only on resume.
   if (
-    (allowPartialInput &&
-      (part.state === "awaiting-input" || part.state === "input-streaming")) ||
+    (allowPartialInput && validation === "incomplete") ||
     (allowDeferredServerInput &&
       part.state === "input-complete" &&
       isServerChatToolCall(part) &&

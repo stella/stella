@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Smazat tento koncept faktury?",
       "dueDate": "Datum splatnosti",
       "editInvoice": "Upravit fakturu",
+      "emptyDescription": "Z času zaznamenaného v tomto spisu vytvořte fakturu.",
       "export": {
         "accounting": "Import do účetnictví",
         "eBilling": "Elektronická fakturace",
@@ -286,7 +287,6 @@
       "markSent": "Označit jako odeslanou",
       "newAdvance": "Nová zálohová faktura",
       "noEntries": "K této faktuře nejsou přiřazeny žádné záznamy",
-      "noInvoices": "Zatím žádné faktury",
       "paidAt": "Zaplaceno dne",
       "payments": {
         "amountTooHigh": "Částka převyšuje zbývající dlužnou částku {amount}.",
@@ -475,7 +475,6 @@
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
       "logNonBillable": "Zaznamenat jako nefakturovatelný",
-      "manageRateCards": "Spravovat sazebníky",
       "noRateCards": "Zatím žádné sazebníky",
       "noRateEntries": "Zatím žádné sazby",
       "noRateFound": "Není nastavena žádná sazba",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Faktury tohoto dodavatele účtují DPH. Vypněte u identifikované osoby, která má DIČ, ale není plátcem DPH.",
       "vatPayerRequiresVatId": "Pro vystavování faktur jako plátce DPH zadejte DIČ."
     },
-    "settingsTitle": "Fakturace",
     "split": {
       "addSplit": "Přidat rozdělení",
       "percentValue": "{value}%",
@@ -588,7 +586,6 @@
       "actionCount": "{count, plural, one {# akce} few {# akce} other {# akcí} many {# akce}}",
       "activeVsLogged": "Aktivita {active} · Vykázáno {logged}",
       "alreadyCovered": "Již pokryto zaznamenaným časem",
-      "chatEvidence": "{count, plural, one {# zpráva} few {# zprávy} other {# zpráv} many {# zprávy}} v konverzaci „{title}“",
       "engagedTime": "{duration} skutečné aktivity",
       "keyboardHint": "Enter přijme, E upraví před přijetím, Delete zamítne",
       "privacyNote": "Vidíte je jen vy. Nic se nezaznamená, dokud návrh nepřijmete.",
@@ -599,22 +596,38 @@
       "checkRate": "Zkontrolujte hodinovou sazbu a měnu."
     },
     "timeReport": {
-      "billableHours": "Fakturovatelné hodiny",
-      "billableShare": "Podíl fakturovatelného času",
-      "change": "Změna: {value}",
-      "changePoints": "Změna v procentních bodech: {value}",
+      "billableShare": "{share} fakturovatelného času",
+      "buckets": {
+        "month": "Měsíce",
+        "week": "Týdny"
+      },
       "collapse": "Sbalit {name}",
-      "empty": "Zaznamenávejte čas, aby se přehled naplnil.",
+      "columns": "Zobrazení času",
+      "comparison": {
+        "custom": {
+          "less": "O {duration} méně než v předchozích dnech",
+          "more": "O {duration} více než v předchozích dnech"
+        },
+        "week": {
+          "less": "O {duration} méně než předchozí týden",
+          "more": "O {duration} více než předchozí týden"
+        }
+      },
+      "empty": "V tomto období nikdo nezaznamenal žádný čas.",
       "expand": "Rozbalit {name}",
+      "groupBy": "Seskupit čas podle",
       "internal": "Interní",
-      "pendingEntries": "Čeká na schválení",
+      "notInvoiced": "zatím nevyfakturováno",
       "period": "Období",
-      "privacy": "Tento přehled zahrnuje pouze zaznamenané časové záznamy. Aktivita na počítači zůstává v zařízení.",
+      "privacy": "Zobrazuje se jen zaznamenaný čas. Aktivita z desktopové aplikace zůstává v počítači každého uživatele.",
+      "recordedBy": "{count, plural, one {zaznamenal # člověk} few {zaznamenali # lidé} many {zaznamenalo # člověka} other {zaznamenalo # lidí}}",
+      "review": "{count, plural, one {Zkontrolovat # čekající záznam} few {Zkontrolovat # čekající záznamy} many {Zkontrolovat # čekajícího záznamu} other {Zkontrolovat # čekajících záznamů}}",
       "title": "Přehled času týmu",
       "tooLargeToLoad": "Přehled je příliš velký na načtení. Zkraťte období nebo zobrazte ve sloupcích týdny či měsíce.",
       "tooManyCells": "Přehled je příliš velký, aby se zde zobrazil. Zkraťte období, zobrazte ve sloupcích týdny nebo měsíce, nebo jej exportujte do CSV.",
       "total": "Celkem",
-      "unbilledValue": "Nevyfakturovaná fakturovatelná částka"
+      "waiting": "{count, plural, one {# záznam čeká na schválení} few {# záznamy čekají na schválení} many {# záznamu čeká na schválení} other {# záznamů čeká na schválení}}",
+      "waitingForOthers": "{count, plural, one {# záznam čeká na schválení někým jiným} few {# záznamy čekají na schválení někým jiným} many {# záznamu čeká na schválení někým jiným} other {# záznamů čeká na schválení někým jiným}}"
     },
     "timerActive": "Časovač běží",
     "timesheets": "Výkazy práce",
@@ -625,19 +638,21 @@
       "addSlovakia": "Přidat sazby pro Slovensko",
       "archiveConfirm": "Archivovat tuto sazbu DPH? Nebude již dostupná pro nové doklady.",
       "code": "Kód sazby",
-      "current": "Aktuální sazba",
-      "description": "Spravujte sazby a období jejich platnosti.",
+      "description": "Sazby DPH, které můžete použít na faktuře.",
       "edit": "Upravit sazbu DPH",
-      "empty": "Žádné sazby DPH.",
-      "future": "Budoucí sazba",
+      "empty": "Přidejte obvyklé sazby pro svou zemi, nebo zadejte vlastní.",
       "invalidPeriod": "Vyberte platná data s koncem po začátku.",
       "invalidRate": "Zadejte nezápornou procentní sazbu s nejvýše dvěma desetinnými místy.",
       "name": "Označení sazby",
-      "openEnded": "Bez koncového data",
       "overlap": "Období platnosti pro stejný kód sazby se nesmějí překrývat.",
-      "past": "Dřívější sazba",
+      "period": {
+        "current": "Platí od {from}",
+        "ending": "Platí od {from}, od {to} už ne",
+        "future": "Začne platit {from}",
+        "past": "Od {to} už neplatí"
+      },
       "periodHelp": "Počáteční datum je zahrnuto; koncové datum není zahrnuto. Pro období bez konce ponechte koncové datum prázdné.",
-      "presetResult": "Přidáno: {added}; přeskočeno: {skipped}.",
+      "presetResult": "{added, plural, one {Přidána # sazba.} few {Přidány # sazby.} many {Přidáno # sazby.} other {Přidáno # sazeb.}} {skipped, plural, =0 {} one {# už tu byla.} few {# už tu byly.} many {# už tu bylo.} other {# už tu bylo.}}",
       "rate": "Procentní sazba DPH",
       "title": "Sazby DPH",
       "validFrom": "Platí od",
@@ -721,7 +736,7 @@
       "personal": "Osobní",
       "work": "Pracovní"
     },
-    "emptyDescription": "Vytvořte kontakty jednou a pak je používejte napříč spisy, stranami a fakturačními údaji.",
+    "emptyDescription": "Lidé a společnosti, se kterými pracujete. Zadejte je jednou a pak je přidávejte do spisů i faktur.",
     "emptyTitle": "Vytvořte první kontakt",
     "emptyVideoLabel": "Přehled kontaktů",
     "exportFailed": "Soubor s kontakty se nepodařilo uložit.",

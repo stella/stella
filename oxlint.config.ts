@@ -543,11 +543,13 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-ambient-nondeterminism.fixture.ts", [
     "no-ambient-nondeterminism/no-ambient-nondeterminism",
   ]),
-  ...[
-    "calendar-day.fixture.ts",
-    "calendar-day.fixture.legacy.ts",
-    "calendar-day.fixture.stale.ts",
-  ].map((file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"])),
+  fixtureRuleOverride("calendar-day.fixture.ts", [
+    "calendar-day/no-utc-user-day",
+    "calendar-day/no-viewer-day-comparison",
+  ]),
+  ...["calendar-day.fixture.legacy.ts", "calendar-day.fixture.stale.ts"].map(
+    (file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"]),
+  ),
   fixtureRuleOverride("calendar-day.fixture.scheduler.ts", [
     "calendar-day/no-wall-clock-scheduler-decision",
   ]),
@@ -1804,6 +1806,9 @@ const config = {
   },
   rules: {
     "confine-aggregate-lock/confine-aggregate-lock": "error",
+    // The rule holds test code to its writes and every module to how it
+    // creates a state fixture.
+    "no-direct-test-state/no-direct-test-state": "error",
     "count-gated-completion/count-gated-completion": "error",
     "no-object-shape-mutation/no-object-shape-mutation": "error",
     "require-static-timeout-label/require-static-timeout-label": "error",
@@ -4186,6 +4191,7 @@ const config = {
         "apps/collab/src/**/*.ts",
         "apps/legal-atlas-runner/src/**/*.ts",
         // The operator scripts outside src that the image's script build takes.
+        "apps/api/scripts/backfill-document-citations.ts",
         "apps/api/scripts/classify-citations.ts",
         "apps/api/scripts/replay-provider-events*.ts",
         "apps/api/scripts/seed-usage-policies.ts",
@@ -4581,6 +4587,15 @@ const config = {
       ],
       rules: {
         "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
+      // What is past or due is decided on the calendar of whoever keeps the
+      // date, not on the day of the person's device.
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "calendar-day/no-viewer-day-comparison": "error",
       },
     },
     {
@@ -8593,7 +8608,6 @@ const config = {
         ".oxlint-plugins/__fixtures__/no-shared-checkout-mutation.fixture.ts",
       ],
       rules: {
-        "no-direct-test-state/no-direct-test-state": "error",
         "no-ambient-time-in-tests/no-ambient-time-in-tests": "error",
         "no-real-timers-in-tests/no-real-timers-in-tests": "error",
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
@@ -8603,11 +8617,8 @@ const config = {
       },
     },
     {
-      // Helpers write the same process state as the tests that call them;
-      // the rule itself exempts the registered preloads.
       files: ["apps/api/src/tests/**/*.{ts,tsx}"],
       rules: {
-        "no-direct-test-state/no-direct-test-state": "error",
         "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
@@ -8623,6 +8634,8 @@ const config = {
         "apps/api/src/tests/helpers/test-fetch.ts",
         // The process-wide guard that restores fetch after every test.
         "apps/api/src/tests/fetch-global-guard.ts",
+        // The process-wide guard that keeps requests on this machine.
+        "apps/api/src/tests/network-guard.ts",
       ],
       rules: {
         "no-global-fetch-replacement/no-global-fetch-replacement": "error",

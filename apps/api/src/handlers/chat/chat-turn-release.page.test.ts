@@ -1,4 +1,3 @@
-import type { UIMessage } from "@tanstack/ai-client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
@@ -7,7 +6,6 @@ import {
   harnessSessionId,
 } from "@stll/agent-engine";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-local-run-question";
-import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
 import {
   CHAT_THREAD_ACCESS_TYPE,
@@ -15,16 +13,23 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 
-import {
-  chatMessageContentFromMessage,
-  toPersistableChatMessage,
-} from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
-import { clientMessageFromPageRow } from "@/api/handlers/chat/message-page";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
-import { toSafeId } from "@/api/lib/branded-types";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { reloadFromServedChatPage } from "@/api/tests/helpers/chat-live-view";
+import {
+  expectToSettleOn,
+  loadPage,
+  openPageThatStays,
+  type Page,
+  pageOf,
+  pathOf,
+  QUESTION,
+  serveLog,
+  THREAD_ID,
+  TURN_ID,
+  waitUntil,
+} from "@/api/tests/helpers/chat-log-page";
 import {
   createWebChatClient,
   inWebRequest,
@@ -46,15 +51,6 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 // store holds and reads the turn's log from its start; it shows what a page
 // that stayed open shows. When the turn ended before the page could read its
 // log, the page reads the thread again and shows the end the store holds.
-
-const THREAD_ID = "018f0000-0000-7000-8000-0000000000aa";
-const TURN_ID = toSafeId<"chatTurn">("018f0000-0000-7000-8000-0000000000ab");
-const QUESTION = toPersistableChatMessage({
-  id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000ac"),
-  role: "user",
-  parts: [{ type: "text", content: "Is the lease ready?" }],
-});
-const RUN_ID = "018f0000-0000-7000-8000-0000000000ad";
 
 const command = {
   id: "item_7",
@@ -79,9 +75,9 @@ const LAW_QUESTION = {
   secret: false,
 } as const satisfies ChatLocalRunQuestion;
 
-const said = (delta: string): HarnessEvent => ({
+const said = (delta: string, messageId = "answer"): HarnessEvent => ({
   type: "text.delta",
-  messageId: "answer",
+  messageId,
   delta,
 });
 const commandDone: HarnessEvent = {
@@ -138,6 +134,16 @@ const TURNS: LocalTurn[] = [
     ],
   },
   {
+    turn: "two messages in a row",
+    words: ["The lease ends in 2027.\n\nIt renews each year."],
+    events: [
+      said("The lease ends"),
+      said(" in 2027.\n"),
+      said("\nIt renews", "second"),
+      said(" each year.", "second"),
+    ],
+  },
+  {
     turn: "a command the member approves",
     words: ["Running the tests. ", "All tests pass."],
     events: [
@@ -166,7 +172,7 @@ const TURNS: LocalTurn[] = [
   QUESTION_TURN,
 ];
 
-const turnChunks = async ({ words, events }: LocalTurn) =>
+const turnChunks = async ({ events }: LocalTurn) =>
   await harnessChunks([
     {
       type: "session.started",
@@ -174,7 +180,6 @@ const turnChunks = async ({ words, events }: LocalTurn) =>
       continuation: { type: "fresh" },
     },
     ...events,
-    { type: "text.completed", messageId: "answer", text: words.join("") },
     { type: "turn.completed", usage: null, boundary: null },
   ]);
 
@@ -210,181 +215,6 @@ const handedOverTurns = async (turn: LocalTurn) => {
     }
   }
   return [...turns.values()];
-};
-
-const pathOf = (input: Parameters<typeof fetch>[0]) =>
-  new URL(input instanceof Request ? input.url : input).pathname;
-
-/**
- * The turn's log, as the send and the join routes deliver it to a page: an
- * event each time the page reads on, which it does once it applied the last.
- */
-const serveLog = () => {
-  const encoder = new TextEncoder();
-  const log: { events: Uint8Array[]; ended: boolean } = {
-    events: [],
-    ended: false,
-  };
-  let wake = Promise.withResolvers<undefined>();
-  const changed = () => {
-    wake.resolve(undefined);
-    wake = Promise.withResolvers<undefined>();
-  };
-  /** What the pages answered the run's requests, by path. */
-  const answers: { path: string; body: unknown }[] = [];
-  let pages = 0;
-  /** The pages that read every event and wait for the next. */
-  let waiting = 0;
-  const stream = () => {
-    pages += 1;
-    let read = 0;
-    return new Response(
-      new ReadableStream<Uint8Array>(
-        {
-          pull: async (page) => {
-            while (read === log.events.length && !log.ended) {
-              waiting += 1;
-              await wake.promise;
-              waiting -= 1;
-            }
-            const event = log.events.at(read);
-            if (event === undefined) {
-              page.close();
-              return;
-            }
-            read += 1;
-            page.enqueue(event);
-          },
-        },
-        { highWaterMark: 0 },
-      ),
-      { headers: { "Content-Type": "text/event-stream" } },
-    );
-  };
-  return {
-    fetch: Object.assign(
-      async (...[input, init]: Parameters<typeof fetch>) => {
-        await nextMacrotask();
-        const path = pathOf(input);
-        if (path.endsWith("/answer")) {
-          const answer =
-            input instanceof Request
-              ? input
-              : new Request(input.toString(), init);
-          answers.push({ path, body: await answer.json() });
-          return Response.json({ outcome: { type: "answered" } });
-        }
-        return init?.method === "POST" || path.endsWith("/join")
-          ? stream()
-          : Response.json({ type: "running", turnId: TURN_ID, runId: RUN_ID });
-      },
-      { preconnect: globalThis.fetch.preconnect },
-    ),
-    write: (chunk: PublicStreamChunk) => {
-      log.events.push(
-        encoder.encode(
-          `id: ${String(log.events.length + 1)}\ndata: ${JSON.stringify(chunk)}\n\n`,
-        ),
-      );
-      changed();
-    },
-    end: () => {
-      log.ended = true;
-      changed();
-    },
-    answers,
-    /** Whether `opened` pages follow the log and have read all of it. */
-    isReadBy: (opened: number) => pages === opened && waiting === opened,
-  };
-};
-
-const openPage = async (
-  activeTurnId: typeof TURN_ID | null,
-  initialMessages: UIMessage[],
-) => {
-  const { createChatRuntime } = await loadWebChat();
-  const errors: Error[] = [];
-  const runtime = createChatRuntime({
-    activeTurnId,
-    approvalCeiling: {
-      read: () => undefined,
-      subscribe: () => () => undefined,
-    },
-    context: undefined,
-    initialMessages,
-    key: { scope: "global", threadId: THREAD_ID },
-    onError: (error) => {
-      errors.push(error);
-    },
-    onFinish: () => undefined,
-    reloadThread: () => undefined,
-  });
-  return {
-    close: runtime.subscribe(() => undefined),
-    errors,
-    isReading: () => runtime.getSnapshot().isLoading,
-    /** The answer as shown; one without a part yet shows nothing. */
-    answer: () =>
-      runtime
-        .getSnapshot()
-        .messages.filter(
-          ({ role, parts }) => role === "assistant" && parts.length > 0,
-        )
-        .map(({ id, parts, metadata }) => ({
-          id,
-          parts,
-          requests: chatLocalRunRequestsOf(metadata),
-        })),
-    runtime,
-  };
-};
-
-type Page = Awaited<ReturnType<typeof openPage>>;
-
-/** The page that sent the message and stayed open. */
-const openPageThatStays = async () => {
-  const page = await openPage(null, []);
-  const { sendThreadChatMessage } = await loadWebChat();
-  const sent = sendThreadChatMessage(page.runtime, {
-    content: "Is the lease ready?",
-    id: QUESTION.id,
-  });
-  return { page, sent };
-};
-
-/** The page of a thread's messages, as the store holds them. */
-const pageOf = (
-  activeTurnId: typeof TURN_ID | null,
-  stored: readonly PersistableChatMessage[],
-) =>
-  ({
-    activeTurnId,
-    messages: stored.map((message) =>
-      clientMessageFromPageRow(
-        {
-          id: message.id,
-          role: message.role,
-          content: chatMessageContentFromMessage(message),
-          createdAt: new Date(0),
-          revision: 0,
-        },
-        new Map(),
-      ),
-    ),
-    olderCursor: null,
-    writers: "owner",
-    usedAnonymization: false,
-    lastActivityAt: null,
-  }) satisfies ChatMessagePage;
-
-/** A page loaded now, on a thread whose stored messages are `stored`. */
-const loadPage = async (stored: readonly PersistableChatMessage[]) => {
-  const { activeTurnId, messages } = await reloadFromServedChatPage(
-    asTestRaw<ChatMessagePage>(
-      await Response.json(pageOf(TURN_ID, stored)).json(),
-    ),
-  );
-  return await openPage(activeTurnId, messages);
 };
 
 /**
@@ -442,15 +272,6 @@ const serveEndingTurn = ({ answer, ended }: HandedOverTurn) => {
   };
 };
 
-/** Far more tasks than any page needs to read the log. */
-const READ_TASKS = 2000;
-const waitUntil = async (reached: () => boolean) => {
-  for (let task = 0; task < READ_TASKS && !reached(); task += 1) {
-    await nextMacrotask();
-  }
-  expect(reached()).toBe(true);
-};
-
 let installed: ReturnType<typeof installTestFetch> | undefined;
 
 beforeEach(async () => {
@@ -484,11 +305,10 @@ describe("a page loaded while a handed-over turn runs", () => {
           }
           await waitUntil(() => server.isReadBy(loaded.length + 1));
           for (const { at: moment, page } of loaded) {
-            expect({ moment, read, answer: page.answer() }).toEqual({
-              moment,
-              read,
-              answer: stayed.answer(),
-            });
+            await expectToSettleOn(
+              () => ({ moment, read, answer: page.answer() }),
+              () => ({ moment, read, answer: stayed.answer() }),
+            );
           }
         }
         server.end();
@@ -571,6 +391,7 @@ describe("a page loaded just before a handed-over turn ends", () => {
       const server = serveEndingTurn(handedOver);
       installed = installTestFetch(server.fetch);
       const client = await createWebChatClient({
+        explainBusy: async () => await Promise.resolve(null),
         inFlight: server.inFlight,
         subscribeInFlight: server.subscribeInFlight,
         threadId: THREAD_ID,

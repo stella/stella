@@ -438,6 +438,7 @@
       "sent": "Aktuálna verzia uložená do SharePointu alebo OneDrive.",
       "status": {
         "accessLost": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, už súbor nedokáže otvoriť.",
+        "checkMissed": "Posledná kontrola nedokázala súbor prečítať, dokument preto nemusí byť aktuálny. stella to skúsi znova.",
         "inSync": "Synchronizované",
         "nobody": "Nekontroluje sa",
         "notInSharepoint": "Aktuálna verzia zatiaľ nie je v SharePointe ani OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Pri spise s mnohými súbormi to môže trvať niekoľko minút. Medzitým môžete ďalej pracovať.",
     "emptyArchivedMatters": "Žiadne archivované spisy",
     "emptyDocuments": {
-      "description": "Nahrajte dokumenty, aby ste mohli extrahovať tabuľky, organizovať dokumenty, upravovať ich priamo v prehliadači a vyhľadávať v tomto spise.",
+      "description": "Vložte sem dokumenty tohto spisu a prehľadávajte, porovnávajte a kontrolujte ich spoločne.",
       "title": "Nahrajte prvé dokumenty"
     },
     "emptyGroup": "Táto skupina neobsahuje žiadne riadky.",
     "emptyMatters": {
-      "description": "Vytvorte spis na organizáciu dokumentov, kontaktov, úloh a tímovej aktivity na jednom mieste.",
+      "description": "Všetko k jednému prípadu klienta na jednom mieste: dokumenty, lehoty, čas aj faktúry.",
       "title": "Vytvorte prvý spis"
     },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Žiadni zodpovedajúci členovia"
     },
     "lists": {
-      "alreadyVerified": "Táto položka už bola overená.",
-      "selectColumnToAdd": "Vyberte stĺpec, ktorý chcete pridať."
+      "addColumn": "Pridať stĺpec",
+      "addDate": "Pridať dátum",
+      "addDocument": "Pridať dokument",
+      "addEntry": "Pridať položku",
+      "addSection": "Pridať oddiel",
+      "archived": "Zoznam archivovaný",
+      "changeFailed": "Zoznam sa nepodarilo zmeniť",
+      "checked": "Skontroloval(a)",
+      "dates": {
+        "due": "Termín {date}",
+        "happened": "Dátum: {date}",
+        "saveFailed": "Dátum sa nepodarilo uložiť"
+      },
+      "emptySection": "Zatiaľ tu nie sú žiadne záznamy",
+      "entries": "{count, plural, one {# položka} few {# položky} many {# položky} other {# položiek}}",
+      "entriesChecked": "Skontrolované {checked, number} z {count, number}",
+      "fillIn": "Doplniť z dokumentov",
+      "markChecked": "Označiť ako skontrolované",
+      "newList": "Nový zoznam",
+      "otherEntries": "Ostatné položky",
+      "proofAndHistory": "Doklady a história",
+      "section": "Vyberte oddiel",
+      "selectColumnToAdd": "Vyberte stĺpec, ktorý chcete pridať.",
+      "start": {
+        "description": "Každá položka môže odkazovať na stranu, ktorá ju dokladá.",
+        "facts": {
+          "description": "stella ich vie nájsť vo vašich dokumentoch",
+          "name": "Fakty prípadu",
+          "title": "Fakty a ich doloženie"
+        },
+        "open": {
+          "description": "Prázdny zoznam pre akékoľvek položky",
+          "title": "Niečo iné"
+        },
+        "questions": {
+          "description": "Čo ešte potrebujete zistiť",
+          "title": "Otvorené otázky"
+        },
+        "requirements": {
+          "description": "Na due diligence alebo closing",
+          "name": "Požiadavky",
+          "title": "Požiadavky na kontrolu"
+        },
+        "timeline": {
+          "description": "Prípad na časovej osi",
+          "name": "Časová os",
+          "title": "Čo sa stalo a kedy"
+        },
+        "title": "Čo chcete sledovať?"
+      }
     },
     "matterInfo": "Informácie o spise",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisov} many {# spisu}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Späť do náhľadu",
       "evidence": "Odôvodnenie",
+      "hiddenText": {
+        "heading": "Skrytý text",
+        "hide": "Skryť text",
+        "noneFound": "Nenašiel sa žiadny skrytý text. Táto kontrola neukazuje, či je dokument pravý.",
+        "notChecked": {
+          "encrypted": "Skrytý text v tomto súbore nemožno skontrolovať, pretože je chránený heslom. Nahrajte kópiu bez hesla.",
+          "tooComplex": "Skrytý text v tomto súbore nemožno skontrolovať, pretože je príliš zložitý. Odpovede AI porovnajte priamo so stranami dokumentu.",
+          "unfinished": "Skrytý text v tomto súbore sa nepodarilo skontrolovať, pretože kontrola trvala príliš dlho. Odpovede AI porovnajte priamo so stranami dokumentu.",
+          "unreadable": "Skrytý text v tomto súbore nemožno skontrolovať, pretože sa nepodarilo prečítať jeho obsah. Nahrajte súbor znova alebo si vyžiadajte inú kópiu."
+        },
+        "notYetChecked": "Kontrola skrytého textu ešte neprebehla.",
+        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "reasons": {
+          "clipped": "Orezaný okrajom rámika",
+          "covered": "Prekrytý iným prvkom",
+          "layerOff": "Vo vypnutej vrstve",
+          "noContrast": "Rovnaká farba ako pozadie",
+          "notDrawn": "Uložený v súbore, ale na strane nevykreslený",
+          "outsidePage": "Mimo okraja strany",
+          "tooSmall": "Príliš malý na čítanie"
+        },
+        "unlisted": "{count, plural, one {# ďalší úsek nie je v zozname.} few {# ďalšie úseky nie sú v zozname.} many {# ďalšieho úseku nie je v zozname.} other {# ďalších úsekov nie je v zozname.}}"
+      },
       "incorrectPassword": "Nesprávne heslo. Skúste znova.",
       "nextPage": "Nasledujúca strana",
       "pageEditor": {

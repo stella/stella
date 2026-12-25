@@ -6,14 +6,14 @@ import { Temporal, todayFor } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { WORK_OBLIGATION_STATUS, workObligations } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { entityQueryScopeCondition } from "@/api/lib/entities/query-scope";
 import type { EntityQueryScope } from "@/api/lib/entities/query-scope";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
-type ResolveWorkAsOfOptions = {
+type WorkAsOf = {
   asOf: string | undefined;
-  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   at?: Temporal.Instant;
 };
@@ -22,23 +22,24 @@ type ResolveWorkAsOfOptions = {
  * The civil date "due" is measured against: the caller's `asOf` when given
  * (their own calendar day), else the organization's day in its time zone.
  * `hard_deadline_date` and `due_date` are dates without a time zone, so every
- * reader of "due today" resolves the day here. The zone is read only when the
- * caller sends no `asOf`.
+ * reader of "due today" resolves the day here, inside the transaction that
+ * compares with it. The zone is read only when the caller sends no `asOf`.
  */
+export const resolveWorkAsOfOnTx = async (
+  tx: Pick<Transaction, "select">,
+  { asOf, organizationId, at = Temporal.Now.instant() }: WorkAsOf,
+): Promise<string> =>
+  asOf ??
+  todayFor(await readOrganizationTimeZone(tx, organizationId), at).toString();
+
+/** The same day for a reader that has no transaction to resolve it in. */
 export const resolveWorkAsOf = async ({
-  asOf,
   safeDb,
-  organizationId,
-  at = Temporal.Now.instant(),
-}: ResolveWorkAsOfOptions): Promise<Result<string, SafeDbError>> => {
-  if (asOf !== undefined) {
-    return Result.ok(asOf);
-  }
-  const zone = await safeDb(
-    async (tx) => await readOrganizationTimeZone(tx, organizationId),
-  );
-  return zone.map((timeZone) => todayFor(timeZone, at).toString());
-};
+  ...day
+}: WorkAsOf & { safeDb: SafeDb }): Promise<Result<string, SafeDbError>> =>
+  day.asOf === undefined
+    ? await safeDb(async (tx) => await resolveWorkAsOfOnTx(tx, day))
+    : Result.ok(day.asOf);
 
 const OPEN_WORK_OBLIGATION_STATUSES = [
   WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT,
@@ -64,7 +65,7 @@ type ListAtRiskEntityIdsOptions = {
   safeDb: SafeDb;
   scope: EntityQueryScope;
   entityIds: readonly SafeId<"entity">[];
-  asOf: string;
+  day: WorkAsOf;
 };
 
 /** Which of a page's tasks carry an at-risk obligation, within the page's scope. */
@@ -72,10 +73,11 @@ export const listAtRiskEntityIds = async ({
   safeDb,
   scope,
   entityIds,
-  asOf,
+  day,
 }: ListAtRiskEntityIdsOptions) => {
-  const rows = await safeDb((tx) =>
-    tx
+  const rows = await safeDb(async (tx) => {
+    const asOf = await resolveWorkAsOfOnTx(tx, day);
+    return await tx
       .select({ entityId: workObligations.entityId })
       .from(workObligations)
       .where(
@@ -84,8 +86,8 @@ export const listAtRiskEntityIds = async ({
           entityQueryScopeCondition(scope, workObligations.workspaceId),
           workObligationAtRisk(asOf),
         ),
-      ),
-  );
+      );
+  });
   return Result.isError(rows)
     ? Result.err(rows.error)
     : Result.ok(new Set<string>(rows.value.map((row) => row.entityId)));

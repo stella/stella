@@ -180,226 +180,277 @@ export const toWorkspaceEntity = (
 };
 
 export const entitiesOptions = (key: EntitiesOptionsInput) =>
-  queryOptions({
-    queryKey: entitiesKeys.sample(key),
-    queryFn: async ({ signal }) => {
-      const fieldMode = key.fieldMode ?? "visible";
-      const entitiesApi = api.entities({
-        workspaceId: toSafeId<"workspace">(key.workspaceId),
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entitiesKeys.sample(key),
+      queryFn: async ({ signal }) => {
+        const fieldMode = key.fieldMode ?? "visible";
+        const entitiesApi = api.entities({
+          workspaceId: toSafeId<"workspace">(key.workspaceId),
+        });
 
-      const response = await entitiesApi["query-window"].post(
-        {
-          filters: key.filters,
-          sorts: key.sorts,
-          ...(key.search?.trim() && { search: key.search.trim() }),
-          excludedKinds: normalizeOptionalArray(key.excludedKinds),
-          fieldMode,
-          fieldIds:
-            fieldMode === "visible"
-              ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
-                  toSafeId<"property">(fieldId),
-                )
-              : [],
-          previewableForAi: key.previewableForAi ?? false,
-          limit: key.pageSize ?? DEFAULT_ENTITY_VIEW_PAGE_SIZE,
-        },
-        { fetch: { signal } },
-      );
+        const response = await entitiesApi["query-window"].post(
+          {
+            filters: key.filters,
+            sorts: key.sorts,
+            ...(key.search?.trim() && { search: key.search.trim() }),
+            excludedKinds: normalizeOptionalArray(key.excludedKinds),
+            fieldMode,
+            fieldIds:
+              fieldMode === "visible"
+                ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
+                    toSafeId<"property">(fieldId),
+                  )
+                : [],
+            previewableForAi: key.previewableForAi ?? false,
+            limit: key.pageSize ?? DEFAULT_ENTITY_VIEW_PAGE_SIZE,
+          },
+          { fetch: { signal } },
+        );
 
-      const { items: rawEntities, ...rest } = unwrapApiResponse(response);
-      const entities: WorkspaceEntity[] = rawEntities.map(toWorkspaceEntity);
+        const { items: rawEntities, ...rest } = unwrapApiResponse(response);
+        const entities: WorkspaceEntity[] = rawEntities.map(toWorkspaceEntity);
 
-      return { ...rest, entities };
+        return { ...rest, entities };
+      },
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-  });
+  );
 
 export const entitiesWindowOptions = (key: EntitiesWindowOptionsInput) =>
-  infiniteQueryOptions({
-    queryKey: entitiesKeys.window(key),
-    queryFn: async ({ signal, pageParam }) => {
-      const fieldMode = key.fieldMode ?? "visible";
-      const entitiesApi = api.entities({
-        workspaceId: toSafeId<"workspace">(key.workspaceId),
-      });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: entitiesKeys.window(key),
+      queryFn: async ({ signal, pageParam }) => {
+        const fieldMode = key.fieldMode ?? "visible";
+        const entitiesApi = api.entities({
+          workspaceId: toSafeId<"workspace">(key.workspaceId),
+        });
 
-      const response = await entitiesApi["query-window"].post(
-        {
-          filters: key.filters,
-          sorts: key.sorts,
-          ...(key.search?.trim() && { search: key.search.trim() }),
-          ...findRequestFields(key),
-          limit: key.limit ?? DEFAULT_ENTITY_WINDOW_SIZE,
-          excludedKinds: normalizeOptionalArray(key.excludedKinds),
-          fieldMode,
-          fieldIds:
-            fieldMode === "visible"
-              ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
-                  toSafeId<"property">(fieldId),
-                )
-              : [],
-          previewableForAi: key.previewableForAi ?? false,
-          includeAssignees: key.includeAssignees ?? false,
-          ...(pageParam !== undefined && { cursor: pageParam }),
-        },
-        { fetch: { signal } },
-      );
+        const response = await entitiesApi["query-window"].post(
+          {
+            filters: key.filters,
+            sorts: key.sorts,
+            ...(key.search?.trim() && { search: key.search.trim() }),
+            ...findRequestFields(key),
+            limit: key.limit ?? DEFAULT_ENTITY_WINDOW_SIZE,
+            excludedKinds: normalizeOptionalArray(key.excludedKinds),
+            fieldMode,
+            fieldIds:
+              fieldMode === "visible"
+                ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
+                    toSafeId<"property">(fieldId),
+                  )
+                : [],
+            previewableForAi: key.previewableForAi ?? false,
+            includeAssignees: key.includeAssignees ?? false,
+            ...(pageParam !== undefined && { cursor: pageParam }),
+          },
+          { fetch: { signal } },
+        );
 
-      const { items: rawEntities, ...rest } = unwrapApiResponse(response);
-      const entities: WorkspaceEntity[] = rawEntities.map(toWorkspaceEntity);
+        const { items: rawEntities, ...rest } = unwrapApiResponse(response);
+        const entities: WorkspaceEntity[] = rawEntities.map(toWorkspaceEntity);
 
-      return { ...rest, entities };
+        return { ...rest, entities };
+      },
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 export const filesystemEntitiesOptions = (
   key: FilesystemEntitiesOptionsInput,
 ) =>
-  queryOptions({
-    queryKey: entitiesKeys.filesystemTree(key),
-    queryFn: async ({ signal }) => {
-      const fieldMode = key.fieldMode ?? "visible";
-      const entities: WorkspaceEntity[] = [];
-      const ancestorLinksById = new Map<
-        WorkspaceEntity["entityId"],
-        Pick<WorkspaceEntity, "entityId" | "parentId">
-      >();
-      await visitCursorPages({
-        getPage: async (cursor) => {
-          const entitiesApi = api.entities({
-            workspaceId: toSafeId<"workspace">(key.workspaceId),
-          });
-
-          const response = await entitiesApi["filesystem-tree"].post(
-            {
-              ...(cursor !== undefined && { cursor }),
-              filters: key.filters,
-              sorts: key.sorts,
-              ...(key.search?.trim() && { search: key.search.trim() }),
-              fieldMode,
-              fieldIds:
-                fieldMode === "visible"
-                  ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
-                      toSafeId<"property">(fieldId),
-                    )
-                  : [],
-            },
-            { fetch: { signal } },
-          );
-
-          return unwrapApiResponse(response);
-        },
-        visit: (data) => {
-          pushEach(entities, data.items.map(toWorkspaceEntity));
-          for (const link of data.ancestorLinks) {
-            const entityId = toSafeId<"entity">(link.entityId);
-            ancestorLinksById.set(entityId, {
-              entityId,
-              parentId:
-                link.parentId === null
-                  ? null
-                  : toSafeId<"entity">(link.parentId),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entitiesKeys.filesystemTree(key),
+      queryFn: async ({ signal }) => {
+        const fieldMode = key.fieldMode ?? "visible";
+        const entities: WorkspaceEntity[] = [];
+        const ancestorLinksById = new Map<
+          WorkspaceEntity["entityId"],
+          Pick<WorkspaceEntity, "entityId" | "parentId">
+        >();
+        await visitCursorPages({
+          getPage: async (cursor) => {
+            const entitiesApi = api.entities({
+              workspaceId: toSafeId<"workspace">(key.workspaceId),
             });
-          }
-        },
-      });
 
-      // Parent links of ancestor folders a filter/search hid. Used only to
-      // complete the ancestor chain for cross-matter copy/move dedup; never
-      // rendered, so they stay out of selection and bulk actions.
-      const ancestorLinks = [...ancestorLinksById.values()];
-      const isFiltered = key.filters.length > 0 || Boolean(key.search?.trim());
+            const response = await entitiesApi["filesystem-tree"].post(
+              {
+                ...(cursor !== undefined && { cursor }),
+                filters: key.filters,
+                sorts: key.sorts,
+                ...(key.search?.trim() && { search: key.search.trim() }),
+                fieldMode,
+                fieldIds:
+                  fieldMode === "visible"
+                    ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
+                        toSafeId<"property">(fieldId),
+                      )
+                    : [],
+              },
+              { fetch: { signal } },
+            );
 
-      return { entities, ancestorLinks, isFiltered };
+            return unwrapApiResponse(response);
+          },
+          visit: (data) => {
+            pushEach(entities, data.items.map(toWorkspaceEntity));
+            for (const link of data.ancestorLinks) {
+              const entityId = toSafeId<"entity">(link.entityId);
+              ancestorLinksById.set(entityId, {
+                entityId,
+                parentId:
+                  link.parentId === null
+                    ? null
+                    : toSafeId<"entity">(link.parentId),
+              });
+            }
+          },
+        });
+
+        // Parent links of ancestor folders a filter/search hid. Used only to
+        // complete the ancestor chain for cross-matter copy/move dedup; never
+        // rendered, so they stay out of selection and bulk actions.
+        const ancestorLinks = [...ancestorLinksById.values()];
+        const isFiltered =
+          key.filters.length > 0 || Boolean(key.search?.trim());
+
+        return { entities, ancestorLinks, isFiltered };
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 export const kanbanGroupOptions = (key: KanbanGroupOptionsInput) =>
-  infiniteQueryOptions({
-    queryKey: entitiesKeys.kanbanGroup(key),
-    queryFn: async ({ signal, pageParam }) => {
-      const fieldMode = key.fieldMode ?? "visible";
-      const entitiesApi = api.entities({
-        workspaceId: toSafeId<"workspace">(key.workspaceId),
-      });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: entitiesKeys.kanbanGroup(key),
+      queryFn: async ({ signal, pageParam }) => {
+        const fieldMode = key.fieldMode ?? "visible";
+        const entitiesApi = api.entities({
+          workspaceId: toSafeId<"workspace">(key.workspaceId),
+        });
 
-      const response = await entitiesApi["kanban-group"].post(
-        {
-          filters: key.filters,
-          sorts: key.sorts,
-          ...findRequestFields(key),
-          limit: key.limit ?? DEFAULT_ENTITY_WINDOW_SIZE,
-          fieldMode,
-          fieldIds:
-            fieldMode === "visible"
-              ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
-                  toSafeId<"property">(fieldId),
-                )
-              : [],
-          groupByPropertyId:
-            key.groupByPropertyId === "_status" ||
-            key.groupByPropertyId === "_kind"
-              ? key.groupByPropertyId
-              : toSafeId<"property">(key.groupByPropertyId),
-          groupValue: key.groupValue,
-          excludedKinds: normalizeOptionalArray(key.excludedKinds),
-          ...(key.optionValues !== undefined && {
-            optionValues: key.optionValues,
-          }),
-          ...(pageParam !== undefined && { cursor: pageParam }),
-        },
-        { fetch: { signal } },
-      );
+        const response = await entitiesApi["kanban-group"].post(
+          {
+            filters: key.filters,
+            sorts: key.sorts,
+            ...findRequestFields(key),
+            limit: key.limit ?? DEFAULT_ENTITY_WINDOW_SIZE,
+            fieldMode,
+            fieldIds:
+              fieldMode === "visible"
+                ? normalizeVisibleFieldIds(key.fieldIds).map((fieldId) =>
+                    toSafeId<"property">(fieldId),
+                  )
+                : [],
+            groupByPropertyId:
+              key.groupByPropertyId === "_status" ||
+              key.groupByPropertyId === "_kind"
+                ? key.groupByPropertyId
+                : toSafeId<"property">(key.groupByPropertyId),
+            groupValue: key.groupValue,
+            excludedKinds: normalizeOptionalArray(key.excludedKinds),
+            ...(key.optionValues !== undefined && {
+              optionValues: key.optionValues,
+            }),
+            ...(pageParam !== undefined && { cursor: pageParam }),
+          },
+          { fetch: { signal } },
+        );
 
-      const { items: rawEntities, ...rest } = unwrapApiResponse(response);
-      const entities: WorkspaceEntity[] = rawEntities.map(toWorkspaceEntity);
+        const { items: rawEntities, ...rest } = unwrapApiResponse(response);
+        const entities: WorkspaceEntity[] = rawEntities.map(toWorkspaceEntity);
 
-      return { ...rest, entities };
+        return { ...rest, entities };
+      },
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      // The key carries the visible fieldIds, so showing/hiding a column changes
+      // it and refetches. Keep the previous rows on screen during that refetch
+      // (and on filter/sort/paging changes) instead of dropping every group to
+      // skeleton: the rows already exist, only the column set changed. A new
+      // find is the one change they do not survive, or they would render under
+      // its counts and marks.
+      placeholderData: (previousData, previousQuery) =>
+        keepsRowsAcrossFind(previousQuery?.queryKey, key)
+          ? previousData
+          : undefined,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    // The key carries the visible fieldIds, so showing/hiding a column changes
-    // it and refetches. Keep the previous rows on screen during that refetch
-    // (and on filter/sort/paging changes) instead of dropping every group to
-    // skeleton: the rows already exist, only the column set changed. A new
-    // find is the one change they do not survive, or they would render under
-    // its counts and marks.
-    placeholderData: (previousData, previousQuery) =>
-      keepsRowsAcrossFind(previousQuery?.queryKey, key)
-        ? previousData
-        : undefined,
-  });
+  );
 
 // Per-group entity counts in one query, so the grouped table can skip
 // firing a row query for empty groups.
 export const groupCountsOptions = (key: GroupCountsOptionsInput) =>
-  queryOptions({
-    queryKey: entitiesKeys.groupCounts(key),
-    queryFn: async ({ signal }) => {
-      const entitiesApi = api.entities({
-        workspaceId: toSafeId<"workspace">(key.workspaceId),
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entitiesKeys.groupCounts(key),
+      queryFn: async ({ signal }) => {
+        const entitiesApi = api.entities({
+          workspaceId: toSafeId<"workspace">(key.workspaceId),
+        });
 
-      const response = await entitiesApi["group-counts"].post(
-        {
-          filters: key.filters,
-          ...findRequestFields(key),
-          groupByPropertyId:
-            key.groupByPropertyId === "_status" ||
-            key.groupByPropertyId === "_kind"
-              ? key.groupByPropertyId
-              : toSafeId<"property">(key.groupByPropertyId),
-        },
-        { fetch: { signal } },
-      );
+        const response = await entitiesApi["group-counts"].post(
+          {
+            filters: key.filters,
+            ...findRequestFields(key),
+            groupByPropertyId:
+              key.groupByPropertyId === "_status" ||
+              key.groupByPropertyId === "_kind"
+                ? key.groupByPropertyId
+                : toSafeId<"property">(key.groupByPropertyId),
+          },
+          { fetch: { signal } },
+        );
 
-      return unwrapApiResponse(response).counts;
+        return unwrapApiResponse(response).counts;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.FIELD],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-  });
+  );
 
 // Defers the key so useSuspenseInfiniteQuery keeps showing stale
 // data instead of triggering the suspense boundary when filters or
@@ -442,6 +493,40 @@ export const entityOptions = (workspaceId: string, entityId: string) =>
     },
   );
 
+type EntityDetailResponse = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof entityOptions>["queryFn"]>>
+>;
+
+export type EntityDocumentCitation = NonNullable<
+  EntityDetailResponse["citations"]
+>[number];
+
+export type DocumentCitationsStatus = EntityDetailResponse["citationsStatus"];
+
+export type DocumentCitationsRetry = EntityDetailResponse["citationsRetry"];
+
+export const fetchEntityCitationsPage = async ({
+  workspaceId,
+  entityId,
+  cursor,
+  signal,
+}: {
+  workspaceId: string;
+  entityId: string;
+  cursor: string;
+  signal?: AbortSignal;
+}) => {
+  const response = await api
+    .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+    .entity({ entityId: toSafeId<"entity">(entityId) })
+    .citations.get({
+      query: { cursor },
+      ...(signal === undefined ? {} : { fetch: { signal } }),
+    });
+
+  return unwrapApiResponse(response);
+};
+
 export const entitySummariesOptions = (workspaceId: string) =>
   resourceQueryOptions(
     queryOptions({
@@ -480,16 +565,22 @@ export const entitySummariesOptions = (workspaceId: string) =>
   );
 
 export const entitySummariesCountOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: entitiesKeys.summariesCount(workspaceId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .summaries.count.get({ fetch: { signal }, query: {} });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entitiesKeys.summariesCount(workspaceId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .summaries.count.get({ fetch: { signal }, query: {} });
 
-      return unwrapApiResponse(response).totalCount;
+        return unwrapApiResponse(response).totalCount;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export type WorkspaceFolder = {
   entityId: string;
@@ -614,31 +705,51 @@ export const workspaceFileSearchOptions = ({
   workspaceId,
   search,
 }: WorkspaceFileSearchKey) =>
-  infiniteQueryOptions({
-    queryKey: [...entitiesKeys.files(workspaceId), "search", search.trim()],
-    queryFn: async ({ signal, pageParam }) => {
-      const response = await api
-        .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .files.get({
-          fetch: { signal },
-          query: {
-            limit: FILE_SEARCH_PAGE_SIZE,
-            ...(search.trim() !== "" && { search: search.trim() }),
-            ...(pageParam !== undefined && { cursor: pageParam }),
-          },
-        });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [...entitiesKeys.files(workspaceId), "search", search.trim()],
+      queryFn: async ({ signal, pageParam }) => {
+        const response = await api
+          .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .files.get({
+            fetch: { signal },
+            query: {
+              limit: FILE_SEARCH_PAGE_SIZE,
+              ...(search.trim() !== "" && { search: search.trim() }),
+              ...(pageParam !== undefined && { cursor: pageParam }),
+            },
+          });
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
     },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
+  );
 
 // Fetches every file-bearing entity in bounded pages, with just the
 // columns the organizer needs. The organizer still operates across the
 // whole matter, but no single request returns the whole file set.
 export const workspaceFilesOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: entitiesKeys.files(workspaceId),
-    queryFn: async ({ signal }) =>
-      await fetchAllWorkspaceFiles({ signal, workspaceId }),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entitiesKeys.files(workspaceId),
+      queryFn: async ({ signal }) =>
+        await fetchAllWorkspaceFiles({ signal, workspaceId }),
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
+    },
+  );

@@ -18,11 +18,12 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { APIError } = await import("@/lib/errors/api");
-const { resetSessionExpiredNoticeForTests, setSessionMemberSeen } =
-  await import("@/lib/errors/session-expired");
+const { setPageMember } = await import("@/lib/account/page-member");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { openTestDraft } =
+  await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useDocxBrowserEditorActions } =
@@ -36,7 +37,7 @@ const captureError = jest.spyOn(noopAnalytics, "captureError");
 afterEach(() => {
   cleanup();
   captureError.mockClear();
-  resetSessionExpiredNoticeForTests();
+  setPageMember(null);
   resetUserErrorReportDedupeForTests();
 });
 afterAll(unregisterDomEnvironment);
@@ -47,11 +48,22 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </IntlProvider>
 );
 
+const { draft: DRAFT } = openTestDraft({ entityId: "entity-1" });
+const EDITING = {
+  status: "editing",
+  draft: DRAFT,
+  sessionToken: "token",
+  buffer: new ArrayBuffer(0),
+  fileName: "Lease.docx",
+} as const;
+
 const renderDesktopSession = (
-  editSession: UseDocxSessionFinishOptions["editSession"] &
+  session: Omit<UseDocxSessionFinishOptions["editSession"], "state"> &
+    Partial<Pick<EditSession, "state">> &
     Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
 ) => {
+  const editSession = { state: EDITING, ...session };
   const onClose = mock(() => {});
   const setAutosaveStatus = mock(() => {});
   const hasSessionChangesRef = { current: editSession.isDirty };
@@ -78,7 +90,7 @@ const renderDesktopSession = (
         isUnlocked: true,
         record: UNWATCHED,
         saveCheckpoint: editSession.saveCheckpoint,
-        sessionId: "session-1",
+        draft: DRAFT,
         setAutosaveStatus,
         timingSurface: "full-view",
       });
@@ -121,7 +133,7 @@ const renderUnchangedDesktopSession = (
   );
 
 test("a release the expired session refused asks to sign in and reports nothing", async () => {
-  setSessionMemberSeen(true);
+  setPageMember({ userId: "member-a", organizationId: "org-x" });
   const addToast = jest.spyOn(stellaToast, "add");
   const { onClose, result } = renderUnchangedDesktopSession(
     new APIError({ status: 401, message: "Unauthorized" }),
@@ -139,6 +151,26 @@ test("a release the expired session refused asks to sign in and reports nothing"
   ]);
   expect(captureError).not.toHaveBeenCalled();
   addToast.mockRestore();
+});
+
+test("a session the server ended closes without a request", async () => {
+  const finalize = mock(async () => true);
+  const saveCheckpoint = mock(async () => ({ type: "noSession" }) as const);
+  const { onClose, result } = renderDesktopSession(
+    {
+      finalize,
+      isDirty: true,
+      saveCheckpoint,
+      state: { status: "released", reason: "ended" },
+    },
+    { current: null },
+  );
+  await act(async () => {
+    expect(await result.current.handleFinalize()).toBe(true);
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(finalize).not.toHaveBeenCalled();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
 });
 
 test("a failed release is reported once, as the failure the server answered", async () => {
@@ -190,6 +222,7 @@ test.each([
           editSession: {
             finalize,
             isDirty: changed,
+            state: { status: "idle" },
           },
           editorRef: { current: null },
           entityId: "entity-1",

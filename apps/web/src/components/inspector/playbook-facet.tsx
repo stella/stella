@@ -70,6 +70,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { AcceptAllButton } from "@/components/ai-suggestions/accept-all-button";
+import { AcceptedSuggestion } from "@/components/ai-suggestions/accepted-suggestion";
 import {
   activeDocxKey,
   useActiveDocxStore,
@@ -145,6 +146,7 @@ import type {
   StartReviewResult,
 } from "@/components/ai-suggestions/playbook-review-store";
 import {
+  ACCEPTED_IN_DRAFT_KEYS,
   describeReviewChangeSummary,
   filterReviewChanges,
   groupReviewChanges,
@@ -173,6 +175,7 @@ import {
 } from "@/components/ai-suggestions/review-position-row";
 import { RedlinePreview } from "@/components/ai-suggestions/review-redline-preview";
 import {
+  acceptedInDraftOf,
   getReviewFocusedId,
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
@@ -188,6 +191,7 @@ import {
 } from "@/components/ai-suggestions/review-verdict";
 import { useFolioDocumentBlocks } from "@/components/ai-suggestions/use-folio-document-blocks";
 import { useReviewActions } from "@/components/ai-suggestions/use-review-actions";
+import type { ReviewActions } from "@/components/ai-suggestions/use-review-actions";
 import { useReviewChangeSummary } from "@/components/ai-suggestions/use-review-change-summary";
 import { useReviewStartMode } from "@/components/ai-suggestions/use-review-start-mode";
 import {
@@ -260,7 +264,6 @@ import type {
 import { positionReferencePassages } from "@/lib/knowledge/playbook-types";
 import {
   knowledgeKeys,
-  PLAYBOOK_PICKER_LIMIT,
   playbookDetailOptions,
   playbooksOptions,
 } from "@/lib/knowledge/queries";
@@ -457,6 +460,7 @@ export const PlaybookFacet = ({
   } = useShownReviewRun({ entityId, fileFieldId, session, workspaceId });
 
   const editorAvailable = registration !== undefined;
+  const { continueDraft } = reviewActions;
   const pendingPlaybookName = pendingPlaybookNameFor(session, playbooks);
 
   const reportStartFailure = (
@@ -739,6 +743,7 @@ export const PlaybookFacet = ({
     <ChatSuggestionsSection
       changes={chatChanges}
       controls={controls}
+      continueDraft={continueDraft}
       editorAvailable={editorAvailable}
       entityId={entityId}
       onAccept={acceptChange}
@@ -895,6 +900,7 @@ export const PlaybookFacet = ({
             <ReviewRunPanel
               chatSection={chatSectionWith(null)}
               currentEntityVersionId={answer.currentVersionId}
+              continueDraft={continueDraft}
               editorAvailable={editorAvailable}
               editorRef={targetEditorRef}
               entityId={entityId}
@@ -1116,9 +1122,7 @@ const useDocumentPaneRouting = ({
 
 /** The organization's playbooks, as the launcher's picker lists them. */
 const usePlaybookPickerItems = (organizationId: string) => {
-  const dataQuery = useQuery(
-    playbooksOptions(organizationId, PLAYBOOK_PICKER_LIMIT),
-  );
+  const dataQuery = useQuery(playbooksOptions(organizationId));
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "usePlaybookPickerItems:query");
   const data = dataView.type === "items" ? dataView.items : undefined;
@@ -1246,6 +1250,7 @@ type ReviewRunPanelProps = {
   versions: readonly EntityVersion[];
   /** The document's current version, or `null` while it is not known yet. */
   currentEntityVersionId: string | null;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   /** The reviewed document's live editor: where the clause map reads the
    *  block order and the margin notes read the painted geometry. */
@@ -1280,6 +1285,7 @@ const ReviewRunPanel = ({
   targetFileFieldId,
   versions,
   currentEntityVersionId,
+  continueDraft,
   editorAvailable,
   editorRef,
   suggestions,
@@ -1457,6 +1463,7 @@ const ReviewRunPanel = ({
       queueControls={queueControls}
       decisionCounts={run.decisionCounts}
       decisionPending={decide.isPending}
+      continueDraft={continueDraft}
       editorAvailable={editorAvailable}
       editorRef={editorRef}
       findings={restored.findings}
@@ -2850,6 +2857,7 @@ type ResultsViewProps = {
   targetVersionNumber: number | null;
   runId: string;
   workspaceId: string;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   /** The reviewed document's live editor: the clause map's block order and
    *  the margin notes' painted geometry both come from it. */
@@ -2908,6 +2916,7 @@ const ResultsView = ({
   targetVersionNumber,
   runId,
   workspaceId,
+  continueDraft,
   editorAvailable,
   editorRef,
   saveAsPlaybookPending,
@@ -2984,6 +2993,7 @@ const ResultsView = ({
             // filter start from the run being read, not from the one before.
             key={runId}
             decisionPending={decisionPending}
+            continueDraft={continueDraft}
             editorAvailable={editorAvailable}
             entityId={entityId}
             focusItemId={focusedFindingId}
@@ -3674,6 +3684,7 @@ type ReviewResultListProps = {
   decisionPending: boolean;
   readOnly: boolean;
   negotiationBySourceId: ReadonlyMap<string, Negotiation>;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   suggestions: readonly ReviewSuggestion[];
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
@@ -3702,6 +3713,7 @@ const ReviewResultList = ({
   decisionPending,
   readOnly,
   negotiationBySourceId,
+  continueDraft,
   editorAvailable,
   suggestions,
   onAcceptSuggestion,
@@ -3872,6 +3884,7 @@ const ReviewResultList = ({
       <ul className="space-y-1.5" ref={listRef}>
         {visibleItems.map((item) => (
           <ReviewResultCard
+            continueDraft={continueDraft}
             editorAvailable={editorAvailable}
             decisionPending={decisionPending}
             expanded={expandedIds.has(item.id)}
@@ -4014,6 +4027,7 @@ type ReviewResultCardProps = {
   decisionPending: boolean;
   readOnly: boolean;
   negotiation: Negotiation | undefined;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   expanded: boolean;
   suggestion: ReviewSuggestion | undefined;
@@ -4061,6 +4075,7 @@ const ReviewResultCard = ({
   decisionPending,
   readOnly,
   negotiation,
+  continueDraft,
   editorAvailable,
   expanded,
   suggestion,
@@ -4120,6 +4135,16 @@ const ReviewResultCard = ({
     singleReferenceName === undefined || references.length < 2
       ? undefined
       : t("inspector.review.standardColumnFrom", { name: singleReferenceName });
+  const decisionText = (() => {
+    const draftHolder =
+      suggestion === undefined ? null : acceptedInDraftOf(suggestion);
+    if (draftHolder !== null) {
+      return t(ACCEPTED_IN_DRAFT_KEYS[draftHolder]);
+    }
+    return item.decision === REVIEW_DECISION.OPEN
+      ? null
+      : t(decisionLabel(item.decision));
+  })();
 
   return (
     <li
@@ -4131,7 +4156,7 @@ const ReviewResultCard = ({
         // A decided card recedes while it is collapsed; opening it puts the
         // finding back at full strength so the reviewer can read what they
         // decided about.
-        item.decision !== REVIEW_DECISION.OPEN && !expanded && "opacity-60",
+        decisionText !== null && !expanded && "opacity-60",
       )}
       data-suggestion-id={suggestion?.id}
     >
@@ -4173,9 +4198,9 @@ const ReviewResultCard = ({
                   className="flex shrink-0 items-center gap-1"
                   flags={item.flags}
                 />
-                {item.decision !== REVIEW_DECISION.OPEN && (
+                {decisionText !== null && (
                   <span className={POSITION_HEADER_META_CLASS}>
-                    {t(decisionLabel(item.decision))}
+                    {decisionText}
                   </span>
                 )}
                 <span className={cn(POSITION_HEADER_META_CLASS, "text-end")}>
@@ -4244,6 +4269,7 @@ const ReviewResultCard = ({
           />
           <ReviewCardActions
             decisionPending={decisionPending}
+            continueDraft={continueDraft}
             editorAvailable={editorAvailable}
             item={item}
             readOnly={readOnly}
@@ -4432,6 +4458,7 @@ type ReviewCardActionsProps = {
   item: ReviewResultItem;
   suggestion: ReviewSuggestion | undefined;
   decisionPending: boolean;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   readOnly: boolean;
   targetBlockId: string | null;
@@ -4456,6 +4483,7 @@ const ReviewCardActions = ({
   item,
   suggestion,
   decisionPending,
+  continueDraft,
   editorAvailable,
   readOnly,
   targetBlockId,
@@ -4509,6 +4537,7 @@ const ReviewCardActions = ({
         ) : (
           <FindingResolution
             decisionPending={decisionPending}
+            continueDraft={continueDraft}
             editorAvailable={editorAvailable}
             item={item}
             onAcceptSuggestion={onAcceptSuggestion}
@@ -4543,7 +4572,10 @@ const ReviewCardActions = ({
         {!readOnly && (
           <FindingFlagMenu flags={item.flags} onSetFlags={onSetFlags} />
         )}
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "chat.send" }}
+          surface="control"
+        >
           {(capabilityProps) => (
             <Button
               className="text-muted-foreground hover:text-foreground ms-auto h-7 px-2"
@@ -4626,6 +4658,7 @@ const FindingResolution = ({
   item,
   suggestion,
   decisionPending,
+  continueDraft,
   editorAvailable,
   onAcceptSuggestion,
   onDecide,
@@ -4634,6 +4667,7 @@ const FindingResolution = ({
   item: ReviewResultItem;
   suggestion: ReviewSuggestion | undefined;
   decisionPending: boolean;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
@@ -4643,6 +4677,7 @@ const FindingResolution = ({
   if (suggestion !== undefined) {
     return (
       <SuggestionButtons
+        continueDraft={continueDraft}
         editorAvailable={editorAvailable}
         onAccept={() => onAcceptSuggestion(suggestion)}
         onReject={() => onRejectSuggestion(suggestion)}
@@ -4727,11 +4762,13 @@ const FindingDecisionButtons = ({
  *  write, and both surfaces read the same row. */
 const SuggestionButtons = ({
   suggestion,
+  continueDraft,
   editorAvailable,
   onAccept,
   onReject,
 }: {
   suggestion: ReviewSuggestion;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   onAccept: () => void;
   onReject: () => void;
@@ -4739,11 +4776,12 @@ const SuggestionButtons = ({
   const t = useTranslations();
   switch (suggestion.status) {
     case "accepted":
+    case "accepted-by-other":
       return (
-        <span className="text-muted-foreground flex items-center gap-1 text-xs">
-          <CheckIcon className="size-3" />
-          {t("inspector.review.decisions.accepted")}
-        </span>
+        <AcceptedSuggestion
+          continueDraft={continueDraft}
+          suggestion={suggestion}
+        />
       );
     case "rejected":
       return (
@@ -5142,6 +5180,7 @@ type ChatSuggestionsSectionProps = {
   /** Rendered on the heading row. The launcher puts the queue controls here;
    *  the results view has its own header for them. */
   controls: ReactNode;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   onAccept: (change: ReviewChange) => void;
   onReject: (change: ReviewChange) => void;
@@ -5163,6 +5202,7 @@ const ChatSuggestionsSection = ({
   entityId,
   changes,
   controls,
+  continueDraft,
   editorAvailable,
   onAccept,
   onReject,
@@ -5214,6 +5254,7 @@ const ChatSuggestionsSection = ({
         {visible.map((change) => (
           <ChatSuggestionCard
             change={change}
+            continueDraft={continueDraft}
             editorAvailable={editorAvailable}
             focused={focusedChangeId === change.id}
             key={change.id}
@@ -5237,6 +5278,7 @@ const ChatSuggestionsSection = ({
 const ChatSuggestionCard = ({
   change,
   focused,
+  continueDraft,
   editorAvailable,
   onAccept,
   onFocus,
@@ -5245,6 +5287,7 @@ const ChatSuggestionCard = ({
 }: {
   change: ReviewChange;
   focused: boolean;
+  continueDraft: ReviewActions["continueDraft"];
   editorAvailable: boolean;
   onAccept: () => void;
   onFocus: () => void;
@@ -5327,6 +5370,7 @@ const ChatSuggestionCard = ({
           className="flex flex-wrap items-center gap-2 border-t pt-3"
         >
           <SuggestionButtons
+            continueDraft={continueDraft}
             editorAvailable={editorAvailable}
             onAccept={onAccept}
             onReject={onReject}

@@ -109,8 +109,8 @@ const { createPresentationPrefsSync } =
   await import("@/lib/account/presentation-prefs/sync");
 const { assignUserStorage, releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
-const { professionalUseOptions, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");

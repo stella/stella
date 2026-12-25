@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A reading that goes on to its next file is progress, not a change to the book. The reading's own audit events record who started it and what it published."
+}

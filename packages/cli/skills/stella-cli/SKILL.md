@@ -295,7 +295,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--matter-id` — Matter ID to list properties for. (string)
 - `stella document read`
   - `--document-id` — Document ID (string)
-  - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor
+  - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor, --citations-cursor
 - `stella document read-delivery-text`
   - `--download-url` — The downloadUrl returned by a stella file tool. Use it before expiresAt. (string)
   - `--text-cursor` — Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning. (int 0..9007199254740991)
@@ -397,7 +397,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella task list`
   - optional: --matter-id, --ids, --detail (summary|full), --assignee (me|any|unassigned), --date-from, --date-to, --status
 - `stella task save`
-  - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
+  - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --occurred-on.date, --occurred-on.precision (day|month|year), --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
 - `stella template configure-fields`
   - `--template-id` — Template id from create_template or list_templates (string)
   - via `--input` only: fields

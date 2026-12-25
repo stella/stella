@@ -438,6 +438,7 @@
       "sent": "Dabartinė versija išsaugota SharePoint arba OneDrive.",
       "status": {
         "accessLost": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, nebegali atidaryti failo.",
+        "checkMissed": "Per paskutinį patikrinimą nepavyko perskaityti failo, todėl dokumentas gali būti neatnaujintas. stella bandys dar kartą.",
         "inSync": "Sinchronizuota",
         "nobody": "Netikrinama",
         "notInSharepoint": "Dabartinės versijos dar nėra SharePoint arba OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Jei byloje daug failų, tai gali užtrukti kelias minutes. Galite dirbti toliau.",
     "emptyArchivedMatters": "Archyvuotų bylų nėra",
     "emptyDocuments": {
-      "description": "Įkelkite dokumentus, kad galėtumėte išgauti lenteles, tvarkyti dokumentus, redaguoti naršyklėje ir ieškoti šioje byloje.",
+      "description": "Sudėkite čia šios bylos dokumentus, kad galėtumėte juose ieškoti, juos palyginti ir peržiūrėti kartu.",
       "title": "Įkelkite pirmuosius dokumentus"
     },
     "emptyGroup": "Šioje grupėje nėra eilučių.",
     "emptyMatters": {
-      "description": "Sukurkite bylą, kad vienoje vietoje tvarkytumėte dokumentus, kontaktus, užduotis ir komandos veiklą.",
+      "description": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
       "title": "Sukurkite pirmąją bylą"
     },
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Atitinkančių narių nėra"
     },
     "lists": {
-      "alreadyVerified": "Šis elementas jau patikrintas.",
-      "selectColumnToAdd": "Pasirinkite norimą pridėti stulpelį."
+      "addColumn": "Pridėti stulpelį",
+      "addDate": "Pridėti datą",
+      "addDocument": "Pridėti dokumentą",
+      "addEntry": "Pridėti įrašą",
+      "addSection": "Pridėti skyrių",
+      "archived": "Sąrašas suarchyvuotas",
+      "changeFailed": "Nepavyko pakeisti sąrašo",
+      "checked": "Patikrino",
+      "dates": {
+        "due": "Terminas {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Nepavyko išsaugoti datos"
+      },
+      "emptySection": "Čia dar nėra įrašų",
+      "entries": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",
+      "entriesChecked": "Patikrinta {checked, number} iš {count, number}",
+      "fillIn": "Užpildyti iš dokumentų",
+      "markChecked": "Žymėti kaip patikrintą",
+      "newList": "Naujas sąrašas",
+      "otherEntries": "Kiti įrašai",
+      "proofAndHistory": "Įrodymai ir istorija",
+      "section": "Pasirinkite skyrių",
+      "selectColumnToAdd": "Pasirinkite norimą pridėti stulpelį.",
+      "start": {
+        "description": "Kiekvienas įrašas gali nurodyti jį patvirtinantį puslapį.",
+        "facts": {
+          "description": "stella gali juos rasti jūsų dokumentuose",
+          "name": "Bylos faktai",
+          "title": "Faktai ir jų įrodymai"
+        },
+        "open": {
+          "description": "Tuščias sąrašas bet kokiems įrašams",
+          "title": "Kas nors kita"
+        },
+        "questions": {
+          "description": "Ką dar reikia išsiaiškinti",
+          "title": "Atviri klausimai"
+        },
+        "requirements": {
+          "description": "Deramam patikrinimui arba sandorio užbaigimui",
+          "name": "Reikalavimai",
+          "title": "Tikrintini reikalavimai"
+        },
+        "timeline": {
+          "description": "Byla laiko juostoje",
+          "name": "Laiko juosta",
+          "title": "Kas ir kada įvyko"
+        },
+        "title": "Ką norite stebėti?"
+      }
     },
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Grįžti į peržiūrą",
       "evidence": "Pagrindimas",
+      "hiddenText": {
+        "heading": "Paslėptas tekstas",
+        "hide": "Slėpti tekstą",
+        "noneFound": "Paslėpto teksto nerasta. Ši patikra neparodo, ar dokumentas tikras.",
+        "notChecked": {
+          "encrypted": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes jis apsaugotas slaptažodžiu. Įkelkite kopiją be slaptažodžio.",
+          "tooComplex": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes jis per sudėtingas. Palyginkite DI atsakymus su pačiais puslapiais.",
+          "unfinished": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes patikra truko per ilgai. Palyginkite DI atsakymus su pačiais puslapiais.",
+          "unreadable": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes nepavyko perskaityti jo turinio. Įkelkite failą dar kartą arba paprašykite kitos kopijos."
+        },
+        "notYetChecked": "Paslėptas tekstas dar netikrintas.",
+        "onPage": "{page} puslapyje yra teksto, kurio nematote. „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
+        "onPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote.} few {# puslapiuose yra teksto, kurio nematote.} many {# puslapio yra teksto, kurio nematote.} other {# puslapių yra teksto, kurio nematote.}} „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
+        "reasons": {
+          "clipped": "Nukirptas rėmelio krašto",
+          "covered": "Uždengtas kito elemento",
+          "layerOff": "Išjungtame sluoksnyje",
+          "noContrast": "Tokios pat spalvos kaip fonas",
+          "notDrawn": "Įrašytas faile, bet puslapyje nerodomas",
+          "outsidePage": "Už puslapio krašto",
+          "tooSmall": "Per mažas, kad būtų galima perskaityti"
+        },
+        "unlisted": "{count, plural, one {Dar # ištrauka neįtraukta į sąrašą.} few {Dar # ištraukos neįtrauktos į sąrašą.} many {Dar # ištraukos neįtraukta į sąrašą.} other {Dar # ištraukų neįtraukta į sąrašą.}}"
+      },
       "incorrectPassword": "Neteisingas slaptažodis. Bandykite dar kartą.",
       "nextPage": "Kitas puslapis",
       "pageEditor": {

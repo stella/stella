@@ -14,7 +14,11 @@ testPostgresWriteWorkflow(
     await withListWrites(
       databaseUrl,
       async ({ read, actorUserId, context, pending, lists, before }) => {
-        const body = { name: "Completion", description: "Closing items" };
+        const body = {
+          name: "Completion",
+          description: "Closing items",
+          purpose: "requirements" as const,
+        };
         const input = (
           role: "intern" | "owner",
           compete?: () => Promise<unknown>,

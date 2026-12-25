@@ -267,7 +267,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      'bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --splitting --outdir /app/bundles --public-path /app/ --entry-naming "[name].js" --chunk-naming "chunk-[hash].js" apps/api/src/scripts/backfill-case-law-slugs.ts apps/api/scripts/seed-usage-policies.ts apps/api/scripts/replay-provider-events.ts apps/api/src/scripts/better-auth-migration-audit.ts apps/api/src/scripts/better-auth-microsoft-identity-map.ts apps/api/src/scripts/better-auth-17-backfill.ts apps/api/src/scripts/database-census.ts apps/api/src/scripts/better-auth-sign-in-replay.ts apps/api/src/scripts/replay-case-law-source.ts apps/api/src/scripts/review-account.ts apps/api/src/scripts/partner-oauth-client.ts apps/api/src/scripts/replay-tick.ts apps/api/src/scripts/import-cz-us-roster.ts apps/api/src/scripts/eu-completion-tick.ts apps/api/src/scripts/eu-completion-control.ts apps/api/src/scripts/redact-case-law-decision.ts apps/api/src/scripts/plan-decision-body-restoration.ts apps/api/src/scripts/case-law-raw-layout.ts apps/api/src/scripts/complete-sk-us-raw.ts apps/api/src/scripts/load-bulk-case-law-part.ts apps/api/src/scripts/link-source-twins.ts apps/api/src/scripts/sk-court-index-report.ts apps/api/src/scripts/sk-court-index-load.ts apps/api/src/scripts/link-superseded-index-decisions.ts apps/api/src/scripts/decision-analysis-candidates.ts apps/api/src/scripts/decision-analysis-input.ts apps/api/src/scripts/decision-analysis-save.ts apps/api/src/scripts/repair-publisher-absent-text.ts apps/api/src/scripts/repair-cz-ns-court.ts apps/api/src/scripts/repair-court-identity.ts apps/api/scripts/classify-citations.ts apps/api/src/scripts/apply-reviewed-citation-labels.ts apps/api/src/scripts/corpus-generation.ts apps/api/src/scripts/corpus-snippet-compare.ts apps/api/src/scripts/drain-pending-online-units.ts apps/api/src/scripts/advance-provision-extraction-revision.ts apps/api/src/scripts/image-smoke-model-ingress.ts apps/api/src/scripts/image-smoke.ts',
+      'bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --splitting --outdir /app/bundles --public-path /app/ --entry-naming "[name].js" --chunk-naming "chunk-[hash].js" apps/api/src/scripts/backfill-case-law-slugs.ts apps/api/scripts/backfill-document-citations.ts apps/api/scripts/seed-usage-policies.ts apps/api/scripts/replay-provider-events.ts apps/api/src/scripts/better-auth-migration-audit.ts apps/api/src/scripts/better-auth-microsoft-identity-map.ts apps/api/src/scripts/better-auth-17-backfill.ts apps/api/src/scripts/database-census.ts apps/api/src/scripts/better-auth-sign-in-replay.ts apps/api/src/scripts/replay-case-law-source.ts apps/api/src/scripts/review-account.ts apps/api/src/scripts/partner-oauth-client.ts apps/api/src/scripts/replay-tick.ts apps/api/src/scripts/import-cz-us-roster.ts apps/api/src/scripts/eu-completion-tick.ts apps/api/src/scripts/eu-completion-control.ts apps/api/src/scripts/redact-case-law-decision.ts apps/api/src/scripts/plan-decision-body-restoration.ts apps/api/src/scripts/case-law-raw-layout.ts apps/api/src/scripts/complete-sk-us-raw.ts apps/api/src/scripts/load-bulk-case-law-part.ts apps/api/src/scripts/link-source-twins.ts apps/api/src/scripts/sk-court-index-report.ts apps/api/src/scripts/sk-court-index-load.ts apps/api/src/scripts/link-superseded-index-decisions.ts apps/api/src/scripts/decision-analysis-candidates.ts apps/api/src/scripts/decision-analysis-input.ts apps/api/src/scripts/decision-analysis-save.ts apps/api/src/scripts/repair-publisher-absent-text.ts apps/api/src/scripts/repair-cz-ns-court.ts apps/api/src/scripts/repair-court-identity.ts apps/api/scripts/classify-citations.ts apps/api/src/scripts/apply-reviewed-citation-labels.ts apps/api/src/scripts/corpus-generation.ts apps/api/src/scripts/corpus-snippet-compare.ts apps/api/src/scripts/drain-pending-online-units.ts apps/api/src/scripts/advance-provision-extraction-revision.ts apps/api/src/scripts/image-smoke-model-ingress.ts apps/api/src/scripts/image-smoke.ts',
     bootCheck: {
       type: "docker-run",
       dockerfile: "apps/api/Dockerfile",
@@ -338,6 +338,16 @@ export const BUNDLED_CONSUMERS = [
     file: "apps/api/Dockerfile",
     command:
       "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming ocr-searchable-pdf-worker.js apps/api/src/lib/ocr-searchable-pdf-worker.ts",
+    bootCheck: {
+      type: "none",
+      reason:
+        "This operator or worker entrypoint is packaged for runtime dispatch and is not booted by CI.",
+    },
+  },
+  {
+    file: "apps/api/Dockerfile",
+    command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming document-mask-worker.js apps/api/src/lib/files/document-mask-worker.ts",
     bootCheck: {
       type: "none",
       reason:
@@ -561,6 +571,16 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "scripts/mcp-app-build-inputs.ts",
+    command:
+      "Bun.build(entrypoints: BUILD_SCRIPTS.map((file) => path.join(root, file)))",
+    bootCheck: {
+      type: "none",
+      reason:
+        "Reads the import graph of the build scripts; the output is never run.",
+    },
+  },
+  {
     file: "packages/start-runtime/package.json",
     command:
       "bun build src/runtime.ts src/local-module-loader.ts src/test-request.ts --root=src --outdir=dist --target=bun --packages=external --dts --splitting",
@@ -593,7 +613,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "packages/anonymize-chat/package.json",
     command:
-      "bun build src/index.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
+      "bun build src/index.ts src/listed-terms.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",

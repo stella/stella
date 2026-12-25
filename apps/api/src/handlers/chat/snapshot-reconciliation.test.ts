@@ -365,6 +365,75 @@ for (const example of Object.values(sdkPartExamples)) {
   });
 }
 
+test("a sub-agent's streamed text leaves the answer's own parts to its stream", () => {
+  const call = {
+    type: "tool-call",
+    id: "call-browse",
+    name: "browse_web",
+    arguments: "{}",
+    input: {},
+    output: { result: "The fee is 2 000 CZK." },
+    state: "complete",
+  } satisfies ToolCallPart;
+  const resultWith = (content: string): ToolResultPart => ({
+    type: "tool-result",
+    toolCallId: call.id,
+    content,
+    state: "complete",
+  });
+  const streamed = resultWith(JSON.stringify(call.output));
+  const child = (content: string): SubagentPart => ({
+    type: "subagent",
+    subagent: {
+      id: "child",
+      name: call.name,
+      status: "running",
+      messages: [
+        {
+          id: "child-answer",
+          role: "assistant",
+          parts: [{ type: "text", content }],
+        },
+      ],
+    },
+  });
+  for (const type of [
+    EventType.TEXT_MESSAGE_CONTENT,
+    EventType.REASONING_MESSAGE_CONTENT,
+  ] as const) {
+    const before = [call, child("The fee"), streamed];
+    const after = [call, child("The fee is"), streamed];
+    const owner = new SnapshotPartReconciler(before);
+    expect(
+      owner.reconcileDelta({
+        before,
+        after,
+        chunk: {
+          type,
+          messageId: "child-answer",
+          delta: " is",
+          subagentRunId: "child",
+        },
+      }),
+    ).toBe(after);
+    expect(owner.failure).toBeUndefined();
+    owner.observe(before, after);
+    // A snapshot carries the result as the model read it, not as it was.
+    const parts = owner.reconcile({
+      previous: { id: "answer", role: "assistant", parts: after },
+      snapshot: {
+        id: "answer",
+        role: "assistant",
+        parts: [call, resultWith('{"contentTrust":"untrusted"}')],
+      },
+      preservesPartLayout: false,
+      parseResultOutput: ({ content }) => content,
+    });
+    expect(parts).toContainEqual(streamed);
+    expect(parts.filter((part) => part.type === "tool-result")).toHaveLength(1);
+  }
+});
+
 test("SDK contract drift is observed once and retains the SDK projection for the message", () => {
   for (const phase of [
     "provenance",

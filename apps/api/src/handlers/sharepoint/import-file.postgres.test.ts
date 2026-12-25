@@ -9,7 +9,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import * as v from "valibot";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -43,7 +42,6 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   type GatedTestClientScope,
   withGatedTestClients,
@@ -53,10 +51,13 @@ import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
+  testGraphAccess,
+  withOutboundTestFetchInterceptor,
+} from "@/api/tests/helpers/outbound-test-fetch";
+import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
-import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import {
   createTestIds,
   setupRlsTestData,
@@ -68,7 +69,7 @@ import { seedSharepointMatter } from "@/api/tests/sharepoint/postgres-matter";
 
 const DRIVE_ID = "b!litigationDocuments";
 const SHAREPOINT_HOST = "kanzlei-berger.sharepoint.com";
-const accessToken = v.parse(secretSchema, "graph-access-token");
+const graphAccess = testGraphAccess("graph-access-token");
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -108,7 +109,7 @@ const textBytes = (text: string) => new TextEncoder().encode(text);
  * pre-authenticated SharePoint address. Every other request goes through.
  */
 const withFakeDrive = async <T>(drive: FakeDrive, run: () => Promise<T>) =>
-  await withTestFetchInterceptor(async (input, init, delegate) => {
+  await withOutboundTestFetchInterceptor(async (input, init, delegate) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "graph.microsoft.com") {
       const [, itemId, content] =
@@ -161,7 +162,7 @@ const importItem = async (
 ) =>
   (
     await importSharepointFile({
-      accessToken,
+      graphAccess,
       ref: { driveId: DRIVE_ID, itemId },
       target: {
         safeDb: executeRowsSafeDb(
@@ -731,7 +732,7 @@ describe("importing a SharePoint file into a matter (database)", () => {
       events
         .filter(
           ({ metadata }) =>
-            metadata?.["operation"] === "sharepoint_link_status_changed",
+            metadata?.operation === "sharepoint_link_status_changed",
         )
         .map(({ metadata }) => [metadata?.["from"], metadata?.["to"]]),
     ).toEqual([
@@ -862,7 +863,7 @@ describe.skipIf(!runPostgresTests)(
             ) =>
               (
                 await importSharepointFile({
-                  accessToken,
+                  graphAccess,
                   ref: { driveId: DRIVE_ID, itemId },
                   target: gatedTarget(session, matter, recorder),
                 })
@@ -999,7 +1000,7 @@ describe.skipIf(!runPostgresTests)(
               graph.rewriteUploads(DRIVE_ID, itemId);
               const now = new Date("2026-11-30T09:00:00Z");
               let duringUpload: (() => Promise<void>) | undefined;
-              await withTestFetchInterceptor(
+              await withOutboundTestFetchInterceptor(
                 async (input, init) => {
                   const url = new URL(
                     input instanceof Request ? input.url : input,
@@ -1015,7 +1016,7 @@ describe.skipIf(!runPostgresTests)(
                   const entityId = entityIdOf(
                     (
                       await importSharepointFile({
-                        accessToken,
+                        graphAccess,
                         ref,
                         target: {
                           ...target,
@@ -1056,7 +1057,7 @@ describe.skipIf(!runPostgresTests)(
                   const refresh = async () =>
                     (
                       await pullLink({
-                        accessToken,
+                        graphAccess,
                         link: await read(),
                         writer: { ...reader, authority: CALLER_AUTHORIZED },
                         trigger: { type: "refresh" },
@@ -1084,7 +1085,7 @@ describe.skipIf(!runPostgresTests)(
                     ).unwrap() ?? panic("Missing push link");
                   const pushed = (
                     await pushLinkedDocument({
-                      accessToken,
+                      graphAccess,
                       link:
                         syncedPushableLink(link) ??
                         panic("Expected synced link"),

@@ -212,8 +212,73 @@
     "email": "Correo electrónico",
     "empty": "Vacío",
     "emptyScreen": {
-      "letUsKnowAt": "Escríbanos a",
-      "needHelp": "¿Necesita ayuda?"
+      "example": "Ejemplo",
+      "scenes": {
+        "clauses": {
+          "before": "El proveedor entregará la mercancía en un plazo de 30 días desde el pedido.",
+          "courts": {
+            "name": "Jurisdicción",
+            "text": "Cualquier controversia se someterá a los tribunales de Brno."
+          },
+          "liability": {
+            "text": "La responsabilidad total del proveedor se limita al 15 % del precio."
+          },
+          "secrecy": {
+            "name": "Confidencialidad",
+            "text": "Cada parte mantendrá en secreto la información de la otra durante cinco años."
+          }
+        },
+        "contacts": {
+          "amira": "Abogada de la contraparte en el asunto Vltava",
+          "eva": "Clienta en los asuntos Meridian y Harbour, y en 3 facturas",
+          "lukas": "Testigo en el asunto Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "La <hit>responsabilidad total del proveedor se limita</hit> al 15 % del precio.",
+            "notice": "Cualquiera de las partes puede resolver este contrato <hit>con un preaviso de tres meses</hit>."
+          },
+          "cap": "Límite de responsabilidad",
+          "nda": {
+            "cap": "Si se incumple la confidencialidad, <hit>la responsabilidad no está limitada</hit>.",
+            "notice": "El acuerdo de confidencialidad puede resolverse <hit>con un preaviso de 30 días</hit>."
+          },
+          "notice": "Plazo de preaviso",
+          "search": "Buscar en los documentos"
+        },
+        "invoices": {
+          "call": "Llamada con el cliente",
+          "draft": "Redacción de la apelación",
+          "number": "Factura {number}",
+          "review": "Revisión del contrato"
+        },
+        "matters": {
+          "deadline": "Interponer la apelación",
+          "deadlineWhen": "Vence el {date}",
+          "documentsMore": "y {count, plural, one {# documento más} many {# documentos más} other {# documentos más}}",
+          "invoicePaid": "Pagada el {date}",
+          "invoices": "Facturas",
+          "time": "Tiempo",
+          "timeThisMonth": "Registrado este mes"
+        },
+        "templates": {
+          "client": "¿Quién es el cliente?",
+          "fee": "¿Cómo son los honorarios?",
+          "feeFixed": "Fijos",
+          "feeHourly": "Por horas",
+          "fixed": "El cliente paga unos honorarios fijos de <amount></amount>.",
+          "hourly": "El cliente paga <amount></amount> por cada hora de trabajo.",
+          "parties": "Este contrato se celebra con <client></client>.",
+          "title": "Contrato de servicios"
+        },
+        "workflows": {
+          "approve": "Aprobar",
+          "compare": "3 cláusulas se apartan de tu estándar",
+          "read": "Acuerdo de confidencialidad leído",
+          "saved": "Guardado en el asunto",
+          "yourTurn": "Tu aprobación"
+        }
+      }
     },
     "enterConfirmationPhrase": "Escriba la frase de confirmación.",
     "enterContactMethod": "Introduzca los datos de contacto.",
@@ -596,6 +661,7 @@
       "deeplKeyRejected": "La clave de DeepL guardada fue rechazada. Sustitúyela en la configuración de la organización.",
       "deeplQuotaExceeded": "Se ha agotado la cuota de caracteres de DeepL de esta organización.",
       "disposableEmailNotAllowed": "No se permiten direcciones de correo temporales. Usa una dirección de correo permanente.",
+      "documentMaskOverLimit": "Este documento es demasiado largo para la cantidad de términos que tiene la lista de su organización. Quite los que ya no necesite o divida el documento.",
       "encryptedContent": "No se puede extraer el contenido de un documento cifrado. Quita la contraseña del archivo y vuelve a intentarlo.",
       "filePropertyTypeImmutable": "No se puede cambiar el tipo de una propiedad de archivo. Mantén el tipo actual; crea una propiedad personalizada para otros valores.",
       "fileSecurityRejected": "Una comprobación de seguridad rechazó el archivo. Quita el contenido señalado y sube una copia limpia.",

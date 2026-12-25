@@ -543,6 +543,8 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
     "an authorization check from its table",
   "apps/api/src/handlers/chat/local-run-chunks.ts: [CHAT_LOCAL_RUN_MODEL_METADATA_KEY]:reportedModel":
     "chunk metadata, whose binding shares its name with a called function",
+  "apps/api/src/handlers/organization-settings/feature-enrolments/unenrol.ts: FEATURE_TURNED_OFF[featureId]":
+    "what follows a turned-off feature, from its table",
   "apps/api/src/handlers/outbound-actions/confirm.ts: executors[action.kind]":
     "an outbound action executor from its table",
   "apps/api/src/lib/templates/configure-field-input.ts: atDefault[property]":

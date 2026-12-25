@@ -141,6 +141,96 @@ const earlySideEffects = (file: string, sourceText: string): Offender[] => {
   return offenders;
 };
 
+// A replayable handler runs inside the transaction of its receipt, so a job it
+// queues directly can reach a worker before the rows it names.
+const REPLAYABLE = /idempotency: \{\s*type: "replay"/u;
+const OWNS_A_QUEUE =
+  /from "@\/api\/lib\/(?:bullmq-queue|queue\/document-run-queue)"/u;
+const COMMITTED_HANDOFF = /^handoffCommitted\w+$/u;
+
+/** The enqueue functions of every module that owns a job queue. */
+const queueFunctions = (sources: readonly string[]): ReadonlySet<string> =>
+  new Set(
+    sources
+      .filter((sourceText) => OWNS_A_QUEUE.test(sourceText))
+      .flatMap((sourceText) =>
+        [...sourceText.matchAll(/^export const (enqueue\w+)/gmu)].flatMap(
+          ([, name]) => (name === undefined ? [] : [name]),
+        ),
+      ),
+  );
+
+const referencedName = (node: Node | null | undefined): string | undefined => {
+  if (node?.type === "Identifier") {
+    return node.name;
+  }
+  return node?.type === "MemberExpression" &&
+    !node.computed &&
+    node.property.type === "Identifier"
+    ? node.property.name
+    : undefined;
+};
+
+/** The names a declaration gives a function it does not call. */
+const renaming = (
+  node: Node,
+  ancestors: readonly Node[],
+): { from: string | undefined; to: string | undefined } | undefined => {
+  if (node.type === "VariableDeclarator") {
+    return { from: referencedName(node.init), to: boundName(node.id) };
+  }
+  if (node.type === "AssignmentPattern") {
+    return { from: referencedName(node.right), to: boundName(node.left) };
+  }
+  if (node.type === "ImportSpecifier") {
+    return { from: referencedName(node.imported), to: node.local.name };
+  }
+  if (node.type === "Property" && ancestors.at(-1)?.type === "ObjectPattern") {
+    return { from: referencedName(node.key), to: boundName(node.value) };
+  }
+  return undefined;
+};
+
+/**
+ * Every job a replayable handler queues without waiting for the commit, under
+ * the name of its queue function or a local name for it.
+ *
+ * Unseen: a wrapper in another module that queues under a name of its own, and
+ * a config that writes another key before `type: "replay"`.
+ */
+const earlyJobs = (
+  file: string,
+  sourceText: string,
+  queues: ReadonlySet<string>,
+): Offender[] => {
+  const parsed = parseSource(file, sourceText);
+  const offenders: Offender[] = [];
+  const renamed = new Set<string>();
+  const queuesJob = (name: string) =>
+    queues.has(name) || renamed.has(name) || COMMITTED_HANDOFF.test(name);
+  walk(parsed.program, (node, ancestors) => {
+    const { from, to } = renaming(node, ancestors) ?? {};
+    if (from !== undefined && to !== undefined && queuesJob(from)) {
+      renamed.add(to);
+    }
+  });
+  walk(parsed.program, (node, ancestors) => {
+    const name = calleeName(node);
+    if (
+      name !== undefined &&
+      queuesJob(name) &&
+      !ancestors.map(calleeName).includes(OWNER)
+    ) {
+      offenders.push({
+        file,
+        line: parsed.locate(node.start).line,
+        reason: `${name} is called outside ${OWNER}`,
+      });
+    }
+  });
+  return offenders;
+};
+
 const sourceFiles = (): string[] =>
   [
     ...new Bun.Glob("src/**/*.ts").scanSync({ cwd: apiRoot }),
@@ -211,6 +301,62 @@ describe("post-commit side effect census", () => {
     });
     expect(
       offenders.map(({ file, line, reason }) => `${file}:${line} ${reason}`),
+    ).toEqual([]);
+  });
+
+  test("fixtures prove an early job fails the census", () => {
+    const queues = queueFunctions([
+      `import { createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
+export const enqueueLeaseRun = async () => {};`,
+      `export const enqueueLeaseSearchRepairs = async () => {};`,
+    ]);
+    const early = (sourceText: string) =>
+      earlyJobs("fixture.ts", sourceText, queues).map(({ reason }) => reason);
+    expect(
+      early(`await Result.tryPromise(async () => await enqueueLeaseRun(run));`),
+    ).toEqual([`enqueueLeaseRun is called outside ${OWNER}`]);
+    expect(early(`await handoffCommittedLeaseRun(run);`)).toEqual([
+      `handoffCommittedLeaseRun is called outside ${OWNER}`,
+    ]);
+    expect(
+      early(`afterCommit(() => {
+        detached(async () => await handoffCommittedLeaseRun(run), "a.b");
+      });
+      await enqueueLeaseSearchRepairs(tx, [id]);`),
+    ).toEqual([]);
+    for (const naming of [
+      `const start = ({ handoff = handoffCommittedLeaseRun } = {}) =>`,
+      `const start = ({ enqueueLeaseRun: handoff }) =>`,
+      `const handoff = queue.enqueueLeaseRun; const start = () =>`,
+      `import { enqueueLeaseRun as handoff } from "./queue"; const start = () =>`,
+    ]) {
+      expect(early(`${naming} handoff(run);`)).toEqual([
+        `handoff is called outside ${OWNER}`,
+      ]);
+      expect(early(`${naming} afterCommit(() => handoff(run));`)).toEqual([]);
+    }
+  });
+
+  test("a replayable handler queues its jobs after its writes commit", () => {
+    const sources = new Map(
+      sourceFiles().map((file) => [
+        file,
+        readFileSync(path.join(apiRoot, file), "utf-8"),
+      ]),
+    );
+    const queues = queueFunctions([...sources.values()]);
+    expect(queues).toContain("enqueueFactExtractionRun");
+    expect(queues).toContain("enqueueListVerificationRun");
+    const replayable = [...sources].filter(([, sourceText]) =>
+      REPLAYABLE.test(sourceText),
+    );
+    expect(replayable.length).toBeGreaterThan(0);
+    expect(
+      replayable.flatMap(([file, sourceText]) =>
+        earlyJobs(file, sourceText, queues).map(
+          ({ line, reason }) => `${file}:${line} ${reason}`,
+        ),
+      ),
     ).toEqual([]);
   });
 });

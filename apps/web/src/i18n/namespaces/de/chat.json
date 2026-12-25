@@ -428,6 +428,12 @@
     "extractingContent": "Inhalt wird extrahiert…",
     "fileThreadRebound": "Der Chat zu dieser Datei wurde bereits in einer anderen Sitzung gestartet. Ihre Nachricht wurde beibehalten; senden Sie sie erneut.",
     "fileTooLarge": "Datei überschreitet das Limit von {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {# Datei wurde nicht hinzugefügt} other {# Dateien wurden nicht hinzugefügt}}",
+      "tooLarge": "Eine Datei darf höchstens {maxSize} groß sein.",
+      "tooMany": "Eine Nachricht kann höchstens {count} Dateien enthalten.",
+      "unreadable": "stella kann diesen Dateityp nicht lesen."
+    },
     "focusSuggestion": "Vorschlag fokussieren: {topic}",
     "folioCitationFallback": "S. {n}",
     "forkFromHere": "Ab hier einen neuen Chat starten",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Diese Akte ist nicht verfügbar",
       "older": "Älter",
-      "previous7Days": "Vorherige 7 Tage"
+      "previous7Days": "Vorherige 7 Tage",
+      "search": "Chats durchsuchen"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop wurde auf Ihrem Computer neu verknüpft, daher wurde diese Antwort angehalten. Senden Sie sie erneut.",
       "errorRestoring": "Ihr Computer macht noch Dateiänderungen rückgängig. Senden Sie dies gleich noch einmal.",
       "errorToolsUnavailable": "Der Coding-Agent auf Ihrem Computer konnte keine Verbindung zu den Werkzeugen von stella herstellen, daher wurde diese Antwort nicht ausgeführt. Prüfen Sie, ob Ihr Computer stella erreichen kann, und versuchen Sie es erneut.",
+      "errorTurnedOff": "„Agenten auf Ihrem Computer“ wurde ausgeschaltet, daher wurde der Agent beendet. Schalten Sie die Option in den Einstellungen ein und versuchen Sie es erneut.",
       "errorUnavailable": "Ihr Computer hat die Bearbeitung dieser Antwort beendet. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
+      "errorUnlinked": "Ihr Computer wurde von stella getrennt, daher wurde der Agent darauf beendet. Verbinden Sie ihn in stella desktop wieder und versuchen Sie es erneut.",
       "filesNotShared": "Dateien, die nicht geteilt werden konnten, bleiben auf Ihrem Computer: {fileNames}",
       "folderApprovalDescription": "Erlauben Sie {harness}, im Ordner „{folder}“ auf Ihrem Computer zu arbeiten. Der Agent kann dort Dateien lesen, ändern und löschen, und angehängte Dateien werden dorthin kopiert.",
       "folderApprove": "In {folder} erlauben",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Diese Nachricht enthält keinen Text zum Senden. Geben Sie Ihre Frage ein oder hängen Sie eine Datei an und senden Sie die Nachricht dann.",
     "sendErrorModelUnavailable": "Das konfigurierte KI-Modell ist nicht mehr verfügbar. Bitten Sie Ihren Arbeitsbereichs-Admin, das Modell in den Organisationseinstellungen zu aktualisieren.",
     "sendErrorNotStarted": "Die Unterhaltung ist noch beschäftigt. Warten Sie einen Moment und versuchen Sie es erneut.",
+    "sendErrorPdfHiddenText": "Ein PDF enthält Text, den Sie nicht sehen können, und stella konnte ihn nicht weglassen. Bitten Sie um eine bereinigte Kopie oder senden Sie Ihre Nachricht ohne die Datei.",
     "sendErrorPreparationFailed": "Ihre Nachricht konnte nicht vorbereitet werden. Öffnen Sie den Chat erneut und versuchen Sie es noch einmal.",
     "sendErrorProviderBilling": "Der KI-Anbieter hat ein Abrechnungsproblem gemeldet. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorProviderCredentialsRejected": "Der KI-Anbieter hat die hinterlegten Zugangsdaten abgelehnt. Bitten Sie Ihren Arbeitsbereichs-Admin, den API-Schlüssel in den Organisationseinstellungen zu prüfen.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "von {source}",
       "sources": "Quellen",
       "toggleDescription": "Dem Modell erlauben, in dieser Unterhaltung im öffentlichen Web zu suchen und Seiten zu lesen.",
-      "toggleLabel": "Websuche",
       "toggleOff": "Websuche ausschalten",
       "toggleOn": "Websuche einschalten"
     },

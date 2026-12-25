@@ -65,6 +65,7 @@ import {
   FAKE_STELLA_SERVER,
   FAKE_STELLA_STEPS,
 } from "../../../scripts/fake-stella-turn";
+import { createHeldDeadlines } from "../../../scripts/held-deadlines";
 import {
   codexEnvironment,
   codexOnPath as codex,
@@ -138,11 +139,13 @@ const capacityRetryRecording = () => {
 
 const FAST_CAPACITY_RETRY = capacityRetryRecording().capacityRetry;
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 20_000;
+
 const harnessFor = (
   scenario: FakeScenario,
   capacityRetry = FAST_CAPACITY_RETRY,
   environment: Readonly<Record<string, string>> = {},
-  requestTimeoutMs = 10_000,
 ) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-codex-adapter-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -151,6 +154,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(codexHome);
   mkdirSync(workspaceDir);
+  const deadlines = createHeldDeadlines();
   const adapter = createCodexHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_SERVER, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -163,7 +167,9 @@ const harnessFor = (
     },
     clientVersion: "0.0.1",
     gracePeriodMs: 1000,
-    requestTimeoutMs,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+    scheduleRequestTimeout: deadlines.schedule,
     capacityRetry,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
@@ -182,6 +188,13 @@ const harnessFor = (
       const entry: { received?: ReceivedMessage } = JSON.parse(line);
       return entry.received === undefined ? [] : [entry.received];
     });
+  /** See `createHeldDeadlines`. */
+  const missDeadline = async (request: string, timesRead: number) =>
+    await deadlines.miss(request, timesRead, () =>
+      received().flatMap(({ id, method }) =>
+        id === undefined || method === undefined ? [] : [method],
+      ),
+    );
   const startup = () => {
     const first: {
       startup: {
@@ -206,6 +219,7 @@ const harnessFor = (
     workspaceDir,
     logPath,
     received,
+    missDeadline,
     startup,
     launches,
   };
@@ -349,12 +363,31 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  // timeout: six launches of the fake, each a real process.
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const scenario of ["slow_first_start", "slow_first_thread"] as const) {
-      const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {}, 2000);
-      const started = await harness.adapter.startTurn(
+    for (const { scenario, unanswered, timeoutMs } of [
+      {
+        scenario: "slow_first_start",
+        unanswered: "initialize",
+        timeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+      },
+      {
+        scenario: "slow_first_account",
+        unanswered: "account/read",
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      },
+      {
+        scenario: "slow_first_thread",
+        unanswered: "thread/start",
+        timeoutMs: STARTUP_REQUEST_TIMEOUT_MS,
+      },
+    ] as const) {
+      const harness = harnessFor(scenario);
+      const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
+      expect(await harness.missDeadline(unanswered, 1)).toBe(timeoutMs);
+      const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
       }
@@ -367,7 +400,7 @@ describe("Codex adapter over a stdio app-server", () => {
         harness.received().filter(({ method }) => method === "turn/start"),
       ).toHaveLength(1);
     }
-  });
+  }, 30_000);
 
   test("runs with the stella-owned CODEX_HOME in the workspace and sends the MCP bearer only over stdio", async () => {
     const { events, received, startup, codexHome, workspaceDir } =

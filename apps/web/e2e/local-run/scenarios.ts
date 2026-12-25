@@ -233,6 +233,8 @@ const TOOLS = {
   save_site_notes: TOOL_OPEN,
   search_memory: TOOL_OPEN,
   remember: TOOL_OPEN,
+  search_library: TOOL_OPEN,
+  read_library_section: TOOL_OPEN,
   list_time_entries: TOOL_OPEN,
   resolve_rate: TOOL_OPEN,
   list_invoices: TOOL_OPEN,
@@ -318,6 +320,12 @@ const CHAT = {
     codex: PROVEN,
     "claude-code": PROVEN,
     antigravity: NO_STAND_IN,
+  },
+  /** An organization without an AI key: nothing in the cloud answers. */
+  "no-cloud-model": {
+    codex: { ...PROVEN, cases: ["on-its-page", "beside-a-page"] },
+    "claude-code": HARNESS_INDEPENDENT,
+    antigravity: HARNESS_INDEPENDENT,
   },
   "model-menu": {
     codex: ASSERTED,

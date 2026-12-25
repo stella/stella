@@ -6,6 +6,7 @@ import {
   type RecapMessage,
 } from "@/api/handlers/chat/thread-recap-transcript";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -16,6 +17,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import type { ReadableStoredChat } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -63,6 +65,9 @@ type GenerateThreadRecapTextArgs = {
   messages: readonly RecapMessage[];
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
+  /** Which models may read the messages, as read together with them. */
+  storedChat: ReadableStoredChat;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   threadId: SafeId<"chatThread">;
@@ -90,6 +95,8 @@ export const generateThreadRecapText = async ({
   messages,
   organizationId,
   orgAIConfig,
+  orgAIConfigStatus,
+  storedChat,
   managedAIResidency,
   promptCachingEnabled,
   threadId,
@@ -121,6 +128,8 @@ export const generateThreadRecapText = async ({
         task: "short-text",
         serviceTier: "standard",
         orgAIConfig,
+        orgAIConfigStatus,
+        storedChat,
         managedAIResidency,
         organizationId,
         admission,

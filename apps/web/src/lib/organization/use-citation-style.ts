@@ -63,6 +63,7 @@ export const useCitationStyles = (): OwnCitationStyles | null => {
             }),
           ),
       ),
+    meta: { showsAhead: [{ queryKey: options.queryKey, exact: true }] },
     onMutate: async (style) => {
       await queryClient.cancelQueries({ queryKey: options.queryKey });
       showPick(style);

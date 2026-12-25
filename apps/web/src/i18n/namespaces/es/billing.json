@@ -259,6 +259,7 @@
       "deleteDraftTitle": "¿Eliminar este borrador de factura?",
       "dueDate": "Fecha de vencimiento",
       "editInvoice": "Editar factura",
+      "emptyDescription": "Convierte en factura el tiempo registrado en este asunto.",
       "export": {
         "accounting": "Importación contable",
         "eBilling": "Facturación electrónica",
@@ -286,7 +287,6 @@
       "markSent": "Marcar como enviada",
       "newAdvance": "Nueva factura de anticipo",
       "noEntries": "No hay registros vinculados a esta factura",
-      "noInvoices": "Aún no hay facturas",
       "paidAt": "Pagada el",
       "payments": {
         "amountTooHigh": "El importe supera el pendiente de {amount}.",
@@ -475,7 +475,6 @@
       "firstTableIsDefault": "La primera tabla de tarifas del asunto es la predeterminada.",
       "hourlyRate": "Tarifa por hora",
       "logNonBillable": "Registrar como no facturable",
-      "manageRateCards": "Gestionar tarifarios",
       "noRateCards": "Aún no hay tarifarios",
       "noRateEntries": "Aún no hay entradas de tarifa",
       "noRateFound": "Sin tarifa configurada",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Las facturas de este vendedor cobran IVA. Desactívelo para una persona registrada que tiene número de IVA pero no es sujeto pasivo.",
       "vatPayerRequiresVatId": "Indique el número de IVA para emitir facturas como sujeto pasivo de IVA."
     },
-    "settingsTitle": "Facturación",
     "split": {
       "addSplit": "Añadir reparto",
       "percentValue": "{value}%",
@@ -588,7 +586,6 @@
       "actionCount": "{count, plural, one {# acción} many {# acciones} other {# acciones}}",
       "activeVsLogged": "{active} de actividad · {logged} registrados",
       "alreadyCovered": "Ya cubierto por tiempo registrado",
-      "chatEvidence": "{count, plural, one {# mensaje} many {# mensajes} other {# mensajes}} en «{title}»",
       "engagedTime": "{duration} de actividad",
       "keyboardHint": "Enter acepta, E edita antes de aceptar, Supr descarta",
       "privacyNote": "Solo tú puedes ver estas sugerencias. No se registra nada hasta que la aceptas.",
@@ -599,22 +596,38 @@
       "checkRate": "Compruebe la tarifa por hora y la moneda."
     },
     "timeReport": {
-      "billableHours": "Horas facturables",
-      "billableShare": "Porcentaje facturable",
-      "change": "Cambio: {value}",
-      "changePoints": "Cambio en puntos porcentuales: {value}",
+      "billableShare": "{share} facturable",
+      "buckets": {
+        "month": "Meses",
+        "week": "Semanas"
+      },
       "collapse": "Contraer {name}",
-      "empty": "Registra tiempo para completar este informe.",
+      "columns": "Mostrar el tiempo por",
+      "comparison": {
+        "custom": {
+          "less": "{duration} menos que en los días anteriores",
+          "more": "{duration} más que en los días anteriores"
+        },
+        "week": {
+          "less": "{duration} menos que la semana anterior",
+          "more": "{duration} más que la semana anterior"
+        }
+      },
+      "empty": "Nadie ha registrado tiempo en este periodo.",
       "expand": "Expandir {name}",
+      "groupBy": "Agrupar el tiempo por",
       "internal": "Interno",
-      "pendingEntries": "Pendiente de aprobación",
+      "notInvoiced": "aún sin facturar",
       "period": "Periodo",
-      "privacy": "Este informe solo utiliza registros de tiempo guardados. La actividad del escritorio permanece en cada dispositivo.",
+      "privacy": "Solo se muestra el tiempo registrado. La actividad de la aplicación de escritorio permanece en el ordenador de cada persona.",
+      "recordedBy": "{count, plural, one {registrado por # persona} many {registrado por # personas} other {registrado por # personas}}",
+      "review": "{count, plural, one {Revisar # registro pendiente} many {Revisar # registros pendientes} other {Revisar # registros pendientes}}",
       "title": "Informe de tiempo del equipo",
       "tooLargeToLoad": "Este informe es demasiado grande para cargarlo. Acorta el intervalo o muestra semanas o meses como columnas.",
       "tooManyCells": "Este informe es demasiado grande para mostrarlo aquí. Acorta el intervalo, muestra semanas o meses como columnas o expórtalo como CSV.",
       "total": "Total general",
-      "unbilledValue": "Valor facturable sin facturar"
+      "waiting": "{count, plural, one {# registro espera aprobación} many {# registros esperan aprobación} other {# registros esperan aprobación}}",
+      "waitingForOthers": "{count, plural, one {# registro espera la aprobación de otra persona} many {# registros esperan la aprobación de otra persona} other {# registros esperan la aprobación de otra persona}}"
     },
     "timerActive": "Temporizador en marcha",
     "timesheets": "Hojas de horas",
@@ -625,19 +638,21 @@
       "addSlovakia": "Añadir tipos de Eslovaquia",
       "archiveConfirm": "¿Archivar este tipo de IVA? Ya no estará disponible para nuevos documentos.",
       "code": "Código del tipo",
-      "current": "Tipo vigente",
-      "description": "Gestiona los tipos y sus períodos de validez.",
+      "description": "Los tipos de IVA que puedes aplicar en una factura.",
       "edit": "Editar tipo de IVA",
-      "empty": "No hay tipos de IVA.",
-      "future": "Tipo futuro",
+      "empty": "Añade los tipos habituales de tu país o escribe los tuyos.",
       "invalidPeriod": "Elige fechas válidas con la fecha final posterior a la inicial.",
       "invalidRate": "Introduce un porcentaje no negativo con un máximo de dos decimales.",
       "name": "Nombre del tipo",
-      "openEnded": "Sin fecha final",
       "overlap": "Los períodos de validez del mismo código de tipo no pueden solaparse.",
-      "past": "Tipo anterior",
+      "period": {
+        "current": "Se aplica desde el {from}",
+        "ending": "Se aplica desde el {from} y deja de aplicarse el {to}",
+        "future": "Empieza a aplicarse el {from}",
+        "past": "Ya no se aplica desde el {to}"
+      },
       "periodHelp": "La fecha inicial se incluye; la fecha final se excluye. Deja la fecha final vacía para un período abierto.",
-      "presetResult": "Añadidos: {added}; omitidos: {skipped}.",
+      "presetResult": "{added, plural, one {# tipo añadido.} many {# tipos añadidos.} other {# tipos añadidos.}} {skipped, plural, =0 {} one {# ya estaba aquí.} many {# ya estaban aquí.} other {# ya estaban aquí.}}",
       "rate": "Porcentaje de IVA",
       "title": "Tipos de IVA",
       "validFrom": "Válido desde",
@@ -721,7 +736,7 @@
       "personal": "Personal",
       "work": "Trabajo"
     },
-    "emptyDescription": "Cree contactos una vez y reutilícelos en asuntos, partes y datos de facturación.",
+    "emptyDescription": "Las personas y empresas con las que trabaja. Introdúzcalas una sola vez y úselas en sus asuntos y facturas.",
     "emptyTitle": "Cree su primer contacto",
     "emptyVideoLabel": "Vista general de contactos",
     "exportFailed": "No se pudieron exportar los contactos.",

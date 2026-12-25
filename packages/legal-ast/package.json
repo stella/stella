@@ -243,6 +243,10 @@
       "types": "./src/statute-list.ts",
       "import": "./src/statute-list.ts"
     },
+    "./text-gap": {
+      "types": "./src/text-gap.ts",
+      "import": "./src/text-gap.ts"
+    },
     "./text-sanitize": {
       "types": "./src/text-sanitize.ts",
       "import": "./src/text-sanitize.ts"

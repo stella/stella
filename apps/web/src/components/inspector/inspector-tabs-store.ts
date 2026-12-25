@@ -14,6 +14,7 @@ import {
   createInspectorTabsSlice,
   isGenericInspectorTab,
 } from "@/components/inspector/inspector-tabs-slice";
+import { dropMarkdownDraftsOfMissingTabs } from "@/components/inspector/markdown-drafts";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
 
 export type {
@@ -55,9 +56,9 @@ resolvedRouteIdsStore.subscribe(closeTabsOutsideResolvedRoutes);
 // the file is opened again.
 useInspectorTabsStore.subscribe((state, previousState) => {
   if (state.tabs !== previousState.tabs) {
-    useInspectorCommandStore
-      .getState()
-      .clearCommandsForMissingTabs(new Set(state.tabs.map((tab) => tab.id)));
+    const openTabIds = new Set(state.tabs.map((tab) => tab.id));
+    useInspectorCommandStore.getState().clearCommandsForMissingTabs(openTabIds);
+    dropMarkdownDraftsOfMissingTabs(openTabIds);
   }
 });
 

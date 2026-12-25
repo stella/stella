@@ -125,7 +125,10 @@ import {
 } from "./case-law-result-projections";
 import { decisionBodySourceProjection } from "./decision-body-source-projection";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
-import { statuteExpressionLabel } from "./legislation-result-projections";
+import {
+  statuteExpressionLabel,
+  statuteTextGapsProjection,
+} from "./legislation-result-projections";
 import {
   chatEntityRef,
   chatRef,
@@ -689,6 +692,37 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
   kind: v.string(),
   name: contentText(),
   fields: v.array(documentFieldProjection),
+  citationsStatus: v.optional(
+    v.picklist([
+      "not_indexed",
+      "none_found",
+      "indexed",
+      "maximum_reached",
+      "failed",
+    ]),
+  ),
+  citations: v.optional(
+    v.array(
+      v.strictObject({
+        kind: v.picklist(["decision", "provision"]),
+        rawText: contentText(),
+        start: v.number(),
+        end: v.number(),
+        page: v.nullable(v.number()),
+        resolution: v.picklist([
+          "resolved",
+          "unresolved",
+          "ambiguous",
+          "not_checked",
+        ]),
+        decisionId: v.nullable(passthroughId()),
+        eli: v.nullable(v.string()),
+        readerPath: v.nullable(v.string()),
+      }),
+    ),
+  ),
+  hasMoreCitations: v.optional(v.boolean()),
+  nextCitationsCursor: v.optional(v.nullable(passthroughId())),
   contentState: documentContentStateProjection,
   searchIndexState: documentSearchIndexStateProjection,
   versions: v.optional(v.array(documentVersionEntryProjection)),
@@ -2541,6 +2575,7 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),
+    ...statuteTextGapsProjection,
     // Present only where the source permits displaying wording but bars
     // derived AI use; the metadata, outline and versions still answer.
     textWithheldReason: v.optional(v.string()),

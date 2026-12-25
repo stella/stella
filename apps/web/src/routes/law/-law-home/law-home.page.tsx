@@ -22,6 +22,7 @@ import {
   LANDING_SECTION_HEADING_CLASS,
   LandingEmpty,
   LandingItemText,
+  LandingRowsPending,
 } from "@stll/ui/landing";
 
 import { publicLawAskScope } from "@/components/public-law-search";
@@ -123,10 +124,29 @@ export function LawHomePage() {
     publicCaseLawCountryFromParam(country) ??
     panic("The law route rendered without a launch-ready country.");
   // The same list Recent shows, so recording and listing share one query.
-  const { record: historyRecord } = useLawHistory({
-    filter: "all",
-    country: scope,
-  });
+  const {
+    importStatus: historyImport,
+    list: history,
+    record: historyRecord,
+    scope: historyOwner,
+  } = useLawHistory({ filter: "all", country: scope });
+  const hasHistory = history.status === "ready" && history.entries.length > 0;
+  // A reader who removes entries keeps the column for the visit: the last one
+  // must not take away the list they are working in.
+  const historyId =
+    historyOwner === null
+      ? null
+      : `${historyOwner.userId}:${historyOwner.organizationId}:${scope}`;
+  const [editedHistoryId, setEditedHistoryId] = useState<string | null>(null);
+  // Nothing searched or opened here yet: the column has nothing to say, so
+  // the others take its room. A failed read or import still says so. Only a
+  // known reader has a history, so nobody else sees one load.
+  const isHistoryUnused =
+    historyId === null ||
+    (history.status === "ready" &&
+      !hasHistory &&
+      editedHistoryId !== historyId &&
+      historyImport.type !== "error");
   const countryParam = toCaseLawCountryParam(scope);
   // The results page reads this jurisdiction's stored excerpt length too, so
   // the lookup below and the list it falls back to share one cached result set.
@@ -233,6 +253,12 @@ export function LawHomePage() {
             .slice(0, ACTS_PER_SHELF_SIDE)
             .map((item) => ({ item, side: "enteringIntoForce" as const })),
         ];
+  const hasShelfFailed =
+    shelfView.type === "error" ||
+    (shelfView.type === "items" && shelfView.refetchError !== undefined);
+  const hasNoSignals =
+    shelfView.type === "empty" ||
+    (shelfView.type === "items" && signalRows.length === 0 && !hasShelfFailed);
   const signalLine = (
     side: "enteringIntoForce" | "recentlyInForce",
     validFrom: string | null,
@@ -244,6 +270,34 @@ export function LawHomePage() {
     return side === "recentlyInForce"
       ? t("statutes.inForceSince", { date })
       : t("lawHome.inForceFrom", { date });
+  };
+  const signalRowsOf = (actsCountry: string) => {
+    if (signalRows.length === 0) {
+      return hasShelfFailed ? (
+        <LandingEmpty>{t("common.loadFailed")}</LandingEmpty>
+      ) : (
+        <LandingRowsPending label={t("common.loading")} />
+      );
+    }
+    return signalRows.map(({ item, side }) => (
+      <Link
+        className={LANDING_ROW_CLASS}
+        key={item.id}
+        params={createStatuteRouteParams({
+          country: actsCountry,
+          documentId: item.id,
+          eli: item.eli,
+          slug: item.slug,
+          version: null,
+        })}
+        to="/law/$country/statutes/$slug"
+      >
+        <StatuteSignalText
+          meta={signalLine(side, item.versionValidFrom)}
+          statute={item}
+        />
+      </Link>
+    ));
   };
 
   return (
@@ -273,7 +327,15 @@ export function LawHomePage() {
           status={<LawDatabaseStatus country={scope} />}
         />
       }
-      recent={<LawRecent country={scope} onSearch={rerunSearch} />}
+      recent={
+        isHistoryUnused ? null : (
+          <LawRecent
+            country={scope}
+            onEdit={() => setEditedHistoryId(historyId)}
+            onSearch={rerunSearch}
+          />
+        )
+      }
       topCourts={{
         heading: (
           <Link
@@ -286,38 +348,44 @@ export function LawHomePage() {
         ),
         rows: (
           <>
-            {topCourtRows.map(({ court, decision }) => {
-              const date =
-                decision.decisionDate === null
-                  ? null
-                  : formatDecisionDate(decision.decisionDate, format);
-              return (
-                <Fragment key={decision.id}>
-                  {decisionLinkElement({
-                    children: (
-                      <LandingItemText
-                        meta={date === null ? court : `${court} · ${date}`}
-                        title={decision.caseNumber}
-                      />
-                    ),
-                    className: LANDING_ROW_CLASS,
-                    params: createCaseLawDecisionRouteParams({
-                      caseNumber: decision.caseNumber,
-                      country: decision.country,
-                      court: decision.court,
-                      decisionId: decision.id,
-                      language: decision.language,
-                      languageAlternates: decision.languageAlternates,
-                      slug: decision.slug,
-                    }),
-                  })}
-                </Fragment>
-              );
-            })}
+            {/* On its own the column is as wide as the box, so each court's
+            decisions stand side by side; beside another they stack. */}
+            <div className="@container">
+              <div className="grid grid-cols-1 gap-1 @lg:grid-cols-2">
+                {topCourtRows.map(({ court, decision }) => {
+                  const date =
+                    decision.decisionDate === null
+                      ? null
+                      : formatDecisionDate(decision.decisionDate, format);
+                  return (
+                    <Fragment key={decision.id}>
+                      {decisionLinkElement({
+                        children: (
+                          <LandingItemText
+                            meta={date === null ? court : `${court} · ${date}`}
+                            title={decision.caseNumber}
+                          />
+                        ),
+                        className: LANDING_ROW_CLASS,
+                        params: createCaseLawDecisionRouteParams({
+                          caseNumber: decision.caseNumber,
+                          country: decision.country,
+                          court: decision.court,
+                          decisionId: decision.id,
+                          language: decision.language,
+                          languageAlternates: decision.languageAlternates,
+                          slug: decision.slug,
+                        }),
+                      })}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            </div>
             {/* What the corpus says about itself: every country it holds, the
             ones the public search cannot reach yet included. */}
             <Link
-              className="text-muted-foreground hover:text-foreground px-2 pt-2 text-xs underline underline-offset-2"
+              className="text-muted-foreground hover:text-foreground ps-8 pe-2 pt-2 text-xs underline underline-offset-2"
               to="/law/coverage"
             >
               {t("caseLaw.coverage.title")}
@@ -325,46 +393,22 @@ export function LawHomePage() {
           </>
         ),
       }}
-      signals={{
-        heading:
-          statuteCountry === null ? (
-            <span className={LANDING_SECTION_HEADING_CLASS}>
-              <LawHomeSignalsLabel />
-            </span>
-          ) : (
-            <Link
-              className={LANDING_SECTION_HEADING_CLASS}
-              params={{ country: statuteCountry }}
-              to="/law/$country/statutes"
-            >
-              <LawHomeSignalsLabel />
-            </Link>
-          ),
-        rows:
-          signalRows.length > 0 && statuteCountry !== null ? (
-            signalRows.map(({ item, side }) => (
-              <Link
-                className={LANDING_ROW_CLASS}
-                key={item.id}
-                params={createStatuteRouteParams({
-                  country: statuteCountry,
-                  documentId: item.id,
-                  eli: item.eli,
-                  slug: item.slug,
-                  version: null,
-                })}
-                to="/law/$country/statutes/$slug"
-              >
-                <StatuteSignalText
-                  meta={signalLine(side, item.versionValidFrom)}
-                  statute={item}
-                />
-              </Link>
-            ))
-          ) : (
-            <LandingEmpty>{t("lawHome.noSignals")}</LandingEmpty>
-          ),
-      }}
+      signals={
+        statuteCountry === null || hasNoSignals
+          ? null
+          : {
+              heading: (
+                <Link
+                  className={LANDING_SECTION_HEADING_CLASS}
+                  params={{ country: statuteCountry }}
+                  to="/law/$country/statutes"
+                >
+                  <LawHomeSignalsLabel />
+                </Link>
+              ),
+              rows: signalRowsOf(statuteCountry),
+            }
+      }
     />
   );
 }

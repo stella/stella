@@ -44,10 +44,16 @@ const STREAMDOWN_COMPONENTS = {
   a: (props: ComponentProps<"a">) => (
     <StreamdownMentionLink {...props} interactive={false} />
   ),
-  table: (props: Omit<ComponentProps<typeof ChatTableChart>, "cacheScope">) => (
+  table: (
+    props: Omit<
+      ComponentProps<typeof ChatTableChart>,
+      "cacheScope" | "threadId"
+    >,
+  ) => (
     <ChatTableChart
       {...props}
       cacheScope={["dev-active-organization", "dev-user"]}
+      threadId="00000000-0000-4000-8000-000000000001"
       requestPlan={requestPlan}
     />
   ),

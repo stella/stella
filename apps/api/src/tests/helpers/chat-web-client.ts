@@ -1,18 +1,18 @@
 import type { ContentPart } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { fileURLToPath } from "node:url";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { sleep } from "@stll/concurrency/sleep";
-import { withTimeout } from "@stll/concurrency/with-timeout";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { runInRequest } from "@stll/start-runtime/test-request";
 
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+import { API_TEST_WAIT_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // The browser side of a chat thread is the web app's own code, loaded from
 // `apps/web`: `createChatRuntime` (TanStack's `ChatClient` over its SSE
@@ -40,6 +40,10 @@ const WEB_CHAT_RUNTIME_URL = new URL(
 ).href;
 const WEB_CHAT_UI_TOOLS_URL = new URL(
   "../../../../web/src/components/chat/chat-ui-tools.ts",
+  import.meta.url,
+).href;
+const WEB_CHAT_SUBAGENT_PARTS_URL = new URL(
+  "../../../../web/src/components/chat/chat-subagent-parts.logic.ts",
   import.meta.url,
 ).href;
 const WEB_CHAT_USER_ACTIONS_URL = new URL(
@@ -197,6 +201,7 @@ type WebChatModules = {
     onError: (error: Error) => void;
     onFinish: () => void;
     reloadThread: () => void;
+    scheduleEmit?: (publish: () => void) => () => void;
   }) => WebChatRuntime;
   resetChatRequestStateForTests: () => void;
   sanitizeRunningToolCalls: (page: {
@@ -208,6 +213,11 @@ type WebChatModules = {
     message: { content: string | ContentPart[]; id: string },
     options?: { body?: { sendMode?: ChatSendMode | undefined } | undefined },
   ) => Promise<void>;
+  /** `chat-subagent-parts.logic.ts`: a message's parts, with those of each
+   *  sub-agent run that waits on the user. */
+  withWaitingSubagentRunParts: (
+    parts: UIMessage["parts"],
+  ) => UIMessage["parts"];
 };
 
 const hasFunction = <TName extends string>(
@@ -227,6 +237,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   }
   const runtime: unknown = await import(WEB_CHAT_RUNTIME_URL);
   const uiTools: unknown = await import(WEB_CHAT_UI_TOOLS_URL);
+  const subagentParts: unknown = await import(WEB_CHAT_SUBAGENT_PARTS_URL);
   const userActions: unknown = await import(WEB_CHAT_USER_ACTIONS_URL);
   const replay: unknown = await import(WEB_CHAT_REPLAY_URL);
   const queries: unknown = await import(WEB_CHAT_QUERIES_URL);
@@ -269,7 +280,8 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     !hasFunction(uiTools, "sanitizeRunningToolCalls") ||
     !hasFunction(uiTools, "isApprovalPart") ||
     !hasFunction(uiTools, "getAwaitedAssistantMessageId") ||
-    !hasFunction(uiTools, "isOpaquePersistedChatToolCallPart")
+    !hasFunction(uiTools, "isOpaquePersistedChatToolCallPart") ||
+    !hasFunction(subagentParts, "withWaitingSubagentRunParts")
   ) {
     return panic("The web chat modules no longer export the chat runtime");
   }
@@ -298,6 +310,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     resetChatRequestStateForTests: runtime.resetChatRequestStateForTests,
     sanitizeRunningToolCalls: uiTools.sanitizeRunningToolCalls,
     sendThreadChatMessage: runtime.sendThreadChatMessage,
+    withWaitingSubagentRunParts: subagentParts.withWaitingSubagentRunParts,
   });
   return loadedWebChat;
 };
@@ -325,7 +338,8 @@ export type LiveCard =
  * call is `complete` (`ask-user-card.tsx:164`). Either card offers its
  * controls only on the answer the page still waits on
  * (`getAwaitedAssistantMessageId`, the `isAwaitingUser` prop of both cards):
- * a later user message withdraws them. The web predicates are called, not
+ * a later user message withdraws them. A suspended sub-agent run shows the
+ * cards of its own calls the same way. The web predicates are called, not
  * copied.
  */
 export const cardsOf = (
@@ -334,6 +348,7 @@ export const cardsOf = (
     | "getAwaitedAssistantMessageId"
     | "isApprovalPart"
     | "isOpaquePersistedChatToolCallPart"
+    | "withWaitingSubagentRunParts"
   >,
   messages: readonly UIMessage[],
 ): LiveCard[] => {
@@ -341,7 +356,7 @@ export const cardsOf = (
   return messages.flatMap(({ id, parts }) =>
     id !== awaited
       ? []
-      : parts.flatMap((part): LiveCard[] => {
+      : web.withWaitingSubagentRunParts(parts).flatMap((part): LiveCard[] => {
           if (
             part.type !== "tool-call" ||
             web.isOpaquePersistedChatToolCallPart(part)
@@ -471,6 +486,43 @@ type WebChatThreadContext = Partial<WebChatContext> & {
  *  registry is keyed by organization, so each tab names its own. */
 let openedTabs = 0;
 
+/** Leaves the test most of its report margin when the read itself is stuck. */
+const BUSY_REASON_TIMEOUT_MS = 3000;
+
+type IdleFailureOptions = {
+  error: unknown;
+  /** What keeps the page from going idle, or null when nothing is known. */
+  explainBusy: () => Promise<string | null>;
+};
+
+/**
+ * What a wait for an idle page fails with: the reason the page stayed busy
+ * when the wait ran out of time and the reason can be read, else the error
+ * itself.
+ */
+export const idleFailure = async ({
+  error,
+  explainBusy,
+}: IdleFailureOptions): Promise<unknown> => {
+  if (!TimeoutError.is(error)) {
+    return error;
+  }
+  const reason = await Result.tryPromise(
+    async () =>
+      await withTimeout(async () => await explainBusy(), {
+        label: "Reading what keeps the page busy",
+        timeoutMs: BUSY_REASON_TIMEOUT_MS,
+      }),
+  );
+  return Result.isError(reason) || reason.value === null
+    ? error
+    : new TimeoutError({
+        message: `${error.message}. ${reason.value}`,
+        label: error.label,
+        cause: error,
+      });
+};
+
 /**
  * A browser tab on `threadId`, wired as the thread page wires it: its thread
  * query reads the stored thread through the API (`fetch`, which the harness
@@ -482,6 +534,7 @@ let openedTabs = 0;
  */
 export const createWebChatClient = async ({
   context,
+  explainBusy,
   inFlight,
   profile,
   subscribeInFlight,
@@ -489,6 +542,7 @@ export const createWebChatClient = async ({
 }: {
   /** What the composer adds to every request; none by default. */
   context?: WebChatContext | undefined;
+  explainBusy: IdleFailureOptions["explainBusy"];
   inFlight: () => number;
   profile?: ChatHarnessProfile | undefined;
   subscribeInFlight: (listener: () => void) => () => void;
@@ -594,55 +648,66 @@ export const createWebChatClient = async ({
       },
       {
         label: "The live view reaching the awaited state",
-        timeoutMs: API_TEST_TIMEOUT_MS,
+        timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
       },
     );
 
-  /** Waits until no request is open and the runtime is idle. */
-  const waitForIdle = async () =>
-    await withTimeout(
-      async (signal) => {
-        let quiet = 0;
-        while (!signal.aborted) {
-          const { isLoading, status } = runtime().getSnapshot();
-          const busy =
-            inFlight() > 0 ||
-            queryClient.isFetching() > 0 ||
-            isLoading ||
-            status === "submitted" ||
-            status === "streaming";
-          if (busy) {
-            quiet = 0;
-            profile?.recordCounter("webIdleBusyWaits");
-            await waitForChange(signal);
-            continue;
-          }
-          // Keep the same quiet-stability barrier after the last notification.
-          await nextTick();
-          profile?.recordCounter("webIdleQuietTicks");
-          const snapshot = runtime().getSnapshot();
-          if (
-            inFlight() > 0 ||
-            queryClient.isFetching() > 0 ||
-            snapshot.isLoading ||
-            snapshot.status === "submitted" ||
-            snapshot.status === "streaming"
-          ) {
-            quiet = 0;
-            continue;
-          }
-          quiet += 1;
-          if (quiet >= QUIET_TICKS) {
-            profile?.recordCounter("webIdleTransitions");
-            return;
-          }
-        }
-      },
-      {
-        label: "The web chat runtime settling",
-        timeoutMs: API_TEST_TIMEOUT_MS,
-      },
-    );
+  /**
+   * Waits until no request is open and the runtime is idle. A page that never
+   * gets there fails with what keeps it busy, when the harness can tell.
+   */
+  const waitForIdle = async () => {
+    const idle = await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (signal) => {
+            let quiet = 0;
+            while (!signal.aborted) {
+              const { isLoading, status } = runtime().getSnapshot();
+              const busy =
+                inFlight() > 0 ||
+                queryClient.isFetching() > 0 ||
+                isLoading ||
+                status === "submitted" ||
+                status === "streaming";
+              if (busy) {
+                quiet = 0;
+                profile?.recordCounter("webIdleBusyWaits");
+                await waitForChange(signal);
+                continue;
+              }
+              // Keep the same quiet-stability barrier after the last notification.
+              await nextTick();
+              profile?.recordCounter("webIdleQuietTicks");
+              const snapshot = runtime().getSnapshot();
+              if (
+                inFlight() > 0 ||
+                queryClient.isFetching() > 0 ||
+                snapshot.isLoading ||
+                snapshot.status === "submitted" ||
+                snapshot.status === "streaming"
+              ) {
+                quiet = 0;
+                continue;
+              }
+              quiet += 1;
+              if (quiet >= QUIET_TICKS) {
+                profile?.recordCounter("webIdleTransitions");
+                return;
+              }
+            }
+          },
+          {
+            label: "The web chat runtime settling",
+            timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
+          },
+        ),
+      catch: (cause) => cause,
+    });
+    if (Result.isError(idle)) {
+      throw await idleFailure({ error: idle.error, explainBusy });
+    }
+  };
   const settle = async () =>
     profile === undefined
       ? await waitForIdle()
@@ -693,7 +758,7 @@ export const createWebChatClient = async ({
         },
         {
           label: "The thread page loading its thread",
-          timeoutMs: API_TEST_TIMEOUT_MS,
+          timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
         },
       ),
   );

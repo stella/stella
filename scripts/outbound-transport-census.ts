@@ -30,6 +30,9 @@ export type OutboundTransportCensusEntry = {
   transports: readonly string[];
 };
 
+/** The module that sends the web app's requests to the configured API. */
+export const WEB_SESSION_SENDER = "apps/web/src/lib/account/session-fetch";
+
 /** Consumers of verified favicon byte transport, confined by ownership. */
 export const LINK_ICON_TRANSPORT_OWNERS = [
   {
@@ -194,12 +197,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/api/src/handlers/files/get.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams file bytes from configured object storage URLs.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
-    path: "apps/api/src/handlers/sharepoint/graph-client.ts",
-    class: "third-party",
-    reason: "Reads Microsoft Graph resources for connected accounts.",
     transports: ["module:@stll/fetch"],
   },
   {
@@ -640,6 +637,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch"],
   },
   {
+    path: "apps/web/src/tear/chat-post-delivery.tear.ts",
+    class: "package-owned-client",
+    reason:
+      "Replaces the client's fetch with the model's server for one run; it sends none.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/web/src/tear/chat-question-answers.tear.ts",
     class: "package-owned-client",
     reason:
@@ -654,10 +658,17 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:node:http", "module:node:https"],
   },
   {
+    path: "apps/web/src/testing/network-globals-guard.ts",
+    class: "package-owned-client",
+    reason:
+      "Compares the page's fetch between unit test files and puts the real one back; it sends none.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/web/src/components/ai-suggestions/document-review-proposal-stream.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams review proposals from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/api-version-mismatch-refresh.tsx",
@@ -670,13 +681,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/components/auth/sign-in-panel.tsx",
     class: "operator-configured-infrastructure",
     reason: "Submits email registration to the configured authentication API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/autocomplete/use-autocomplete-stream.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams autocomplete responses from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/chat/mcp-app-message-transport.ts",
@@ -708,26 +719,29 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/components/inspector/external-reference-panel.tsx",
     class: "operator-configured-infrastructure",
     reason: "Reads referenced content through the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/inspector/file-download-service.ts",
     class: "operator-configured-infrastructure",
     reason:
       "Downloads matter files through the configured API and its storage URLs.",
-    transports: ["module:@stll/fetch"],
+    transports: [
+      "module:@stll/fetch",
+      "module:apps/web/src/lib/account/session-fetch",
+    ],
   },
   {
     path: "apps/web/src/components/inspector/review-export-menu.tsx",
     class: "operator-configured-infrastructure",
     reason: "Downloads review exports from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/pdf/peek/peek-pdf-print.ts",
     class: "operator-configured-infrastructure",
     reason: "Downloads print-ready PDF bytes from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/selfhost-update-banner.tsx",
@@ -740,33 +754,33 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason:
       "Downloads entity archives and OCR exports from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/features/case-law/components/case-viewer/reader-answers-query.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams reader answers from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/features/case-law/queries/decision-analysis.ts",
     class: "operator-configured-infrastructure",
     reason: "Reads decision analysis responses from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/features/chat/chat-fetch.ts",
     class: "operator-configured-infrastructure",
     reason:
       "Sends chat requests to the configured API with the chat timeout policy.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/features/chat/chat-runtime.ts",
     class: "operator-configured-infrastructure",
     reason:
       "Probes a chat turn's resume state on the configured API before rejoining it.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx",
@@ -781,12 +795,20 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch"],
   },
   {
+    path: "apps/web/src/lib/account/session-fetch.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Sends the web app's requests to the configured API, and one again after the session was replaced.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "apps/web/src/lib/auth-client.ts",
     class: "vendor-sdk",
     reason:
       "Sends authentication requests through Better Auth to the configured API.",
     transports: [
       "module:@stll/fetch",
+      "module:apps/web/src/lib/account/session-fetch",
       "module:better-auth/client/plugins",
       "module:better-auth/react",
     ],
@@ -795,7 +817,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/lib/api.ts",
     class: "operator-configured-infrastructure",
     reason: "Sends typed client requests to the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/lib/desktop-bridge.ts",
@@ -808,14 +830,17 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/lib/dev-otp.ts",
     class: "operator-configured-infrastructure",
     reason: "Reads development OTP responses from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/lib/files/storage-fetch.ts",
     class: "operator-configured-infrastructure",
     reason:
       "Reads file bytes from API-issued storage URLs with purpose-specific errors.",
-    transports: ["module:@stll/fetch"],
+    transports: [
+      "module:@stll/fetch",
+      "module:apps/web/src/lib/account/session-fetch",
+    ],
   },
   {
     path: "apps/web/src/lib/files/upload-entity-version.ts",
@@ -858,7 +883,10 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/lib/workspace-sse.ts",
     class: "operator-configured-infrastructure",
     reason: "Reads matter event streams from the configured API.",
-    transports: ["global:EventSource", "module:@stll/fetch"],
+    transports: [
+      "global:EventSource",
+      "module:apps/web/src/lib/account/session-fetch",
+    ],
   },
   {
     path: "apps/web/src/lib/workspaces/mutations/use-create-file-entities.ts",
@@ -876,13 +904,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx",
     class: "operator-configured-infrastructure",
     reason: "Downloads matter view exports from the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/routes/-agent-claim.page.tsx",
     class: "operator-configured-infrastructure",
     reason: "Confirms agent identity claims through the configured API.",
-    transports: ["module:@stll/fetch"],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/routes/sitemap[.]xml.ts",
@@ -1324,7 +1352,7 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/sharepoint/session.ts",
     reason:
-      "Direct route boundary for delegated Microsoft file reads and imports.",
+      "Session boundary for a member's delegated Microsoft file reads and writes.",
   },
   {
     path: "apps/api/src/handlers/reports/report-export-queue.ts",

@@ -98,6 +98,7 @@
         // Callable receiver boundary for authenticated mail transport hosts.
         "src/lib/email/inbound/runtime.ts",
         "src/lib/files/pdf-worker.ts!",
+        "src/lib/files/document-mask-worker.ts!",
         "src/lib/files/office-evidence-worker.ts!",
         "src/lib/search/extraction-worker.ts!",
         "src/lib/ocr-local/ocr-local-worker.ts!",

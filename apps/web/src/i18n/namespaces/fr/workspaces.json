@@ -438,6 +438,7 @@
       "sent": "Version actuelle enregistrée dans SharePoint ou OneDrive.",
       "status": {
         "accessLost": "Le compte Microsoft qui maintient ce document à jour ne peut plus ouvrir le fichier.",
+        "checkMissed": "La dernière vérification n’a pas pu lire le fichier ; ce document n’est peut-être plus à jour. stella va réessayer.",
         "inSync": "Synchronisé",
         "nobody": "Non vérifié",
         "notInSharepoint": "La version actuelle n’est pas encore dans SharePoint ou OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Cela peut prendre plusieurs minutes pour un dossier contenant de nombreux fichiers. Vous pouvez continuer à travailler.",
     "emptyArchivedMatters": "Aucun dossier archivé",
     "emptyDocuments": {
-      "description": "Importez des documents pour activer l’extraction de tableaux, l’organisation des documents, la modification dans le navigateur et la recherche dans ce dossier.",
+      "description": "Déposez ici les documents de ce dossier pour y faire des recherches, les comparer et les examiner ensemble.",
       "title": "Importez vos premiers documents"
     },
     "emptyGroup": "Ce groupe ne contient aucune ligne.",
     "emptyMatters": {
-      "description": "Créez un dossier pour organiser les documents, contacts, tâches et l’activité de l’équipe au même endroit.",
+      "description": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
       "title": "Créez votre premier dossier"
     },
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Aucun membre correspondant"
     },
     "lists": {
-      "alreadyVerified": "Cet élément a déjà été vérifié.",
-      "selectColumnToAdd": "Sélectionnez une colonne à ajouter."
+      "addColumn": "Ajouter une colonne",
+      "addDate": "Ajouter une date",
+      "addDocument": "Ajouter le document",
+      "addEntry": "Ajouter une entrée",
+      "addSection": "Ajouter une section",
+      "archived": "Liste archivée",
+      "changeFailed": "Impossible de modifier la liste",
+      "checked": "Vérifié par",
+      "dates": {
+        "due": "Échéance le {date}",
+        "happened": "Date : {date}",
+        "saveFailed": "Impossible d’enregistrer la date"
+      },
+      "emptySection": "Aucune entrée ici pour l’instant",
+      "entries": "{count, plural, one {# entrée} many {# d’entrées} other {# entrées}}",
+      "entriesChecked": "{checked, number} sur {count, number} vérifiées",
+      "fillIn": "Remplir à partir de documents",
+      "markChecked": "Marquer comme vérifié",
+      "newList": "Nouvelle liste",
+      "otherEntries": "Autres entrées",
+      "proofAndHistory": "Preuves et historique",
+      "section": "Choisir une section",
+      "selectColumnToAdd": "Sélectionnez une colonne à ajouter.",
+      "start": {
+        "description": "Chaque entrée peut renvoyer à la page qui la prouve.",
+        "facts": {
+          "description": "stella peut les trouver dans vos documents",
+          "name": "Faits de l’affaire",
+          "title": "Les faits et leurs preuves"
+        },
+        "open": {
+          "description": "Une liste vide pour tout type d’entrée",
+          "title": "Autre chose"
+        },
+        "questions": {
+          "description": "Ce qu’il vous reste à découvrir",
+          "title": "Questions ouvertes"
+        },
+        "requirements": {
+          "description": "Pour une due diligence ou un closing",
+          "name": "Exigences",
+          "title": "Exigences à vérifier"
+        },
+        "timeline": {
+          "description": "L’affaire sous forme de chronologie",
+          "name": "Chronologie",
+          "title": "Ce qui s’est passé et quand"
+        },
+        "title": "Que souhaitez-vous suivre ?"
+      }
     },
     "matterInfo": "Informations sur le dossier",
     "mattersCount": "{count, plural, one {# dossier} other {# dossiers} many {# dossiers}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Revenir à l'aperçu",
       "evidence": "Justification",
+      "hiddenText": {
+        "heading": "Texte masqué",
+        "hide": "Masquer le texte",
+        "noneFound": "Aucun texte masqué trouvé. Cette vérification n’indique pas si le document est authentique.",
+        "notChecked": {
+          "encrypted": "La présence de texte masqué n’a pas pu être vérifiée, car ce fichier est protégé par un mot de passe. Importez une copie sans mot de passe.",
+          "tooComplex": "La présence de texte masqué n’a pas pu être vérifiée, car ce fichier est trop complexe. Comparez les réponses de l’IA avec les pages elles-mêmes.",
+          "unfinished": "La présence de texte masqué n’a pas pu être vérifiée, car la vérification a pris trop de temps. Comparez les réponses de l’IA avec les pages elles-mêmes.",
+          "unreadable": "La présence de texte masqué n’a pas pu être vérifiée, car le contenu de ce fichier est illisible. Importez de nouveau le fichier ou demandez une autre copie."
+        },
+        "notYetChecked": "La présence de texte masqué n’a pas encore été vérifiée.",
+        "onPage": "La page {page} contient du texte que vous ne voyez pas. stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
+        "onPages": "{count, plural, one {# page contient du texte que vous ne voyez pas.} many {# de pages contiennent du texte que vous ne voyez pas.} other {# pages contiennent du texte que vous ne voyez pas.}} stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
+        "reasons": {
+          "clipped": "Coupé par le bord d’un cadre",
+          "covered": "Recouvert par un autre élément",
+          "layerOff": "Sur un calque désactivé",
+          "noContrast": "De la même couleur que l’arrière-plan",
+          "notDrawn": "Enregistré dans le fichier, mais pas affiché sur la page",
+          "outsidePage": "Hors des limites de la page",
+          "tooSmall": "Trop petit pour être lu"
+        },
+        "unlisted": "{count, plural, one {# autre passage n’est pas affiché.} many {# d’autres passages ne sont pas affichés.} other {# autres passages ne sont pas affichés.}}"
+      },
       "incorrectPassword": "Mot de passe incorrect. Veuillez réessayer.",
       "nextPage": "Page suivante",
       "pageEditor": {

@@ -7,16 +7,19 @@ import { DEFAULT_CHAT_EDIT_APPLY_MODE } from "@/api/handlers/chat/chat-schema";
 import {
   areSubagentToolsRegistered,
   areTemplateAuthoringToolsRegistered,
-  areWebResearchToolsRegistered,
   resolveRegisteredDocxEditMode,
 } from "@/api/handlers/chat/tools/chat-tools";
-import { libraryToolsOffered } from "@/api/handlers/chat/tools/library-tools";
+import { libraryToolsOffered } from "@/api/handlers/chat/tools/library-tool-availability";
 import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import {
   type ChatToolScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import {
+  FETCH_URL_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from "@/api/handlers/chat/tools/web-search-tools";
 
 type SubagentToolsAvailableForTurnOptions = {
   /** The turn's active skill, resolved from the same request the streaming
@@ -49,6 +52,15 @@ type CloudToolAvailabilityOptions = {
   offeredToolNames: () => ReadonlySet<string>;
 };
 
+const webResearchAvailability = (
+  offered: ReadonlySet<string>,
+): ChatToolAvailability["webResearch"] => {
+  if (!offered.has(WEB_SEARCH_TOOL_NAME)) {
+    return "none";
+  }
+  return offered.has(FETCH_URL_TOOL_NAME) ? "search_and_fetch" : "search";
+};
+
 /**
  * The tools a turn on stella's models has beside the ones every such turn
  * has, read from the inputs its tool set is built from. Only the cloud branch
@@ -62,6 +74,7 @@ export const cloudToolAvailability = ({
 }: CloudToolAvailabilityOptions): ChatToolAvailability => {
   const { activeFile, hasActiveDocxFileClient, memberRole, toolScope } =
     context;
+  const offered = offeredToolNames();
   return {
     docxEditMode: docxEditPromptMode(
       activeFile,
@@ -80,12 +93,8 @@ export const cloudToolAvailability = ({
     // Only an open editable DOCX has prompt text that names the tool.
     documentReview:
       activeFile?.supportsDocxEdits === true &&
-      offeredToolNames().has(RUN_DOCUMENT_REVIEW_TOOL),
-    webResearch: areWebResearchToolsRegistered({
-      webSearchEnabled: context.webSearchEnabled,
-      webSearchProviders: context.webSearchProviders,
-      disabledNativeToolSlugs: context.disabledNativeToolSlugs,
-    }),
+      offered.has(RUN_DOCUMENT_REVIEW_TOOL),
+    webResearch: webResearchAvailability(offered),
     folioAgentDocTools: hasActiveDocxFileClient,
     subagents: areSubagentToolsAvailableForTurn({
       activeSkillContext,

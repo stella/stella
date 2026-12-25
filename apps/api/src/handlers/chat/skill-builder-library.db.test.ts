@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -9,11 +10,7 @@ import { resolveActiveChatSkillContext } from "@/api/handlers/chat/active-skill-
 import { buildChatSystemPromptParts } from "@/api/handlers/chat/chat-prompt";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { getChatTools } from "@/api/handlers/chat/tools/chat-tools";
-import {
-  libraryToolsOffered,
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
+import { libraryToolsOffered } from "@/api/handlers/chat/tools/library-tool-availability";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import {
   createSubagentProposalBuffer,
@@ -26,8 +23,15 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
+import { createFeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { SKILL_BUILDER_SKILL_NAME } from "@/api/lib/skill-builds/store";
+import {
+  READ_LIBRARY_SECTION_INPUT,
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_EDITION_INPUT,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import {
   handlerFailure,
   skillHandlerContext,
@@ -97,6 +101,10 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
   const safeDb = executeRowsSafeDb(
     createSafeDb(testDb, [workspaceId], organizationId, userId),
   );
+  const scopedDb = executeRowsScopedDb(
+    createScopedDb(testDb, [workspaceId], organizationId, userId),
+  );
+  const userEmail = "standard@example.test";
   const { libraryReadable } = (
     await loadTurnOrganization({ organizationId, safeDb })
   ).unwrap();
@@ -127,11 +135,26 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
     refRegistry,
     registryDispatch: BUSINESS_REGISTRY_DISPATCH,
     requestWorkspaceId: null,
+    resolveCurrentExecutionContext: async () =>
+      await Promise.resolve(
+        Result.ok({
+          accessibleWorkspaces: [{ id: workspaceId, status: "active" }],
+          billingAccess: false,
+          featureAccessSnapshot: createFeatureAccessSnapshot({
+            organizationId,
+            userId,
+            decisions: new Map(),
+          }),
+          pinServerValidatedWorkspaceId: () => true,
+          role: "member",
+          safeDb,
+          scopedDb,
+          userEmail,
+        }),
+      ),
     resolveMemorySourceWorkspaceIds: () => [],
     safeDb,
-    scopedDb: executeRowsScopedDb(
-      createScopedDb(testDb, [workspaceId], organizationId, userId),
-    ),
+    scopedDb,
     thirdPartyBoundary: { type: "raw" },
     threadId,
     toolDefectMemo: createChatToolDefectMemo(),
@@ -139,7 +162,7 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
       accessibleWorkspaceIds: [workspaceId],
       pinnedIds: [],
     }),
-    userEmail: "standard@example.test",
+    userEmail,
     userId,
     webSearchEnabled: false,
     webSearchProviders: { urlFetcher: null, webSearchProvider: null },
@@ -178,7 +201,7 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
           }),
           subagents: true,
           templateAuthoring: false,
-          webResearch: false,
+          webResearch: "none",
         },
       },
       userContext: undefined,
@@ -235,6 +258,23 @@ describe("the skill builder and the organization's books", () => {
           ),
       ).toEqual([LIBRARY_REFERENCE]);
     }
+  });
+
+  test("the books reference names the tools' own id inputs", () => {
+    const reference =
+      readSkillResource({
+        resourcePath: LIBRARY_REFERENCE,
+        skillId: SKILL_BUILDER_SKILL_NAME,
+      })?.content ?? expect.unreachable("The skill has a books reference");
+    const named = [...reference.matchAll(/`(\w+_id)`/gu)].map(
+      ([, input = ""]) => input,
+    );
+    expect(named).toContain(SEARCH_LIBRARY_EDITION_INPUT);
+    const inputs: readonly string[] = [
+      SEARCH_LIBRARY_EDITION_INPUT,
+      READ_LIBRARY_SECTION_INPUT,
+    ];
+    expect(named.filter((input) => !inputs.includes(input))).toEqual([]);
   });
 
   test("a book the search lists is recorded with its edition and date", async () => {

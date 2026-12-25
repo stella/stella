@@ -17,8 +17,11 @@ import {
 } from "@stll/api-contract/action-admission";
 import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
-import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
-import { hasLocalConsultTargets } from "@stll/api-contract/chat-consult";
+import {
+  hasLocalConsultTargets,
+  isLocallySynthesizedConsult,
+} from "@stll/api-contract/chat-consult";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -27,7 +30,6 @@ import {
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
-  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MESSAGE_REWRITE_KIND,
@@ -36,7 +38,6 @@ import {
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
@@ -66,6 +67,7 @@ import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
+  answerRefusedChatCommand,
   type ChatCommand,
   chatCommandOf,
   ChatCommandReplayedError,
@@ -82,16 +84,19 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import {
   CHAT_MEMBER_MESSAGE_PLACEMENT,
+  claimStoredMessageTurn,
   persistAcceptedMessageWithClaim,
   persistClaimedReplayMessage,
   persistFailedChatTurn,
   persistInterruptedChatTurn,
-  persistMessage,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
-  withoutSettlementRefusal,
+  ServerStartedTurnPlaceChangedError,
 } from "@/api/handlers/chat/chat-message-persistence";
-import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
+import type {
+  FlushChatSearchRepairs,
+  StoredContinuationAnswers,
+} from "@/api/handlers/chat/chat-message-persistence";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildChatPromptCacheKey,
@@ -137,7 +142,6 @@ import {
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
   ChatTurnNotOwnedError,
   ChatTurnStopRequestedError,
-  claimChatTurnForExecution,
   createChatTurnAcceptance,
   isChatTurnRunIdTaken,
   startChatTurnRun,
@@ -163,8 +167,12 @@ import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import {
+  connectorPromptSections,
+  loadPromptConnectorCatalog,
+} from "@/api/handlers/chat/connector-prompt";
+import {
   extractIncomingMessageWorkspaceIds,
-  extractThreadDataWorkspaceIds,
+  threadDataScopeRevisionOf,
 } from "@/api/handlers/chat/data-scope";
 import { createTurnDecisionPassageStamper } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
@@ -183,6 +191,7 @@ import {
   chatMessageExistsForThread,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
+import type { TruncationTarget } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
 import {
   chatMessageTextWriterReader,
@@ -205,10 +214,12 @@ import {
   type MentionedEntity,
   resolveMentionedEntities,
 } from "@/api/handlers/chat/mentioned-entities";
-import { loadClientMessages } from "@/api/handlers/chat/message-page";
+import {
+  loadClientMessages,
+  servedHistoryReader,
+} from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
-import { promptSection } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
@@ -217,11 +228,7 @@ import {
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
-import {
-  systemPromptMaxChars,
-  systemPromptReaderOf,
-} from "@/api/handlers/chat/run-instructions";
-import type { SystemPromptReader } from "@/api/handlers/chat/run-instructions";
+import { systemPromptMaxChars } from "@/api/handlers/chat/run-instructions";
 import {
   compactMessagesForContext,
   historyForResponse,
@@ -233,7 +240,6 @@ import {
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
 import {
-  adoptEmptyThread,
   loadThread,
   readThreadValidationState,
 } from "@/api/handlers/chat/send-message-thread";
@@ -242,6 +248,8 @@ import {
   CHAT_SEND_CONTEXT_IGNORED_EVENT,
   ignoredSendThreadFields,
 } from "@/api/handlers/chat/send-thread-fields";
+import { sendMattersOf } from "@/api/handlers/chat/send-thread-settings";
+import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import {
   enforceLoadedSkillHistoryBindings,
   historicalInstalledSkill,
@@ -284,9 +292,8 @@ import {
   getChatValidationTools,
   resolveRegisteredDocxEditMode,
 } from "@/api/handlers/chat/tools/chat-tools";
+import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import {
-  buildConnectableMcpConnectorsSystemHint,
-  buildExternalMcpSystemHint,
   createLazyExternalMcpToolsLoader,
   loadExternalMcpToolsForUser,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
@@ -295,7 +302,7 @@ import type {
   LoadedExternalMcpConnector,
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
-import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tools";
+import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tool-availability";
 import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
@@ -330,6 +337,7 @@ import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availabilit
 import {
   type AssistantTurnFailure,
   type CompletedTurnFollowUps,
+  persistReleasedTurn,
   persistStreamedTurn,
   type StreamedTurnPersistence,
   type StreamedTurnSettlementContext,
@@ -339,7 +347,10 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { createRawChatFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  createRawChatFilePart,
+  readChatModelPdf,
+} from "@/api/handlers/chat/upload-files";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
 import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
@@ -374,7 +385,10 @@ import {
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
-import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
+import {
+  expandThreadDataScope,
+  reviseThreadDataScope,
+} from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -386,11 +400,7 @@ import {
   isChatRefContext,
   resolveChatRefInputState,
 } from "@/api/lib/chat/ref-token";
-import {
-  chatRunTargetOf,
-  storedChatRunTarget,
-  turnRunTarget,
-} from "@/api/lib/chat/run-target";
+import { turnRunTarget } from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
 import {
   refuseComputerWhileCoworking,
@@ -418,6 +428,7 @@ import { FileScanRejectedError } from "@/api/lib/file-scan/scan-upload";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
 import { createFileKey } from "@/api/lib/files/utils";
+import type { ModelPdf } from "@/api/lib/files/visible-pdf";
 import {
   type ZipNameCodePage,
   zipNameCodePageFor,
@@ -450,7 +461,7 @@ import {
   extractFileTextResult,
   resolveExtractionMimeType,
 } from "@/api/lib/search/extract-content";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { memberSessionStreamBinding } from "@/api/lib/sse";
 import { validateTanStackDevModelOverride } from "@/api/lib/tanstack-ai-models";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
@@ -650,7 +661,7 @@ type ClaimedChatTurnOwnership =
 type ChatSendLifecycleOptions = {
   ownership?: ChatTurnOwnership;
   startAdmission?: typeof startExecutionAdmission;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   externalMcpToolsLoader: LazyExternalMcpToolsLoader;
   /** The boundary mode the turn's settlement is counted under. */
   mode: ChatTurnObservation["mode"];
@@ -921,7 +932,7 @@ export class ChatSendLifecycle {
         interaction,
         owner: {
           execution: this.claimedTurn.execution,
-          indexThread: this.options.indexThread,
+          flushSearchRepairs: this.options.flushSearchRepairs,
           recordAuditEvent: this.options.recordAuditEvent,
           safeDb: this.options.safeDb,
           threadId: this.options.threadId,
@@ -971,7 +982,7 @@ export class ChatSendLifecycle {
       bound: chatTurnRunBoundOf(runsOn),
       mode: this.options.mode,
       owner: {
-        indexThread: this.options.indexThread,
+        flushSearchRepairs: this.options.flushSearchRepairs,
         execution: this.claimedTurn.execution,
         owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
         recordAuditEvent: this.options.recordAuditEvent,
@@ -1000,7 +1011,7 @@ export class ChatSendLifecycle {
     const failureResult = await persistFailedChatTurn({
       code,
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       recordAuditEvent: this.options.recordAuditEvent,
       retryable,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
@@ -1070,7 +1081,7 @@ export class ChatSendLifecycle {
       unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
     });
     if (Result.isError(settled)) {
       return Result.err(
@@ -1092,7 +1103,7 @@ export class ChatSendLifecycle {
     }
     const settlementResult = await persistStoppedChatTurn({
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
@@ -1117,7 +1128,7 @@ export class ChatSendLifecycle {
     }
     const settlementResult = await persistInterruptedChatTurn({
       execution: this.claimedTurn.execution,
-      indexThread: this.options.indexThread,
+      flushSearchRepairs: this.options.flushSearchRepairs,
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
@@ -1174,7 +1185,7 @@ export class ChatSendLifecycle {
         const failureResult = await persistFailedChatTurn({
           code: failureToPersist.failure.code,
           execution: failureToPersist.execution,
-          indexThread: this.options.indexThread,
+          flushSearchRepairs: this.options.flushSearchRepairs,
           owningAssistantMessage: failureToPersist.owningAssistantMessage,
           recordAuditEvent: this.options.recordAuditEvent,
           retryable: failureToPersist.failure.retryable,
@@ -1372,141 +1383,40 @@ const createTurnVisualOrigin = ({
         : [],
   });
 
-/**
- * Store the target a turn runs on as the thread's own, so what reads the
- * thread later (follow-up suggestions, a reload, a send that names no
- * target) treats its transcript as local, or runs at the permission level it
- * was sent with, even when the Run on menu's own save did not land: a local
- * turn's target, and the level of a cloud turn whose send named it on a
- * thread that runs on stella. A cloud turn on a thread that runs on the
- * member's computer leaves the thread's choice as it is.
- */
-/**
- * Stores the pins a send names on its thread. In a shared thread a pin that
- * someone it is shared with cannot open is refused as the shared scope lock
- * (`sharedScopeRefusalOf`).
- */
-const storeSendPins = async ({
-  next,
-  previous,
-  recordAuditEvent,
-  safeDb,
-  threadId,
-  workspaceId,
-}: {
-  next: readonly SafeId<"workspace">[];
-  previous: readonly SafeId<"workspace">[];
-  recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
-  threadId: SafeId<"chatThread">;
-  workspaceId: SafeId<"workspace"> | null;
-}) => {
-  const pinned = await safeDb(async (tx) => {
-    await tx
-      .update(chatThreads)
-      .set({ contextMatterIds: [...next] })
-      .where(eq(chatThreads.id, threadId));
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-      resourceId: threadId,
-      workspaceId,
-      changes: { contextMatterIds: { old: [...previous], new: [...next] } },
-    });
-  });
-  return Result.isError(pinned)
-    ? Result.err(
-        await sharedScopeRefusalOf(pinned.error, {
-          addedMatterIds: next.filter((id) => !previous.includes(id)),
-          safeDb,
-        }),
-      )
-    : Result.ok(undefined);
-};
-
-const keepThreadRunTarget = async ({
-  organizationId,
-  recordAuditEvent,
-  safeDb,
-  thread,
-  turn,
-  userId,
-  workspaceId,
-}: {
-  organizationId: SafeId<"organization">;
-  recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
-  thread: ChatThreadState;
-  turn: Omit<Parameters<typeof threadRunTargetToStore>[0], "thread">;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
-}) => {
-  const target = threadRunTargetToStore({
-    ...turn,
-    thread: chatRunTargetOf(thread.data),
-  });
-  if (target === null) {
-    return Result.ok();
-  }
-  const runsOn = storedChatRunTarget(target);
-  const { chatCloudApprovals, chatLocalRunTarget } = thread.data;
-  return await safeDb(async (tx) => {
-    await tx
-      .update(chatThreads)
-      .set(runsOn)
-      .where(
-        and(
-          eq(chatThreads.id, thread.data.id),
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
-        ),
-      );
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-      resourceId: thread.data.id,
-      workspaceId,
-      changes: {
-        chatLocalRunTarget: {
-          old: chatLocalRunTarget,
-          new: runsOn.chatLocalRunTarget,
-        },
-        chatCloudApprovals: {
-          old: chatCloudApprovals,
-          new: runsOn.chatCloudApprovals,
-        },
-      },
-    });
-  });
-};
-
-/**
- * A member's send or answer under their client's id, after its receipt check:
- * a retry of one already accepted is refused with its turn, so it is not run
- * again. Every target takes this path, a cloud and a local turn alike. An
- * edit or a regeneration carries no command.
- */
-const receiptedMemberCommand = async ({
-  headers,
-  message,
-  rewritesHistory,
-  safeDb,
-  threadId,
-}: {
+type MemberCommandRequest = {
   headers: Readonly<Record<string, string>>;
   message: { role: string };
   rewritesHistory: boolean;
+};
+
+/**
+ * A member's send or answer under their client's id. An edit or a
+ * regeneration carries no command.
+ */
+const memberCommandOf = ({
+  headers,
+  message,
+  rewritesHistory,
+}: MemberCommandRequest) =>
+  rewritesHistory
+    ? Result.ok(undefined)
+    : chatCommandOf(headers, message.role === "assistant" ? "answer" : "send");
+
+/**
+ * A request's member command after its receipt check: a retry of one already
+ * accepted is refused with its turn, so it is not run again. Every target
+ * takes this path, a cloud and a local turn alike.
+ */
+const receiptedMemberCommand = async ({
+  safeDb,
+  threadId,
+  ...sent
+}: MemberCommandRequest & {
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
 }) =>
   await Result.gen(async function* () {
-    if (rewritesHistory) {
-      return Result.ok(undefined);
-    }
-    const command = yield* chatCommandOf(
-      headers,
-      message.role === "assistant" ? "answer" : "send",
-    );
+    const command = yield* memberCommandOf(sent);
     if (command === undefined) {
       return Result.ok(undefined);
     }
@@ -1662,9 +1572,11 @@ type AcceptIncomingTurnOptions = {
   thread: ChatThreadState;
   uploadedMessage: PersistableChatMessage;
   userId: SafeId<"user">;
+  /** The thread settings the request carries, stored as it is accepted. */
+  threadSettings: SendThreadSettings;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
 };
@@ -1757,11 +1669,12 @@ const acceptIncomingTurn = async ({
   answeredInterrupts,
   safeDb,
   thread,
+  threadSettings,
   uploadedMessage,
   userId,
   validationThreadState,
   workspaceId,
-  indexThread,
+  flushSearchRepairs,
   command,
 }: AcceptIncomingTurnOptions) =>
   await Result.gen(async function* () {
@@ -1798,9 +1711,11 @@ const acceptIncomingTurn = async ({
     // Every decision below reads this history; acceptance holds the turn to it.
     let plannedOnHistory = thread.data.historySnapshot;
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
+    let storedBeforeRewrite: TruncationTarget["storedMessages"] = [];
     let incomingMessageExists = false;
     if (answerAgain !== null) {
       messagesForPersistence = answerAgain.retainedMessages;
+      storedBeforeRewrite = answerAgain.storedMessages;
       plannedOnHistory = answerAgain.snapshot;
       deleteMessageIdsBeforeLatest = answerAgain.removedMessageIds;
     } else if (replayTargetMessageId !== undefined) {
@@ -1833,6 +1748,7 @@ const acceptIncomingTurn = async ({
         );
       }
       messagesForPersistence = truncationTarget.messagesForPersistence;
+      storedBeforeRewrite = truncationTarget.storedMessages;
       plannedOnHistory = truncationTarget.snapshot;
       deleteMessageIdsBeforeLatest =
         truncationTarget.deleteMessageIdsBeforeLatest;
@@ -1888,25 +1804,22 @@ const acceptIncomingTurn = async ({
       );
     }
 
-    const recomputedDataWorkspaceIds = replacesHistory
-      ? recomputeThreadDataScope({
-          accessibleSet,
-          baseWorkspaceId: workspaceId,
-          messages: latestMessagePlan.messages,
-        })
-      : null;
     const incomingMessageWorkspaceIds = extractIncomingMessageWorkspaceIds({
       mentions: parsedMessage.mentions,
       message: parsedMessage.message,
     }).filter((id) => accessibleSet.has(id));
-    const dataScopeAfterIncomingMessage =
-      recomputedDataWorkspaceIds ??
-      Array.from(
-        new Set([
-          ...thread.data.dataWorkspaceIds,
-          ...incomingMessageWorkspaceIds,
-        ]),
-      );
+    const dataScopeRevision = replacesHistory
+      ? threadDataScopeRevisionOf({
+          after: latestMessagePlan.messages,
+          before: readableMessagesOf(storedBeforeRewrite),
+          threadWorkspaceId: workspaceId,
+          usableWorkspaceIds: accessibleSet,
+        })
+      : { added: incomingMessageWorkspaceIds, leaving: [] };
+    const dataScopeAfterIncomingMessage = reviseThreadDataScope(
+      thread.data.dataWorkspaceIds,
+      dataScopeRevision,
+    );
     const toolWorkspaceIds = resolveToolWorkspaceIds({
       pinnedIds: effectiveContextMatterIds,
       accessibleWorkspaceIds,
@@ -1958,12 +1871,30 @@ const acceptIncomingTurn = async ({
       userId,
       workspaceId,
       persistencePlan: latestMessagePlan.persistencePlan,
-      dataScopeExpansion:
-        recomputedDataWorkspaceIds === null
-          ? { newWorkspaceIds: incomingMessageWorkspaceIds }
-          : undefined,
-      indexThread,
+      dataScopeExpansion: replacesHistory
+        ? undefined
+        : { newWorkspaceIds: incomingMessageWorkspaceIds },
+      flushSearchRepairs,
     } as const;
+
+    // Accepting the request may add these matters to its thread; a refusal
+    // of one names it.
+    const namingRefusedMatters = async <T, E>(
+      accepting: Promise<Result<T, E>>,
+    ) => {
+      const accepted = await accepting;
+      return Result.isError(accepted)
+        ? Result.err(
+            await sharedScopeRefusalOf(accepted.error, {
+              addedMatterIds: [
+                ...dataScopeRevision.added,
+                ...effectiveContextMatterIds,
+              ],
+              safeDb,
+            }),
+          )
+        : accepted;
+    };
 
     let turnExecution: ChatTurnExecution | null;
     let storedAnswers: StoredContinuationAnswers | undefined;
@@ -1977,7 +1908,7 @@ const acceptIncomingTurn = async ({
           }),
         );
       }
-      const replayResult = await persistClaimedReplayMessage({
+      const replay = persistClaimedReplayMessage({
         ...persistenceProps,
         command,
         answeredInterrupts,
@@ -2004,31 +1935,35 @@ const acceptIncomingTurn = async ({
           workspaceId,
         },
         persistencePlan: latestMessagePlan.persistencePlan,
+        threadSettings,
       });
-      if (Result.isError(replayResult)) {
-        return Result.err(replayResult.error);
-      }
       ({ answers: storedAnswers, execution: turnExecution } =
-        replayResult.value);
+        yield* Result.await(namingRefusedMatters(replay)));
       if (turnExecution !== null) {
         lifecycle.releaseSideEffects();
       }
     } else if (turnAcceptance === undefined) {
-      const persistenceResult = await persistMessage(persistenceProps);
-      if (Result.isError(persistenceResult)) {
-        return Result.err(withoutSettlementRefusal(persistenceResult.error));
+      const { persistencePlan } = latestMessagePlan;
+      if (persistencePlan.type !== "none") {
+        return panic("A user message to store starts a turn of its own");
       }
       turnExecution = yield* Result.await(
-        claimChatTurnForExecution({
-          acceptedTurnId: null,
-          incomingMessageId: parsedMessage.message.id,
-          incomingMessageRole: parsedMessage.message.role,
-          organizationId,
-          safeDb,
-          threadId: body.threadId,
-          userId,
-          workspaceId,
-        }),
+        namingRefusedMatters(
+          claimStoredMessageTurn({
+            ...persistenceProps,
+            persistencePlan,
+            claim: {
+              acceptedTurnId: null,
+              incomingMessageId: parsedMessage.message.id,
+              incomingMessageRole: parsedMessage.message.role,
+              organizationId,
+              threadId: body.threadId,
+              userId,
+              workspaceId,
+            },
+            threadSettings,
+          }),
+        ),
       );
       // The message was already stored: when this command's own first
       // attempt stored it and took the turn, its receipt says so.
@@ -2041,36 +1976,38 @@ const acceptIncomingTurn = async ({
         }
       }
     } else {
-      const persistenceResult = await persistAcceptedMessageWithClaim({
+      const accepted = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
         deleteMessageIds: deleteMessageIdsBeforeLatest,
-        dataScopeReplacement:
-          recomputedDataWorkspaceIds === null
-            ? undefined
-            : {
-                observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
-                newDataWorkspaceIds: recomputedDataWorkspaceIds,
-              },
+        dataScopeRevision: replacesHistory ? dataScopeRevision : undefined,
         ...memberMessageAcceptanceOf({
           turnIntent: body.turnIntent,
           replacesHistory,
         }),
         plannedContextMode: thread.data.writeAccess.contextMode,
         plannedOnHistory,
+        threadSettings,
         turnAcceptance,
         command,
       });
-      if (Result.isError(persistenceResult)) {
-        return Result.err(
-          await sharedScopeRefusalOf(persistenceResult.error, {
-            addedMatterIds: incomingMessageWorkspaceIds.filter(
-              (id) => !thread.data.dataWorkspaceIds.includes(id),
-            ),
-            safeDb,
-          }),
+      if (Result.isError(accepted)) {
+        if (ServerStartedTurnPlaceChangedError.is(accepted.error)) {
+          if (source.type !== "member") {
+            source.onPlaceChanged?.();
+          }
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: CHAT_QUEUE_ERROR_CODE.notDue,
+              message: accepted.error.message,
+            }),
+          );
+        }
+        return await namingRefusedMatters(
+          Promise.resolve(Result.err(accepted.error)),
         );
       }
-      ({ execution: turnExecution, superseded } = persistenceResult.value);
+      ({ execution: turnExecution, superseded } = accepted.value);
     }
     if (
       turnAcceptance !== undefined &&
@@ -2137,9 +2074,11 @@ const loadStoredHistory = async ({
   safeDb,
   threadId,
 }: LoadStoredHistoryOptions): Promise<Result<StoredHistory, SafeDbError>> => {
-  const loadServed = async (messageIds: readonly SafeId<"chatMessage">[]) =>
-    await loadClientMessages({ messageIds, safeDb, threadId });
-  const rewritten = await loadServed(rewrittenOnAcceptance);
+  const rewritten = await loadClientMessages({
+    messageIds: rewrittenOnAcceptance,
+    safeDb,
+    threadId,
+  });
   if (Result.isError(rewritten)) {
     return Result.err(rewritten.error);
   }
@@ -2147,15 +2086,7 @@ const loadStoredHistory = async ({
     panic("A stored message the run was handed is gone");
   }
   return Result.ok({
-    loadServed: async () => {
-      const served = await loadServed(historyIds);
-      if (Result.isError(served)) {
-        return Result.err(served.error);
-      }
-      return Result.ok(
-        new Map(served.value.map((message) => [message.id, message])),
-      );
-    },
+    loadServed: servedHistoryReader({ historyIds, safeDb, threadId }),
     rewrittenOnAcceptance: rewritten.value,
   });
 };
@@ -2498,62 +2429,26 @@ const prepareValidatedIncomingMessage = async ({
       }),
     };
 
-    // Existing-thread pin changes and the adoption of a thread stored before
-    // its first message are durable side effects, so stop before applying
-    // them when any earlier validation or thread read observed a client
-    // disconnect. Created threads still need their rollback token cleaned up
-    // on this exit path.
-    if (isClientConnectionAborted()) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Client disconnected before AI work started",
-        }),
-      );
-    }
-    yield* Result.await(
-      adoptEmptyThread({
-        organizationId,
-        recordAuditEvent,
-        safeDb,
-        thread,
-        userId,
-        workspaceId,
-      }),
-    );
-
-    // For an existing thread, accept a non-empty body update as
-    // "user changed scope, persist it"; an omitted/empty body keeps
-    // the stored value so re-sends from cached transports don't
-    // silently widen access. Persisted pins are always intersected
-    // with the currently accessible set so a revoked workspace
+    // An existing thread takes the pins a send names once the send is
+    // accepted; a send that names none keeps the stored ones, so re-sends
+    // from cached transports don't silently widen access. Pins are always
+    // intersected with the currently accessible set so a revoked workspace
     // cannot be re-authorized through a stale stored pin.
-    const storedPinsThisRequest =
-      thread.type === "existing" && body.contextMatterIds !== undefined
-        ? requestedContextMatterIds
-        : thread.data.contextMatterIds;
+    const sendMatters = sendMattersOf({
+      accessibleIds: accessibleWorkspaceIds,
+      named:
+        body.contextMatterIds === undefined
+          ? undefined
+          : requestedContextMatterIds,
+      threadExists: thread.type === "existing",
+    });
     const effectiveContextMatterIds = intersectAccessibleWorkspaceIds({
-      pinnedIds: storedPinsThisRequest,
+      pinnedIds:
+        sendMatters.type === "named"
+          ? sendMatters.matterIds
+          : thread.data.contextMatterIds,
       accessibleWorkspaceIds,
     });
-    if (
-      thread.type === "existing" &&
-      !workspaceIdsEqual(
-        thread.data.contextMatterIds,
-        effectiveContextMatterIds,
-      )
-    ) {
-      yield* Result.await(
-        storeSendPins({
-          next: effectiveContextMatterIds,
-          previous: thread.data.contextMatterIds,
-          recordAuditEvent,
-          safeDb,
-          threadId: body.threadId,
-          workspaceId,
-        }),
-      );
-    }
 
     const thirdPartyBoundary = createChatThirdPartyBoundary({
       anonymizationScopeId: workspaceId ?? body.threadId,
@@ -2564,6 +2459,9 @@ const prepareValidatedIncomingMessage = async ({
       workspaceId: workspaceId ?? undefined,
     });
 
+    // Uploads are durable, so stop before them when any earlier validation or
+    // thread read observed a client disconnect. A created thread is taken
+    // back on this exit path too.
     if (isClientConnectionAborted()) {
       return Result.err(
         new HandlerError({
@@ -2611,6 +2509,7 @@ const prepareValidatedIncomingMessage = async ({
     return Result.ok({
       effectiveContextMatterIds,
       initialThreadTitle,
+      sendMatters,
       answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
@@ -2624,11 +2523,8 @@ type AssembleTurnSystemPromptOptions = {
     systemSafe: ChatSafePromptLayers;
     systemUntrusted: ChatUntrustedPromptParts;
   };
-  /** The connectors the turn may call, after its source chips. */
-  externalMcpConnectors: readonly LoadedExternalMcpConnector[];
-  /** Offered only when the turn registers `connect_connector`. */
-  connectableConnectors: ConnectableMcpConnectorCatalog | undefined;
-  reader: SystemPromptReader;
+  connectorSections: readonly PromptSection[];
+  promptTarget: ChatPromptTarget;
   requestedSkillsPrompt: PromptSection;
   sendMode: ChatSendMode;
 };
@@ -2641,31 +2537,25 @@ type AssembleTurnSystemPromptOptions = {
 // in anonymized mode.
 const assembleTurnSystemPrompt = ({
   chatContext,
-  externalMcpConnectors,
-  connectableConnectors,
-  reader,
+  connectorSections,
+  promptTarget,
   requestedSkillsPrompt,
   sendMode,
 }: AssembleTurnSystemPromptOptions) => {
   const systemSafe =
     sendMode === CHAT_SEND_MODE.anonymized
-      ? appendAnonymizedModeHintToChatSafePrompt(chatContext.systemSafe)
+      ? appendAnonymizedModeHintToChatSafePrompt(
+          chatContext.systemSafe,
+          promptTarget,
+        )
       : chatContext.systemSafe;
   return {
     systemSafe,
     systemUntrusted: fitChatUntrustedPrompt({
-      maxChars: systemPromptMaxChars(reader),
+      maxChars: systemPromptMaxChars(promptTarget),
       parts: [
         ...chatContext.systemUntrusted,
-        promptSection("connectors", (maxChars) =>
-          buildExternalMcpSystemHint(externalMcpConnectors, maxChars),
-        ),
-        promptSection("connectableConnectors", (maxChars) =>
-          buildConnectableMcpConnectorsSystemHint(
-            connectableConnectors,
-            maxChars,
-          ),
-        ),
+        ...connectorSections,
         requestedSkillsPrompt,
       ],
       safeLayers: systemSafe,
@@ -2710,7 +2600,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
   /**
@@ -2739,10 +2629,10 @@ export type SendMessageDependencies = {
   uploadMessageFiles: typeof uploadMessageFilesWithRollback;
 };
 
-const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
+export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: upsertChatThreadSearchDocument,
+  flushSearchRepairs: flushChatThreadSearchRepairs,
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
@@ -2792,12 +2682,14 @@ type LoadTurnPromptTargetOptions = Parameters<
 >[0] & {
   /** The chat tools a turn on stella's models registers. */
   cloudTools: () => ChatToolAvailability;
+  consult: ChatConsultRequest | undefined;
   loadMcpTools: typeof loadLocalRunMcpTools;
   runTarget: ChatRunTarget | undefined;
 };
 
 /**
- * Where the turn runs and the tools that place has. A coding agent on the
+ * What reads the turn's prompt and the tools it has. The model that writes a
+ * consult's answer has none, and its turn offers none. A coding agent on the
  * member's computer answers with its own tools and the ones its own MCP
  * session will be served, read the way that session reads them, so its prompt
  * names none of stella's cloud tools or settings, and says how its web search
@@ -2806,12 +2698,19 @@ type LoadTurnPromptTargetOptions = Parameters<
  */
 const loadTurnPromptTarget = async ({
   cloudTools,
+  consult,
   loadMcpTools,
   runTarget,
   ...run
 }: LoadTurnPromptTargetOptions): Promise<
   Result<ChatPromptTarget, HandlerError<500>>
 > => {
+  if (consult !== undefined) {
+    return Result.ok({
+      type: "consult_answer",
+      writtenOn: isLocallySynthesizedConsult(consult) ? "computer" : "stella",
+    });
+  }
   if (
     runTarget === undefined ||
     runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
@@ -3304,7 +3203,7 @@ export const createSendMessage = (
       );
       const lifecycle = new ChatSendLifecycle({
         startAdmission: dependencies.startAdmission ?? startExecutionAdmission,
-        indexThread: dependencies.indexThread,
+        flushSearchRepairs: dependencies.flushSearchRepairs,
         externalMcpToolsLoader,
         mode: CHAT_TURN_BOUNDARY_MODE[body.sendMode],
         organizationId: session.activeOrganizationId,
@@ -3399,6 +3298,7 @@ export const createSendMessage = (
         const {
           effectiveContextMatterIds,
           initialThreadTitle,
+          sendMatters,
           answeredInterrupts,
           thirdPartyBoundary,
           thread,
@@ -3476,20 +3376,6 @@ export const createSendMessage = (
               : { runtime: dependencies.localRunRuntime }),
           }),
         );
-        yield* Result.await(
-          keepThreadRunTarget({
-            organizationId: session.activeOrganizationId,
-            recordAuditEvent,
-            safeDb,
-            thread,
-            turn: {
-              requested: requestedBody.runTarget,
-              resumed: resume !== undefined,
-            },
-            userId: user.id,
-            workspaceId,
-          }),
-        );
         // One decision for the turn: the prompt's browser line and the
         // browser tool offer both read it, so they cannot disagree.
         const turnBrowserExtension = resolveTurnBrowserExtension({
@@ -3528,11 +3414,19 @@ export const createSendMessage = (
           safeDb,
           answeredInterrupts,
           thread,
+          threadSettings: {
+            adoption: thread.type === "existing" ? thread.adoption : null,
+            matters: sendMatters,
+            runTarget: {
+              requested: requestedBody.runTarget,
+              resumed: resume !== undefined,
+            },
+          },
           uploadedMessage,
           userId: user.id,
           validationThreadState,
           workspaceId,
-          indexThread: dependencies.indexThread,
+          flushSearchRepairs: dependencies.flushSearchRepairs,
           command,
           answerAgain,
         });
@@ -3865,6 +3759,7 @@ export const createSendMessage = (
               context: { ...chatToolContext, toolScope: body.toolScope },
               offeredToolNames: offeredToolNamesForSkills,
             }),
+          consult: body.consult,
           loadMcpTools:
             dependencies.loadLocalRunMcpTools ?? loadLocalRunMcpTools,
           organizationId: session.activeOrganizationId,
@@ -3878,10 +3773,19 @@ export const createSendMessage = (
           return Result.err(promptTargetResult.error);
         }
         const promptTarget = promptTargetResult.value;
-        const promptReader = systemPromptReaderOf({
-          consult: body.consult,
-          runsOnComputer: promptTarget.type === "local_run",
-        });
+        const promptToolNames = (): ReadonlySet<string> => {
+          switch (promptTarget.type) {
+            case "cloud":
+              return offeredToolNamesForSkills();
+            case "local_run":
+              return promptTarget.stellaTools;
+            case "consult_answer":
+              return new Set();
+            default:
+              promptTarget satisfies never;
+              return panic("Unhandled chat prompt target");
+          }
+        };
         const chatContextResult = await prepareChatContext({
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
@@ -3890,16 +3794,15 @@ export const createSendMessage = (
             hasLocalConsultTargets(body.consult) &&
             body.sendMode !== CHAT_SEND_MODE.anonymized,
           promptTarget,
-          promptReader,
           recordAuditEvent,
           featureAccessSnapshot,
           activeDecision: body.activeDecision,
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
-          // The binding of an automatic edit is the cloud chat's: a run on the
-          // computer cannot edit the open file, so it reads the file as sent.
+          // The binding of an automatic edit is the cloud chat's: a reader
+          // that cannot edit the open file gets it as sent.
           activeFile:
-            promptTarget.type === "local_run" ? activeFile : boundActiveFile,
+            promptTarget.type === "cloud" ? boundActiveFile : activeFile,
           activeLibraryEdition: readableOpenLibraryEdition({
             activeLibraryEdition: body.activeLibraryEdition,
             memberRole,
@@ -3913,10 +3816,7 @@ export const createSendMessage = (
           hasReachableMatter: toolWorkspaceIds.length > 0,
           messageWindow: messagesForContext.messages,
           organizationId: session.activeOrganizationId,
-          offeredToolNamesForSkills: () =>
-            promptTarget.type === "local_run"
-              ? promptTarget.stellaTools
-              : offeredToolNamesForSkills(),
+          offeredToolNamesForSkills: promptToolNames,
           safeDb,
           sendMode: body.sendMode,
           sentMessageId:
@@ -4090,6 +3990,13 @@ export const createSendMessage = (
               ? chatTools
               : restrictChatToolsToScope(chatTools, body.toolScope),
         });
+        const offer = await ChatTurnOffer.of({
+          connectorTools: externalMcpTools?.source,
+          consult: body.consult,
+          place: place.type,
+          sandboxRun,
+          tools: streamingTools,
+        });
 
         const promptSources = await loadTurnPromptSources({
           requestedSkills: {
@@ -4110,13 +4017,16 @@ export const createSendMessage = (
           connectorCatalog: {
             type: "optional",
             load: async () =>
-              streamingTools[CONNECT_CONNECTOR_TOOL_NAME] === undefined
-                ? Promise.resolve(Result.ok(undefined))
-                : loadConnectableMcpConnectorsForUser({
+              await loadPromptConnectorCatalog(promptTarget, {
+                hasConnectTool:
+                  streamingTools[CONNECT_CONNECTOR_TOOL_NAME] !== undefined,
+                load: async () =>
+                  await loadConnectableMcpConnectorsForUser({
                     organizationId: session.activeOrganizationId,
                     safeDb,
                     userId: user.id,
                   }),
+              }),
           },
         });
         if (Result.isError(promptSources)) {
@@ -4139,12 +4049,14 @@ export const createSendMessage = (
         }
         const { systemSafe, systemUntrusted } = assembleTurnSystemPrompt({
           chatContext,
-          connectableConnectors: promptSources.value.connectableConnectors,
-          externalMcpConnectors: scopedExternalConnectors(
-            sourceScopes,
-            externalConnectors,
-          ),
-          reader: promptReader,
+          connectorSections: connectorPromptSections(promptTarget, {
+            connectable: promptSources.value.connectableConnectors,
+            connected: scopedExternalConnectors(
+              sourceScopes,
+              externalConnectors,
+            ),
+          }),
+          promptTarget,
           requestedSkillsPrompt: promptSources.value.requestedSkills.section,
           sendMode: body.sendMode,
         });
@@ -4178,8 +4090,9 @@ export const createSendMessage = (
         });
 
         const { sideModels } = place;
-        // A completed, non-anonymized turn marks compaction due and titles a
-        // new thread; neither affects whether the turn itself settled.
+        // A completed, non-anonymized turn marks compaction due, unless it ran
+        // on a computer, and titles a new thread; neither affects whether the
+        // turn itself settled.
         const runCompletedTurnFollowUps = async (
           run: ChatTurnRun,
           {
@@ -4189,6 +4102,7 @@ export const createSendMessage = (
         ) => {
           if (
             messagesAfterAssistantPersist !== null &&
+            sideModels.type === "available" &&
             body.sendMode !== CHAT_SEND_MODE.anonymized
           ) {
             await markChatCompactionDue({
@@ -4212,7 +4126,7 @@ export const createSendMessage = (
             const title = async () =>
               await generateThreadTitle({
                 completionDeps: dependencies.titleCompletionDeps,
-                indexThread: dependencies.indexThread,
+                flushSearchRepairs: dependencies.flushSearchRepairs,
                 initialTitle: initialThreadTitle,
                 messages: [parsedMessage.message, resolvedResponseMessage],
                 organizationId: session.activeOrganizationId,
@@ -4299,10 +4213,10 @@ export const createSendMessage = (
                   // A turn on a computer carries only what its harness ran.
                   toolCalls:
                     localRun === undefined
-                      ? { ownership: "cloud", tools: streamingTools }
+                      ? { ownership: "cloud", offer }
                       : { ownership: "harness" },
                   member: { recordAuditEvent, safeDb },
-                  indexThread: dependencies.indexThread,
+                  flushSearchRepairs: dependencies.flushSearchRepairs,
                 } satisfies StreamedTurnSettlementContext;
 
                 const outcome = await dependencies.streamResponse({
@@ -4330,6 +4244,11 @@ export const createSendMessage = (
                       runFollowUps: async (followUps) =>
                         await runCompletedTurnFollowUps(run, followUps),
                       threadId: body.threadId,
+                    }),
+                  onRelease: async (event) =>
+                    await persistReleasedTurn({
+                      context: settlementContext,
+                      event,
                     }),
                   organizationId: session.activeOrganizationId,
                   promptCacheKey: chatContext.promptCacheKey,
@@ -4394,8 +4313,7 @@ export const createSendMessage = (
                   scopedMatterIds: chatContext.scopedMatterIds,
                   thirdPartyBoundary,
                   threadId: body.threadId,
-                  tools: streamingTools,
-                  externalMcpToolSource: externalMcpTools?.source,
+                  offer,
                   systemSafe,
                   systemUntrusted,
                   userId: user.id,
@@ -4444,6 +4362,30 @@ export const createSendMessage = (
       } finally {
         await lifecycle.cleanup();
       }
+    },
+    {
+      // A refusal can come from any check, before or after the receipt is
+      // read, and says nothing itself of the attempts before this one.
+      answerRefusal: async ({
+        body: { forwardedProps },
+        headers,
+        safeDb,
+        set,
+      }) => {
+        const command = memberCommandOf({
+          headers,
+          message: forwardedProps.message,
+          rewritesHistory: forwardedProps.turnIntent !== undefined,
+        });
+        return Result.isError(command) || command.value === undefined
+          ? undefined
+          : await answerRefusedChatCommand({
+              command: command.value,
+              headers: set.headers,
+              safeDb,
+              threadId: forwardedProps.threadId,
+            });
+      },
     },
   );
 
@@ -4566,7 +4508,6 @@ type PrepareChatContextProps = {
   copiesFilesToComputer: boolean;
   readsLocalConsultAttachments?: boolean;
   promptTarget: ChatPromptTarget;
-  promptReader: SystemPromptReader;
   recordAuditEvent: AuditRecorder;
   featureAccessSnapshot: FeatureAccessSnapshot;
   activeDecision: IncomingActiveDecision | undefined;
@@ -4670,7 +4611,6 @@ const prepareChatContext = async ({
   copiesFilesToComputer,
   readsLocalConsultAttachments = false,
   promptTarget,
-  promptReader,
   recordAuditEvent,
   featureAccessSnapshot,
   activeDecision,
@@ -4774,7 +4714,6 @@ const prepareChatContext = async ({
           promptTarget.type === "local_run"
             ? { ...promptTarget, openFile }
             : promptTarget,
-        reader: promptReader,
         browserExtension,
         userContext,
         userId,
@@ -4990,11 +4929,10 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
             type: "text",
             content: `The exact ${activeFileFallback.sourceVersion} version of the active file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: activeFileFallback.fileName })} is attached directly as a PDF. Use this attachment for the current question instead of entity-level retrieval.`,
           },
-          createRawChatFilePart({
-            bytes: activeFileFallback.bytes,
-            fileName: activeFileFallback.fileName,
-            mimeType: PDF_MIME_TYPE,
-          }),
+          createRawChatFilePart(
+            { type: "pdf", pdf: activeFileFallback.pdf },
+            activeFileFallback.fileName,
+          ),
         );
         break;
       case "extracted-text":
@@ -5111,7 +5049,7 @@ type ReadActiveFileFallbackForModelProps = {
 type ActiveFileFallbackForModel =
   | {
       type: "pdf";
-      bytes: Uint8Array;
+      pdf: ModelPdf;
       fileName: string;
       sourceVersion: "current" | "historical";
     }
@@ -5215,10 +5153,9 @@ const readActiveFileFallbackForModel = async ({
       return Result.ok(fallback);
     }
 
-    const bytes = new Uint8Array(buffer);
     const fallback: ActiveFileFallbackForModel = {
       type: "pdf",
-      bytes,
+      pdf: yield* Result.await(readChatModelPdf(new Uint8Array(buffer))),
       fileName: source.fileName,
       sourceVersion,
     };
@@ -5231,7 +5168,8 @@ type HydrateAssistantMessageRefsProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-const hydrateAssistantMessageRefs = ({
+/** `messages` as a run of `refRegistry` reads them: ids stand as its refs. */
+export const hydrateAssistantMessageRefs = ({
   messages,
   refRegistry,
   workspaceId,
@@ -5409,36 +5347,14 @@ const hydrateAssistantMessageRefs = ({
   return hydratedMessages;
 };
 
-type RecomputeThreadDataScopeProps = {
-  accessibleSet: ReadonlySet<string>;
-  baseWorkspaceId: SafeId<"workspace"> | null;
-  messages: readonly ChatMessage[];
-};
-
-const recomputeThreadDataScope = ({
-  accessibleSet,
-  baseWorkspaceId,
-  messages,
-}: RecomputeThreadDataScopeProps): SafeId<"workspace">[] => {
-  const ids = new Set<SafeId<"workspace">>();
-  if (baseWorkspaceId !== null && accessibleSet.has(baseWorkspaceId)) {
-    ids.add(baseWorkspaceId);
-  }
-  for (const id of extractThreadDataWorkspaceIds(messages)) {
-    if (accessibleSet.has(id)) {
-      ids.add(id);
-    }
-  }
-  return Array.from(ids);
-};
-
-const workspaceIdsEqual = (
-  a: readonly SafeId<"workspace">[],
-  b: readonly SafeId<"workspace">[],
-): boolean => {
-  if (a.length !== b.length) {
-    return false;
-  }
-  const set = new Set<string>(a);
-  return b.every((id) => set.has(id));
-};
+/**
+ * The stored messages that can be read. One that cannot names no matter, so a
+ * rewrite that removes it leaves the thread's matters as they are.
+ */
+const readableMessagesOf = (
+  rows: TruncationTarget["storedMessages"],
+): ChatMessage[] =>
+  rows.flatMap((row) => {
+    const message = Result.try(() => chatMessageFromPersisted(row));
+    return Result.isError(message) ? [] : [message.value];
+  });

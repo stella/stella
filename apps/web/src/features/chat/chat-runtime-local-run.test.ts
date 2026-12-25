@@ -26,11 +26,15 @@ import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
-import { createChatRuntime } from "./chat-runtime";
+import {
+  createChatRuntime,
+  resetChatRequestStateForTests,
+} from "./chat-runtime";
 
 const previousFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = previousFetch;
+  resetChatRequestStateForTests();
 });
 
 const RUN_ID = "run-local";

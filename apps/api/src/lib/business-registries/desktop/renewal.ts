@@ -8,6 +8,7 @@ import { apikey, member } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   DESKTOP_ACCOUNT_PERMISSION,
@@ -19,6 +20,7 @@ import {
   parseDesktopRegistryMetadata,
 } from "@/api/lib/business-registries/desktop/config";
 import type { ConsumedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof-store";
+import { DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE } from "@/api/lib/business-registries/desktop/request-contract";
 import { desktopRegistryKeyOrganizationScope } from "@/api/lib/business-registries/desktop/scope";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
@@ -32,8 +34,8 @@ const isDesktopSuccessorKey = (key: string) =>
 
 const rejected = () =>
   new HandlerError({
-    status: 401,
-    message: "Reconnect desktop to your account",
+    status: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.status,
+    message: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.body.message,
   });
 
 const tooSoon = () =>
@@ -211,6 +213,22 @@ export const renewDesktopCredential = async ({
   });
   return outcome.andThen((result) => result);
 };
+
+type VerifyDesktopCredentialKeyOptions = Omit<
+  Parameters<typeof verifyApiKeyOutcome>[0],
+  "configId" | "db"
+> & { db?: Parameters<typeof verifyApiKeyOutcome>[0]["db"] };
+
+/** Whether a presented desktop key is live, refused, limited or undecided. */
+export const verifyDesktopCredentialKey = async ({
+  db = rootDb,
+  ...options
+}: VerifyDesktopCredentialKeyOptions) =>
+  await verifyApiKeyOutcome({
+    ...options,
+    configId: DESKTOP_REGISTRY_KEY_CONFIG,
+    db,
+  });
 
 type ProbeDesktopCredentialOptions = Omit<
   RenewDesktopCredentialOptions,

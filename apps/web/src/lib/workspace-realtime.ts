@@ -6,6 +6,7 @@ import {
   matchQuery,
   partialMatchKey,
   type QueryClient,
+  type QueryFilters,
   type QueryKey,
   useMutation,
   type UseMutationOptions,
@@ -104,10 +105,24 @@ import {
 type ResourceChangeScopeIdentity =
   { type: "workspace"; workspaceId: string } | { type: "organization" };
 
+type SaveMeta = {
+  /**
+   * The queries this save writes its outcome into before the server answers.
+   * A live event leaves them alone until then. Every save with an `onMutate`
+   * says so, with an empty list when that step writes nothing to the cache.
+   */
+  showsAhead?: readonly QueryFilters[];
+  /** Set by `REPORTS_OWN_FAILURE`. */
+  failureReport?: string;
+  /** Set by `INLINE_FIELD_SAVE`. */
+  draft?: string;
+};
+
 declare module "@tanstack/react-query" {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- module augmentation requires an interface for declaration merging
   interface Register {
     queryMeta: ResourceQueryMeta;
+    mutationMeta: SaveMeta;
   }
 }
 
@@ -282,6 +297,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   moveEntity: {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
+  },
+  deleteEntities: {
+    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    changedEntities: "answer",
   },
   // Copies picked SharePoint files into the matter, in rounds. Each answer
   // names the documents it created, versioned or found unchanged.
@@ -831,6 +850,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   startRecordingTranscription: {
     resources: [RESOURCE_TYPE.ENTITY],
+  },
+  updateList: {
+    resources: [RESOURCE_TYPE.LEGAL_LIST],
+  },
+  updateListItem: {
+    resources: [RESOURCE_TYPE.LEGAL_LIST],
   },
   createListItemSource: {
     resources: [RESOURCE_TYPE.LEGAL_LIST],
@@ -1510,6 +1535,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.SELLER_PROFILE]: [],
   // Personal organization-level lists invalidate through their own mutations.
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: [],
+  // Only the Inbox's registered readers show signals.
+  [RESOURCE_TYPE.SIGNAL]: [],
   [RESOURCE_TYPE.STYLE_SET]: [],
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],
@@ -1791,10 +1818,25 @@ const registeredResourceQueryActions = ({
         if (
           !reads ||
           "type" in reads ||
-          !reads.resources.some((resource) => resources.includes(resource)) ||
           (mutation !== undefined &&
             reads.keptCurrentBy?.includes(mutation) === true)
         ) {
+          return false;
+        }
+        // An organization's write also reaches a matter's reader that names
+        // the organization's resource beside its own.
+        const organization = reads.organizationReads;
+        if (
+          scope.type === "organization" &&
+          organization?.resources.some((resource) =>
+            resources.includes(resource),
+          ) === true &&
+          isObservedSessionQueryOwner(queryClient, owner) &&
+          organization.organizationId === owner.organizationId
+        ) {
+          return true;
+        }
+        if (!reads.resources.some((resource) => resources.includes(resource))) {
           return false;
         }
         return (

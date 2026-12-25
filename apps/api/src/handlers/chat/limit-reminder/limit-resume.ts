@@ -108,11 +108,14 @@ export const limitResumeRouteDisposition = (
 ): RouteDisposition => {
   switch (route.type) {
     case "no_computer":
+    case "folder_computer_away":
     case "folder_unavailable":
       return { type: "end", end: "notify" };
+    case "harness_not_reported":
+      return { type: "start" };
     case "harness_unavailable": {
       const { report } = route;
-      if (report?.state !== DESKTOP_RUNNER_HARNESS_STATE.limitUntil) {
+      if (report.state !== DESKTOP_RUNNER_HARNESS_STATE.limitUntil) {
         return { type: "start" };
       }
       return new Date(report.resetsAt).getTime() > now.getTime()

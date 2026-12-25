@@ -22,6 +22,7 @@ import {
   readPersistedInspectorPaneOpen,
   startNewPageLoadForTest,
 } from "@/components/inspector/inspector-broadcast";
+import { inspectorStateEntry } from "@/components/inspector/inspector-storage-keys";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import {
   buildSkillResourceTabId,
@@ -30,6 +31,10 @@ import {
   initializeInspectorTabBroadcast,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
+import {
+  hasMarkdownDraft,
+  keepMarkdownDraft,
+} from "@/components/inspector/markdown-drafts";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
 import { registerInspectorView } from "@/components/inspector/view-registry";
 import {
@@ -49,6 +54,7 @@ import {
 } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { writePersistedState } from "@/lib/persisted-state/registry";
 
 const localArea = () =>
   browserStorage("local") ?? panic("Test requires local browser storage");
@@ -1529,6 +1535,36 @@ describe("Inspector tab broadcast", () => {
     expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
       id: "field-1",
     });
+  });
+
+  test("a shell handoff keeps a tab with unsaved text that another window dropped", () => {
+    installFakeBroadcastChannel();
+    const scope = { organizationId: "org-1", userId: "user-1" };
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+    openFullscreenFileTab();
+    keepMarkdownDraft("field-1", "Typed");
+    cleanupInspectorBroadcast();
+    writePersistedState(inspectorStateEntry, scope, {
+      activeId: null,
+      collapsedGroupIds: [],
+      groupAssignments: {},
+      groups: [],
+      tabs: [],
+    }).unwrap();
+
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+    expect(useInspectorTabsStore.getState().tabs.map((tab) => tab.id)).toEqual([
+      "field-1",
+    ]);
+    expect(hasMarkdownDraft("field-1")).toBe(true);
+
+    // Another organization has its own tabs.
+    cleanupInspectorBroadcast();
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast({
+      ...scope,
+      organizationId: "org-2",
+    });
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 
   test("a restore that never settled reopens minimized on the next start", () => {

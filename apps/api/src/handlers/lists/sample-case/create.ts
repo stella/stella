@@ -10,11 +10,13 @@ import {
 } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import {
   ENTITY_PRIORITY,
   LIST_ITEM_TYPE,
   TASK_STATUS,
 } from "@stll/api-contract/entity-options";
+import type { ListPurpose } from "@stll/api-contract/list-purposes";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
@@ -69,7 +71,6 @@ import {
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
 import { LIMITS } from "@/api/lib/limits";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { ensureFileProperty } from "@/api/lib/properties/ensure-file-property";
@@ -79,6 +80,7 @@ import { SAMPLE_FACTS } from "./sample-case.data";
 import sampleDocumentPath from "./whitfield-witness-statement.docx" with { type: "file" };
 
 const SAMPLE_LIST_NAME = "Whitfield sample facts";
+const SAMPLE_LIST_PURPOSE = "facts" satisfies ListPurpose;
 const SAMPLE_COMPETING_LOAD_REFUSED = failureSink({
   event: "lists.sample_case.competing_load_refused",
   expected: [],
@@ -249,7 +251,7 @@ const readLockedSample = async ({
         fileFieldId: list.sampleCase.fileFieldId,
       };
     }
-    await tx
+    const released = await tx
       .update(legalLists)
       .set({ sampleCase: null, updatedAt: new Date() })
       .where(
@@ -257,7 +259,11 @@ const readLockedSample = async ({
           eq(legalLists.workspaceId, workspaceId),
           eq(legalLists.id, list.id),
         ),
-      );
+      )
+      .returning({ id: legalLists.id });
+    if (released.length === 0) {
+      return panic("A sample list disappeared under its matter's lock");
+    }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST,
@@ -382,6 +388,7 @@ const insertSample = async ({
     id: listId,
     workspaceId,
     name: SAMPLE_LIST_NAME,
+    purpose: SAMPLE_LIST_PURPOSE,
     createdBy: userId,
     sampleCase: {
       documentEntityId: document.entityId,
@@ -445,6 +452,7 @@ const insertSample = async ({
       resourceId: listId,
       metadata: {
         operation: "sample_case_loaded",
+        purpose: SAMPLE_LIST_PURPOSE,
         documentEntityId: document.entityId,
       },
     },
@@ -453,7 +461,7 @@ const insertSample = async ({
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
       resourceId: fact.entityId,
       metadata: {
-        operation: "sample_case_fact_created",
+        operation: LEGAL_LIST_ITEM_OPERATION.sampleFactCreated,
         kind: "task",
         listItemType: LIST_ITEM_TYPE.FACT,
         listId,
@@ -464,7 +472,7 @@ const insertSample = async ({
       resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
       resourceId: fact.entityId,
       metadata: {
-        operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet,
+        operation: LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
         listId,
         factDetails: fact.details,
       },

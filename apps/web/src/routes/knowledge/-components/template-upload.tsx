@@ -7,10 +7,13 @@ import { useTranslations } from "use-intl";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
-import { AiActionIcon, SparklesIcon, UploadIcon } from "@stll/ui/icons";
-import { TextSeparator } from "@stll/ui/separator";
-import { cn } from "@stll/ui/utils";
+import { AiActionIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
+import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { EmptyScreen } from "@/components/empty-screen";
+import { TemplatesPreview } from "@/components/empty-screen-scenes";
+import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { isDocxFile } from "@/lib/consts";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -34,6 +37,7 @@ export const TemplateUpload = ({
   onDiscovered,
 }: TemplateUploadProps) => {
   const t = useTranslations();
+  const canCreate = usePermissions({ template: ["create"] });
   const [isDragOver, setIsDragOver] = useState(false);
 
   const discoverMutation = useMutation({
@@ -130,93 +134,97 @@ export const TemplateUpload = ({
     setIsDragOver(false);
   };
 
+  const disabledReason = loading ? t("common.loading") : undefined;
+  if (!canCreate) {
+    return (
+      <ScrollArea axis="vertical">
+        <CollectionEmpty
+          elsewhere={null}
+          filters={null}
+          layout="page"
+          noRecords={
+            <EmptyScreen
+              description={t("templates.emptyDescription")}
+              disabledReason={t("errors.api.forbidden")}
+              icon={PlusIcon}
+              label={t("templates.newTemplate")}
+              onClick={onCreateBlank}
+              preview={<TemplatesPreview />}
+            />
+          }
+          search={null}
+        />
+      </ScrollArea>
+    );
+  }
   return (
-    <div className="flex flex-1 items-center justify-center p-8">
-      <div
-        className={cn(
-          "flex w-full max-w-md flex-col items-center gap-4 rounded-xl border-2 border-dashed p-10",
-          isDragOver
-            ? "border-foreground/30 bg-accent/50 shadow-primary/20 shadow-lg"
-            : "border-border shadow-none",
-        )}
-        onDragLeave={handleDragLeave}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-      >
-        <div className="bg-muted flex size-12 items-center justify-center rounded-lg">
-          <SparklesIcon className="text-muted-foreground size-6" />
-        </div>
-
-        <div className="text-center">
-          <h2 className="text-base font-semibold">
-            {t("templates.uploadTitle")}
-          </h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {t("templates.uploadDescription")}
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragLeave={handleDragLeave}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
+      {isDragOver && (
+        <div className="border-foreground/30 bg-background/80 pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border-2 border-dashed">
+          <p className="text-foreground text-sm font-medium">
+            {t("templates.dropToCreate")}
           </p>
         </div>
-
-        {/* Primary: author the template directly in the Studio. */}
-        <div className="flex w-full flex-col items-center gap-2">
-          <Button
-            className="w-full"
-            disabled={loading}
-            disabledReason={t("common.loading")}
-            onClick={onCreateBlank}
-          >
-            {t("templates.createInStudio")}
-          </Button>
-          <p className="text-muted-foreground text-center text-xs">
-            {t("templates.createInStudioHint")}
-          </p>
-          <p className="text-muted-foreground text-center text-xs">
-            {t("styleSets.pickerDescription")}
-          </p>
-        </div>
-
-        {/* Secondary: import an existing document (upload or AI markup). */}
-        <TextSeparator className="w-full gap-2">
-          {t("templates.orImportFromDocument")}
-        </TextSeparator>
-
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex items-center gap-2">
-            <Button
-              disabled={loading}
-              disabledReason={t("common.loading")}
-              onClick={() =>
-                openFilePicker({
-                  accept: ".docx",
-                  onPick: ([file]) => discover(file),
-                })
+      )}
+      <ScrollArea axis="vertical">
+        <CollectionEmpty
+          elsewhere={null}
+          filters={null}
+          layout="page"
+          noRecords={
+            <EmptyScreen
+              description={t("templates.emptyDescription")}
+              disabledReason={disabledReason}
+              icon={PlusIcon}
+              label={t("templates.newTemplate")}
+              onClick={onCreateBlank}
+              preview={<TemplatesPreview />}
+              secondaryAction={
+                <>
+                  <Button
+                    disabled={loading}
+                    disabledReason={disabledReason}
+                    onClick={() =>
+                      openFilePicker({
+                        accept: ".docx",
+                        onPick: ([file]) => discover(file),
+                      })
+                    }
+                    variant="ghost"
+                  >
+                    <UploadIcon />
+                    {discoverMutation.isPending
+                      ? t("common.loading")
+                      : t("templates.importFromDocument")}
+                  </Button>
+                  <Button
+                    disabled={loading}
+                    disabledReason={disabledReason}
+                    onClick={() =>
+                      openFilePicker({
+                        accept: ".docx",
+                        onPick: ([file]) => prepare(file),
+                      })
+                    }
+                    variant="ghost"
+                  >
+                    <AiActionIcon />
+                    {prepareMutation.isPending
+                      ? t("common.loading")
+                      : t("templates.studio.prepareWithAi")}
+                  </Button>
+                </>
               }
-              size="sm"
-              variant="outline"
-            >
-              <UploadIcon />
-              {loading ? t("common.loading") : t("common.chooseFile")}
-            </Button>
-            <Button
-              disabled={loading}
-              disabledReason={t("common.loading")}
-              onClick={() =>
-                openFilePicker({
-                  accept: ".docx",
-                  onPick: ([file]) => prepare(file),
-                })
-              }
-              size="sm"
-              variant="outline"
-            >
-              <AiActionIcon />
-              {t("templates.studio.prepareWithAi")}
-            </Button>
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {t("templates.dragAndDrop")}
-          </p>
-        </div>
-      </div>
+            />
+          }
+          search={null}
+        />
+      </ScrollArea>
     </div>
   );
 };

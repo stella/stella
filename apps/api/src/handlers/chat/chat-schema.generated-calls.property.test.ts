@@ -204,22 +204,26 @@ describe("the parts a run produced, as stored", () => {
     ]);
   });
 
-  test("another owner's call still refuses the message", () => {
-    const settled = settleGeneratedToolCallParts({
-      message: messageOf([
-        {
-          arguments: "{}",
-          id: "call-1",
-          metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
-          name: UNOFFERED_TOOL_NAME,
-          state: "input-complete",
-          type: "tool-call",
-        },
-      ]),
-      ownership: "cloud",
-      tools,
-    });
+  test("another owner's call refuses the message, judged or not", () => {
+    const message = messageOf([
+      {
+        arguments: "{}",
+        id: "call-1",
+        metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
+        name: UNOFFERED_TOOL_NAME,
+        state: "input-complete",
+        type: "tool-call",
+      },
+    ]);
+    for (const judgedCallIds of [undefined, new Set<string>()]) {
+      const settled = settleGeneratedToolCallParts({
+        judgedCallIds,
+        message,
+        ownership: "cloud",
+        tools,
+      });
 
-    expect(Result.isError(settled)).toBe(true);
+      expect(Result.isError(settled)).toBe(true);
+    }
   });
 });

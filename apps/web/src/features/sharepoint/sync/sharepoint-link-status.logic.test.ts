@@ -4,6 +4,7 @@ import {
   SHAREPOINT_FILE_LINK_FAILURE,
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
 
@@ -47,7 +48,15 @@ const links = Object.values(SHAREPOINT_FILE_LINK_MODE).flatMap((mode) =>
       (status === SHAREPOINT_FILE_LINK_STATUS.pullFailed
         ? Object.values(SHAREPOINT_FILE_LINK_FAILURE)
         : [null]
-      ).map((failureCode) => ({ mode, syncUserId, status, failureCode })),
+      ).flatMap((failureCode) =>
+        Object.values(SHAREPOINT_LINK_LAST_CHECK).map((lastCheck) => ({
+          mode,
+          syncUserId,
+          status,
+          failureCode,
+          lastCheck,
+        })),
+      ),
     ),
   ),
 );
@@ -117,6 +126,20 @@ describe("every SharePoint link the viewer can see", () => {
     }
   });
 
+  test("never says in sync after a check that missed", () => {
+    for (const args of cases) {
+      const { keeping, status } = sharepointLinkSummary(args);
+      if (args.link.lastCheck === SHAREPOINT_LINK_LAST_CHECK.missed) {
+        expect(status?.key).not.toBe("sharepoint.link.status.inSync");
+      } else {
+        expect(status?.key).not.toBe("sharepoint.link.status.checkMissed");
+      }
+      if (keeping.type === SHAREPOINT_LINK_KEEPING.snapshot) {
+        expect(status).toBeNull();
+      }
+    }
+  });
+
   test("says the current version is missing from SharePoint only where it would otherwise say in sync", () => {
     for (const args of cases) {
       const { status } = sharepointLinkSummary(args);
@@ -127,7 +150,8 @@ describe("every SharePoint link the viewer can see", () => {
       const missing =
         args.currentVersion === SHAREPOINT_CURRENT_VERSION.notSent &&
         !args.conflictPending &&
-        asIfSent?.key === "sharepoint.link.status.inSync";
+        (asIfSent?.key === "sharepoint.link.status.inSync" ||
+          asIfSent?.key === "sharepoint.link.status.checkMissed");
 
       expect(status?.key === "sharepoint.link.status.notInSharepoint").toBe(
         missing,
@@ -199,6 +223,7 @@ describe("a synced link", () => {
     syncUserId: VIEWER,
     status: SHAREPOINT_FILE_LINK_STATUS.inSync,
     failureCode: null,
+    lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
   };
 
   test("kept by the viewer pauses while their own Microsoft sign-in has lapsed", () => {

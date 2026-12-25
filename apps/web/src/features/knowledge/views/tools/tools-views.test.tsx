@@ -50,27 +50,23 @@ const catalogue = (tools: readonly KnowledgeTool[]) =>
   );
 
 describe("tools catalogue", () => {
-  test("ranks tools under Recommended and Others where the source ranks them", () => {
+  test("groups tools by what a person comes for, each with its line", () => {
     const html = catalogue([
-      { ...TOOL, isRecommendedForOrg: true },
-      {
-        ...TOOL,
-        slug: "other",
-        displayName: "Other",
-        isRecommendedForOrg: false,
-      },
+      { ...TOOL, kind: "native-tool", slug: "ares" },
+      { ...TOOL, kind: "native-tool", slug: "create-docx" },
+      { ...TOOL, kind: "skill", slug: "summarise" },
     ]);
-    expect(html).toContain("Recommended");
-    expect(html).toContain("Others");
-  });
-
-  // A source without an organization has no ranking; its tools are listed
-  // without a heading that would claim one.
-  test("lists unranked tools without ranking headings", () => {
-    const html = catalogue([TOOL]);
-    expect(html).toContain(`<p>${TOOL.slug}</p>`);
-    expect(html).not.toContain("Recommended");
-    expect(html).not.toContain("Others");
+    const { uses } = messages.catalogue;
+    for (const { title, description } of [uses.lookup, uses.document]) {
+      expect(html).toContain(title);
+      expect(html).toContain(description);
+    }
+    // No connected program, so no heading for one.
+    expect(html).not.toContain(uses.connection.title);
+    expect(html.indexOf("ares")).toBeLessThan(html.indexOf("create-docx"));
+    expect(html.indexOf(uses.document.title)).toBeLessThan(
+      html.indexOf("summarise"),
+    );
   });
 });
 

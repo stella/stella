@@ -63,7 +63,7 @@ import {
 const DOCUMENT_PDF_PART = "document-pdf";
 
 /** Version of the decision built from an index record and its PDF. */
-export const SK_NSS_INDEX_PARSER_VERSION = 2;
+export const SK_NSS_INDEX_PARSER_VERSION = 3;
 
 /**
  * Fields that carry the court's keywords and sentences. They stay out of the

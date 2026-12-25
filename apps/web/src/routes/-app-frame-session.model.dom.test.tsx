@@ -114,8 +114,8 @@ const {
 } = await import("@/lib/account/session-signal");
 const { RouteErrorLifecycleProvider } =
   await import("@/lib/analytics/route-error-lifecycle-context");
-const { refreshAuthQueries, roleOptions, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { refreshAuthQueries, roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider, useAuthenticatedUser } =
   await import("@/lib/authenticated-user-context");
 const { isAuthFlowPathname } = await import("@/lib/redirect");

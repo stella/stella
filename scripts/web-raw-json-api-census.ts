@@ -4,6 +4,7 @@ import path from "node:path";
 import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
+import { canonicalModuleId } from "../.oxlint-plugins/module-id";
 import type {
   BindingPattern,
   BindingRestElement,
@@ -13,6 +14,7 @@ import type {
   TSParameterProperty,
 } from "../packages/scripts/src/syntax-tree";
 import { staticPropertyName, walk } from "../packages/scripts/src/syntax-tree";
+import { WEB_SESSION_SENDER } from "./outbound-transport-census";
 import { parseSyntax } from "./parse-memo";
 
 const WEB_SOURCE_ROOT = path.resolve(import.meta.dir, "../apps/web/src");
@@ -28,6 +30,8 @@ const RAW_JSON_STREAM_ALLOWLIST = {
     "Consumes incremental autocomplete output.",
   [READER_ANSWER_STREAM_CALL]: "Consumes the streamed reader-answer response.",
 } as const satisfies Record<string, string>;
+
+const SENDERS: readonly string[] = ["fetch", "fetchWithTimeout"];
 
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 const TEST_MODULE = /(?:^|\/)[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$/u;
@@ -156,12 +160,26 @@ export const censusRawJsonApiCalls = async (
     const source = await readFile(filePath, "utf-8");
     const { program } = parseSyntax({ fileName: filePath, text: source });
     const modulePath = repoRelativePath(sourceRoot, filePath);
+    // Whatever the session sender's module exports sends, by any local name.
+    const senders = new Set(SENDERS);
+    for (const statement of program.body) {
+      if (
+        statement.type === "ImportDeclaration" &&
+        canonicalModuleId(
+          statement.source.value,
+          `apps/web/src/${modulePath}`,
+        ) === WEB_SESSION_SENDER
+      ) {
+        for (const { local } of statement.specifiers) {
+          senders.add(local.name);
+        }
+      }
+    }
     walk(program, (node, ancestors) => {
       if (
         node.type !== "CallExpression" ||
         node.callee.type !== "Identifier" ||
-        (node.callee.name !== "fetch" &&
-          node.callee.name !== "fetchWithTimeout") ||
+        !senders.has(node.callee.name) ||
         node.arguments[0]?.type !== "CallExpression" ||
         node.arguments[0].callee.type !== "Identifier" ||
         node.arguments[0].callee.name !== "apiUrl"

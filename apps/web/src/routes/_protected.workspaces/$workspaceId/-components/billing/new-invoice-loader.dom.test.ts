@@ -23,7 +23,7 @@ globalThis.fetch = Object.assign(
 );
 
 const query = await import("@tanstack/react-query");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
 const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");

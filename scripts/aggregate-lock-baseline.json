@@ -1080,12 +1080,6 @@
     "reason": "builder-for in apps/api/src/handlers/lists/generation-candidates/rejection/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/lists/items/fact-details/update.ts",
-    "fingerprint": "d2bab05e19105782592f7d044a6554c5d0ee0891b8167ff79e233c5338537253",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/lists/items/fact-details/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/number-series/archive.ts",
     "fingerprint": "d786dd5c6c6ad332a4049be7fc81223d561d9a938b131cdad5c69793e98c5a8b",
     "count": 1,
@@ -1415,12 +1409,6 @@
     "fingerprint": "9d6a2cfad0d25ac4e56dfe61cc4b1be435f6aee05a0aa7e437dc884c1d9b9e69",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/agent-auth.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/agent-skills/access.ts",
-    "fingerprint": "63f7d8169fdeb868caa4b582e5f54c6c35be98b0bfe0ca7c02eae8b5674eab37",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/agent-skills/access.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/agent-skills/content-hash.ts",
@@ -2608,12 +2596,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/infosoud.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts",
-    "fingerprint": "b52188334fb6574e1a3cfd3bdb68b88df2e1d322d623074c482078140cd4055e",
-    "count": 1,
-    "reason": "for update in apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",
     "fingerprint": "bced8776eda34a0292bca97e5d9571a67a8cdf1b2686cacdf7a7f39841a149dd",
     "count": 1,
@@ -2676,9 +2658,9 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "31bbd98c5f73b097e86671c25021ae03dd3e50aa979258e0372c80b37c966840",
+    "fingerprint": "9641d0304b7564b05f1af93b1152c13570b38e2dafa782c0d0bda7264f4703f0",
     "count": 1,
-    "reason": "The existing native extraction transaction normalizes driver results after both statements. Its SQL, lock order and transaction scope are unchanged."
+    "reason": "The native extraction statement also stores the open citation state of the new text. Its lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",

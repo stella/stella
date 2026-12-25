@@ -3,10 +3,12 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type {
   ClientInvoicePrefill,
   InvoicePrefill,
@@ -17,12 +19,21 @@ GlobalRegistrator.register({ url: "http://localhost:3000/contacts/client" });
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { useCreateExpense } =
+  await import("@/lib/workspaces/mutations/expenses");
+const { useCreateTimeEntry } =
+  await import("@/lib/workspaces/mutations/time-entries");
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -41,6 +52,12 @@ const LATER_ENTRY_ID = toSafeId<"timeEntry">(
   "00000000-0000-4000-8000-000000000005",
 );
 const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000006");
+const ADDED_ENTRY_ID = toSafeId<"timeEntry">(
+  "00000000-0000-4000-8000-000000000008",
+);
+const LATER_EXPENSE_ID = toSafeId<"expense">(
+  "00000000-0000-4000-8000-000000000009",
+);
 const FIRST_NAME = "Earlier matter";
 const LATER_NAME = "Later matter";
 
@@ -190,8 +207,17 @@ let served: ClientInvoicePrefill = data;
 /** What the prefill serves once an invoice is saved; null keeps it as is. */
 let servedAfterSave: ClientInvoicePrefill | null = null;
 let prefillReads = 0;
+/** Whether the next prefill reads fail. */
+let prefillFails = false;
+/** Holds the reply to a save until the test lets it go. */
+let holdSave: Promise<null> | undefined;
+/** How the next saves are answered, in order; any later one succeeds. */
+const saveReplies: (
+  "lost" | "gateway" | "unreadable" | "in-progress" | "refused"
+)[] = [];
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
+const requestKeys: (string | null)[] = [];
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -201,7 +227,17 @@ globalThis.fetch = Object.assign(
       path.endsWith(`/client-invoices/${CLIENT_ID}/prefill`)
     ) {
       prefillReads += 1;
-      return Response.json(served);
+      return prefillFails
+        ? Response.json({ message: "Unavailable" }, { status: 500 })
+        : Response.json(served);
+    }
+    if (
+      request.method === "PUT" &&
+      (path.endsWith(`/time-entries/${FIRST_MATTER_ID}`) ||
+        path.endsWith(`/expenses/${FIRST_MATTER_ID}`))
+    ) {
+      served = servedAfterSave ?? served;
+      return Response.json({ id: FIRST_ENTRY_ID });
     }
     if (
       request.method === "PUT" &&
@@ -212,7 +248,31 @@ globalThis.fetch = Object.assign(
         await request.json(),
       );
       requests.push(body);
+      requestKeys.push(request.headers.get("Idempotency-Key"));
+      await holdSave;
       served = servedAfterSave ?? served;
+      const reply = saveReplies.shift();
+      switch (reply) {
+        case "lost":
+          throw new TypeError("Failed to fetch");
+        case "gateway":
+          return new Response("Bad gateway", { status: 502 });
+        case "unreadable":
+          return new Response("{", {
+            headers: { "Content-Type": "application/json" },
+          });
+        case "in-progress":
+          return Response.json(
+            { code: IDEMPOTENCY_IN_PROGRESS_CODE, message: "Still running" },
+            { status: 409 },
+          );
+        case "refused":
+          return Response.json({ message: "Already billed" }, { status: 400 });
+        case undefined:
+          break;
+        default:
+          reply satisfies never;
+      }
       return Response.json({
         id: INVOICE_ID,
         invoiceNumber: null,
@@ -252,20 +312,90 @@ afterEach(async () => {
   }
   clients.length = 0;
   requests.length = 0;
+  requestKeys.length = 0;
+  saveReplies.length = 0;
   served = data;
   servedAfterSave = null;
   prefillReads = 0;
+  prefillFails = false;
+  holdSave = undefined;
+  onlineManager.setOnline(true);
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
 
-const mount = async () => {
+const MEMBER = {
+  id: MEMBER_SESSION.user.id,
+  activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
+const SAVE_TIME = "save-time";
+const SAVE_EXPENSE = "save-expense";
+
+/** The saves a person can make from the app while the sheet is open. */
+const SavesBesideComposer = () => {
+  const createTimeEntry = useCreateTimeEntry();
+  const createExpense = useCreateExpense();
+  return (
+    <>
+      <button
+        onClick={() =>
+          createTimeEntry.mutate({
+            workspaceId: FIRST_MATTER_ID,
+            dateWorked: "2024-12-31",
+            timezoneId: "UTC",
+            durationMinutes: 60,
+            narrative: "Legal services",
+          })
+        }
+        data-testid={SAVE_TIME}
+        type="button"
+      />
+      <button
+        onClick={() =>
+          createExpense.mutate({
+            workspaceId: FIRST_MATTER_ID,
+            matterId: FIRST_MATTER_ID,
+            dateIncurred: "2024-12-31",
+            timezoneId: "UTC",
+            amount: 1000,
+            currency: "EUR",
+            category: "other",
+            description: "Court fee",
+          })
+        }
+        data-testid={SAVE_EXPENSE}
+        type="button"
+      />
+    </>
+  );
+};
+
+const newClient = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  return client;
+};
+
+const mount = async (client = newClient()) => {
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
   const root = createRootRoute({
     component: () => (
       <ClientInvoiceComposer
@@ -287,7 +417,10 @@ const mount = async () => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <RouterProvider router={router} />
+          <AuthenticatedUserProvider user={MEMBER}>
+            <RouterProvider router={router} />
+            <SavesBesideComposer />
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -515,3 +648,425 @@ test.each([
     await expectNext();
   },
 );
+
+// The first matter's hour became two while the sheet was open.
+const moreWorkData = {
+  ...data,
+  matters: data.matters.map((matter) =>
+    matter.workspaceId === FIRST_MATTER_ID
+      ? {
+          ...matter,
+          prefill: prefill({
+            entryId: FIRST_ENTRY_ID,
+            dateWorked: "2024-12-31",
+            vatRateBps: 2000,
+            billedMinutes: 120,
+          }),
+        }
+      : matter,
+  ),
+} satisfies ClientInvoicePrefill;
+
+test.each([SAVE_TIME, SAVE_EXPENSE])(
+  "the open composer shows the client's work after a save elsewhere: %s",
+  async (save) => {
+    servedAfterSave = moreWorkData;
+    await mount();
+    await screen.findByRole("heading", { name: FIRST_NAME });
+    expectRowNetAmount(FIRST_NAME, 10_000);
+    const button = screen.getByTestId(save);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expectRowNetAmount(FIRST_NAME, 20_000));
+    expect(prefillReads).toBe(2);
+  },
+);
+
+test("a failed refresh keeps the invoice being prepared and says so", async () => {
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  prefillFails = true;
+  const button = screen.getByTestId(SAVE_TIME);
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(
+    screen.getByRole("button", {
+      name: messages.billing.invoiceComposer.continueToIssue,
+    }),
+  ).toBeDefined();
+});
+
+const saveElsewhere = async (save: string) => {
+  const button = screen.getByTestId(save);
+  await act(async () => {
+    fireEvent.click(button);
+  });
+};
+
+/** Changes the invoice date from Feb 1 to Feb 12, 2025 by hand. */
+const pickInvoiceDate = async () => {
+  await click("Feb 1, 2025");
+  const day = await screen.findByRole("gridcell", { name: /12/u });
+  await act(async () => {
+    fireEvent.click(day);
+  });
+};
+
+const includeBoxes = () =>
+  screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .map((box) => box.getAttribute("aria-checked"));
+
+// An expense saved elsewhere makes koruna the currency with the most work.
+const korunaLargerData = {
+  ...mixedCurrencyData,
+  matters: mixedCurrencyData.matters.map((matter) =>
+    matter.workspaceId === LATER_MATTER_ID
+      ? {
+          ...matter,
+          prefill: {
+            ...matter.prefill,
+            expenses: [
+              {
+                id: LATER_EXPENSE_ID,
+                dateIncurred: "2025-01-02",
+                amount: cents(900_000),
+                markup: 0,
+                currency: "CZK",
+                category: "other",
+                description: "Court fee",
+                invoiceDescription: null,
+              },
+            ],
+          },
+        }
+      : matter,
+  ),
+} satisfies ClientInvoicePrefill;
+
+test("the currency and the details typed stay when other work grows larger", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = korunaLargerData;
+  await mount();
+  const currency = await screen.findByRole("combobox", {
+    name: messages.common.currency,
+  });
+  expect(currency.textContent).toBe("EUR");
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await pickInvoiceDate();
+  await saveElsewhere(SAVE_EXPENSE);
+  await waitFor(() => expect(prefillReads).toBe(2));
+  await waitFor(() => expect(clients.at(0)?.isFetching()).toBe(0));
+  expect(currency.textContent).toBe("EUR");
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests.at(0)).toMatchObject({
+    currency: "EUR",
+    invoiceDate: "2025-02-12",
+    // Two hours at 100.00 plus 23 % VAT.
+    expectedTotalAmount: 24_600,
+    matters: [
+      {
+        workspaceId: FIRST_MATTER_ID,
+        timeEntryIds: [FIRST_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
+  });
+});
+
+/** Closes the sheet; what it had read is dropped with it. */
+const closeSheet = async (client: InstanceType<typeof QueryClient>) => {
+  await act(async () => cleanup());
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().findAll({ queryKey: ["client-invoices"] }),
+    ).toHaveLength(0),
+  );
+};
+
+test("reopening bills the work recorded while the sheet was closed", async () => {
+  const client = newClient();
+  await mount(client);
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await closeSheet(client);
+  const [first, ...others] = data.matters;
+  const entry = first?.prefill.timeEntries.at(0) ?? panic("Missing entry");
+  served = {
+    ...data,
+    matters: [
+      {
+        ...(first ?? panic("Missing matter")),
+        prefill: {
+          ...(first ?? panic("Missing matter")).prefill,
+          timeEntries: [entry, { ...entry, id: ADDED_ENTRY_ID }],
+        },
+      },
+      ...others,
+    ],
+  };
+  await mount(client);
+  await waitFor(() => expect(includeBoxes()).toHaveLength(3));
+  expect(includeBoxes()).toEqual(["true", "true", "true"]);
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  // Three hours at 100.00 plus the combined supply date's 23 % VAT.
+  expect(requests.at(0)).toMatchObject({
+    expectedTotalAmount: 36_900,
+    matters: [
+      {
+        workspaceId: FIRST_MATTER_ID,
+        timeEntryIds: [FIRST_ENTRY_ID, ADDED_ENTRY_ID],
+        expenseIds: [],
+      },
+      {
+        workspaceId: LATER_MATTER_ID,
+        timeEntryIds: [LATER_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
+  });
+});
+
+test("reopening offline says so and shows nothing read before", async () => {
+  served = mixedCurrencyData;
+  const client = newClient();
+  await mount(client);
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await closeSheet(client);
+  onlineManager.setOnline(false);
+  await mount(client);
+  await screen.findByText(messages.common.networkError);
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.currency }),
+  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: FIRST_NAME })).toBeNull();
+  await act(async () => onlineManager.setOnline(true));
+  await screen.findByRole("heading", { name: FIRST_NAME });
+});
+
+test("an invoice being saved stays on screen when its work is refreshed away", async () => {
+  const reply = Promise.withResolvers<null>();
+  holdSave = reply.promise;
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  servedAfterSave = allBilledData;
+  await saveElsewhere(SAVE_TIME);
+  await waitFor(() => expect(prefillReads).toBe(2));
+  await waitFor(() => expect(clients.at(0)?.isFetching()).toBe(0));
+  expect(
+    screen.queryByText(messages.billing.invoiceComposer.nothingToBill),
+  ).toBeNull();
+  expect(
+    screen.getByText(
+      (text) =>
+        text.startsWith("Excl. VAT") &&
+        text.endsWith(`Total ${formatCurrencyAmount(24_600, "EUR")}`),
+    ),
+  ).toBeDefined();
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+});
+
+test("period and currency are locked while the invoice is being saved", async () => {
+  served = mixedCurrencyData;
+  const reply = Promise.withResolvers<null>();
+  holdSave = reply.promise;
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  const period = () =>
+    screen.getByLabelText(messages.billing.clientComposer.periodStart);
+  const isLocked = (control: HTMLElement) =>
+    control.hasAttribute("disabled") ||
+    control.getAttribute("aria-disabled") === "true";
+  const currency = () =>
+    screen.getByRole("combobox", { name: messages.common.currency });
+  expect([period(), currency()].map(isLocked)).toEqual([false, false]);
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect([period(), currency()].map(isLocked)).toEqual([true, true]);
+  await act(async () => {
+    fireEvent.click(period());
+  });
+  expect(screen.queryByRole("gridcell")).toBeNull();
+  expect(prefillReads).toBe(1);
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+});
+
+/** Sends the invoice and waits until its reply and the refresh have landed. */
+const saveDraft = async (attempt: number) => {
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(attempt));
+  await waitFor(() => {
+    expect(clients.at(0)?.isMutating()).toBe(0);
+    expect(clients.at(0)?.isFetching()).toBe(0);
+  });
+};
+
+const openIssueStep = async () => {
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+};
+
+const toggleLaterMatter = async () => {
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: messages.billing.clientComposer.includeMatter.replace(
+          "{matterName}",
+          () => LATER_NAME,
+        ),
+      }),
+    );
+  });
+};
+
+test("after a lost reply the chosen work stays and is sent again as the same request", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost", "in-progress");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await toggleLaterMatter();
+  await openIssueStep();
+  await saveDraft(1);
+  expect(prefillReads).toBe(2);
+  // The first attempt can still be running when the second one arrives.
+  await saveDraft(2);
+  await saveDraft(3);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  const [first] = requests;
+  expect(first).toMatchObject({
+    matters: [{ workspaceId: FIRST_MATTER_ID, timeEntryIds: [FIRST_ENTRY_ID] }],
+  });
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
+  expect(requestKeys.at(0)).toBeTruthy();
+  expect(new Set(requestKeys).size).toBe(1);
+});
+
+const expectSameRequestAfter = async (reply: "gateway" | "unreadable") => {
+  servedAfterSave = allBilledData;
+  saveReplies.push(reply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await saveDraft(2);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(requests).toHaveLength(2);
+  expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
+  expect(requestKeys.at(0)).toBeTruthy();
+  expect(new Set(requestKeys).size).toBe(1);
+};
+
+test("after a gateway answer the chosen work stays and is sent again as the same request", async () => {
+  await expectSameRequestAfter("gateway");
+});
+
+test("after an unreadable answer the chosen work stays and is sent again as the same request", async () => {
+  await expectSameRequestAfter("unreadable");
+});
+
+test("a refused invoice shows the work that is left", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("refused");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
+});
+
+test("another selection after a lost reply is a new request, and its refusal shows the work that is left", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost", "refused");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await click(messages.billing.invoiceComposer.steps.items);
+  await toggleLaterMatter();
+  await openIssueStep();
+  await saveDraft(2);
+  expect(new Set(requestKeys).size).toBe(2);
+  await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
+});
+
+test("another currency after a lost reply shows the client's current work", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = euroBilledData;
+  saveReplies.push("lost");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await act(async () => {
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: messages.common.currency }),
+      { button: 0 },
+    );
+  });
+  const czk = await screen.findByRole("option", { name: "CZK" });
+  await act(async () => {
+    fireEvent.pointerDown(czk, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(czk, { button: 0, pointerType: "mouse" });
+    fireEvent.click(czk, { button: 0, detail: 1 });
+  });
+  await screen.findByRole("heading", { name: LATER_NAME });
+  // Euros are billed, so no currency is left to choose.
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.currency }),
+  ).toBeNull();
+});
+
+test("the same day chosen again after a lost reply keeps the chosen work", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  const pickPeriodStart = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByLabelText(messages.billing.clientComposer.periodStart),
+      );
+    });
+    const day = await screen.findByRole("gridcell", { name: /12/u });
+    await act(async () => {
+      fireEvent.click(day);
+    });
+  };
+  await pickPeriodStart();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await pickPeriodStart();
+  await saveDraft(2);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(new Set(requestKeys).size).toBe(1);
+});

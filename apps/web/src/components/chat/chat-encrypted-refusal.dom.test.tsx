@@ -14,7 +14,7 @@ testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
 const { cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
-const { chatFetchClient } = await import("@/features/chat/chat-fetch");
+const { postChatRequest } = await import("@/features/chat/chat-fetch");
 const { ChatErrorMessage } =
   await import("@/components/chat/chat-thread-messages");
 
@@ -40,12 +40,11 @@ const refusedChatRequest = async (body: unknown): Promise<Error> => {
       ),
     { preconnect: () => undefined },
   );
-  try {
-    await chatFetchClient("https://api.example.test/chat", { method: "POST" });
-  } catch (error) {
-    if (error instanceof Error) {
-      return error;
-    }
+  const outcome = await postChatRequest("https://api.example.test/chat", {
+    method: "POST",
+  });
+  if (outcome.type === "failed") {
+    return outcome.error;
   }
   throw new TypeError("expected the chat request to be refused");
 };
@@ -92,6 +91,7 @@ test.each([
   ["chat_document_unsupported", messages.chat.sendErrorDocumentUnsupported],
   ["bedrock_image_invalid", messages.chat.sendErrorImageInvalid],
   ["image_input_unsupported", messages.chat.sendErrorImageUnsupported],
+  ["chat_pdf_hidden_text", messages.chat.sendErrorPdfHiddenText],
   ["chat_tools_unsupported", messages.chat.sendErrorToolsUnsupported],
 ] as const)("the %s refusal says what to change", async (code, expected) => {
   const error = await refusedChatRequest({

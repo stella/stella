@@ -137,7 +137,7 @@ test("sidebar context menus delete only the row that was right-clicked", async (
           <SidebarProvider defaultOpen>
             <MatterItem
               activeOrganizationId="organization_sidebar"
-              billingLinks={[]}
+              pageLinks={[]}
               isActive
               isExpanded
               onDeleted={() => undefined}

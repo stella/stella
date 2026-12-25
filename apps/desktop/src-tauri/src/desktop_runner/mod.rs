@@ -4,16 +4,24 @@
 //! sidecar's holder.
 //!
 //! The runner exists only while the `local-agents` feature is on for the
-//! linked account. The host lives as long as the app, so runs keep their
-//! holder connection while the runner reconnects or the feature toggles.
-//! Without a data folder no host runs, and every run is refused with
-//! `harness_not_installed` through the same journal and socket path.
+//! linked account; whenever it is not, whatever agents are at work here is
+//! ended (`lifecycle.rs`). The host lives as long as the app, so runs keep
+//! their holder connection while the runner reconnects. Without a data folder
+//! no host runs, and every run is refused with `harness_not_installed`
+//! through the same journal and socket path.
 
 mod awaited_steps;
 mod client;
 mod harness;
 mod journal;
+mod lifecycle;
+#[cfg(test)]
+mod lifecycle_tests;
 pub(crate) mod member_agents;
+mod not_ended_notice;
+pub(crate) mod quit;
+#[cfg(test)]
+mod quit_tests;
 mod read_limits;
 mod run_folders;
 mod sidecar_host;
@@ -33,7 +41,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -47,214 +55,74 @@ use self::harness::{
   HarnessHost, HarnessReports, NoHarnessReports, UnavailableHarnessHost,
 };
 use self::journal::{Journal, JournalBacking, SharedJournal};
+use self::lifecycle::{Agents, Computer, Phase, StartedRunner};
 pub(crate) use self::sidecar_host::SidecarHarnessHost;
 use self::sidecar_host::{
   HarnessCredentials, HostSettings, InstallSettled, InstalledHarness, LocalHarnesses,
 };
 pub(crate) use self::state::RunnerState;
+use crate::feature_gate::{AgentAccess, FeatureGates};
 use crate::harness_installation::HarnessInstallation;
 use crate::harness_release::{ManagedHarness, ManagedTool};
 use crate::harness_sidecar::{
-  HarnessLaunchSettings, ReconnectBackoff, SidecarLaunch, SidecarSettings,
-  SkillFolderRef,
+  self, HarnessLaunchSettings, ReconnectBackoff, Shutdown, SidecarLaunch,
+  SidecarSettings, SkillFolderRef,
 };
 use crate::keychain::LocalDataKey;
 use crate::local_store::{self, StoreKey};
 use crate::runner_protocol::Harness;
 
-/// Announces a state change; the window reads it with `desktop_runner_get_state`.
+/// Announces a change of what the agents' owner or the runner does; the window
+/// reads the owner's part with `desktop_agents_get_phase`.
 pub(crate) const STATE_EVENT: &str = "desktop-runner-state-changed";
 const DEBUG_PERSISTENCE_ENV: &str = "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE";
 const JOURNAL_DIRECTORY: &str = "desktop-runner";
 
-/// The runner task while the feature is on, and the state it last reported.
+/// The agents on this computer: what their owner does with them now, and what
+/// a runner of theirs reports.
 pub(crate) struct DesktopRunnerControl {
+  agents: Agents,
   state: Arc<watch::Sender<RunnerState>>,
-  tasks: Mutex<Tasks>,
-  /// The harness host, made by the first runner task; `None` inside when
-  /// this computer has no data folder for it.
-  host: Arc<OnceLock<Option<SidecarHarnessHost>>>,
+  /// The harness host, made by the first runner task or ending; `None` inside
+  /// when this computer has no data folder for it.
+  host: OnceLock<Option<SidecarHarnessHost>>,
   /// The runners' journal: hosts keep journaling into it while no runner
   /// runs, and the next runner sends what it holds.
   journal: Arc<SharedJournal>,
 }
 
-#[derive(Default)]
-struct Tasks {
-  /// The running task's start; `Some` while a task holds the runner.
-  running: Option<Running>,
-  /// Counts starts, so an ending task clears only its own marker.
-  starts: u64,
-  /// The latest task; a new one starts after it ended, so two never share
-  /// the journal.
-  latest: Option<tauri::async_runtime::JoinHandle<()>>,
-}
-
-struct Running {
-  start: u64,
-  /// Stops the task.
-  stop: watch::Sender<bool>,
-}
-
-impl Tasks {
-  /// Claim the runner for a new task: its start and stop signal, or `None`
-  /// while a task already holds it.
-  fn begin(&mut self) -> Option<(u64, watch::Receiver<bool>)> {
-    if self.running.is_some() {
-      return None;
-    }
-    let (stop, stopped) = watch::channel(false);
-    self.starts = self.starts.wrapping_add(1);
-    self.running = Some(Running {
-      start: self.starts,
-      stop,
-    });
-    Some((self.starts, stopped))
-  }
-
-  /// Ask the running task to stop and release the runner.
-  fn stop(&mut self) {
-    if let Some(running) = self.running.take() {
-      running.stop.send_replace(true);
-    }
-  }
-
-  /// The task of `start` ended. A newer start keeps its marker.
-  fn ended(&mut self, start: u64) {
-    if self
-      .running
-      .as_ref()
-      .is_some_and(|running| running.start == start)
-    {
-      self.running = None;
-    }
-  }
-}
-
-/// Releases the runner when its task ends by any path (setup failure, the
-/// runner returning, a panic), so a later enable starts a new task.
-struct TaskEnd {
-  app: AppHandle,
-  start: u64,
-}
-
-impl Drop for TaskEnd {
-  fn drop(&mut self) {
-    if let Some(control) = self.app.try_state::<DesktopRunnerControl>()
-      && let Ok(mut tasks) = control.tasks.lock()
-    {
-      tasks.ended(self.start);
-    }
-  }
-}
-
 impl Default for DesktopRunnerControl {
   fn default() -> Self {
     Self {
+      agents: Agents::default(),
       state: Arc::new(watch::channel(RunnerState::Off).0),
-      tasks: Mutex::new(Tasks::default()),
-      host: Arc::new(OnceLock::new()),
+      host: OnceLock::new(),
       journal: Arc::new(SharedJournal::default()),
     }
   }
 }
 
 impl DesktopRunnerControl {
-  fn start(&self, app: &AppHandle) {
-    let Ok(mut tasks) = self.tasks.lock() else {
-      return;
-    };
-    let Some((start, stopped)) = tasks.begin() else {
-      return;
-    };
-    let previous = tasks.latest.take();
-    let app = app.clone();
-    let state = Arc::clone(&self.state);
-    let host_slot = Arc::clone(&self.host);
-    let journal = Arc::clone(&self.journal);
-    tasks.latest = Some(tauri::async_runtime::spawn(async move {
-      let _end = TaskEnd {
-        app: app.clone(),
-        start,
-      };
-      if let Some(previous) = previous
-        && previous.await.is_err()
-      {
-        tracing::warn!("the previous desktop runner task failed");
-      }
-      let Ok(Ok(desktop_id)) =
-        tokio::task::spawn_blocking(crate::presence::desktop_id).await
-      else {
-        tracing::warn!("desktop runner has no installation id");
-        return;
-      };
-      let app_version = app.package_info().version.to_string();
-      let (host, reports): (Arc<dyn HarnessHost>, Arc<dyn HarnessReports>) =
-        match host_slot.get_or_init(|| {
-          let host = sidecar_host(&app, Arc::clone(&journal))?;
-          crate::dictation_local_cleanup::watch_report(&app, host.clone());
-          Some(host)
-        }) {
-          Some(host) => (Arc::new(host.clone()), Arc::new(host.clone())),
-          None => (
-            Arc::new(UnavailableHarnessHost::new(app_version.clone())),
-            Arc::new(NoHarnessReports),
-          ),
-        };
-      let auth: Arc<dyn RunnerAuth> = Arc::new(AccountAuth { app: app.clone() });
-      let awaited_steps = run_folders_directory().map(|folders| {
-        let held = Arc::clone(&journal);
-        awaited_steps::AwaitedSteps::new(awaited_steps::AwaitedStepsParts {
-          folders,
-          sender: Arc::new(awaited_steps::AccountStepSender {
-            auth: Arc::clone(&auth),
-            desktop_id,
-          }),
-          holds: Arc::new(move |run_id: &str| held.get(run_id).is_some()),
-          random: unit_random,
-        })
-      });
-      let states = state.subscribe();
-      let runner = Runner::new(RunnerParts {
-        config: RunnerConfig {
-          desktop_id,
-          app_version,
-          timing: client::RunnerTiming::default(),
-          random: unit_random,
-        },
-        auth,
-        journals: Arc::new(EncryptedJournals),
-        journal,
-        host,
-        reports,
-        state,
-        wakes: crate::presence::subscribe_wakes(),
-        stop: stopped,
-      });
-      // What runs could not send by their end is sent beside the runner,
-      // never in its way, and stops with it.
-      tokio::select! {
-        () = runner.run() => {}
-        () = send_awaited_steps(awaited_steps, states) => {}
-      }
-    }));
-  }
-
-  fn stop(&self) {
-    if let Ok(mut tasks) = self.tasks.lock() {
-      tasks.stop();
-    }
-  }
-
   /// Whether a local agent run on this computer has not finished yet; the
   /// updater waits for it before relaunching.
   pub(crate) fn has_running_run(&self) -> bool {
     self.journal.has_running_run()
   }
 
-  /// The harness host, once the first runner task made it.
+  /// The harness host, once a runner or an ending made it.
   pub(crate) fn host(&self) -> Option<SidecarHarnessHost> {
     self.host.get().cloned().flatten()
+  }
+
+  fn made_host(&self, app: &AppHandle) -> Option<SidecarHarnessHost> {
+    self
+      .host
+      .get_or_init(|| {
+        let host = sidecar_host(app, Arc::clone(&self.journal))?;
+        crate::dictation_local_cleanup::watch_report(app, host.clone());
+        Some(host)
+      })
+      .clone()
   }
 
   /// The member linked or unlinked a folder; the host, once there is one,
@@ -266,23 +134,198 @@ impl DesktopRunnerControl {
   }
 }
 
-/// Start the runner when the feature turns on for the account, stop it when
-/// it turns off.
-pub(crate) fn apply_feature_gate(app: &AppHandle, enabled: bool) {
-  let control = app.state::<DesktopRunnerControl>();
-  if enabled {
-    control.start(app);
-  } else {
-    control.stop();
+/// This computer, as the agents' owner acts on it.
+struct ThisComputer {
+  app: AppHandle,
+  /// What else follows the agents being turned on or off.
+  turned: AgentsTurned,
+  /// The account link and the answer `turned` last heard of.
+  heard: Mutex<Option<(u64, bool)>>,
+}
+
+/// Called when an account decision turned the agents on or off, and with the
+/// first decision after the linked account changed.
+pub(crate) type AgentsTurned = Box<dyn Fn(&AppHandle, bool) + Send + Sync>;
+
+impl ThisComputer {
+  fn control(&self) -> State<'_, DesktopRunnerControl> {
+    self.app.state()
   }
 }
 
-/// Emit a payload-free event on every state change.
+impl Computer for ThisComputer {
+  fn access(&self) -> AgentAccess {
+    self.app.state::<FeatureGates>().agent_access()
+  }
+
+  fn left_for(&self) -> Option<String> {
+    sidecar_host::held_for(&holder_root()?)
+  }
+
+  fn start(&self, account: &str) -> StartedRunner {
+    let control = self.control();
+    let host = control.made_host(&self.app);
+    if let Some(host) = &host {
+      host.open();
+    }
+    let (stop, stopped) = watch::channel(false);
+    let task = tokio::spawn(serve(
+      self.app.clone(),
+      account.to_owned(),
+      host,
+      Arc::clone(&control.journal),
+      Arc::clone(&control.state),
+      stopped,
+    ));
+    StartedRunner { stop, task }
+  }
+
+  fn end(&self) -> BoxFuture<'_, Shutdown> {
+    Box::pin(async {
+      let control = self.control();
+      // An app that never had agents starts nothing to end them.
+      if control.host().is_none()
+        && !holder_root().is_some_and(|root| harness_sidecar::has_holders(&root))
+      {
+        return Shutdown::Ended;
+      }
+      match control.made_host(&self.app) {
+        Some(host) => host.end().await,
+        // The folders are there, so the holders' program is not.
+        None => Shutdown::Unconfirmed,
+      }
+    })
+  }
+
+  fn telling(&self) -> bool {
+    let control = self.control();
+    lifecycle::telling(&control.state.borrow(), &control.journal)
+  }
+
+  fn decided(&self, on: bool) {
+    let Some(generation) = self.app.state::<FeatureGates>().generation() else {
+      return;
+    };
+    let decided = Some((generation, on));
+    let last = std::mem::replace(
+      &mut *self.heard.lock().unwrap_or_else(PoisonError::into_inner),
+      decided,
+    );
+    if last != decided {
+      (self.turned)(&self.app, on);
+    }
+  }
+}
+
+/// One runner for `account`, until it is stopped.
+async fn serve(
+  app: AppHandle,
+  account: String,
+  host: Option<SidecarHarnessHost>,
+  journal: Arc<SharedJournal>,
+  state: Arc<watch::Sender<RunnerState>>,
+  stop: watch::Receiver<bool>,
+) {
+  let Ok(Ok(desktop_id)) =
+    tokio::task::spawn_blocking(crate::presence::desktop_id).await
+  else {
+    tracing::warn!("desktop runner has no installation id");
+    return;
+  };
+  let app_version = app.package_info().version.to_string();
+  let (host, reports): (Arc<dyn HarnessHost>, Arc<dyn HarnessReports>) = match host {
+    Some(host) => (Arc::new(host.clone()), Arc::new(host)),
+    None => (
+      Arc::new(UnavailableHarnessHost::new(app_version.clone())),
+      Arc::new(NoHarnessReports),
+    ),
+  };
+  let auth: Arc<dyn RunnerAuth> = Arc::new(AccountAuth { app, account });
+  let awaited_steps = run_folders_directory().map(|folders| {
+    let held = Arc::clone(&journal);
+    awaited_steps::AwaitedSteps::new(awaited_steps::AwaitedStepsParts {
+      folders,
+      sender: Arc::new(awaited_steps::AccountStepSender {
+        auth: Arc::clone(&auth),
+        desktop_id,
+      }),
+      holds: Arc::new(move |run_id: &str| held.get(run_id).is_some()),
+      random: unit_random,
+    })
+  });
+  let states = state.subscribe();
+  let runner = Runner::new(RunnerParts {
+    config: RunnerConfig {
+      desktop_id,
+      app_version,
+      timing: client::RunnerTiming::default(),
+      random: unit_random,
+    },
+    auth,
+    journals: Arc::new(EncryptedJournals),
+    journal,
+    host,
+    reports,
+    state,
+    wakes: crate::presence::subscribe_wakes(),
+    stop,
+  });
+  // What runs could not send by their end is sent beside the runner,
+  // never in its way, and stops with it.
+  tokio::select! {
+    () = runner.run() => {}
+    () = send_awaited_steps(awaited_steps, states) => {}
+  }
+}
+
+/// Follow the account decision with the agents on this computer from now on.
+/// `turned` hears when a decision turned them on or off.
+pub(crate) fn follow_decisions(app: &AppHandle, turned: AgentsTurned) {
+  let computer = ThisComputer {
+    app: app.clone(),
+    turned,
+    heard: Mutex::new(None),
+  };
+  tauri::async_runtime::spawn(async move {
+    let app = computer.app.clone();
+    let control = app.state::<DesktopRunnerControl>();
+    let agents = &control.agents;
+    lifecycle::follow(&computer, agents.orders.subscribe(), &agents.phase).await;
+  });
+}
+
+/// A decision was installed: the owner reads what it says now.
+pub(crate) fn decision_installed(app: &AppHandle) {
+  app.state::<DesktopRunnerControl>().agents.decided();
+}
+
+/// Emit a payload-free event whenever what the owner or the runner does
+/// changes, and say once in a notification that an agent could not be ended:
+/// nobody who turned the agents off elsewhere looks at this app's window.
 pub(crate) fn watch_state(app: &AppHandle) {
-  let mut changes = app.state::<DesktopRunnerControl>().state.subscribe();
+  let control = app.state::<DesktopRunnerControl>();
+  let mut phases = control.agents.phase.subscribe();
+  let orders = control.agents.orders.subscribe();
+  let mut states = control.state.subscribe();
   let app = app.clone();
   tauri::async_runtime::spawn(async move {
-    while changes.changed().await.is_ok() {
+    loop {
+      tokio::select! {
+        changed = phases.changed() => {
+          if changed.is_err() {
+            return;
+          }
+          // A member who quits is told in a dialog (`quit.rs`).
+          if *phases.borrow_and_update() == Phase::NotEnded
+            && !orders.borrow().quitting
+          {
+            not_ended_notice::show(&app);
+          }
+        }
+        changed = states.changed() => if changed.is_err() {
+          return;
+        },
+      }
       if app.emit(STATE_EVENT, ()).is_err() {
         tracing::warn!("desktop runner state event could not be sent");
       }
@@ -291,14 +334,14 @@ pub(crate) fn watch_state(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub(crate) fn desktop_runner_get_state(
+pub(crate) fn desktop_agents_get_phase(
   window: WebviewWindow,
   control: State<'_, DesktopRunnerControl>,
-) -> Result<RunnerState, String> {
+) -> Result<Phase, String> {
   if window.label() != "main" {
-    return Err("the runner state is not available in this window".into());
+    return Err("the agents' state is not available in this window".into());
   }
-  Ok(control.state.borrow().clone())
+  Ok(control.agents.phase())
 }
 
 /// Sends the steps runs handed over at their end; never returns. Without a
@@ -313,8 +356,11 @@ async fn send_awaited_steps(
   }
 }
 
+/// The account the runner was started for; for any other one the computer
+/// links meanwhile it finds none.
 struct AccountAuth {
   app: AppHandle,
+  account: String,
 }
 
 impl RunnerAuth for AccountAuth {
@@ -324,6 +370,9 @@ impl RunnerAuth for AccountAuth {
       let Some(request) = crate::account::request_account(&state).await? else {
         return Ok(None);
       };
+      if request.local_data_namespace() != self.account {
+        return Ok(None);
+      }
       Ok(Some(Authorized {
         api_base_url: request.api_base_url.clone(),
         bearer: zeroize::Zeroizing::new(request.credential.key.clone()),
@@ -332,6 +381,10 @@ impl RunnerAuth for AccountAuth {
         lease: Some(Box::new(request)),
       }))
     })
+  }
+
+  fn refused(&self) {
+    crate::feature_access::refresh_now();
   }
 }
 
@@ -391,6 +444,11 @@ pub(crate) fn run_folders_on_this_computer() -> Vec<std::path::PathBuf> {
     .unwrap_or_default()
 }
 
+/// Where the holders keep their folders.
+fn holder_root() -> Option<std::path::PathBuf> {
+  crate::app_data::root_dir().map(|data| data.join(HOLDER_DIRECTORY))
+}
+
 /// The app's harness host: the bundled sidecar, the managed CLIs and the
 /// ChatGPT connection. `None` without a data folder.
 fn sidecar_host(
@@ -417,7 +475,8 @@ fn sidecar_host(
         api_origin: String::new(),
         hello_timeout: Duration::from_secs(10),
         start_timeout: Duration::from_secs(20),
-        shutdown_grace: Duration::from_secs(10),
+        shutdown_grace: harness_sidecar::SHUTDOWN_GRACE,
+        orphan_grace: harness_sidecar::ORPHAN_GRACE,
         backoff: ReconnectBackoff::DEFAULT,
         retired_dirs: vec![data.join(RETIRED_PACKAGE_CACHE_DIRECTORY)],
       },

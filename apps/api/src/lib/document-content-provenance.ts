@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 
 import { legalFileFormat } from "@stll/api-contract/document-format";
@@ -16,9 +16,139 @@ import {
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent } from "@/api/lib/content-encryption";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { chooseExtractionSource } from "@/api/lib/extraction-runs/extraction-source-owner";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
+
+export const CITATION_PREVIEW_LIMIT = 100;
+
+/** The columns of a citation that a reader of the document is given. */
+export const CITATION_COLUMNS = {
+  ordinal: true,
+  kind: true,
+  rawText: true,
+  start: true,
+  end: true,
+  page: true,
+  jurisdiction: true,
+  eli: true,
+  anchor: true,
+  resolution: true,
+  decisionId: true,
+  legislationDocumentId: true,
+} as const;
+
+/**
+ * What a text answers about its citations until they are looked up. Whoever
+ * stores another text of a document stores this with it.
+ */
+export const UNREAD_CITATIONS = {
+  citationsOutcome: "not_indexed",
+  citationsBasis: null,
+} as const satisfies Partial<typeof extractedContent.$inferInsert>;
+
+/** `UNREAD_CITATIONS` for a statement written in SQL. */
+export const unreadCitationsAssignments = sql`
+  citations_outcome = ${UNREAD_CITATIONS.citationsOutcome},
+  citations_basis = ${UNREAD_CITATIONS.citationsBasis}
+`;
+
+/** Citations are numbered from zero, so this names the first page. */
+export const BEFORE_FIRST_CITATION = -1;
+
+/**
+ * READ COMMITTED gives each statement its own snapshot: a timestamp read apart
+ * could name a newer extraction than the citations, and a cursor made of the
+ * two would continue the wrong one. So the extraction, its exact timestamp and
+ * its citations are selected in the statement that reads the document. The
+ * relation joins citations at that timestamp; the encrypted text stays unread.
+ */
+const EXTRACTION_COLUMNS = {
+  extractedAt: true,
+  citationsOutcome: true,
+  sourceEntityVersionId: true,
+  sourceFieldId: true,
+  sourceFileId: true,
+  sourceSha256Hex: true,
+} as const;
+
+const EXTRACTION_TOKEN = {
+  extractedAtToken: (table: {
+    extractedAt: typeof extractedContent.extractedAt;
+  }) => timestampCasToken(table.extractedAt),
+} as const;
+
+const CITATION_PAGE = {
+  columns: { ...CITATION_COLUMNS, entityVersionId: true },
+  orderBy: { ordinal: "asc" },
+} as const;
+
+/** The first page, with one row more to tell whether another follows. */
+export const extractionWithCitationPreview = {
+  extractedContent: {
+    columns: EXTRACTION_COLUMNS,
+    extras: EXTRACTION_TOKEN,
+    with: {
+      citations: {
+        ...CITATION_PAGE,
+        where: { ordinal: { gt: BEFORE_FIRST_CITATION } },
+        limit: CITATION_PREVIEW_LIMIT + 1,
+      },
+    },
+  },
+} as const;
+
+type CitationPageDocument = {
+  entityId: SafeId<"entity">;
+  workspaceId: SafeId<"workspace">;
+  /** The ordinal the page continues after. */
+  after: number;
+  pageSize: number;
+};
+
+/**
+ * A document with what decides whether its extraction is current, and one page
+ * of the citations of that extraction, with one row more as above.
+ */
+export const readDocumentWithCitationPage = async (
+  tx: Transaction,
+  { entityId, workspaceId, after, pageSize }: CitationPageDocument,
+) =>
+  await tx.query.entities.findFirst({
+    where: { id: { eq: entityId }, workspaceId: { eq: workspaceId } },
+    columns: { kind: true },
+    with: {
+      extractedContent: {
+        columns: EXTRACTION_COLUMNS,
+        extras: EXTRACTION_TOKEN,
+        with: {
+          citations: {
+            ...CITATION_PAGE,
+            where: { ordinal: { gt: after } },
+            limit: pageSize + 1,
+          },
+        },
+      },
+      currentVersion: {
+        columns: { id: true, createdAt: true },
+        with: {
+          fields: {
+            columns: { id: true, content: true },
+            orderBy: { id: "asc" },
+            limit: LIMITS.propertiesCount,
+          },
+        },
+      },
+      // Include tombstones so a rollback cannot make withdrawn legacy
+      // extraction appear current again. This remains bounded to one row.
+      versions: {
+        columns: { id: true },
+        orderBy: { versionNumber: "desc", id: "desc" },
+        limit: 1,
+      },
+    },
+  });
 
 type ExtractedContentProvenance = {
   extractedAt: Date;

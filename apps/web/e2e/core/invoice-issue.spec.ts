@@ -108,9 +108,7 @@ test(
       .getByRole("link", { name: "Edit seller profile", exact: true })
       .click(ready);
     await page
-      .getByRole("row")
-      .filter({ hasText: seller.legalName })
-      .getByRole("button", { name: "Edit", exact: true })
+      .getByRole("button", { name: seller.legalName, exact: true })
       .click(ready);
     const profile = page.getByRole("dialog", { name: "Edit seller profile" });
     await profile

@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Vai dzēst šo rēķina melnrakstu?",
       "dueDate": "Apmaksas termiņš",
       "editInvoice": "Rediģēt rēķinu",
+      "emptyDescription": "Pārvērtiet šajā lietā reģistrēto laiku rēķinā.",
       "export": {
         "accounting": "Imports grāmatvedībā",
         "eBilling": "E-rēķini",
@@ -286,7 +287,6 @@
       "markSent": "Atzīmēt kā nosūtītu",
       "newAdvance": "Jauns avansa rēķins",
       "noEntries": "Nav ierakstu, kas saistīti ar šo rēķinu",
-      "noInvoices": "Rēķinu vēl nav",
       "paidAt": "Apmaksāts",
       "payments": {
         "amountTooHigh": "Summa pārsniedz neapmaksāto atlikumu {amount}.",
@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Lietas pirmā likmju tabula ir noklusējuma tabula.",
       "hourlyRate": "Stundas likme",
       "logNonBillable": "Reģistrēt kā neapmaksājamu",
-      "manageRateCards": "Pārvaldīt likmju sarakstus",
       "noRateCards": "Likmju sarakstu vēl nav",
       "noRateEntries": "Likmju ierakstu vēl nav",
       "noRateFound": "Likme nav konfigurēta",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Šī pārdevēja rēķinos tiek piemērots PVN. Izslēdziet reģistrētai personai, kurai ir PVN numurs, bet kura nav PVN maksātāja.",
       "vatPayerRequiresVatId": "Ievadiet PVN numuru, lai izrakstītu rēķinus kā PVN maksātājs."
     },
-    "settingsTitle": "Norēķini",
     "split": {
       "addSplit": "Pievienot sadalījumu",
       "percentValue": "{value}%",
@@ -588,7 +586,6 @@
       "actionCount": "{count, plural, zero {# darbību} one {# darbība} other {# darbības}}",
       "activeVsLogged": "Aktivitāte: {active} · Reģistrēts: {logged}",
       "alreadyCovered": "Jau ietverts reģistrētajā laikā",
-      "chatEvidence": "{count, plural, zero {# ziņojumu} one {# ziņojums} other {# ziņojumi}} sarunā „{title}”",
       "engagedTime": "{duration} aktīvā laika",
       "keyboardHint": "Enter pieņem, E ļauj rediģēt pirms pieņemšanas, Delete noraida",
       "privacyNote": "Šos ieteikumus redzat tikai jūs. Nekas netiek reģistrēts, kamēr to nepieņemat.",
@@ -599,22 +596,38 @@
       "checkRate": "Pārbaudiet stundas likmi un valūtu."
     },
     "timeReport": {
-      "billableHours": "Apmaksājamās stundas",
-      "billableShare": "Apmaksājamā laika daļa",
-      "change": "Izmaiņas: {value}",
-      "changePoints": "Izmaiņas procentpunktos: {value}",
+      "billableShare": "{share} apmaksājams",
+      "buckets": {
+        "month": "Mēneši",
+        "week": "Nedēļas"
+      },
       "collapse": "Sakļaut {name}",
-      "empty": "Reģistrējiet laiku, lai aizpildītu šo pārskatu.",
+      "columns": "Laika skatījums",
+      "comparison": {
+        "custom": {
+          "less": "par {duration} mazāk nekā iepriekšējās dienās",
+          "more": "par {duration} vairāk nekā iepriekšējās dienās"
+        },
+        "week": {
+          "less": "par {duration} mazāk nekā iepriekšējā nedēļā",
+          "more": "par {duration} vairāk nekā iepriekšējā nedēļā"
+        }
+      },
+      "empty": "Šajā periodā neviens nav reģistrējis laiku.",
       "expand": "Izvērst {name}",
+      "groupBy": "Grupēt laiku pēc",
       "internal": "Iekšējs",
-      "pendingEntries": "Gaida apstiprinājumu",
+      "notInvoiced": "vēl nav iekļauts rēķinā",
       "period": "Periods",
-      "privacy": "Šajā pārskatā tiek izmantoti tikai reģistrētie laika ieraksti. Darbības dati datorā paliek katrā ierīcē.",
+      "privacy": "Tiek rādīts tikai reģistrētais laiks. Datora lietotnes darbības dati paliek katras personas datorā.",
+      "recordedBy": "{count, plural, zero {reģistrēja # cilvēki} one {reģistrēja # cilvēks} other {reģistrēja # cilvēki}}",
+      "review": "{count, plural, zero {Pārskatīt # gaidošos ierakstus} one {Pārskatīt # gaidošo ierakstu} other {Pārskatīt # gaidošos ierakstus}}",
       "title": "Komandas laika pārskats",
       "tooLargeToLoad": "Šis pārskats ir pārāk liels, lai to ielādētu. Saīsiniet periodu vai rādiet kolonnās nedēļas vai mēnešus.",
       "tooManyCells": "Šis pārskats ir pārāk liels, lai to parādītu šeit. Saīsiniet periodu, rādiet kolonnās nedēļas vai mēnešus vai eksportējiet to CSV formātā.",
       "total": "Kopā",
-      "unbilledValue": "Neizrakstītā apmaksājamā summa"
+      "waiting": "{count, plural, zero {# ieraksti gaida apstiprinājumu} one {# ieraksts gaida apstiprinājumu} other {# ieraksti gaida apstiprinājumu}}",
+      "waitingForOthers": "{count, plural, zero {# ieraksti gaida citas personas apstiprinājumu} one {# ieraksts gaida citas personas apstiprinājumu} other {# ieraksti gaida citas personas apstiprinājumu}}"
     },
     "timerActive": "Taimeris darbojas",
     "timesheets": "Darba laika uzskaite",
@@ -625,19 +638,21 @@
       "addSlovakia": "Pievienot Slovākijas likmes",
       "archiveConfirm": "Arhivēt šo PVN likmi? Tā vairs nebūs pieejama jauniem dokumentiem.",
       "code": "Likmes kods",
-      "current": "Pašreizējā likme",
-      "description": "Pārvaldiet likmes un to derīguma periodus.",
+      "description": "PVN likmes, ko varat izmantot rēķinos.",
       "edit": "Rediģēt PVN likmi",
-      "empty": "Nav PVN likmju.",
-      "future": "Nākamā likme",
+      "empty": "Pievienojiet savā valstī ierastās likmes vai ievadiet savas.",
       "invalidPeriod": "Izvēlieties derīgus datumus, kur beigas ir pēc sākuma.",
       "invalidRate": "Ievadiet nenegatīvu procentuālo vērtību ar ne vairāk kā divām zīmēm aiz komata.",
       "name": "Likmes nosaukums",
-      "openEnded": "Bez beigu datuma",
       "overlap": "Viena likmes koda derīguma periodi nedrīkst pārklāties.",
-      "past": "Iepriekšējā likme",
+      "period": {
+        "current": "Spēkā no {from}",
+        "ending": "Spēkā no {from}, no {to} vairs nav spēkā",
+        "future": "Stāsies spēkā {from}",
+        "past": "No {to} vairs nav spēkā"
+      },
       "periodHelp": "Sākuma datums ir iekļauts; beigu datums nav iekļauts. Atvērtam periodam atstājiet beigu datumu tukšu.",
-      "presetResult": "Pievienotas: {added}; izlaistas: {skipped}.",
+      "presetResult": "{added, plural, zero {Pievienotas # likmes.} one {Pievienota # likme.} other {Pievienotas # likmes.}} {skipped, plural, =0 {} zero {# šeit jau bija.} one {# šeit jau bija.} other {# šeit jau bija.}}",
       "rate": "PVN procentuālā likme",
       "title": "PVN likmes",
       "validFrom": "Spēkā no",
@@ -721,7 +736,7 @@
       "personal": "Personīgais",
       "work": "Darba"
     },
-    "emptyDescription": "Izveidojiet kontaktpersonas vienreiz un atkārtoti izmantojiet tās lietās, pusēs un norēķinu datos.",
+    "emptyDescription": "Cilvēki un uzņēmumi, ar kuriem strādājat. Ievadiet datus vienreiz un pēc tam izmantojiet tos lietās un rēķinos.",
     "emptyTitle": "Izveidojiet pirmo kontaktpersonu",
     "emptyVideoLabel": "Kontaktpersonu pārskats",
     "exportFailed": "Neizdevās eksportēt kontaktpersonas.",

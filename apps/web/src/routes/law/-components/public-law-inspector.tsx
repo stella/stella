@@ -19,6 +19,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { getInspectorView } from "@/components/inspector/view-registry";
@@ -71,6 +72,7 @@ export const PublicLawInspector = ({
     <>
       {/* Beside the dock, not in it: a closed mobile sheet mounts nothing. */}
       <MemberInspectorPersistence user={user} />
+      <MarkdownDraftLeaveConfirmation />
       {/* The pane widens only for a tab; with none the rail stands alone and
           the inspector draws its own empty state behind the toggle. */}
       <PublicInspectorDock expanded={!minimized && tabs.length > 0}>

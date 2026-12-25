@@ -1208,6 +1208,7 @@
     ],
     "./editable-target": ["isEditableEventTarget"],
     "./effects": [
+      "useClockReading",
       "useDebouncedCallback",
       "useDebouncedValue",
       "useExternalSyncEffect",
@@ -1389,6 +1390,7 @@
       "FileUpIcon",
       "FilterIcon",
       "FilterXIcon",
+      "FindInTableIcon",
       "FlagIcon",
       "FlaskConicalIcon",
       "FoldHorizontalIcon",

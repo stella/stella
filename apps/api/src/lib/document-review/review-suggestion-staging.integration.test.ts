@@ -58,6 +58,7 @@ import {
 } from "@/api/lib/root-scoped-db";
 import { brandPersistedDocumentReviewRunId } from "@/api/lib/safe-id-boundaries";
 import { memberScopedDb } from "@/api/tests/helpers/application-role-db";
+import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
@@ -761,7 +762,7 @@ describe("review fixes and the document's pending suggestion cap", () => {
       target.pendingIds.at(0) ?? panic("The seeded pending row is missing");
     await testDb
       .update(docxSuggestions)
-      .set({ status: "rejected" })
+      .set(docxSuggestionStateFields("rejected"))
       .where(eq(docxSuggestions.id, freedId));
     expect(await finalize(runId, target, 1)).toEqual({
       type: "completed",

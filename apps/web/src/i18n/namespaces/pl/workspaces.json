@@ -438,6 +438,7 @@
       "sent": "Bieżąca wersja zapisana w SharePoint lub OneDrive.",
       "status": {
         "accessLost": "Konto Microsoft, które aktualizuje ten dokument, nie może już otworzyć pliku.",
+        "checkMissed": "Podczas ostatniego sprawdzania nie udało się odczytać pliku, więc dokument może być nieaktualny. stella spróbuje ponownie.",
         "inSync": "Zsynchronizowany",
         "nobody": "Nie jest sprawdzany",
         "notInSharepoint": "Bieżącej wersji nie ma jeszcze w SharePoint ani OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
-      "description": "Prześlij dokumenty, aby włączyć wyodrębnianie tabel, porządkowanie dokumentów, edycję w przeglądarce i wyszukiwanie w tej sprawie.",
+      "description": "Umieść tu dokumenty tej sprawy, aby je razem przeszukiwać, porównywać i sprawdzać.",
       "title": "Prześlij pierwsze dokumenty"
     },
     "emptyGroup": "Ta grupa nie ma żadnych wierszy.",
     "emptyMatters": {
-      "description": "Utwórz sprawę, aby uporządkować dokumenty, kontakty, zadania i aktywność zespołu w jednym miejscu.",
+      "description": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
       "title": "Utwórz pierwszą sprawę"
     },
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Brak pasujących członków"
     },
     "lists": {
-      "alreadyVerified": "Ten element został już zweryfikowany.",
-      "selectColumnToAdd": "Wybierz kolumnę do dodania."
+      "addColumn": "Dodaj kolumnę",
+      "addDate": "Dodaj datę",
+      "addDocument": "Dodaj dokument",
+      "addEntry": "Dodaj pozycję",
+      "addSection": "Dodaj sekcję",
+      "archived": "Lista zarchiwizowana",
+      "changeFailed": "Nie udało się zmienić listy",
+      "checked": "Sprawdzone przez",
+      "dates": {
+        "due": "Termin {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Nie udało się zapisać daty"
+      },
+      "emptySection": "Nie ma tu jeszcze żadnych wpisów",
+      "entries": "{count, plural, one {# pozycja} few {# pozycje} many {# pozycji} other {# pozycji}}",
+      "entriesChecked": "Sprawdzono {checked, number} z {count, number}",
+      "fillIn": "Uzupełnij z dokumentów",
+      "markChecked": "Oznacz jako sprawdzone",
+      "newList": "Nowa lista",
+      "otherEntries": "Pozostałe pozycje",
+      "proofAndHistory": "Dowody i historia",
+      "section": "Wybierz sekcję",
+      "selectColumnToAdd": "Wybierz kolumnę do dodania.",
+      "start": {
+        "description": "Każda pozycja może wskazywać stronę, która ją potwierdza.",
+        "facts": {
+          "description": "stella może znaleźć je w Twoich dokumentach",
+          "name": "Fakty sprawy",
+          "title": "Fakty i ich dowody"
+        },
+        "open": {
+          "description": "Pusta lista na dowolne pozycje",
+          "title": "Coś innego"
+        },
+        "questions": {
+          "description": "Co trzeba jeszcze ustalić",
+          "title": "Otwarte pytania"
+        },
+        "requirements": {
+          "description": "Do due diligence lub zamknięcia transakcji",
+          "name": "Wymagania",
+          "title": "Wymagania do sprawdzenia"
+        },
+        "timeline": {
+          "description": "Sprawa na osi czasu",
+          "name": "Oś czasu",
+          "title": "Co się wydarzyło i kiedy"
+        },
+        "title": "Co chcesz śledzić?"
+      }
     },
     "matterInfo": "Informacje o sprawie",
     "mattersCount": "{count, plural, one {# sprawa} few {# sprawy} many {# spraw} other {# sprawy}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Wróć do podglądu",
       "evidence": "Uzasadnienie",
+      "hiddenText": {
+        "heading": "Ukryty tekst",
+        "hide": "Ukryj tekst",
+        "noneFound": "Nie znaleziono ukrytego tekstu. Ta kontrola nie pokazuje, czy dokument jest autentyczny.",
+        "notChecked": {
+          "encrypted": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ jest chroniony hasłem. Prześlij kopię bez hasła.",
+          "tooComplex": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ jest zbyt złożony. Porównaj odpowiedzi AI z samymi stronami.",
+          "unfinished": "Nie udało się sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ kontrola trwała zbyt długo. Porównaj odpowiedzi AI z samymi stronami.",
+          "unreadable": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ nie udało się odczytać jego treści. Prześlij plik ponownie lub poproś o inną kopię."
+        },
+        "notYetChecked": "Nie sprawdzono jeszcze, czy plik zawiera ukryty tekst.",
+        "onPage": "Strona {page} zawiera tekst, którego nie widać. Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
+        "onPages": "{count, plural, one {# strona zawiera tekst, którego nie widać.} few {# strony zawierają tekst, którego nie widać.} many {# stron zawiera tekst, którego nie widać.} other {# strony zawiera tekst, którego nie widać.}} Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
+        "reasons": {
+          "clipped": "Ucięty krawędzią ramki",
+          "covered": "Zakryty innym elementem",
+          "layerOff": "Na wyłączonej warstwie",
+          "noContrast": "W tym samym kolorze co tło",
+          "notDrawn": "Zapisany w pliku, ale nienarysowany na stronie",
+          "outsidePage": "Poza krawędzią strony",
+          "tooSmall": "Zbyt mały, by go przeczytać"
+        },
+        "unlisted": "{count, plural, one {# kolejny fragment nie jest na liście.} few {# kolejne fragmenty nie są na liście.} many {# kolejnych fragmentów nie ma na liście.} other {# kolejnego fragmentu nie ma na liście.}}"
+      },
       "incorrectPassword": "Nieprawidłowe hasło. Spróbuj ponownie.",
       "nextPage": "Następna strona",
       "pageEditor": {

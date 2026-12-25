@@ -7,11 +7,6 @@ import {
 } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
-  createFeatureAccessSnapshot,
-  decideFeatureAccess,
-} from "@/api/lib/feature-access/policy";
-import {
-  FEATURE_REGISTRY,
   type FeatureId,
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
@@ -20,12 +15,22 @@ import {
   type EntityWorkflow,
   withEntityWorkflow,
 } from "@/api/tests/helpers/entity-workflow";
-import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
+import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
 
 type Route =
   | "/v1/lists/:workspaceId/item-comments"
+  | "/v1/lists/:workspaceId/item-reviews"
+  | "/v1/lists/:workspaceId/item-sources"
   | "/v1/lists/:workspaceId/fact-extractions"
   | "/v1/workspaces/:workspaceId/reports/export";
+
+const METHODS = {
+  "/v1/lists/:workspaceId/item-comments": "POST",
+  "/v1/lists/:workspaceId/item-reviews": "POST",
+  "/v1/lists/:workspaceId/item-sources": "PATCH",
+  "/v1/lists/:workspaceId/fact-extractions": "POST",
+  "/v1/workspaces/:workspaceId/reports/export": "POST",
+} as const satisfies Record<Route, "PATCH" | "POST">;
 
 const prepare = async (
   {
@@ -43,23 +48,7 @@ const prepare = async (
     route === "/v1/workspaces/:workspaceId/reports/export"
       ? []
       : [LEGAL_LISTS_FEATURE_ID, LIST_VERIFICATION_FEATURE_ID];
-  const grants = organizationFeatureGrants(organizationId, features);
-  const featureAccessSnapshot = createFeatureAccessSnapshot({
-    ...principal,
-    decisions: new Map(
-      features.map((featureId) => [
-        featureId,
-        decideFeatureAccess({
-          ...principal,
-          featureId,
-          registry: FEATURE_REGISTRY,
-          grants,
-          membership: true,
-          user: { email: `${userId}@example.test`, emailVerified: true },
-        }),
-      ]),
-    ),
-  });
+  const featureAccessSnapshot = grantedFeatureSnapshot(principal, features);
   const scope = {
     ...principal,
     featureAccessSnapshot,
@@ -81,7 +70,7 @@ const prepare = async (
     ...actor(
       new Request(
         `https://example.test${route.replace(":workspaceId", () => workspaceId)}`,
-        { method: "POST" },
+        { method: METHODS[route] },
       ),
       route,
     ),
@@ -112,6 +101,7 @@ const prepare = async (
 
   return {
     context,
+    database,
     organizationId,
     userId,
     workspaceId,

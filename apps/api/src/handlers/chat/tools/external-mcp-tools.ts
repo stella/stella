@@ -40,6 +40,8 @@ import {
   namespaceMcpToolName,
 } from "@/api/lib/mcp-upstream/namespace";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { emitConnectorLoadMetric } from "@/api/lib/observability/request-metrics";
+import type { ConnectorLoadMetricInput } from "@/api/lib/observability/request-metrics";
 import { sanitizePromptLine } from "@/api/lib/prompt-safety";
 import type { NullUnionStrategy } from "@/api/lib/provider-safe-json-schema";
 import { isRecord } from "@/api/lib/type-guards";
@@ -283,14 +285,26 @@ export const createStellaMcpToolSource = ({
   },
 });
 
-// The SDK appends discovered tools to direct tools. Partition the authorized
-// turn once, keeping the complete map for validation and settlement.
+/** Connector tools a model finds by name, and the source it gets them from. */
+export type FoundConnectorTools = {
+  source: StellaMcpToolSource;
+  tools: ChatToolMap;
+};
+
+/**
+ * A turn's tools, split by how its model gets them: `direct` from the start,
+ * `connectors` once it has found them. Only a connector tool among `tools` is
+ * offered at all; without one there is nothing to find.
+ */
 export const partitionConnectorTools = async (
   tools: ChatToolMap,
   source: StellaMcpToolSource | undefined,
-) => {
+): Promise<{
+  connectors: FoundConnectorTools | undefined;
+  direct: ChatToolMap;
+}> => {
   if (!source) {
-    return { direct: tools, source };
+    return { connectors: undefined, direct: tools };
   }
   const discovered = await source.tools({ lazy: true });
   const allowed = new Map<string, AnyServerTool>();
@@ -300,14 +314,21 @@ export const partitionConnectorTools = async (
       allowed.set(tool.name, admitted);
     }
   }
+  if (allowed.size === 0) {
+    return { connectors: undefined, direct: tools };
+  }
+  const connectorTools = Object.fromEntries(allowed);
   return {
+    connectors: {
+      source: createStellaMcpToolSource({
+        sourceTools: connectorTools,
+        closeClients: source.close,
+      }),
+      tools: connectorTools,
+    },
     direct: Object.fromEntries(
       Object.entries(tools).filter(([name]) => !allowed.has(name)),
     ),
-    source: createStellaMcpToolSource({
-      sourceTools: Object.fromEntries(allowed),
-      closeClients: source.close,
-    }),
   };
 };
 
@@ -332,6 +353,16 @@ type LoadedExternalMcpConnectorResult = {
   client: MCPClient;
   connector: LoadedExternalMcpConnector;
   tools: ChatToolMap;
+};
+
+const connectorProtocolOf = (
+  client: MCPClient | undefined,
+): ConnectorLoadMetricInput["protocol"] => {
+  if (client === undefined) {
+    return "unknown";
+  }
+  // Only a server of the newer protocol answers discovery.
+  return client.getDiscoverResult() === undefined ? "legacy" : "modern";
 };
 
 const loadConnectorTools = async ({
@@ -365,6 +396,16 @@ const loadConnectorTools = async ({
   // closing it), and on any failure path it must be closed here or it
   // leaks.
   let client: MCPClient | undefined;
+  const startedAt = performance.now();
+  let requests = 0;
+  const recordLoad = (outcome: ConnectorLoadMetricInput["outcome"]): void => {
+    emitConnectorLoadMetric({
+      protocol: connectorProtocolOf(client),
+      outcome,
+      requests,
+      durationMs: performance.now() - startedAt,
+    });
+  };
 
   // Constructed once, outside `withTimeout`, so the same promise can be
   // raced against the timeout AND, on the timeout path, awaited again
@@ -375,6 +416,9 @@ const loadConnectorTools = async ({
   const discovery =
     (async (): Promise<LoadedExternalMcpConnectorResult | null> => {
       const clientOutcome = await dependencies.createMcpClientForConnection({
+        onRequest: () => {
+          requests += 1;
+        },
         organizationId,
         permit,
         row,
@@ -437,10 +481,14 @@ const loadConnectorTools = async ({
       label: "external-mcp-tools-discovery",
       timeoutMs: EXTERNAL_MCP_DISCOVERY_TIMEOUT_MS,
     });
-    return loaded === null
-      ? { status: "skipped" }
-      : { status: "loaded", value: loaded };
+    if (loaded === null) {
+      recordLoad("skipped");
+      return { status: "skipped" };
+    }
+    recordLoad("loaded");
+    return { status: "loaded", value: loaded };
   } catch (error) {
+    recordLoad(error instanceof TimeoutError ? "timed_out" : "failed");
     if (error instanceof TimeoutError) {
       // Close whatever client discovery has already produced right away,
       // instead of waiting for `discovery` to settle first: `MCPClient.close()`

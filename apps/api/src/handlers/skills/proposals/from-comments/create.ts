@@ -17,8 +17,6 @@ import {
   lockSkillForAnchor,
 } from "@/api/lib/agent-skills/revisions";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -27,6 +25,7 @@ import {
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -38,10 +37,10 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -308,17 +307,7 @@ export const createCreateProposalFromComments = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       const source = yield* Result.await(
         resultTx(
@@ -352,6 +341,8 @@ export const createCreateProposalFromComments = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig,
+              orgAIConfigStatus,
+              storedChat: null,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               // Root-scoped handler: no workspace id is available here.
@@ -377,6 +368,9 @@ export const createCreateProposalFromComments = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
+          if (cause instanceof ActionUnavailableError) {
+            return cause;
+          }
           return new HandlerError({
             status: 502,
             code: "internal_error",

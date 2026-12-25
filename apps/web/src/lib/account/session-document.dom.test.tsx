@@ -20,7 +20,7 @@ const sessionArea = () =>
 GlobalRegistrator.register({ url: "http://localhost:3000/frame" });
 
 const { QueryClient } = await import("@tanstack/react-query");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
 const { listenForSessionDocumentRestore } =

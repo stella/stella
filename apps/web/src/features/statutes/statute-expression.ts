@@ -10,6 +10,7 @@ import type {
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 
+import { resolveStatuteDisplayStatus } from "@/features/statutes/statute-status";
 import type { TranslationKey } from "@/i18n/types";
 
 /**
@@ -58,6 +59,22 @@ export const isVersionInForce = (version: VersionStanding): boolean =>
   version.isDefault &&
   version.status === "current" &&
   isEligibleLegislationExpression(version);
+
+/**
+ * Whether a version is named by the day it takes effect: one that opens later
+ * and can apply then. A version that cannot apply never takes effect.
+ */
+export const isComingVersion = (
+  version: LegislationExpressionEligibility & {
+    status: string;
+    versionValidFrom: string | null;
+  },
+): boolean =>
+  isEligibleLegislationExpression(version) &&
+  resolveStatuteDisplayStatus({
+    status: version.status,
+    validFrom: version.versionValidFrom,
+  }) === "future";
 
 /**
  * A date the publisher's own inconsistent dates leave without an in-force

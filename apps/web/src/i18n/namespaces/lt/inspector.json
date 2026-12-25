@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Pirmiausia užbaikite vykdomą išgavimą ir jo peržiūrą.",
       "confirmStart": "{units, plural, one {Pradėti, # vienetas} few {Pradėti, # vienetai} many {Pradėti, # vieneto} other {Pradėti, # vienetų}}",
-      "dialogDescription": "Kiekvieną faktą priimate arba atmetate, kol jis nepateko į registrą.",
-      "dialogTitle": "Išgauti faktus iš dokumentų",
+      "dialogDescription": "Kiekvieną faktą priimate arba atmetate prieš jam patenkant į sąrašą.",
       "documentsChosen": "{count, plural, one {Pasirinktas #, daugiausia {max}} few {Pasirinkti #, daugiausia {max}} many {Pasirinkta #, daugiausia {max}} other {Pasirinkta #, daugiausia {max}}}",
       "documentsLabel": "Skaitomi dokumentai",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Pradėjus išgavimą dokumentas buvo pakeistas arba pašalintas. Pasirinkite dokumentus iš naujo.",
         "unsupportedFormat": "Faktus galima nuskaityti tik iš DOCX, PDF failų ir failų, turinčių PDF versiją."
       },
-      "extractFromDocuments": "Išgauti iš dokumentų",
       "failedTitle": "Faktų išgavimas nepavyko",
       "instructionLabel": "Ko ieškoti (neprivaloma)",
       "instructionPlaceholder": "Pavyzdžiui: šalių tarpusavio mokėjimai ir jų datos",
@@ -197,7 +195,7 @@
       "selectDocument": "Pasirinkite bent vieną dokumentą.",
       "startFailed": "Nepavyko pradėti faktų išgavimo",
       "starting": "Pradedami išgauti faktai…",
-      "submit": "{count, plural, =0 {Išgauti faktus} one {Išgauti faktus iš # dokumento} few {Išgauti faktus iš # dokumentų} many {Išgauti faktus iš # dokumento} other {Išgauti faktus iš # dokumentų}}"
+      "submit": "{count, plural, =0 {Rasti faktus} one {Rasti faktus # dokumente} few {Rasti faktus # dokumentuose} many {Rasti faktus # dokumento} other {Rasti faktus # dokumentų}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "Failo adresas",
         "page": "Atsisiųsta iš"
       },
+      "citations": {
+        "failed": "Kai kurių nuorodų šiuo metu patikrinti nepavyko.",
+        "itemStates": {
+          "ambiguous": "Neaišku, kuris teisės aktas",
+          "notChecked": "Nepatikrinta",
+          "unresolved": "Nerasta bibliotekoje"
+        },
+        "loadMoreFailed": "Nepavyko įkelti daugiau nuorodų.",
+        "loadingMore": "Įkeliamos kitos nuorodos…",
+        "maximumReached": "Šis sąrašas gali būti neišsamus: dokumente yra daugiau teksto arba nuorodų, nei stella gali patikrinti.",
+        "noneFound": "Šiame dokumente teisinių nuorodų nerasta.",
+        "notIndexed": "Šio dokumento nuorodos dar nepatikrintos."
+      },
       "documentProperties": {
         "empty": "Šiame faile nėra jo paties ypatybių",
         "heading": "Failo ypatybės",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Priimti pakeitimą",
       "acceptFinding": "Priimti išvadą",
+      "acceptedInDraft": "Priimta juodraštyje, dar nebaigta",
+      "acceptedInOthersDraft": "Priimta kito asmens juodraštyje, dar nebaigta",
       "addNote": "Pridėti komentarą priešingai šaliai",
       "addNotePlaceholder": "Ką turėtų matyti priešinga šalis",
       "addNoteSubmit": "Pridėti komentarą",
@@ -716,6 +729,7 @@
       "checks": "Tikrinama:",
       "commentFailed": "Nepavyko pridėti komentaro",
       "completePositionIssues": "Įveskite klausimą kiekvienai pasirinktai pozicijai.",
+      "continueDraft": "Tęsti redagavimą",
       "decidedCount": "{count, number} nuspręsta",
       "decision": "Sprendimas",
       "decisionFailed": "Nepavyko įrašyti sprendimo",

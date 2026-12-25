@@ -438,6 +438,7 @@
       "sent": "Aktuální verze uložena do SharePointu nebo OneDrivu.",
       "status": {
         "accessLost": "Účet Microsoft, který tento dokument udržuje aktuální, už soubor nemůže otevřít.",
+        "checkMissed": "Poslední kontrola nedokázala soubor přečíst, dokument proto nemusí být aktuální. stella to zkusí znovu.",
         "inSync": "Synchronizováno",
         "nobody": "Nekontroluje se",
         "notInSharepoint": "Aktuální verze zatím není v SharePointu ani OneDrivu.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "U spisu s mnoha soubory to může trvat několik minut. Mezitím můžete dál pracovat.",
     "emptyArchivedMatters": "Žádné archivované spisy",
     "emptyDocuments": {
-      "description": "Nahrajte dokumenty a získejte extrakci tabulek, organizaci dokumentů, úpravy přímo v prohlížeči a vyhledávání napříč tímto spisem.",
+      "description": "Vložte sem dokumenty tohoto spisu a prohledávejte, porovnávejte a kontrolujte je společně.",
       "title": "Nahrajte první dokumenty"
     },
     "emptyGroup": "Tato skupina neobsahuje žádné řádky.",
     "emptyMatters": {
-      "description": "Vytvořte spis pro organizaci dokumentů, kontaktů, úkolů a týmové aktivity na jednom místě.",
+      "description": "Vše k jednomu případu klienta na jednom místě: dokumenty, lhůty, čas i faktury.",
       "title": "Vytvořte první spis"
     },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Žádní odpovídající členové"
     },
     "lists": {
-      "alreadyVerified": "Tato položka už byla ověřena.",
-      "selectColumnToAdd": "Vyberte sloupec, který chcete přidat."
+      "addColumn": "Přidat sloupec",
+      "addDate": "Přidat datum",
+      "addDocument": "Přidat dokument",
+      "addEntry": "Přidat položku",
+      "addSection": "Přidat oddíl",
+      "archived": "Seznam archivován",
+      "changeFailed": "Seznam se nepodařilo změnit",
+      "checked": "Zkontroloval(a)",
+      "dates": {
+        "due": "Termín {date}",
+        "happened": "Datum: {date}",
+        "saveFailed": "Datum se nepodařilo uložit"
+      },
+      "emptySection": "Zatím tu nejsou žádné záznamy",
+      "entries": "{count, plural, one {# položka} few {# položky} many {# položky} other {# položek}}",
+      "entriesChecked": "Zkontrolováno {checked, number} z {count, number}",
+      "fillIn": "Doplnit z dokumentů",
+      "markChecked": "Označit jako zkontrolované",
+      "newList": "Nový seznam",
+      "otherEntries": "Ostatní položky",
+      "proofAndHistory": "Doklady a historie",
+      "section": "Vyberte oddíl",
+      "selectColumnToAdd": "Vyberte sloupec, který chcete přidat.",
+      "start": {
+        "description": "Každá položka může odkazovat na stránku, která ji dokládá.",
+        "facts": {
+          "description": "stella je umí najít ve vašich dokumentech",
+          "name": "Fakta případu",
+          "title": "Fakta a jejich doložení"
+        },
+        "open": {
+          "description": "Prázdný seznam pro jakékoli položky",
+          "title": "Něco jiného"
+        },
+        "questions": {
+          "description": "Co ještě potřebujete zjistit",
+          "title": "Otevřené otázky"
+        },
+        "requirements": {
+          "description": "Pro due diligence nebo closing",
+          "name": "Požadavky",
+          "title": "Požadavky ke kontrole"
+        },
+        "timeline": {
+          "description": "Případ na časové ose",
+          "name": "Časová osa",
+          "title": "Co se stalo a kdy"
+        },
+        "title": "Co chcete sledovat?"
+      }
     },
     "matterInfo": "Informace o spisu",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisů} many {# spisu}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Zpět do náhledu",
       "evidence": "Zdůvodnění",
+      "hiddenText": {
+        "heading": "Skrytý text",
+        "hide": "Skrýt text",
+        "noneFound": "Žádný skrytý text nebyl nalezen. Tato kontrola neukazuje, zda je dokument pravý.",
+        "notChecked": {
+          "encrypted": "Skrytý text v tomto souboru nelze zkontrolovat, protože je chráněný heslem. Nahrajte kopii bez hesla.",
+          "tooComplex": "Skrytý text v tomto souboru nelze zkontrolovat, protože je příliš složitý. Odpovědi AI porovnejte přímo se stranami dokumentu.",
+          "unfinished": "Skrytý text v tomto souboru se nepodařilo zkontrolovat, protože kontrola trvala příliš dlouho. Odpovědi AI porovnejte přímo se stranami dokumentu.",
+          "unreadable": "Skrytý text v tomto souboru nelze zkontrolovat, protože se nepodařilo přečíst jeho obsah. Nahrajte soubor znovu nebo si vyžádejte jinou kopii."
+        },
+        "notYetChecked": "Kontrola skrytého textu zatím neproběhla.",
+        "onPage": "Strana {page} obsahuje text, který není vidět. Aplikace stella ho v odpovědích AI nepoužívá. Programovací agent ve vašem počítači ho ale čte.",
+        "onPages": "{count, plural, one {# strana obsahuje text, který není vidět.} few {# strany obsahují text, který není vidět.} many {# strany obsahuje text, který není vidět.} other {# stran obsahuje text, který není vidět.}} Aplikace stella ho v odpovědích AI nepoužívá. Programovací agent ve vašem počítači ho ale čte.",
+        "reasons": {
+          "clipped": "Oříznutý okrajem rámečku",
+          "covered": "Překrytý jiným prvkem",
+          "layerOff": "Ve vypnuté vrstvě",
+          "noContrast": "Stejná barva jako pozadí",
+          "notDrawn": "Uložený v souboru, ale na straně nevykreslený",
+          "outsidePage": "Mimo okraj strany",
+          "tooSmall": "Příliš malý na čtení"
+        },
+        "unlisted": "{count, plural, one {# další úsek není v seznamu.} few {# další úseky nejsou v seznamu.} many {# dalšího úseku není v seznamu.} other {# dalších úseků není v seznamu.}}"
+      },
       "incorrectPassword": "Nesprávné heslo. Zkuste to znovu.",
       "nextPage": "Další strana",
       "pageEditor": {

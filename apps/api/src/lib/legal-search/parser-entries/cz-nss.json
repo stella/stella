@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "CZ_NSS",
   "key": "cz-nss",
-  "parserVersion": 54,
+  "parserVersion": 55,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

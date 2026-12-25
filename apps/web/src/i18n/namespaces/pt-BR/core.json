@@ -212,8 +212,73 @@
     "email": "E-mail",
     "empty": "Vazio",
     "emptyScreen": {
-      "letUsKnowAt": "Deixe-nos saber em",
-      "needHelp": "Precisa de ajuda?"
+      "example": "Exemplo",
+      "scenes": {
+        "clauses": {
+          "before": "O fornecedor entregará os produtos em até 30 dias após o pedido.",
+          "courts": {
+            "name": "Foro",
+            "text": "Fica eleito o foro de Brno para resolver qualquer controvérsia."
+          },
+          "liability": {
+            "text": "A responsabilidade total do fornecedor é limitada a 15% do preço."
+          },
+          "secrecy": {
+            "name": "Confidencialidade",
+            "text": "Cada parte manterá em sigilo as informações da outra por cinco anos."
+          }
+        },
+        "contacts": {
+          "amira": "Advogada da parte contrária no caso Vltava",
+          "eva": "Cliente nos casos Meridian e Harbour e em 3 faturas",
+          "lukas": "Testemunha no caso Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "A <hit>responsabilidade total do fornecedor é limitada</hit> a 15% do preço.",
+            "notice": "Qualquer das partes pode rescindir este contrato <hit>com aviso prévio de três meses</hit>."
+          },
+          "cap": "Limite de responsabilidade",
+          "nda": {
+            "cap": "Em caso de quebra de sigilo, <hit>a responsabilidade não é limitada</hit>.",
+            "notice": "O acordo de confidencialidade pode ser rescindido <hit>com aviso prévio de 30 dias</hit>."
+          },
+          "notice": "Aviso prévio",
+          "search": "Pesquisar nos documentos"
+        },
+        "invoices": {
+          "call": "Ligação com o cliente",
+          "draft": "Redação da apelação",
+          "number": "Fatura {number}",
+          "review": "Revisão do contrato"
+        },
+        "matters": {
+          "deadline": "Interpor a apelação",
+          "deadlineWhen": "Prazo: {date}",
+          "documentsMore": "e mais {count, plural, one {# documento} many {# documentos} other {# documentos}}",
+          "invoicePaid": "Paga em {date}",
+          "invoices": "Faturas",
+          "time": "Tempo",
+          "timeThisMonth": "Registrado neste mês"
+        },
+        "templates": {
+          "client": "Quem é o cliente?",
+          "fee": "Como são os honorários?",
+          "feeFixed": "Fixos",
+          "feeHourly": "Por hora",
+          "fixed": "O cliente paga honorários fixos de <amount></amount>.",
+          "hourly": "O cliente paga <amount></amount> por hora de trabalho.",
+          "parties": "Este contrato é celebrado com <client></client>.",
+          "title": "Contrato de prestação de serviços"
+        },
+        "workflows": {
+          "approve": "Aprovar",
+          "compare": "3 cláusulas divergem do seu padrão",
+          "read": "Acordo de confidencialidade lido",
+          "saved": "Salvo no caso",
+          "yourTurn": "Sua aprovação"
+        }
+      }
     },
     "enterConfirmationPhrase": "Digite a frase de confirmação.",
     "enterContactMethod": "Insira os dados de contato.",
@@ -596,6 +661,7 @@
       "deeplKeyRejected": "A chave do DeepL salva foi rejeitada. Substitua-a nas configurações da organização.",
       "deeplQuotaExceeded": "A cota de caracteres do DeepL desta organização foi esgotada.",
       "disposableEmailNotAllowed": "Endereços de e-mail temporários não são permitidos. Use um endereço de e-mail permanente.",
+      "documentMaskOverLimit": "Este documento é longo demais para a quantidade de termos na lista da sua organização. Remova os que não precisa mais ou divida o documento.",
       "encryptedContent": "Não é possível extrair o conteúdo de um documento criptografado. Remova a senha do arquivo e tente novamente.",
       "filePropertyTypeImmutable": "Não é possível alterar o tipo de uma propriedade de arquivo. Mantenha o tipo atual; crie uma propriedade personalizada para outros valores.",
       "fileSecurityRejected": "O arquivo foi rejeitado por uma verificação de segurança. Remova o conteúdo sinalizado e envie uma cópia limpa.",

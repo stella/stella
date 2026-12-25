@@ -54,6 +54,7 @@ import { AI_CONFIG_UNREADABLE_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { CHAT_THREAD_NAME_KIND } from "@/api/lib/chat/thread-name-kinds";
+import type { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isMemberRole } from "@/api/lib/member-roles";
 import {
@@ -116,7 +117,7 @@ const loadWebSearchProvidersForOrgMock = mock(async () => {
     webSearchProvider: null,
   };
 });
-const upsertChatThreadSearchDocumentMock = mock(async () => undefined);
+const flushSearchRepairsMock = mock(async () => undefined);
 let externalMcpToolsLoadHook: (() => void) | undefined;
 const loadExternalMcpToolsForUserMock = mock(async () => {
   const hook = externalMcpToolsLoadHook;
@@ -163,7 +164,7 @@ const compactMessagesForContextMock = mock(compactMessagesForContext);
 const sendMessage = createSendMessage({
   compactMessagesForContext: compactMessagesForContextMock,
   createRefRegistry: createChatRefRegistry,
-  indexThread: upsertChatThreadSearchDocumentMock,
+  flushSearchRepairs: flushSearchRepairsMock,
   loadExternalMcpTools: loadExternalMcpToolsForUserMock,
   loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
   rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -187,7 +188,7 @@ beforeEach(() => {
   uploadMessageFilesWithRollbackMock.mockImplementation(
     uploadMessageFilesWithRollbackDefault,
   );
-  upsertChatThreadSearchDocumentMock.mockClear();
+  flushSearchRepairsMock.mockClear();
   analytics = installRecordingAnalytics();
 });
 
@@ -210,6 +211,20 @@ const OWN_PRIVATE_THREAD = {
   coworkShared: false,
 };
 const threadId = toSafeId<"chatThread">("00000000-0000-0000-0000-000000000003");
+/** The thread row accepting a turn locks, with no settings chosen. */
+const LOCKED_THREAD = {
+  id: threadId,
+  userId,
+  title: "Chat",
+  activeSkill: null,
+  contextMatterIds: [],
+  dataWorkspaceIds: [],
+  subjectDecisionId: null,
+  chatLocalRunTarget: null,
+  chatCloudApprovals: null,
+} satisfies Partial<
+  NonNullable<Awaited<ReturnType<typeof lockChatThreadSettings>>>
+>;
 const messageId = toSafeId<"chatMessage">(
   "00000000-0000-0000-0000-000000000004",
 );
@@ -441,7 +456,7 @@ test("unreadable settings reject a chat turn before provider work", async () => 
   const send = createSendMessage({
     compactMessagesForContext: compactMessagesForContextMock,
     createRefRegistry: createChatRefRegistry,
-    indexThread: upsertChatThreadSearchDocumentMock,
+    flushSearchRepairs: flushSearchRepairsMock,
     loadExternalMcpTools: loadExternalMcpToolsForUserMock,
     loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
     rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -495,7 +510,7 @@ describe("user messages with nothing to read", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
-      indexThread: upsertChatThreadSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
       rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -717,7 +732,7 @@ describe("send message disconnect handling", () => {
         organizationId,
         ownership,
         mode: "raw",
-        indexThread: upsertChatThreadSearchDocumentMock,
+        flushSearchRepairs: flushSearchRepairsMock,
         externalMcpToolsLoader:
           externalMcpToolsModule.createLazyExternalMcpToolsLoader(async () => {
             throw new Error("Connector discovery was not expected");
@@ -1103,7 +1118,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1227,7 +1242,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1334,7 +1349,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1445,7 +1460,7 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -1574,7 +1589,7 @@ describe("send message disconnect handling", () => {
           from: () => ({
             innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
             where: () => ({
-              for: async () => [{ id: threadId }],
+              for: async () => [LOCKED_THREAD],
               limit: async () => [],
               orderBy: emptyOrderedRows,
             }),
@@ -1657,7 +1672,7 @@ describe("send message disconnect handling", () => {
         const refusedSend = createSendMessage({
           compactMessagesForContext: compactMessagesForContextMock,
           createRefRegistry: createChatRefRegistry,
-          indexThread: upsertChatThreadSearchDocumentMock,
+          flushSearchRepairs: flushSearchRepairsMock,
           loadExternalMcpTools: loadTools,
           loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
           rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -1798,14 +1813,14 @@ describe("send message disconnect handling", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
       }),
     });
     loadExternalMcpToolsForUserMock.mockClear();
-    upsertChatThreadSearchDocumentMock.mockClear();
+    flushSearchRepairsMock.mockClear();
 
     const result = await sendMessage.handler(
       createContext({
@@ -1874,7 +1889,7 @@ describe("send message disconnect handling", () => {
     // persist and the failure persist each touch the thread row once.
     expect(insertValues).toHaveBeenCalledTimes(3);
     expect(updateWhere).toHaveBeenCalledTimes(2);
-    expect(upsertChatThreadSearchDocumentMock).toHaveBeenCalledWith(threadId);
+    expect(flushSearchRepairsMock).toHaveBeenCalledWith([threadId]);
     expect(loadExternalMcpToolsForUserMock).toHaveBeenCalledTimes(1);
   });
 });
@@ -2024,7 +2039,7 @@ describe("send message turn persistence", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -2152,8 +2167,8 @@ describe("assistant turn settlement", () => {
       onFinish = props.onFinish;
       providerPrompt = props.systemUntrusted;
       if (connectableCount > 0) {
-        expect(props.tools).toHaveProperty("connect_connector");
-        expect(props.tools).toHaveProperty("list_connectable_connectors");
+        expect(props.offer.tools).toHaveProperty("connect_connector");
+        expect(props.offer.tools).toHaveProperty("list_connectable_connectors");
       }
       return {
         type: "streaming",
@@ -2165,7 +2180,7 @@ describe("assistant turn settlement", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
-      indexThread: upsertChatThreadSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
       rollbackSideEffects: rollbackUnpersistedChatSideEffectsMock,
@@ -2178,7 +2193,7 @@ describe("assistant turn settlement", () => {
       from: () => ({
         innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
         where: () => ({
-          for: async () => [{ id: threadId }],
+          for: async () => [LOCKED_THREAD],
           limit: async () => [],
           orderBy: emptyOrderedRows,
         }),
@@ -2330,6 +2345,7 @@ describe("assistant turn settlement", () => {
         }),
       ).toMatchObject({ provider: "openrouter", keySource: "instance" });
       await onFinish({
+        handedAnswer: undefined,
         outcome: { type: "completed" },
         responseMessage: completedMessage([
           { type: "text", content: "Completed response" },
@@ -2369,6 +2385,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             {
@@ -2398,6 +2415,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             { content: "Done.", type: "text" },
@@ -2427,6 +2445,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             { content: "Done.", type: "text" },
@@ -2472,6 +2491,7 @@ describe("assistant turn settlement", () => {
 
     const failure = await settlementFailure(
       onFinish({
+        handedAnswer: undefined,
         outcome: { type: "completed" },
         responseMessage: completedMessage(longReply),
       }),

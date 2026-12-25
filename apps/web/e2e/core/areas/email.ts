@@ -16,6 +16,12 @@ const expectedSource = (targets: ReadonlyMap<string, string>) =>
 
 export const emailArea = {
   tags,
+  covers: {
+    [tags.emailFiling]: {
+      screens: ["/workspaces/$workspaceId/correspondence/$correspondenceId"],
+      queues: ["uploaded-mail-correspondence"],
+    },
+  },
   required: {
     [tags.emailFiling]: [
       "upload",

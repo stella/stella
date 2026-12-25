@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LIST_PURPOSES } from "@stll/api-contract/list-purposes";
+
 import { legalLists, workspaces } from "@/api/db/schema";
 import { legalListRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { detached } from "@/api/lib/analytics/capture";
@@ -18,6 +20,7 @@ import { requestMatterDescriptionsAsOwner } from "@/api/lib/search/process-extra
 const bodySchema = v.object({
   name: displayNameSchema(),
   description: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(10_000)))),
+  purpose: v.optional(v.picklist(LIST_PURPOSES)),
 });
 
 const config = {
@@ -26,8 +29,11 @@ const config = {
   idempotency: { type: "replay" },
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:
-    "Create a list in a matter from a name and an optional description; it " +
-    "starts active and empty. Refused once the matter holds its maximum " +
+    "Create a list in a matter from a name, an optional description and " +
+    "what it is for; it starts active and empty. Set `purpose` to " +
+    "`timeline` (events by date), `facts`, `questions` (what is still to be " +
+    "found out), `requirements` (what has to be met) or `open` (none of " +
+    "these); without it the list has no recorded purpose. Refused once the matter holds its maximum " +
     "number of lists. Add structure afterwards with lists.sections.create " +
     "and lists.columns.create.",
   permissions: { view: ["create"] },
@@ -67,6 +73,7 @@ const createList = createSafeHandler(
             workspaceId,
             name: body.name,
             description: body.description ?? null,
+            purpose: body.purpose ?? null,
             createdBy: user.id,
           })
           .returning({ id: legalLists.id });
@@ -85,6 +92,7 @@ const createList = createSafeHandler(
               new: {
                 name: body.name,
                 description: body.description ?? null,
+                purpose: body.purpose ?? null,
                 status: "active",
               },
             },

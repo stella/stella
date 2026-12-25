@@ -403,7 +403,7 @@ describe("a turn's settlement count", () => {
         externalMcpToolsLoader: createLazyExternalMcpToolsLoader(async () => {
           throw new DatabaseError({ message: "No connectors expected" });
         }),
-        indexThread: async () => undefined,
+        flushSearchRepairs: async () => undefined,
         mode: "raw",
         recordAuditEvent: async () => undefined,
         rollbackSideEffects: async () => Result.ok(undefined),
@@ -715,7 +715,7 @@ describe("a turn's settlement count", () => {
         externalMcpToolsLoader: createLazyExternalMcpToolsLoader(
           async () => await Promise.reject(new Error("No connectors expected")),
         ),
-        indexThread: async () => await Promise.resolve(undefined),
+        flushSearchRepairs: async () => await Promise.resolve(undefined),
         mode: "anonymized",
         recordAuditEvent: async () => await Promise.resolve(undefined),
         rollbackSideEffects: async () =>

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { stellaToast } from "@stll/ui/toast";
 
 import { mcpConnectorConnection } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -87,7 +88,18 @@ export const McpReconnectButton = ({
   }
 };
 
-export const useMcpReconnect = (slug: string) => {
+type McpReconnectOptions = {
+  /** Asks for the service's token where the caller can; without it, a service
+   *  that needs one reports an error. */
+  onTokenNeeded?: (() => void) | undefined;
+};
+
+/** Connects the viewer to a service their organization added, the first time
+ *  or again. */
+export const useMcpReconnect = (
+  slug: string,
+  { onTokenNeeded }: McpReconnectOptions = {},
+) => {
   const t = useTranslations();
   const handleError = (error: unknown) => {
     notifyUserError(error, t("knowledge.mcp.errorTitle"), {
@@ -121,8 +133,17 @@ export const useMcpReconnect = (slug: string) => {
           }
           return;
         case "bearer":
+          if (onTokenNeeded === undefined) {
+            handleError(undefined);
+            return;
+          }
+          onTokenNeeded();
+          return;
         case "none":
-          handleError(undefined);
+          stellaToast.add({
+            title: t("knowledge.mcp.connectedToast"),
+            type: "success",
+          });
           return;
         default:
           panic(data satisfies never);

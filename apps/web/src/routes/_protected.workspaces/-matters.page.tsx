@@ -21,8 +21,12 @@ import { EntityActions } from "@stll/ui/entity-actions";
 import { PlusIcon } from "@stll/ui/icons";
 
 import { CollectionEmpty } from "@/components/collection-empty";
-import { toSearchQuery } from "@/components/collection-empty.logic";
-import { EmptyScreen } from "@/components/empty-screen";
+import {
+  collectionEmptyReason,
+  toSearchQuery,
+} from "@/components/collection-empty.logic";
+import { EmptyScreen, EmptyScreenShell } from "@/components/empty-screen";
+import { MattersPreview } from "@/components/empty-screen-scenes";
 import { isPageEscape } from "@/components/page-escape";
 import {
   SEARCH_MISS_PER_GROUP,
@@ -64,11 +68,7 @@ import {
 } from "@/routes/_protected.workspaces/-utils";
 import { useConfigStore } from "@/stores/config-store";
 
-import {
-  MATTERS_CONTENT_CLASS,
-  MattersContentPending,
-  MattersPageShell,
-} from "./-matters.pending";
+import { MATTERS_CONTENT_CLASS, MattersPageShell } from "./-matters.pending";
 
 const routeApi = getRouteApi("/_protected/workspaces/");
 
@@ -107,11 +107,10 @@ const MattersContent = ({
   const locale = useFormattingLocale();
   const queryClient = useQueryClient();
   const status = routeApi.useSearch({ select: (s) => s.status });
-  const { data, isFetching } = useSuspenseQuery(
+  const { data } = useSuspenseQuery(
     workspacesRouteOptions(activeOrganizationId, status),
   );
   const canCreateMatter = usePermissions({ workspace: ["create"] });
-  const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
   const resetMatterVisibilityState = useConfigStore((s) => s.updateMatters);
   const toggleGroupCollapsed = useConfigStore((s) => s.toggleGroupCollapsed);
   const clearAllMattersFilters = useConfigStore(
@@ -120,25 +119,16 @@ const MattersContent = ({
   const navigate = useNavigate();
   const focusClient = routeApi.useSearch({ select: (s) => s.focusClient });
 
-  const {
-    sortKey,
-    sortDesc,
-    groupBy,
-    collapsedGroups,
-    filters,
-    hiddenColumns,
-    viewMode,
-  } = useConfigStore(
-    useShallow((s) => ({
-      sortKey: s.matters.sortKey,
-      sortDesc: s.matters.sortDesc,
-      groupBy: s.matters.groupBy,
-      collapsedGroups: s.matters.collapsedGroups,
-      filters: s.matters.filters,
-      hiddenColumns: s.matters.hiddenColumns,
-      viewMode: s.matters.viewMode,
-    })),
-  );
+  const { sortKey, sortDesc, groupBy, collapsedGroups, filters } =
+    useConfigStore(
+      useShallow((s) => ({
+        sortKey: s.matters.sortKey,
+        sortDesc: s.matters.sortDesc,
+        groupBy: s.matters.groupBy,
+        collapsedGroups: s.matters.collapsedGroups,
+        filters: s.matters.filters,
+      })),
+    );
 
   const [search, setSearch] = useState("");
   const [focusIndex, setFocusIndex] = useState(-1);
@@ -173,12 +163,27 @@ const MattersContent = ({
       ? WORKSPACE_STATUS.archived
       : WORKSPACE_STATUS.active;
   const searchMissed = query !== "" && searched.length === 0;
+  const noActiveMatters =
+    status === WORKSPACE_STATUS.active &&
+    workspaces.length === 0 &&
+    collectionEmptyReason(
+      { query },
+      { active: isMattersFiltersActive(filters) },
+    ).kind === "no-records";
   const otherStatusView = queryView(
     useQuery({
       ...workspacesRouteOptions(activeOrganizationId, otherStatus),
-      enabled: searchMissed,
+      enabled: searchMissed || noActiveMatters,
     }),
   );
+  // The status menu is the way to the archived matters, so the toolbar leaves
+  // only once there are known to be none of those either.
+  const noMattersYet =
+    noActiveMatters &&
+    otherStatusView.type === "items" &&
+    !otherStatusView.items.workspaces.some((matter) =>
+      isMatterInStatusView(matter.status, otherStatus),
+    );
   const otherStatusMatters =
     otherStatusView.type === "items"
       ? filterWorkspacesBySearch(
@@ -283,19 +288,24 @@ const MattersContent = ({
         notices={<ActiveFilterChips workspaces={workspaces} />}
         scrollRef={scrollRef}
         toolbar={
-          <MattersToolbar
-            status={status}
-            onStatusChange={(nextStatus) => {
-              setFocusIndex(-1);
-              detached(
-                navigate({ to: "/workspaces", search: { status: nextStatus } }),
-                "workspaces.status",
-              );
-            }}
-            onSearchChange={setSearch}
-            search={search}
-            searchRef={searchRef}
-          />
+          noMattersYet ? null : (
+            <MattersToolbar
+              status={status}
+              onStatusChange={(nextStatus) => {
+                setFocusIndex(-1);
+                detached(
+                  navigate({
+                    to: "/workspaces",
+                    search: { status: nextStatus },
+                  }),
+                  "workspaces.status",
+                );
+              }}
+              onSearchChange={setSearch}
+              search={search}
+              searchRef={searchRef}
+            />
+          )
         }
       >
         {(() => {
@@ -306,15 +316,6 @@ const MattersContent = ({
                 displayed={displayed}
                 focusIndex={focusIndex}
                 groups={groups}
-              />
-            );
-          }
-          if (workspaces.length === 0 && isFetching) {
-            // A refetch over no matters: the layout's placeholders, as while
-            // the page first loaded, not an empty page.
-            return (
-              <MattersContentPending
-                config={{ groupBy, hiddenColumns, sortDesc, sortKey, viewMode }}
               />
             );
           }
@@ -360,13 +361,9 @@ const MattersContent = ({
               layout="page"
               noRecords={
                 status === WORKSPACE_STATUS.active ? (
-                  <EmptyScreen
-                    description={t("workspaces.emptyMatters.description")}
-                    icon={PlusIcon}
-                    label={t("workspaces.emptyMatters.title")}
-                    onClick={(event) =>
-                      openCreateMatter({ opener: event.currentTarget })
-                    }
+                  <MattersFirstUseScreen
+                    canCreateMatter={canCreateMatter}
+                    capacityLeft={data.creationCapacity.canCreate}
                   />
                 ) : (
                   t("workspaces.emptyArchivedMatters")
@@ -382,6 +379,35 @@ const MattersContent = ({
         })()}
       </MattersPageShell>
     </MattersPageContextMenu>
+  );
+};
+
+const MattersFirstUseScreen = ({
+  canCreateMatter,
+  capacityLeft,
+}: {
+  canCreateMatter: boolean;
+  capacityLeft: boolean;
+}) => {
+  const t = useTranslations();
+  const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
+  const description = t("workspaces.emptyMatters.description");
+  if (!capacityLeft) {
+    return (
+      <EmptyScreenShell description={description} preview={<MattersPreview />}>
+        {null}
+      </EmptyScreenShell>
+    );
+  }
+  return (
+    <EmptyScreen
+      description={description}
+      disabledReason={canCreateMatter ? undefined : t("errors.api.forbidden")}
+      icon={PlusIcon}
+      label={t("workspaces.emptyMatters.title")}
+      onClick={(event) => openCreateMatter({ opener: event.currentTarget })}
+      preview={<MattersPreview />}
+    />
   );
 };
 

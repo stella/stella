@@ -94,7 +94,7 @@ export type VersionWindow =
       end: VersionWindowEnd;
       basis: NeverInForceBasis;
     }
-  /** The publisher's window is reversed, empty, or has no start. */
+  /** The publisher's window is reversed, empty, or lacks a bound. */
   | {
       type: "invalid-window";
       validFrom: string | null;

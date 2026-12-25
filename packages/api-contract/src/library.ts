@@ -48,6 +48,15 @@ export const LIBRARY_CITATION_STATUSES = [
 ] as const;
 export type LibraryCitationStatus = (typeof LIBRARY_CITATION_STATUSES)[number];
 
+/**
+ * Where the reading of an edition stands, from all its revisions. One that
+ * ended without saying so, or was never recorded, has failed: only `queued`
+ * and `processing` move on by themselves.
+ */
+export type LibraryEditionReading =
+  | { status: "ready"; citationStatus: LibraryCitationStatus }
+  | { status: Exclude<LibraryParseStatus, "ready"> };
+
 /** Durable worker stage for library ingestion. */
 export const LIBRARY_INGESTION_STAGES = ["parse", "citations"] as const;
 export type LibraryIngestionStage = (typeof LIBRARY_INGESTION_STAGES)[number];
@@ -183,6 +192,10 @@ export const LIBRARY_EDITION_CHANGED_CODE = "library_edition_changed" as const;
 /** Refusal code returned when an edition is being read and cannot be read again yet. */
 export const LIBRARY_EDITION_BEING_READ_CODE =
   "library_edition_being_read" as const;
+
+/** Refusal code returned when an edition has no text and is not being read. */
+export const LIBRARY_EDITION_WITHOUT_TEXT_CODE =
+  "library_edition_without_text" as const;
 
 /** Refusal code returned when a library section shard does not exist. */
 export const LIBRARY_SECTION_NOT_FOUND_CODE =

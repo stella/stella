@@ -21,6 +21,7 @@ import { encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
+import { unreadCitationsAssignments } from "@/api/lib/document-content-provenance";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import {
@@ -47,6 +48,8 @@ import { createFileKey, type FileKey } from "@/api/lib/file-key";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { readTenantMailboxText } from "@/api/lib/files/mailbox-stream-text";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
+import { recordPdfHiddenTextCheck } from "@/api/lib/files/record-pdf-hidden-text-check";
+import type { ModelPdfCheck } from "@/api/lib/files/visible-pdf";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -305,6 +308,7 @@ export const persistNativeExtractionProjection = async (
           iv = EXCLUDED.iv,
           char_count = EXCLUDED.char_count,
           language = EXCLUDED.language,
+          ${unreadCitationsAssignments},
           extracted_at = EXCLUDED.extracted_at
         WHERE NOT EXISTS (SELECT 1 FROM manual_projection_ownership)
         RETURNING entity_id AS "entityId"
@@ -437,6 +441,51 @@ const recordVersionSignature = async ({
   }
 };
 
+const PDF_CHECK_SINK = failureSink({
+  event: "native_extraction.pdf_hidden_text_check_failed",
+  expected: [],
+});
+
+type RecordVersionPdfCheckOptions = {
+  database: NativeExtractionDatabase;
+  pdfCheck: ModelPdfCheck | null;
+  recordPdfCheck: ExecuteNativeExtractionDependencies["recordPdfCheck"];
+  run: NativeExtractionRun;
+};
+
+/**
+ * Keep what the version's PDF hides, for the people who open it. The text was
+ * read without it either way, so a failure here is telemetry only.
+ */
+const recordVersionPdfCheck = async ({
+  database,
+  pdfCheck,
+  recordPdfCheck,
+  run,
+}: RecordVersionPdfCheckOptions): Promise<void> => {
+  if (pdfCheck === null) {
+    return;
+  }
+  const recorded = await Result.tryPromise({
+    try: async () =>
+      await recordPdfCheck(database, {
+        check: pdfCheck,
+        entityId: run.entityId,
+        entityVersionId: run.entityVersionId,
+        organizationId: run.organizationId,
+        sourceSha256Hex: run.sourceSha256Hex,
+        workspaceId: run.workspaceId,
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(recorded)) {
+    observeFailure(recorded.error, {
+      sink: PDF_CHECK_SINK,
+      ctx: { entityId: run.entityId, workspaceId: run.workspaceId },
+    });
+  }
+};
+
 const UPLOADED_MAIL_HANDOFF_SINK = failureSink({
   event: "native_extraction.uploaded_mail_handoff_failed",
   expected: [],
@@ -536,16 +585,18 @@ const readAndExtract =
       },
     );
     lifecycleSignal.throwIfAborted();
-    return {
-      buffer: stored.bytes,
-      text: extractedText(
-        await extractText(stored, {
-          signal: lifecycleSignal,
-          timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
-          zipNameCodePage,
-        }),
-      ),
-    };
+    let pdfCheck: ModelPdfCheck | null = null;
+    const text = extractedText(
+      await extractText(stored, {
+        onPdfCheck: (check) => {
+          pdfCheck = check;
+        },
+        signal: lifecycleSignal,
+        timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
+        zipNameCodePage,
+      }),
+    );
+    return { buffer: stored.bytes, pdfCheck, text };
   };
 
 type NativeRead = {
@@ -588,10 +639,11 @@ export const readNativeExtraction = async ({
   const mailboxFormat = MAILBOX_FILE_FORMATS.find(
     ({ mimeType }) => mimeType === source.extractionMimeType,
   );
-  const { buffer, text } =
+  const { buffer, pdfCheck, text } =
     mailboxFormat !== undefined
       ? {
           buffer: new ArrayBuffer(0),
+          pdfCheck: null,
           text: await withRunSource(async () =>
             extractedText(
               await extractMailboxText({
@@ -623,7 +675,13 @@ export const readNativeExtraction = async ({
         );
   lifecycleSignal.throwIfAborted();
 
-  return { buffer, text, source, streamed: mailboxFormat !== undefined };
+  return {
+    buffer,
+    pdfCheck,
+    text,
+    source,
+    streamed: mailboxFormat !== undefined,
+  };
 };
 
 export const executeNativeExtraction = async ({
@@ -648,22 +706,24 @@ export const executeNativeExtraction = async ({
     persistProjection,
     readStructure,
     recordLanguage,
+    recordPdfCheck,
     recordSignature,
     recordStructure,
     requestAutomaticOcr,
     restoreManualOcr,
     readZipNameCodePage: readOrganizationZipNameCodePage,
   } = dependencies;
-  const { buffer, text, source, streamed } = await readNativeExtraction({
-    fileField,
-    lifecycleSignal,
-    run,
-    readSource,
-    extractText,
-    extractMailboxText,
-    codePage: async () =>
-      await readOrganizationZipNameCodePage(database, run.organizationId),
-  });
+  const { buffer, pdfCheck, text, source, streamed } =
+    await readNativeExtraction({
+      fileField,
+      lifecycleSignal,
+      run,
+      readSource,
+      extractText,
+      extractMailboxText,
+      codePage: async () =>
+        await readOrganizationZipNameCodePage(database, run.organizationId),
+    });
   const persistedText = text ?? "";
   const encrypted = await encryptContent(run.organizationId, persistedText);
   lifecycleSignal.throwIfAborted();
@@ -712,6 +772,8 @@ export const executeNativeExtraction = async ({
 
   await recordVersionSignature({ database, recordSignature, run, text });
 
+  await recordVersionPdfCheck({ database, pdfCheck, recordPdfCheck, run });
+
   await recordUploadedMail({ source, enqueueUploadedMail, run });
 
   if (source.extractionMimeType === PDF_MIME_TYPE) {
@@ -759,6 +821,7 @@ export type ExecuteNativeExtractionDependencies = {
   persistProjection: typeof persistNativeExtractionProjection;
   readStructure: typeof readDocumentStructureResult;
   recordLanguage: typeof recordEntityVersionDetectedLanguage;
+  recordPdfCheck: typeof recordPdfHiddenTextCheck;
   recordSignature: typeof recordNearDuplicateSignature;
   recordStructure: typeof recordDocumentStructure;
   requestAutomaticOcr: typeof requestAutomaticDocumentOcr;
@@ -774,6 +837,7 @@ export const EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES: ExecuteNativeExtractionDepe
     persistProjection: persistNativeExtractionProjection,
     readStructure: readDocumentStructureResult,
     recordLanguage: recordEntityVersionDetectedLanguage,
+    recordPdfCheck: recordPdfHiddenTextCheck,
     recordSignature: recordNearDuplicateSignature,
     recordStructure: recordDocumentStructure,
     requestAutomaticOcr: requestAutomaticDocumentOcr,

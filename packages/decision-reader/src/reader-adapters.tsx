@@ -25,6 +25,8 @@ export type ReaderMessages = Record<ReaderMessageKey, string> & {
   dissentByline: (names: readonly string[]) => ReactNode;
   provisionPartTextUnavailable: (provisionLabel: string) => string;
   provisionEffectiveFrom: (date: string) => string;
+  /** The page of the official PDF on which missing words stand. */
+  textGapPage: (page: number) => string;
   /** An annotation's control named with the words it sits on, e.g.
    *  `Open answer: “the appeal is admissible”`. */
   openWithQuote: (label: string, quote: string) => string;

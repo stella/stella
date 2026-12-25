@@ -1,0 +1,246 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { FileTab } from "@/components/inspector/inspector-store-types";
+import englishMessages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000" });
+
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { createBrowserHistory, createRootRoute, createRouter, RouterProvider } =
+  await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const {
+  closeInspectorTabsForEntities,
+  closeInspectorTabsForMatters,
+  useInspectorTabsStore,
+} = await import("@/components/inspector/inspector-tabs-store");
+const { reconcileSharedInspectorTabs } =
+  await import("@/components/inspector/inspector-tabs-slice");
+const { dropMarkdownDraft, keepMarkdownDraft, hasMarkdownDraft } =
+  await import("@/components/inspector/markdown-drafts");
+const { MarkdownDraftLeaveConfirmation } =
+  await import("./markdown-draft-leave-confirmation");
+
+const STAY = englishMessages.common.goBackToEditing;
+const LEAVE = englishMessages.common.confirm;
+const QUESTION = englishMessages.common.unsavedLeaveConfirm;
+
+const fileTab = (id: string) =>
+  ({
+    type: "pdf",
+    id,
+    entityId: `entity-${id}`,
+    workspaceId: "matter",
+    label: `${id}.md`,
+    fileName: `${id}.md`,
+    mimeType: "text/markdown",
+    pdfFileId: null,
+  }) satisfies FileTab;
+
+const store = () => useInspectorTabsStore.getState();
+const openTabs = () => store().tabs.map(({ id }) => id);
+
+const mount = async () => {
+  for (const id of ["first", "second", "clean"]) {
+    store().openFile(fileTab(id));
+  }
+  const router = createRouter({
+    routeTree: createRootRoute({ component: MarkdownDraftLeaveConfirmation }),
+    history: createBrowserHistory(),
+  });
+  await router.load();
+  return render(
+    <IntlProvider locale="en" messages={englishMessages}>
+      <RouterProvider router={router} />
+    </IntlProvider>,
+  );
+};
+
+const leavesPageUnasked = () =>
+  window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+afterEach(() => {
+  cleanup();
+  useInspectorTabsStore.setState({ tabs: [], activeId: null });
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+test("closing a tab with unsaved text asks, and only consent closes it", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+
+  act(() => store().closeTab("clean"));
+  expect(openTabs()).toEqual(["first", "second"]);
+
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  expect(openTabs()).toEqual(["first", "second"]);
+  fireEvent.click(view.getByRole("button", { name: STAY }));
+  await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
+  expect(openTabs()).toEqual(["first", "second"]);
+
+  act(() => store().closeTab("first"));
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  expect(openTabs()).toEqual(["second"]);
+});
+
+test("closing every tab asks for each file with unsaved text", async () => {
+  const view = await mount();
+  act(() => {
+    keepMarkdownDraft("first", "Typed");
+    keepMarkdownDraft("second", "Typed too");
+  });
+
+  act(() => store().closeAll());
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  expect(openTabs()).toEqual(["first", "second", "clean"]);
+  fireEvent.click(await view.findByRole("button", { name: STAY }));
+  expect(openTabs()).toEqual(["first", "second", "clean"]);
+
+  act(() => store().closeOthers("clean"));
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  expect(openTabs()).toEqual(["clean"]);
+});
+
+test("leaving the page asks while unsaved text is open and not after its tab went", async () => {
+  await mount();
+  expect(leavesPageUnasked()).toBe(true);
+
+  act(() => keepMarkdownDraft("first", "Typed"));
+  expect(leavesPageUnasked()).toBe(false);
+
+  act(() =>
+    useInspectorTabsStore.setState({
+      tabs: store().tabs.filter(({ id }) => id !== "first"),
+    }),
+  );
+  expect(leavesPageUnasked()).toBe(true);
+});
+
+test("the question closes a tab whose file was renamed while it was open", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  act(() =>
+    store().updateFileMetadata("first", {
+      label: "new.md",
+      fileName: "new.md",
+    }),
+  );
+  fireEvent.click(view.getByRole("button", { name: LEAVE }));
+  expect(openTabs()).toEqual(["second", "clean"]);
+});
+
+test("the question ends with the unsaved text", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  act(() => dropMarkdownDraft("first"));
+  await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
+  expect(openTabs()).toEqual(["first", "second", "clean"]);
+
+  // Text typed later does not bring the old question back.
+  act(() => keepMarkdownDraft("first", "Typed again"));
+  expect(view.queryByText(QUESTION) === null).toBe(true);
+});
+
+test.each<[string, () => void]>([
+  [
+    "another version is opened",
+    () => {
+      const { type: _type, ...tab } = fileTab("first");
+      store().openFileForEntity({ ...tab, id: "first-v1" });
+    },
+  ],
+  [
+    "the file gets a new version elsewhere",
+    () => store().replaceFileFieldId("first", "first-v2"),
+  ],
+  [
+    "another window moves to a new version",
+    () =>
+      useInspectorTabsStore.setState(
+        reconcileSharedInspectorTabs(store(), [
+          { ...fileTab("first"), id: "first-v2" },
+          fileTab("second"),
+        ]),
+      ),
+  ],
+  [
+    "another window closes every tab",
+    () =>
+      useInspectorTabsStore.setState(reconcileSharedInspectorTabs(store(), [])),
+  ],
+  [
+    "the file is deleted",
+    () => closeInspectorTabsForEntities(["entity-first", "entity-clean"]),
+  ],
+])("a tab keeps its unsaved text when %s", async (_event, happen) => {
+  const view = await mount();
+  act(() => {
+    store().setActive("first");
+    keepMarkdownDraft("first", "Typed");
+  });
+  act(happen);
+  expect(openTabs().filter((id) => id === "first")).toEqual(["first"]);
+  expect(hasMarkdownDraft("first")).toBe(true);
+
+  act(() => store().closeTab("first"));
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  expect(openTabs()).not.toContain("first");
+  expect(hasMarkdownDraft("first")).toBe(false);
+});
+
+test("a version chosen beside a tab with unsaved text is shown each time", async () => {
+  await mount();
+  act(() => {
+    store().setActive("first");
+    keepMarkdownDraft("first", "Typed");
+  });
+  const { type: _type, ...tab } = fileTab("first");
+  const openVersion = () =>
+    act(() => store().openFileForEntity({ ...tab, id: "first-v1" }));
+  openVersion();
+  expect(store().activeId).toBe("first-v1");
+  act(() => store().setActive("first"));
+  openVersion();
+  expect(store().activeId).toBe("first-v1");
+
+  // Another file keeps the focus.
+  act(() => store().setActive("second"));
+  openVersion();
+  expect(store().activeId).toBe("second");
+});
+
+test("a matter closed to the member takes its unsaved text along", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  act(() => closeInspectorTabsForMatters(["matter"]));
+  expect(openTabs()).toEqual([]);
+  expect(hasMarkdownDraft("first")).toBe(false);
+  await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
+});
+
+test("a tab without unsaved text follows its file and the other windows", async () => {
+  await mount();
+  const { type: _type, ...tab } = fileTab("first");
+  act(() => store().openFileForEntity({ ...tab, id: "first-v1" }));
+  expect(openTabs()).toEqual(["first-v1", "second", "clean"]);
+  act(() =>
+    useInspectorTabsStore.setState(
+      reconcileSharedInspectorTabs(store(), [fileTab("second")]),
+    ),
+  );
+  expect(openTabs()).toEqual(["second"]);
+});

@@ -10,6 +10,7 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
@@ -46,6 +47,7 @@ type SummarizeVersionDiffOptions = {
   completion: ReturnType<VersionSummaryCompletionDeps>;
   diffText: string;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -60,6 +62,7 @@ export const summarizeVersionDiff = async ({
   completion,
   diffText,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   organizationId,
   admission,
@@ -73,6 +76,8 @@ export const summarizeVersionDiff = async ({
       dataClass: "customer",
       task: "short-text",
       orgAIConfig,
+      orgAIConfigStatus,
+      storedChat: null,
       managedAIResidency,
       organizationId,
       admission,

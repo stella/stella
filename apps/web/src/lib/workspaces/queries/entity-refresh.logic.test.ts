@@ -14,6 +14,7 @@ import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { entityReadKey } from "@/lib/workspaces/queries/entity-keys.logic";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import { propertyFacetsOptions } from "@/lib/workspaces/queries/property-facets";
 import { similarDocumentsKey } from "@/lib/workspaces/queries/similar-documents";
 
 const WORKSPACE = "00000000-0000-4000-8000-0000000000a1";
@@ -27,6 +28,11 @@ const collectionKeys: QueryKey[] = [
   entitiesKeys.folders(WORKSPACE),
   entitiesKeys.files(WORKSPACE),
   entitiesKeys.summariesCount(WORKSPACE),
+  propertyFacetsOptions({
+    workspaceId: WORKSPACE,
+    propertyId: "00000000-0000-4000-8000-0000000000f1",
+    filters: [],
+  }).queryKey,
   workspacesKeys.activityAll(WORKSPACE),
   // Lists other documents by name, so any of them may be the changed one.
   similarDocumentsKey(WORKSPACE, CHANGED),

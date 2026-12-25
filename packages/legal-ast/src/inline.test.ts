@@ -55,6 +55,13 @@ const SAMPLES = {
       reporter: { type: "reporter-citation", value: "347 U.S. 483" },
     },
   },
+  gap: {
+    type: "gap",
+    kind: "separate-file",
+    file: "https://files.test/annex-1.pdf",
+    page: 3,
+    children: [{ type: "text", text: "\uFFFC" }],
+  },
 } satisfies Record<Inline["type"], Inline>;
 
 const EVERY_KIND: Inline[] = Object.values(SAMPLES);

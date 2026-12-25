@@ -22,6 +22,8 @@ const {
 const { useQuickEntryStore } =
   await import("@/lib/workspaces/quick-entry-store");
 const { todayIn } = await import("@/components/billing/work-week.logic");
+const { entitySummariesOptions } =
+  await import("@/lib/workspaces/queries/entities");
 const { default: QuickEntryDialog } = await import("./quick-entry-dialog");
 
 const originalFetch = globalThis.fetch;
@@ -107,12 +109,17 @@ for (const [browser, profile] of [
     const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
     try {
       const writes = serveTimeEntries({ entries: [] });
+      const client = seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      );
+      client.setQueryData(
+        entitySummariesOptions(TIME_ENTRY_MATTER.id).queryKey,
+        [],
+      );
       useQuickEntryStore.getState().openDialog(openQuickEntryScope);
       render(
         <TimeEntryFormsHost
-          client={seedTimeEntryForms(
-            new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
-          )}
+          client={client}
           messages={messages}
           timezoneId={profile}
         >
@@ -129,7 +136,9 @@ for (const [browser, profile] of [
           target: { value: "Draft notice" },
         });
       });
-      const save = dialog.getByRole("button", { name: messages.common.save });
+      const save = dialog.getByRole("button", {
+        name: messages.billing.quickEntry.saveAndAddExpense,
+      });
       await waitFor(() =>
         expect(save.getAttribute("aria-disabled")).toBeNull(),
       );
@@ -141,6 +150,21 @@ for (const [browser, profile] of [
         dateWorked: todayIn(profile),
         timezoneId: profile,
       });
+      // The expense that follows is sent with the same zone.
+      fireEvent.click(
+        await dialog.findByRole("button", {
+          name: (name) =>
+            name.startsWith(messages.billing.expenses.dateIncurred),
+        }),
+      );
+      // The floating calendar is not laid out here, so it has no visible roles.
+      await waitFor(() =>
+        expect(
+          document.querySelector(
+            `button[data-date="${todayIn(profile)}"][aria-current="date"]`,
+          ) === null,
+        ).toBe(false),
+      );
     } finally {
       zone.mockRestore();
     }

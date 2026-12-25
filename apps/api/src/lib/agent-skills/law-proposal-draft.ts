@@ -9,6 +9,7 @@ import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import { extractFrontmatterBlock } from "@/api/handlers/skills/proposals/frontmatter-guard";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   customerCompletionDeps,
   generateCustomerObject,
@@ -127,6 +128,8 @@ const generateRevision = async ({
               serviceTier: "flex",
               managedAIResidency,
               orgAIConfig,
+              orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+              storedChat: null,
               tenantWorkspaceIds: [],
               analytics: createTanStackAIAnalyticsCallbacks({
                 dataClass: "customer",

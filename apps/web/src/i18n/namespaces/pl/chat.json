@@ -428,6 +428,12 @@
     "extractingContent": "Wyodrębnianie treści…",
     "fileThreadRebound": "Czat dotyczący tego pliku został już rozpoczęty w innej sesji. Twoja wiadomość została zachowana; wyślij ją ponownie.",
     "fileTooLarge": "Plik przekracza limit {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {Nie dodano # pliku} few {Nie dodano # plików} many {Nie dodano # plików} other {Nie dodano # pliku}}",
+      "tooLarge": "Plik może mieć maksymalnie {maxSize}.",
+      "tooMany": "Do jednej wiadomości można załączyć maksymalnie {count} plików.",
+      "unreadable": "stella nie potrafi odczytać plików tego typu."
+    },
     "focusSuggestion": "Ustaw fokus na sugestii: {topic}",
     "folioCitationFallback": "s. {n}",
     "forkFromHere": "Utwórz stąd nowy czat",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Ta sprawa jest niedostępna",
       "older": "Starsze",
-      "previous7Days": "Poprzednie 7 dni"
+      "previous7Days": "Poprzednie 7 dni",
+      "search": "Szukaj w czatach"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop został ponownie połączony na Twoim komputerze, więc ta odpowiedź została zatrzymana. Wyślij ją ponownie.",
       "errorRestoring": "Twój komputer wciąż cofa zmiany w plikach. Wyślij to ponownie za chwilę.",
       "errorToolsUnavailable": "Agent programistyczny na Twoim komputerze nie mógł połączyć się z narzędziami aplikacji stella, więc ta odpowiedź nie została wykonana. Sprawdź, czy Twój komputer może połączyć się z aplikacją stella, i spróbuj ponownie.",
+      "errorTurnedOff": "Opcja „Agenci na Twoim komputerze” została wyłączona, więc agent się zatrzymał. Włącz ją w ustawieniach i spróbuj ponownie.",
       "errorUnavailable": "Twój komputer przestał przetwarzać tę odpowiedź. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
+      "errorUnlinked": "Twój komputer został odłączony od aplikacji stella, więc agent na nim się zatrzymał. Połącz go ponownie w aplikacji stella desktop i spróbuj jeszcze raz.",
       "filesNotShared": "Pliki, których nie udało się udostępnić, pozostają na Twoim komputerze: {fileNames}",
       "folderApprovalDescription": "Pozwól, aby {harness} pracował w folderze „{folder}” na Twoim komputerze. Może w nim odczytywać, zmieniać i usuwać pliki, a załączone pliki są do niego kopiowane.",
       "folderApprove": "Zezwól w folderze {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "Ta wiadomość nie zawiera tekstu do wysłania. Wpisz pytanie lub dołącz plik, a następnie ją wyślij.",
     "sendErrorModelUnavailable": "Skonfigurowany model AI nie jest już dostępny. Poproś administratora obszaru roboczego o zaktualizowanie modelu w ustawieniach organizacji.",
     "sendErrorNotStarted": "Rozmowa jest nadal zajęta. Poczekaj chwilę i spróbuj ponownie.",
+    "sendErrorPdfHiddenText": "Plik PDF zawiera tekst, którego nie widać, a stella nie mogła go pominąć. Poproś o czystą kopię lub wyślij wiadomość bez pliku.",
     "sendErrorPreparationFailed": "Nie udało się przygotować wiadomości. Otwórz ponownie czat i spróbuj jeszcze raz.",
     "sendErrorProviderBilling": "Dostawca AI zgłosił problem z płatnością. Skontaktuj się z administratorem obszaru roboczego.",
     "sendErrorProviderCredentialsRejected": "Dostawca AI odrzucił skonfigurowane dane uwierzytelniające. Poproś administratora obszaru roboczego o sprawdzenie klucza API w ustawieniach organizacji.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "z {source}",
       "sources": "Źródła",
       "toggleDescription": "Pozwól modelowi wyszukiwać w publicznej sieci i czytać strony w tej rozmowie.",
-      "toggleLabel": "Wyszukiwanie w sieci",
       "toggleOff": "Wyłącz wyszukiwanie w sieci",
       "toggleOn": "Włącz wyszukiwanie w sieci"
     },

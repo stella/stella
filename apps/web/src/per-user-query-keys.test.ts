@@ -65,6 +65,7 @@ import {
 } from "@/lib/knowledge/skill-blind-test-queries";
 import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
+import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import {
@@ -322,6 +323,15 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       }).queryKey,
     ],
   },
+  // Says what the member's own computers can run now.
+  "organization-settings/ai-availability/get.ts": {
+    kind: "keyed",
+    calls: ['api["organization-settings"]["ai-availability"].get'],
+    files: ["lib/organization/ai-config-queries.ts"],
+    keys: () => [
+      aiAvailabilityOptions({ organizationId: ORG, userId: USER }).queryKey,
+    ],
+  },
   "organization-settings/feature-enrolments/get.ts": {
     kind: "keyed",
     calls: ['api["organization-settings"]["feature-enrolments"].get'],
@@ -537,6 +547,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       chatKeys.groupedThreads({ activeOrganizationId: ORG, userId: USER }),
     ],
   },
+  "document-reviews/list-runs.ts": {
+    kind: "caller-marker",
+    reason: OWN_EDIT_SESSION,
+  },
   "document-reviews/parties.ts": { kind: "not-per-user", reason: USAGE_ONLY },
   "document-reviews/propose-positions-stream.ts": {
     kind: "not-per-user",
@@ -545,6 +559,14 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "document-reviews/propose-positions.ts": {
     kind: "not-per-user",
     reason: USAGE_ONLY,
+  },
+  "document-reviews/read-run.ts": {
+    kind: "caller-marker",
+    reason: OWN_EDIT_SESSION,
+  },
+  "docx-suggestions/list.ts": {
+    kind: "caller-marker",
+    reason: OWN_EDIT_SESSION,
   },
   "docx-suggestions/resolve.ts": { kind: "not-per-user", reason: WRITE },
   "entities/filesystem-tree/get.ts": {

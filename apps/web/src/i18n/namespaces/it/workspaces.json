@@ -438,6 +438,7 @@
       "sent": "Versione attuale salvata su SharePoint o OneDrive.",
       "status": {
         "accessLost": "L’account Microsoft che mantiene aggiornato questo documento non può più aprire il file.",
+        "checkMissed": "L’ultimo controllo non è riuscito a leggere il file, quindi questo documento potrebbe non essere aggiornato. stella riproverà.",
         "inSync": "Sincronizzato",
         "nobody": "Non verificato",
         "notInSharepoint": "La versione attuale non è ancora su SharePoint o OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Per una pratica con molti file possono volerci alcuni minuti. Puoi continuare a lavorare.",
     "emptyArchivedMatters": "Nessuna pratica archiviata",
     "emptyDocuments": {
-      "description": "Carica documenti per abilitare l’estrazione in tabella, l’organizzazione dei documenti, la modifica nel browser e la ricerca in questa pratica.",
+      "description": "Metti qui i documenti di questa pratica per cercare al loro interno, confrontarli ed esaminarli insieme.",
       "title": "Carica i tuoi primi documenti"
     },
     "emptyGroup": "Questo gruppo non contiene righe.",
     "emptyMatters": {
-      "description": "Crea una pratica per organizzare documenti, contatti, attività e il lavoro del team in un unico posto.",
+      "description": "Tutto sul caso di un cliente in un unico posto: documenti, scadenze, tempo e fatture.",
       "title": "Crea la tua prima pratica"
     },
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",
@@ -1049,8 +1050,56 @@
       "noMatchingMembers": "Nessun membro corrispondente"
     },
     "lists": {
-      "alreadyVerified": "Questo elemento è già verificato.",
-      "selectColumnToAdd": "Seleziona una colonna da aggiungere."
+      "addColumn": "Aggiungi una colonna",
+      "addDate": "Aggiungi una data",
+      "addDocument": "Aggiungi il documento",
+      "addEntry": "Aggiungi voce",
+      "addSection": "Aggiungi una sezione",
+      "archived": "Elenco archiviato",
+      "changeFailed": "Impossibile modificare l’elenco",
+      "checked": "Verificato da",
+      "dates": {
+        "due": "Scade il {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Impossibile salvare la data"
+      },
+      "emptySection": "Qui non ci sono ancora voci",
+      "entries": "{count, plural, one {# voce} many {# di voci} other {# voci}}",
+      "entriesChecked": "{checked, number} di {count, number} verificate",
+      "fillIn": "Compila dai documenti",
+      "markChecked": "Segna come verificato",
+      "newList": "Nuovo elenco",
+      "otherEntries": "Altre voci",
+      "proofAndHistory": "Prove e cronologia",
+      "section": "Scegli una sezione",
+      "selectColumnToAdd": "Seleziona una colonna da aggiungere.",
+      "start": {
+        "description": "Ogni voce può rimandare alla pagina che la dimostra.",
+        "facts": {
+          "description": "stella può trovarli nei suoi documenti",
+          "name": "Fatti del caso",
+          "title": "I fatti e le loro prove"
+        },
+        "open": {
+          "description": "Un elenco vuoto per qualsiasi tipo di voce",
+          "title": "Qualcos’altro"
+        },
+        "questions": {
+          "description": "Ciò che resta da scoprire",
+          "title": "Questioni aperte"
+        },
+        "requirements": {
+          "description": "Per una due diligence o un closing",
+          "name": "Requisiti",
+          "title": "Requisiti da verificare"
+        },
+        "timeline": {
+          "description": "Il caso come linea del tempo",
+          "name": "Linea del tempo",
+          "title": "Che cosa è successo e quando"
+        },
+        "title": "Di cosa vuole tenere traccia?"
+      }
     },
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",
@@ -1240,6 +1289,30 @@
       },
       "backToPeek": "Torna all’anteprima",
       "evidence": "Motivazione",
+      "hiddenText": {
+        "heading": "Testo nascosto",
+        "hide": "Nascondi testo",
+        "noneFound": "Nessun testo nascosto trovato. Questo controllo non indica se il documento è autentico.",
+        "notChecked": {
+          "encrypted": "Non è stato possibile cercare testo nascosto in questo file perché è protetto da password. Carica una copia senza password.",
+          "tooComplex": "Non è stato possibile cercare testo nascosto in questo file perché è troppo complesso. Confronta le risposte dell’AI con le pagine stesse.",
+          "unfinished": "Non è stato possibile cercare testo nascosto in questo file perché il controllo ha richiesto troppo tempo. Confronta le risposte dell’AI con le pagine stesse.",
+          "unreadable": "Non è stato possibile cercare testo nascosto in questo file perché il contenuto non è leggibile. Carica di nuovo il file o chiedi un’altra copia."
+        },
+        "notYetChecked": "Il controllo del testo nascosto non è ancora stato eseguito.",
+        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "reasons": {
+          "clipped": "Tagliato dal bordo di un riquadro",
+          "covered": "Coperto da un altro elemento",
+          "layerOff": "Su un livello disattivato",
+          "noContrast": "Dello stesso colore dello sfondo",
+          "notDrawn": "Salvato nel file, ma non disegnato sulla pagina",
+          "outsidePage": "Fuori dal bordo della pagina",
+          "tooSmall": "Troppo piccolo per essere letto"
+        },
+        "unlisted": "{count, plural, one {# altro passaggio non è in elenco.} many {# di altri passaggi non sono in elenco.} other {# altri passaggi non sono in elenco.}}"
+      },
       "incorrectPassword": "Password errata. Riprova.",
       "nextPage": "Pagina successiva",
       "pageEditor": {

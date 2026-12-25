@@ -101,6 +101,8 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
+    "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
@@ -237,6 +239,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/scripts/*",
     "scripts/check-mcp-generated-tracking.ts",
     "scripts/generated-files.ts",
+    "scripts/mcp-app-build-inputs.ts",
     "scripts/prepare-mcp-apps.ts",
     "apps/api/scripts/seed-content/*",
   ],
@@ -578,6 +581,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "failure-tags": ["scripts/generated-artifacts.ts"],
   "mcp-app-bundles": [
+    "scripts/mcp-app-build-inputs.ts",
     "packages/html/src/*",
     "packages/portable-path/src/index.ts",
     "packages/scripts/src/*",
@@ -585,6 +589,9 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/uuid-codec/src/index.ts",
   ],
   "mcp-app-contracts": [
+    "scripts/mcp-app-build-inputs.ts",
+    "packages/scripts/src/generation-reads.ts",
+    "packages/scripts/src/input-hash-memo.ts",
     "apps/api/package.json",
     "apps/api/src/db-components.ts",
     "apps/api/src/db-url.ts",
@@ -743,6 +750,8 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
+    "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
@@ -874,6 +883,8 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
+    "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
@@ -2361,6 +2372,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/pdf-engine/build.sh",
       "packages/pdf-engine/prepare-upstream.sh",
       "packages/pdf-engine/standard-font.patch",
+      "packages/pdf-engine/without-text.patch",
       "packages/pdf-engine/editor/pages.patch",
       "apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf",
       "packages/pdf-engine/src/lib.rs",

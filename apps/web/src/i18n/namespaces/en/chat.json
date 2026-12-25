@@ -428,6 +428,12 @@
     "extractingContent": "Extracting content…",
     "fileThreadRebound": "This file's chat was started in another session. Your message was kept; send it again to continue there.",
     "fileTooLarge": "File exceeds {maxSize} limit",
+    "filesRefused": {
+      "title": "{count, plural, one {# file was not added} other {# files were not added}}",
+      "tooLarge": "A file can be up to {maxSize}.",
+      "tooMany": "One message can carry up to {count} files.",
+      "unreadable": "stella cannot read this type of file."
+    },
     "focusSuggestion": "Focus suggestion: {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Start a new chat from here",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "This matter isn't available",
       "older": "Older",
-      "previous7Days": "Previous 7 days"
+      "previous7Days": "Previous 7 days",
+      "search": "Search chats"
     },
     "historyContext": {
       "overflow": "+{count, number}",
@@ -551,7 +558,9 @@
       "errorRelinked": "stella desktop was linked again on your computer, so this turn stopped. Send it again.",
       "errorRestoring": "Your computer is still undoing file changes. Send this again in a moment.",
       "errorToolsUnavailable": "The coding agent on your computer could not connect to stella's tools, so this turn did not run. Check that your computer can reach stella, then try again.",
+      "errorTurnedOff": "“Agents on your computer” was turned off, so the agent stopped. Turn it on in Settings, then try again.",
       "errorUnavailable": "Your computer stopped running this turn. Make sure stella desktop is open and connected, then try again.",
+      "errorUnlinked": "Your computer was disconnected from stella, so the agent on it stopped. Connect it again in stella desktop, then try again.",
       "filesNotShared": "Files that could not be shared stay on your computer: {fileNames}",
       "folderApprovalDescription": "Let {harness} work in “{folder}” on your computer. It can read, change and delete files there, and files you attach are copied into it.",
       "folderApprove": "Allow in {folder}",
@@ -905,6 +914,7 @@
     "sendErrorMessageEmpty": "This message has no text to send. Type your question or attach a file, then send it.",
     "sendErrorModelUnavailable": "The configured AI model is no longer available. Ask your workspace admin to update the model in organization settings.",
     "sendErrorNotStarted": "The conversation is still busy. Wait a moment and try again.",
+    "sendErrorPdfHiddenText": "A PDF contains text you cannot see, and stella could not leave it out. Ask for a clean copy, or send your message without the file.",
     "sendErrorPreparationFailed": "Your message could not be prepared. Reopen the chat and try again.",
     "sendErrorProviderBilling": "The AI provider reported a billing problem. Contact your workspace admin.",
     "sendErrorProviderCredentialsRejected": "The AI provider rejected the configured credentials. Ask your workspace admin to check the API key in organization settings.",
@@ -1265,7 +1275,6 @@
       "fetchedFrom": "from {source}",
       "sources": "Sources",
       "toggleDescription": "Let the model search the public web and read pages for this conversation.",
-      "toggleLabel": "Web search",
       "toggleOff": "Turn off web search",
       "toggleOn": "Turn on web search"
     },

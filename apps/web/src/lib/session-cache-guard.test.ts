@@ -74,9 +74,11 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { activeMemberOptions, refreshAuthQueries, roleOptions, sessionOptions } =
+const { activeMemberOptions, refreshAuthQueries, roleOptions } =
   await import("@/lib/auth-queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { clientKeyedState } = await import("@/lib/account/query-client-state");
 const { isAuthFlowPathname } = await import("@/lib/redirect");
 const {
@@ -575,6 +577,41 @@ describe("state kept per key beside the cache", () => {
     await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
     leavePage();
     expect(drafts(queryClient, key).written).toBe(false);
+  });
+
+  /** Whether the next visitor finds the state of a page kept for member-a. */
+  const foundAfterKeptPage = async (next: {
+    member: string;
+    organization: string;
+  }) => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    const leavePage = showMemberPage(queryClient, {
+      userId: "member-a",
+      organizationId: "org-x",
+    });
+    drafts(queryClient, key).written = true;
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    expect(drafts(queryClient, key).written).toBe(true);
+
+    signedIn = next.member;
+    activeOrganizationId = next.organization;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    const found = drafts(queryClient, key).written;
+    leavePage();
+    return found;
+  };
+
+  test("another member after a page kept for its member does not find it", async () => {
+    expect(
+      await foundAfterKeptPage({ member: "member-b", organization: "org-x" }),
+    ).toBe(false);
+  });
+
+  test("the same member in another organization after a kept page does not find it", async () => {
+    expect(
+      await foundAfterKeptPage({ member: "member-a", organization: "org-y" }),
+    ).toBe(false);
   });
 
   test("a sign-out takes it with the page still on screen", async () => {

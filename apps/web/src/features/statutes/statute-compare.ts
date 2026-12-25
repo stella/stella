@@ -14,6 +14,7 @@ import type {
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
 import { paragraphFromPreview } from "@stll/legal-ast/statute-list";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
+import { blocksHoldTextGap, blockText } from "@stll/legal-ast/text-gap";
 
 import { STATUTE_COMPARE_SHOW } from "@/features/statutes/statute-compare-search";
 import type { StatuteCompareShow } from "@/features/statutes/statute-compare-search";
@@ -100,6 +101,18 @@ export type CompareSideState =
   | { type: "absent" }
   | { type: "unstructured" }
   | { type: "ready"; blocks: readonly Block[] };
+
+/**
+ * What an empty comparison may say: "the same wording" only where neither
+ * side lacks words of its source.
+ */
+export const noChangesMessageKey = ({
+  newer,
+  older,
+}: Record<"newer" | "older", readonly Block[]>) =>
+  blocksHoldTextGap(older) || blocksHoldTextGap(newer)
+    ? "statutes.compareNoChangesTextMissing"
+    : "statutes.compareNoChanges";
 
 type ActCompareSideOptions = {
   /** The parsed AST's blocks, or null when it is absent or unparseable. */
@@ -194,12 +207,12 @@ export const provisionCompareSide = ({
       anchorId: heading.anchorId,
       id: heading.id,
       level: heading.level,
-      text: heading.plainText,
+      ...blockText(heading),
     },
     blocks: owned.map((block) => ({
       anchorId: block.anchorId,
       id: block.id,
-      text: block.plainText,
+      ...blockText(block),
     })),
   });
 };

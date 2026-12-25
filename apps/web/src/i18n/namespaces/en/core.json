@@ -212,8 +212,73 @@
     "email": "Email",
     "empty": "Empty",
     "emptyScreen": {
-      "letUsKnowAt": "Let us know at",
-      "needHelp": "Need help?"
+      "example": "Example",
+      "scenes": {
+        "clauses": {
+          "before": "The supplier delivers the goods within 30 days of the order.",
+          "courts": {
+            "name": "Choice of court",
+            "text": "Any dispute is decided by the courts in Brno."
+          },
+          "liability": {
+            "text": "The supplier's total liability is limited to 15% of the price."
+          },
+          "secrecy": {
+            "name": "Confidentiality",
+            "text": "Each party keeps the other's information secret for five years."
+          }
+        },
+        "contacts": {
+          "amira": "The other side's lawyer in Vltava",
+          "eva": "Client in Meridian and Harbour, and on 3 invoices",
+          "lukas": "Witness in Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "The supplier's total <hit>liability is limited</hit> to 15% of the price.",
+            "notice": "Either party may end this agreement with <hit>three months' notice</hit>."
+          },
+          "cap": "Liability limit",
+          "nda": {
+            "cap": "For a breach of secrecy, <hit>liability is not limited</hit>.",
+            "notice": "The NDA may be ended with <hit>30 days' notice</hit>."
+          },
+          "notice": "Notice period",
+          "search": "Search the documents"
+        },
+        "invoices": {
+          "call": "Call with the client",
+          "draft": "Drafting the appeal",
+          "number": "Invoice {number}",
+          "review": "Contract review"
+        },
+        "matters": {
+          "deadline": "File the appeal",
+          "deadlineWhen": "Due {date}",
+          "documentsMore": "and {count, plural, one {# more document} other {# more documents}}",
+          "invoicePaid": "Paid {date}",
+          "invoices": "Invoices",
+          "time": "Time",
+          "timeThisMonth": "Recorded this month"
+        },
+        "templates": {
+          "client": "Who is the client?",
+          "fee": "How do they pay?",
+          "feeFixed": "Fixed price",
+          "feeHourly": "By the hour",
+          "fixed": "The client pays a fixed price of <amount></amount>.",
+          "hourly": "The client pays <amount></amount> for each hour of work.",
+          "parties": "This agreement is made with <client></client>.",
+          "title": "Services agreement"
+        },
+        "workflows": {
+          "approve": "Approve",
+          "compare": "3 clauses differ from your standard",
+          "read": "The NDA was read",
+          "saved": "Saved to the matter",
+          "yourTurn": "Your approval"
+        }
+      }
     },
     "enterConfirmationPhrase": "Type the confirmation phrase.",
     "enterContactMethod": "Enter the contact details.",
@@ -596,6 +661,7 @@
       "deeplKeyRejected": "The stored DeepL key was rejected. Replace it in organization settings.",
       "deeplQuotaExceeded": "The DeepL character quota for this organization has been used up.",
       "disposableEmailNotAllowed": "Temporary email addresses are not allowed. Use a permanent email address.",
+      "documentMaskOverLimit": "This document is too long for the number of terms your organization lists. Remove terms you no longer need, or split the document.",
       "encryptedContent": "Encrypted document content cannot be extracted. Remove the password from the file and try again.",
       "filePropertyTypeImmutable": "File property types cannot be changed. Keep the existing type; create a custom property for other values.",
       "fileSecurityRejected": "The file was rejected by a security check. Remove the flagged content and upload a cleaned copy.",

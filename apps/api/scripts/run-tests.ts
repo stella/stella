@@ -40,14 +40,15 @@ import {
   type TestBatchKind,
   testRssArtifact,
   type TestRssMeasurement,
+  testRssTableMeasuredAt,
 } from "./test-batch-plan";
 import {
   acquireCurrentSnapshot,
   exitAfterSnapshotFailure,
   SnapshotBuildError,
   snapshotCacheDir,
-  snapshotDigest,
   snapshotKey,
+  snapshotMatchesDigest,
 } from "./test-db-snapshot-cache";
 import {
   API_TEST_FILES_ENCODED_ENV,
@@ -116,7 +117,7 @@ if (shard !== null) {
 // One annotation per run: the first shard speaks for all of them.
 if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
   const staleTable = staleTestRssTableAnnotation(
-    measuredTestRssTable().measuredAt,
+    testRssTableMeasuredAt(measuredTestRssTable()),
     new Date(),
   );
   if (staleTable !== undefined) {
@@ -278,10 +279,7 @@ const buildPrivateSnapshot = async (): Promise<string> => {
 };
 
 const validateSnapshot = async (snapshotPath: string): Promise<boolean> => {
-  const digestPath = snapshotPath.replace(/\.tar$/u, ".sha256");
-  if (
-    readFileSync(digestPath, "utf-8") !== (await snapshotDigest(snapshotPath))
-  ) {
+  if (!(await snapshotMatchesDigest(snapshotPath))) {
     return false;
   }
   const { exitCode } = await processSupervisor.run({
@@ -673,8 +671,9 @@ if (rssMode.mode === "measure-rss") {
       baselineMb,
       environment: rssMode.environment,
       source: rssMode.source,
+      commit: rssMode.commit,
       shard: shard ?? { index: 1, count: 1 },
-      plannedFiles: testPaths.length,
+      plannedFiles: testPaths,
     }),
   );
   print(

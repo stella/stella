@@ -57,6 +57,7 @@ type TimeApprovalsFilter = {
 type TimeApprovalsPageProps = {
   organizationId: string;
   userId: string;
+  timezoneId: string;
   filter: TimeApprovalsFilter;
   onFilterChange: (filter: TimeApprovalsFilter) => void;
   onThisWeek: () => void;
@@ -197,6 +198,7 @@ const optionsOf = (
 export const TimeApprovalsPage = ({
   organizationId,
   userId,
+  timezoneId,
   filter,
   onFilterChange,
   onThisWeek,
@@ -228,6 +230,7 @@ export const TimeApprovalsPage = ({
       navigator={
         <WeekNavigator
           date={filter.date}
+          timezoneId={timezoneId}
           onSelectDate={(date) => onFilterChange({ ...filter, date })}
           onToday={onThisWeek}
         />
@@ -348,6 +351,7 @@ export function TimeApprovalsRoute() {
       }
       organizationId={organizationId}
       userId={userId}
+      timezoneId={timezoneId}
     />
   );
 }

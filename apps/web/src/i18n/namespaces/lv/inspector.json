@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Vispirms pabeidziet notiekošo izgūšanu un tās pārskatīšanu.",
       "confirmStart": "{units, plural, zero {Sākt, # vienību} one {Sākt, # vienība} other {Sākt, # vienības}}",
-      "dialogDescription": "Katru faktu jūs pieņemat vai noraidāt, pirms tas nonāk reģistrā.",
-      "dialogTitle": "Izgūt faktus no dokumentiem",
+      "dialogDescription": "Katru faktu jūs pieņemat vai noraidāt, pirms tas nonāk sarakstā.",
       "documentsChosen": "{count, plural, zero {Izvēlēti #, ne vairāk kā {max}} one {Izvēlēts #, ne vairāk kā {max}} other {Izvēlēti #, ne vairāk kā {max}}}",
       "documentsLabel": "Lasāmie dokumenti",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Pēc izgūšanas sākuma dokuments tika mainīts vai noņemts. Izvēlieties dokumentus vēlreiz.",
         "unsupportedFormat": "Faktus var nolasīt tikai no DOCX failiem, PDF failiem un failiem ar PDF versiju."
       },
-      "extractFromDocuments": "Izgūt no dokumentiem",
       "failedTitle": "Faktu izgūšana neizdevās",
       "instructionLabel": "Ko meklēt (neobligāti)",
       "instructionPlaceholder": "Piemēram: maksājumi starp pusēm un to datumi",
@@ -197,7 +195,7 @@
       "selectDocument": "Atlasiet vismaz vienu dokumentu.",
       "startFailed": "Neizdevās sākt faktu izgūšanu",
       "starting": "Sāk faktu izgūšanu…",
-      "submit": "{count, plural, =0 {Izgūt faktus} zero {Izgūt faktus no # dokumentiem} one {Izgūt faktus no # dokumenta} other {Izgūt faktus no # dokumentiem}}"
+      "submit": "{count, plural, =0 {Atrast faktus} zero {Atrast faktus # dokumentos} one {Atrast faktus # dokumentā} other {Atrast faktus # dokumentos}}"
     },
     "factTier": {
       "testimony": {
@@ -643,6 +641,19 @@
         "file": "Faila adrese",
         "page": "Lejupielādēts no"
       },
+      "citations": {
+        "failed": "Dažas atsauces pašlaik neizdevās pārbaudīt.",
+        "itemStates": {
+          "ambiguous": "Nav skaidrs, kurš tiesību akts",
+          "notChecked": "Nav pārbaudīta",
+          "unresolved": "Nav atrasta bibliotēkā"
+        },
+        "loadMoreFailed": "Neizdevās ielādēt vairāk atsauču.",
+        "loadingMore": "Ielādē vairāk atsauču…",
+        "maximumReached": "Šis saraksts var būt nepilnīgs: dokumentā ir vairāk teksta vai atsauču, nekā stella spēj pārbaudīt.",
+        "noneFound": "Šajā dokumentā netika atrastas juridiskas atsauces.",
+        "notIndexed": "Šī dokumenta atsauces vēl nav pārbaudītas."
+      },
       "documentProperties": {
         "empty": "Šajā failā nav paša faila rekvizītu",
         "heading": "Faila rekvizīti",
@@ -695,6 +706,8 @@
     "review": {
       "acceptChange": "Pieņemt izmaiņas",
       "acceptFinding": "Pieņemt secinājumu",
+      "acceptedInDraft": "Pieņemts melnrakstā, vēl nav pabeigts",
+      "acceptedInOthersDraft": "Pieņemts cita cilvēka melnrakstā, vēl nav pabeigts",
       "addNote": "Pievienot komentāru pretpusei",
       "addNotePlaceholder": "Ko pretpusei vajadzētu redzēt",
       "addNoteSubmit": "Pievienot komentāru",
@@ -716,6 +729,7 @@
       "checks": "Tiek pārbaudīts:",
       "commentFailed": "Komentāru neizdevās pievienot",
       "completePositionIssues": "Ievadiet jautājumu katrai atlasītajai pozīcijai.",
+      "continueDraft": "Turpināt rediģēšanu",
       "decidedCount": "{count, number} izlemti",
       "decision": "Lēmums",
       "decisionFailed": "Lēmumu neizdevās saglabāt",

@@ -10,6 +10,7 @@ import { moneyArea } from "./areas/money";
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
+  OVERLAPPING_READ_ANNOTATION,
   SCREEN_ANNOTATION,
   type WorkflowSequence,
 } from "./evidence";
@@ -80,22 +81,30 @@ const evidenceFailures = (
 ) => {
   const required = REQUIRED_EVIDENCE[tag];
   let next = 0;
+  let overlapped = false;
   for (const { type, description } of annotations) {
     if (type === MOCK_ANNOTATION) {
       return [`${tag} supplied a mocked response`];
     }
-    if (
-      type === EVIDENCE_ANNOTATION &&
-      description !== undefined &&
-      description === required.at(next)
-    ) {
+    if (description === undefined || description !== required.at(next)) {
+      continue;
+    }
+    if (type === EVIDENCE_ANNOTATION) {
       next += 1;
+      overlapped = false;
+    } else if (type === OVERLAPPING_READ_ANNOTATION) {
+      overlapped = true;
     }
   }
   const missing = required.slice(next);
-  return missing.length === 0
-    ? []
-    : [`${tag} missing ordered evidence: ${missing.join(", ")}`];
+  const [first] = missing;
+  if (first === undefined) {
+    return [];
+  }
+  const reason = overlapped
+    ? `; each ${first} read overlapped a write or navigation in the browser`
+    : "";
+  return [`${tag} missing ordered evidence: ${missing.join(", ")}${reason}`];
 };
 
 const screenFailures = (

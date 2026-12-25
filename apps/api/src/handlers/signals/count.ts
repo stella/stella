@@ -10,7 +10,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { signalListConditions } from "@/api/lib/signals/read";
 import { dueAssignedTaskCondition } from "@/api/lib/tasks/assigned";
-import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
+import { resolveWorkAsOfOnTx } from "@/api/lib/work-obligations/at-risk";
 
 const config = {
   effect: "unverified",
@@ -41,13 +41,15 @@ const countInbox = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, memberRole, query }) {
     const organizationId = session.activeOrganizationId;
-    const asOf = yield* Result.await(
-      resolveWorkAsOf({ asOf: query.asOf, safeDb, organizationId }),
-    );
-    // One statement for both halves: the badge polls on every page.
+    // One transaction, and one statement for both halves: the badge polls on
+    // every page.
     const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+      safeDb(async (tx) => {
+        const asOf = await resolveWorkAsOfOnTx(tx, {
+          asOf: query.asOf,
+          organizationId,
+        });
+        return await tx
           .select({
             openSignals: tx.$count(
               signals,
@@ -67,8 +69,8 @@ const countInbox = createSafeRootHandler(
               }),
             ),
           })
-          .from(sql`(VALUES (1)) AS badge(one)`),
-      ),
+          .from(sql`(VALUES (1)) AS badge(one)`);
+      }),
     );
     const counts = rows.at(0) ?? panic("Badge count returned no row");
     return Result.ok({ count: counts.openSignals + counts.dueTasks });

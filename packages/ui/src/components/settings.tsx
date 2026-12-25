@@ -43,7 +43,8 @@ type SettingsSectionProps = Omit<React.ComponentProps<"section">, "title"> & {
 const rendersSomething = (node: React.ReactNode): boolean =>
   node !== undefined && node !== null && node !== false;
 
-/** A titled section over one surface of rows. */
+/** A titled section over one surface of rows. Its name stands a size above
+ *  the rows' own, so a page reads as sections first and options second. */
 const SettingsSection = ({
   action,
   children,
@@ -59,18 +60,24 @@ const SettingsSection = ({
   return (
     <ListGroup aria-labelledby={named ? titleId : undefined} {...props}>
       {(named || described || acted) && (
-        <ListGroupHeader>
+        <ListGroupHeader className="gap-y-0.5 has-data-[slot=list-group-description]:items-center">
           <ListGroupHeading>
             {named && (
-              <ListGroupTitle id={titleId} tone={tone}>
+              <ListGroupTitle className="text-base" id={titleId} tone={tone}>
                 {title}
               </ListGroupTitle>
             )}
-            {described && (
+            {described && !named && (
               <ListGroupDescription>{description}</ListGroupDescription>
             )}
           </ListGroupHeading>
           {acted && <ListGroupAction>{action}</ListGroupAction>}
+          {/* Under the name and the action, so a phone gives it the line. */}
+          {described && named && (
+            <ListGroupDescription className="basis-full">
+              {description}
+            </ListGroupDescription>
+          )}
         </ListGroupHeader>
       )}
       <List>{children}</List>
@@ -219,7 +226,7 @@ const SettingsRow = (props: SettingsRowProps) => {
         )}
         {rendersSomething(children) && (
           <span
-            className="ms-auto flex shrink-0 items-center gap-2"
+            className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2"
             data-slot="settings-row-control"
           >
             {children}
