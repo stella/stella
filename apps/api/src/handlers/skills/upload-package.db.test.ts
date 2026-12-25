@@ -9,18 +9,16 @@ import { buildSkillPackage } from "@stll/skills/package";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { SKILL_PACKAGE_SIZE_CONSTRAINT } from "@/api/lib/db/constraint-refusals";
 import { escapeLike } from "@/api/lib/escape-like";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { skillBase } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -49,12 +47,15 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const memberScopedDb = () =>
+  driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
 const memberSafeDb = (): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
 
 /** What every call here runs as: one member of the fixture organization. */
 const memberContext = () => ({
-  scopedDb: NO_DB,
+  scopedDb: memberScopedDb(),
   audit: auditRecorderDouble(),
   memberRole: sessionMemberRole("member"),
   session: { activeOrganizationId: ids.orgA },

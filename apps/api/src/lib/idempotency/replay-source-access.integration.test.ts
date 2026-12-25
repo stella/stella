@@ -4,8 +4,11 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { BLUEPRINTS } from "@stll/skills";
 
+import { member } from "@/api/db/auth-schema";
 import {
+  agentSkills,
   documentReviewReferencePassages,
   documentReviewRuns,
   playbookDefinitions,
@@ -16,10 +19,14 @@ import {
 import createPlaybook from "@/api/handlers/playbooks/create";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
 import createSavedSearch from "@/api/handlers/saved-searches/create";
+import createSkill from "@/api/handlers/skills/create";
+import createFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
+import uploadSkill from "@/api/handlers/skills/upload";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type {
   PlaybookPositions,
   PositionSource,
@@ -381,6 +388,108 @@ describe("a playbook from a review", () => {
       refusal: {
         code: 403,
         message: "A position cites a source document you cannot read.",
+      },
+    });
+  });
+});
+
+describe("a new skill", () => {
+  const skillsOf = async ({
+    ids,
+    testDb,
+  }: Awaited<ReturnType<typeof twoMatters>>) =>
+    await testDb.$count(agentSkills, eq(agentSkills.organizationId, ids.orgA));
+
+  test("repeats its answer while its matter is open to the author", async () => {
+    const matters = await twoMatters();
+    const { ids, leave, request, testDb } = matters;
+    await expectAnswerFollowsAccess({
+      subject: createSkill,
+      input: () =>
+        request(createSkill, {
+          by: "lawyer",
+          method: "POST",
+          route: "/v1/skills",
+          body: {
+            scope: "team",
+            name: "Notice review",
+            description: "Check a notice before it is served.",
+            body: "Check the delivery address.",
+            boundWorkspaceId: ids.wsA2,
+          },
+        }),
+      close: async () => await leave(ids.wsA2),
+      testDb,
+      stored: async () => await skillsOf(matters),
+      refusal: { code: 404, message: "Matter not found" },
+    });
+  });
+
+  test("from a blueprint repeats its answer while its matter is open to the author", async () => {
+    const matters = await twoMatters();
+    const { ids, leave, request, testDb } = matters;
+    await expectAnswerFollowsAccess({
+      subject: createFromBlueprint,
+      input: () =>
+        request(createFromBlueprint, {
+          by: "lawyer",
+          method: "POST",
+          route: "/v1/skills/from-blueprint",
+          body: {
+            scope: "team",
+            blueprintId: BLUEPRINTS[0].id,
+            boundWorkspaceId: ids.wsA2,
+          },
+        }),
+      close: async () => await leave(ids.wsA2),
+      testDb,
+      stored: async () => await skillsOf(matters),
+      refusal: { code: 404, message: "Matter not found" },
+    });
+  });
+
+  test("for the team repeats its answer while the author manages team skills", async () => {
+    const matters = await twoMatters();
+    const { ids, request, testDb } = matters;
+    let role: "admin" | "member" = "admin";
+    const become = async (next: typeof role) => {
+      role = next;
+      await testDb
+        .update(member)
+        .set({ role })
+        .where(
+          and(
+            eq(member.organizationId, ids.orgA),
+            eq(member.userId, ids.userAdmin),
+          ),
+        );
+    };
+    await become("admin");
+    await expectAnswerFollowsAccess({
+      subject: uploadSkill,
+      input: () =>
+        request(uploadSkill, {
+          by: "lawyer",
+          method: "POST",
+          route: "/v1/skills/upload",
+          memberRole: sessionMemberRole(role),
+          body: {
+            scope: "team",
+            file: new File(
+              [
+                "---\nname: filing-review\ndescription: Review a filing.\n---\n\nCheck the deadline.\n",
+              ],
+              "SKILL.md",
+              { type: "text/markdown" },
+            ),
+          },
+        }),
+      close: async () => await become("member"),
+      testDb,
+      stored: async () => await skillsOf(matters),
+      refusal: {
+        code: 403,
+        message: "Only admins and owners can install team skills",
       },
     });
   });

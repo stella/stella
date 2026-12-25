@@ -12,7 +12,7 @@ import type { SkillPackageFormat } from "@stll/skills/package";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createSkillExport } from "@/api/handlers/skills/export";
 import { createResourceArchive } from "@/api/handlers/skills/resources/archive";
 import { createResourceDownload } from "@/api/handlers/skills/resources/download";
@@ -34,6 +34,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -64,6 +65,9 @@ type Caller = {
 
 const callerDb = ({ organizationId, userId, workspaceIds }: Caller): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, workspaceIds, organizationId, userId));
+
+const callerScopedDb = ({ organizationId, userId, workspaceIds }: Caller) =>
+  driverScopedDb(createScopedDb(testDb, workspaceIds, organizationId, userId));
 
 const BODY = [
   "Read `references/checklist.md`, then compare the draft with",
@@ -193,7 +197,7 @@ const importAs = async (caller: Caller, file: File) =>
       body: { file, scope: "private" },
       memberRole: sessionMemberRole("member"),
       safeDb: callerDb(caller),
-      scopedDb: NO_DB,
+      scopedDb: callerScopedDb(caller),
       session: { activeOrganizationId: caller.organizationId },
       user: { id: caller.userId },
     }),
