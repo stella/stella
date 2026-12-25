@@ -94,6 +94,7 @@ import type {
 } from "@/components/templates/template-discover-types";
 import type { LookupRegistry } from "@/components/templates/template-field-manifest";
 import {
+  aiFieldsFailureCode,
   arrayIndexKey,
   buildInitialValues,
   getDefaultValue,
@@ -112,7 +113,11 @@ import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  apiCodeMessage,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
@@ -1471,6 +1476,10 @@ const templateSubmissionState = ({
   };
 };
 
+/** What the notice of undrafted AI fields says about the reason, if known. */
+const aiFieldsReason = (code: string | null): string | undefined =>
+  code === null ? undefined : apiCodeMessage(code);
+
 export const TemplateForm = ({
   fields: allFields,
   conditions,
@@ -2041,6 +2050,9 @@ export const TemplateForm = ({
               .map(({ fieldPath }) => fieldPath)
               .join(", "),
           }),
+          description: aiFieldsReason(
+            aiFieldsFailureCode(diagnostics.aiFieldErrors),
+          ),
         });
       }
       if (diagnostics.undecidedConditions.length > 0) {
@@ -2215,6 +2227,7 @@ export const TemplateForm = ({
           stellaToast.add({
             type: "warning",
             title: t("templates.aiFieldsNotDrafted", { list: notice.list }),
+            description: aiFieldsReason(notice.code),
           });
           break;
         case "aiConditionsUndecided":

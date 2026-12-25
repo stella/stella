@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+
 import type { ResolvedField } from "./template-discover-types";
 import {
   buildInitialValues,
@@ -26,7 +28,10 @@ describe("notices for a fill saved into a matter", () => {
       savedFillNotices({
         completionStatus: "partial",
         unmatchedPlaceholders: ["signature", "date"],
-        aiFieldErrors: [{ fieldPath: "summary" }],
+        aiFieldErrors: [
+          { fieldPath: "summary" },
+          { fieldPath: "scope", code: AI_FAILURE_CODES.local_runner_lost },
+        ],
         undecidedConditions: [
           { path: "is_consumer", label: "Consumer contract" },
           { path: "has_penalty", label: "" },
@@ -36,7 +41,11 @@ describe("notices for a fill saved into a matter", () => {
     ).toEqual([
       { kind: "createdIncomplete" },
       { kind: "unmatchedPlaceholders", list: "signature, date" },
-      { kind: "aiFieldsNotDrafted", list: "summary" },
+      {
+        kind: "aiFieldsNotDrafted",
+        list: "summary, scope",
+        code: AI_FAILURE_CODES.local_runner_lost,
+      },
       // An empty authored label falls back to the condition's path.
       { kind: "aiConditionsUndecided", list: "Consumer contract, has_penalty" },
       { kind: "structureErrors", count: 2 },

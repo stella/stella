@@ -17,12 +17,23 @@ const undecidedConditionName = ({
   path: string;
 }): string => (label === "" ? path : label);
 
+type AiFieldFailure = { fieldPath: string; code?: string };
+
+/**
+ * The code that says why AI left fields open, for the notice that lists them.
+ * The fields of one fill mostly share one reason, so the first speaks for all.
+ */
+export const aiFieldsFailureCode = (
+  failures: readonly AiFieldFailure[],
+): string | null =>
+  failures.find(({ code }) => code !== undefined)?.code ?? null;
+
 /** What a fill saved into a matter reports back, as far as the notices read
  *  it. */
 type SavedFill = {
   completionStatus: "complete" | "partial";
   unmatchedPlaceholders: readonly string[];
-  aiFieldErrors: readonly { fieldPath: string }[];
+  aiFieldErrors: readonly AiFieldFailure[];
   undecidedConditions: readonly { label: string; path: string }[];
   structureErrors: readonly unknown[];
 };
@@ -32,7 +43,7 @@ export type SavedFillNotice =
   | { kind: "created" }
   | { kind: "createdIncomplete" }
   | { kind: "unmatchedPlaceholders"; list: string }
-  | { kind: "aiFieldsNotDrafted"; list: string }
+  | { kind: "aiFieldsNotDrafted"; list: string; code: string | null }
   | { kind: "aiConditionsUndecided"; list: string }
   | { kind: "structureErrors"; count: number };
 
@@ -64,6 +75,7 @@ export const savedFillNotices = (created: SavedFill): SavedFillNotice[] => [
           list: created.aiFieldErrors
             .map((fieldError) => fieldError.fieldPath)
             .join(", "),
+          code: aiFieldsFailureCode(created.aiFieldErrors),
         },
       ]),
   // A condition nothing decided rendered its sections as if it did not
