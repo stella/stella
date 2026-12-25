@@ -303,6 +303,18 @@ export const failReviewRun = async (
   });
 };
 
+/** Fails a run whose queue gave no answer. False when a worker has taken it all
+ *  the same: the run is then its worker's. */
+export const failUnqueuedReviewRun = async (
+  tx: Transaction,
+  run: ReviewRunRef,
+): Promise<boolean> =>
+  await updateRunWhileIn(tx, run, ["queued"], {
+    status: "failed",
+    errorCode: "enqueue_failed",
+    finishedAt: new Date(),
+  });
+
 /** Notes on a run which sources it read only in part. Every batch of a run reads
  *  the same document under the same model, so a later batch writes the same record. */
 export const recordRunWithheldSources = async (
