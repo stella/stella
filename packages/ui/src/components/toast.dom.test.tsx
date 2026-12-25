@@ -89,6 +89,14 @@ const actionButton = (label: string) => {
 
 // First in this file: the toasts are kept until the first provider listens.
 test("toasts raised before the provider listens are shown once, as they were left", async () => {
+  stellaToast.info("Before all were closed");
+  stellaToast.dismiss();
+  for (let index = 0; index < 40; index += 1) {
+    stellaToast.info("Older than what is kept", { id: `older-${index}` });
+  }
+  for (let index = 20; index < 40; index += 1) {
+    stellaToast.close(`older-${index}`);
+  }
   stellaToast.success("Taken back", { id: "taken-back" });
   stellaToast.close("taken-back");
   stellaToast.loading("Saving", { id: "job", timeout: 0 });
