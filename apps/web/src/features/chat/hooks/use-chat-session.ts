@@ -999,18 +999,21 @@ export const useChatSession = ({
     });
   }, [queryClient, queueThread]);
   /**
-   * Read the queue now, also before the page has seen the thread stored. A
-   * read that fails stays the queue query's state, which the page shows.
+   * Read the queue now, also before the page has seen the thread stored. The
+   * member is told when that fails: a message of theirs may wait unseen.
    */
   const readQueueAgain = useCallback(async () => {
-    await Result.tryPromise(
+    const read = await Result.tryPromise(
       async () =>
         await queryClient.query({
           ...chatQueueOptions(queueThread),
           staleTime: 0,
         }),
     );
-  }, [queryClient, queueThread]);
+    if (Result.isError(read)) {
+      notifyUserError(read.error, t("common.loadFailed"));
+    }
+  }, [queryClient, queueThread, t]);
   const draftManager = useOptionalChatEditorManager();
   /** Queued messages this page removed (or handed to a turn): their leaving
    *  the queue is no turn the server started. */
