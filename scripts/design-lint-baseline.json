@@ -116,7 +116,6 @@
     "apps/web/src/features/knowledge/views/templates/template-preview-view.tsx": 6,
     "apps/web/src/features/knowledge/views/templates/template-row-view.tsx": 1,
     "apps/web/src/features/knowledge/views/tools/tool-detail-panel-view.tsx": 10,
-    "apps/web/src/features/knowledge/views/tools/tools-catalogue-view.tsx": 1,
     "apps/web/src/features/style-sets/style-set-editor-dialog.tsx": 4,
     "apps/web/src/features/workspaces/team-avatars.tsx": 6,
     "apps/web/src/lib/organization/feature-access/capability-actions.dom.test.tsx": 1,

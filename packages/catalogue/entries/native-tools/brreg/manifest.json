@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "brreg",
   "displayName": "Brønnøysundregistrene",
-  "description": "Norwegian company lookup by organisasjonsnummer or company name from the public Brreg Enhetsregisteret open API.",
+  "description": "Look up a Norwegian company by its name or number (organisasjonsnummer) in the state register.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

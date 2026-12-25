@@ -462,9 +462,12 @@
       "nativeTools": "Outils intégrés",
       "skills": "Compétences"
     },
-    "filterHint": "Filtré sur {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Créé par l'équipe stella",
+    "firstWords": {
+      "connection": "Avec {name} : ",
+      "lookup": "Rechercher dans {name} : "
+    },
     "installFailed": "Échec de l'installation",
     "installPack": "{count, plural, one {Installer # outil} other {Installer # outils} many {Installer # outils}}",
     "installed": "{name} installé",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# outil installé} other {# outils installés} many {# outils installés}}",
     "packPartial": "{installed} installés, {failed} en échec",
     "removed": "Cet outil n'est plus disponible.",
-    "sectionOthers": "Autres",
     "settings": {
       "packTitle": "Pack recommandé"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Non proposée dans les conversations. Elle nécessite un outil qui n'y est pas disponible : {tools}",
     "toolDescriptions": {
-      "anonymize": "Masquez les noms de clients, numéros de compte, adresses et autres données personnelles avant de partager le contenu d’un dossier avec des fournisseurs d’IA. Réversible côté client ; le texte en clair reste toujours chez vous.",
-      "ares": "Recherche d’entreprises tchèques par IČO ou dénomination dans le registre public ARES (registre administratif des acteurs économiques, équivalent tchèque d’un registre du commerce).",
-      "boe": "Législation espagnole consolidée, journal officiel quotidien et BORME (bulletin du registre du commerce) issus de l’API de données ouvertes du Boletín Oficial del Estado.",
-      "brreg": "Recherche d’entreprises norvégiennes par organisasjonsnummer ou dénomination via l’API ouverte publique Enhetsregisteret de Brreg.",
-      "companiesHouse": "Recherche d’entreprises britanniques par numéro d’immatriculation Companies House ou dénomination via l’API de données publiques de Companies House. Nécessite une clé API gratuite.",
-      "createDocx": "Générez des documents Word depuis la conversation avec mise en forme, tableaux, en-têtes et styles intégrés. Le résultat se télécharge et se modifie dans Word, LibreOffice et Pages.",
-      "denue": "Recherche d’établissements et d’unités économiques mexicains par identifiant d’établissement DENUE, nom ou raison sociale via l’API officielle DENUE de l’INEGI. DENUE est un répertoire d’établissements, et non le registre de droit des sociétés Registro Público de Comercio. Nécessite un jeton API INEGI gratuit.",
-      "edgar": "Recherche de sociétés cotées américaines par Central Index Key (CIK) via l’API de dépôts EDGAR de la SEC.",
-      "eru": "Recherche de licences énergétiques tchèques par numéro de licence, IČO ou nom du titulaire, ou lieu de l’installation autorisée, dans le registre public des licences de l’Office tchèque de régulation de l’énergie (un extrait informatif).",
-      "gcis": "Recherche d’entreprises taïwanaises par 統一編號 (tongbian, identifiant fiscal) ou dénomination via l’API de données ouvertes du portail Commerce Industrial Services du ministère de l’Économie (MoEA).",
-      "infosoud": "Recherche d’affaires judiciaires tchèques et calendrier des audiences depuis infosoud.gov.cz. Cherchez par numéro d’affaire, juridiction ou partie pour obtenir les dates d’audience et l’état de la procédure.",
-      "krs": "Recherche d’entreprises polonaises par numéro KRS via l’API ouverte du Krajowy Rejestr Sądowy (KRS) du ministère de la Justice. Couvre le Rejestr Przedsiębiorców (sociétés commerciales) et le Rejestr Stowarzyszeń (associations et fondations).",
-      "normattiva": "Législation italienne consolidée issue de l’API officielle de données ouvertes de Normattiva : recherche, texte de l’article en vigueur à une date donnée et types d’actes.",
-      "orsr": "Recherche d’entreprises slovaques par IČO ou dénomination via l’API JSON de l’Obchodný register Slovenskej republiky, exploitée par le ministère de la Justice.",
-      "prh": "Recherche d’entreprises finlandaises par Y-tunnus ou dénomination via l’API ouverte AvoinData v3 de Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Recherche d’entreprises françaises par SIREN, SIRET ou dénomination via l’API ouverte recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Recherche slovaque par IČO ou nom dans le Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO) tenu par l’Office de statistique de la République slovaque. Couvre toutes les personnes morales et tous les entrepreneurs, y compris les entrepreneurs individuels, associations, fondations et organismes publics absents du registre du commerce.",
-      "vies": "Validation des numéros de TVA dans toute l’UE via l’API REST du système d’échange d’informations sur la TVA (VIES) de la Commission européenne. Confirme si un numéro de TVA est enregistré dans l’État membre du fournisseur et renvoie le nom et l’adresse de l’opérateur lorsque l’État membre les communique.",
-      "webSearch": "Recherchez sur le web public et lisez des pages individuelles. Les requêtes visent d’abord les sources primaires (juridictions, portails législatifs) lorsqu’un ressort est défini, sinon le web ouvert. Activation par conversation."
+      "anonymize": "Masque les noms de clients, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit pour vous.",
+      "ares": "Recherche une entreprise tchèque par nom ou numéro (IČO) dans le registre officiel.",
+      "boe": "Trouve dans le journal officiel espagnol les lois en vigueur, les éditions quotidiennes et les annonces relatives aux sociétés.",
+      "brreg": "Recherche une entreprise norvégienne par nom ou numéro (organisasjonsnummer) dans le registre officiel.",
+      "companiesHouse": "Recherche une entreprise britannique par nom ou numéro auprès de Companies House. Nécessite une clé d’accès gratuite, à demander à Companies House.",
+      "createDocx": "Transforme une réponse en un document Word complet, avec titres et tableaux, que vous pouvez continuer à modifier.",
+      "denue": "Recherche un établissement mexicain par nom ou numéro DENUE dans le répertoire national des établissements. Nécessite une clé d’accès gratuite, à demander à l’INEGI.",
+      "edgar": "Recherche une société cotée américaine par son numéro (CIK) auprès de la SEC.",
+      "eru": "Indique qui détient une licence énergétique tchèque : recherche par nom, numéro d’entreprise ou lieu.",
+      "gcis": "Recherche une entreprise taïwanaise par nom ou numéro fiscal (統一編號) dans le registre officiel.",
+      "infosoud": "Indique où en est une procédure judiciaire tchèque et quand aura lieu l’audience : recherche par numéro d’affaire, juridiction ou partie.",
+      "krs": "Recherche une entreprise, une association ou une fondation polonaise par son numéro KRS dans le registre officiel.",
+      "normattiva": "Trouve les lois italiennes et affiche chaque article dans sa version à la date de votre choix.",
+      "orsr": "Recherche une entreprise slovaque par nom ou numéro (IČO) dans le registre du commerce.",
+      "prh": "Recherche une entreprise finlandaise par nom ou numéro (Y-tunnus) dans le registre officiel.",
+      "rechercheEntreprises": "Recherche une entreprise française par nom ou numéro (SIREN ou SIRET) dans le registre officiel.",
+      "rpo": "Recherche une entreprise, un entrepreneur individuel, une association ou un organisme public slovaque par nom ou numéro (IČO).",
+      "vies": "Vérifie si le numéro de TVA d’une entreprise de l’UE est valide et, lorsque le pays le communique, à qui il appartient.",
+      "webSearch": "Cherche la réponse à votre question sur le web public et lit les pages trouvées."
     },
     "toolNames": {
       "anonymize": "Anonymiser",
-      "createDocx": "Créer un DOCX",
-      "eru": "Registre des licences ERÚ",
-      "gcis": "Registre des sociétés GCIS",
-      "vies": "Validation de TVA UE (VIES)",
+      "createDocx": "Créer un document Word",
+      "eru": "Licences énergétiques (ERÚ)",
+      "gcis": "Registre des sociétés (GCIS)",
+      "vies": "Numéros de TVA de l’UE (VIES)",
       "webSearch": "Recherche web"
     },
-    "unavailable": "Pas encore disponible"
+    "unavailable": "Pas encore disponible",
+    "useInChat": "Utiliser dans une conversation",
+    "uses": {
+      "connection": {
+        "description": "Les services que stella peut utiliser dans une conversation une fois que vous les avez connectés.",
+        "title": "Vos autres logiciels"
+      },
+      "document": {
+        "description": "Des tâches prêtes à l’emploi pour un contrat, un courrier ou tout autre document.",
+        "title": "Travailler sur un document"
+      },
+      "lookup": {
+        "description": "Les registres et sources officiels que stella consulte pour vous. Indiquez simplement la personne ou l’information que vous cherchez.",
+        "title": "Trouver une information"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Coller le jeton",
       "urlLabel": "URL du serveur MCP",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Utiliser dans les conversations",
       "whatIsAnMcpServer": "Qu'est-ce qu'un serveur MCP ?"
     },
     "playbooks": {
@@ -1969,6 +1985,7 @@
     "diffRemoved": "Supprimé :",
     "emptyDocument": "Aucun texte disponible pour cette version.",
     "emptyState": "Aucun texte trouvé.",
+    "endNotStated": "date de fin non indiquée",
     "expression": {
       "invalidWindow": "Dates de l'éditeur incohérentes",
       "promulgated": "Texte tel que promulgué",
@@ -1981,7 +1998,6 @@
     "leadingDecision": "Décision de principe",
     "leadingDecisionsExplanation": "La première mention dans chaque décision, classée selon l’autorité de la citation : citations entrantes pondérées, ajustées selon le rang de la juridiction, la polarité de la citation et son ancienneté.",
     "noVersionInForce": "Aucune version de ce texte n'était en vigueur à la date choisie.",
-    "endNotStated": "date de fin non indiquée",
     "openEnded": "aujourd’hui",
     "outline": "Sommaire",
     "outlineJumpLabel": "Aller à une disposition",

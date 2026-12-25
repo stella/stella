@@ -3,9 +3,9 @@ import { useTranslations } from "use-intl";
 
 import { loadCatalogue } from "@stll/catalogue";
 import { Button } from "@stll/ui/button";
-import { PlusIcon } from "@stll/ui/icons";
 
 import { CatalogueRow } from "@/components/catalogue/catalogue-row";
+import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { toKnowledgeTool } from "@/features/knowledge/public/public-tools";
 import { ToolsCatalogueView } from "@/features/knowledge/views/tools/tools-catalogue-view";
 import { detached } from "@/lib/detached";
@@ -21,11 +21,13 @@ export function PublicToolsCatalogue() {
     <ToolsCatalogueView
       addAction={
         <Button
+          aria-label={t("publicTools.addSkill")}
           render={<Link to="/knowledge/tools/contribute" />}
+          size="xs"
+          title={t("publicTools.addSkill")}
           variant="ghost"
         >
-          <PlusIcon />
-          {t("publicTools.addSkill")}
+          <CollectionCreateContent label={t("publicTools.addSkill")} />
         </Button>
       }
       renderEntry={(tool) => (
