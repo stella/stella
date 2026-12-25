@@ -46,6 +46,10 @@ use crate::runner_protocol::{
 /// How long a connection waits for the first probes before its hello.
 const FIRST_REPORTS_WAIT: Duration = Duration::from_secs(20);
 
+/// How long a stopped runner may take to close its socket: a send the API does
+/// not read never ends, and what comes after the runner waits for it.
+const CLOSE_LIMIT: Duration = Duration::from_secs(1);
+
 /// `hello` lists at most this many runs; the contract refuses more.
 const MAX_ACTIVE_RUNS: usize = 64;
 
@@ -312,6 +316,12 @@ impl Runner {
     drop(stop.wait_for(|stopped| *stopped).await);
   }
 
+  /// Resolves once the runner has been told to stop for `limit`.
+  async fn stopped_for(mut stop: watch::Receiver<bool>, limit: Duration) {
+    Self::next_stop(&mut stop).await;
+    tokio::time::sleep(limit).await;
+  }
+
   /// Resolves when a harness report may have changed.
   async fn next_report_change(changes: &mut Option<watch::Receiver<u64>>) {
     let changed = match changes.as_mut() {
@@ -444,7 +454,12 @@ impl Runner {
     // The handshake is done with the bearer; a rotation may proceed.
     drop(authorized);
     let mut socket = match connected {
-      Ok(Ok(socket)) => socket,
+      Ok(Ok(socket)) => {
+        // Before `hello`: once the API heard of this socket, an ending counts
+        // on it.
+        self.publish(RunnerState::Resuming);
+        socket
+      }
       Ok(Err(error)) => {
         log_connect_error(&error);
         return match error {
@@ -475,6 +490,16 @@ impl Runner {
         return Ended::Failed;
       }
     };
+    let stopped = Self::stopped_for(self.stop.clone(), CLOSE_LIMIT);
+    tokio::select! {
+      ended = self.converse(&mut socket) => ended,
+      // The API reads nothing, so not even the close got through.
+      () = stopped => Ended::Stopped,
+    }
+  }
+
+  /// Everything said on one socket, from `hello` on.
+  async fn converse(&mut self, socket: &mut Socket) -> Ended {
     // Reports from here on are newer than the ones `hello` carries.
     if let Some(changes) = self.report_changes.as_mut() {
       changes.borrow_and_update();
@@ -483,13 +508,13 @@ impl Runner {
     self.sent_reports.clone_from(&hello.harnesses);
     self.sent_linked_folders.clone_from(&hello.linked_folders);
     let hello = DesktopMessage::Hello(hello);
-    if send(&mut socket, &hello).await.is_err() {
+    if send(socket, &hello).await.is_err() {
       return Ended::Failed;
     }
     let mut notices = Notices::default();
-    match self.await_welcome(&mut socket, &mut notices).await {
+    match self.await_welcome(socket, &mut notices).await {
       Ok(welcome) => {
-        if self.resume(&mut socket, welcome).await.is_err() {
+        if self.resume(socket, welcome).await.is_err() {
           return Ended::Failed;
         }
       }
@@ -497,7 +522,7 @@ impl Runner {
     }
     self.backoff.reset();
     self.publish(RunnerState::Connected);
-    self.serve(&mut socket, notices).await
+    self.serve(socket, notices).await
   }
 
   /// Wait, up to `FIRST_REPORTS_WAIT`, until every installed harness has

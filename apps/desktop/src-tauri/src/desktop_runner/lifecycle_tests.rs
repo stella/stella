@@ -11,9 +11,49 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
-use super::lifecycle::{Agents, Computer, Phase, StartedRunner, follow};
+use super::journal::{Decision, Journal, JournalBacking, SharedJournal};
+use super::lifecycle::{Agents, Computer, Phase, StartedRunner, follow, telling};
+use super::state::RunnerState;
 use crate::feature_gate::AgentAccess;
 use crate::harness_sidecar::Shutdown;
+
+/// Only an API that took the socket is waited for, so a computer without a
+/// network ends its agents as fast as one with nothing to tell.
+#[test]
+fn an_ending_waits_only_while_the_api_holds_the_socket() {
+  let idle = SharedJournal::default();
+  let holding = SharedJournal::default();
+  holding.replace("a".to_owned(), Journal::open(JournalBacking::Memory, 0));
+  holding
+    .insert("run-1".to_owned(), Decision::Accepted, 0)
+    .unwrap();
+  let states = [
+    (RunnerState::Off, false),
+    (RunnerState::SignedOut, false),
+    (RunnerState::Connecting { attempt: 1 }, false),
+    (RunnerState::Resuming, true),
+    (RunnerState::Connected, true),
+    (
+      RunnerState::Retrying {
+        attempt: 1,
+        retry_in_ms: 1000,
+      },
+      false,
+    ),
+    (
+      RunnerState::UpgradeRequired {
+        minimum_protocol: None,
+        current_protocol: None,
+      },
+      false,
+    ),
+    (RunnerState::Replaced, false),
+  ];
+  for (state, waits) in states {
+    assert_eq!(telling(&state, &holding), waits, "{state:?}");
+    assert!(!telling(&state, &idle), "{state:?} with no run held");
+  }
+}
 
 /// Longer than any ending with its retries below.
 pub(super) const SETTLES_WITHIN: Duration = Duration::from_secs(300);

@@ -154,7 +154,18 @@ pub(super) trait Computer: Send + Sync + 'static {
 
 /// Whether the API still has to store the end of a run, and is there to.
 pub(super) fn telling(runner: &RunnerState, journal: &SharedJournal) -> bool {
-  *runner == RunnerState::Connected && journal.has_held_run()
+  match runner {
+    // The API took the socket, and hears of every end the journal holds.
+    RunnerState::Resuming | RunnerState::Connected => journal.has_held_run(),
+    // No API answered: a computer without a network waits for nothing. The
+    // journal keeps the ends for the account's next runner.
+    RunnerState::Connecting { .. }
+    | RunnerState::Retrying { .. }
+    | RunnerState::SignedOut
+    | RunnerState::Replaced
+    | RunnerState::UpgradeRequired { .. }
+    | RunnerState::Off => false,
+  }
 }
 
 /// What may be at work on this computer.

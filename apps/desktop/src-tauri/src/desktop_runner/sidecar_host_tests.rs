@@ -16,7 +16,7 @@ use std::{
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::harness::{HarnessHost, HarnessReports};
+use super::harness::{HarnessHost, HarnessReports, RunSink};
 use super::journal::SharedJournal;
 use super::lifecycle::{self, Agents, Computer, Phase, StartedRunner};
 use super::lifecycle_tests::on;
@@ -27,7 +27,7 @@ use super::sidecar_host::{
   linked_folder_within, skill_folders_within,
 };
 use super::state::RunnerState;
-use super::tests::{ACCOUNT, Connection, Gateway, Setup};
+use super::tests::{ACCOUNT, Connection, FILLS_WITHIN, Gateway, Setup, fill_outbox};
 use crate::feature_gate::AgentAccess;
 use crate::harness_sidecar::tests::{Fixture, NEVER_COOLED, is_running};
 use crate::harness_sidecar::{
@@ -1977,4 +1977,114 @@ fn another_account_starts_only_once_the_first_ones_agents_ended() {
     .await;
     app.go(&place).await;
   });
+}
+
+/// What ends the agents while the runner is on its way to `Connected`.
+#[derive(Debug, Clone, Copy)]
+enum EndedBy {
+  AnotherAccount,
+  TurnedOff,
+  Quit,
+}
+
+/// How far the API lets the runner get before the ending starts.
+#[derive(Debug, Clone, Copy)]
+enum HeldBack {
+  Welcome,
+  /// The API reads no further than the first message sent again.
+  Resume,
+}
+
+/// An app that went on with a run an earlier one left, and ends it while the
+/// API holds the connection back: the API still hears how the run ended.
+fn the_api_hears_the_end(held_back: HeldBack, ended_by: EndedBy) {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    let app = App::open(&place).await;
+    app.desk.setup.lock().unwrap().timing.welcome_timeout = FILLS_WITHIN;
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    connection.hello().await;
+    let journal = Arc::clone(&app.desk.setup.lock().unwrap().journal);
+    let resent = match held_back {
+      HeldBack::Welcome => 0,
+      HeldBack::Resume => {
+        let resent = fill_outbox(&RunSink::new(id.clone(), Arc::clone(&journal)));
+        connection.welcome(&[(id.as_str(), 1)]).await;
+        assert_eq!(until_type(&mut connection, "run.event").await["seq"], 2);
+        resent
+      }
+    };
+
+    let quit = {
+      let agents = Arc::clone(&app.agents);
+      match ended_by {
+        EndedBy::AnotherAccount => {
+          app.decide(on("another-account"));
+          None
+        }
+        EndedBy::TurnedOff => {
+          app.decide(AgentAccess::Off);
+          None
+        }
+        EndedBy::Quit => {
+          Some(tokio::spawn(
+            async move { agents.end_to_quit(QUIT_LIMIT).await },
+          ))
+        }
+      }
+    };
+    until("the run's end is journaled", || {
+      journal.get(&id).is_some_and(|record| record.finished())
+    })
+    .await;
+    assert!(app.desk.telling(), "the ending waits for the API");
+    assert_eq!(app.desk.setup.lock().unwrap().account, ACCOUNT);
+
+    // The API goes on.
+    if matches!(held_back, HeldBack::Welcome) {
+      connection.welcome(&[(id.as_str(), 1)]).await;
+    }
+    for seq in 3..2 + resent {
+      assert_eq!(until_type(&mut connection, "run.event").await["seq"], seq);
+    }
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(
+      (finished["runId"].as_str(), finished["outcome"].as_str()),
+      (Some(id.as_str()), Some("cancelled"))
+    );
+    connection
+      .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+      .await;
+    assert_eq!(connection.closed().await, Some(1000));
+    until("the holder exited", || !is_running(holder)).await;
+
+    if let Some(quit) = quit {
+      assert_eq!(quit.await.unwrap(), Shutdown::Ended);
+    }
+    if matches!(ended_by, EndedBy::AnotherAccount) {
+      let mut connection = app.gateway.accept().await;
+      // Nothing of the first account's journal is sent under this one.
+      assert_eq!(connection.hello().await["activeRuns"], json!([]));
+      app.decide(AgentAccess::Off);
+    }
+    app.shows(Phase::Off).await;
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn an_ending_before_the_welcome_still_tells_the_api_how_each_run_ended() {
+  for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
+    the_api_hears_the_end(HeldBack::Welcome, ended_by);
+  }
+}
+
+#[test]
+fn an_ending_during_the_resume_still_tells_the_api_how_each_run_ended() {
+  for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
+    the_api_hears_the_end(HeldBack::Resume, ended_by);
+  }
 }

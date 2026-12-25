@@ -1460,3 +1460,42 @@ async fn stopping_closes_the_socket_normally_and_reports_off() {
   assert_eq!(connection.closed().await, Some(1000));
   assert_eq!(*state.borrow_and_update(), RunnerState::Off);
 }
+
+/// How long a runner waits for `welcome` while a test fills its outbox.
+pub(super) const FILLS_WITHIN: Duration = Duration::from_secs(120);
+
+/// More than the socket's buffers take, in messages under the frame limit.
+pub(super) fn fill_outbox(sink: &RunSink) -> u32 {
+  const MESSAGES: u32 = 4;
+  let delta = "x".repeat(MAX_FRAME_BYTES * 3 / 4);
+  for _ in 0..MESSAGES {
+    sink.emit(text_chunk(&delta)).unwrap();
+  }
+  MESSAGES
+}
+
+#[tokio::test]
+async fn a_runner_stops_while_the_api_reads_nothing_of_what_it_resends() {
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let mut setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  setup.timing.welcome_timeout = FILLS_WITHIN;
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  connection
+    .send(run_start(RUN, "2026-10-28T13:00:00.000Z"))
+    .await;
+  connection.receive_type("run.accepted").await;
+  connection.close(1011, "internal_error").await;
+
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  fill_outbox(&host.sink(RUN));
+  connection.welcome(&[(RUN, 0)]).await;
+  // It resends; the rest does not fit while nobody reads on.
+  assert_eq!(connection.receive_type("run.event").await["seq"], 1);
+  assert_eq!(*runner.state.borrow(), RunnerState::Resuming);
+  runner.stop().await;
+}
