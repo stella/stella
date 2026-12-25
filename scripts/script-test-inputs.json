@@ -373,6 +373,10 @@
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
+    "scripts/load-verdict-tables.test.ts": [
+      "apps/api/scripts/**",
+      "apps/api/src/**"
+    ],
     "scripts/local-readiness-curl.test.ts": ["**"],
     "scripts/local-run-e2e-workflow.test.ts": ["**"],
     "scripts/lockfile-workspace-versions.test.ts": ["**"],
