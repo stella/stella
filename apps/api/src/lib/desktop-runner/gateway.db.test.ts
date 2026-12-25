@@ -3403,6 +3403,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -3480,6 +3481,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -3736,6 +3738,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -3790,6 +3793,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -3847,6 +3851,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const firstStart = chatStartOf(await desktop.receive("run.start"));
@@ -3871,6 +3876,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const secondStart = chatStartOf(
@@ -3930,6 +3936,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       // Each start for the thread is read by the turn that caused it.
@@ -4388,6 +4395,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = chatStartOf(
@@ -4812,6 +4820,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: stop.signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5702,6 +5711,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: stop.signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5737,6 +5747,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5762,6 +5773,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     );
     const start = await desktop.receive("run.start");
@@ -5806,6 +5818,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -5886,6 +5899,7 @@ describe("chat turns on a computer", () => {
           resume: undefined,
           abortSignal: new AbortController().signal,
           handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
         }),
       );
       const start = await desktop.receive("run.start");
@@ -5921,6 +5935,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
     ).done;
     const last = chunks.at(-1);
@@ -6026,6 +6041,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       })) {
         chunks.push(chunk);
         if (isComputerEvent(chunk) && computerStatus(chunk) === "waiting") {
@@ -6106,6 +6122,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       })) {
         chunks.push(chunk);
         if (isComputerEvent(chunk)) {
@@ -6310,6 +6327,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6458,6 +6476,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6587,6 +6606,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -6832,6 +6852,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -7013,6 +7034,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );
@@ -7482,6 +7504,7 @@ describe("chat turns on a computer", () => {
       resume: undefined,
       abortSignal: new AbortController().signal,
       handOverSignal: new AbortController().signal,
+      historyTrimmed: false,
     });
     const reader = stream[Symbol.asyncIterator]();
     const firstChunk = reader.next();
@@ -7516,6 +7539,7 @@ describe("chat turns on a computer", () => {
       resume: undefined,
       abortSignal: cut.signal,
       handOverSignal: new AbortController().signal,
+      historyTrimmed: false,
     });
     const reader = stream[Symbol.asyncIterator]();
     const firstChunk = reader.next();
@@ -7683,6 +7707,7 @@ describe("chat turns on a computer", () => {
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
+        historyTrimmed: false,
       }),
       responseMessageId,
     );

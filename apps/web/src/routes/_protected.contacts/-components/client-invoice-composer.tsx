@@ -134,7 +134,9 @@ const ClientInvoiceSelection = ({
     }),
   );
   const period = `${periodStart ?? ""}:${periodEnd ?? ""}`;
-  const { work, saving, onSavingChange } = useWorkBeingSaved(query.data);
+  const { work, saving, release, onSaveProgress } = useWorkBeingSaved({
+    query,
+  });
   const matters = work?.matters.filter(
     (matter) => matter.prefill.billingMode !== "flat_fee",
   );
@@ -192,7 +194,7 @@ const ClientInvoiceSelection = ({
         onOpen={() => open(currency)}
         key={`${clientId}:${period}:${currency}`}
         onSaved={setSaved}
-        onSavingChange={onSavingChange}
+        onSaveProgress={onSaveProgress}
         // Approvals are per matter; the client view has no single matter to
         // send an approver to, so it shows no pending-approval hint.
         pendingApprovalCount={0}
@@ -241,7 +243,8 @@ const ClientInvoiceSelection = ({
             id="client-invoice-period-start"
             value={periodStart}
             onChange={(day) => {
-              if (!saving) {
+              if (!saving && day !== periodStart) {
+                release();
                 setPeriodStart(day);
               }
             }}
@@ -257,7 +260,8 @@ const ClientInvoiceSelection = ({
             id="client-invoice-period-end"
             value={periodEnd}
             onChange={(day) => {
-              if (!saving) {
+              if (!saving && day !== periodEnd) {
+                release();
                 setPeriodEnd(day);
               }
             }}
@@ -272,7 +276,8 @@ const ClientInvoiceSelection = ({
               disabled={saving}
               onValueChange={(value) => {
                 const next = currencies.find((option) => option === value);
-                if (next !== undefined && !saving) {
+                if (next !== undefined && next !== currency && !saving) {
+                  release();
                   choose(next);
                 }
               }}

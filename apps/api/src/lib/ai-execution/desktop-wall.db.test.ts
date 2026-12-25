@@ -9,6 +9,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
 import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat-prompt-improvement";
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
@@ -39,6 +40,9 @@ import {
   fields,
   organizationAccessStates,
   organizationSettings,
+  usageEntitlements,
+  usagePolicies,
+  usageSeatAssignments,
   workspaceSearchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -59,7 +63,7 @@ import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revis
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { createTableChart } from "@/api/handlers/chat/table-chart";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
-import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
+import { computerSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
 import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
@@ -81,6 +85,7 @@ import {
   type OrgAIConfigStatus,
 } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
+import { readCloudSide } from "@/api/lib/ai-execution/action-place";
 import {
   type CompletionSession,
   createCompletionSession,
@@ -97,6 +102,7 @@ import {
   recordAIExecution,
   UNRECORDED_RAN_ON,
 } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -120,6 +126,7 @@ import {
   latestTestSkillRevisionId,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import {
   COMPUTER_HARNESS_VERSION,
   type ComputerBehaviour,
@@ -422,6 +429,9 @@ const organization: { status: OrgAIConfigStatus } = {
   status: ORG_AI_CONFIG_STATUS.ok,
 };
 
+/** The computer the turns of every chat the proof seeds run on; null for none. */
+const seededChat: { runsOn: unknown } = { runsOn: null };
+
 /** An organization's settings that hold no key, as a request reads them. */
 const keylessSettings = (orgAIConfigStatus: OrgAIConfigStatus) =>
   orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable
@@ -571,6 +581,8 @@ const seedChatThread = async () => {
     organizationId: ids.orgA,
     userId: ids.userA1,
     title: SEEDED_THREAD_TITLE,
+    // The column also holds targets the contract read once.
+    chatLocalRunTarget: asTestRaw<ChatLocalRunTarget | null>(seededChat.runsOn),
   });
   await testDb.insert(chatMessages).values(
     messages.map((message, index) => ({
@@ -668,6 +680,24 @@ const driveChatThreadHandler = async ({
     read,
   });
   return { threadId, run };
+};
+
+/**
+ * What a turn leaves its title: a cloud turn the models that answered it, a
+ * turn on a computer none. Where the organization has a model the proof
+ * leaves it one for every chat, so only the chat itself keeps it out.
+ */
+const titleSideModels = () => {
+  const settings = keylessSettings(organization.status);
+  const { orgAIConfig } = aiWorkSettings(settings);
+  return readCloudSide({
+    dataClass: "customer",
+    orgAIConfig,
+    orgAIConfigStatus: organization.status,
+    task: "chat",
+  }).type === "usable"
+    ? cloudSideModelsOf(settings)
+    : computerSideModels(organization.status);
 };
 
 /** How the proof drives each owned kind's real handler. */
@@ -847,14 +877,7 @@ const OWNED_KIND_DRIVERS: Record<
       initialTitle: SEEDED_THREAD_TITLE,
       messages,
       organizationId: ids.orgA,
-      // What a turn answered on the member's computer leaves its title.
-      sideModels: await admitChatSideModels({
-        organizationId: ids.orgA,
-        safeDb: memberSafeDb(),
-        settings: keylessSettings(organization.status),
-        thread: { chatModel: null, chatReasoningEffort: null },
-        userId: ids.userA1,
-      }),
+      sideModels: titleSideModels(),
       recordAuditEvent: async () => {
         await Promise.resolve();
       },
@@ -1083,12 +1106,13 @@ const OWNED_KIND_DRIVERS: Record<
       field: "draft",
     }),
   "chat.table-chart": async (deps) => {
+    const { threadId } = await seedChatThread();
     // The plan's choices carry no free text: the computer draws a bar chart
     // and the cloud a line, so the kind shows who decided.
     const run = await driveHandler({
       actionKind: "chat.table-chart",
       handler: createTableChart({ decide: decideMany, completionDeps: deps }),
-      input: { body: CHART_TABLE },
+      input: { body: { threadId, ...CHART_TABLE } },
       read: (answered) =>
         v.parse(v.object({ kind: v.string() }), answered["plan"]).kind,
     });
@@ -1625,8 +1649,76 @@ const COMPUTER_FAILURES: Record<
   },
 };
 
+/**
+ * What `kind` answers in every state of `COMPUTER_FAILURES`: the code its
+ * caller gets, null for none. No state may lead to a cloud model.
+ */
+const refusalsOf = async (kind: (typeof OWNED_COMPLETION_KINDS)[number]) => {
+  const told: Record<string, string | null> = {};
+  for (const [name, failure] of Object.entries(COMPUTER_FAILURES)) {
+    await setPolicy(failure.policy ?? "preferred");
+    await setAgents(failure.agents ?? "on");
+    const runBell = createLocalRunBell();
+    const binding = await connectComputer(failure.harness);
+    if (failure.neverConnected === true) {
+      await disconnect(binding.desktopId);
+    }
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      binding,
+      failure.behaviour ?? { type: "answer", text: "never asked" },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const leaving = (safeDb: SafeDb): ReturnType<ProofCompletionDeps> => {
+      const base = deps(safeDb);
+      return {
+        ...base,
+        control: {
+          ...base.control,
+          startCompletionRun: async (options) => {
+            await disconnect(binding.desktopId);
+            return await base.control.startCompletionRun(options);
+          },
+        },
+      };
+    };
+    const refused = await afterStopping(
+      computer,
+      rejectionOf(
+        OWNED_KIND_DRIVERS[kind](
+          failure.leavesAtStart === true ? leaving : deps,
+        ),
+      ),
+    );
+    told[name] = refused instanceof KindRefusedError ? refused.code : null;
+    expect(cloud.dispatches).toBe(0);
+    expect(computer.received.length > 0).toBe(failure.behaviour !== undefined);
+    if (refused instanceof KindRefusedError) {
+      expect(refused.text).not.toContain("not configured");
+    }
+    await disconnect(binding.desktopId);
+  }
+  await setPolicy("preferred");
+  await setAgents("on");
+  return told;
+};
+
+const FAILURE_CODES = Object.fromEntries(
+  Object.entries(COMPUTER_FAILURES).map(([name, { code }]) => [name, code]),
+);
+
 /** Runs in the background and loads the settings itself, not `organization`. */
 const LOADS_OWN_SETTINGS = "documents.describe";
+
+/** The codes `refusalsOf` finds for a kind; one without a response tells none. */
+const failureCodesOf = (kind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
+  KINDS_WITHOUT_A_RESPONSE.has(kind)
+    ? Object.fromEntries(
+        Object.keys(COMPUTER_FAILURES).map((name) => [name, null]),
+      )
+    : FAILURE_CODES;
 
 describe("without an organization key, the member's computer alone answers", () => {
   const withoutKey = () => {
@@ -1679,61 +1771,7 @@ describe("without an organization key, the member's computer alone answers", () 
 
     test(`${kind}: a computer that does not answer says why, and no cloud model is asked`, async () => {
       withoutKey();
-      const told: Record<string, string | null> = {};
-      const expected: Record<string, string | null> = {};
-      for (const [name, failure] of Object.entries(COMPUTER_FAILURES)) {
-        await setPolicy(failure.policy ?? "preferred");
-        await setAgents(failure.agents ?? "on");
-        const runBell = createLocalRunBell();
-        const binding = await connectComputer(failure.harness);
-        if (failure.neverConnected === true) {
-          await disconnect(binding.desktopId);
-        }
-        const bell = createComputerBell();
-        const computer = serveComputer(
-          binding,
-          failure.behaviour ?? { type: "answer", text: "never asked" },
-          runBell,
-          bell,
-        );
-        const { cloud, deps } = proofDeps(runBell, bell);
-        const leaving = (safeDb: SafeDb): ReturnType<ProofCompletionDeps> => {
-          const base = deps(safeDb);
-          return {
-            ...base,
-            control: {
-              ...base.control,
-              startCompletionRun: async (options) => {
-                await disconnect(binding.desktopId);
-                return await base.control.startCompletionRun(options);
-              },
-            },
-          };
-        };
-        const refused = await afterStopping(
-          computer,
-          rejectionOf(
-            OWNED_KIND_DRIVERS[kind](
-              failure.leavesAtStart === true ? leaving : deps,
-            ),
-          ),
-        );
-        told[name] = refused instanceof KindRefusedError ? refused.code : null;
-        expected[name] = KINDS_WITHOUT_A_RESPONSE.has(kind)
-          ? null
-          : failure.code;
-        expect(cloud.dispatches).toBe(0);
-        expect(computer.received.length > 0).toBe(
-          failure.behaviour !== undefined,
-        );
-        if (refused instanceof KindRefusedError) {
-          expect(refused.text).not.toContain("not configured");
-        }
-        await disconnect(binding.desktopId);
-      }
-      await setPolicy("preferred");
-      await setAgents("on");
-      expect(told).toEqual(expected);
+      expect(await refusalsOf(kind)).toEqual(failureCodesOf(kind));
     });
 
     if (kind !== LOADS_OWN_SETTINGS) {
@@ -1796,6 +1834,222 @@ describe("without an organization key, the member's computer alone answers", () 
       });
     }
   }
+});
+
+/**
+ * Whether each owned kind reads a stored chat. One that does runs where the
+ * chat runs, whatever models the organization has; a new kind says it here.
+ */
+const CHATS_READ = {
+  "documents.describe": "no-chat",
+  "time-entries.polish-narrative": "no-chat",
+  "chat.generate-thread-title": "stored-chat",
+  "chat.improve-prompt": "no-chat",
+  "chat.suggest-thread-title": "stored-chat",
+  "chat.suggested-prompts": "stored-chat",
+  "chat.thread-recap": "stored-chat",
+  "email.ask": "no-chat",
+  "email.draft-reply": "no-chat",
+  "email.summarize": "no-chat",
+  "skills.draft-from-chat": "stored-chat",
+  "skills.generate-draft": "no-chat",
+  "skills.propose-from-comments": "no-chat",
+  "skills.rewrite-resource": "no-chat",
+  "skills.suggest-improvements": "no-chat",
+  "chat.table-chart": "stored-chat",
+  "chat.span-edit": "stored-chat",
+  "clauses.rewrite": "no-chat",
+  "library.read-title-page": "no-chat",
+  "versions.summarize": "no-chat",
+  "templates.suggest-fields": "no-chat",
+  "properties.suggest-prompt": "no-chat",
+  "case-law.search-refine": "no-chat",
+  "case-law.search-expand": "no-chat",
+  "search.refine": "no-chat",
+  "search.summarize": "no-chat",
+} as const satisfies Record<
+  (typeof OWNED_COMPLETION_KINDS)[number],
+  "no-chat" | "stored-chat"
+>;
+
+describe("what reads a chat on the member's computer runs there, never on a usable cloud model", () => {
+  const LOCAL_TARGET = {
+    kind: "local",
+    harness: "claude-code",
+    model: "sonnet",
+    approvals: "ask",
+    reasoningEffort: null,
+  } as const satisfies ChatLocalRunTarget;
+  /** Every shape the column can hold: the contract's, and one it read once. */
+  const TARGETS = [LOCAL_TARGET, { ...LOCAL_TARGET, harness: "opencode" }];
+
+  const onComputer = async <T>(
+    target: unknown,
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    seededChat.runsOn = target;
+    return await work().finally(() => {
+      seededChat.runsOn = null;
+    });
+  };
+
+  const withCloudModel = async () => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await setPolicy("preferred");
+  };
+
+  for (const kind of OWNED_COMPLETION_KINDS) {
+    if (CHATS_READ[kind] === "no-chat") {
+      continue;
+    }
+
+    test(`${kind}: the computer's answer is the result`, async () => {
+      await withCloudModel();
+      for (const target of TARGETS) {
+        const runBell = createLocalRunBell();
+        const binding = await connectComputer();
+        const nonce = `Reviewed the lease (${Bun.randomUUIDv7()}).`;
+        const bell = createComputerBell();
+        const computer = serveComputer(
+          binding,
+          { type: "answer", text: OWNED_KIND_ANSWERS[kind](nonce) },
+          runBell,
+          bell,
+        );
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const result = await afterStopping(
+          computer,
+          onComputer(target, async () => await OWNED_KIND_DRIVERS[kind](deps)),
+        );
+        expect(result.text).toContain(ANSWER_MARKERS[kind]?.(nonce) ?? nonce);
+        expect(result.ranOn).toEqual({
+          target: "desktop",
+          harness: "claude-code",
+        });
+        expect(cloud.dispatches).toBe(0);
+        await disconnect(binding.desktopId);
+      }
+    });
+
+    test(`${kind}: a computer that does not answer says why, though the same model answers for a chat in the cloud`, async () => {
+      await withCloudModel();
+      const { cloud, deps } = proofDeps(
+        createLocalRunBell(),
+        createComputerBell(),
+      );
+      const inCloud = await OWNED_KIND_DRIVERS[kind](deps);
+      expect(inCloud.ranOn).toEqual({ target: "cloud" });
+      expect(cloud.dispatches).toBe(1);
+
+      for (const target of TARGETS) {
+        expect(
+          await onComputer(target, async () => await refusalsOf(kind)),
+        ).toEqual(failureCodesOf(kind));
+      }
+    });
+  }
+
+  test("spent cloud budget refuses cloud-chat skill draft, passage edit, and table chart, but does not block computer chats when the computer is ready", async () => {
+    await withCloudModel();
+    const policyId = toSafeId<"usagePolicy">(Bun.randomUUIDv7());
+    const entitlementId = toSafeId<"usageEntitlement">(Bun.randomUUIDv7());
+    const assignmentId = toSafeId<"usageSeatAssignment">(Bun.randomUUIDv7());
+    let binding: Awaited<ReturnType<typeof connectComputer>> | null = null;
+    try {
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+      await testDb.insert(usagePolicies).values({
+        id: policyId,
+        policyKey: `spent-budget-${policyId}`.slice(0, 64),
+        displayName: "Spent budget fixture",
+        monthlyUsageUnits: 0,
+        storageBytesPerAssignment: 1_000_000n,
+      });
+      await testDb.insert(usageEntitlements).values({
+        id: entitlementId,
+        organizationId: ids.orgA,
+        usagePolicyId: policyId,
+        status: "active",
+        seats: 1,
+        currentPeriodStart: new Date(Date.UTC(2020, 0, 1)),
+        currentPeriodEnd: new Date(Date.UTC(2099, 0, 1)),
+        source: "manual",
+      });
+      await testDb.insert(usageSeatAssignments).values({
+        id: assignmentId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      });
+
+      const runBell = createLocalRunBell();
+      const bell = createComputerBell();
+      binding = await connectComputer();
+
+      // Prove the spent-budget policy actually bites on cloud chats (this
+      // fails if USAGE_ENFORCEMENT_ENABLED is off).
+      await setPolicy("off");
+      for (const kind of [
+        "skills.draft-from-chat",
+        "chat.span-edit",
+        "chat.table-chart",
+      ] as const) {
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const cloudResult = await Result.tryPromise(
+          async () => await OWNED_KIND_DRIVERS[kind](deps),
+        );
+        expect(cloudResult.isErr()).toBe(true);
+        if (Result.isError(cloudResult)) {
+          const refusal = cloudResult.error.cause;
+          expect(refusal).toBeInstanceOf(KindRefusedError);
+          if (refusal instanceof KindRefusedError) {
+            expect(refusal.code).toBe("usage_limit_exceeded");
+          }
+        }
+        expect(cloud.dispatches).toBe(0);
+      }
+
+      await setPolicy("preferred");
+      for (const kind of [
+        "skills.draft-from-chat",
+        "chat.span-edit",
+        "chat.table-chart",
+      ] as const) {
+        const nonce = `spent-${kind}-${Bun.randomUUIDv7().slice(0, 8)}`;
+        const computer = serveComputer(
+          binding,
+          { type: "answer", text: OWNED_KIND_ANSWERS[kind](nonce) },
+          runBell,
+          bell,
+        );
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const result = await afterStopping(
+          computer,
+          onComputer(
+            LOCAL_TARGET,
+            async () => await OWNED_KIND_DRIVERS[kind](deps),
+          ),
+        );
+        expect(result.ranOn).toEqual({
+          target: "desktop",
+          harness: "claude-code",
+        });
+        expect(cloud.dispatches).toBe(0);
+      }
+    } finally {
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
+      await setPolicy("preferred");
+      if (binding !== null) {
+        await disconnect(binding.desktopId);
+      }
+      await testDb
+        .delete(usageSeatAssignments)
+        .where(eq(usageSeatAssignments.id, assignmentId));
+      await testDb
+        .delete(usageEntitlements)
+        .where(eq(usageEntitlements.id, entitlementId));
+      await testDb.delete(usagePolicies).where(eq(usagePolicies.id, policyId));
+    }
+  });
 });
 
 describe("where a stored result ran lives as long as the result", () => {
@@ -1965,6 +2219,7 @@ describe("one request that asks the model several times keeps one place", () => 
         serviceTier: "standard",
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
         managedAIResidency: "eu",
         organizationId: ids.orgA,
         tenantWorkspaceIds: [],

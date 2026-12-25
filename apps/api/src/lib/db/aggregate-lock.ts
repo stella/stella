@@ -2920,6 +2920,9 @@ export const assignedSourceInsertLock = () =>
 /** The queue claim owns this nonblocking row-lock clause. */
 export const chatCompactionQueueClaimLock = () => sql`FOR UPDATE SKIP LOCKED`;
 
+/** The memory extraction queue claim owns this nonblocking row-lock clause. */
+export const memoryExtractionQueueClaimLock = () => sql`FOR UPDATE SKIP LOCKED`;
+
 /**
  * A sitemap touch fold claims each queued decision with this clause on the
  * alias `claim`: a share lock that never waits, so a writer still in flight

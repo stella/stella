@@ -22,7 +22,11 @@ import type { McpSession } from "@/api/mcp/auth";
  * it, whatever the thread stores by then. That is no choice of the member's: a
  * target they named is in the send itself.
  */
-export type ServerStartedChatTurn = { readonly placement: TurnPlacement } & (
+export type ServerStartedChatTurn = {
+  readonly placement: TurnPlacement;
+  /** Called when lock-time acceptance refuses because the thread moved. */
+  readonly onPlaceChanged?: (() => void) | undefined;
+} & (
   | {
       readonly type: "queue";
       readonly queuedMessageId: SafeId<"chatMessage">;

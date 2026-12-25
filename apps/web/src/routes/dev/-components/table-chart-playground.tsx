@@ -33,11 +33,15 @@ const fixture = {
 const requestPlan = async () => await Promise.resolve(fixture);
 const components = {
   table: (
-    props: Omit<React.ComponentProps<typeof ChatTableChart>, "cacheScope">,
+    props: Omit<
+      React.ComponentProps<typeof ChatTableChart>,
+      "cacheScope" | "threadId"
+    >,
   ) => (
     <ChatTableChart
       {...props}
       cacheScope={["fixture-org", "fixture-user"]}
+      threadId="00000000-0000-4000-8000-000000000001"
       requestPlan={requestPlan}
     />
   ),

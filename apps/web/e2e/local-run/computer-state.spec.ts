@@ -9,6 +9,7 @@ import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import {
   agentLog,
+  answers,
   chooseRunOn,
   expectComputerState,
   expectRunOn,
@@ -70,7 +71,7 @@ const writeNotes = async (page: Page) => {
     model: "writes_file",
   });
   await send(page, WRITE_NOTES);
-  await expect(transcript(page)).toContainText(WROTE_ANSWER, {
+  await expect(answers(page, WROTE_ANSWER)).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await expectTurnsFinished(page, 1);
@@ -189,7 +190,7 @@ test(
     await revertAndSend.click();
     await undoRequest;
 
-    await expect(transcript(page)).toContainText(TEXT_ANSWER, {
+    await expect(answers(page, TEXT_ANSWER)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expect(form).toHaveCount(0);
@@ -266,9 +267,13 @@ test(
     await expect(
       form.getByRole("button", { name: SEND_KEEP_FILES }),
     ).toBeEnabled();
-    await expect(transcript(page)).toContainText(WROTE_ANSWER);
+    await expect(answers(page, WROTE_ANSWER)).toBeVisible();
     await checkOriginal();
-    expect(messagesReceived(deliveries)).toEqual([]);
+    // The reloaded page may ask the agent for this chat's follow-ups, never
+    // with the refused edit.
+    const editReceived = () =>
+      messagesReceived(deliveries).some((entry) => entry.includes(replacement));
+    expect(editReceived()).toBe(false);
     await setComputerOnline(request, true);
     // Keep the refused edit open until a separate chat has completed on this runner.
     const control = await page.context().newPage();
@@ -285,11 +290,7 @@ test(
       expect(
         messagesReceived(deliveries).some((entry) => entry.includes(prompt)),
       ).toBe(true);
-      expect(
-        messagesReceived(deliveries).some((entry) =>
-          entry.includes(replacement),
-        ),
-      ).toBe(false);
+      expect(editReceived()).toBe(false);
       await checkOriginal();
     } finally {
       await control.close();
@@ -347,15 +348,12 @@ const answeredChat = async (page: Page) => {
   await openNewChat(page);
   await chooseRunOn(page, { place: "computer", agent: "codex", model: "text" });
   await send(page, "First question");
-  await expect(transcript(page)).toContainText(TEXT_ANSWER, {
+  await expect(answers(page, TEXT_ANSWER)).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await expect(page).toHaveURL(THREAD_URL);
   await expectTurnsFinished(page, 1);
 };
-
-const answers = (page: Page) =>
-  transcript(page).getByText(TEXT_ANSWER, { exact: true });
 
 /**
  * A chat whose latest turn just failed: the page had last read the computer
@@ -390,7 +388,7 @@ test(
     await expect(
       transcript(page).getByRole("button", { name: "Resend" }),
     ).toBeEnabled();
-    await expect(answers(page)).toHaveCount(1);
+    await expect(answers(page, TEXT_ANSWER)).toHaveCount(1);
 
     // The server holds the message and why its turn failed: a reload shows
     // both, read from the stored thread.
@@ -399,7 +397,7 @@ test(
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expect(transcript(page).getByText(NO_COMPUTER)).toBeVisible();
-    await expect(answers(page)).toHaveCount(1);
+    await expect(answers(page, TEXT_ANSWER)).toHaveCount(1);
   },
 );
 
@@ -424,7 +422,7 @@ test(
     await setComputerOnline(request, true);
 
     // Sent again without another click.
-    await expect(answers(page)).toHaveCount(2, {
+    await expect(answers(page, TEXT_ANSWER)).toHaveCount(2, {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expect(transcript(page).getByText(NO_COMPUTER)).toHaveCount(0);
@@ -453,11 +451,11 @@ test(
       transcript(page).getByRole("status").filter({ hasText: OPENING_DESKTOP }),
     ).toBeVisible();
     await expectComputerState(page, "codex", "openingDesktop");
-    await expect(answers(page)).toHaveCount(1);
+    await expect(answers(page, TEXT_ANSWER)).toHaveCount(1);
 
     await setComputerOnline(request, true);
 
-    await expect(answers(page)).toHaveCount(2, {
+    await expect(answers(page, TEXT_ANSWER)).toHaveCount(2, {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expectRunOn(page, {
@@ -485,7 +483,7 @@ test(
       model: "slow_text",
     });
     await send(page, "Answer slowly");
-    await expect(transcript(page)).toContainText("Lease one", {
+    await expect(answers(page, "Lease one")).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
 
@@ -493,7 +491,7 @@ test(
     // computer resumes the run and the turn finishes.
     await setComputerOnline(request, false);
     await setComputerOnline(request, true);
-    await expect(transcript(page)).toContainText(TEXT_ANSWER, {
+    await expect(answers(page, TEXT_ANSWER)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS * 2,
     });
   },
@@ -516,7 +514,7 @@ test(
       model: "slow_text",
     });
     await send(page, "Answer slowly");
-    await expect(transcript(page)).toContainText("Lease one", {
+    await expect(answers(page, "Lease one")).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
 
@@ -533,7 +531,7 @@ test(
       model: "text",
     });
     await send(page, "Once more");
-    await expect(transcript(page)).toContainText(TEXT_ANSWER, {
+    await expect(answers(page, TEXT_ANSWER)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
   },

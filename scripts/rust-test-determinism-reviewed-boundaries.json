@@ -118,5 +118,35 @@
     "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_clipboard_turn.rs",
     "line": "let mut process = Command::new(std::env::current_exe().unwrap())",
     "reason": "Windows asks the program that owns the clipboard for its content, so the owner has to be another process; the process boundary is the subject of the test"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/desktop_runner/lifecycle_tests.rs",
+    "line": "tokio::time::sleep(time).await; // kit-allow: the clock is paused, no real time goes by",
+    "reason": "every test in the file runs on tokio's paused clock, which jumps to the next timer; how long an ending takes is what the tests vary"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/harness_sidecar/tests.rs",
+    "line": "let mut bystander = std::process::Command::new(\"sleep\") // kit-allow: a real process that must survive",
+    "reason": "the last step ends one real process, and the test proves that another one of the same user goes on; the process boundary is the subject of the test"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_process_job.rs",
+    "line": "Command::new(\"cmd\") // kit-allow: the processes a job holds are the subject",
+    "reason": "a job object holds processes and what they start, so the tests need a real tree inside one and a real process outside it"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_process_job.rs",
+    "line": "let deadline = Instant::now() + LIMIT; // kit-allow: waits on another process",
+    "reason": "bounds the wait for a condition a real process tree makes true"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_process_job.rs",
+    "line": "assert!(Instant::now() < deadline, \"timed out: {what}\"); // kit-allow: waits on another process",
+    "reason": "checks the bound on a wait for a condition a real process tree makes true"
+  },
+  {
+    "file": "apps/desktop/src-tauri/crates/macos-park/src/windows_process_job.rs",
+    "line": "std::thread::sleep(ENDING_POLL); // kit-allow: polls another process",
+    "reason": "polls how many processes the job holds; a job reports that count only when asked"
   }
 ]

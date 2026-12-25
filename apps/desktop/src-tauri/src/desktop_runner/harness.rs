@@ -125,14 +125,22 @@ pub(crate) trait HarnessHost: Send + Sync + 'static {
   fn diff_folder(&self, _diff: FolderDiff, answer: FolderDiffAnswer) {
     answer.send(FolderDiffOutcome::Failed, None);
   }
-  /// The runner is about to connect for the account whose API is at
-  /// `api_base_url`; called before every connection attempt.
-  fn connecting(&self, _api_base_url: &str) {}
+  /// The runner is about to connect for `account`; called before every
+  /// connection attempt.
+  fn connecting(&self, _account: ServedAccount<'_>) {}
   /// Every run the runner's journal holds as accepted and not finished, each
   /// with a sink into that journal, after [`Self::connecting`]. A host picks
   /// up the runs it does not run yet (after an app restart, say) from each
   /// one's journaled position on.
   fn reattach(&self, _runs: Vec<JournaledRun>) {}
+}
+
+/// The account a runner connects for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ServedAccount<'a> {
+  /// Names its data on this computer.
+  pub(crate) namespace: &'a str,
+  pub(crate) api_base_url: &'a str,
 }
 
 /// A run the journal holds, for [`HarnessHost::reattach`].

@@ -1,5 +1,6 @@
 import { expectTypeOf } from "bun:test";
 
+import type { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
 import type {
   ChatTurnFailureResponse,
   streamChat,
@@ -9,6 +10,7 @@ import type {
   ChatCloudModels,
   ChatSideModels,
   ChatTurnPlace,
+  CloudSideModels,
 } from "@/api/handlers/chat/turn-place";
 import type {
   ChatConsultParticipants,
@@ -44,6 +46,14 @@ expectTypeOf<
 expectTypeOf<
   keyof Extract<ChatStreamPlace, { type: "local_consult" }>
 >().toEqualTypeOf<"type" | "consult" | "participants">();
+
+/** Nor does it hold one for the work beside it. */
+expectTypeOf<
+  Extract<ChatTurnPlace, { type: "computer" | "local_consult" }>["sideModels"]
+>().toEqualTypeOf<Extract<ChatSideModels, { type: "unavailable" }>>();
+expectTypeOf<
+  Parameters<typeof markChatCompactionDue>[0]["sideModels"]
+>().toEqualTypeOf<CloudSideModels>();
 
 /** A place's models are read only once it is the cloud. */
 expectTypeOf<Extract<keyof ChatTurnPlace, "models">>().toEqualTypeOf<never>();

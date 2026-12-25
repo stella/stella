@@ -378,6 +378,7 @@ export const executeDescriptionRun = async ({
           tenantWorkspaceIds: [run.workspaceId],
           orgAIConfig,
           orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          storedChat: null,
           managedAIResidency,
           analytics: createTanStackAIAnalyticsCallbacks({
             dataClass: "customer",

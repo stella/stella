@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 
 import {
+  CHAT_HISTORY_FILE_WEIGHT,
   compactChatMessages,
   historyWithoutSummary,
 } from "@/api/handlers/chat/compaction";
@@ -109,7 +110,11 @@ describe("a turn's history", () => {
       kept: "trimmed because no model may summarize",
       shorten: async (messages: ChatMessage[]) =>
         await Promise.resolve(
-          historyWithoutSummary({ messages, triggerTokens: 0 }),
+          historyWithoutSummary({
+            fileWeight: CHAT_HISTORY_FILE_WEIGHT.inline,
+            messages,
+            triggerTokens: 0,
+          }),
         ),
     },
   ])(

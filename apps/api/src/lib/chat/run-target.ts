@@ -34,10 +34,10 @@ export type StoredChatRunTarget = {
 };
 
 /** The columns of a thread that has not chosen where its turns run. */
-export const NO_STORED_CHAT_RUN_TARGET: StoredChatRunTarget = {
+export const NO_STORED_CHAT_RUN_TARGET = {
   chatLocalRunTarget: null,
   chatCloudApprovals: null,
-};
+} as const satisfies StoredChatRunTarget;
 
 /**
  * The thread columns' values for a run target: the local target as the
@@ -91,20 +91,59 @@ type SendPlacement = {
   runTarget?: ChatRunTarget | undefined;
 };
 
+type ThreadPlacementBasis = "thread" | "cloud-within-thread";
+
+const threadPlacementTarget = (
+  basis: ThreadPlacementBasis,
+  thread: ChatRunTarget,
+): ChatRunTarget =>
+  basis === "thread" ? thread : cloudRunTargetWithinThread(thread);
+
 /**
  * Where `turnRunTarget` placed a turn. Only that rule builds one: a turn the
  * server starts carries it, so none starts at its thread's level without the
- * organization's ceiling.
+ * organization's ceiling, and acceptance under the thread lock can verify it
+ * against the thread's current target when the send took its place from the
+ * thread.
  */
 class TurnPlacement {
   readonly #target: ChatRunTarget;
+  readonly #basis: ThreadPlacementBasis | null;
 
-  constructor(target: ChatRunTarget) {
+  constructor(target: ChatRunTarget, basis: ThreadPlacementBasis | null) {
     this.#target = target;
+    this.#basis = basis;
   }
 
   get runTarget(): ChatRunTarget {
     return this.#target;
+  }
+
+  /**
+   * Whether a turn prepared for this placement still matches a thread now
+   * running at `thread`. A turn that named its own target is unaffected; one
+   * that took its place from the thread must still land in the same place and
+   * no wider than the thread's current approval level.
+   */
+  matchesThread(thread: ChatRunTarget): boolean {
+    if (this.#basis === null) {
+      return true;
+    }
+    const current = threadPlacementTarget(this.#basis, thread);
+    if (!isApprovalModeWithin(this.#target.approvals, current.approvals)) {
+      return false;
+    }
+    if (this.#target.kind === "local") {
+      return (
+        current.kind === "local" &&
+        this.#target.harness === current.harness &&
+        this.#target.model === current.model &&
+        this.#target.folder?.desktopId === current.folder?.desktopId &&
+        this.#target.folder?.linkId === current.folder?.linkId &&
+        this.#target.reasoningEffort === current.reasoningEffort
+      );
+    }
+    return current.kind === "cloud";
   }
 }
 export type { TurnPlacement };
@@ -140,21 +179,25 @@ export const turnRunTarget = async <E>({
     return Result.ok(serverStarted.placement);
   }
   if (runTarget !== undefined) {
-    return Result.ok(new TurnPlacement(runTarget));
+    return Result.ok(new TurnPlacement(runTarget, null));
   }
-  const runsOn =
+  const basis: ThreadPlacementBasis =
     consult === undefined && runMode !== CHAT_RUN_MODE.agent
-      ? thread
-      : cloudRunTargetWithinThread(thread);
+      ? "thread"
+      : "cloud-within-thread";
+  const runsOn = threadPlacementTarget(basis, thread);
   if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(new TurnPlacement(runsOn));
+    return Result.ok(new TurnPlacement(runsOn, basis));
   }
   return (await readApprovalCeiling()).map(
     (ceiling) =>
-      new TurnPlacement({
-        ...runsOn,
-        approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
-      }),
+      new TurnPlacement(
+        {
+          ...runsOn,
+          approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
+        },
+        basis,
+      ),
   );
 };
 

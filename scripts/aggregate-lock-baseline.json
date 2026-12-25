@@ -2596,12 +2596,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/infosoud.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts",
-    "fingerprint": "b52188334fb6574e1a3cfd3bdb68b88df2e1d322d623074c482078140cd4055e",
-    "count": 1,
-    "reason": "for update in apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",
     "fingerprint": "bced8776eda34a0292bca97e5d9571a67a8cdf1b2686cacdf7a7f39841a149dd",
     "count": 1,

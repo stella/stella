@@ -5,6 +5,7 @@ import {
   CHAT_ENTITY_HREF_TEMPLATE,
   CHAT_WORKSPACE_HREF_TEMPLATE,
 } from "@stll/api-contract";
+import { desktopRunnerAttachmentPath } from "@stll/api-contract/desktop-runner";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
@@ -25,6 +26,10 @@ import {
   quotedPromptName,
   sanitizePromptLine,
 } from "@/api/lib/prompt-safety";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import type {
   RegisteredMcpToolInput,
   RegisteredMcpToolName,
@@ -72,7 +77,7 @@ const noMatterSection = (tools: LocalRunStellaTools): string => {
   }`;
 };
 
-type LocalRunMatterScope =
+export type LocalRunMatterScope =
   | { type: "no_matter" }
   | { type: "unpinned" }
   | { type: "pinned"; matterIds: readonly SafeId<"workspace">[] };
@@ -282,9 +287,8 @@ type DocumentToReadOptions = {
 };
 
 /**
- * An open document for a reader on the computer that has the prompt and no
- * tool, as a consult's synthesizer: as much of the text as fits, without the
- * rules of tools it cannot call.
+ * An open document for a reader that has the prompt and no tool, as the model
+ * that writes a consult's answer: as much of the text as fits.
  */
 export const buildDocumentToRead = ({
   citationParts = [],
@@ -300,7 +304,7 @@ export const buildDocumentToRead = ({
       `CHANGING IT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER}`,
       ...citationParts,
       openText === null
-        ? `The text of the ${noun} is not in this prompt: say so when it could matter, and ask the user for the part they mean.`
+        ? `You see only as much of the ${noun}'s text as this prompt and the user's message hold: say so when it could matter, and ask the user for the part they mean.`
         : openTextPart({
             heading: "OPEN DOCUMENT TEXT",
             listLabel: "Open document blocks",
@@ -527,3 +531,30 @@ export const buildLocalRunActiveTemplatePrompt = ({
     ],
     separator: "\n",
   });
+
+export const localRunFilePath = (file: {
+  fileName: string;
+  id: string;
+}): string =>
+  desktopRunnerAttachmentPath(file.id, sanitizeFilename(file.fileName));
+
+/**
+ * What a run on the computer is told of an attached file: its path in the run
+ * folder when copied for this turn, or the notice that only the newest files
+ * were copied.
+ */
+export const attachedFileLine = ({
+  copiedPath,
+  file,
+}: {
+  copiedPath: string | undefined;
+  file: { fileName: string; id: string };
+}): string => {
+  const name = quotedPromptName({
+    maxLength: MAX_FILENAME_LENGTH,
+    text: file.fileName,
+  });
+  return copiedPath === undefined
+    ? `Attached file ${name} was not copied for this turn, which takes only the newest files. If an earlier turn copied it, it is in your folder at ${localRunFilePath(file)}; otherwise you do not have the file itself: say so when it matters, and ask the user to attach it again.`
+    : `Attached file ${name} is in your folder at ${copiedPath}.`;
+};

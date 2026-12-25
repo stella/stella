@@ -277,12 +277,14 @@ const refusalCodeOf = (
 const start = async (
   options: Parameters<typeof resolve>[0] & {
     messages?: readonly ModelMessage[];
+    historyTrimmed?: boolean;
     onHistoryTrimmed?: () => void;
     handOverSignal?: AbortSignal;
   } = {},
 ) => {
   const {
     messages = [],
+    historyTrimmed = false,
     onHistoryTrimmed,
     handOverSignal = new AbortController().signal,
     ...resolveOptions
@@ -302,6 +304,7 @@ const start = async (
     resume: undefined,
     abortSignal: new AbortController().signal,
     handOverSignal,
+    historyTrimmed,
     ...(onHistoryTrimmed === undefined ? {} : { onHistoryTrimmed }),
   })) {
     chunks.push(chunk);
@@ -1157,6 +1160,37 @@ describe("bounded transcript handoff before desktop run admission", () => {
     expect(fitsRunStartWireFrame(admitted)).toBe(true);
     expect(trimmedCount).toBe(1);
   });
+
+  test.each([
+    { session: { type: "fresh" }, notices: 1 },
+    { session: { type: "lost", reason: "session_not_saved" }, notices: 1 },
+    { session: { type: "resume", sessionId: "session-123" }, notices: 0 },
+    {
+      session: {
+        type: "fork",
+        sessionId: "session-123",
+        boundary: "turn-2",
+      },
+      notices: 0,
+    },
+  ] as const)(
+    "history the send cut is told where the session starts from it, and one that keeps its own says nothing ($session.type)",
+    async ({ session, notices }) => {
+      let trimmedCount = 0;
+      const { starts } = await start({
+        inserted: ASSIGNED,
+        session,
+        messages: [{ role: "user", content: "Summarize clause 9." }],
+        historyTrimmed: true,
+        handOverSignal: AbortSignal.abort(),
+        onHistoryTrimmed: () => {
+          trimmedCount += 1;
+        },
+      });
+      expect(starts).toHaveLength(1);
+      expect(trimmedCount).toBe(notices);
+    },
+  );
 
   test("a resumed session keeps bounded fallback history without firing the standalone trim notice", async () => {
     const messages: ModelMessage[] = [

@@ -27,6 +27,7 @@ type UnsavedWorkSurface =
   | "docx-edit-session"
   | "document-docx-editor"
   | "file-upload"
+  | "markdown-file"
   | "pdf-page-organizer"
   | "playbook-editor"
   | "skill-editor"
@@ -45,6 +46,7 @@ const useUnsavedWorkStore = create<
   "docx-edit-session": 0,
   "document-docx-editor": 0,
   "file-upload": 0,
+  "markdown-file": 0,
   "pdf-page-organizer": 0,
   "playbook-editor": 0,
   "skill-editor": 0,

@@ -81,17 +81,39 @@ export const queuesInstead = ({
   error.code !== undefined &&
   isQueuesInsteadCode(error.code);
 
+/**
+ * Read the thread's queue from the server and tell the command ledger which of
+ * the member's own messages are already queued there (`senderUserId`), so an
+ * earlier unanswered enqueue settles instead of stalling later sends.
+ */
 export const readChatQueue = async ({
+  commands,
   fetch,
   source,
   threadId,
-}: QueueRequest): Promise<Result<ChatQueue, ApiError>> =>
-  await requestApi({
+}: QueueRequest & {
+  readonly commands: ChatCommandLedger;
+}): Promise<Result<ChatQueue, ApiError>> => {
+  const queue = await requestApi({
     fetch,
     path: queuePath(threadId),
     schema: queueSchema,
     source,
   });
+  if (Result.isOk(queue)) {
+    const userId = source.session()?.userId;
+    if (userId !== undefined) {
+      commands.stored(
+        new Set(
+          queue.value.items
+            .filter((item) => item.senderUserId === userId)
+            .map(({ id }) => id),
+        ),
+      );
+    }
+  }
+  return queue;
+};
 
 /** A queued message as the queue lists it, at the revision it holds. */
 export type QueuedChatItem = v.InferOutput<typeof queueItemSchema>;

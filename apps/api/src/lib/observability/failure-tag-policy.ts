@@ -93,6 +93,7 @@ export const TAGGED_FAILURE_REASON = {
   ChatAnonInputLimitError: "tagged_failure",
   // A retry of a command accepted earlier: answered with its turn, no defect.
   ChatCommandReplayedError: "conflict",
+  ServerStartedTurnPlaceChangedError: "conflict",
   ChatCompactionError: "tagged_failure",
   ChatConfigurationError: "tagged_failure",
   ChatConsultPlanError: "tagged_failure",

@@ -278,6 +278,7 @@ export const localSource =
       resume: undefined,
       abortSignal,
       handOverSignal,
+      historyTrimmed: false,
     });
 
 /** The turn's run as a task that adopted the turn reads it on. */
@@ -295,6 +296,7 @@ export const adoptedSource =
       resume: undefined,
       abortSignal,
       handOverSignal,
+      historyTrimmed: false,
     });
 
 type AskOptions = {

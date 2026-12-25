@@ -6,7 +6,10 @@ import {
   CHAT_LOCAL_RUN_STELLA_WRITES,
   CHAT_LOCAL_RUN_WEB_SEARCH,
 } from "@stll/api-contract/chat-run-target";
+import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
+import type { SkillMetadata } from "@stll/skills/frontmatter";
 
+import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import {
   AUTOMATIC_EDIT_BINDING,
   type BoundActiveFile,
@@ -14,6 +17,7 @@ import {
 import {
   buildActiveDraftPrompt,
   buildActiveFileSection,
+  buildActiveSkillSection,
   buildActiveTemplatePrompt,
   buildContextMatterScopeSection,
   buildGlobalPromptParts,
@@ -21,14 +25,20 @@ import {
   scopedMatterIdsOf,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
+import { loadPromptConnectorCatalog } from "@/api/handlers/chat/connector-prompt";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
 import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-document-clients";
-import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
-import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
-import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
+import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import {
+  type ModelOfferedSkills,
+  noModelOfferedSkills,
+  offerSkillsToModel,
+  SKILL_INVOCATION,
+} from "@/api/lib/agent-skills/invocation";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -37,14 +47,14 @@ import {
 } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { listServedMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import { TOOL_CONTEXT_WORKSPACE_ID } from "@/api/tests/helpers/chat-skill-tool-context";
 import {
-  DEFAULT_MCP_TOOL_DEFINITIONS,
-  listServedMcpToolDefinitions,
-} from "@/api/mcp/static-tool-definitions";
-import {
-  chatSkillToolContext,
-  TOOL_CONTEXT_WORKSPACE_ID,
-} from "@/api/tests/helpers/chat-skill-tool-context";
+  cloudContext,
+  cloudOffered,
+  toolsNamedIn,
+  WEB_SEARCH,
+} from "@/api/tests/helpers/prompt-tool-names";
 
 /**
  * No assembled prompt names a tool that the place it is written for does not
@@ -61,7 +71,6 @@ const VERSION_ID = toSafeId<"entityVersion">(
   "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 );
 const FIELD_ID = toSafeId<"field">("77777777-7777-4777-8777-777777777777");
-const SKILL_LOADERS = ["load-skill", "read-skill-resource"];
 
 const DOCX_SNAPSHOT = {
   blocks: [
@@ -266,6 +275,32 @@ const openFileSection = (
   }
 };
 
+const ONE_PROMPT_SKILL = [
+  {
+    name: "lease-review",
+    description: "Reviews a lease.",
+    source: "installed" as const,
+    version: "1.0",
+  },
+];
+
+const ONE_OFFERED_SKILL = offerSkillsToModel<SkillMetadata>({
+  invokedSkillNames: new Set(),
+  skills: [
+    {
+      name: "lease-review",
+      description: "Reviews a lease.",
+      invocation: SKILL_INVOCATION.auto,
+      version: "1.0",
+    },
+  ],
+});
+
+const offeredSkillsFor = (
+  skills: "none" | "one",
+): ModelOfferedSkills<SkillMetadata> =>
+  skills === "one" ? ONE_OFFERED_SKILL : noModelOfferedSkills();
+
 /** The sections `buildChatSystemPromptParts` joins for one turn. */
 const assemblePrompt = ({
   open,
@@ -281,17 +316,7 @@ const assemblePrompt = ({
   const refRegistry = createChatRefRegistry();
   const shared = {
     promptTarget,
-    skillMetadata:
-      skills === "one"
-        ? [
-            {
-              name: "lease-review",
-              description: "Reviews a lease.",
-              source: "installed" as const,
-              version: "1.0",
-            },
-          ]
-        : [],
+    skillMetadata: skills === "one" ? ONE_PROMPT_SKILL : [],
     userContext: null,
   };
   const pinned = [...scope.pinned];
@@ -340,8 +365,9 @@ const assemblePrompt = ({
   return sections.join("\n\n");
 };
 
-/** The ids the place that answers a chat of `scope` withholds. */
-const withheldMatterIds = (place: ChatPromptTarget["type"]) => {
+/** The ids the place that answers a chat of `scope` withholds. A consult's
+ *  answer is held to the cloud's, wherever it is written. */
+const withheldMatterIds = (place: "cloud" | "local_run") => {
   const byScope = new Map(
     Object.values(MATTER_SCOPES).map((scope) => [
       scope,
@@ -371,15 +397,6 @@ const guarded = (
   workspaceIds: readonly SafeId<"workspace">[],
 ): string => guardModelSystemPrompt({ system: prompt, workspaceIds });
 
-const cloudContext = (
-  overrides: Partial<ChatSkillToolContext>,
-): ChatSkillToolContext =>
-  chatSkillToolContext({
-    requestWorkspaceId: TOOL_CONTEXT_WORKSPACE_ID,
-    workspaceId: TOOL_CONTEXT_WORKSPACE_ID,
-    ...overrides,
-  });
-
 /** How the member lets chat edit, with what a turn binds the open file to. */
 const EDIT_MODES = {
   "suggests changes": {
@@ -403,17 +420,6 @@ const EDIT_MODES = {
   },
 } as const;
 
-const WEB_SEARCH = {
-  webSearchEnabled: true,
-  webSearchProviders: {
-    webSearchProvider: {
-      name: "tavily",
-      search: async () => await Promise.resolve({ results: [] }),
-    },
-    urlFetcher: null,
-  },
-} as const satisfies Partial<ChatSkillToolContext>;
-
 const servedToRun = listServedMcpToolDefinitions({
   mode: "default",
   session: { sessionCredentialType: "agent_run" },
@@ -430,64 +436,67 @@ const RUN_TOOL_SETS: Record<string, LocalRunStellaTools> = {
   "no tool": new Set(),
 };
 
-const cloudOffered = (
-  context: ChatSkillToolContext,
-  skills: "none" | "one",
-): ReadonlySet<string> =>
-  new Set<string>([
-    ...chatToolNamesForSkills(context),
-    ...chatScriptReadToolNames(context).map(
-      (name) => `${SCRIPT_FUNCTION_PREFIX}${name}`,
-    ),
-    ...(skills === "one" ? SKILL_LOADERS : []),
-  ]);
-
-const ALL_TOOL_NAMES = [
-  ...new Set([
-    ...cloudOffered(
-      cloudContext({
-        ...WEB_SEARCH,
-        editApplyMode: CHAT_EDIT_APPLY_MODE.manual,
-        hasActiveDocxEditClient: true,
-        hasActiveDocxFileClient: true,
-        libraryReadable: true,
-      }),
-      "one",
-    ),
-    ...DEFAULT_MCP_TOOL_DEFINITIONS.map(({ name }) => name),
-  ]),
-  // A one-word name ("search", "fetch") is also an ordinary word.
-].filter((name) => /[-_]/u.test(name));
-
-const TOOL_NAME = new RegExp(
-  `(?<![\\w-])(?:${ALL_TOOL_NAMES.join("|")})(?![\\w-])`,
-  "gu",
-);
-
 const unofferedIn = (
   prompt: string,
   offered: ReadonlySet<string>,
-): readonly string[] => [
-  ...new Set(
-    [...prompt.matchAll(TOOL_NAME)].flatMap(([name]) =>
-      offered.has(name) ? [] : [name],
-    ),
-  ),
-];
+): readonly string[] =>
+  toolsNamedIn(prompt).filter((name) => !offered.has(name));
 
 describe("a prompt names only the tools of its place", () => {
   test("the search finds every tool a prompt can name", () => {
-    expect(ALL_TOOL_NAMES).toContain("execute_typescript");
-    expect(ALL_TOOL_NAMES).toContain("suggest_changes");
-    expect(ALL_TOOL_NAMES).toContain("ask-user");
-    expect(ALL_TOOL_NAMES).toContain("create-document");
-    expect(ALL_TOOL_NAMES).toContain("spawn_subagents");
-    expect(ALL_TOOL_NAMES).toContain("external_list_matters");
-    expect(ALL_TOOL_NAMES).toContain("run_document_review");
-    expect(unofferedIn("call `ask-user` or list_matters", new Set())).toEqual([
+    const names = [
+      "execute_typescript",
+      "suggest_changes",
       "ask-user",
+      "create-document",
+      "spawn_subagents",
+      "external_list_matters",
+      "run_document_review",
       "list_matters",
-    ]);
+      "use-browser",
+      "show_visual",
+      "show_app",
+      "update-current-skill-body",
+      "load-skill",
+      "read-skill-resource",
+    ];
+    expect(toolsNamedIn(`call \`${names.join("` or ")}`)).toEqual(names);
+  });
+
+  test("without skills a turn does not offer skill-gated package tools", () => {
+    const context = cloudContext({});
+    const withoutSkills = cloudOffered(context);
+    expect(withoutSkills.has("save_skill_package")).toBe(false);
+    expect(withoutSkills.has("validate_skill_package")).toBe(false);
+    expect(withoutSkills.has("load-skill")).toBe(false);
+    expect(withoutSkills.has("read-skill-resource")).toBe(false);
+
+    const withPlainSkill = cloudOffered(context, ONE_OFFERED_SKILL);
+    expect(withPlainSkill.has("load-skill")).toBe(true);
+    expect(withPlainSkill.has("read-skill-resource")).toBe(true);
+    expect(withPlainSkill.has("save_skill_package")).toBe(false);
+    expect(withPlainSkill.has("validate_skill_package")).toBe(false);
+
+    const withPackageSkill = cloudOffered(
+      context,
+      offerSkillsToModel<SkillMetadata>({
+        invokedSkillNames: new Set(),
+        skills: [
+          {
+            name: "lease-review",
+            description: "Reviews a lease.",
+            invocation: SKILL_INVOCATION.auto,
+            version: "1.0",
+            metadata: {
+              [SKILL_REQUIRED_TOOLS_METADATA_KEY]:
+                "save_skill_package validate_skill_package",
+            },
+          },
+        ],
+      }),
+    );
+    expect(withPackageSkill.has("save_skill_package")).toBe(true);
+    expect(withPackageSkill.has("validate_skill_package")).toBe(true);
   });
 
   for (const [openName, open] of Object.entries(OPEN_CONTEXTS)) {
@@ -521,7 +530,7 @@ describe("a prompt names only the tools of its place", () => {
               offeredToolNames: () => chatToolNamesForSkills(context),
             });
             for (const skills of ["none", "one"] as const) {
-              const offered = cloudOffered(context, skills);
+              const offered = cloudOffered(context, offeredSkillsFor(skills));
               for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
                 const prompt = guarded(
                   assemblePrompt({
@@ -603,6 +612,126 @@ describe("a prompt names only the tools of its place", () => {
     });
   }
 
+  test.each(Object.entries(OPEN_CONTEXTS))(
+    "for the model that writes a consult's answer, with %s open",
+    (_, open) => {
+      for (const writtenOn of ["computer", "stella"] as const) {
+        for (const skills of ["none", "one"] as const) {
+          for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
+            const prompt = guarded(
+              assemblePrompt({
+                open,
+                promptTarget: { type: "consult_answer", writtenOn },
+                scope,
+                skills,
+              }),
+              WITHHELD_IN_CLOUD(scope),
+            );
+            expect({ scopeName, skills, named: toolsNamedIn(prompt) }).toEqual({
+              scopeName,
+              skills,
+              named: [],
+            });
+          }
+        }
+      }
+    },
+  );
+
+  test("the model that writes a consult's answer gets the text of what is open", () => {
+    for (const writtenOn of ["computer", "stella"] as const) {
+      const section = (openName: keyof typeof OPEN_CONTEXTS) =>
+        openFileSection(
+          OPEN_CONTEXTS[openName] ?? panic(`No open context ${openName}`),
+          { type: "consult_answer", writtenOn },
+          createChatRefRegistry(),
+        );
+      for (const openName of ["docx in the editor", "draft", "template"]) {
+        expect(section(openName)).toContain("The lease runs for five years.");
+      }
+      expect(section("email")).toContain("The keys are ready on Monday.");
+      expect(section("spreadsheet")).toContain("B4: Rent | C4: 1250");
+      for (const openName of ["docx before its editor is ready", "pdf"]) {
+        expect(section(openName)).toContain("You see only as much of the");
+      }
+      expect(section("template before its text is ready")).toContain(
+        "Its text did not come with this message",
+      );
+    }
+  });
+
+  test("a consult answer prompt omits MCP and tool-output wording", () => {
+    const activeSkill = {
+      binding: UNBOUND,
+      body: "Check notice periods.",
+      description: "Reviews a lease.",
+      displayName: "Lease Review",
+      documentedChatReads: [],
+      editable: false,
+      excludedChatTools: [],
+      id: null,
+      origin: CHAT_SKILL_SOURCE.builtIn,
+      requiredTools: [],
+      resources: [{ path: "checklist.md" }],
+      source: CHAT_SKILL_SOURCE.builtIn,
+      toolName: "lease-review",
+      version: "1.0.0",
+    } as const satisfies ActiveChatSkillContext;
+    for (const writtenOn of ["computer", "stella"] as const) {
+      const promptTarget = { type: "consult_answer", writtenOn } as const;
+      const skillSection = buildActiveSkillSection(
+        activeSkill,
+        [],
+        promptTarget,
+      );
+      expect(skillSection).toContain(
+        "You cannot open this skill's files here: work from the text below.",
+      );
+      expect(skillSection).not.toContain("stella MCP tool");
+      const globalPrompt = buildGlobalPromptParts({
+        documentedChatReads: [],
+        promptTarget,
+        userContext: null,
+      }).fullPrompt;
+      expect(globalPrompt).not.toContain("from tool outputs");
+    }
+  });
+
+  test("the connector catalog is not loaded for a consult answer", async () => {
+    let calls = 0;
+    const load = async () => {
+      calls += 1;
+      return await Promise.resolve(
+        Result.ok({
+          connectors: [],
+          continuation: { type: "complete" as const },
+        }),
+      );
+    };
+    for (const writtenOn of ["computer", "stella"] as const) {
+      const result = await loadPromptConnectorCatalog(
+        { type: "consult_answer", writtenOn },
+        { hasConnectTool: true, load },
+      );
+      expect(result).toEqual(Result.ok(undefined));
+    }
+    expect(calls).toBe(0);
+
+    const cloudResult = await loadPromptConnectorCatalog(
+      {
+        type: "cloud",
+        tools: cloudToolAvailability({
+          activeSkillContext: null,
+          context: { ...cloudContext({}), activeFile: undefined },
+          offeredToolNames: () => new Set(),
+        }),
+      },
+      { hasConnectTool: true, load },
+    );
+    expect(Result.isOk(cloudResult)).toBe(true);
+    expect(calls).toBe(1);
+  });
+
   test("a matter outside the turn's scope is withheld everywhere, and one in it from the cloud", () => {
     for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
       const inScope = scopedMatterIdsOf({
@@ -641,7 +770,7 @@ describe("a prompt names only the tools of its place", () => {
       }),
       activeFile: file,
     };
-    expect(cloudOffered(context, "none")).toContain("suggest_changes");
+    expect(cloudOffered(context)).toContain("suggest_changes");
     const section = (promptTarget: ChatPromptTarget) =>
       openFileSection(
         { type: "file", file },

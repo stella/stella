@@ -284,7 +284,7 @@ const getMessages = createSafeRootHandler(
         summaryMarkdown: string;
       } | null;
       threadChatModel: string | null;
-      webResearch: boolean;
+      webResearch: "none" | "search_and_fetch";
     }): ChatContextEstimate => {
       const { promptTokens, toolTokens } = estimateChatContextPromptTokens({
         toolAvailability: {
@@ -553,7 +553,7 @@ const getMessages = createSafeRootHandler(
             messages: [],
             summary: null,
             threadChatModel: null,
-            webResearch: false,
+            webResearch: "none",
             modelTier: reads.modelTier,
           }),
         });
@@ -627,7 +627,10 @@ const getMessages = createSafeRootHandler(
             }
           : null,
         threadChatModel: thread.chatModel,
-        webResearch: webSearchAvailable && thread.webSearchEnabled,
+        webResearch:
+          webSearchAvailable && thread.webSearchEnabled
+            ? "search_and_fetch"
+            : "none",
         modelTier,
       });
 

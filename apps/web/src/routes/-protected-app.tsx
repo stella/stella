@@ -54,6 +54,7 @@ import { toggleInspectorPane } from "@/components/inspector/inspector-tab-select
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
@@ -319,6 +320,7 @@ const ProtectedAppFrameInner = ({
               <ChatEditorProvider>
                 <GlobalChatMentionRegistration />
                 <PlaybookPaneLeaveConfirmation />
+                <MarkdownDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"

@@ -355,7 +355,12 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
           minLength: 1,
           maxLength: CHAT_CONSULT_MAX_WORKERS,
         }),
-        fc.nat({ max: systemPromptMaxChars("local_consult_synthesizer") }),
+        fc.nat({
+          max: systemPromptMaxChars({
+            type: "consult_answer",
+            writtenOn: "computer",
+          }),
+        }),
         (lengths, systemChars) => {
           const system = "s".repeat(systemChars);
           const answers = lengths.map((length, index) =>

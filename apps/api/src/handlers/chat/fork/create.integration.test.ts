@@ -2,8 +2,11 @@ import { panic, Result } from "better-result";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { SKILL_FROM_CHAT_REFUSAL_CODE } from "@stll/api-contract/agent-skills";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
@@ -34,10 +37,20 @@ import {
   createChatAttachmentPart,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
+import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
+import { decideChatTurnPlace } from "@/api/handlers/chat/turn-place";
 import type { PersistedChatMessageContent } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import {
+  THREAD_STORED_CONTENT_SEND_MODE,
+  threadStoredContentSendModeOf,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import {
   copyStepContents,
   readVisibleStepContent,
@@ -1098,7 +1111,9 @@ const readsMessageContent = (statement: string) =>
 const readsNewestAnswer = (statement: string) =>
   statement.startsWith('select "id" from "chat_messages"');
 const readsOnlyTheFlag = (statement: string) =>
-  statement.startsWith('select "used_anonymization" from "chat_threads"');
+  /^select "used_anonymization"(?:, "chat_local_run_target", "chat_cloud_approvals")? from "chat_threads"/u.test(
+    statement,
+  );
 
 const WITHHELD_ANSWER = "The clause binds the withheld party.";
 
@@ -2109,3 +2124,300 @@ test.each(COMMIT_FAULTS)(
     }
   },
 );
+
+const COMPUTER_TARGET: ChatLocalRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "auto",
+  folder: {
+    desktopId: "00000000-0000-4000-8000-000000000011",
+    linkId: "00000000-0000-4000-8000-000000000022",
+    name: "Case files",
+  },
+  reasoningEffort: null,
+};
+
+const USABLE_CLOUD_ORG_CONFIG: OrgAIConfig = {
+  providers: [{ provider: "openai", apiKey: "test-key" }],
+  overrideModels: { chat: { provider: "openai", modelId: "gpt-5.4" } },
+  decision: null,
+};
+
+test("branching an own computer chat keeps its run target so follow-ups and a next turn make no cloud call", async () => {
+  const source = await seedThread({
+    texts: ["Check the local lease draft", "Clause 4 has a break option."],
+  });
+  await testDb
+    .update(chatThreads)
+    .set({ chatLocalRunTarget: COMPUTER_TARGET, chatCloudApprovals: null })
+    .where(eq(chatThreads.id, source.threadId));
+
+  const newThreadId = createSafeId<"chatThread">();
+  seededThreadIds.push(newThreadId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    ),
+  );
+
+  const forkedRow = (
+    await testDb
+      .select({
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, newThreadId))
+      .limit(1)
+  ).at(0);
+  expect(forkedRow).toEqual({
+    chatCloudApprovals: null,
+    chatLocalRunTarget: COMPUTER_TARGET,
+  });
+
+  // Follow-ups on the forked thread with a usable cloud model and no connected
+  // computer must not call the cloud model.
+  const suggestHandler = createGetSuggestedPrompts((db) => {
+    const base = customerCompletionDeps(db);
+    return {
+      ...base,
+      readAccess: async () => await Promise.resolve("allowed"),
+      control: {
+        ...base.control,
+        readMemberRunners: async () => await Promise.resolve(Result.ok([])),
+      },
+    };
+  });
+  const suggested = await suggestHandler.handler(
+    asTestRaw<Parameters<typeof suggestHandler.handler>[0]>({
+      ...forkContext({
+        newThreadId,
+        threadId: newThreadId,
+      }),
+      params: { threadId: newThreadId },
+      query: { workspaceId: undefined },
+      getOrgAISettings: async () =>
+        await Promise.resolve({
+          orgAIConfig: USABLE_CLOUD_ORG_CONFIG,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          promptCachingEnabled: false,
+          managedAIResidency: "eu",
+          desktopAIActions: "preferred",
+        }),
+    }),
+  );
+  expect(suggested).toEqual({
+    prompts: [],
+    absence: {
+      type: "unavailable",
+      code: AI_FAILURE_CODES.local_runner_unavailable,
+    },
+  });
+
+  // Next turn on the forked thread keeps the computer target and withholds
+  // cloud side models even when a cloud provider is configured.
+  testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
+  const placed = await decideChatTurnPlace({
+    consult: undefined,
+    devModelId: undefined,
+    getOrgAISettings: async () =>
+      await Promise.resolve({
+        orgAIConfig: USABLE_CLOUD_ORG_CONFIG,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        promptCachingEnabled: false,
+        managedAIResidency: "eu",
+        desktopAIActions: "preferred",
+      }),
+    organizationId: ids.orgA,
+    runMode: undefined,
+    runTarget: chatRunTargetOf(
+      forkedRow ?? { chatCloudApprovals: null, chatLocalRunTarget: null },
+    ),
+    safeDb,
+    thread: { chatModel: null, chatReasoningEffort: null },
+    userId: ids.userA1,
+  });
+  expect(placed.isOk()).toBe(true);
+  if (placed.isOk()) {
+    expect(placed.value.type).toBe("computer");
+    expect(placed.value.sideModels.type).toBe("unavailable");
+    if (placed.value.sideModels.type === "unavailable") {
+      expect(placed.value.sideModels.reason.code).toBe(
+        SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
+      );
+    }
+  }
+});
+
+test("copying a shared computer chat clears the owner's run target and linked folder, while branching an own cloud chat keeps its approvals", async () => {
+  const sharedComputer = await seedThread({
+    texts: ["Summarize the local notes", "Summary ready."],
+  });
+  await testDb
+    .update(chatThreads)
+    .set({ chatLocalRunTarget: COMPUTER_TARGET, chatCloudApprovals: null })
+    .where(eq(chatThreads.id, sharedComputer.threadId));
+  await testDb.insert(chatThreadShares).values({
+    threadId: sharedComputer.threadId,
+    organizationId: ids.orgA,
+    targetKind: "member",
+    userId: ids.userA2,
+    role: "view",
+    invitedByUserId: ids.userA1,
+  });
+
+  const sharedCopyId = createSafeId<"chatThread">();
+  seededThreadIds.push(sharedCopyId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId: sharedCopyId,
+        threadId: sharedComputer.threadId,
+        upToMessageId: messageAt(sharedComputer, 1),
+        userId: ids.userA2,
+      }),
+    ),
+  );
+  const sharedCopyRow = (
+    await testDb
+      .select({
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, sharedCopyId))
+      .limit(1)
+  ).at(0);
+  expect(sharedCopyRow).toEqual({
+    chatCloudApprovals: null,
+    chatLocalRunTarget: null,
+  });
+
+  const ownCloud = await seedThread({
+    texts: ["Check cloud approvals", "Checked."],
+  });
+  await testDb
+    .update(chatThreads)
+    .set({ chatLocalRunTarget: null, chatCloudApprovals: "auto" })
+    .where(eq(chatThreads.id, ownCloud.threadId));
+  const ownCloudForkId = createSafeId<"chatThread">();
+  seededThreadIds.push(ownCloudForkId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId: ownCloudForkId,
+        threadId: ownCloud.threadId,
+        upToMessageId: messageAt(ownCloud, 1),
+      }),
+    ),
+  );
+  const ownCloudForkRow = (
+    await testDb
+      .select({
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, ownCloudForkId))
+      .limit(1)
+  ).at(0);
+  expect(ownCloudForkRow).toEqual({
+    chatCloudApprovals: "auto",
+    chatLocalRunTarget: null,
+  });
+});
+
+test("branching an own chat with a stored place the contract no longer reads keeps both columns and send mode", async () => {
+  const legacyTarget = asTestRaw<ChatLocalRunTarget>({
+    kind: "local",
+    harness: "retired-harness",
+    model: "retired-model",
+  });
+  const source = await seedThread({
+    texts: ["Check the legacy local run", "Checked."],
+  });
+  await testDb
+    .update(chatThreads)
+    .set({ chatLocalRunTarget: legacyTarget, chatCloudApprovals: "auto" })
+    .where(eq(chatThreads.id, source.threadId));
+
+  const ownForkId = createSafeId<"chatThread">();
+  seededThreadIds.push(ownForkId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId: ownForkId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    ),
+  );
+
+  const [sourceRow, forkedRow] = await Promise.all(
+    [source.threadId, ownForkId].map(async (id) =>
+      (
+        await testDb
+          .select({
+            chatCloudApprovals: chatThreads.chatCloudApprovals,
+            chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+            usedAnonymization: chatThreads.usedAnonymization,
+          })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, id))
+          .limit(1)
+      ).at(0),
+    ),
+  );
+  expect(forkedRow).toEqual({
+    chatCloudApprovals: "auto",
+    chatLocalRunTarget: legacyTarget,
+    usedAnonymization: false,
+  });
+  expect(threadStoredContentSendModeOf(forkedRow)).toBe(
+    THREAD_STORED_CONTENT_SEND_MODE.memberComputer,
+  );
+  expect(threadStoredContentSendModeOf(forkedRow)).toBe(
+    threadStoredContentSendModeOf(sourceRow),
+  );
+
+  // Sharing that same thread with a colleague still clears both columns on their copy.
+  await testDb.insert(chatThreadShares).values({
+    threadId: source.threadId,
+    organizationId: ids.orgA,
+    targetKind: "member",
+    userId: ids.userA2,
+    role: "view",
+    invitedByUserId: ids.userA1,
+  });
+  const sharedCopyId = createSafeId<"chatThread">();
+  seededThreadIds.push(sharedCopyId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId: sharedCopyId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+        userId: ids.userA2,
+      }),
+    ),
+  );
+  const sharedCopyRow = (
+    await testDb
+      .select({
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, sharedCopyId))
+      .limit(1)
+  ).at(0);
+  expect(sharedCopyRow).toEqual({
+    chatCloudApprovals: null,
+    chatLocalRunTarget: null,
+  });
+});
