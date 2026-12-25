@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-scan-to-text",
+    "file": "apps/api/src/lib/document-processing-queue-policy.ts",
+    "search": "  source.content.mimeType === PDF_MIME_TYPE &&",
+    "replace": "  source.content.mimeType !== PDF_MIME_TYPE &&",
+    "expect": "the scan is found by a word on its page"
+  },
+  {
+    "tag": "@core-docx-together",
+    "file": "apps/web/src/components/docx/use-docx-session-finish.ts",
+    "search": "        hasSessionChangesRef.current &&\n        !(await publishCollaborationVersion())",
+    "replace": "        !hasSessionChangesRef.current &&\n        !(await publishCollaborationVersion())",
+    "expect": "leaving saves a version"
+  },
+  {
+    "tag": "@core-work-handover",
+    "file": "apps/web/src/components/workspaces/tasks/task-detail-panel.logic.ts",
+    "search": "...(revises && given ? { reason: given } : {}),",
+    "replace": "...(revises && !given ? { reason: given } : {}),",
+    "expect": "the hard deadline moved"
+  }
+]
