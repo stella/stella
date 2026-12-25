@@ -1,0 +1,86 @@
+---
+import { getCollection } from "astro:content";
+
+import { DOCS_SECTIONS } from "../../lib/docs-sections";
+
+const pages = await getCollection("docs");
+const sections = DOCS_SECTIONS.map(({ directory, label }) => ({
+  label,
+  pages: pages
+    .filter(({ id }) => id.startsWith(`${directory}/`))
+    .toSorted(
+      (a, b) => (a.data.sidebar.order ?? 0) - (b.data.sidebar.order ?? 0),
+    ),
+}));
+---
+
+<div class="docs-page-list not-content">
+  {
+    sections.map(({ label, pages: sectionPages }) => (
+      <section>
+        <h2>{label}</h2>
+        <ul>
+          {sectionPages.map(({ data, id }) => (
+            <li>
+              <a href={`/${id}/`}>
+                <strong>{data.title}</strong>
+                <span>{data.description}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .docs-page-list {
+    display: grid;
+    gap: 2.25rem;
+    margin-top: 2.5rem;
+  }
+
+  h2 {
+    margin-bottom: 0.5rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.75rem;
+    overflow: hidden;
+  }
+
+  li + li {
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+
+  a {
+    display: grid;
+    gap: 0.125rem;
+    padding: 0.875rem 1.125rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  a:hover {
+    background: var(--sl-color-bg-inline-code);
+  }
+
+  strong {
+    color: var(--sl-color-white);
+    font-weight: 500;
+  }
+
+  span {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+    line-height: 1.5;
+  }
+</style>

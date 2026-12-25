@@ -183,11 +183,25 @@ h1#_top {
 }
 .sidebar-content summary,
 .sidebar-content .large {
-  font-size: var(--sl-text-xs);
+  font-size: var(--sl-text-sm);
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--sl-color-white);
+}
+.sidebar-content a {
   color: var(--sl-color-gray-3);
+}
+.sidebar-content a:is(:hover, [aria-current="page"]) {
+  color: var(--sl-color-white);
+}
+.sidebar-content a[aria-current="page"] {
+  background: var(--sl-color-bg-inline-code);
+  font-weight: 500;
+}
+
+/* The page's own contents: as quiet as the menu on the other side. */
+.right-sidebar-panel h2 {
+  font-size: var(--sl-text-sm);
+  font-weight: 500;
 }
 .sidebar-content a {
   border-radius: 0.5rem;
