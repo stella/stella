@@ -27,6 +27,7 @@ const tags = {
   twoFactorRequired: "@core-two-factor-required",
   companySignIn: "@core-company-sign-in",
   agentApproval: "@core-agent-approval",
+  linkedPage: "@core-linked-page",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -101,6 +102,9 @@ export const accessArea = {
       ],
     },
     [tags.agentApproval]: { screens: ["/agent-claim"] },
+    [tags.linkedPage]: {
+      screens: ["/auth/handoff", "/auth/reauth"],
+    },
   },
   required: {
     [tags.accountDeletion]: ["send", "delete-account", "navigation", "task"],
@@ -299,6 +303,7 @@ export const accessArea = {
     // The first press's reply is lost; the second is the one seen. No page
     // lists the access, so the agent's own read proves it.
     [tags.agentApproval]: ["approve-agent", "agent-matters"],
+    [tags.linkedPage]: ["send", "share-chat", "chat-shares"],
   },
   writes: {
     "delete-account": {
