@@ -5,6 +5,8 @@ import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
+import { agentSkillLawCallDays, organizationSettings } from "@/api/db/schema";
+import { MAX_LAW_SUGGESTION_CALLS_PER_DAY } from "@/api/lib/agent-skills/law-suggestions";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { decryptAIConfig, encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import type { AuditEvent } from "@/api/lib/audit-log";
@@ -46,25 +48,46 @@ const stored = {
   },
 } satisfies OrgAIConfig;
 
+/** Answers each read by the table it asks, however many reads there are. */
 const createDb = async () => {
   const { ciphertext, iv } = await encryptAIConfig(organizationId, stored);
   const row = { aiConfigEncrypted: ciphertext, aiConfigIv: iv };
   let written: typeof row | undefined;
-  let operations = 0;
+  const usedUpDays = [{ day: "2026-01-01" }];
   const tx = transactionDouble({
-    insert: () => ({
+    query: {
+      organizationSettings: {
+        findFirst: async () => ({
+          ...row,
+          verificationDecisionModelEnabled: false,
+          lawSuggestionsEnabledAt: new Date(0),
+        }),
+      },
+    },
+    select: () => ({
+      from: (table: unknown) =>
+        table === agentSkillLawCallDays
+          ? {
+              innerJoin: () => ({
+                where: () => ({ limit: async () => usedUpDays }),
+              }),
+            }
+          : panic("Another table was read"),
+    }),
+    insert: (table: unknown) => ({
       values: (value: typeof row) => ({
         onConflictDoUpdate: () => {
+          if (table !== organizationSettings) {
+            panic("Another table was written");
+          }
           written = value;
         },
       }),
     }),
   });
   const safeDb = asTestRaw<SafeDb>(
-    async (operation: (tx: Transaction) => Promise<unknown>) => {
-      operations += 1;
-      return operations === 1 ? Result.ok(row) : Result.ok(await operation(tx));
-    },
+    async (operation: (tx: Transaction) => Promise<unknown>) =>
+      Result.ok(await operation(tx)),
   );
   const saved = async () => {
     const { aiConfigEncrypted, aiConfigIv } =
@@ -207,6 +230,13 @@ test("reading the configuration shows no id", async () => {
       scopedDb: NO_DB,
     }),
   );
-  expect(answer).toMatchObject({ configured: true });
+  expect(answer).toMatchObject({
+    configured: true,
+    lawSuggestions: {
+      enabled: true,
+      available: true,
+      usedUpToday: MAX_LAW_SUGGESTION_CALLS_PER_DAY,
+    },
+  });
   expect(JSON.stringify(answer)).not.toMatch(/stored-id-|apiKeyId/u);
 });
