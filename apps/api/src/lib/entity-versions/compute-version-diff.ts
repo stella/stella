@@ -17,8 +17,8 @@ const VERSION_DIFF_STATS_SCOPES = ["text"] as const;
  * Compute word-level diff stats between a version and its
  * predecessor, then store the result on the version row.
  *
- * Runs as fire-and-forget after finalization; failure is
- * captured but does not block the user.
+ * Owed by the write that stored the version (`versionDiffWork`), so a failure
+ * is tried again and never blocks the person who saved it.
  */
 export const computeVersionDiffStats = async ({
   versionId,
@@ -147,7 +147,7 @@ export const computeVersionDiffStats = async ({
 
   await scopedDb(async (tx) => {
     // audit: skip — derived diff stats cache, not a user-facing state
-    // change; runs fire-and-forget after the audited version write
+    // change; runs after the audited version write
     await tx
       .update(entityVersions)
       .set({ diffWordsAdded: wordsAdded, diffWordsRemoved: wordsRemoved })

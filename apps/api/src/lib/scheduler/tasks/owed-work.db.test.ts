@@ -190,10 +190,13 @@ const upload = async (purpose: UploadPurpose, words: string) => {
         }),
       ),
   );
-  if (!("entityId" in answer)) {
-    return panic("The upload was not finished", answer);
+  if (
+    !("finalizedResult" in answer) ||
+    answer.finalizedResult.type === "agent_skill"
+  ) {
+    return panic("The upload was not finalized", answer);
   }
-  return toSafeId<"entity">(answer.entityId);
+  return answer.finalizedResult.entityId;
 };
 
 const newDocument = async (words: string) =>
