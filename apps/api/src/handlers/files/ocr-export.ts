@@ -1,9 +1,11 @@
+import type { LinkDelivery } from "@stll/api-contract/storage-link";
+
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { status } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { auditedPresignDownload } from "@/api/lib/audited-download";
+import { auditedDownloadLink } from "@/api/lib/audited-download";
 import type { SafeId } from "@/api/lib/branded-types";
 import { loadCurrentOcrExport } from "@/api/lib/document-content-provenance";
 import { createOcrSearchablePdfKey } from "@/api/lib/file-key";
@@ -12,6 +14,7 @@ import {
   lockLiveVersionField,
   recordLiveVersionDelivery,
 } from "@/api/lib/files/live-version-field";
+import { deliverStorageLink } from "@/api/lib/files/storage-link-delivery";
 import { getS3 } from "@/api/lib/s3";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
@@ -21,13 +24,15 @@ import { withTimeout } from "@/api/lib/with-timeout";
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 const OCR_EXPORT_STORAGE_READ_TIMEOUT_MS = 30 * 1000;
-// The searchable PDF is answered with a redirect the client follows at once,
-// so the signed URL only has to outlive that hop.
+// The client asks storage for the searchable PDF at once, by the redirect or
+// by the link, so the signed URL only has to outlive that hop.
 const OCR_EXPORT_URL_EXPIRY_SECONDS = 60;
 export const OCR_EXPORT_FORMATS = ["searchable-pdf", "text"] as const;
 type OcrExportFormat = (typeof OCR_EXPORT_FORMATS)[number];
 
 type ReadOcrExportOptions = {
+  /** How the searchable PDF is answered; the text is sent as it is. */
+  delivery: LinkDelivery;
   userId: SafeId<"user">;
   source: SignedDownloadSource;
   fieldId: SafeId<"field">;
@@ -46,6 +51,7 @@ const replaceExtension = (fileName: string, suffix: string) => {
 };
 
 export const readOcrExport = async ({
+  delivery,
   fieldId,
   format,
   userId,
@@ -94,7 +100,7 @@ export const readOcrExport = async ({
     // again where the URL is signed: a link is issued only while the version
     // and its OCR run are still current. The version's share lock keeps a
     // tombstone from committing until the link is signed and audited.
-    const url = await scopedDb(async (tx) => {
+    const link = await scopedDb(async (tx) => {
       const locked = await lockLiveVersionField(tx, fieldId, workspaceId);
       if (locked === null) {
         return null;
@@ -103,7 +109,7 @@ export const readOcrExport = async ({
       if (current?.ocrRunId !== row.ocrRunId) {
         return null;
       }
-      return await auditedPresignDownload({
+      return await auditedDownloadLink({
         readSessionAuthority,
         versionLock: locked.lock,
         recordAuditEvent,
@@ -118,16 +124,16 @@ export const readOcrExport = async ({
         metadata: { fieldId, format },
       });
     });
-    if (url === null) {
+    if (link === null) {
       return status(404);
     }
-    return Response.redirect(url, 302);
+    return deliverStorageLink(delivery, link);
   }
 
   const text = await row.readText();
   const bytes = new TextEncoder().encode(text);
   const fileName = replaceExtension(row.content.fileName, ".txt");
-  const delivery = await recordLiveVersionDelivery({
+  const textDelivery = await recordLiveVersionDelivery({
     scopedDb,
     fieldId,
     workspaceId,
@@ -139,7 +145,7 @@ export const readOcrExport = async ({
         metadata: { fieldId, format },
       }),
   });
-  if (delivery === LIVE_VERSION_DELIVERY.withdrawn) {
+  if (textDelivery === LIVE_VERSION_DELIVERY.withdrawn) {
     return status(404);
   }
   return secureDocumentResponse({

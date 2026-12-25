@@ -1,10 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { serveStoredFile } from "@/__fixtures__/storage-link-fixture";
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 import {
@@ -33,6 +34,7 @@ const { GeneratedFilesCard } =
 const {
   chatMessageFilesZipUrl,
   parseDownloadFileName,
+  savedFileName,
   splitFileNameForTruncation,
 } = await import("@/components/chat/generated-files-card.logic");
 const { apiFileUrl, USER_FILE_RENDITION } =
@@ -110,6 +112,16 @@ describe("generated-files-card pure helpers", () => {
     });
   });
 
+  test("savedFileName ends every file with its format", () => {
+    expect(savedFileName("Příloha č. 1", PDF_MIME_TYPE)).toBe(
+      "Příloha č. 1.pdf",
+    );
+    expect(savedFileName("Lease v1.2", DOCX_MIME_TYPE)).toBe("Lease v1.2.docx");
+    expect(savedFileName("Übersicht.PDF", PDF_MIME_TYPE)).toBe("Übersicht.PDF");
+    expect(savedFileName("notes.md", "text/plain")).toBe("notes.md");
+    expect(savedFileName("data", "application/x-unknown")).toBe("data");
+  });
+
   test("parseDownloadFileName reads UTF-8 filename* and plain filename headers", () => {
     expect(
       parseDownloadFileName(
@@ -131,24 +143,15 @@ describe("generated-files-card pure helpers", () => {
 
 describe("GeneratedFilesCard", () => {
   test("renders header count, file metadata, bdi filename, and open link for a single file", async () => {
-    const requestedUrls: string[] = [];
     using downloads = observeDownloads();
     const lease = await downloadDocxFixture("The lease expires in June.");
-    globalThis.fetch = Object.assign(
-      async (input: string | URL | Request) => {
-        requestedUrls.push(
-          input instanceof Request ? input.url : String(input),
-        );
-        return new Response(lease, {
-          status: 200,
-          headers: {
-            "content-type": DOCX_MIME_TYPE,
-            "content-disposition": 'attachment; filename="signed-lease.docx"',
-          },
-        });
-      },
-      { preconnect: originalFetch.preconnect },
-    );
+    await using stored = serveStoredFile({
+      body: lease,
+      contentType: DOCX_MIME_TYPE,
+    });
+    globalThis.fetch = Object.assign(stored.answer, {
+      preconnect: originalFetch.preconnect,
+    });
 
     const view = renderCard({
       parts: [docxPart("file_lease_1", "lease-agreement.docx", 525_000)],
@@ -171,12 +174,35 @@ describe("GeneratedFilesCard", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "Download all" }));
-    const file = await waitFor(() => downloads.singleBlob("signed-lease.docx"));
+    const file = await waitFor(() =>
+      downloads.singleBlob("lease-agreement.docx"),
+    );
     expect(file.type).toBe(DOCX_MIME_TYPE);
     expect(await downloadedDocumentXml(file)).toContain(
       "The lease expires in June.",
     );
-    expect(requestedUrls).toEqual([expectedContentUrl]);
+    expect(stored.requests).toHaveLength(2);
+    expect(stored.requests.at(0)).toMatchObject({
+      url: `${expectedContentUrl}?delivery=link`,
+      credentials: "include",
+    });
+    expect(stored.requests.at(1)).toEqual(stored.storageRequest);
+  });
+
+  test("saves a file whose title has no ending under its format's", async () => {
+    using downloads = observeDownloads();
+    await using stored = serveStoredFile({
+      body: "%PDF-1.7",
+      contentType: PDF_MIME_TYPE,
+    });
+    globalThis.fetch = Object.assign(stored.answer, {
+      preconnect: originalFetch.preconnect,
+    });
+    const view = renderCard({ parts: [pdfPart("file_1", "Übersicht")] });
+
+    fireEvent.click(view.getByRole("button", { name: "Download all" }));
+
+    await waitFor(() => downloads.singleBlob("Übersicht.pdf"));
   });
 
   test("triggers bulk files.zip download when multiple files are present", async () => {
