@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-clause-restore",
+    "file": "apps/api/src/handlers/clauses/versions/restore.ts",
+    "search": "const restoredBody = version.body;",
+    "replace": "const restoredBody = locked.body;",
+    "expect": "the earlier wording stands again"
+  },
+  {
+    "tag": "@core-clause-library",
+    "file": "apps/web/src/routes/knowledge/-components/clause-form-dialog.tsx",
+    "search": "...(categoryId && { categoryId }),",
+    "replace": "",
+    "expect": "the clause is filed in its category"
+  },
+  {
+    "tag": "@core-template-new",
+    "file": "apps/web/src/routes/knowledge/-components/template-list.tsx",
+    "search": ": toSafeId<\"templateCategory\">(categoryId),",
+    "replace": ": null,",
+    "expect": "the template is filed in its category"
+  }
+]
