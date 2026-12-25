@@ -113,7 +113,12 @@ const placeRefreshes = (
     target,
     ...owned.map((query) => ({
       queryKey: query.queryKey,
-      context: { owner: context.owner, match: "exact" as const, query },
+      context: {
+        owner: context.owner,
+        match: "exact" as const,
+        query,
+        changed: context.changed,
+      },
     })),
   ];
 };

@@ -1,6 +1,8 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import type { ResourceType } from "@stll/api-contract";
+
 import {
   type captureSessionQueryOwner,
   hasCurrentAuthQueryOwner,
@@ -21,6 +23,19 @@ export type ResourceRefreshContext = {
   readonly match?: "exact" | undefined;
   readonly owner?: ResourceQueryOwner;
   readonly query?: Query | undefined;
+  /** The one resource that changed: a read that declares its resources and
+   *  does not name this one keeps its answer. */
+  readonly changed?: ResourceType | undefined;
+};
+
+const isUntouchedBy = (query: Query, changed: ResourceType): boolean => {
+  const reads = query.meta?.resourceReads;
+  return (
+    reads !== undefined &&
+    !("type" in reads) &&
+    !reads.resources.includes(changed) &&
+    reads.organizationReads?.resources.includes(changed) !== true
+  );
 };
 
 export const isIdentityOwnedResourceQuery = (query: Query): boolean => {
@@ -40,6 +55,9 @@ export const canInvalidateResourceQuery = (
   context: ResourceRefreshContext,
 ): boolean => {
   if (context.query !== undefined && context.query !== query) {
+    return false;
+  }
+  if (context.changed !== undefined && isUntouchedBy(query, context.changed)) {
     return false;
   }
   if (
@@ -124,7 +142,7 @@ const legacyOwner = {};
 const unspecifiedQuery = {};
 const refreshIdentities = new WeakMap<
   object,
-  WeakMap<object, Map<"exact" | undefined, object>>
+  WeakMap<object, Map<string, object>>
 >();
 
 /** Stable deduplication identity without conflating equal IDs after a transition. */
@@ -143,10 +161,11 @@ export const resourceRefreshIdentity = (
     matches = new Map();
     queries.set(query, matches);
   }
-  let identity = matches.get(context.match);
+  const reach = `${context.match ?? ""}:${context.changed ?? ""}`;
+  let identity = matches.get(reach);
   if (identity === undefined) {
     identity = {};
-    matches.set(context.match, identity);
+    matches.set(reach, identity);
   }
   return identity;
 };
