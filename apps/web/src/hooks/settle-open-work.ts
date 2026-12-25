@@ -188,48 +188,44 @@ const waited = async <T>({
   }
 };
 
-/** Every answer comes before any effect of leaving. Editors with a dialog go
- *  first, so staying in one leaves the others as they are. */
-const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
+/** Asks in the dialogs editors have of their own, one at a time. */
+const askEditors = async (): Promise<LeaveAnswer> => {
   for (const work of openWork) {
-    // One dialog at a time, and none once the person stays.
     if (work.asks === "itself" && (await work.ask()) === "stay") {
       return "stay";
     }
   }
+  return "leave";
+};
+
+/** Has the editors that save without asking do so; "stay" once the person
+ *  gives the change up. */
+const saveOpenWork = async (
+  change: SessionChangeKind,
+): Promise<{ isAllSaved: boolean } | "stay"> => {
   const saves = openWork.flatMap((work) =>
     work.asks === "when-not-saved" && work.isUnsaved() ? [work.save] : [],
   );
-  let isAllSaved = true;
-  if (saves.length > 0) {
-    const saved = await waited({
-      change,
-      work: "write",
-      run: async () =>
-        await Promise.all(saves.map(async (save) => await isSaved(save))),
-    });
-    if (saved === "stay") {
-      return "stay";
-    }
-    isAllSaved = !saved.value.includes(false);
+  if (saves.length === 0) {
+    return { isAllSaved: true };
   }
-  const isUnsaved = () =>
-    !isAllSaved ||
-    openWork.some((work) => work.asks === "with-the-rest" && work.isUnsaved());
-  return isUnsaved()
-    ? await askAboutTheRest({
-        risk: isAllSaved ? "unsaved-changes" : "unfinished-work",
-        isAtRisk: isUnsaved,
-      })
-    : "leave";
+  const saved = await waited({
+    change,
+    work: "write",
+    run: async () =>
+      await Promise.all(saves.map(async (save) => await isSaved(save))),
+  });
+  return saved === "stay"
+    ? "stay"
+    : { isAllSaved: !saved.value.includes(false) };
 };
 
 /** Lets the saves and transfers of the page finish before its session goes. A
- *  file still being prepared for the person is not asked about: it can be
- *  prepared again. */
+ *  file still being prepared for the person does not count as unfinished: it
+ *  can be prepared again. */
 const waitForPageWork = async (
   change: SessionChangeKind,
-): Promise<LeaveAnswer> => {
+): Promise<{ isUnfinished: () => boolean } | "stay"> => {
   for (const work of openWork) {
     if (work.asks === "nothing") {
       work.flush();
@@ -237,7 +233,7 @@ const waitForPageWork = async (
   }
   const [work] = pageWorkUnderWay();
   if (work === undefined) {
-    return "leave";
+    return { isUnfinished: () => false };
   }
   const failedBefore = pageWorkFailures();
   const ended = await waited({
@@ -255,13 +251,41 @@ const waitForPageWork = async (
       } while (!cancelled.aborted && pageWorkUnderWay().has("upload"));
     },
   });
-  if (ended === "stay") {
+  return ended === "stay"
+    ? "stay"
+    : {
+        isUnfinished: () =>
+          pageWorkFailures() !== failedBefore || isPageStoring(),
+      };
+};
+
+/**
+ * Every answer comes before any effect of leaving. Editors with a dialog go
+ * first, so staying in one leaves the others as they are. Whatever is still at
+ * risk once the page's work has ended is one question, not one for each kind.
+ */
+const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
+  if ((await askEditors()) === "stay") {
     return "stay";
   }
-  const isUnfinished = () =>
-    pageWorkFailures() !== failedBefore || isPageStoring();
-  return isUnfinished()
-    ? await askAboutTheRest({ risk: "unfinished-work", isAtRisk: isUnfinished })
+  const saved = await saveOpenWork(change);
+  // `leaveOpenWork` can have ended the session meanwhile.
+  if (saved === "stay" || isOpenWorkLeft()) {
+    return "stay";
+  }
+  const pageWork = await waitForPageWork(change);
+  if (pageWork === "stay" || isOpenWorkLeft()) {
+    return "stay";
+  }
+  const isUnfinished = () => !saved.isAllSaved || pageWork.isUnfinished();
+  const isAtRisk = () =>
+    isUnfinished() ||
+    openWork.some((work) => work.asks === "with-the-rest" && work.isUnsaved());
+  return isAtRisk()
+    ? await askAboutTheRest({
+        risk: isUnfinished() ? "unfinished-work" : "unsaved-changes",
+        isAtRisk,
+      })
     : "leave";
 };
 
@@ -310,7 +334,7 @@ export type SessionChangeOutcome<T> =
   { type: "stayed" } | { type: "ran"; result: T };
 
 /**
- * Asks about all open work, waits for what the page has on its way, and runs
+ * Waits for what the page has on its way, asks about all open work, and runs
  * the change once nothing holds it back.
  * While one is asked about or runs, another one is not started.
  */
@@ -325,9 +349,6 @@ export const settleBeforeSessionChange = async <T>(
   let answer: LeaveAnswer;
   try {
     answer = await askOpenWork(kind);
-    if (answer === "leave" && !isOpenWorkLeft()) {
-      answer = await waitForPageWork(kind);
-    }
   } finally {
     // `leaveOpenWork` can have ended the session while the question was open.
     if (!isOpenWorkLeft()) {

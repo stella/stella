@@ -509,6 +509,35 @@ test("a save refused during the wait is asked about", async () => {
   expect(await outcome).toEqual({ type: "stayed" });
 });
 
+test.each([
+  { answer: LEAVE, expected: { type: "ran", result: "changed" } },
+  { answer: STAY, expected: { type: "stayed" } },
+])(
+  "unsaved text beside an upload that fails is one question: $answer",
+  async ({ answer, expected }) => {
+    await renderPage(
+      <Guarded
+        options={{ surface: "playbook-editor", guard: "unload", isDirty: true }}
+      />,
+    );
+    const file = Promise.withResolvers<boolean>();
+    const upload = duringPageWork("upload", async () => await file.promise, {
+      isDone: (stored) => stored,
+    });
+    const outcome = settleBeforeSessionChange(changeSession());
+    await screen.findByText(messages.common.uploading);
+    expect(screen.queryByRole("button", { name: LEAVE })).toBeNull();
+    await act(async () => {
+      file.resolve(false);
+      await upload;
+    });
+
+    await screen.findByText(messages.session.unfinishedWork);
+    await press(answer);
+    expect(await outcome).toEqual(expected);
+  },
+);
+
 test("a file that could not be prepared is not asked about", async () => {
   await renderPage(null);
   const file = Promise.withResolvers<boolean>();
