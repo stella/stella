@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
+import { waitForHydratedPage } from "../helpers/decision-reader";
 import { e2eEnv } from "../helpers/env";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
@@ -56,7 +57,8 @@ test(
       }, ready)
       .toBe(true);
 
-    await page.goto("/law/cze/statutes", { waitUntil: "load" });
+    await page.goto("/law/cze/statutes", { waitUntil: "domcontentloaded" });
+    await waitForHydratedPage(page);
     const searchBox = page.getByRole("searchbox", {
       name: "Search statutes",
       exact: true,
@@ -125,7 +127,9 @@ test(
     await expect(page.getByText(SECTION_2_CURRENT)).toHaveCount(0);
 
     // Interruption: open a section that was not in force in 2021 (#par_3) and a date before the act existed.
-    await page.goto(`${datedUrl.split("#")[0]}#par_3`, {
+    const absentSection = new URL(datedUrl);
+    absentSection.hash = "par_3";
+    await page.goto(absentSection.href, {
       waitUntil: "commit",
     });
     await expect(page.getByText(SECTION_2_HISTORICAL)).toBeVisible(ready);

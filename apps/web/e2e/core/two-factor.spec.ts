@@ -70,7 +70,7 @@ test(
       ready,
     );
     const authenticator = createAuthenticator(
-      await dialog.locator("code").innerText(),
+      (await dialog.locator("code").textContent()) ?? "",
     );
     await dialog.getByRole("button", { name: "Next", exact: true }).click();
     await codeInput(page).fill(authenticator.code());

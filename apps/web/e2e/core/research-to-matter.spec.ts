@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
 import { apiGet, apiWrite, E2E_API_ORIGIN } from "../helpers/api";
+import { waitForHydratedPage } from "../helpers/decision-reader";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -150,8 +151,9 @@ test(
     // Return to the case-law table, add a research question column, and run AI cells.
     await page.goto(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
-      { waitUntil: "load" },
+      { waitUntil: "domcontentloaded" },
     );
+    await waitForHydratedPage(page);
     await expect(targetRow).toBeVisible(ready);
     const newColumnButton = page
       .getByRole("button", { name: "New column", exact: true })

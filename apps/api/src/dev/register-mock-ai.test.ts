@@ -865,7 +865,7 @@ describe("case-law research answers mock", () => {
         {
           columnId: "col-notice",
           question: "When does the notice period start?",
-          content: { type: "text" as const },
+          content: { version: 1 as const, type: "text" as const },
         },
       ];
       const schema = buildResearchAnswersSchema(questions);

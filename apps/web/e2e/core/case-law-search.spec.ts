@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
+import { waitForHydratedPage } from "../helpers/decision-reader";
 import { e2eEnv } from "../helpers/env";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
@@ -57,7 +58,10 @@ test(
         expect.arrayContaining([TARGET_CASE_NUMBER, OTHER_COURT_CASE_NUMBER]),
       );
 
-    await page.goto("/law/cases?country=cze", { waitUntil: "load" });
+    await page.goto("/law/cases?country=cze", {
+      waitUntil: "domcontentloaded",
+    });
+    await waitForHydratedPage(page);
     const searchBox = page.getByRole("searchbox", {
       name: "Search case law",
       exact: true,
@@ -136,10 +140,7 @@ test(
     // Back and forward across statute -> decision -> filtered search results.
     await page.goBack({ waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(
-      new RegExp(
-        `${decisionPath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
-        "u",
-      ),
+      new RegExp(decisionPath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
       ready,
     );
     await expect(page.getByText(REASONING_SNIPPET)).toBeVisible(ready);
@@ -151,10 +152,7 @@ test(
 
     await page.goForward({ waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(
-      new RegExp(
-        `${decisionPath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
-        "u",
-      ),
+      new RegExp(decisionPath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
       ready,
     );
 
