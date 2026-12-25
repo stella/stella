@@ -85,7 +85,8 @@ export const startLocalMicrosoftServer = async (
   const answered: string[] = [];
 
   const driveId = "drive-legal-1";
-  const siteId = "site-legal-1";
+  // A site id as Graph writes it: the host, the site collection, the site.
+  const siteId = `${HOSTS.files},019086ce-4321-7000-8000-0000000000a1,019086ce-4321-7000-8000-0000000000a2`;
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     const { pathname } = new URL(req.url ?? "/", FILE_ORIGIN);
@@ -197,7 +198,7 @@ export const startLocalMicrosoftServer = async (
     if (
       req.method === "GET" &&
       (pathname === "/v1.0/me/drives" ||
-        pathname === `/v1.0/sites/${siteId}/drives`)
+        pathname === `/v1.0/sites/${encodeURIComponent(siteId)}/drives`)
     ) {
       sendJson(res, 200, {
         value: [

@@ -424,6 +424,7 @@ describe("carrying out a write to SharePoint", () => {
   const seedOvertakenSave = async () => {
     const entityId = await seedUnpushedDocument();
     const { bytes, name } = graph.item(DRIVE_ID, ITEM_ID);
+    graph.putFolder(DRIVE_ID, FOLDER_ID);
     await testDb
       .delete(sharepointFileLinks)
       .where(eq(sharepointFileLinks.entityId, entityId));
