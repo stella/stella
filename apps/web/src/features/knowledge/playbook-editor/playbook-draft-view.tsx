@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { InspectorTabHeader } from "@/components/inspector/inspector-tab-header";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorViewRenderProps } from "@/components/inspector/view-registry";
 import { PlaybookEditor } from "@/features/knowledge/playbook-editor/playbook-editor";
@@ -28,6 +29,11 @@ export const PlaybookDraftView = ({
     case "playbook":
       return (
         <div className="bg-background flex min-h-0 flex-1 flex-col">
+          {/* Out here, so Back is there whatever the editor is showing:
+              loading, a failed read or the form. The rail does it from `md`. */}
+          <div className="shrink-0 md:hidden">
+            <InspectorTabHeader label={tab.label} onClose={onClose} />
+          </div>
           <PlaybookEditor
             host={{ type: "pane", tabId, isTabOpen, onClose }}
             // A thread that moves on to another playbook gets a fresh form.
