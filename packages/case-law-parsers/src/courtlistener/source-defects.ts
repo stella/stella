@@ -4,7 +4,7 @@ import { panic } from "better-result";
 
 import type { ValidationResult } from "@stll/case-law-parsers/validate-ast";
 
-import { blockText, conservesText } from "./blocks";
+import { conservesText, publishedBlockText } from "./blocks";
 import { markupResidueMatchesIn } from "./markup-residue";
 import type { ParsedOpinionText } from "./outcome";
 
@@ -64,7 +64,7 @@ const letterSpacedDefects = (
   const defects: PublishedTextDefect[] = [];
   let [at, read, due] = [0, 0, 0];
   for (const block of text.units.flatMap(({ blocks }) => [...blocks])) {
-    due += lettersIn(blockText(block));
+    due += lettersIn(publishedBlockText(block));
     const from = at;
     for (; read < due && at < words.length; at += 1) {
       read += words[at]?.length ?? 0;
