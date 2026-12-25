@@ -22,6 +22,7 @@ import {
   auditLogs,
   legalLists,
   legalListVerificationRuns,
+  modelRunBudgets,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -387,6 +388,22 @@ describe("a verification whose job was not queued", () => {
     await testDb.delete(legalLists).where(eq(legalLists.id, listId));
   });
 
+  const readBudget = async () => {
+    const [counted] = await testDb
+      .select({
+        activeRuns: modelRunBudgets.activeRuns,
+        startsToday: modelRunBudgets.startsToday,
+      })
+      .from(modelRunBudgets)
+      .where(
+        and(
+          eq(modelRunBudgets.organizationId, ids.orgA),
+          eq(modelRunBudgets.runKind, "list-run"),
+        ),
+      );
+    return counted ?? { activeRuns: 0, startsToday: 0 };
+  };
+
   /** Starts a run; `meanwhile` commits before its job is refused. */
   const startUnqueued = async (meanwhile: (runId: RunId) => Promise<void>) => {
     state.setConfig("FEATURE_LEGAL_LISTS", true);
@@ -404,6 +421,7 @@ describe("a verification whose job was not queued", () => {
       throw new TypeError("The queue did not answer");
     });
     const request = new Request("https://example.test/lists/verifications");
+    const before = await readBudget();
     try {
       const result = await createVerification.handler(
         createTestHandlerContext<
@@ -451,6 +469,7 @@ describe("a verification whose job was not queued", () => {
             eq(auditLogs.action, AUDIT_ACTION.UPDATE),
           ),
         ),
+      budget: { before, after: await readBudget() },
       runs: await testDb
         .select({
           errorCode: legalListVerificationRuns.errorCode,
@@ -461,9 +480,12 @@ describe("a verification whose job was not queued", () => {
     };
   };
 
-  test("is stored and recorded as failed", async () => {
-    const { changes, runs } = await startUnqueued(async () => undefined);
+  test("is stored and recorded as failed, and spends no start", async () => {
+    const { budget, changes, runs } = await startUnqueued(
+      async () => undefined,
+    );
     expect(runs).toEqual([{ errorCode: "enqueue_failed", status: "failed" }]);
+    expect(budget.after).toEqual(budget.before);
     expect(changes).toEqual([
       {
         metadata: expect.objectContaining({
