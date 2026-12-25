@@ -52,6 +52,7 @@ describe("entity completion state", () => {
     total: runKey("total"),
     transitionalCompleted: runKey("completed"),
     setMode: runKey("set-mode"),
+    readVersions: runKey("read-versions"),
   } satisfies WorkflowCompletionKeys;
   const activeRequestId = "req_1";
   const transitionalRunningLockValue = "1";
@@ -67,13 +68,18 @@ describe("entity completion state", () => {
     ttlSec: new Map(),
   });
 
-  const complete = async (state: WorkflowRunRedisState, entityId: string) =>
+  const complete = async (
+    state: WorkflowRunRedisState,
+    entityId: string,
+    readVersionId: string | null = null,
+  ) =>
     await recordEntityCompletion({
       redis: createWorkflowRunRedis(state),
       keys,
       activeRequestId,
       transitionalRunningLockValue,
       entityId,
+      readVersionId,
       runStateTtlSec: 3600,
     });
 
@@ -102,17 +108,32 @@ describe("entity completion state", () => {
     expect(state.ttlSec.get(keys.completedEntities)).toBe(3600);
   });
 
+  test("keeps the version of a document only when it was read to its end", async () => {
+    const state = seedActiveRun(2);
+    await complete(state, "entity_a", "version_a");
+    await complete(state, "entity_b");
+    expect(state.sets.get(keys.readVersions)).toEqual(new Set(["version_a"]));
+    expect(state.ttlSec.get(keys.readVersions)).toBe(3600);
+
+    state.strings.set(keys.requestId, "req_2");
+    await complete(state, "entity_c", "version_c");
+    expect(state.sets.get(keys.readVersions)).toEqual(new Set(["version_a"]));
+  });
+
   test("clears stale completion members before a new run", async () => {
     const state = seedActiveRun(2);
     state.sets.set(keys.completedEntities, new Set(["stale_a", "stale_b"]));
+    state.sets.set(keys.readVersions, new Set(["stale_version"]));
     await resetCompletionState({
       redis: createWorkflowRunRedis(state),
       completedEntitiesKey: keys.completedEntities,
       transitionalCompletedKey: keys.transitionalCompleted,
+      readVersionsKey: keys.readVersions,
       setModeKey: keys.setMode,
       runStateTtlSec: 3600,
     });
     expect(state.sets.has(keys.completedEntities)).toBe(false);
+    expect(state.sets.has(keys.readVersions)).toBe(false);
     expect(state.strings.get(keys.setMode)).toBe("1");
     expect(await complete(state, "entity_a")).toEqual({
       matched: true,

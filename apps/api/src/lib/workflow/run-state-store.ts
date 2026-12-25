@@ -14,28 +14,20 @@ import {
 import { USAGE_SERVICE_TIERS } from "@/api/db/schema";
 import type { AIRequestServiceTier } from "@/api/lib/ai-config";
 import type { SafeId } from "@/api/lib/branded-types";
-import { brandPersistedPropertyId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedEntityVersionId,
+  brandPersistedPropertyId,
+} from "@/api/lib/safe-id-boundaries";
 import {
   recordEntityCompletion,
   resetCompletionState,
 } from "@/api/lib/workflow/completion-tracking";
 import type { EntityCompletionReply } from "@/api/lib/workflow/completion-tracking";
-import {
-  isCurrentWorkflowRequestState,
-  parseRunningLockWorkspaceId,
-  selectRunningLockReservation,
-} from "@/api/lib/workflow/orphan-recovery";
+import { isCurrentWorkflowRequestState } from "@/api/lib/workflow/orphan-recovery";
 
 const WORKFLOW_RUN_SCOPE = "workflow-run";
 const FINALIZATION_MANIFEST_VERSION = 1;
 const TRANSITIONAL_RUNNING_LOCK_VALUE = "1";
-// Derived from the key builder so the glob cannot drift from the key layout.
-const RUNNING_LOCK_SCAN_PATTERN = coordinationKey({
-  scope: WORKFLOW_RUN_SCOPE,
-  slot: "*",
-  suffix: "running",
-});
-const RUNNING_LOCK_SCAN_COUNT = "200";
 // Compare-and-delete on one key: the claim is released only while it still
 // holds the releasing request's id. An unconditional DEL would be correct only
 // if no time passed between claiming and releasing, and this path runs after a
@@ -62,19 +54,11 @@ if running == ARGV[1] or
 end
 return 0
 `;
-const RESERVE_RECOVERY_LOCK_SCRIPT = `
-local current = redis.call("GET", KEYS[1])
-if current == ARGV[1] then
-  redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])
-  return 1
-end
-return 0
-`;
-
 const CURRENT_WORKFLOW_RUN_STATE_FIELDS = [
   "running",
   "total",
   "completed-entities",
+  "read-versions",
   "finalization-v1",
   "request-id",
 ] as const;
@@ -103,6 +87,9 @@ const workflowFinalizationManifestSchema = v.strictObject({
   requestId: v.pipe(v.string(), v.uuid()),
   freshnessScope: v.picklist(["workspace", "cells"]),
   propertyIds: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.nonEmpty()),
+  uncoveredPropertyIds: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.nonEmpty()),
+  ),
   serviceTier: v.picklist(USAGE_SERVICE_TIERS),
 });
 
@@ -117,8 +104,20 @@ export type WorkflowFinalizationManifest = {
   requestId: string;
   freshnessScope: "workspace" | "cells";
   propertyIds: readonly SafeId<"property">[];
+  /**
+   * Columns of a continued run that its earlier documents were not queued for.
+   * Written only when there are any.
+   */
+  uncoveredPropertyIds?: readonly SafeId<"property">[];
   serviceTier: AIRequestServiceTier;
 };
+
+/** The columns every document of the run was queued for. */
+export const coveredPropertyIds = ({
+  propertyIds,
+  uncoveredPropertyIds = [],
+}: WorkflowFinalizationManifest): SafeId<"property">[] =>
+  propertyIds.filter((id) => !uncoveredPropertyIds.includes(id));
 
 export type WorkflowFinalizationState =
   | { status: "available"; manifest: WorkflowFinalizationManifest }
@@ -216,9 +215,6 @@ const optionalStringSchema = v.nullable(v.string());
 const stringSetSchema = v.array(v.string());
 const countSchema = v.pipe(v.number(), v.safeInteger());
 
-const isUnknownArray = (value: unknown): value is readonly unknown[] =>
-  Array.isArray(value);
-
 /** RESP3 answers a set as a `Set`, RESP2 as an array. */
 const parseStringSetReply = ({
   command,
@@ -267,6 +263,11 @@ export const parseWorkflowFinalizationManifest = ({
       requestId: parsed.output.requestId,
       freshnessScope: parsed.output.freshnessScope,
       propertyIds: parsed.output.propertyIds.map(brandPersistedPropertyId),
+      ...(parsed.output.uncoveredPropertyIds && {
+        uncoveredPropertyIds: parsed.output.uncoveredPropertyIds.map(
+          brandPersistedPropertyId,
+        ),
+      }),
       serviceTier: parsed.output.serviceTier,
     },
   };
@@ -421,6 +422,25 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     );
   };
 
+  const isCurrentRequest = async ({
+    requestId,
+    workspaceId,
+  }: {
+    requestId: string;
+    workspaceId: SafeId<"workspace">;
+  }): Promise<boolean> => {
+    const [currentRequestId, runningValue] = await Promise.all([
+      getOptionalString(workspaceId, "request-id"),
+      getOptionalString(workspaceId, "running"),
+    ]);
+    return isCurrentWorkflowRequestState({
+      currentRequestId,
+      requestId,
+      runningValue,
+      transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
+    });
+  };
+
   return {
     /** Free the matter of this run; false when the run does not hold it. */
     endRun: async ({
@@ -492,6 +512,29 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
           workflowKey(workspaceId, "completed-entities"),
         ]),
       }),
+
+    /**
+     * The version of each document this run has read to its end; null once the
+     * matter is held for another run, whose documents these may then be.
+     */
+    readReadVersionIds: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<SafeId<"entityVersion">[] | null> => {
+      const members = parseStringSetReply({
+        command: "SMEMBERS",
+        reply: await redis.send("SMEMBERS", [
+          workflowKey(workspaceId, "read-versions"),
+        ]),
+      });
+      // Asked after the read: a run that holds the matter now held it then.
+      return (await isCurrentRequest({ requestId, workspaceId }))
+        ? [...members].map((id) => brandPersistedEntityVersionId(id))
+        : null;
+    },
 
     /** Whether the run this matter is held for has done this document. */
     hasCompletedEntity: async ({
@@ -568,6 +611,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
         await resetCompletionState({
           redis,
           completedEntitiesKey: workflowKey(workspaceId, "completed-entities"),
+          readVersionsKey: workflowKey(workspaceId, "read-versions"),
           transitionalCompletedKey: workflowKey(workspaceId, "completed"),
           setModeKey: workflowKey(workspaceId, "set-mode"),
           runStateTtlSec: runLockTtlSec,
@@ -599,24 +643,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       ]);
     },
 
-    isCurrentRequest: async ({
-      requestId,
-      workspaceId,
-    }: {
-      requestId: string;
-      workspaceId: SafeId<"workspace">;
-    }): Promise<boolean> => {
-      const [currentRequestId, runningValue] = await Promise.all([
-        getOptionalString(workspaceId, "request-id"),
-        getOptionalString(workspaceId, "running"),
-      ]);
-      return isCurrentWorkflowRequestState({
-        currentRequestId,
-        requestId,
-        runningValue,
-        transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
-      });
-    },
+    isCurrentRequest,
 
     isRunning: async (workspaceId: SafeId<"workspace">): Promise<boolean> =>
       (await getOptionalString(workspaceId, "running")) !== null,
@@ -625,11 +652,13 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
 
     recordEntityCompletion: async ({
       entityId,
+      readVersionId,
       requestId,
       runLockTtlSec,
       workspaceId,
     }: {
       entityId: SafeId<"entity">;
+      readVersionId: SafeId<"entityVersion"> | null;
       requestId: string;
       runLockTtlSec: number;
       workspaceId: SafeId<"workspace">;
@@ -643,76 +672,19 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
           total: workflowKey(workspaceId, "total"),
           transitionalCompleted: workflowKey(workspaceId, "completed"),
           setMode: workflowKey(workspaceId, "set-mode"),
+          readVersions: workflowKey(workspaceId, "read-versions"),
         },
         activeRequestId: requestId,
         transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
         entityId,
+        readVersionId,
         runStateTtlSec: runLockTtlSec,
       }),
-
-    reserveForRecovery: async ({
-      expectedRequestId,
-      recoveryLockValue,
-      runLockTtlSec,
-      workspaceId,
-    }: {
-      expectedRequestId: string | null;
-      recoveryLockValue: string;
-      runLockTtlSec: number;
-      workspaceId: SafeId<"workspace">;
-    }): Promise<boolean> => {
-      const runningKey = workflowKey(workspaceId, "running");
-      const wasSet =
-        (await redis.send(
-          "SET",
-          coordinationSetArguments({
-            key: runningKey,
-            value: recoveryLockValue,
-            ttl: { unit: "seconds", value: runLockTtlSec },
-            onlyIfAbsent: true,
-          }),
-        )) === "OK";
-      if (wasSet) {
-        const requestId = await getOptionalString(workspaceId, "request-id");
-        if (requestId === expectedRequestId) {
-          return true;
-        }
-        await redis.send("DEL", [runningKey]);
-        return false;
-      }
-
-      const [runningValue, requestId] = await Promise.all([
-        getOptionalString(workspaceId, "running"),
-        getOptionalString(workspaceId, "request-id"),
-      ]);
-      if (runningValue === null || requestId !== expectedRequestId) {
-        return false;
-      }
-      const reservation = selectRunningLockReservation({
-        expectedRequestId,
-        recoveryLockValue,
-        requestId,
-        runningValue,
-        transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
-      });
-      if (reservation.status === "skip") {
-        return false;
-      }
-      const reply = await redis.send("EVAL", [
-        RESERVE_RECOVERY_LOCK_SCRIPT,
-        "1",
-        runningKey,
-        reservation.expectedRunningValue,
-        recoveryLockValue,
-        String(runLockTtlSec),
-      ]);
-      return Number(reply) === 1;
-    },
 
     /**
      * Give up a claim this request made and never got to use. Answers whether
      * the claim was still ours: `false` means the lock had already moved on
-     * (its TTL lapsed, or a reconciler reserved it), which is why the delete
+     * (its TTL lapsed), which is why the delete
      * is conditional.
      *
      * Only the `running` key: a request that never started wrote nothing else,
@@ -725,14 +697,15 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       requestId: string;
       workspaceId: SafeId<"workspace">;
     }): Promise<boolean> =>
-      Number(
-        await redis.send("EVAL", [
+      parseReply(countSchema, {
+        command: "EVAL",
+        reply: await redis.send("EVAL", [
           RELEASE_CLAIM_SCRIPT,
           "1",
           workflowKey(workspaceId, "running"),
           requestId,
         ]),
-      ) === 1,
+      }) === 1,
 
     refreshActiveLease: async ({
       runLockTtlSec,
@@ -774,47 +747,6 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
           ttl: { unit: "seconds", value: runLockTtlSec },
         }),
       );
-    },
-
-    /**
-     * Running locks visible to this connection. A cluster scans one node per
-     * cursor, so this is a hint that accelerates reconciliation, never the
-     * only way an orphaned run is found: `reconcileOrphanedWorkflows` also
-     * derives candidates from pending cells and stale extraction-run rows in
-     * PostgreSQL, and those two durable sources are what make the reconciler
-     * complete.
-     */
-    scanRunningWorkspaceIds: async (): Promise<string[]> => {
-      const workspaceIds: string[] = [];
-      let cursor = "0";
-      do {
-        const reply = await redis.send("SCAN", [
-          cursor,
-          "MATCH",
-          RUNNING_LOCK_SCAN_PATTERN,
-          "COUNT",
-          RUNNING_LOCK_SCAN_COUNT,
-        ]);
-        if (!isUnknownArray(reply) || reply.length < 2) {
-          break;
-        }
-        const nextCursor = reply[0];
-        const keys = reply[1];
-        if (typeof nextCursor !== "string" || !isUnknownArray(keys)) {
-          break;
-        }
-        for (const key of keys) {
-          if (typeof key !== "string") {
-            continue;
-          }
-          const workspaceId = parseRunningLockWorkspaceId(key);
-          if (workspaceId !== null) {
-            workspaceIds.push(workspaceId);
-          }
-        }
-        cursor = nextCursor;
-      } while (cursor !== "0");
-      return workspaceIds;
     },
 
     tryClaim: async ({

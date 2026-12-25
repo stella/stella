@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -24,10 +26,28 @@ const workspaceId = "019a0000-0000-7000-8000-000000000301";
 const fieldId = "019a0000-0000-7000-8000-000000000302";
 const clients: InstanceType<typeof QueryClient>[] = [];
 
+const FoldedSection = (file: { fileFieldId: string; workspaceId: string }) => (
+  <DocumentPropertiesSection
+    {...file}
+    openState={useState(false)}
+    unusual={[]}
+  />
+);
+
 const inputElement = (element: HTMLElement) =>
   element instanceof HTMLInputElement
     ? element
     : panic("The field is not an input");
+
+const openSection = (view: ReturnType<typeof render>) =>
+  fireEvent.click(
+    view.getByRole("button", {
+      name: new RegExp(
+        messages.inspector.metadata.documentProperties.heading,
+        "u",
+      ),
+    }),
+  );
 
 afterEach(() => {
   cleanup();
@@ -79,14 +99,12 @@ test("a refused save keeps the typed author, and leaving the field again saves i
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <DocumentPropertiesSection
-            fileFieldId={fieldId}
-            workspaceId={workspaceId}
-          />
+          <FoldedSection fileFieldId={fieldId} workspaceId={workspaceId} />
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,
   );
+  openSection(view);
   const author = async () =>
     inputElement(await view.findByLabelText(messages.common.author));
 
@@ -162,15 +180,13 @@ test("a draft kept for one file is neither shown nor saved in the next", async (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <DocumentPropertiesSection
-            fileFieldId={id}
-            workspaceId={workspaceId}
-          />
+          <FoldedSection fileFieldId={id} workspaceId={workspaceId} />
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>
   );
   const view = render(tree(fieldId));
+  openSection(view);
   const author = () =>
     inputElement(view.getByLabelText(messages.common.author));
 
@@ -188,4 +204,113 @@ test("a draft kept for one file is neither shown nor saved in the next", async (
   fireEvent.blur(author());
   expect(saves).toHaveLength(1);
   expect(saves.at(0)).toContain(fieldId);
+});
+
+const renderSection = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  return {
+    client,
+    view: render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <QueryClientProvider client={client}>
+            <FoldedSection fileFieldId={fieldId} workspaceId={workspaceId} />
+          </QueryClientProvider>
+        </FormattingProvider>
+      </IntlProvider>,
+    ),
+  };
+};
+
+const answerWith = (answer: () => Response) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => await Promise.resolve(answer()), {
+      preconnect: globalThis.fetch.preconnect,
+    }),
+  );
+
+test("a file nobody could read says so while folded", async () => {
+  answerWith(() => Response.json({ status: "password-protected" }));
+  const { view } = renderSection();
+  await view.findByText(messages.inspector.metadata.foldNotRead);
+});
+
+test("a failed read offers another try without opening anything", async () => {
+  answerWith(() => Response.json({ message: "Down" }, { status: 500 }));
+  const { view } = renderSection();
+  await view.findByRole("button", { name: messages.common.retry });
+});
+
+test("an untouched field follows the file and saves nothing", async () => {
+  let author = "Former author";
+  const requests = answerWith(() =>
+    Response.json({
+      status: "available",
+      editable: true,
+      properties: [{ key: "author", value: { type: "text", value: author } }],
+    }),
+  );
+  const { client, view } = renderSection();
+  openSection(view);
+  const field = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+  expect((await field()).value).toBe("Former author");
+
+  author = "Rosa Villalba";
+  await client.invalidateQueries();
+  await waitFor(async () =>
+    expect((await field()).value).toBe("Rosa Villalba"),
+  );
+  const reads = requests.mock.calls.length;
+  fireEvent.blur(await field());
+  expect(requests.mock.calls).toHaveLength(reads);
+});
+
+test("a refused refresh keeps the rows and offers another try", async () => {
+  let down = false;
+  answerWith(() =>
+    down
+      ? Response.json({ message: "Down" }, { status: 500 })
+      : Response.json({
+          status: "available",
+          editable: true,
+          properties: [
+            { key: "author", value: { type: "text", value: "Former author" } },
+          ],
+        }),
+  );
+  const { client, view } = renderSection();
+  openSection(view);
+  const author = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+  fireEvent.change(await author(), { target: { value: "Rosa Villalba" } });
+
+  down = true;
+  await client.invalidateQueries();
+  await view.findByRole("button", { name: messages.common.retry });
+  expect((await author()).value).toBe("Rosa Villalba");
+});
+
+test("a value typed back leaves nothing to save over a newer one", async () => {
+  let stored = "Former author";
+  answerWith(() =>
+    Response.json({
+      status: "available",
+      editable: true,
+      properties: [{ key: "author", value: { type: "text", value: stored } }],
+    }),
+  );
+  const { client, view } = renderSection();
+  openSection(view);
+  const author = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+  fireEvent.change(await author(), { target: { value: "Former authorX" } });
+  fireEvent.change(await author(), { target: { value: "Former author" } });
+
+  stored = "New author";
+  await client.invalidateQueries();
+  await waitFor(async () => expect((await author()).value).toBe("New author"));
 });

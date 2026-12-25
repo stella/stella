@@ -323,6 +323,16 @@ export const standingGap = ({
 };
 
 /**
+ * How many completions the member may have open on their computers for one more
+ * of this kind to start. A request asks for many descriptions at once and then
+ * waits for its own answer, so descriptions leave one place free for it.
+ */
+export const openCompletionCeiling = (actionKind: ActionKind): number =>
+  actionKind === "documents.describe"
+    ? MAX_OPEN_COMPLETIONS_PER_MEMBER - 1
+    : MAX_OPEN_COMPLETIONS_PER_MEMBER;
+
+/**
  * Whether the member's computers take a completion, from what they report
  * now. The newest connected computer goes first, and on it the harnesses in
  * the contract's order; a harness must be ready, take completions and offer a
@@ -331,9 +341,11 @@ export const standingGap = ({
 export const chooseComputer = ({
   runners,
   openCompletions,
+  maxOpenCompletions,
 }: {
   runners: readonly MemberRunner[];
   openCompletions: number;
+  maxOpenCompletions: number;
 }):
   | Extract<ComputerSide, { type: "computer" }>
   | { type: "gap"; gap: ReportedGap } => {
@@ -341,7 +353,7 @@ export const chooseComputer = ({
   if (connected.length === 0) {
     return gapSide({ type: "not_connected" });
   }
-  if (openCompletions >= MAX_OPEN_COMPLETIONS_PER_MEMBER) {
+  if (openCompletions >= maxOpenCompletions) {
     return gapSide({ type: "busy" });
   }
   let resetsAt: string | null = null;
@@ -425,10 +437,10 @@ export const accessGapOf = (access: ComputerAccess): AccessGap | null => {
   }
 };
 
-/** The computer side for one member of one organization, read now. */
+/** The computer side of one action of one member, read now. */
 export const readComputerSide = async (
   deps: ComputerSideDeps,
-  owner: RunOwner,
+  { actionKind, ...owner }: RunOwner & { actionKind: ActionKind },
 ): Promise<ComputerSide> => {
   const accessGap = accessGapOf(await deps.readAccess(owner));
   if (accessGap !== null) {
@@ -445,6 +457,7 @@ export const readComputerSide = async (
   return chooseComputer({
     runners: runners.value,
     openCompletions: open.value,
+    maxOpenCompletions: openCompletionCeiling(actionKind),
   });
 };
 
@@ -488,6 +501,33 @@ export type KeptComputer = {
   computer: (choose: () => Promise<ComputerSide>) => Promise<ComputerSide>;
 };
 
+type ActionComputerDeps = ComputerSideDeps & {
+  session?: KeptComputer | null | undefined;
+};
+
+/**
+ * Whether the member's computer takes this action; with a session, the choice
+ * its request already made, or makes here and keeps.
+ */
+export const actionComputerSide = async (
+  deps: ActionComputerDeps,
+  {
+    actionKind,
+    userId,
+    organizationId,
+  }: ActingMember & { actionKind: ActionKind },
+): Promise<ComputerSide> => {
+  const standing = standingGap({ actionKind, userId });
+  if (standing !== null || userId === null) {
+    return gapSide(standing ?? { type: "no_acting_member" });
+  }
+  const read = async () =>
+    await readComputerSide(deps, { actionKind, userId, organizationId });
+  return deps.session === undefined || deps.session === null
+    ? await read()
+    : await deps.session.computer(read);
+};
+
 type RefusalBeforeStartDeps = ActionPlaceDeps & {
   /**
    * The request's session, when the action runs in this request: its run keeps
@@ -524,17 +564,8 @@ export const refusalBeforeStart = async (
   }
   const place = await decideActionPlace({
     cloud,
-    readComputer: async () => {
-      const standing = standingGap({ actionKind, userId });
-      if (standing !== null || userId === null) {
-        return gapSide(standing ?? { type: "no_acting_member" });
-      }
-      const read = async () =>
-        await readComputerSide(deps, { userId, organizationId });
-      return deps.session === null
-        ? await read()
-        : await deps.session.computer(read);
-    },
+    readComputer: async () =>
+      await actionComputerSide(deps, { actionKind, userId, organizationId }),
   });
   return place.type === "none" ? place.refusal : null;
 };

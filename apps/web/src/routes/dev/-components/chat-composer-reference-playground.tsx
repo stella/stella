@@ -6,6 +6,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import {
@@ -225,7 +226,9 @@ export const ChatComposerReferencePlayground = () => {
             data-playground-section={`chat-composer-reference:${state}`}
             key={state}
           >
-            <h2 className="text-muted-foreground mb-2 text-xs">{state}</h2>
+            <Heading className="mb-2" level={2} tone="muted" variant="note">
+              {state}
+            </Heading>
             <DraftComposer state={state} variant={variant} />
           </section>
         ))}

@@ -375,9 +375,15 @@ describe("shared ratchet scan", () => {
       kinds: readonly string[],
       decisions: readonly string[],
       tools: Readonly<Record<string, string>>,
+      ownPath: readonly string[] = [],
     ) =>
       [
         `export const NOT_YET_OWNED_KINDS = ${JSON.stringify(kinds)} as const;`,
+        `export const OWN_PATH_KINDS = [${ownPath
+          .map(
+            (kind) => `{ kind: ${JSON.stringify(kind)}, file: "f", call: "c" }`,
+          )
+          .join(", ")}] as const;`,
         `const CLOUD_ONLY_DECISIONS = ${JSON.stringify(decisions)} as const;`,
         `export const HAND_WRITTEN_CHAT_TOOLS = { ${Object.entries(tools)
           .map(
@@ -405,6 +411,11 @@ describe("shared ratchet scan", () => {
     expect(allowed(["k"], ["d"], { ...base, c: "web_access" })).toBe(false);
     expect(allowed(["k"], ["d"], { ...base, b: "cloud_only" })).toBe(false);
 
+    // A move to the kinds with a path of their own lowers nothing, and that
+    // list takes no kind the backlog did not hold.
+    expect(measure([], ["d"], base, ["k"])).toEqual(baseline);
+    expect(allowed(["k"], ["d"], base, ["other"])).toBe(false);
+
     // The answer spelled as its value is no harness feature.
     const spelled = scan(
       lists(["k"], ["d"], base).replace("CLOUD_ONLY_CHAT_TOOL", '"cloud_only"'),
@@ -422,6 +433,8 @@ describe("shared ratchet scan", () => {
       lists(["k"], ["d"], base).replace("a: ", "...more, a: "),
       lists(["k"], ["d"], base).replace("CLOUD_ONLY_CHAT_TOOL", "other"),
       lists(["k"], ["d"], base).replace("NOT_YET_OWNED_KINDS", "RENAMED"),
+      lists(["k"], ["d"], base).replace("OWN_PATH_KINDS", "RENAMED"),
+      lists([], ["d"], base, ["k"]).replace('kind: "k"', "kind: k"),
       "",
     ];
     for (const source of unreadable) {
