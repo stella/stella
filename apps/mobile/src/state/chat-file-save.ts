@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
-import { requestApi } from "@/state/api-request";
+import { ApiRequestError, requestApi } from "@/state/api-request";
 
 const savedChatFileSchema = v.object({
   entityId: v.string(),
@@ -12,6 +12,13 @@ const savedChatFileSchema = v.object({
 
 /** Saving copies the file and derives its previews, as an upload does. */
 const CHAT_FILE_SAVE_TIMEOUT_MS = 60_000;
+
+/**
+ * The matter's documents changed during the save. "Try again" is all there is
+ * to do, and the sheet's own translated notice says it, so the server's
+ * English words are left out.
+ */
+const SAVE_CONFLICT_CODE = "conflict";
 
 type SaveChatFileOptions = {
   readonly destinationWorkspaceId: string;
@@ -31,8 +38,8 @@ export const saveChatFile = async ({
   fileId,
   source,
   threadId,
-}: SaveChatFileOptions) =>
-  await requestApi({
+}: SaveChatFileOptions) => {
+  const saved = await requestApi({
     fetch,
     source,
     path: `/v1/chat/threads/${encodeURIComponent(threadId)}/files/${encodeURIComponent(fileId)}/document`,
@@ -40,6 +47,17 @@ export const saveChatFile = async ({
     schema: savedChatFileSchema,
     timeoutMs: CHAT_FILE_SAVE_TIMEOUT_MS,
   });
+  return saved.mapError((error) =>
+    error._tag === "ApiRequestError" && error.code === SAVE_CONFLICT_CODE
+      ? new ApiRequestError({
+          message: error.message,
+          status: error.status,
+          code: error.code,
+          refusal: error.refusal,
+        })
+      : error,
+  );
+};
 
 const chatFileDocumentsSchema = v.object({
   documents: v.array(

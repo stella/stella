@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import type { InferOutput } from "valibot";
 
@@ -1263,6 +1264,27 @@ describe("reading a document's file", () => {
         body: { workspaceId: "matter-2", parentId: null },
       },
     ]);
+  });
+
+  test("a save the matter's changes overtook leaves its words to the sheet, any other refusal says why", async () => {
+    const refusedWith = async (body: { code?: string; message: string }) => {
+      const fetch: Fetch = async () => Response.json(body, { status: 409 });
+      const refused = await saveChatFile({
+        fetch,
+        source: sourceFor(fetch),
+        threadId: "thread-1",
+        fileId: "file-1",
+        destinationWorkspaceId: "matter-2",
+      });
+      return Result.isError(refused) ? refused.error : undefined;
+    };
+    const overtaken = await refusedWith({ code: "conflict", message: "Busy" });
+    expect(overtaken).toMatchObject({ code: "conflict", status: 409 });
+    expect(overtaken).not.toHaveProperty("detail");
+    expect(await refusedWith({ message: "Archived" })).toMatchObject({
+      detail: "Archived",
+      status: 409,
+    });
   });
 
   test("a thread's answers share one read of where its files went, until something is saved", async () => {
