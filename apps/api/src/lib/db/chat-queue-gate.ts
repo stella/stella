@@ -192,16 +192,20 @@ export const releaseRefusalOfPassedMessageOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
-  // audit: skip — releasing a hold changes no stored content; the change of the queue that passed the message is the record
-  await tx
-    .delete(chatQueueHolds)
+  const passed = await tx
+    .select({ threadId: chatQueueHolds.threadId })
+    .from(chatQueueHolds)
     .where(
       and(
         eq(chatQueueHolds.threadId, threadId),
         eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.sendRefused),
         sql`${chatQueueHolds.queuedMessageId} IS DISTINCT FROM ${nextQueuedMessageIdSql(threadId)}`,
       ),
-    );
+    )
+    .limit(1);
+  if (passed.length > 0) {
+    await releaseChatQueueOnTx({ threadId, tx });
+  }
 };
 
 /**
