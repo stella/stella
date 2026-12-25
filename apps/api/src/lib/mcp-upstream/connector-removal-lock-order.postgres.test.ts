@@ -50,7 +50,13 @@ const ISSUER = "https://auth.example.test";
 
 type Client = ReturnType<GatedTestClientScope["openClient"]>;
 
-const seed = async ({ db }: Client) => {
+type SeedOptions = {
+  client: Client;
+  /** Who has a connection, in the order the removal meets them. */
+  connected: readonly ("colleague" | "connecting")[];
+};
+
+const seed = async ({ client: { db }, connected }: SeedOptions) => {
   const scene = {
     connectorId: createSafeId<"mcpConnector">(),
     connectingId: mintAuthProviderId<"user">(),
@@ -100,10 +106,10 @@ const seed = async ({ db }: Client) => {
     registrationResponse: {},
   });
   await db.insert(mcpUserConnections).values(
-    [connectingId, colleagueId].map((userId) => ({
+    connected.map((person) => ({
       organizationId,
       connectorId,
-      userId,
+      userId: person === "colleague" ? colleagueId : connectingId,
       status: "connected" as const,
     })),
   );
@@ -132,6 +138,8 @@ const pidOf = async ({ db }: Client) => {
 const MEMBER_WRITES = [
   {
     name: "starts to connect again",
+    answer: "refused",
+    connected: ["colleague", "connecting"],
     write: async (scene: Scene, safeDb: SafeDb) => {
       const connect = createConnectMcpConnectorHandler({
         discoverMetadata: async () =>
@@ -151,7 +159,7 @@ const MEMBER_WRITES = [
           ),
         curatedOAuthApproval: () => null,
       });
-      await connect.handler(
+      const answer = await connect.handler(
         asTestRaw<Parameters<typeof connect.handler>[0]>({
           params: { slug: scene.slug },
           safeDb,
@@ -165,10 +173,15 @@ const MEMBER_WRITES = [
           route: "/v1/mcp/connectors/:slug/connect" satisfies ApiRoutePath,
         }),
       );
+      return "type" in answer ? answer.type : "refused";
     },
   },
   {
     name: "comes back from the provider",
+    // The state went with the connector.
+    answer: "superseded",
+    // The first connection is a new row, which needs the connector.
+    connected: ["colleague"],
     write: async (scene: Scene, safeDb: SafeDb) => {
       const saved = await saveOAuthConnection({
         safeDb,
@@ -184,14 +197,16 @@ const MEMBER_WRITES = [
         userId: scene.connectingId,
         token: { access_token: "access" },
       });
-      // The state went with the connector.
-      expect(saved.unwrap()).toEqual({ type: "superseded" });
+      return saved.unwrap().type;
     },
   },
   {
     name: "meets an authorization that needs approval",
+    answer: "refused",
+    // The removal waits at the colleague before it reaches this connection.
+    connected: ["colleague", "connecting"],
     write: async (scene: Scene, safeDb: SafeDb) => {
-      await recordMcpAuthorizationReview({
+      const recorded = await recordMcpAuthorizationReview({
         safeDb,
         organizationId: scene.organizationId,
         connectorId: scene.connectorId,
@@ -200,14 +215,20 @@ const MEMBER_WRITES = [
         connection: { type: "mark" },
         recordAuditEvent: auditRecorderDouble(),
       });
+      return recorded.isErr() ? "refused" : "recorded";
     },
   },
-];
+] satisfies {
+  name: string;
+  connected: SeedOptions["connected"];
+  answer: string;
+  write: (scene: Scene, safeDb: SafeDb) => Promise<string>;
+}[];
 
 describe.skipIf(!runPostgresTests)("removing a connector", () => {
   test.each(MEMBER_WRITES)(
     "finishes beside a member who $name",
-    async ({ write }) => {
+    async ({ answer, connected, write }) => {
       await withGatedTestClients(
         databaseUrl ?? panic("DATABASE_URL required"),
         async ({ openClient }) => {
@@ -223,7 +244,7 @@ describe.skipIf(!runPostgresTests)("removing a connector", () => {
             await pidOf(admin),
             await pidOf(worker),
           ];
-          const scene = await seed(setup);
+          const scene = await seed({ client: setup, connected });
           const cancelled: (string | undefined)[] = [];
           const memberDb = createSafeDb(
             markRlsDatabase(worker.db),
@@ -264,7 +285,7 @@ describe.skipIf(!runPostgresTests)("removing a connector", () => {
                   admin.db,
                 ),
             );
-            let written: Promise<void> | undefined;
+            let written: Promise<string> | undefined;
             try {
               await waitForBlockedPid(observer.sql, {
                 waitingPid: adminPid,
@@ -281,7 +302,7 @@ describe.skipIf(!runPostgresTests)("removing a connector", () => {
             }
 
             expect((await removal).unwrap()).toEqual({ slug: scene.slug });
-            await written;
+            expect(await written).toBe(answer);
             expect(cancelled).not.toContain(PG_ERROR.DEADLOCK_DETECTED);
             expect(
               await setup.db.$count(
