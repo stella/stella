@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-billing-settings",
+    "file": "apps/web/src/lib/organization/number-series.ts",
+    "search": "post(command.values, request)",
+    "replace": "post(command.values)",
+    "expect": "a create carries its request key"
+  },
+  {
+    "tag": "@core-document-new",
+    "file": "apps/web/src/features/style-sets/document-composer.tsx",
+    "search": "{ stationery, ...(starter === undefined ? {} : { starter }) },",
+    "replace": "{ stationery },",
+    "expect": "the document opens with its starting text"
+  },
+  {
+    "tag": "@core-markdown-save",
+    "file": "apps/web/src/components/inspector/use-markdown-file-draft.ts",
+    "search": "currentText: draft,",
+    "replace": "currentText: text,",
+    "expect": "the reopened panel continues the unsaved text"
+  },
+  {
+    "tag": "@core-docx-together",
+    "file": "apps/web/src/components/docx/use-docx-session-finish.ts",
+    "search": "        hasSessionChangesRef.current &&\n        !(await publishCollaborationVersion())",
+    "replace": "        !hasSessionChangesRef.current &&\n        !(await publishCollaborationVersion())",
+    "expect": "leaving saves a version"
+  },
+  {
+    "tag": "@core-work-handover",
+    "file": "apps/web/src/components/workspaces/tasks/task-detail-panel.logic.ts",
+    "search": "...(revises && given ? { reason: given } : {}),",
+    "replace": "...(revises && !given ? { reason: given } : {}),",
+    "expect": "the hard deadline moved"
+  },
+  {
+    "tag": "@core-document-bilingual",
+    "file": "apps/web/src/components/translate-document-dialog.tsx",
+    "search": "output: choice === \"translated:ai\" ? \"translated\" : \"bilingual\",",
+    "replace": "output: choice === \"translated:ai\" ? \"translated\" : \"translated\",",
+    "expect": "the file is named after its two columns"
+  }
+]
