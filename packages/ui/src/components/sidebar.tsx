@@ -272,6 +272,8 @@ const Sidebar = ({
         <SheetPopup
           className={cn(
             "bg-sidebar text-sidebar-foreground w-(--sidebar-width)",
+            // From either edge the page stays in sight to tap on.
+            side === "right" && "max-sm:w-(--sidebar-width) max-sm:border-s",
             className,
           )}
           data-mobile="true"

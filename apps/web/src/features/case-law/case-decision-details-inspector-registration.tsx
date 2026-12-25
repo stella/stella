@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { CASE_DECISION_DETAILS_VIEW } from "@/components/inspector/case-decision-details-view";
 import { isCaseDecisionViewPayload } from "@/components/inspector/case-decision-view";
@@ -15,11 +15,7 @@ const LazyCaseDecisionDetailsInspectorView = lazy(async () => {
 
 const CaseDecisionDetailsView = (
   props: InspectorViewRenderProps<CaseDecisionViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyCaseDecisionDetailsInspectorView {...props} />
-  </Suspense>
-);
+) => <LazyCaseDecisionDetailsInspectorView {...props} />;
 
 registerInspectorView<CaseDecisionViewPayload>({
   type: CASE_DECISION_DETAILS_VIEW,

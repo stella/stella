@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -40,12 +40,10 @@ const StatuteRailIcon = ({
 };
 
 const StatuteView = (props: InspectorViewRenderProps<StatuteViewPayload>) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyStatuteInspectorView
-      {...props}
-      key={`${props.tab.id}:${props.tab.payload.findSessionId ?? props.tab.payload.searchQuery ?? ""}`}
-    />
-  </Suspense>
+  <LazyStatuteInspectorView
+    {...props}
+    key={`${props.tab.id}:${props.tab.payload.findSessionId ?? props.tab.payload.searchQuery ?? ""}`}
+  />
 );
 
 // An act tab outlives the decision it was opened from: a reader who follows
