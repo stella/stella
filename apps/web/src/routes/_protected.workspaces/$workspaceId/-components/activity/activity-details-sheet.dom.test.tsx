@@ -1,14 +1,18 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+import type { ResourceType } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import englishMessages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { toSafeId } from "@/lib/safe-id";
+import type { WorkspaceRealtimeQueryAction } from "@/lib/workspace-realtime";
 import type { MatterActivityItem } from "@/lib/workspaces/queries";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
-const { cleanup, fireEvent, render, screen } =
+const { act, cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -20,6 +24,13 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { DEFAULT_MATTER_ACTIVITY_FILTERS, overviewActivityOptions } =
   await import("@/lib/workspaces/queries");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
+const { organizationResourceQueryActions, WORKSPACE_REALTIME_QUERY_ACTION } =
+  await import("@/lib/workspace-realtime");
 const { ActivityDetailsSheet, ActivityPanel, ActivityWorkspaceContext } =
   await import("./activity-panel");
 
@@ -165,27 +176,12 @@ test.each([
   },
 );
 
-test("an empty history leaves only the heading and note, while an empty filter keeps its controls", async () => {
-  const viewer = { userId: "user-1", organizationId: "org-1" };
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
-  });
-  const all = overviewActivityOptions({
-    viewer,
-    workspaceId: WORKSPACE_ID,
-    filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
-  });
-  const tasks = overviewActivityOptions({
-    viewer,
-    workspaceId: WORKSPACE_ID,
-    filters: { ...DEFAULT_MATTER_ACTIVITY_FILTERS, category: "tasks" },
-  });
-  const page = (items: MatterActivityItem[]) => ({
-    pages: [{ items, nextCursor: null, limit: 50 }],
-    pageParams: [all.initialPageParam],
-  });
-  client.setQueryData(all.queryKey, page([]));
-  client.setQueryData(tasks.queryKey, page([]));
+const viewer = {
+  userId: MEMBER_SESSION.user.id,
+  organizationId: MEMBER_SESSION.session.activeOrganizationId,
+};
+
+const mountPanel = async (client: InstanceType<typeof QueryClient>) => {
   const rootRoute = router.createRootRoute({
     component: () => <ActivityPanel workspaceId={WORKSPACE_ID} />,
   });
@@ -197,7 +193,7 @@ test("an empty history leaves only the heading and note, while an empty filter k
     isServer: false,
   });
   await appRouter.load();
-  const mounted = render(
+  return render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -221,6 +217,29 @@ test("an empty history leaves only the heading and note, while an empty filter k
       </IntlProvider>
     </QueryClientProvider>,
   );
+};
+
+test("an empty history leaves only the heading and note, while an empty filter keeps its controls", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const all = overviewActivityOptions({
+    viewer,
+    workspaceId: WORKSPACE_ID,
+    filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
+  });
+  const tasks = overviewActivityOptions({
+    viewer,
+    workspaceId: WORKSPACE_ID,
+    filters: { ...DEFAULT_MATTER_ACTIVITY_FILTERS, category: "tasks" },
+  });
+  const page = (items: MatterActivityItem[]) => ({
+    pages: [{ items, nextCursor: null, limit: 50 }],
+    pageParams: [all.initialPageParam],
+  });
+  client.setQueryData(all.queryKey, page([]));
+  client.setQueryData(tasks.queryKey, page([]));
+  const mounted = await mountPanel(client);
   try {
     const activity = englishMessages.workspaces.overview.activity;
     expect(await screen.findByText(activity.empty)).toBeDefined();
@@ -250,3 +269,70 @@ test("an empty history leaves only the heading and note, while an empty filter k
     client.clear();
   }
 });
+
+type ActivityAnnouncement = {
+  name: string;
+  actions: (
+    client: InstanceType<typeof QueryClient>,
+  ) => WorkspaceRealtimeQueryAction[];
+};
+
+const organizationAnnouncement =
+  (resource: ResourceType): ActivityAnnouncement["actions"] =>
+  (client) =>
+    organizationResourceQueryActions({
+      queryClient: client,
+      organizationId: viewer.organizationId,
+      resources: [resource],
+      owner: captureSessionQueryOwner(client),
+    }).map((action) => ({
+      type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+      ...action,
+    }));
+
+const ANNOUNCEMENTS: ActivityAnnouncement[] = [
+  {
+    name: "a member joins the matter",
+    actions: organizationAnnouncement(RESOURCE_TYPE.WORKSPACE),
+  },
+  {
+    name: "a contact is renamed",
+    actions: organizationAnnouncement(RESOURCE_TYPE.CONTACT),
+  },
+];
+
+for (const { name, actions } of ANNOUNCEMENTS) {
+  test(`the open activity follows when ${name}`, async () => {
+    let shown = "Agreement.pdf";
+    const transport = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          const item = createItem(EVENT_ID);
+          return Response.json({
+            items: [{ ...item, target: { ...item.target, name: shown } }],
+            nextCursor: null,
+            limit: 50,
+          });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const mounted = await mountPanel(client);
+    try {
+      expect(await screen.findAllByText("Agreement.pdf")).not.toEqual([]);
+      shown = "Vilém Souček";
+      await act(async () => {
+        applyWorkspaceRealtimeQueryActions(client, actions(client));
+      });
+      expect(await screen.findAllByText("Vilém Souček")).not.toEqual([]);
+    } finally {
+      mounted.unmount();
+      client.clear();
+      transport.mockRestore();
+    }
+  });
+}

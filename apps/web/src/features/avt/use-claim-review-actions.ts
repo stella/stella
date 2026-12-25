@@ -10,7 +10,7 @@ import {
   predictClaimReview,
   withClaimReviews,
 } from "@/features/avt/claim-review.logic";
-import { verificationRunOptions } from "@/features/avt/queries";
+import { avtKeys, verificationRunOptions } from "@/features/avt/queries";
 import type { SaveState } from "@/features/avt/save-state.logic";
 import { readTargetIds, saveStateOf } from "@/features/avt/save-state.logic";
 import type {
@@ -53,7 +53,8 @@ type BulkVariables = { workspaceId: string; targetIds: ClaimId[] };
  * qualifiers, or whether it needs attention. Governing a record conflict
  * moves the verdict onto the chosen fact, whose standing (no source, held)
  * the claim then carries, and reopening a set-aside claim makes it checkable,
- * so the run is read again; every other event leaves both alone.
+ * so the run is read again, and with it the counts its document and its
+ * history show; every other event leaves them alone.
  */
 const QUALIFIER_READ_AFTER = {
   status: "kept",
@@ -200,7 +201,16 @@ export const useClaimReviewActions = (scope: RunScope) => {
           : withClaimReviews(current, [{ claimId, review }]),
       );
       if (QUALIFIER_READ_AFTER[event.kind] === "reread") {
-        await queryClient.invalidateQueries({ queryKey: runKey });
+        await Promise.all(
+          [
+            runKey,
+            avtKeys.latestAll(scope.workspaceId),
+            avtKeys.historyAll(scope.workspaceId),
+          ].map(
+            async (queryKey) =>
+              await queryClient.invalidateQueries({ queryKey }),
+          ),
+        );
       }
     },
     onError: (error, _variables, context) => rollback(error, context),
