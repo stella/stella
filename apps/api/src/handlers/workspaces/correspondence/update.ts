@@ -6,6 +6,7 @@ import type { CORRESPONDENCE_HANDLING_STATES } from "@stll/api-contract/correspo
 
 import { member } from "@/api/db/auth-schema";
 import { correspondence, workspaceMembers } from "@/api/db/schema";
+import { correspondenceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -29,6 +30,7 @@ const config = {
     "Update supplied handling fields of a matter correspondence record. Omitted fields stay unchanged; null assignee clears assignment.",
   permissions: { workspace: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: correspondenceRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "correspondence",
