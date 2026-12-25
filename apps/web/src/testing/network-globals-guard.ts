@@ -1,19 +1,21 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 
 /**
  * No test file leaves its fake `fetch`, `Response` or `Request` to the next
  * one. Unit test files share a process, so a fake a file does not take back
  * answers for every file after it, which then fails far from the cause. The
- * guard compares at each change of file, puts the real global back and names
- * the file that left the fake.
+ * guard compares at each change of file and puts the real global back; the
+ * end of the run fails with every file that left a fake.
  *
  * A fake a file installs while it loads is its own to use, so the first test
- * of a file reports only what the last test of the file before it left. When
+ * of a file records only what the last test of the file before it left. When
  * the later file installs its own fake while loading, that hides the earlier
- * one: this gap stays.
+ * one: this gap stays. Two files in a row that install the very same imported
+ * fake while loading are not told apart.
  *
- * DOM test files are left alone: each runs with globals of its own, and
- * happy-dom replaces these three for as long as its document is registered.
+ * Nothing is compared while happy-dom is registered: it replaces these three
+ * for as long as its document stands.
  *
  * The test preload installs the guard and owns the lifecycle hooks.
  */
@@ -30,12 +32,11 @@ const leftGlobals: string[] = [];
 // puts it back: it is taken away again, but only the first file is named.
 const namedFakes = new Set<unknown>();
 let runningFile: string | undefined;
+let atFirstTest = realGlobals;
 let atLastTestEnd = realGlobals;
 
-const DOM_TEST_FILE = /\.dom\.test\.tsx?$/u;
-
 const closeFile = () => {
-  if (runningFile === undefined || DOM_TEST_FILE.test(runningFile)) {
+  if (runningFile === undefined || GlobalRegistrator.isRegistered) {
     return;
   }
   for (const [name, value] of readNetworkGlobals()) {
@@ -46,7 +47,11 @@ const closeFile = () => {
     Object.assign(globalThis, { [name]: real });
     if (!namedFakes.has(value)) {
       namedFakes.add(value);
-      leftGlobals.push(`${name}, left by ${runningFile}`);
+      leftGlobals.push(
+        value === atFirstTest.get(name)
+          ? `${name}, already there when ${runningFile} started: it set it while loading, or a file before it did`
+          : `${name}, left by ${runningFile}`,
+      );
     }
   }
 };
@@ -58,7 +63,8 @@ export const markNetworkGlobalsTestStarted = (file: string) => {
   }
   closeFile();
   runningFile = file;
-  atLastTestEnd = readNetworkGlobals();
+  atFirstTest = readNetworkGlobals();
+  atLastTestEnd = atFirstTest;
 };
 
 /** Notes the globals as the running test and its hooks left them. */

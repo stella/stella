@@ -159,9 +159,7 @@ const startFromReadyEnglishCatalog = async () => {
 installTimerGuard();
 
 beforeEach(async () => {
-  // First: what the file before left fails here, before a test uses it.
   markNetworkGlobalsTestStarted(Bun.main);
-  reportLeftNetworkGlobals();
   markTestStarted();
   markTimerTestStarted();
   await configureWaitTimeout();
