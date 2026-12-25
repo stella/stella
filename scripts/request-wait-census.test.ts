@@ -341,6 +341,21 @@ describe("what the census finds", () => {
     ).toMatchObject([{ waits: [45_000] }]);
   });
 
+  test("a limit that a package states, and no wait of the package's own", () => {
+    expect(
+      readTree({
+        "node_modules/@stll/limits/package.json":
+          '{ "name": "@stll/limits", "exports": { ".": "./index.ts" } }',
+        "node_modules/@stll/limits/index.ts": 'export * from "./limits";',
+        "node_modules/@stll/limits/limits.ts":
+          "export const LIMIT_MS = 45_000;\nexport const work = () => ({ timeoutMs: 70_000 });",
+        "handlers/a/routes.ts": 'import a from "./a";\nroutes(a);',
+        "handlers/a/a.ts":
+          'import { LIMIT_MS, work } from "@stll/limits";\nexport default () => work({ timeoutMs: LIMIT_MS });',
+      }),
+    ).toMatchObject([{ id: "handlers/a/a.ts", waits: [45_000] }]);
+  });
+
   test("a timer and a pause", () => {
     expect(waitsIn("setTimeout(done, LIMIT_MS);")).toEqual([45_000]);
     expect(waitsIn("await Bun.sleep(LIMIT_MS);")).toEqual([45_000]);

@@ -36,6 +36,8 @@ const DECLARATION_PROPERTY = "requestTimeoutMs";
 const BUDGET_FACTORY = "createRequestBudget";
 const BUDGET_TYPE = "RequestBudget";
 const MAX_CONSTANT_DEPTH = 8;
+/** Packages of this repository, whose constants a handler may take. */
+const PACKAGE_SCOPE = "@stll/";
 
 type Expression = {
   readonly file: string;
@@ -402,6 +404,7 @@ type SourceTree = {
 
 const createModules = ({ root, alias }: SourceTree) => {
   const modules = new Map<string, Module>();
+  const packageFiles = new Set<string>();
 
   const resolveModule = (from: string, specifier: string) => {
     let base: string | undefined;
@@ -409,12 +412,22 @@ const createModules = ({ root, alias }: SourceTree) => {
       base = path.join(root, specifier.slice(alias.length));
     } else if (specifier.startsWith(".")) {
       base = path.resolve(path.dirname(from), specifier);
+    } else if (specifier.startsWith(PACKAGE_SCOPE)) {
+      base = Bun.resolveSync(specifier, path.dirname(from));
     }
-    return base === undefined
-      ? undefined
-      : [base, `${base}.ts`, `${base}.tsx`].find(
-          (file) => /\.tsx?$/u.test(file) && existsSync(file),
-        );
+    const target =
+      base === undefined
+        ? undefined
+        : [base, `${base}.ts`, `${base}.tsx`].find(
+            (file) => /\.tsx?$/u.test(file) && existsSync(file),
+          );
+    if (
+      target !== undefined &&
+      (packageFiles.has(from) || specifier.startsWith(PACKAGE_SCOPE))
+    ) {
+      packageFiles.add(target);
+    }
+    return target;
   };
 
   const load = (file: string): Module => {
@@ -460,7 +473,10 @@ const createModules = ({ root, alias }: SourceTree) => {
     load(file).declarations.get(name) ??
     panic(`${file} does not declare ${name}`);
 
-  return { load, locate, declarationOf };
+  /** A package states limits; the waits themselves are the tree's own. */
+  const isOfPackage = (file: string) => packageFiles.has(file);
+
+  return { load, locate, declarationOf, isOfPackage };
 };
 
 type Modules = ReturnType<typeof createModules>;
@@ -556,7 +572,7 @@ export const createRequestWaitCensus = ({
   readonly stopAt: readonly string[];
 }) => {
   const modules = createModules(tree);
-  const { load, locate, declarationOf } = modules;
+  const { load, locate, declarationOf, isOfPackage } = modules;
   const evaluate = createLimitReader(modules);
   const relative = (file: string) => repoRelativePath(tree.root, file);
 
@@ -571,7 +587,7 @@ export const createRequestWaitCensus = ({
   const reachable = new Map<string, Reached>();
   const reach = (reference: Reference): Reached | undefined => {
     const target = locate(reference);
-    if (target === undefined) {
+    if (target === undefined || isOfPackage(target.file)) {
       return undefined;
     }
     const file = relative(target.file);
