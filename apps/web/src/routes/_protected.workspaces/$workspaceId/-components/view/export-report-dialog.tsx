@@ -19,6 +19,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import {
   Select,
@@ -33,9 +34,9 @@ import { stellaToast } from "@stll/ui/toast";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import type { TranslationKey } from "@/i18n/types";
 import {
-  isCurrentStorageOwner,
-  storageOwner,
-} from "@/lib/account/user-scoped-storage";
+  captureSessionQueryOwner,
+  isObservedSessionQueryOwner,
+} from "@/lib/account/auth-query-owner";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -167,7 +168,6 @@ export const ExportReportControl = ({
           scope: { type: "handler", handlerId: `report-export.track.${mode}` },
         }),
       );
-    onOpenChange(false);
   };
 
   return (
@@ -226,6 +226,20 @@ const DELIVERY_MODES = [
   labelKey: TranslationKey;
 }[];
 
+type OfferedTemplates = {
+  builtins: readonly { key: string }[];
+  stored: readonly { id: string }[];
+};
+
+const firstTemplateValue = ({ builtins, stored }: OfferedTemplates) => {
+  const builtin = builtins.at(0);
+  if (builtin) {
+    return `${BUILTIN_PREFIX}${builtin.key}`;
+  }
+  const storedTemplate = stored.at(0);
+  return storedTemplate ? `${STORED_PREFIX}${storedTemplate.id}` : null;
+};
+
 type ExportReportDialogBodyProps = Omit<
   ExportReportDialogProps,
   "open" | "onOpenChange"
@@ -242,6 +256,7 @@ const ExportReportDialogBody = ({
   const analytics = useAnalytics();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
   const activeOrganizationId = useRouteContext({
     from: "/_protected",
     select: (context) => context.user.activeOrganizationId,
@@ -281,18 +296,8 @@ const ExportReportDialogBody = ({
 
   // Derive the selected value during render (Rule 1): default to the first
   // built-in (Due Diligence Report) until the user picks, no effect needed.
-  const firstOption = (() => {
-    const builtin = builtins.at(0);
-    if (builtin) {
-      return `${BUILTIN_PREFIX}${builtin.key}`;
-    }
-    const storedTemplate = stored.at(0);
-    if (storedTemplate) {
-      return `${STORED_PREFIX}${storedTemplate.id}`;
-    }
-    return null;
-  })();
-  const resolvedValue = templateValue ?? firstOption;
+  const resolvedValue =
+    templateValue ?? firstTemplateValue({ builtins, stored });
 
   const selectedName = (() => {
     if (!resolvedValue) {
@@ -310,7 +315,7 @@ const ExportReportDialogBody = ({
 
   const submitRequest = async (request: ReportExportRequest) => {
     const capture = reportExportCaptureOptions(request);
-    const owner = storageOwner();
+    const owner = captureSessionQueryOwner(queryClient);
     setSubmission({ type: "submitting" });
     const result = await Result.tryPromise(async () => {
       const response = await api
@@ -321,7 +326,7 @@ const ExportReportDialogBody = ({
       }
       return { status: "success" as const, data: unwrapApiResponse(response) };
     });
-    if (!isCurrentStorageOwner(owner)) {
+    if (!isObservedSessionQueryOwner(queryClient, owner)) {
       return;
     }
     setSubmission({ type: "ready" });
@@ -355,6 +360,10 @@ const ExportReportDialogBody = ({
     }
 
     onStarted(result.value.data.exportId, request.mode);
+    // The dialog may have been closed, and opened again, in the meantime.
+    if (isMounted()) {
+      onClose();
+    }
   };
 
   const handleSubmit = async () => {
@@ -397,7 +406,7 @@ const ExportReportDialogBody = ({
     if (selectedBuiltinKey === null) {
       return;
     }
-    const owner = storageOwner();
+    const owner = captureSessionQueryOwner(queryClient);
     const result = await Result.tryPromise(
       async () =>
         await customizeSubmit.run({
@@ -412,7 +421,7 @@ const ExportReportDialogBody = ({
         }),
     );
 
-    if (!isCurrentStorageOwner(owner)) {
+    if (!isObservedSessionQueryOwner(queryClient, owner)) {
       return;
     }
     if (Result.isError(result)) {
@@ -440,6 +449,10 @@ const ExportReportDialogBody = ({
       type: "success",
       title: t("workspaces.views.reportExport.customized"),
     });
+    // A dialog closed while the copy was made leaves the page as it is.
+    if (!isMounted()) {
+      return;
+    }
     onClose();
     const navigation = await Result.tryPromise(
       async () => await navigate({ to: "/knowledge/templates" }),
