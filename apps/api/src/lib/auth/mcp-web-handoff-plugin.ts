@@ -18,7 +18,10 @@ import {
   webHandoffFailure,
 } from "@/api/lib/auth/mcp-web-handoff";
 import { MCP_HANDOFF_REDEEM_PATH } from "@/api/lib/auth/mcp-web-handoff-paths";
-import { completeHandoffSession } from "@/api/lib/auth/mcp-web-handoff-session";
+import {
+  completeHandoffSession,
+  createHandoffAuthTransaction,
+} from "@/api/lib/auth/mcp-web-handoff-session";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -198,6 +201,7 @@ export const createMcpWebHandoffPlugin = ({
                   organizationName: grant.organizationName,
                 });
               }
+              const authTransaction = createHandoffAuthTransaction();
               const consumed = await currentService.consume({
                 code,
                 path: canonical,
@@ -210,6 +214,7 @@ export const createMcpWebHandoffPlugin = ({
                     : null,
                 complete: async (completionContext) =>
                   await completeHandoffSession({
+                    authTransaction,
                     ctx,
                     completionContext,
                     existing,
@@ -221,6 +226,7 @@ export const createMcpWebHandoffPlugin = ({
               if (!consumed) {
                 return await refuse("unavailable");
               }
+              await authTransaction.runCommittedHooks();
               return ctx.json({ status: "redeemed" as const });
             },
             catch: webHandoffFailure(
@@ -231,7 +237,7 @@ export const createMcpWebHandoffPlugin = ({
           if (Result.isOk(outcome)) {
             return outcome.value;
           }
-          // Rollback must also discard cookies and endpoint state prepared for the uncommitted session.
+          // A rollback or a refusing session hook must also discard the prepared cookies and endpoint state.
           ctx.responseHeaders.delete("set-cookie");
           for (const cookie of originalCookies) {
             ctx.responseHeaders.append("set-cookie", cookie);
