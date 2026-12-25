@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
+import { CELL_OPEN } from "@/api/handlers/workspaces/cells/translate-marks";
 import type {
   dispositionSchema,
   formattedTranslationSchema,
@@ -20,7 +21,10 @@ const OPENING_MARKER = /\[\[stella-translation:[^\]]+\]\]/gu;
 /** Long enough for a person to leave the page while the job still runs. */
 const TRANSLATION_DELAY_MS = 3000;
 
-/** Each text with its language in front, such as `[DE] The rent is due.` */
+/**
+ * Each text with its language in front, such as `[DE] The rent is due.`, or
+ * `DE: The rent is due.` for an answer in a table.
+ */
 export const mockTranslatedSegments = (request: string) => {
   const target = TARGET.exec(request)?.groups?.["target"];
   const start = request.lastIndexOf(SEGMENTS);
@@ -37,12 +41,14 @@ export const mockTranslatedSegments = (request: string) => {
         : [
             {
               id: line.slice(0, separator),
-              text: line
-                .slice(separator + 2)
-                .replaceAll(
-                  OPENING_MARKER,
-                  (marker) => `${marker}[${target}] `,
-                ),
+              text: line.slice(separator + 2).replaceAll(
+                OPENING_MARKER,
+                // A table answer must keep its bracket marks as they are.
+                (marker) =>
+                  marker === CELL_OPEN
+                    ? `${marker}${target}: `
+                    : `${marker}[${target}] `,
+              ),
             },
           ];
     });
