@@ -1022,6 +1022,19 @@
   "session": {
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
+    "noOrganization": {
+      "description": "Jūsų tekstas vis dar čia. Jei jo reikia, nukopijuokite jį prieš tęsdami.",
+      "title": "Šiame puslapyje nebegalite nieko išsaugoti"
+    },
+    "otherOrganization": {
+      "continueIn": "Tęsti organizacijoje {organization}",
+      "stillShown": "Šis puslapis vis dar priklauso organizacijai {organization}. Tai, ką įvedėte, lieka čia. Norėdami toliau joje dirbti, persijunkite atgal.",
+      "switchBack": "Persijungti atgal",
+      "switchBackFailed": "Nepavyko persijungti atgal",
+      "title": "Šioje naršyklėje dabar atidaryta kita organizacija",
+      "unsaved": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje.",
+      "unsavedUntilSwitchBack": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje. Norėdami tai išsaugoti, persijunkite atgal į organizaciją {organization} ir išsaugokite dar kartą."
+    },
     "rateLimitExceeded": "Per daug bandymų. Bandykite dar kartą vėliau.",
     "reauthenticationRequired": "Norėdami tęsti šį veiksmą, prisijunkite iš naujo.",
     "signIn": "Prisijungti",
@@ -1034,7 +1047,8 @@
       "setUp": "Nustatyti dviejų veiksnių autentifikavimą",
       "setupRequiredDescription": "Ši organizacija reikalauja dviejų veiksnių autentifikavimo. Norėdami tęsti, nustatykite autentifikavimo programėlę. Kitoms jūsų organizacijoms tai neturi įtakos.",
       "setupRequiredTitle": "Reikalingas dviejų veiksnių autentifikavimas"
-    }
+    },
+    "unfinishedWork": "Išsaugojimas arba įkėlimas šiame puslapyje nebuvo baigtas. Jei išeisite dabar, galite prarasti neišsaugotą darbą."
   },
   "success": {
     "aiConfigDeleted": "DI konfigūracija pašalinta",

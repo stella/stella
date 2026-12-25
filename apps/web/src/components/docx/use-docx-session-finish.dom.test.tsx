@@ -18,7 +18,7 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { APIError } = await import("@/lib/errors/api");
-const { setPageMember } = await import("@/lib/account/page-member");
+const { expectSession } = await import("@/lib/errors/session-expired");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
@@ -37,7 +37,7 @@ const captureError = jest.spyOn(noopAnalytics, "captureError");
 afterEach(() => {
   cleanup();
   captureError.mockClear();
-  setPageMember(null);
+  expectSession(false);
   resetUserErrorReportDedupeForTests();
 });
 afterAll(unregisterDomEnvironment);
@@ -133,7 +133,7 @@ const renderUnchangedDesktopSession = (
   );
 
 test("a release the expired session refused asks to sign in and reports nothing", async () => {
-  setPageMember({ userId: "member-a", organizationId: "org-x" });
+  expectSession(true);
   const addToast = jest.spyOn(stellaToast, "add");
   const { onClose, result } = renderUnchangedDesktopSession(
     new APIError({ status: 401, message: "Unauthorized" }),

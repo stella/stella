@@ -2,10 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { panic } from "better-result";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
-import {
-  browserControlCommandJsonSchema,
-  browserControlResultJsonSchema,
-} from "@stll/api-contract/browser-control-json-schema";
+import { CHAT_PAGE_TOOLS } from "@stll/api-contract/chat-page-tools";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import {
@@ -73,11 +70,8 @@ export const createBrowserExtensionTool = ({
   const stopper = createTurnStopper();
 
   const tool = toolDefinition({
-    name: BROWSER_CONTROL_TOOL_NAME,
+    ...CHAT_PAGE_TOOLS[BROWSER_CONTROL_TOOL_NAME],
     description: "Execute an approved command in the stella Chrome extension.",
-    inputSchema: browserControlCommandJsonSchema,
-    outputSchema: browserControlResultJsonSchema,
-    needsApproval: true,
   }).client(async (input, executionContext) => {
     const toolCallId = executionContext?.toolCallId;
     if (toolCallId === undefined) {

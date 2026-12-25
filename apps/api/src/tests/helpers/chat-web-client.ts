@@ -482,6 +482,8 @@ export type WebChatClient = {
  *  active (`chat-query-contract.ts`). */
 export type WebChatContext = {
   getActiveSkill: () => { skillId?: string; skillName: string } | undefined;
+  /** The place and level the composer has picked; its default without one. */
+  getRunTarget?: () => ChatRunTarget;
 };
 
 /** What every surface that sends gives its runtime (`ChatSurfaceContext`):

@@ -18,7 +18,8 @@ import {
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { usePulse } from "@/hooks/use-pulse";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { authClient, HTTP_TOO_MANY_REQUESTS } from "@/lib/auth-client";
+import { authClient } from "@/lib/auth-client";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";

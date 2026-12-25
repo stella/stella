@@ -437,6 +437,7 @@ describe("the served snapshot oracle", () => {
 
     expect(
       findUnservedSnapshotMessages({
+        answerId: null,
         chunks: [snapshot],
         served: [served],
       }).map(({ oracle }) => oracle),
@@ -446,10 +447,26 @@ describe("the served snapshot oracle", () => {
   test("passes a snapshot that carries the history as served", async () => {
     expect(
       findUnservedSnapshotMessages({
+        answerId: null,
         chunks: await presented(),
         served: [served],
       }),
     ).toEqual([]);
+  });
+
+  test("passes the engine's copy of the turn's own answer, and of no other message", () => {
+    const chunks = [buildEngineSnapshot([asEngineHolds])];
+    const oraclesFor = (answerId: string) =>
+      findUnservedSnapshotMessages({
+        answerId,
+        chunks,
+        served: [served],
+      }).map(({ oracle }) => oracle);
+
+    expect(oraclesFor(served.id)).toEqual([]);
+    expect(oraclesFor("another-answer")).toEqual([
+      CHAT_ORACLE.wireSnapshotServed,
+    ]);
   });
 
   const snapshotIds = (chunks: readonly StreamChunk[]) =>
@@ -478,6 +495,7 @@ describe("the served snapshot oracle", () => {
     async (field) => {
       expect(
         findUnservedSnapshotMessages({
+          answerId: null,
           chunks: await presented(),
           served: [{ ...served, [field]: "differs" }],
         }).map(({ oracle }) => oracle),
