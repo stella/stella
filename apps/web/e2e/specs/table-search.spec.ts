@@ -6,6 +6,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiPut, apiStatus, apiUploadDocx } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { globalSearchInput } from "../helpers/global-search";
 import {
   expectSavedView,
   openSavedView,
@@ -452,7 +453,7 @@ test.describe("find in table", () => {
     // surface is reachable, so the press is left alone and the browser's own
     // find still opens.
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByRole("combobox").first()).toBeVisible({
+    await expect(globalSearchInput(page)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
 
@@ -463,7 +464,7 @@ test.describe("find in table", () => {
     );
 
     const searchDialog = page.getByRole("dialog");
-    await expect(searchDialog.getByRole("combobox").first()).toBeVisible();
+    await expect(globalSearchInput(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(searchDialog).toBeHidden();
 

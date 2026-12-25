@@ -18,6 +18,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { ScanSearchIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -101,6 +102,7 @@ import {
   DocumentPageFrame,
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
+import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -283,6 +285,7 @@ function RouteComponentInner({
 }) {
   const [activeFieldId, setActiveFieldId] = useState(initialFieldId);
   const fieldId = activeFieldId;
+  const panel = routeApi.useSearch({ select: (s) => s.panel });
   const t = useTranslations();
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const canCreateEntity = usePermissions({ entity: ["create"] });
@@ -619,6 +622,39 @@ function RouteComponentInner({
   const officeViewerFormat = getNativeOfficeViewerFormat(activeMimeType);
   const filePropertyId =
     activeFileField?.propertyId ?? resolvedVersionFile?.propertyId;
+  // The button steps aside while the review it leads to is on screen.
+  const reviewOnScreen = useInspectorTabsStore(
+    ({ activeId, minimized, tabs }) =>
+      !minimized &&
+      activeId === fieldId &&
+      tabs.some(
+        (tab) =>
+          tab.id === fieldId && tab.type === "pdf" && tab.facet === "playbook",
+      ),
+  );
+  // Reopens the document's panel when it was closed or put away, so the button
+  // always leads to the review.
+  const openReview = () => {
+    if (filePropertyId === undefined || activeMimeType === undefined) {
+      return;
+    }
+    const inspector = useInspectorTabsStore.getState();
+    inspector.openFileForEntity({
+      id: fieldId,
+      entityId,
+      label: activeFileLabel,
+      fileName: activeFileLabel,
+      workspaceId,
+      mimeType: activeMimeType,
+      pdfFileId: activePdfFileId,
+      propertyId: filePropertyId,
+      metadataLane: "expanded",
+      facet: "playbook",
+    });
+    // An open tab of this document stays behind another file until activated.
+    inspector.setActive(fieldId);
+    inspector.setFileFacet(fieldId, "playbook", { pulse: true });
+  };
   const useDocxBrowserEditor = shouldUseDocxBrowserEditor({
     isDocxFile,
     hasFilePropertyId: filePropertyId !== undefined,
@@ -723,23 +759,41 @@ function RouteComponentInner({
             <PdfSignRequiredDialog flow={editorPdfSignFlow} />
           )}
           {filePropertyId && activeMimeType !== undefined && (
-            <InspectorFileOpenLifecycle
-              entityId={entityId}
-              // In the swapped arrangement the inspector is where the document is
-              // read, so the tab opens on its preview rather than its metadata; in
-              // the margin arrangement it is where the findings are.
-              facet={inspectorFacet}
-              fieldId={fieldId}
-              fileLabel={activeFileLabel}
-              // No `pane` here: the arrangement decides which slot reads the
-              // document, never which document is open, and keying on it
-              // reopened the inspector tab (a fresh `renderId`) on every swap.
-              key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
-              mimeType={activeMimeType}
-              pdfFileId={activePdfFileId}
-              propertyId={filePropertyId}
-              workspaceId={workspaceId}
-            />
+            <>
+              <InspectorFileOpenLifecycle
+                entityId={entityId}
+                // In the swapped arrangement the inspector is where the document is
+                // read, so the tab opens on its preview rather than its metadata; in
+                // the margin arrangement it is where the findings are.
+                facet={inspectorFacet}
+                fieldId={fieldId}
+                fileLabel={activeFileLabel}
+                // No `pane` here: the arrangement decides which slot reads the
+                // document, never which document is open, and keying on it
+                // reopened the inspector tab (a fresh `renderId`) on every swap.
+                key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
+                mimeType={activeMimeType}
+                pdfFileId={activePdfFileId}
+                propertyId={filePropertyId}
+                workspaceId={workspaceId}
+              />
+              {/* After the file is registered, which picks a panel of its own. */}
+              <DocumentPanelFacet
+                fieldId={fieldId}
+                onShown={() => {
+                  detached(
+                    navigate({
+                      // The page stays, and with it whatever is open on it.
+                      ignoreBlocker: true,
+                      replace: true,
+                      search: (prev) => ({ ...prev, panel: undefined }),
+                    }),
+                    "document.navigate",
+                  );
+                }}
+                panel={panel}
+              />
+            </>
           )}
           <Dialog
             onOpenChange={setDocxLatestVersionDialogOpen}
@@ -888,15 +942,28 @@ function RouteComponentInner({
                     currentPage={pageNumber}
                     downloadRenditions={downloadRenditions}
                     extraControls={
-                      <TranslateDocumentDialog
-                        disabled={!canCreateEntity}
-                        entityId={entityId}
-                        entityVersionKey={entity.currentVersionId}
-                        fieldId={fieldId}
-                        isDocx
-                        viewId={viewId}
-                        workspaceId={workspaceId}
-                      />
+                      <>
+                        <TranslateDocumentDialog
+                          disabled={!canCreateEntity}
+                          entityId={entityId}
+                          entityVersionKey={entity.currentVersionId}
+                          fieldId={fieldId}
+                          isDocx
+                          viewId={viewId}
+                          workspaceId={workspaceId}
+                        />
+                        {!reviewOnScreen && (
+                          <Button
+                            className="ms-1"
+                            onClick={openReview}
+                            size="sm"
+                            variant="outline"
+                          >
+                            <ScanSearchIcon className="me-1 size-3.5" />
+                            {t("inspector.review.title")}
+                          </Button>
+                        )}
+                      </>
                     }
                     fieldId={fieldId}
                     file={activeFile}

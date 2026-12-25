@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ReviewFinding } from "@/components/ai-suggestions/document-review-queries";
+import { POSITION_SEVERITIES } from "@stll/api-contract/document-review";
+
+import { REVIEW_DECISION } from "@/components/ai-suggestions/document-review-queries";
+import type {
+  ReviewFinding,
+  ReviewVerdict,
+} from "@/components/ai-suggestions/document-review-queries";
 import type {
   PinnedPosition,
   RestoredReviewFinding,
@@ -11,11 +17,16 @@ import {
   buildRunSummarySentence,
   decisionLabel,
   firstSentence,
+  groupByWeight,
+  groupUnflagged,
   isReviewDeviation,
   isUndecidedDeviation,
+  nextOpenFinding,
   sortReviewResultItems,
+  summarizeReviewVerdict,
   tallyReviewFlags,
 } from "@/components/inspector/playbook-review-results.logic";
+import { keysOf } from "@/lib/arrays";
 import { toSafeId } from "@/lib/safe-id";
 
 const position = (
@@ -141,6 +152,114 @@ describe("what counts as a deviation", () => {
     });
     expect(item !== undefined && isReviewDeviation(item)).toBe(true);
     expect(item !== undefined && isUndecidedDeviation(item)).toBe(false);
+  });
+});
+
+describe("reading a review from its verdict", () => {
+  // Every combination a finding can arrive in, so the counts and the groups
+  // are checked against each other rather than against one chosen example.
+  const VERDICT_FLAGGED = {
+    compliant: false,
+    fallback: true,
+    deviation: true,
+    missing: true,
+    additional: false,
+    "not-applicable": false,
+  } as const satisfies Record<ReviewVerdict, boolean>;
+  const every = POSITION_SEVERITIES.flatMap((severity) =>
+    [...keysOf(VERDICT_FLAGGED), null].flatMap((verdict) =>
+      Object.values(REVIEW_DECISION).map((decision) => ({
+        severity,
+        verdict,
+        decision,
+      })),
+    ),
+  );
+  const items = buildReviewResultItems({
+    positions: [position("position-1")],
+    findings: every.map(({ severity, verdict, decision }, index) =>
+      row(`0198f2c4-1e55-7c31-9a10-3b1d2f4c${5000 + index}`, {
+        decision,
+        finding: { severity, verdict },
+      }),
+    ),
+  });
+
+  test("counts what is open, what is serious and what was never judged", () => {
+    const flagged = every.filter(
+      ({ verdict }) => verdict !== null && VERDICT_FLAGGED[verdict],
+    );
+    const open = flagged.filter(
+      ({ decision }) => decision === REVIEW_DECISION.OPEN,
+    );
+    expect(summarizeReviewVerdict(items)).toEqual({
+      flagged: flagged.length,
+      answered: flagged.length - open.length,
+      open: open.length,
+      serious: open.filter(
+        ({ severity }) => severity === "blocker" || severity === "high",
+      ).length,
+      matching: every.filter(({ verdict }) => verdict === "compliant").length,
+      unjudged: every.filter(({ verdict }) => verdict === null).length,
+    });
+  });
+
+  test("only a compliant point counts as a match, and none is dropped", () => {
+    const unflagged = items.filter((item) => !isReviewDeviation(item));
+    const { matching, other, unjudged } = groupUnflagged(unflagged);
+    expect(matching).toHaveLength(summarizeReviewVerdict(items).matching);
+    expect(new Set(other.map((item) => item.finding.verdict))).toEqual(
+      new Set(["additional", "not-applicable"]),
+    );
+    expect(new Set([...matching, ...other, ...unjudged])).toEqual(
+      new Set(unflagged),
+    );
+  });
+
+  test("the headings hold every finding, in the order it was given", () => {
+    const groups = groupByWeight(items);
+    expect(groups.map((group) => group.weight)).toEqual([
+      "serious",
+      "smaller",
+      "unflagged",
+    ]);
+    expect(
+      new Set(groups.flatMap((group) => group.items.map((item) => item.id)))
+        .size,
+    ).toBe(items.length);
+    for (const group of groups) {
+      const places = group.items.map((item) => items.indexOf(item));
+      expect(places).toEqual(places.toSorted((a, b) => a - b));
+    }
+  });
+
+  test("answering one after another reaches every open finding once", () => {
+    let current = [...items];
+    let reading = current.find(isUndecidedDeviation) ?? null;
+    const read: string[] = [];
+    while (reading !== null && read.length <= items.length) {
+      const { id } = reading;
+      read.push(id);
+      const next = nextOpenFinding(current, id);
+      current = current.map((item) =>
+        item.id === id ? { ...item, decision: REVIEW_DECISION.ACCEPTED } : item,
+      );
+      reading = next;
+    }
+    expect(read).toEqual(
+      items.filter(isUndecidedDeviation).map(({ id }) => id),
+    );
+    expect(summarizeReviewVerdict(current).open).toBe(0);
+  });
+
+  test("after the last finding it returns to one skipped above", () => {
+    const open = items.filter(isUndecidedDeviation);
+    const last = open.at(-1);
+    expect(last).toBeDefined();
+    if (last !== undefined) {
+      expect(nextOpenFinding(open, last.id)?.id).toBe(open[0]?.id);
+      expect(nextOpenFinding([last], last.id)).toBeNull();
+    }
   });
 });
 
@@ -356,14 +475,10 @@ describe("what a history row says a run was measured against", () => {
 
 describe("how a decided finding is labelled", () => {
   test("accepting reads as accepted", () => {
-    expect(decisionLabel("accepted")).toBe(
-      "inspector.review.decisions.accepted",
-    );
+    expect(decisionLabel("accepted")).toBe("inspector.review.answered.issue");
   });
 
   test("dismissing reads as dismissed", () => {
-    expect(decisionLabel("dismissed")).toBe(
-      "inspector.review.decisions.dismissed",
-    );
+    expect(decisionLabel("dismissed")).toBe("inspector.review.dismissFinding");
   });
 });

@@ -76,3 +76,14 @@ export const refusedByAnEmptyList = (): void => {
   expect(links.length).toBe(1);
   expect(links.some(({ isOutdated }) => !isOutdated)).toBe(true);
 };
+
+export const readOnce = async (): Promise<void> => {
+  // MUST flag: the row may appear a moment later.
+  // oxlint-disable-next-line e2e-proven-presence/no-one-shot-read -- fixture: the page is read once
+  expect(await row.count()).toBe(1);
+};
+
+export const askedAgain = async (): Promise<void> => {
+  // expect-clean: e2e-proven-presence/no-one-shot-read
+  await expect(row).toHaveCount(1);
+};

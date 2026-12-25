@@ -46,6 +46,7 @@ const { toSafeId } = await import("@/lib/safe-id");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { createRecordedState } = await import("@/testing/recorded-state");
 
 afterEach(async () => {
   mock.restore();
@@ -279,31 +280,23 @@ const Composer = ({
 
 test("the first message of a new chat, refused before it is stored, goes back into the chat's composer, and is answered when sent again", async () => {
   const server = serve([]);
-  let composer: ChatEditorController | undefined;
+  const composer = createRecordedState<ChatEditorController>("The composer");
   const page = await openChatThreadDomPage({
     organizationId: ORGANIZATION_ID,
-    renderComposer: () => (
-      <Composer
-        onController={(controller) => {
-          composer = controller;
-        }}
-      />
-    ),
+    renderComposer: () => <Composer onController={composer.record} />,
     threadId: THREAD_ID,
     routeHandoff: {
       content: REFUSED_TEXT,
       id: toSafeId<"chatMessage">(REFUSED_ID),
     },
   });
-  const composerText = () => composer?.editor?.getText() ?? "";
 
   // Sent from the landing page before this page existed, refused before
   // anything of it was stored: the composer holds it, the transcript does
   // not.
-  await waitFor(() => {
-    if (composerText() !== REFUSED_TEXT) {
-      panic("The refused message is not back in the composer yet");
-    }
+  await composer.read(({ editor }) => {
+    expect(editor?.getText()).toBe(REFUSED_TEXT);
+    return true;
   });
   const { container } = page.view;
   const shownIds = () => page.session().messages.map(({ id }) => id);

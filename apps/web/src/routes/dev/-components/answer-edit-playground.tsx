@@ -3,6 +3,8 @@ import { useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import { Heading } from "@stll/ui/heading";
+
 import type { AnswerEditProposal } from "@/features/chat/answer-edit/answer-edit-api";
 import {
   AnswerEditNotice,
@@ -112,7 +114,9 @@ export const AnswerEditPlayground = () => {
                 data-answer-edit-state={status}
                 className="bg-popover text-popover-foreground space-y-3 rounded-md border p-3 shadow-md"
               >
-                <h2 className="text-muted-foreground text-xs">{status}</h2>
+                <Heading level={2} tone="muted" variant="note">
+                  {status}
+                </Heading>
                 {(() => {
                   switch (status) {
                     case "instruction":

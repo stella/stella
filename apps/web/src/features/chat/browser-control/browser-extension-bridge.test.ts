@@ -14,6 +14,7 @@ import {
 import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { buildSendRequestBody } from "@/features/chat/chat-runtime";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { createUuid } from "@/lib/uuid";
@@ -773,7 +774,7 @@ describe("the bridge outlives every chat surface", () => {
   const sendBody = () => {
     const threadId = toChatThreadId("thread-new");
     return buildSendRequestBody({
-      context: {},
+      context: CLOUD_CHAT_SURFACE,
       key: { scope: "global", threadId },
       messages: [
         {

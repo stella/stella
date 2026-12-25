@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Uspořádat soubory",
       "actionSelected": "Uspořádat vybrané ({count, number})",
-      "aiUnavailable": "Návrhy AI se nepodařilo vygenerovat. Zkontrolujte nastavení AI a zkuste to znovu.",
       "apply": "Použít změny",
       "applying": "Reorganizuji soubory…",
       "collapseFolder": "Sbalit složku",
@@ -1109,6 +1108,7 @@
       "addingMember": "Přidává se člen…",
       "alreadyOnMatter": "Již je v tomto spisu",
       "noMembersFound": "Nebyli nalezeni žádní členové",
+      "noOneLeftToAdd": "Ve vaší organizaci není nikdo další, koho by šlo přidat.",
       "removeMemberConfirm": "Odebrat tohoto člena ze spisu?",
       "selectMemberToAdd": "Vyberte člena, kterého chcete přidat."
     },
