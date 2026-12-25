@@ -162,10 +162,9 @@ test(
 
       // The comparison is kept, but the person never gets the first reply.
       let savedReplyLost = false;
+      const comparePath = `/v1/documents/${workspace.id}/document/${entityId}/compare`;
       await page.route(
-        ({ pathname }) =>
-          pathname.replace(/\/$/u, "") ===
-          `/v1/documents/${workspace.id}/document/${entityId}/compare`,
+        ({ pathname }) => pathname.replace(/\/$/u, "") === comparePath,
         async (route) => {
           if (savedReplyLost || route.request().method() !== "POST") {
             await route.fallback();
@@ -190,7 +189,19 @@ test(
         "the person hears that the reply is missing",
       ).toBeVisible(ready);
       expect(savedReplyLost).toBe(true);
-      await save.click(ready);
+      // The first save already stored the comparison: only its own reply tells
+      // that the repeated one is done.
+      const [repeated] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname.replace(/\/$/u, "") ===
+              comparePath,
+          ready,
+        ),
+        save.click(ready),
+      ]);
+      expect(repeated.ok()).toBe(true);
       await expect
         .poll(
           async () =>
