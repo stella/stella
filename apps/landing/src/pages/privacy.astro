@@ -125,7 +125,7 @@ const sections = [
           <p class="text-xs font-medium uppercase tracking-wider" style="color: var(--foreground); opacity: 0.5">
             Legal
           </p>
-          <h1 class="mt-3 font-display text-4xl font-medium tracking-tight sm:text-5xl">
+          <h1 class="mt-3 text-4xl font-light tracking-tight sm:text-5xl">
             Privacy Policy
           </h1>
           <p class="mt-5 max-w-xl text-base leading-relaxed" style="color: var(--muted-foreground)">
@@ -157,7 +157,7 @@ const sections = [
         <div class="space-y-10">
           {sections.map((section) => (
             <section>
-              <h2 class="font-display text-xl font-medium tracking-tight">{section.title}</h2>
+              <h2 class="text-xl font-medium tracking-tight">{section.title}</h2>
               <div class="mt-3 space-y-3 text-sm leading-[1.8]" style="color: var(--muted-foreground)">
                 {section.body.map((paragraph) => <Prose>{paragraph}</Prose>)}
               </div>

@@ -904,7 +904,7 @@ test("everything the API image is built from requires the API image smoke", () =
     "packages/template-packs/src/catalogue.ts",
     "patches/some-package@1.0.0.patch",
     "apps/web/package.json",
-    "apps/landing/public/fonts/CabinetGrotesk-Regular.otf",
+    "apps/landing/public/fonts/DMSans-Light.ttf",
     "docker/postgres/init.sql",
     "docker/postgres/prod-parity.conf",
     "docker/postgres/server.conf",
@@ -938,7 +938,7 @@ test("paths outside the API image do not schedule its smoke", () => {
   for (const file of [
     "apps/web/src/routes/index.tsx",
     "apps/landing/src/pages/index.astro",
-    "apps/landing/public/fonts/CabinetGrotesk-Bold.otf",
+    "apps/landing/public/fonts/DMSans-Bold.ttf",
     "apps/desktop/src-tauri/src/main.rs",
     "docker/postgres/README.md",
     "scripts/ci-plan.test.ts",

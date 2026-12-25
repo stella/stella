@@ -75,7 +75,7 @@ const gradients = [
       <section class="px-6 pt-16 pb-8 lg:pt-24 lg:pb-10">
         <div class="mx-auto max-w-300">
           <div class="max-w-4xl">
-            <h1 class="font-display text-4xl font-medium tracking-tight sm:text-5xl">
+            <h1 class="text-4xl font-light tracking-tight sm:text-5xl">
               Press &amp; brand
             </h1>
             <p class="mt-6 text-lg leading-[1.8]" style="color: var(--muted-foreground)">
@@ -169,7 +169,7 @@ const gradients = [
               loading="lazy"
             />
             <div class="flex flex-1 flex-col justify-center gap-2 px-6 py-5">
-              <p class="font-display text-xl font-medium tracking-tight">Jan Kubica</p>
+              <p class="text-xl font-medium tracking-tight">Jan Kubica</p>
               <div class="flex flex-col gap-1.5 text-sm">
                 <a
                   href={`mailto:${contactEmail}`}
@@ -261,7 +261,7 @@ const gradients = [
               <div class="flex flex-col overflow-hidden rounded-2xl" style="border: 1px solid var(--border)">
                 <div class="h-32" style={`background: ${s.hex}`}></div>
                 <div class="flex flex-col gap-1 px-4 py-3" style="background: var(--card); border-top: 1px solid var(--border)">
-                  <span class="font-display text-base font-medium">{s.name}</span>
+                  <span class="text-base font-medium">{s.name}</span>
                   <button
                     type="button"
                     class="copy-hex group flex items-center gap-2 text-start text-xs tabular-nums transition-opacity hover:opacity-70"
@@ -283,29 +283,14 @@ const gradients = [
       <section class="px-6 py-10 lg:py-12">
         <div class="mx-auto max-w-300">
           <h2 class="mb-6 text-xs font-medium uppercase tracking-[0.2em]" style="color: var(--muted-foreground)">Typography</h2>
-          <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <div class="rounded-2xl p-7" style="background: var(--card); border: 1px solid var(--border)">
-              <p class="text-xs" style="color: var(--muted-foreground)">Display</p>
-              <p class="font-display text-7xl font-medium tracking-tight">Aa</p>
-              <p class="mt-3 font-display text-lg">Cabinet Grotesk</p>
-              <p class="mt-1 text-sm leading-[1.7]" style="color: var(--muted-foreground)">
-                Used for headings and the wordmark. Variable weight 100–900.
-                Distributed under the Fontshare Free Font EULA; please download
-                directly from
-                <a href="https://www.fontshare.com/fonts/cabinet-grotesk" target="_blank" rel="noopener noreferrer" style="color: var(--foreground)" class="transition-opacity hover:opacity-70">fontshare.com</a>
-                rather than redistributing the files.
-              </p>
-            </div>
-            <div class="rounded-2xl p-7" style="background: var(--card); border: 1px solid var(--border)">
-              <p class="text-xs" style="color: var(--muted-foreground)">Body</p>
-              <p class="text-7xl font-medium">Aa</p>
-              <p class="mt-3 text-lg">DM Sans</p>
-              <p class="mt-1 text-sm leading-[1.7]" style="color: var(--muted-foreground)">
-                Used for running copy, UI labels, and tabular content. Open
-                Font License via
-                <a href="https://fonts.google.com/specimen/DM+Sans" target="_blank" rel="noopener noreferrer" style="color: var(--foreground)" class="transition-opacity hover:opacity-70">Google Fonts</a>.
-              </p>
-            </div>
+          <div class="max-w-145 rounded-2xl p-7" style="background: var(--card); border: 1px solid var(--border)">
+            <p class="text-7xl font-light tracking-tight">Aa</p>
+            <p class="mt-3 text-lg">DM Sans</p>
+            <p class="mt-1 text-sm leading-[1.7]" style="color: var(--muted-foreground)">
+              Used for everything we write: light for large headings, regular
+              for running copy. Open Font License via
+              <a href="https://fonts.google.com/specimen/DM+Sans" target="_blank" rel="noopener noreferrer" style="color: var(--foreground)" class="transition-opacity hover:opacity-70">Google Fonts</a>.
+            </p>
           </div>
         </div>
       </section>

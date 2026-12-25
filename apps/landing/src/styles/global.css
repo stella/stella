@@ -8,7 +8,6 @@
 
 @theme inline {
   --font-sans: "DM Sans", system-ui, sans-serif;
-  --font-display: "Cabinet Grotesk", system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-sidebar: var(--sidebar);
