@@ -18,6 +18,7 @@ import {
   checkWriteResourceGaps,
   mutationLines,
   type RouteAnnouncement,
+  type StandingGap,
   writeResourceGaps,
 } from "./write-resource-map";
 
@@ -876,6 +877,10 @@ describe("auth client writes", () => {
 
 describe("what a mutation names and its routes announce", () => {
   const TASK_ROUTE = "/tasks/:taskId";
+  const SILENT_BY_REASON = {
+    type: "none",
+    reason: "The timers.changed user event tells the owner.",
+  } as const satisfies RouteAnnouncement;
   const gapsOf = ({
     names,
     announcements,
@@ -961,12 +966,12 @@ describe("what a mutation names and its routes announce", () => {
 
   test("a route that announces nothing leaves what the mutation names missing", () => {
     expect(
-      gapsOf({ names: ["entity"], announcements: [{ type: "none" }] }),
+      gapsOf({ names: ["entity"], announcements: [SILENT_BY_REASON] }),
     ).toEqual(["saveTask missing entity PUT /tasks/:/0"]);
     expect(
       gapsOf({
         names: ["entity"],
-        announcements: [{ type: "none" }, announces("entity")],
+        announcements: [SILENT_BY_REASON, announces("entity")],
       }),
     ).toEqual(["saveTask missing entity PUT /tasks/:/0"]);
   });
@@ -995,11 +1000,14 @@ describe("what a mutation names and its routes announce", () => {
     mutation: "saveTask",
     id: "saveTask missing field",
     problem: "",
+    missing: null,
   };
+  const map = { writes: {}, routes: new Map<string, RouteAnnouncement>() };
 
   test("a new gap fails where the change touches its mutation, and is noted elsewhere", () => {
     const check = (enforced: boolean) =>
       checkWriteResourceGaps({
+        ...map,
         gaps: [gap],
         recorded: {},
         committed: {},
@@ -1016,10 +1024,16 @@ describe("what a mutation names and its routes announce", () => {
   });
 
   test("a recorded gap passes, and its record only shrinks", () => {
-    const recorded = { [gap.id]: "The worker announces the field." };
+    const recorded = {
+      [gap.id]: {
+        kind: "reason",
+        reason: "The worker announces the field.",
+      } as const,
+    };
     const enforces = () => true;
     expect(
       checkWriteResourceGaps({
+        ...map,
         gaps: [gap],
         recorded,
         committed: recorded,
@@ -1028,6 +1042,7 @@ describe("what a mutation names and its routes announce", () => {
     ).toEqual({ errors: [], notes: [] });
     expect(
       checkWriteResourceGaps({
+        ...map,
         gaps: [gap],
         recorded,
         committed: {},
@@ -1038,12 +1053,112 @@ describe("what a mutation names and its routes announce", () => {
     ]);
     expect(
       checkWriteResourceGaps({
+        ...map,
         gaps: [],
         recorded,
         committed: recorded,
         enforces,
       }).errors,
     ).toEqual([`Stale resource gap, drop it with --write: ${gap.id}`]);
+  });
+
+  describe("the kind of a recorded gap", () => {
+    const routes = new Map<string, RouteAnnouncement>([
+      ["PUT /tasks/:", announces("field")],
+      ["POST /tasks/:/draft", announces("entity")],
+      ["POST /tasks/:/close", announces("entity", "field")],
+      ["POST /tasks/:/timer", SILENT_BY_REASON],
+      ["POST /tasks/:/other", announces("field")],
+    ]);
+    const writes = {
+      saveTask: ["", "/draft", "/timer", "/close"].map((step) => ({
+        type: "handler-route",
+        method: step === "" ? "PUT" : "POST",
+        route: `/tasks/:taskId${step}`,
+      })),
+    };
+    const errorsOf = (standing: StandingGap, route = "POST /tasks/:/draft") => {
+      const recorded = { "saveTask missing": standing };
+      return checkWriteResourceGaps({
+        gaps: [
+          {
+            mutation: "saveTask",
+            id: "saveTask missing",
+            problem: "",
+            missing: { resource: "field", route },
+          },
+        ],
+        writes,
+        routes,
+        recorded,
+        committed: recorded,
+        enforces: () => true,
+      }).errors;
+    };
+
+    test("a step names a later route of the save that announces the resource", () => {
+      expect(
+        errorsOf({ kind: "step", announcedBy: "POST /tasks/:/close" }),
+      ).toEqual([]);
+      for (const [announcedBy, problem] of [
+        ["PUT /tasks/:", "is no later step"],
+        ["POST /tasks/:/draft", "does not announce field"],
+        ["POST /tasks/:/timer", "does not announce field"],
+        ["POST /tasks/:/other", "does not write"],
+      ] as const) {
+        expect(errorsOf({ kind: "step", announcedBy })).toEqual([
+          expect.stringContaining(problem),
+        ]);
+      }
+    });
+
+    test("a resource announced before names an earlier route", () => {
+      const reason = "Changes no field.";
+      expect(
+        errorsOf({
+          kind: "announced-before",
+          announcedBy: "PUT /tasks/:",
+          reason,
+        }),
+      ).toEqual([]);
+      expect(
+        errorsOf({
+          kind: "announced-before",
+          announcedBy: "POST /tasks/:/close",
+          reason,
+        }),
+      ).toEqual([expect.stringContaining("is no earlier step")]);
+    });
+
+    test("another kind of item names the route that announces it", () => {
+      expect(
+        errorsOf({
+          kind: "other-kind",
+          of: "field",
+          announcedBy: "PUT /tasks/:",
+        }),
+      ).toEqual([]);
+      expect(
+        errorsOf({
+          kind: "other-kind",
+          of: "field",
+          announcedBy: "POST /tasks/:/timer",
+        }),
+      ).toEqual([expect.stringContaining("does not announce field")]);
+    });
+
+    test("a user event is the one the handler declares", () => {
+      const timer = "POST /tasks/:/timer";
+      expect(
+        errorsOf({ kind: "user-event", event: "timers.changed" }, timer),
+      ).toEqual([]);
+      expect(
+        errorsOf({ kind: "user-event", event: "chat-threads.changed" }, timer),
+      ).toEqual([expect.stringContaining("does not name the user event")]);
+      expect(errorsOf({ kind: "user-event", event: "timers.changed" })).toEqual(
+        [expect.stringContaining("does not name the user event")],
+      );
+    });
   });
 
   test("the lines of a mutation end with its member", () => {

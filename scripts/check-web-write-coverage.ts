@@ -10,7 +10,7 @@
 // entry may move with its code, never appear beside the ones already there.
 //
 // `write-resource-map.ts` then compares what each resource mutation names with
-// what the routes it writes announce. Its gaps sit, each with its reason, in a
+// what the routes it writes announce. Its gaps sit, each with its kind, in a
 // second baseline that only shrinks.
 import { panic } from "better-result";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
+import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 import { compareCodeUnit } from "@stll/collation";
 
 import contractPackage from "../packages/api-contract/package.json" with { type: "json" };
@@ -37,7 +38,6 @@ import {
   checkWriteResourceGaps,
   mutationLines,
   type RouteAnnouncement,
-  type WriteResourceGap,
   writeResourceGaps,
 } from "./write-resource-map";
 
@@ -184,6 +184,7 @@ const routeConfigSchema = v.looseObject({
   realtime: v.nullish(
     v.looseObject({
       scope: v.optional(v.unknown()),
+      reason: v.optional(v.string()),
       resourceTypes: v.optional(v.union([v.string(), v.array(v.string())])),
     }),
   ),
@@ -210,7 +211,7 @@ const announcementOf = ({
     return { type: "silent" };
   }
   return realtime.scope === "none"
-    ? { type: "none" }
+    ? { type: "none", reason: realtime.reason ?? "" }
     : { type: "resources", resources: [realtime.resourceTypes ?? []].flat() };
 };
 
@@ -372,29 +373,33 @@ const withoutVersion = (route: string): string =>
     : route
   ).replace(/\/$/u, "");
 
-const resourceGaps = async (
-  routes: readonly {
+const loadResourceMap = async (
+  served: readonly {
     method: string;
     path: string;
     announces: RouteAnnouncement;
   }[],
-): Promise<WriteResourceGap[]> =>
-  writeResourceGaps({
-    mutations: v.parse(
-      mutationsSchema,
-      await loadExport(MUTATIONS_MODULE, "RESOURCE_MUTATION_CONTRACTS"),
-    ),
-    writes: v.parse(
-      writesSchema,
-      await loadExport(WRITES_MODULE, "RESOURCE_MUTATION_WRITES"),
-    ),
-    routes: new Map(
-      routes.map(({ method, path: route, announces }) => [
-        announcedRouteKey(method, withoutVersion(route)),
-        announces,
-      ]),
-    ),
-  });
+) => {
+  const mutations = v.parse(
+    mutationsSchema,
+    await loadExport(MUTATIONS_MODULE, "RESOURCE_MUTATION_CONTRACTS"),
+  );
+  const writes = v.parse(
+    writesSchema,
+    await loadExport(WRITES_MODULE, "RESOURCE_MUTATION_WRITES"),
+  );
+  const routes = new Map(
+    served.map(({ method, path: route, announces }) => [
+      announcedRouteKey(method, withoutVersion(route)),
+      announces,
+    ]),
+  );
+  return {
+    writes,
+    routes,
+    gaps: writeResourceGaps({ mutations, writes, routes }),
+  };
+};
 
 /** Whether this change touches what the mutation names or where it writes. */
 const changesMutation = (mutation: string): boolean =>
@@ -488,9 +493,27 @@ const committedJson = (file: string): unknown => {
     : JSON.parse(git(["show", `${commit}:${file}`]));
 };
 
-const gapReasonsSchema = v.record(
+const gapTextSchema = v.pipe(v.string(), v.trim(), v.minLength(1));
+const standingGapsSchema = v.record(
   v.string(),
-  v.pipe(v.string(), v.trim(), v.minLength(1)),
+  v.variant("kind", [
+    v.strictObject({ kind: v.literal("step"), announcedBy: gapTextSchema }),
+    v.strictObject({
+      kind: v.literal("announced-before"),
+      announcedBy: gapTextSchema,
+      reason: gapTextSchema,
+    }),
+    v.strictObject({
+      kind: v.literal("other-kind"),
+      of: gapTextSchema,
+      announcedBy: gapTextSchema,
+    }),
+    v.strictObject({
+      kind: v.literal("user-event"),
+      event: v.picklist(Object.values(REALTIME_EVENT_TYPE)),
+    }),
+    v.strictObject({ kind: v.literal("reason"), reason: gapTextSchema }),
+  ]),
 );
 
 const main = async (): Promise<number> => {
@@ -503,9 +526,9 @@ const main = async (): Promise<number> => {
   const routes = await servedRoutes();
   const writes = webWrites({ auth, routes });
   const gapsFile = path.join(ROOT, RESOURCE_GAPS);
-  const gaps = await resourceGaps(routes);
-  let reasons = v.parse(
-    gapReasonsSchema,
+  const { gaps, ...declared } = await loadResourceMap(routes);
+  let standing = v.parse(
+    standingGapsSchema,
     JSON.parse(readFileSync(gapsFile, "utf-8")),
   );
   let errors: string[];
@@ -516,10 +539,10 @@ const main = async (): Promise<number> => {
       writeFileSync(file, `${JSON.stringify(rewritten.baseline, null, 2)}\n`);
     }
     const open = new Set(gaps.map(({ id }) => id));
-    reasons = Object.fromEntries(
-      Object.entries(reasons).filter(([id]) => open.has(id)),
+    standing = Object.fromEntries(
+      Object.entries(standing).filter(([id]) => open.has(id)),
     );
-    writeFileSync(gapsFile, `${JSON.stringify(reasons, null, 2)}\n`);
+    writeFileSync(gapsFile, `${JSON.stringify(standing, null, 2)}\n`);
   } else {
     errors = checkWebWriteBaseline({
       writes,
@@ -530,10 +553,11 @@ const main = async (): Promise<number> => {
     });
   }
   const resourceMap = checkWriteResourceGaps({
+    ...declared,
     gaps,
-    recorded: reasons,
+    recorded: standing,
     committed: v.parse(
-      v.nullable(gapReasonsSchema),
+      v.nullable(standingGapsSchema),
       committedJson(RESOURCE_GAPS),
     ),
     enforces: changesMutation,
@@ -558,7 +582,7 @@ const main = async (): Promise<number> => {
   const count = (type: WebWrite["outcome"]["type"]) =>
     String(writes.filter(({ outcome }) => outcome.type === type).length);
   process.stdout.write(
-    `Web writes: ${count("covered")} in a resource mutation, ${count("server-read")} on read routes, ${count("server-unlisted")} on routes that change nothing listed, ${count("open")} open in the baseline.\nMutation resources: ${String(Object.keys(reasons).length)} gaps with a reason.\n`,
+    `Web writes: ${count("covered")} in a resource mutation, ${count("server-read")} on read routes, ${count("server-unlisted")} on routes that change nothing listed, ${count("open")} open in the baseline.\nMutation resources: ${String(Object.keys(standing).length)} standing gaps, ${String(Object.values(standing).filter(({ kind }) => kind === "reason").length)} of them on a plain reason.\n`,
   );
   return 0;
 };

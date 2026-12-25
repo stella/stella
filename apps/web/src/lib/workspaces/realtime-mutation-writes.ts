@@ -456,12 +456,12 @@ export const RESOURCE_MUTATION_WRITES = {
     {
       type: "handler-route",
       method: "POST",
-      route: "/sharepoint/links/:workspaceId/:entityId",
+      route: "/sharepoint/conflicts/:workspaceId/:entityId/:conflictId/resolve",
     },
     {
       type: "handler-route",
       method: "POST",
-      route: "/sharepoint/conflicts/:workspaceId/:entityId/:conflictId/resolve",
+      route: "/sharepoint/links/:workspaceId/:entityId",
     },
   ],
   installCatalogueEntry: [
