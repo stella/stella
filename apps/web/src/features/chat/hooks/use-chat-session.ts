@@ -15,10 +15,7 @@ import type {
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
-import {
-  CHAT_LOCAL_RUN_STEER_SOURCE,
-  type ChatRunTarget,
-} from "@stll/api-contract/chat-run-target";
+import { CHAT_LOCAL_RUN_STEER_SOURCE } from "@stll/api-contract/chat-run-target";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
@@ -47,7 +44,10 @@ import type {
   RequestSecretDecision,
   SecretTargetResolution,
 } from "@/components/chat/chat-approval-context";
-import type { ChatSendGate } from "@/components/chat/chat-send-gate";
+import type {
+  ChatSendGate,
+  ChatSendPlace,
+} from "@/components/chat/chat-send-gate";
 import type { ChatTableChartProps } from "@/components/chat/chat-table-chart";
 import type {
   ApprovalToolName,
@@ -321,7 +321,7 @@ type UseChatSessionOptions = {
    * edited message. A message the page prepares asks before its uploads, and
    * the page does.
    */
-  sendGate: Pick<ChatSendGate, "ensureAvailable">;
+  sendGate: Pick<ChatSendGate, "awaitPlace">;
   threadRef: ChatThreadRef;
   /** Where the conversation is shown; every send is timed under it. */
   timingSurface: ChatTimingSurface;
@@ -513,9 +513,7 @@ const actsOnEveryTurn = () => true;
 
 /** Whether a turn may start from the thread its member saw, and where it then
  *  runs, or why not: `asked` is a second ask while the first one still waits. */
-type SendPermission =
-  | { type: "open"; runTarget: ChatRunTarget }
-  | { type: "asked" | "refused" | "moved_on" };
+type SendPermission = ChatSendPlace | { type: "asked" | "moved_on" };
 
 /** The thread's last message as shown. An accepted edit of an answer keeps
  *  its id and raises its revision; one that has just ended here carries no
@@ -1749,18 +1747,18 @@ export const useChatSession = ({
     const seen = latestMessage(liveChat());
     const wasRunning = turnRuns();
     isAskingToSendRef.current = true;
-    const runTarget = await sendGate.ensureAvailable().finally(() => {
+    const place = await sendGate.awaitPlace().finally(() => {
       isAskingToSendRef.current = false;
     });
-    if (runTarget === null) {
-      return { type: "refused" };
+    if (place.type === "held") {
+      return place;
     }
     const latest = latestMessage(liveChat());
     const hasMovedOn =
       latest.id !== seen.id ||
       latest.revision !== seen.revision ||
       (turnRuns() && !wasRunning);
-    return hasMovedOn ? { type: "moved_on" } : { type: "open", runTarget };
+    return hasMovedOn ? { type: "moved_on" } : place;
   });
 
   // A turn paused on its budget runs its next step only on the user's word:
@@ -2017,7 +2015,7 @@ export const useChatSession = ({
         case "asked":
           notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.not_sent));
           return "not_sent";
-        case "refused":
+        case "held":
           return "not_sent";
         case "moved_on":
           notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.closed));
@@ -2167,8 +2165,10 @@ export const useChatSession = ({
           break;
         case "asked":
           return { type: "request-failed", kind: "not_started" };
-        case "refused":
-          return { type: "ai-unavailable" };
+        case "held":
+          return permission.reason === "ai-unavailable"
+            ? { type: "ai-unavailable" }
+            : { type: "request-failed", kind: "not_started" };
         case "moved_on":
           return {
             type: "edit-refused",

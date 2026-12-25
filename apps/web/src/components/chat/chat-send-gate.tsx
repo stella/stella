@@ -38,6 +38,13 @@ export const CHAT_PINNED_TO_CLOUD = {
     (await isAvailable(CHAT_CLOUD_RUN_TARGET)) ? CHAT_CLOUD_RUN_TARGET : null,
 } as const satisfies ChatTurnTarget;
 
+/** Where a turn runs, or why it is held back; the member was told why. */
+export type ChatSendPlace =
+  | { type: "open"; runTarget: ChatRunTarget }
+  /** `choice-unsettled`: the chat's choice was not stored or read, or is
+   *  another one than was shown. */
+  | { type: "held"; reason: "ai-unavailable" | "choice-unsettled" };
+
 /**
  * Whether a chat can send, for the place its next turn runs. Everything that
  * starts a turn takes this and not a yes or no, so no chat asks for a cloud
@@ -52,6 +59,8 @@ export type ChatSendGate = {
    * turn runs, which the send carries as it is, or `null` to hold it back.
    */
   ensureAvailable: () => Promise<ChatRunTarget | null>;
+  /** The same question, for a caller that words the hold itself. */
+  awaitPlace: () => Promise<ChatSendPlace>;
 };
 
 /**
@@ -69,15 +78,29 @@ export const useChatSendGate = ({
   const cloudBlockReason = useCloudBlockReason();
   const needsCloudAnswer = (target: ChatRunTarget) =>
     target.kind === CHAT_RUN_TARGET_KIND.cloud || gate.memberBarred;
-  const ensureAvailable = async () =>
-    await awaitRunTarget(async (target) =>
-      needsCloudAnswer(target) ? await gate.ensureAIAvailable() : true,
-    );
+  const awaitPlace = async (): Promise<ChatSendPlace> => {
+    let reason: Extract<ChatSendPlace, { type: "held" }>["reason"] =
+      "choice-unsettled";
+    const target = await awaitRunTarget(async (asked) => {
+      const isAvailable =
+        !needsCloudAnswer(asked) || (await gate.ensureAIAvailable());
+      reason = isAvailable ? "choice-unsettled" : "ai-unavailable";
+      return isAvailable;
+    });
+    return target === null
+      ? { type: "held", reason }
+      : { type: "open", runTarget: target };
+  };
+  const ensureAvailable = async () => {
+    const place = await awaitPlace();
+    return place.type === "open" ? place.runTarget : null;
+  };
   if (!needsCloudAnswer(runTarget)) {
     return {
       availability: "available",
       blockReason: undefined,
       ensureAvailable,
+      awaitPlace,
     };
   }
   // A chat reads as in the cloud until its own choice is known, so nothing
@@ -87,11 +110,13 @@ export const useChatSendGate = ({
         availability: "pending",
         blockReason: t("common.loading"),
         ensureAvailable,
+        awaitPlace,
       }
     : {
         availability: gate.availability,
         blockReason: cloudBlockReason,
         ensureAvailable,
+        awaitPlace,
       };
 };
 

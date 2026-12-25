@@ -24,6 +24,7 @@ import {
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -613,10 +614,9 @@ describe("a new answer to a question that is not sent", () => {
 });
 
 describe("a new answer to a question, in the place the composer shows", () => {
+  /** `runTarget` is the place the send waited for; another is shown since. */
   const answerSellerOn = async (runTarget: ChatRunTarget) => {
     const told = spyOn(stellaToast, "add").mockReturnValue("notice");
-    // The question was asked and answered on stella's own models.
-    let shown: ChatRunTarget = chatCloudRunTarget("ask");
     const server = createServer({
       answer: { type: "accepted" },
       initial: [
@@ -631,8 +631,13 @@ describe("a new answer to a question, in the place the composer shows", () => {
     });
     routeRequest = server.fetch;
     const page = await openChatThreadDomPage({
-      getRunTarget: () => shown,
+      getRunTarget: () => chatCloudRunTarget("ask"),
       organizationId: ORGANIZATION_ID,
+      sendGate: {
+        ...OPEN_CHAT_SEND_GATE,
+        awaitPlace: async () =>
+          await Promise.resolve({ type: "open", runTarget }),
+      },
       threadId: THREAD_ID,
     });
     const card = testing.within(page.view.container);
@@ -640,7 +645,6 @@ describe("a new answer to a question, in the place the composer shows", () => {
     testing.fireEvent.click(
       await card.findByRole("button", { name: copy.edit }),
     );
-    shown = runTarget;
     const field = () => card.getByPlaceholderText(copy.placeholder);
     testing.fireEvent.change(field(), { target: { value: "Seller" } });
     testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));
