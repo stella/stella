@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
-  documentReviewCachedPartiesOptions,
+  documentReviewPartiesOptions,
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
 import { readDocxDocument } from "@/components/docx/docx-document-cache";
@@ -196,11 +196,14 @@ export const Route = createFileRoute(
       detached(
         prefetchRouteQuery(
           context.queryClient,
-          documentReviewCachedPartiesOptions({
-            workspaceId: params.workspaceId,
-            entityId: deps.entity,
-            fileFieldId: deps.field,
-          }),
+          documentReviewPartiesOptions(
+            {
+              workspaceId: params.workspaceId,
+              entityId: deps.entity,
+              fileFieldId: deps.field,
+            },
+            "cached",
+          ),
           (error: unknown) => {
             getAnalytics().captureError(error, {
               fingerprintKey:

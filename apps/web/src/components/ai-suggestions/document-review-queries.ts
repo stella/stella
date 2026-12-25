@@ -2,7 +2,6 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ReviewFlag } from "@stll/api-contract";
-import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { documentReviewRunPollInterval } from "@/components/ai-suggestions/document-review-run.logic";
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
@@ -12,7 +11,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const DOCUMENT_REVIEW_SOURCE_LIMIT = 20;
 
@@ -114,34 +112,26 @@ const fetchDocumentReviewParties = async (
   );
 };
 
-const documentReviewPartiesQuery = (
+export const documentReviewPartiesOptions = (
   target: DocumentReviewRunTarget,
   mode: DocumentReviewPartiesMode,
-) => ({
-  queryKey: documentReviewPartiesKeys.target(target, mode),
-  // Detection can spend usage on a miss. Failures surface through the
-  // launcher's existing retry affordance instead of retrying automatically.
-  retry: false,
-  // The detection is pinned to a document version; a new version changes the
-  // document on screen, which is a navigation, not a refetch.
-  staleTime: Number.POSITIVE_INFINITY,
-});
-
-/** The sides a detection already found, for a document as it opens. */
-export const documentReviewCachedPartiesOptions = (
-  target: DocumentReviewRunTarget,
 ) =>
-  resourceQueryOptions(
-    queryOptions({
-      ...documentReviewPartiesQuery(target, "cached"),
-      queryFn: async ({ signal }) =>
-        await fetchDocumentReviewParties({ ...target, mode: "cached" }, signal),
-    }),
-    {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.ENTITY_VERSION],
-      scope: { type: "workspace", workspaceId: target.workspaceId },
-    },
-  );
+  queryOptions({
+    queryKey: documentReviewPartiesKeys.target(target, mode),
+    queryFn:
+      mode === "detect"
+        ? finishPaidRead(
+            async () => await fetchDocumentReviewParties({ ...target, mode }),
+          )
+        : async ({ signal }) =>
+            await fetchDocumentReviewParties({ ...target, mode }, signal),
+    // Detection can spend usage on a miss. Failures surface through the
+    // launcher's existing retry affordance instead of retrying automatically.
+    retry: false,
+    // The detection is pinned to a document version; a new version changes the
+    // document on screen, which is a navigation, not a refetch.
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
 /**
  * The launcher's explicit detection, seeded from a positive document-open
@@ -152,22 +142,15 @@ export const documentReviewPartiesDetectOptions = (
   target: DocumentReviewRunTarget,
   queryClient: QueryClient,
 ) =>
-  resourceQueryOptions(
-    queryOptions({
-      ...documentReviewPartiesQuery(target, "detect"),
-      queryFn: finishPaidRead(
-        async () =>
-          await fetchDocumentReviewParties({ ...target, mode: "detect" }),
-      ),
-      initialData: () => {
-        const cached = queryClient.getQueryData(
-          documentReviewCachedPartiesOptions(target).queryKey,
-        );
-        return cached?.type === "cached" ? cached : undefined;
-      },
-    }),
-    { type: "no-live-refresh" },
-  );
+  queryOptions({
+    ...documentReviewPartiesOptions(target, "detect"),
+    initialData: () => {
+      const cached = queryClient.getQueryData(
+        documentReviewPartiesOptions(target, "cached").queryKey,
+      );
+      return cached?.type === "cached" ? cached : undefined;
+    },
+  });
 
 export const documentReviewSourcesOptions = ({
   workspaceId,
@@ -176,32 +159,26 @@ export const documentReviewSourcesOptions = ({
   workspaceId: string;
   q: string;
 }) =>
-  resourceQueryOptions(
-    infiniteQueryOptions({
-      queryKey: documentReviewSourceKeys.search(workspaceId, q),
-      queryFn: async ({ pageParam, signal }) => {
-        const workspaceApi = api.workspaces({
-          workspaceId: toSafeId<"workspace">(workspaceId),
-        });
+  infiniteQueryOptions({
+    queryKey: documentReviewSourceKeys.search(workspaceId, q),
+    queryFn: async ({ pageParam, signal }) => {
+      const workspaceApi = api.workspaces({
+        workspaceId: toSafeId<"workspace">(workspaceId),
+      });
 
-        const response = await workspaceApi["document-reviews"].sources.get({
-          fetch: { signal },
-          query: {
-            q,
-            limit: DOCUMENT_REVIEW_SOURCE_LIMIT,
-            ...(pageParam ? { cursor: pageParam } : {}),
-          },
-        });
-        return unwrapApiResponse(response);
-      },
-      initialPageParam: stringCursorSeed(),
-      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    }),
-    {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.FIELD],
-      scope: { type: "workspace", workspaceId },
+      const response = await workspaceApi["document-reviews"].sources.get({
+        fetch: { signal },
+        query: {
+          q,
+          limit: DOCUMENT_REVIEW_SOURCE_LIMIT,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        },
+      });
+      return unwrapApiResponse(response);
     },
-  );
+    initialPageParam: stringCursorSeed(),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
 
 type FetchDocumentReviewRunsOptions = {
   /** Answer with the newest run's findings as well. The facet needs both the
@@ -350,42 +327,34 @@ const refreshSuggestionsOnRunCompletion = ({
 };
 
 export const documentReviewRunsOptions = (target: DocumentReviewRunTarget) =>
-  resourceQueryOptions(
-    queryOptions({
-      queryKey: documentReviewRunKeys.history(target),
-      queryFn: async ({ client, signal }) => {
-        const page = await fetchDocumentReviewRuns(target, {
-          includeLatest: true,
-          signal,
+  queryOptions({
+    queryKey: documentReviewRunKeys.history(target),
+    queryFn: async ({ client, signal }) => {
+      const page = await fetchDocumentReviewRuns(target, {
+        includeLatest: true,
+        signal,
+      });
+      // Fill the detail cache before the page is handed back, so the panel
+      // that mounts on this answer finds its run already there. Done here
+      // rather than at a call site because the route loader starts this read
+      // too, and the seed has to land whoever asked.
+      for (const [options, detail] of documentReviewRunDetailSeeds(
+        target.workspaceId,
+        page,
+      )) {
+        refreshSuggestionsOnRunCompletion({
+          client,
+          workspaceId: target.workspaceId,
+          read: detail,
         });
-        // Fill the detail cache before the page is handed back, so the panel
-        // that mounts on this answer finds its run already there. Done here
-        // rather than at a call site because the route loader starts this read
-        // too, and the seed has to land whoever asked.
-        for (const [options, detail] of documentReviewRunDetailSeeds(
-          target.workspaceId,
-          page,
-        )) {
-          refreshSuggestionsOnRunCompletion({
-            client,
-            workspaceId: target.workspaceId,
-            read: detail,
-          });
-          client.setQueryData(options.queryKey, detail);
-        }
-        return page;
-      },
-      // The facet reads this once per open to decide what to restore; a stale
-      // answer would resurrect a run the user has already moved past.
-      staleTime: 0,
-    }),
-    // Whether each reference document may be read depends on its matter. The run
-    // itself is polled while it works and patched by the decisions taken here.
-    {
-      resources: [RESOURCE_TYPE.WORKSPACE],
-      scope: { type: "workspace", workspaceId: target.workspaceId },
+        client.setQueryData(options.queryKey, detail);
+      }
+      return page;
     },
-  );
+    // The facet reads this once per open to decide what to restore; a stale
+    // answer would resurrect a run the user has already moved past.
+    staleTime: 0,
+  });
 
 /** How long a run detail seeded from the history read counts as current. Just
  *  wide enough to cover the mount that consumes it: re-reading the run the
@@ -542,48 +511,40 @@ const refreshHistoryOnRunEnd = ({
 };
 
 export const documentReviewRunOptions = (ref: DocumentReviewRunRef) =>
-  resourceQueryOptions(
-    queryOptions({
-      queryKey: documentReviewRunKeys.detail(ref),
-      queryFn: async ({ client, signal }) => {
-        const detail = await fetchDocumentReviewRun(ref, signal);
-        refreshHistoryOnRunEnd({
-          client,
-          workspaceId: ref.workspaceId,
-          read: detail,
-        });
-        refreshSuggestionsOnRunCompletion({
-          client,
-          workspaceId: ref.workspaceId,
-          read: detail,
-        });
-        return detail;
-      },
-      staleTime: DOCUMENT_REVIEW_RUN_DETAIL_FRESH_MS,
-      // Progress and findings arrive while the worker executes, and this read
-      // answers with both — so the poll that advances the progress line is the
-      // same one that brings the next batch of findings in.
-      //
-      // Kept running while the tab is hidden: a reviewer who starts a run and
-      // switches away must come back to the findings that landed meanwhile, not
-      // to the progress state the run left when the tab lost focus.
-      refetchIntervalInBackground: true,
-      // Polling stops on the first terminal status the run reports.
-      refetchInterval: (query) => {
-        const run = query.state.data?.run;
-        if (run === undefined) {
-          return false;
-        }
-        return documentReviewRunPollInterval(run.status);
-      },
-    }),
-    // Whether each reference document may be read depends on its matter. The run
-    // itself is polled while it works and patched by the decisions taken here.
-    {
-      resources: [RESOURCE_TYPE.WORKSPACE],
-      scope: { type: "workspace", workspaceId: ref.workspaceId },
+  queryOptions({
+    queryKey: documentReviewRunKeys.detail(ref),
+    queryFn: async ({ client, signal }) => {
+      const detail = await fetchDocumentReviewRun(ref, signal);
+      refreshHistoryOnRunEnd({
+        client,
+        workspaceId: ref.workspaceId,
+        read: detail,
+      });
+      refreshSuggestionsOnRunCompletion({
+        client,
+        workspaceId: ref.workspaceId,
+        read: detail,
+      });
+      return detail;
     },
-  );
+    staleTime: DOCUMENT_REVIEW_RUN_DETAIL_FRESH_MS,
+    // Progress and findings arrive while the worker executes, and this read
+    // answers with both — so the poll that advances the progress line is the
+    // same one that brings the next batch of findings in.
+    //
+    // Kept running while the tab is hidden: a reviewer who starts a run and
+    // switches away must come back to the findings that landed meanwhile, not
+    // to the progress state the run left when the tab lost focus.
+    refetchIntervalInBackground: true,
+    // Polling stops on the first terminal status the run reports.
+    refetchInterval: (query) => {
+      const run = query.state.data?.run;
+      if (run === undefined) {
+        return false;
+      }
+      return documentReviewRunPollInterval(run.status);
+    },
+  });
 
 const SAVE_AS_PLAYBOOK_TIMEOUT_MS = 20_000;
 
