@@ -1,8 +1,72 @@
 import type { ViewLayoutType } from "@stll/api-contract";
 import type { ConditionNode } from "@stll/conditions";
 
-import { pruneStaleNode } from "@/api/lib/conditions/ast-utils";
+import {
+  pruneStaleNode,
+  remapNodePropertyIds,
+} from "@/api/lib/conditions/ast-utils";
 import type { ViewLayout, ViewLayoutBase } from "@/api/lib/views-schema";
+
+/**
+ * Point every column a layout names at its counterpart in another matter, in
+ * place. An id with no counterpart stays: built-in columns such as `_status`
+ * are the same everywhere.
+ */
+export const remapLayoutPropertyIds = (
+  layout: ViewLayout,
+  propertyIdBySourceId: ReadonlyMap<string, string>,
+): void => {
+  const remap = (id: string): string => propertyIdBySourceId.get(id) ?? id;
+
+  layout.hiddenProperties = layout.hiddenProperties.map(remap);
+  layout.sorts = layout.sorts.map((sort) => ({
+    ...sort,
+    propertyId: remap(sort.propertyId),
+  }));
+  layout.calculations = layout.calculations.map((calculation) => ({
+    ...calculation,
+    propertyId: remap(calculation.propertyId),
+  }));
+  layout.filters = layout.filters.map((node) =>
+    remapNodePropertyIds(node, remap),
+  );
+
+  if (layout.type === "table") {
+    layout.columnOrder = layout.columnOrder.map(remap);
+    layout.columnPinning = layout.columnPinning.map(remap);
+    if (layout.groupByPropertyId) {
+      layout.groupByPropertyId = remap(layout.groupByPropertyId);
+    }
+  }
+
+  if (layout.type === "kanban") {
+    if (layout.groupByPropertyId) {
+      layout.groupByPropertyId = remap(layout.groupByPropertyId);
+    }
+    if (layout.subgroupByPropertyId) {
+      layout.subgroupByPropertyId = remap(layout.subgroupByPropertyId);
+    }
+  }
+
+  if (layout.type === "calendar") {
+    layout.datePropertyId = remap(layout.datePropertyId);
+    if (layout.endDatePropertyId) {
+      layout.endDatePropertyId = remap(layout.endDatePropertyId);
+    }
+    if (layout.additionalDatePropertyIds) {
+      layout.additionalDatePropertyIds =
+        layout.additionalDatePropertyIds.map(remap);
+    }
+  }
+
+  if (layout.type === "timeline") {
+    layout.startDatePropertyId = remap(layout.startDatePropertyId);
+    layout.endDatePropertyId = remap(layout.endDatePropertyId);
+    if (layout.groupByPropertyId) {
+      layout.groupByPropertyId = remap(layout.groupByPropertyId);
+    }
+  }
+};
 
 // A grouping points at a deleted property when it is a real (non-built-in)
 // property id no longer present in the workspace. Built-in groupings (`_kind`,

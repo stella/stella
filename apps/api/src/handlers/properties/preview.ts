@@ -18,6 +18,11 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { serializeAITool } from "@/api/lib/markdown/ai-tool";
 import { getBatchGenerator } from "@/api/lib/workflow/generate-batch-provider";
 import type { AIResult } from "@/api/lib/workflow/generate-batch-shared";
@@ -53,6 +58,8 @@ const previewBodySchema = v.object({
   ),
 });
 
+const PREVIEW_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -72,6 +79,7 @@ const config = {
     "processed, or empty when the model returned nothing. Consumes AI usage.",
   permissions: { property: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(PREVIEW_TIMEOUT_MS),
   // A model call runs even though nothing is persisted: an AI generation
   // kickoff is a write by the same rule as any other (see CapabilityAccess).
   access: "write",
@@ -83,8 +91,6 @@ const config = {
   body: previewBodySchema,
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies WorkspaceHandlerConfig;
-
-const PREVIEW_TIMEOUT_MS = 60_000;
 
 type PreviewResponse =
   | { status: "ready"; content: AIResult["content"] }
@@ -156,6 +162,10 @@ const previewProperty = createSafeHandler(
     request,
     body,
   }) {
+    const budget = createRequestBudget({
+      workMs: PREVIEW_TIMEOUT_MS,
+      signal: request.signal,
+    });
     const selectOptionsValid =
       body.contentType === "single-select" ||
       body.contentType === "multi-select"
@@ -266,10 +276,7 @@ const previewProperty = createSafeHandler(
 
     const generateResult = await generateFn({
       admission: configuredModelAdmission({ modelAdmission }),
-      abortSignal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
-      ]),
+      abortSignal: budget.signal,
       batch,
       entityVersionId: currentVersionId,
       organizationId: session.activeOrganizationId,

@@ -18,6 +18,8 @@ for (const [name, value] of Object.entries(BUILD_CONSTANTS)) {
 const originalFetch = globalThis.fetch;
 const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
+const { defaultScheduler, notifyManager } =
+  await import("@tanstack/react-query");
 const { createMemoryHistory, createRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { ApiVersionMismatchReporter } =
@@ -40,6 +42,9 @@ initializeBrowserPresentationPrefs(
   createTestPresentationPrefsSync(),
 );
 
+// Reads tell their observers in the same task, so a flush sees all of it.
+notifyManager.setScheduler(queueMicrotask);
+
 const clients: ReturnType<typeof createAppQueryClient>[] = [];
 afterEach(() => {
   cleanup();
@@ -50,6 +55,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 afterAll(async () => {
+  notifyManager.setScheduler(defaultScheduler);
   for (const name of Object.keys(BUILD_CONSTANTS)) {
     Reflect.deleteProperty(globalThis, name);
   }
@@ -80,6 +86,7 @@ const next = createRoute({
 /** Opens `path` in the real app root, for a visitor, against `serverVersion`. */
 const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
   let healthReads = 0;
+  const healthAnswer = Promise.withResolvers<undefined>();
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) => {
       const { pathname } = new URL(
@@ -88,6 +95,7 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
       );
       if (pathname === "/health") {
         healthReads += 1;
+        await healthAnswer.promise;
         return Response.json({ status: "ok", version: serverVersion });
       }
       if (pathname === "/api/auth/get-session") {
@@ -117,7 +125,14 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
     render(<RouterProvider router={router} />, { container: document });
   });
   return {
-    healthReads: () => healthReads,
+    /** The server names its version, and React runs what follows from it. */
+    readServerVersion: async () => {
+      await waitFor(() => expect(healthReads).toBe(1));
+      await act(async () => {
+        healthAnswer.resolve(undefined);
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      });
+    },
     openNextPage: async () => {
       await act(async () => {
         await router.navigate({ href: "/next" });
@@ -138,13 +153,13 @@ test.each([
     );
     const app = await openApp("/first", serverVersion);
     await screen.findByText(FIRST_PAGE);
-    await waitFor(() => expect(app.healthReads()).toBe(1));
+    await app.readServerVersion();
     expect(reload).not.toHaveBeenCalled();
 
     // The next page has no reporter of its own: the root remembers.
     await app.openNextPage();
 
-    expect(reload).toHaveBeenCalledTimes(reloads);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(reloads));
   },
 );
 

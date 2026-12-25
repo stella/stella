@@ -28,6 +28,15 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
+import {
+  createRequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { getS3 } from "@/api/lib/s3";
 import {
@@ -106,6 +115,7 @@ const config = {
   },
   permissions: { contact: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "internal", reason: "upload_mechanics" },
   body: extractProcuracaoBodySchema,
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
@@ -222,6 +232,7 @@ const finalizeUpload = async ({
   });
 
 type ReadUploadTextOptions = {
+  budget: RequestBudget;
   /** What the member's client declared, which the stored bytes must match. */
   upload: {
     declaredMime: string;
@@ -235,6 +246,7 @@ type ReadUploadTextOptions = {
 };
 
 const readUploadText = async ({
+  budget,
   upload,
   key,
   organizationId,
@@ -254,7 +266,7 @@ const readUploadText = async ({
     );
   }
 
-  const objectHead = await headObject(key);
+  const objectHead = await headObject(key, budget.signal);
   if (Result.isError(objectHead)) {
     return Result.err(
       S3ObjectMissingError.is(objectHead.error)
@@ -293,7 +305,7 @@ const readUploadText = async ({
       await readTenantS3ArrayBuffer({
         key,
         scope: { organizationId, workspaceId: null },
-        signal: AbortSignal.timeout(30_000),
+        signal: budget.signal,
       }),
     catch: (cause) =>
       new HandlerError({
@@ -322,7 +334,7 @@ const readUploadText = async ({
       await extractFileText(
         scanned.value,
         { source: "contacts-extract-procuracao" },
-        { zipNameCodePage },
+        { signal: budget.signal, zipNameCodePage },
       ),
     catch: (cause) =>
       new HandlerError({
@@ -337,6 +349,11 @@ const readUploadText = async ({
 
   const text = textResult.value;
   if (text === null || text.trim() === "") {
+    // A read the budget cut short also comes back without text.
+    const left = budget.remaining();
+    if (Result.isError(left)) {
+      return Result.err(left.error);
+    }
     return Result.err(
       new HandlerError({
         status: 422,
@@ -367,12 +384,18 @@ export const createExtractProcuracao = (
       body,
       user,
       safeDb,
+      request,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const organizationId = session.activeOrganizationId;
       // Refused before the upload is claimed, so it stays usable.
       const action = yield* Result.await(
         openMemberAction({
+          budget,
           actionKind: "contacts.extract-power-of-attorney",
           task: "short-text",
           organizationId,
@@ -385,17 +408,25 @@ export const createExtractProcuracao = (
 
       // Read before the upload is claimed, so a failed read leaves no lease.
       const zipNameCodePage = yield* Result.await(
-        safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
+        budget.read(
+          async () =>
+            await safeDb(
+              async (tx) => await readZipNameCodePage(tx, organizationId),
+            ),
+        ),
       );
       const claimToken = Bun.randomUUIDv7();
       const uploader = { organizationId, userId: user.id };
       const upload = yield* Result.await(
-        claimUpload({
-          safeDb,
-          uploader,
-          uploadId: body.uploadId,
-          claimToken,
-        }),
+        budget.store(
+          async () =>
+            await claimUpload({
+              safeDb,
+              uploader,
+              uploadId: body.uploadId,
+              claimToken,
+            }),
+        ),
       );
       if (!upload) {
         return Result.err(
@@ -415,6 +446,7 @@ export const createExtractProcuracao = (
         Result<ProcuracaoExtraction, HandlerError | SafeDbError>
       > => {
         const text = await readUploadText({
+          budget,
           upload,
           key,
           organizationId,
@@ -448,16 +480,31 @@ export const createExtractProcuracao = (
         }));
       })();
 
+      const claim = { safeDb, uploader, uploadId: upload.id, claimToken };
+      const release = async () =>
+        await budget.finish(async () => await releaseUpload(claim));
       if (Result.isError(extractionResult)) {
-        yield* Result.await(
-          releaseUpload({ safeDb, uploader, uploadId: upload.id, claimToken }),
+        const { error } = extractionResult;
+        yield* Result.await(release());
+        return Result.err(
+          HandlerError.is(error) ? budget.explain(error) : error,
         );
-        return Result.err(extractionResult.error);
+      }
+      if (request.signal.aborted) {
+        yield* Result.await(release());
+        return Result.err(new RequestOutOfTimeError());
       }
 
-      const finalized = yield* Result.await(
-        finalizeUpload({ safeDb, uploader, uploadId: upload.id, claimToken }),
+      // The answer may take all the time there is, on the member's computer
+      // above all: one that came is recorded however late it is.
+      const finalizing = await budget.finish(
+        async () => await finalizeUpload(claim),
       );
+      if (Result.isError(finalizing)) {
+        yield* Result.await(release());
+        return Result.err(finalizing.error);
+      }
+      const finalized = finalizing.value;
       if (!finalized) {
         return Result.err(
           new HandlerError({

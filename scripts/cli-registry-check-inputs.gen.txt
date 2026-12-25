@@ -93,7 +93,9 @@ apps/api/src/lib/lists/source-kind.ts
 apps/api/src/lib/lists/source-locator.ts
 apps/api/src/lib/lists/write-item-details.ts
 apps/api/src/lib/load/document-bytes-admission.ts
+apps/api/src/lib/load/request-budget.ts
 apps/api/src/lib/load/request-latency-budget.ts
+apps/api/src/lib/load/request-time-limits.ts
 apps/api/src/lib/load/work-admission-test-state.ts
 apps/api/src/lib/load/work-admission.ts
 apps/api/src/lib/load/work-budget.ts

@@ -52,6 +52,7 @@ import { AIProviderSettingsBoundary } from "./ai-provider-settings-boundary";
 import { AISettingsSectionFeedback } from "./ai-settings-section";
 import { DeepLKeyCard } from "./deepl-key-card";
 import { DocumentProcessingCard } from "./document-processing-card";
+import { LawSuggestionsCard } from "./law-suggestions-card";
 import { MemoryExtractionCard } from "./memory-extraction-card";
 import { OrganizationInstructionsCard } from "./organization-instructions-card";
 import { PromptCachingCard } from "./prompt-caching-card";
@@ -321,9 +322,12 @@ export const AIConfigForm = ({
             <AISettingsSectionFeedback feedback={form.feedback} />
           )}
           {readState.status === "ready" && (
-            <VerificationDecisionModelSection
-              setting={readState.config.verificationDecisionModel}
-            />
+            <>
+              <VerificationDecisionModelSection
+                setting={readState.config.verificationDecisionModel}
+              />
+              <LawSuggestionsCard setting={readState.config.lawSuggestions} />
+            </>
           )}
         </>
       }
