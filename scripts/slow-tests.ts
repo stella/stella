@@ -18,6 +18,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
+import { mapWithConcurrency } from "@stll/concurrency";
 import { trackedPaths } from "@stll/scripts/src/git-tracked-paths";
 
 import { API_TEST_TIMEOUT_MS } from "../apps/api/src/tests/test-timeouts";
@@ -32,9 +33,10 @@ import {
 /** A test counts only when at least this many separate runs measured it. */
 export const MIN_MEASURED_RUNS = 3;
 const DEFAULT_RUNS = 8;
+const CONCURRENT_REQUESTS = 8;
 /** No limit in use makes a faster test worth reading its source for. */
 const MIN_REPORTED_MS = 500;
-const TEST_JOB = /^(?:ci-tests|ci-checks-rest|postgres-service-suites)\b/u;
+const TEST_JOB = /^(?:ci-tests|ci-checks|postgres-service-suites)\b/u;
 
 export type LoggedTest = { file: string; name: string; ms: number };
 
@@ -218,58 +220,74 @@ export const slowTestSummary = ({
   ].join("\n");
 };
 
-const gh = (...args: string[]): string => {
-  const run = Bun.spawnSync(
+const gh = async (...args: string[]): Promise<string> => {
+  const run = Bun.spawn(
     ["bash", path.join(REPOSITORY_ROOT, "scripts/gh-retry.sh"), ...args],
     { stdout: "pipe", stderr: "inherit" },
   );
-  return run.exitCode === 0
-    ? run.stdout.toString()
-    : panic(`gh ${args.slice(0, 2).join(" ")} exited with ${run.exitCode}`);
+  const [output, exitCode] = await Promise.all([
+    new Response(run.stdout).text(),
+    run.exited,
+  ]);
+  return exitCode === 0
+    ? output
+    : panic(`gh ${args.slice(0, 2).join(" ")} exited with ${exitCode}`);
 };
 
 const jobsSchema = v.array(v.object({ id: v.number(), name: v.string() }));
 
 /** The tests of the newest green full runs on main, one list per run. */
-const downloadRuns = (count: number): LoggedTest[][] => {
+const downloadRuns = async (count: number): Promise<LoggedTest[][]> => {
   const repository =
     process.env["GITHUB_REPOSITORY"] ?? panic("GITHUB_REPOSITORY is not set");
-  const runs = gh(
+  const listed = await gh(
     "api",
     `repos/${repository}/actions/workflows/main-heavy.yml/runs?status=success&event=schedule&per_page=${count}`,
     "--jq",
     ".workflow_runs[].id",
-  )
-    .split("\n")
-    .filter((id) => id !== "");
-  return runs.map((run) => {
-    const pages = gh(
-      "api",
-      "--paginate",
-      `repos/${repository}/actions/runs/${run}/jobs?per_page=100`,
-      "--jq",
-      '[.jobs[] | select(.conclusion == "success") | {id, name}] | tojson',
-    );
-    const jobs = pages
-      .split("\n")
-      .filter((page) => page !== "")
-      .flatMap((page) => v.parse(jobsSchema, JSON.parse(page)));
-    // A called workflow's jobs are named "caller / job".
-    return jobs
-      .filter(({ name }) => TEST_JOB.test(name.split(" / ").at(-1) ?? name))
-      .flatMap(({ id }) =>
-        loggedTests(
-          gh(
-            "api",
-            "--allow-escape-sequences",
-            `repos/${repository}/actions/jobs/${id}/logs`,
-          ),
-        ),
+  );
+  const jobs = await mapWithConcurrency({
+    items: listed.split("\n").filter((id) => id !== ""),
+    limit: CONCURRENT_REQUESTS,
+    operation: async (run) => {
+      const pages = await gh(
+        "api",
+        "--paginate",
+        `repos/${repository}/actions/runs/${run}/jobs?per_page=100`,
+        "--jq",
+        '[.jobs[] | select(.conclusion == "success") | {id, name}] | tojson',
       );
+      return pages
+        .split("\n")
+        .filter((page) => page !== "")
+        .flatMap((page) => v.parse(jobsSchema, JSON.parse(page)))
+        .filter(({ name }) =>
+          // A called workflow's jobs are named "caller / job".
+          TEST_JOB.test(name.split(" / ").at(-1) ?? name),
+        )
+        .map(({ id }) => ({ run, id }));
+    },
   });
+  const logs = await mapWithConcurrency({
+    items: jobs.flat(),
+    limit: CONCURRENT_REQUESTS,
+    operation: async ({ run, id }) => ({
+      run,
+      tests: loggedTests(
+        await gh(
+          "api",
+          "--allow-escape-sequences",
+          `repos/${repository}/actions/jobs/${id}/logs`,
+        ),
+      ),
+    }),
+  });
+  return [...Map.groupBy(logs, ({ run }) => run).values()].map((run) =>
+    run.flatMap(({ tests }) => tests),
+  );
 };
 
-const main = () => {
+const main = async () => {
   const { values } = parseArgs({
     options: {
       logs: { type: "string" },
@@ -284,7 +302,7 @@ const main = () => {
   const { logs } = values;
   const runs =
     logs === undefined
-      ? downloadRuns(count)
+      ? await downloadRuns(count)
       : readdirSync(logs).map((file) =>
           loggedTests(readFileSync(path.join(logs, file), "utf-8")),
         );
@@ -308,5 +326,5 @@ const main = () => {
 };
 
 if (import.meta.main) {
-  main();
+  await main();
 }

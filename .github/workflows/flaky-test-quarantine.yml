@@ -62,6 +62,41 @@ jobs:
         id: expiry
         run: bun scripts/flaky-test-quarantine.ts expired --json "$RUNNER_TEMP/expired.json"
 
+  time-limits:
+    name: Name tests close to their time limit
+    if: github.repository == 'stella/stella'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        timeout-minutes: 20
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      # Reads the logs of recent full runs on main; no test runs again. Fails
+      # when a test usually takes over half of its own time limit.
+      - name: Compare measured times with time limits
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/slow-tests.ts --summary "$GITHUB_STEP_SUMMARY"
+
   propose:
     name: Propose quarantine entries
     if: >-
