@@ -133,17 +133,19 @@ export function LawHomePage() {
   const hasHistory = history.status === "ready" && history.entries.length > 0;
   // A reader who removes entries keeps the column for the visit: the last one
   // must not take away the list they are working in.
-  const [historyEditedIn, setHistoryEditedIn] = useState<typeof scope | null>(
-    null,
-  );
+  const historyId =
+    historyOwner === null
+      ? null
+      : `${historyOwner.userId}:${historyOwner.organizationId}:${scope}`;
+  const [editedHistoryId, setEditedHistoryId] = useState<string | null>(null);
   // Nothing searched or opened here yet: the column has nothing to say, so
   // the others take its room. A failed read or import still says so. Only a
   // known reader has a history, so nobody else sees one load.
   const isHistoryUnused =
-    historyOwner === null ||
+    historyId === null ||
     (history.status === "ready" &&
       !hasHistory &&
-      historyEditedIn !== scope &&
+      editedHistoryId !== historyId &&
       historyImport.type !== "error");
   const countryParam = toCaseLawCountryParam(scope);
   // The results page reads this jurisdiction's stored excerpt length too, so
@@ -329,7 +331,7 @@ export function LawHomePage() {
         isHistoryUnused ? null : (
           <LawRecent
             country={scope}
-            onEdit={() => setHistoryEditedIn(scope)}
+            onEdit={() => setEditedHistoryId(historyId)}
             onSearch={rerunSearch}
           />
         )
