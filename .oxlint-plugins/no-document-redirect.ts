@@ -111,7 +111,7 @@ const leavesSite = (node: AstNode | null): boolean => {
   return (
     start !== null &&
     (OTHER_SITE.test(start) ||
-      (start === "" && node?.type === "TemplateLiteral"))
+      (start.trim() === "" && node?.type === "TemplateLiteral"))
   );
 };
 

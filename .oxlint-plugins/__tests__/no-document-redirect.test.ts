@@ -44,9 +44,10 @@ test("rejects an address whose start only the browser knows", async () => {
       [
         `const a = (value) => redirect({ href: \`${VALUE}/a\` });`,
         `const b = (value) => redirect({ href: \`/b/${VALUE}\` });`,
+        `const c = (value) => redirect({ href: \` ${VALUE}/c\` });`,
       ].join("\n"),
     ),
-  ).toEqual([1]);
+  ).toEqual([1, 3]);
 });
 
 test("follows options through a variable, a spread and a helper", async () => {
