@@ -2979,13 +2979,10 @@ describe("capability executor execution", () => {
     const insertTx = {
       execute: async () => [],
       select: () => ({
-        from: () => ({
-          where: () =>
-            Object.assign(Promise.resolve([{ size: 0, matches: 0 }]), {
-              // The caller's membership, read before the create runs.
-              limit: async () => [{ id: "member_1" }],
-            }),
-        }),
+        from: (table: unknown) =>
+          table === member
+            ? { where: () => ({ limit: async () => [{ id: "member_1" }] }) }
+            : { where: async () => [{ size: 0, matches: 0 }] },
       }),
       insert: () => ({
         values: ({ name }: { name: string }) => ({
