@@ -739,6 +739,12 @@ pub fn clipboard_hide(
   clipboard_window::hide(&window)
 }
 
+/// The page painted its clips after its window opened.
+#[tauri::command]
+pub fn clipboard_report_painted(_caller: ClipboardCaller, app: AppHandle) {
+  clipboard_window::clips_painted(&app);
+}
+
 #[tauri::command]
 pub fn clipboard_open_stella(
   _caller: ClipboardCaller,
