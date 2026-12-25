@@ -9,13 +9,14 @@
  * can read is read under their membership as it stands then.
  */
 import { panic, Result } from "better-result";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   SHAREPOINT_WRITE_RUN_KIND,
   SHAREPOINT_WRITE_RUN_LIMIT_MS,
   SHAREPOINT_WRITE_RUN_STATUS,
+  type SharepointWriteRunKind,
   type SharepointWriteRunOutcome,
 } from "@stll/api-contract/sharepoint";
 import type { PermissionInput } from "@stll/permissions";
@@ -37,6 +38,10 @@ import {
   saveAsNewFile,
 } from "@/api/handlers/sharepoint/sync/save-as-new-file";
 import {
+  changeRunRows,
+  runStatusIsItsOwnRecord,
+} from "@/api/handlers/sharepoint/write-runs/run-record";
+import {
   deleteEndedSharepointWriteRuns,
   failStuckSharepointWriteRuns,
   readQueuedSharepointWriteRuns,
@@ -50,6 +55,7 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
@@ -150,7 +156,7 @@ const refusalColumns = (error: HandlerError) => ({
 type Run = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
-  kind: typeof sharepointWriteRuns.$inferSelect.kind;
+  kind: SharepointWriteRunKind;
   driveId: string | null;
   parentItemId: string | null;
   siblingItemId: string | null;
@@ -193,8 +199,7 @@ const claimRun = async (actor: SharepointWriteRunActor): Promise<Run | null> =>
               ),
             },
           },
-      // audit: skip - bookkeeping on the run; nothing is read or sent yet
-      recordTransitionAuditEvent: async () => undefined,
+      recordTransitionAuditEvent: runStatusIsItsOwnRecord,
     });
     if (!authorized || moved.type !== "transitioned") {
       return null;
@@ -225,21 +230,14 @@ const claimRun = async (actor: SharepointWriteRunActor): Promise<Run | null> =>
 const renewHeartbeat = async (
   actor: SharepointWriteRunActor,
 ): Promise<boolean> =>
-  await actor.writeDb(async (tx) => {
-    // audit: skip - bookkeeping on the run; the document is unchanged by it
-    const renewed = await tx
-      .update(sharepointWriteRuns)
-      .set({ heartbeatAt: sql`now()` })
-      .where(
-        and(
-          eq(sharepointWriteRuns.id, actor.runId),
-          eq(sharepointWriteRuns.workspaceId, actor.workspaceId),
-          eq(sharepointWriteRuns.status, SHAREPOINT_WRITE_RUN_STATUS.running),
-        ),
-      )
-      .returning({ id: sharepointWriteRuns.id });
-    return renewed.length > 0;
-  });
+  await actor.writeDb(
+    async (tx) =>
+      (await changeRunRows(tx, {
+        type: "renew-heartbeat",
+        runId: actor.runId,
+        workspaceId: actor.workspaceId,
+      })) > 0,
+  );
 
 /** The folder a `create` run names; the row's checks require one of the two. */
 const folderOf = ({
@@ -344,32 +342,37 @@ const openUploads = async (
   entityId: SafeId<"entity">,
 ): Promise<string[]> =>
   await actor.writeDb(async (tx) => {
-    const open = await tx
-      .select({
-        id: sharepointPushAttempts.id,
-        start: timestampCasToken(sharepointPushAttempts.updatedAt),
-      })
-      .from(sharepointPushAttempts)
-      .leftJoin(
-        sharepointFileLinks,
-        eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
-      )
-      .where(
-        and(
-          eq(sharepointPushAttempts.workspaceId, actor.workspaceId),
-          eq(sharepointPushAttempts.actorUserId, actor.userId),
-          eq(
-            sharepointPushAttempts.status,
-            SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
-          ),
-          or(
-            eq(sharepointPushAttempts.entityId, entityId),
-            eq(sharepointFileLinks.entityId, entityId),
+    const open = await readBounded(
+      tx
+        .select({
+          id: sharepointPushAttempts.id,
+          start: timestampCasToken(sharepointPushAttempts.updatedAt),
+        })
+        .from(sharepointPushAttempts)
+        .leftJoin(
+          sharepointFileLinks,
+          eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
+        )
+        .where(
+          and(
+            eq(sharepointPushAttempts.workspaceId, actor.workspaceId),
+            eq(sharepointPushAttempts.actorUserId, actor.userId),
+            eq(
+              sharepointPushAttempts.status,
+              SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
+            ),
+            or(
+              eq(sharepointPushAttempts.entityId, entityId),
+              eq(sharepointFileLinks.entityId, entityId),
+            ),
           ),
         ),
-      )
-      .limit(OPEN_UPLOADS_MAX);
-    return open.map(({ id, start }) => `${id}@${start}`);
+      OPEN_UPLOADS_MAX,
+    );
+    if (open.type === "overflow") {
+      return panic("A document has more open uploads than it can start");
+    }
+    return open.rows.map(({ id, start }) => `${id}@${start}`);
   });
 
 type Ending =
@@ -406,8 +409,7 @@ const endRun = async (actor: SharepointWriteRunActor, ending: Ending) => {
           to: ending.to,
           set: { finishedAt: new Date(), ...endingColumns(ending) },
         },
-        // audit: skip - what the write did to the document is audited where it settles
-        recordTransitionAuditEvent: async () => undefined,
+        recordTransitionAuditEvent: runStatusIsItsOwnRecord,
       }),
   );
   // Whatever the ending, the link may have moved, and a refused push may have

@@ -16,6 +16,10 @@ import {
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 
 const config = {
   effect: "read",
@@ -40,26 +44,66 @@ const config = {
   params: workspaceParams({ runId: resourceIdSchema("sharepointWriteRun") }),
 } satisfies WorkspaceHandlerConfig;
 
+const RUN_COLUMNS = {
+  id: sharepointWriteRuns.id,
+  entityId: sharepointWriteRuns.entityId,
+  kind: sharepointWriteRuns.kind,
+  status: sharepointWriteRuns.status,
+  outcome: sharepointWriteRuns.outcome,
+  errorHttpCode: sharepointWriteRuns.errorHttpCode,
+  errorCode: sharepointWriteRuns.errorCode,
+  errorMessage: sharepointWriteRuns.errorMessage,
+  errorHint: sharepointWriteRuns.errorHint,
+  createdAt: sharepointWriteRuns.createdAt,
+  startedAt: sharepointWriteRuns.startedAt,
+  finishedAt: sharepointWriteRuns.finishedAt,
+};
+
+type RunRow = typeof sharepointWriteRuns.$inferSelect;
+
+const UNPROJECTED_RUN_COLUMNS = [
+  // The request names the organization and the matter.
+  "organizationId",
+  "workspaceId",
+  // Only the member who asked reads the run.
+  "requestedBy",
+  // What the member asked for; the answer says what became of it.
+  "entityVersionId",
+  "driveId",
+  "parentItemId",
+  "siblingItemId",
+  "fileName",
+  "accessWarningConfirmed",
+  // Between the worker and the sweep.
+  "heartbeatAt",
+  // Which members may see the row; the database applies it.
+  "entityFeatureGate",
+  "entityFeatureWorkspaceIds",
+  "entityFeatureOrganizationIds",
+] as const satisfies readonly (keyof RunRow)[];
+
+true satisfies UnprojectedColumns<
+  RunRow,
+  typeof RUN_COLUMNS,
+  (typeof UNPROJECTED_RUN_COLUMNS)[number]
+> extends never
+  ? true
+  : never;
+true satisfies UnbackedProjectionKeys<
+  RunRow,
+  typeof RUN_COLUMNS,
+  (typeof UNPROJECTED_RUN_COLUMNS)[number]
+> extends never
+  ? true
+  : never;
+
 const getSharepointWriteRun = createSafeHandler(
   config,
   async function* ({ params: { runId }, safeDb, user, workspaceId }) {
     const found = yield* Result.await(
       safeDb(async (tx) => {
         const rows = await tx
-          .select({
-            id: sharepointWriteRuns.id,
-            entityId: sharepointWriteRuns.entityId,
-            kind: sharepointWriteRuns.kind,
-            status: sharepointWriteRuns.status,
-            outcome: sharepointWriteRuns.outcome,
-            errorHttpCode: sharepointWriteRuns.errorHttpCode,
-            errorCode: sharepointWriteRuns.errorCode,
-            errorMessage: sharepointWriteRuns.errorMessage,
-            errorHint: sharepointWriteRuns.errorHint,
-            createdAt: sharepointWriteRuns.createdAt,
-            startedAt: sharepointWriteRuns.startedAt,
-            finishedAt: sharepointWriteRuns.finishedAt,
-          })
+          .select(RUN_COLUMNS)
           .from(sharepointWriteRuns)
           .where(
             and(

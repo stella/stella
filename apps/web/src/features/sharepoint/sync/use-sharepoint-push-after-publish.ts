@@ -222,7 +222,7 @@ export const useSharepointPushAfterPublish = (
           return;
         default:
           write satisfies never;
-          return panic("Unhandled SharePoint push outcome");
+          panic("Unhandled SharePoint push outcome");
       }
     }
     const refusal = pushed.value.error;

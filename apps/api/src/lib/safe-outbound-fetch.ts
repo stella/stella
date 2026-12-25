@@ -15,6 +15,7 @@ import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import type { PublicReadIo } from "@/api/lib/legal-search/public-read-timeout-context";
 import { APP_VERSION } from "@/api/lib/version";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { requireLocalDevOpen } from "@/api/runtime-mode";
 
 export class SafeOutboundFetchError extends TaggedError(
   "SafeOutboundFetchError",
@@ -1695,6 +1696,78 @@ export const fetchRuntimeCredentialEndpoint = async (
         cause,
       }),
   });
+};
+
+type FetchInput = Parameters<typeof fetch>[0];
+
+const MAX_CONFINED_REDIRECTS = 20;
+
+type ConfineGlobalFetchOptions = {
+  admits: (url: URL) => boolean;
+  /** Rejects the request that may not go to the address. */
+  refuse: (url: URL) => Promise<never>;
+};
+
+/**
+ * Local development only: from here on the process's global `fetch` reaches
+ * the addresses `admits` lets pass and no other, redirects included.
+ */
+export const confineGlobalFetch = ({
+  admits,
+  refuse,
+}: ConfineGlobalFetchOptions): void => {
+  requireLocalDevOpen("A confined fetch");
+  const unconfined = globalThis.fetch;
+
+  const follow = async (
+    input: FetchInput,
+    init: RequestInit | undefined,
+    redirectsLeft: number,
+  ): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!admits(url)) {
+      return await refuse(url);
+    }
+    const request = input instanceof Request ? input : undefined;
+    const follows =
+      (init?.redirect ?? request?.redirect ?? "follow") === "follow";
+    // Followed by hand, so each address on the way is checked as well.
+    const response = await unconfined(
+      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- `admits` let this address pass above; the function refuses to run outside local development
+      input,
+      follows ? { ...init, redirect: "manual" } : init,
+    );
+    const location = response.headers.get("location");
+    if (!follows || !isRedirectStatus(response.status) || location === null) {
+      return response;
+    }
+    await response.body?.cancel();
+    const method = init?.method ?? request?.method ?? "GET";
+    const next = new URL(location, url);
+    if (
+      !admits(next) ||
+      redirectsLeft === 0 ||
+      (method !== "GET" && method !== "HEAD")
+    ) {
+      return await refuse(next);
+    }
+    return await follow(
+      next,
+      {
+        ...init,
+        headers: new Headers(init?.headers ?? request?.headers),
+        method,
+      },
+      redirectsLeft - 1,
+    );
+  };
+
+  globalThis.fetch = Object.assign(
+    async (input: FetchInput, init?: RequestInit) =>
+      await follow(input, init, MAX_CONFINED_REDIRECTS),
+    // Opens a connection ahead of a request; the request itself is enough.
+    { preconnect: () => undefined },
+  );
 };
 
 export const outboundRequests = {

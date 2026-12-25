@@ -1,6 +1,6 @@
-import { panic } from "better-result";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { buffer } from "node:stream/consumers";
 import * as v from "valibot";
 
 import { pushEach } from "@stll/collections";
@@ -36,20 +36,6 @@ const hostOf = (pathname: string) => {
     return HOSTS.graph;
   }
   return pathname.includes("/oauth2/") ? HOSTS.signIn : HOSTS.files;
-};
-
-const readRequestBody = async (req: IncomingMessage): Promise<Buffer> => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    // No encoding is set on the request, so it yields bytes.
-    const bytes: unknown = chunk;
-    chunks.push(
-      bytes instanceof Buffer
-        ? bytes
-        : panic("The request body was not read as bytes"),
-    );
-  }
-  return Buffer.concat(chunks);
 };
 
 const sendJson = (
@@ -91,9 +77,7 @@ export const startLocalMicrosoftServer = async (
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     const { pathname } = new URL(req.url ?? "/", FILE_ORIGIN);
     if (req.method === "POST" && pathname === REFUSED_PATH) {
-      const body: unknown = JSON.parse(
-        (await readRequestBody(req)).toString("utf-8"),
-      );
+      const body: unknown = JSON.parse((await buffer(req)).toString("utf-8"));
       pushEach(refusedHosts, v.parse(refusedHostsSchema, body).hosts);
       sendJson(res, 200, {});
       return;
@@ -111,7 +95,7 @@ export const startLocalMicrosoftServer = async (
       req.method === "POST" &&
       /^\/[^/]+\/oauth2\/v2\.0\/token$/u.test(pathname)
     ) {
-      const raw = (await readRequestBody(req)).toString("utf-8");
+      const raw = (await buffer(req)).toString("utf-8");
       const form = new URLSearchParams(raw);
       const grantType = form.get("grant_type");
       if (grantType === "refresh_token" && rejectRefresh) {
@@ -289,7 +273,7 @@ export const startLocalMicrosoftServer = async (
     }
 
     if (req.method === "PUT" && pathname === `/upload/${file.id}`) {
-      const body = await readRequestBody(req);
+      const body = await buffer(req);
       file = {
         ...file,
         bytes: body,

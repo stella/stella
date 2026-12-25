@@ -10,9 +10,9 @@ import {
 } from "@stll/api-contract/sharepoint";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { sharepointWriteRuns } from "@/api/db/schema";
 import type { NewFileFolder } from "@/api/handlers/sharepoint/sync/save-as-new-file";
 import { handoffCommittedSharepointWriteRun } from "@/api/handlers/sharepoint/write-runs/run-queue";
+import { changeRunRows } from "@/api/handlers/sharepoint/write-runs/run-record";
 import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
@@ -91,15 +91,17 @@ export const startSharepointWriteRun = async ({
 > => {
   const runId = createSafeId<"sharepointWriteRun">();
   const inserted = await safeDb(async (tx) => {
-    // audit: skip - the run is the write's own record; its worker audits what it did to the document
-    await tx.insert(sharepointWriteRuns).values({
-      id: runId,
-      organizationId,
-      workspaceId,
-      entityId,
-      entityVersionId,
-      requestedBy: userId,
-      ...writeColumns(write),
+    await changeRunRows(tx, {
+      type: "queue",
+      values: {
+        id: runId,
+        organizationId,
+        workspaceId,
+        entityId,
+        entityVersionId,
+        requestedBy: userId,
+        ...writeColumns(write),
+      },
     });
     afterCommit(() => {
       // recovered-by: sharepoint.reconcileWriteRuns

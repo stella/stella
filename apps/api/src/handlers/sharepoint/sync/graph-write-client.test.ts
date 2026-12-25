@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
 
@@ -439,7 +439,8 @@ describe("writing a linked file to SharePoint", () => {
           await graph.fetch(input, init);
         }
         stop.abort();
-        return await Promise.reject<Response>(stop.signal.reason);
+        stop.signal.throwIfAborted();
+        return panic("The aborted upload went on");
       },
       { preconnect: globalThis.fetch.preconnect },
     );
