@@ -30,6 +30,13 @@ const readOnce = async (file: Blob) => {
   await started;
 };
 
+// One after another, so that only one chunk of one file is held at a time.
+const readInTurn = async (files: readonly Blob[]) => {
+  for (const file of files) {
+    await readOnce(file);
+  }
+};
+
 const unreadFiles = (value: unknown): Blob[] => {
   if (value instanceof Blob) {
     return tokens.has(value) ? [] : [value];
@@ -46,9 +53,9 @@ const unreadFiles = (value: unknown): Blob[] => {
  */
 export const readSubmittedFiles = (
   body: unknown,
-): Promise<unknown> | undefined => {
+): Promise<void> | undefined => {
   const unread = unreadFiles(body);
-  return unread.length === 0 ? undefined : Promise.all(unread.map(readOnce));
+  return unread.length === 0 ? undefined : readInTurn(unread);
 };
 
 /** Equal for files of the same name, type and content. */
