@@ -1,0 +1,65 @@
+[
+  {
+    "tag": "@core-chat-creates-document",
+    "file": "apps/api/src/lib/chat/created-draft.ts",
+    "search": "      return { output: saved, status: \"saved\" };",
+    "replace": "      return {\n        locator: { partIndex, persistenceVersion },\n        status: \"ready\",\n      };",
+    "expect": "a save sent again answers with the stored document"
+  },
+  {
+    "tag": "@core-skill-proposal",
+    "file": "apps/api/src/handlers/skills/proposals/review.ts",
+    "search": "            proposal,",
+    "replace": "            proposal: { ...proposal, body: skill.body },",
+    "expect": "accepted skill proposal must be published into the skill body"
+  },
+  {
+    "tag": "@core-skill-proposal",
+    "file": "apps/api/src/handlers/skills/proposals/base/update.ts",
+    "search": ".set({ baseRevisionId: currentRevision.id })",
+    "replace": ".set({ baseRevisionId: proposal.baseRevisionId })",
+    "expect": "the review shows the newer edit the proposal would take out"
+  },
+  {
+    "tag": "@core-clause-to-template",
+    "file": "apps/api/src/lib/template-clause-links.ts",
+    "search": "      .update(templateClauses)\n      .set({ clauseVersionId: latestVersion.id })",
+    "replace": "      .update(templateClauses)\n      .set({ clauseVersionId: link.clauseVersionId })",
+    "expect": "syncing leaves the page nothing to sync"
+  },
+  {
+    "tag": "@core-chat-history",
+    "file": "apps/api/src/handlers/chat/threads/pin-state/update.ts",
+    "search": "    if (written === \"missing\") {",
+    "replace": "    if (written === \"missing\" && params.threadId.length === 0) {",
+    "expect": "PATCH /chat/threads/chat/pin-state answered"
+  },
+  {
+    "tag": "@core-firm-identity",
+    "file": "apps/api/src/handlers/entities/blank-document/create.ts",
+    "search": "        stationery: body.stationery,",
+    "replace": "        stationery: { type: \"none\" },",
+    "expect": "the new document carries the firm's letterhead"
+  },
+  {
+    "tag": "@core-firm-identity",
+    "file": "apps/api/src/handlers/organization-settings/practice-jurisdictions/update.ts",
+    "search": "permissions: { organizationSettings: [\"update\"] },",
+    "replace": "permissions: { entity: [\"create\"] },",
+    "expect": "a colleague's change of the countries answered"
+  },
+  {
+    "tag": "@core-library-shelf",
+    "file": "apps/api/src/handlers/library/create.ts",
+    "search": "permissions: { libraryWork: [\"create\"] },",
+    "replace": "permissions: { chat: [\"create\"] },",
+    "expect": "an intern's new book answered"
+  },
+  {
+    "tag": "@core-matter-numbers",
+    "file": "apps/api/src/handlers/organization-settings/update.ts",
+    "search": "permissions: { organizationSettings: [\"update\"] },",
+    "replace": "permissions: { entity: [\"create\"] },",
+    "expect": "a colleague's change of the numbering answered"
+  }
+]
