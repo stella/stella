@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import { SKILL_PROPOSAL_ANSWER_WAIT_MS } from "@stll/api-contract/agent-skills";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -596,6 +597,7 @@ const useDraftedProposals = ({
                 "Idempotency-Key": replay.headers["Idempotency-Key"],
                 ...request.headers,
               },
+              fetch: { timeoutMs: SKILL_PROPOSAL_ANSWER_WAIT_MS },
             }),
           ),
       ),
@@ -623,6 +625,7 @@ const useDraftedProposals = ({
                 "Idempotency-Key": replay.headers["Idempotency-Key"],
                 ...request.headers,
               },
+              fetch: { timeoutMs: SKILL_PROPOSAL_ANSWER_WAIT_MS },
             }),
           ),
       ),
