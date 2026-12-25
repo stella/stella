@@ -341,9 +341,20 @@ const runHandlerCommitted = async <T>({
     );
   }, claimRenewalMs);
   const claim: { state: "open" | "completed" | "skipped" } = { state: "open" };
+  /**
+   * A receipt is completed or skipped, never both: a skip after a completion
+   * would report a stored write as none. The same outcome may come again,
+   * since a retried transaction completes its receipt once more.
+   */
+  const assertNotSettledAs = (other: "completed" | "skipped") => {
+    if (claim.state === other) {
+      panic(`A request receipt is already ${other}`);
+    }
+  };
   try {
     const result = await run(scopedDb, {
       complete: async (tx, body) => {
+        assertNotSettledAs("skipped");
         const count = await completePendingReceipt(tx, {
           id,
           status: 200,
@@ -356,6 +367,7 @@ const runHandlerCommitted = async <T>({
         return Result.ok(undefined);
       },
       skip: () => {
+        assertNotSettledAs("completed");
         claim.state = "skipped";
       },
     });
