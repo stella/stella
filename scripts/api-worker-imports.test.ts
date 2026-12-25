@@ -979,28 +979,40 @@ const LOCAL_MICROSOFT_REFERENCES = new Set([
   `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
   "knip.json",
   "scripts/api-worker-imports.test.ts",
-  "scripts/outbound-transport-census.ts",
 ]);
 
-test("no entrypoint reaches the local Microsoft preload", () => {
-  const preload = `${api}dev/${LOCAL_MICROSOFT}.ts`;
+const LOCAL_STACK_FETCH = "local-stack-fetch";
+const LOCAL_STACK_FETCH_REFERENCES = new Set([
+  ".github/actions/setup-e2e-stack/action.yml",
+  `${api}dev/local-stack-refusals.ts`,
+  `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
+  `${api}dev/${LOCAL_MICROSOFT}.ts`,
+  "knip.json",
+  "scripts/api-worker-imports.test.ts",
+]);
+
+test.each([
+  `${api}dev/${LOCAL_MICROSOFT}.ts`,
+  `${api}tests/${LOCAL_STACK_FETCH}.ts`,
+])("no entrypoint reaches the test stack preload %s", (preload) => {
   expect(existsSync(path.join(root, preload))).toBe(true);
   expect(graph.has(`${api}server.ts`)).toBe(true);
   expect(importers.get(preload)).toBeUndefined();
 });
 
-test("only the test stack names the local Microsoft preload", () => {
+test.each([
+  [LOCAL_MICROSOFT, LOCAL_MICROSOFT_REFERENCES],
+  [LOCAL_STACK_FETCH, LOCAL_STACK_FETCH_REFERENCES],
+])("only the test stack names %s", (name, references) => {
   // Every tracked text file, so image builds, workflows, package scripts and
   // source outside the API count as well.
   const search = Bun.spawnSync({
-    cmd: ["git", "grep", "-l", "--fixed-strings", LOCAL_MICROSOFT],
+    cmd: ["git", "grep", "-l", "--fixed-strings", name],
     cwd: root,
   });
   expect(search.exitCode).toBe(0);
   const named = search.stdout.toString().trim().split("\n").toSorted();
-  expect(named.filter((file) => !LOCAL_MICROSOFT_REFERENCES.has(file))).toEqual(
-    [],
-  );
+  expect(named.filter((file) => !references.has(file))).toEqual([]);
 });
 
 test.each([

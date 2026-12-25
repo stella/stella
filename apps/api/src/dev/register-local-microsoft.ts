@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
+import { isLoopback, ownRefusals } from "@/api/dev/local-stack-refusals";
 import {
-  confineGlobalFetch,
   outboundRequests,
   type OutboundUrlLength,
   SafeOutboundFetchError,
@@ -15,7 +15,9 @@ import { requireLocalDevOpen } from "@/api/runtime-mode";
 // `x-forwarded-host` names the host that was asked, so the stand-in can answer
 // with addresses on these hosts. Nothing else may leave this computer while it
 // is loaded: a request to any other host is refused and named to the stand-in,
-// whose list the journey expects to be empty.
+// whose list the journey expects to be empty. The global `fetch` is held to
+// this computer by a second preload, `tests/local-stack-fetch.ts`, and neither
+// starts without the other.
 requireLocalDevOpen("Local Microsoft");
 
 const HOSTS: ReadonlySet<string> = new Set([
@@ -31,14 +33,6 @@ const REPORT_MAX_BYTES = 1024;
 const ADDRESSES = [{ address: "127.0.0.1", family: 4 }] as const;
 /** What a Microsoft host resolves to for the ordinary checks; never asked. */
 const CHECKED_ADDRESS = { address: "8.8.8.8", family: 4 } as const;
-const LOOPBACK_IPV4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u;
-
-/** URL parsing has already spelled every IPv4 form as four decimals. */
-const isLoopback = (hostname: string): boolean =>
-  hostname === "localhost" ||
-  hostname === "[::1]" ||
-  hostname === "::1" ||
-  LOOPBACK_IPV4.test(hostname);
 
 type OutboundRequests = typeof outboundRequests;
 const replaceable: {
@@ -175,19 +169,4 @@ replaceable.resolvedStream = async (options) =>
     ? await resolvedStream(options)
     : Result.err(await refuse(options.url.host));
 
-/** Protocols that read from this process, not from a network. */
-const IN_PROCESS_PROTOCOLS: ReadonlySet<string> = new Set([
-  "blob:",
-  "data:",
-  "file:",
-]);
-
-// The API also asks its own services through the global `fetch`.
-confineGlobalFetch({
-  admits: ({ hostname, protocol }) =>
-    IN_PROCESS_PROTOCOLS.has(protocol) ||
-    ((protocol === "http:" || protocol === "https:") && isLoopback(hostname)),
-  refuse: async ({ host, protocol }) => {
-    throw await refuse(host || protocol);
-  },
-});
+ownRefusals(refuse);

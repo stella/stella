@@ -13,7 +13,7 @@ import { sharepointWriteRuns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
-// audit: skip - a run's status is its own record; the write is audited on the document.
+/** A run's status is its own record; the write is audited on the document. */
 export const runStatusIsItsOwnRecord = async () => await Promise.resolve();
 
 type RunRowChange =

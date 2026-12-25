@@ -10,13 +10,15 @@ import {
 } from "bun:test";
 import path from "node:path";
 
+import { refusalOwner } from "@/api/dev/local-stack-refusals";
 import {
   OUTBOUND_URL_LENGTH,
   outboundRequests,
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
-import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 
+const STAND_IN_PRELOAD = "./src/dev/register-local-microsoft.ts";
+const FETCH_PRELOAD = "./src/tests/local-stack-fetch.ts";
 const STAND_IN = "http://127.0.0.1:4010";
 const REPORT = `${STAND_IN}/refused`;
 
@@ -48,12 +50,10 @@ let spies: ReturnType<typeof spyOnRequests>;
 
 beforeAll(async () => {
   spies = spyOnRequests();
+  process.execArgv.push("--preload", FETCH_PRELOAD);
   // The preload keeps the requests it finds, here the spies, to send with.
-  // Its global fetch is left behind here and tested in a process of its own.
-  await withTestFetchInterceptor(
-    async (input, init, delegate) => await delegate(input, init),
-    async () => await import("@/api/dev/register-local-microsoft"),
-  );
+  await import("@/api/dev/register-local-microsoft");
+  process.execArgv.splice(-2);
 });
 
 // Takes the preload's requests out again as well, for the files after this one.
@@ -208,13 +208,18 @@ test("a caller that resolved the name itself reaches this computer only", async 
   expect(reported()).toHaveLength(2);
 });
 
-const runWithPreload = (script: string, mode: Record<string, string>) =>
+const LOCAL_DEV = { NODE_ENV: "development", STELLA_LOCAL_DEV: "1" };
+
+const runWithPreload = (
+  script: string,
+  mode: Record<string, string>,
+  preloads: readonly string[] = [STAND_IN_PRELOAD, FETCH_PRELOAD],
+) =>
   Bun.spawnSync({
     cmd: [
       process.execPath,
       "--no-env-file",
-      "--preload",
-      "./src/dev/register-local-microsoft.ts",
+      ...preloads.flatMap((preload) => ["--preload", preload]),
       "-e",
       script,
     ],
@@ -258,11 +263,33 @@ const FETCH_SCRIPT = `
   process.stdout.write(JSON.stringify(outcomes));
 `;
 
+test.each([
+  ["the stand-in alone", [STAND_IN_PRELOAD], "local-stack-fetch"],
+  ["the fetch preload alone", [FETCH_PRELOAD], "loads the stand-in before"],
+  [
+    "the fetch preload first",
+    [FETCH_PRELOAD, STAND_IN_PRELOAD],
+    "loads the stand-in before",
+  ],
+])("%s does not start", (_name, preloads, reason) => {
+  const { exitCode, stderr, stdout } = runWithPreload(
+    'process.stdout.write("loaded")',
+    LOCAL_DEV,
+    preloads,
+  );
+  expect(stdout.toString()).toBe("");
+  expect(exitCode).not.toBe(0);
+  expect(stderr.toString()).toContain(reason);
+});
+
+test("what the fetch preload refuses is named to the stand-in as well", async () => {
+  const error = await refusalOwner()("example.test");
+  expect(SafeOutboundFetchError.is(error)).toBe(true);
+  expect(reported()).toEqual([JSON.stringify({ hosts: ["example.test"] })]);
+});
+
 test("the global fetch stays on this computer, redirects included", () => {
-  const { stdout } = runWithPreload(FETCH_SCRIPT, {
-    NODE_ENV: "development",
-    STELLA_LOCAL_DEV: "1",
-  });
+  const { stdout } = runWithPreload(FETCH_SCRIPT, LOCAL_DEV);
   const refused = "example.test is not reachable from the local test stack";
   expect(JSON.parse(stdout.toString())).toEqual({
     direct: "here",

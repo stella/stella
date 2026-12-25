@@ -192,7 +192,7 @@ runs:
           preloads+=(--preload ./scripts/grant-seeded-organization-features.ts)
         fi
         if [[ " $JOURNEY_SERVICES " == *" sharepoint "* ]]; then
-          preloads+=(--preload ./src/dev/register-local-microsoft.ts)
+          preloads+=(--preload ./src/dev/register-local-microsoft.ts --preload ./src/tests/local-stack-fetch.ts)
         fi
         # --preload registers the dev/test-only mock-AI generator; .env.example
         # sets USE_MOCK_AI=true, so e2e must route through the mock rather than
