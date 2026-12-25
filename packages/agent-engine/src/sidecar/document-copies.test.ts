@@ -200,6 +200,26 @@ describe("copying documents into a run's folder", () => {
     ]);
   });
 
+  test("two calls for one document share its copy, and a later one looks again", async () => {
+    const id = crypto.randomUUID();
+    const { chat } = await newFolder();
+    const { answer, seen } = stella({ [id]: {} });
+    const copier = copierFor(answer, chat);
+
+    const together = await Promise.all([
+      copy(copier, [id]),
+      copy(copier, [id]),
+    ]);
+    expect(together.map(({ files }) => files)).toMatchObject([
+      [{ status: "copied" }],
+      [{ status: "copied" }],
+    ]);
+    expect(seen).toHaveLength(1);
+    expect((await copy(copier, [id])).files).toMatchObject([
+      { status: "already_there" },
+    ]);
+  });
+
   test("three files are copied at once, however many are asked for", async () => {
     const ids = Array.from({ length: 8 }, () => crypto.randomUUID());
     const { chat } = await newFolder();

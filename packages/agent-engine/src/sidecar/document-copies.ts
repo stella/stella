@@ -12,6 +12,7 @@ import {
   localRunDocumentFilePath,
   localRunHeldFilesHeader,
 } from "@stll/api-contract/local-run-documents";
+import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
 import {
   createFetchWithTimeout,
   type Fetcher,
@@ -325,8 +326,16 @@ export const createDocumentCopies = ({
   const request =
     fetcher === undefined ? fetchWithTimeout : createFetchWithTimeout(fetcher);
   const inSlot = createSlots(COPIES_AT_ONCE);
-  /** Copies on their way, by document: a second call joins the first's. */
-  const copies = new Map<string, Promise<Outcome>>();
+  /**
+   * Copies on their way, by document: a second call joins the first's. None
+   * is kept once it settles, so a later call looks at the disk again.
+   */
+  const copies = createTtlFlightCache<Outcome>({
+    ttlMs: Number.POSITIVE_INFINITY,
+    maxEntries: Number.POSITIVE_INFINITY,
+    now: () => 0,
+    keep: () => false,
+  });
   /** Bytes copied for this run and those a copy on its way may still take. */
   let taken = 0;
   /** Of those, the bytes still to reach the disk. */
@@ -458,21 +467,16 @@ export const createDocumentCopies = ({
       : notCopied("not_copied", "The file did not arrive whole", RETRY_HINT);
   };
 
-  const copy = async (documentId: string): Promise<Outcome> => {
-    const running = copies.get(documentId);
-    if (running !== undefined) {
-      return await running;
-    }
-    const started = inSlot(async () =>
-      ended.aborted
-        ? RUN_OVER
-        : await copyWith(documentId, await heldFileIds(root)),
-    ).finally(() => {
-      copies.delete(documentId);
-    });
-    copies.set(documentId, started);
-    return await started;
-  };
+  const copy = async (documentId: string): Promise<Outcome> =>
+    await copies.read(
+      documentId,
+      async () =>
+        await inSlot(async () =>
+          ended.aborted
+            ? RUN_OVER
+            : await copyWith(documentId, await heldFileIds(root)),
+        ),
+    );
 
   const shownPath = (relativePath: string) =>
     root === workspaceDir ? relativePath : path.join(root, relativePath);
