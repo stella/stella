@@ -1108,6 +1108,7 @@ export const readSavedFolioCollabRooms = async ({
   }
   const saved: SavedFolioCollabRoom[] = [];
   for (const { propertyId } of rooms.value) {
+    // db-await-in-loop: at most one room per file column, each compared with its own stored snapshot, which is held in memory one at a time
     const room = await readSavedFolioCollabRoom({
       safeDb,
       organizationId,
