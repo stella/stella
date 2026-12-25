@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-skill-blind-test",
+    "file": "apps/api/src/lib/skill-blind-tests/documents.ts",
+    "search": "    : outcomeOverlap(outcome.document.text, read.document.text);\n",
+    "replace": "    : null;\n",
+    "expect": "a document that gives the outcome away is refused"
+  },
+  {
+    "tag": "@core-skill-blind-test",
+    "file": "apps/api/src/lib/skill-blind-tests/store.ts",
+    "search": "        pointsCiphertext: ciphertext,\n        pointsIv: iv,\n        pointsConfirmedAt: now,\n",
+    "replace": "        pointsConfirmedAt: now,\n",
+    "expect": "the points are kept as their author settled them"
+  },
+  {
+    "tag": "@core-skill-blind-test",
+    "file": "packages/api-contract/src/skill-blind-test-score.ts",
+    "search": "(cause?.type !== \"fact_not_in_documents\" ||",
+    "replace": "(cause?.type !== \"not_in_skill\" ||",
+    "expect": "the score counts the points the documents can answer"
+  },
+  {
+    "tag": "@core-skill-blind-test",
+    "file": "apps/api/src/lib/skill-blind-tests/comparison.ts",
+    "search": "filesOpened.has(file.path)\n    ? \"opened_not_applied\"",
+    "replace": "!filesOpened.has(file.path)\n    ? \"opened_not_applied\"",
+    "expect": "a miss says where the skill had it"
+  }
+]
