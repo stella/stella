@@ -60,6 +60,7 @@ const createRejectedStyleSet = async () =>
     file: testDocxFile(new TextEncoder().encode("style set")),
     recordAuditEvent,
     enqueueCleanup,
+    requestReceipt: undefined,
   });
 
 describe("style set package cleanup durability", () => {

@@ -266,7 +266,9 @@ export const withPostgresTemplateFill = async (
 
 // Each workflow sees its own writes on the scoped connection. Roll back changes
 // to the shared organization setting and all created documents together.
-export const templateFillFixture = (mode: "preview" | "download") => {
+export const templateFillFixture = (
+  mode: "matter" | "preview" | "download",
+) => {
   let fixture: Fixture;
   beforeAll(async () => {
     fixture = await getRlsFixture();
