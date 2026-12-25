@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
@@ -10,11 +10,10 @@ import type {
   GatedTestClientScope,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
-import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { tokenRevocationFixture } from "@/api/tests/helpers/token-revocation";
 
+import { withQueryPerfFixture } from "./fixture";
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
-import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
 const NOW = new Date("2026-12-24T00:00:00Z");
 /** Every one of them owes work, so the run's walk visits each. */
@@ -120,36 +119,26 @@ const OWED_WORK_SCENARIOS = {
   },
 };
 
-/**
- * One run of the queue in each scenario beside 1,000 and 10,000 rows: a pair
- * of runs per scenario, the smaller size first.
- */
-export const measureOwedWorkRunHistory = async (
+const measureScenarios = async (
+  db: GatedTestDb,
   openClient: GatedTestClientScope["openClient"],
 ) => {
-  const { db } = openClient({ connection: QUERY_PERF_CONNECTION_SETTINGS });
-  await db
-    .insert(organization)
-    .values(
-      ORGANIZATIONS.map(({ id }) => ({
-        createdAt: NOW,
-        id,
-        name: "Owed work measurement",
-        slug: id,
-      })),
-    )
-    .onConflictDoNothing();
-  await db
-    .insert(workspaces)
-    .values(
-      ORGANIZATIONS.map(({ id, workspaceId }) => ({
-        id: workspaceId,
-        organizationId: id,
-        name: "Owed work measurement",
-        reference: workspaceId,
-      })),
-    )
-    .onConflictDoNothing();
+  await db.insert(organization).values(
+    ORGANIZATIONS.map(({ id }) => ({
+      createdAt: NOW,
+      id,
+      name: "Owed work measurement",
+      slug: id,
+    })),
+  );
+  await db.insert(workspaces).values(
+    ORGANIZATIONS.map(({ id, workspaceId }) => ({
+      id: workspaceId,
+      organizationId: id,
+      name: "Owed work measurement",
+      reference: workspaceId,
+    })),
+  );
   const measurements = [];
   for (const [scenario, seed] of Object.entries(OWED_WORK_SCENARIOS)) {
     for (const history of [1000, 10_000]) {
@@ -172,12 +161,23 @@ export const measureOwedWorkRunHistory = async (
       });
     }
   }
-  // The jobs measured after this one share the database, and their access
-  // checks would read past these organizations and matters.
-  await db.execute(sql`TRUNCATE owed_work`);
-  await deleteOrganizationsForTest(
-    db,
-    ORGANIZATIONS.map(({ id }) => id),
-  );
   return measurements;
 };
+
+/**
+ * One run of the queue in each scenario beside 1,000 and 10,000 rows: a pair
+ * of runs per scenario, the smaller size first.
+ *
+ * They run in a database of their own: the other jobs share one, and their
+ * access checks would read the pages these organizations and matters fill,
+ * even after the rows are gone.
+ */
+export const measureOwedWorkRunHistory = async () =>
+  await withQueryPerfFixture({
+    databaseUrl:
+      process.env["DATABASE_URL"] ??
+      panic("DATABASE_URL required for query perf"),
+    profileId: "owed_work",
+    run: async (db, _deadline, openClient) =>
+      await measureScenarios(db, openClient),
+  });
