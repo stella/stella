@@ -1,7 +1,7 @@
 # @stll/uuid-codec
 
-Compacting a uuid to a 22-character base64url string for a URL segment, and
-reading it back.
+Compacting a uuid to a 22-character base64url string for a URL segment, reading
+it back, and making one from a digest.
 
 ## What lives here
 
@@ -19,6 +19,9 @@ pass through untouched.
 `decodeUuidSuffix` reads the id off the end of a `<prefix><separator><id>`
 segment by its fixed length, because the base64url alphabet contains `-` and a
 compact id can itself start with or contain the separator.
+
+`uuidV8FromSha256Hex` turns a SHA-256 digest into the id of what the digest
+identifies, so a repeat of the same input comes out at the same row.
 
 ## What does not
 

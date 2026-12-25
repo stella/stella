@@ -80,6 +80,7 @@ import {
   FramePanel,
   FrameTitle,
 } from "@stll/ui/frame";
+import { Heading } from "@stll/ui/heading";
 import { HexColorPicker } from "@stll/ui/hex-color-picker";
 import {
   AlignJustifyIcon,
@@ -397,9 +398,9 @@ export function UiPlayground() {
     <div className="min-h-0 flex-1">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8">
         <header className="flex flex-col gap-2 border-b pb-6">
-          <h1 className="text-2xl font-semibold tracking-normal">
+          <Heading level={1} variant="title">
             Stella UI Playground
-          </h1>
+          </Heading>
           <p className="text-muted-foreground max-w-3xl text-sm">
             Stable primitives from @stll/ui with mock content, core variants,
             and common edge states.
@@ -1801,7 +1802,9 @@ function PlaygroundSection({
   return (
     <section className="bg-background flex min-w-0 flex-col gap-4 rounded-lg border p-4 shadow-xs/5">
       <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <Heading level={2} variant="label">
+          {title}
+        </Heading>
         <p className="text-muted-foreground text-sm">{description}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
