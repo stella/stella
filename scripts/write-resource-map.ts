@@ -61,20 +61,30 @@ export const writeResourceGaps = ({
     if (all.length > 0 && handlerWrites.length === 0) {
       return [];
     }
-    const authWrites = all.length > handlerWrites.length;
     const gaps: WriteResourceGap[] = [];
     const announced = new Set<string>();
-    let everyRouteDeclares = true;
+    // Each route owes every resource the mutation names, or a recorded reason:
+    // what another route announces does not tell whether this one forgot it.
+    const reportMissing = (key: string, declared: readonly string[]) => {
+      for (const resource of resources) {
+        if (!declared.includes(resource)) {
+          gaps.push(
+            gap(
+              `missing ${resource} ${key}`,
+              `the mutation names ${resource}, which ${key} does not announce`,
+            ),
+          );
+        }
+      }
+    };
     for (const { method = "", route } of handlerWrites) {
       const key = announcedRouteKey(method, route);
       const announcement = routes.get(key);
       switch (announcement?.type) {
         case undefined:
-          everyRouteDeclares = false;
           gaps.push(gap(`unserved ${key}`, `${key} is no route of the API`));
           break;
         case "silent":
-          everyRouteDeclares = false;
           gaps.push(
             gap(
               `silent ${key}`,
@@ -83,29 +93,17 @@ export const writeResourceGaps = ({
           );
           break;
         case "none":
+          reportMissing(key, []);
           break;
         case "resources":
           for (const resource of announcement.resources) {
             announced.add(resource);
           }
+          reportMissing(key, announcement.resources);
           break;
         default:
           announcement satisfies never;
           return panic("Unknown route announcement");
-      }
-    }
-    // What is missing may be owed by a silent route, reported above, or be
-    // announced by the auth server.
-    if (everyRouteDeclares && !authWrites) {
-      for (const resource of resources) {
-        if (!announced.has(resource)) {
-          gaps.push(
-            gap(
-              `missing ${resource}`,
-              `the mutation names ${resource}, which none of its routes announces`,
-            ),
-          );
-        }
       }
     }
     for (const resource of announced) {
@@ -134,6 +132,9 @@ export const mutationLines = (
   const length = lines
     .slice(start)
     .findIndex((line) => /^ {2}(?:[\]}].*|\w+: .*),$/u.test(line));
+  if (length === -1) {
+    return panic(`The member "${mutation}" has no closing line`);
+  }
   return Array.from({ length: length + 1 }, (_, offset) => start + offset + 1);
 };
 
