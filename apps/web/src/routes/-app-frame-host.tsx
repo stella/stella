@@ -9,7 +9,7 @@ import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
-import { PageMain } from "@/components/page-main";
+import { FrameHasMainContext, PageMain } from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -27,7 +27,7 @@ import {
   selectAppFrame,
   visitorChanged,
 } from "@/routes/-app-frame.logic";
-import type { AppFrameAudience } from "@/routes/-app-frame.logic";
+import type { AppFrame, AppFrameAudience } from "@/routes/-app-frame.logic";
 import { AuthFrameNote } from "@/routes/-auth-frame-note";
 import {
   AuthFrameShell,
@@ -99,6 +99,18 @@ const routeUserOf = (
 
 const hasMatchUser = (match: MatchWithContext) =>
   matchUserOf(match) !== undefined;
+
+/** Whether what each frame draws around the routes has the main landmark. */
+const FRAME_HAS_MAIN = {
+  auth: true,
+  checking: true,
+  member: true,
+  neutral: true,
+  none: false,
+  public: true,
+  shell: false,
+  unresolved: true,
+} as const satisfies Record<AppFrame, boolean>;
 
 /**
  * Renders the frame the matched routes call for around them. The frame lives
@@ -257,6 +269,12 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     };
   }, [queryClient, publicKnowledge, visitor]);
 
+  const page = (
+    <FrameHasMainContext.Provider value={FRAME_HAS_MAIN[frame]}>
+      {children}
+    </FrameHasMainContext.Provider>
+  );
+
   // Until the frame mounts, the skeleton already has the page's shape.
   const pending = (
     <ProtectedPendingSkeleton
@@ -268,7 +286,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // A guard that failed says so in the page, with the retry that runs it
   // again; the skeleton is for a member who is still being looked up.
   const pendingOrFailure =
-    guardFailed && !needsAudience ? <PageMain>{children}</PageMain> : pending;
+    guardFailed && !needsAudience ? <PageMain>{page}</PageMain> : pending;
 
   if (resetting) {
     return pending;
@@ -290,7 +308,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
               key={`${memberUser.activeOrganizationId}:${memberUser.id}`}
               user={memberUser}
             >
-              {children}
+              {page}
             </MemberFrame>
           </Suspense>
         </ProtectedPendingInspectorScopeContext.Provider>
@@ -298,7 +316,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     case "public":
       return (
         <Suspense fallback={pending}>
-          <PublicFrame>{children}</PublicFrame>
+          <PublicFrame>{page}</PublicFrame>
         </Suspense>
       );
     case "checking":
@@ -310,7 +328,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     case "neutral":
       // A page the same for every visitor shows inside the skeleton, so it
       // is there in the server render before either frame mounts.
-      return <ProtectedPendingSkeleton content={children} />;
+      return <ProtectedPendingSkeleton content={page} />;
     case "auth":
       return (
         <AuthFrameShell
@@ -322,12 +340,12 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
           }
           wordmark={StellaWordmark}
         >
-          {children}
+          {page}
         </AuthFrameShell>
       );
     case "none":
     case "shell":
-      return children;
+      return page;
     default: {
       frame satisfies never;
       return panic(`Unhandled frame: ${String(frame)}`);

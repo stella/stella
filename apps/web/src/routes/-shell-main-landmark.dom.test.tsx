@@ -39,6 +39,7 @@ const {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
   Outlet,
   RouterProvider,
 } = await import("@tanstack/react-router");
@@ -300,11 +301,23 @@ const fail = (): never => {
   throw new TestRouteError({ message: "It failed" });
 };
 
-/** What a route may show, by what its guard, its page and the address do. */
+/** What a route may show, by what its guard, its page and the address do;
+ *  `enter` is the guard of the page itself. */
 const pageStates = {
-  page: { guard: settled, path: "/layout/page", visit: () => undefined },
-  loading: { guard: never, path: "/layout/page", visit: () => undefined },
+  page: {
+    enter: settled,
+    guard: settled,
+    path: "/layout/page",
+    visit: () => undefined,
+  },
+  loading: {
+    enter: settled,
+    guard: never,
+    path: "/layout/page",
+    visit: () => undefined,
+  },
   refused: {
+    enter: settled,
     guard: async () => {
       await settled();
       fail();
@@ -312,19 +325,44 @@ const pageStates = {
     path: "/layout/page",
     visit: () => undefined,
   },
-  failed: { guard: settled, path: "/layout/page", visit: fail },
-  missing: { guard: settled, path: "/layout/other", visit: () => undefined },
+  failed: {
+    enter: settled,
+    guard: settled,
+    path: "/layout/page",
+    visit: fail,
+  },
+  missing: {
+    enter: settled,
+    guard: settled,
+    path: "/layout/other",
+    visit: () => undefined,
+  },
+  absent: {
+    enter: async () => {
+      await settled();
+      notFound({ throw: true });
+    },
+    guard: settled,
+    path: "/layout/page",
+    visit: () => undefined,
+  },
 };
 type PageState = keyof typeof pageStates;
+
+type OpenRouteOptions = {
+  /** The page's own frame where it leaves its layout's. */
+  pageScope?: AppFrameScope;
+  root?: "mounted" | "pending";
+};
 
 const openRoute = async (
   scope: AppFrameScope,
   state: PageState,
-  root: "mounted" | "pending" = "mounted",
+  { pageScope = scope, root = "mounted" }: OpenRouteOptions = {},
 ) => {
-  const { guard, path, visit } = pageStates[state];
-  const page = bringsItsMain(scope, () => marked(Plain));
-  const loading = framePendingView(bringsItsMain(scope, Loading));
+  const { enter, guard, path, visit } = pageStates[state];
+  const page = bringsItsMain(pageScope, () => marked(Plain));
+  const loading = framePendingView(bringsItsMain(pageScope, Loading));
   const rootRoute = createRootRoute({
     beforeLoad: root === "pending" ? never : () => undefined,
     component: () => (
@@ -347,6 +385,7 @@ const openRoute = async (
     staticData: { appFrame: scope },
   });
   const leaf = createRoute({
+    beforeLoad: enter,
     component: () => {
       visit();
       return page({});
@@ -355,7 +394,8 @@ const openRoute = async (
     path: "/page",
     pendingComponent: loading,
     // A page of its own names that itself, as its route file does.
-    staticData: scope === APP_FRAME_SCOPE.none ? { appFrame: scope } : {},
+    staticData:
+      pageScope === APP_FRAME_SCOPE.none ? { appFrame: pageScope } : {},
   });
   const router = createRouter({
     defaultErrorComponent: DefaultErrorComponent,
@@ -393,6 +433,7 @@ const shownBy = (
       return { selector: `[data-testid="${PAGE_TEST_ID}"]` };
     case "failed":
       return { text: FAILED_TITLE };
+    case "absent":
     case "missing":
       return { text: messages.errors.api.notFound };
     default: {
@@ -402,17 +443,17 @@ const shownBy = (
   }
 };
 
-test.each(
-  Object.values(APP_FRAME_SCOPE).flatMap((scope) =>
-    Object.keys(pageStates)
-      .filter((state): state is PageState => state in pageStates)
-      .map((state) => [scope, state] as const),
-  ),
-)("a route in the %s frame has one main landmark: %s", async (scope, state) => {
-  spyOn(console, "error").mockImplementation(() => undefined);
-  spyOn(console, "warn").mockImplementation(() => undefined);
-  const view = await openRoute(scope, state);
-  const shown = shownBy(scope, state);
+const statesBut = (left: PageState) =>
+  Object.keys(pageStates).filter(
+    (state): state is PageState => state in pageStates && state !== left,
+  );
+
+type OpenedRoute = Awaited<ReturnType<typeof openRoute>>;
+
+const expectShownInOneMain = async (
+  view: OpenedRoute,
+  shown: ReturnType<typeof shownBy>,
+) => {
   await waitFor(() => {
     const mains = view.container.querySelectorAll('main, [role="main"]');
     expect(mains).toHaveLength(1);
@@ -423,12 +464,50 @@ test.each(
     expect(found).not.toBeNull();
     expect(mains.item(0).contains(found)).toBe(true);
   });
+};
+
+test.each(
+  Object.values(APP_FRAME_SCOPE).flatMap((scope) =>
+    statesBut("absent").map((state) => [scope, state] as const),
+  ),
+)("a route in the %s frame has one main landmark: %s", async (scope, state) => {
+  spyOn(console, "error").mockImplementation(() => undefined);
+  spyOn(console, "warn").mockImplementation(() => undefined);
+  await expectShownInOneMain(
+    await openRoute(scope, state),
+    shownBy(scope, state),
+  );
 });
+
+// The frame follows the page, so the layout it leaves has none around what it
+// shows in the page's place.
+test.each(
+  [
+    APP_FRAME_SCOPE.auth,
+    APP_FRAME_SCOPE.knowledge,
+    APP_FRAME_SCOPE.member,
+  ].flatMap((scope) =>
+    statesBut("missing").map((state) => [scope, state] as const),
+  ),
+)(
+  "a page of its own in the %s layout has one main landmark: %s",
+  async (scope, state) => {
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(console, "warn").mockImplementation(() => undefined);
+    const pageScope = APP_FRAME_SCOPE.none;
+    await expectShownInOneMain(
+      await openRoute(scope, state, { pageScope }),
+      shownBy(pageScope, state),
+    );
+  },
+);
 
 test.each(Object.values(APP_FRAME_SCOPE))(
   "the first paint of a page in the %s frame has one main landmark",
   async (scope) => {
-    const { container } = await openRoute(scope, "page", "pending");
+    const { container } = await openRoute(scope, "page", {
+      root: "pending",
+    });
     await expectOneMain(container, LOADING_TEST_ID);
   },
 );

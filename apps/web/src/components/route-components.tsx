@@ -22,11 +22,7 @@ import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
-import {
-  InPlaceOfPage,
-  PageMain,
-  UNFRAMED_AFTER_FAILURE,
-} from "@/components/page-main";
+import { InPlaceOfPage, PageMain } from "@/components/page-main";
 import {
   isNetworkError,
   recoverRouteError,
@@ -126,7 +122,7 @@ const useNetworkRetry = ({
  * syntax) says how to update instead of offering a retry that cannot work.
  */
 export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
-  <InPlaceOfPage unframed={UNFRAMED_AFTER_FAILURE}>
+  <InPlaceOfPage state="failed">
     <RouteFailure {...props} />
   </InPlaceOfPage>
 );
@@ -553,8 +549,14 @@ export {
   PENDING_STATUS_PROPS,
 } from "./default-pending";
 
-/** What was asked for is missing, inside a frame that has the main landmark. */
-export const PageNotFound = () => {
+/** What was asked for is missing, inside the frame or layout around it. */
+export const PageNotFound = () => (
+  <InPlaceOfPage state="missing">
+    <NotFoundMessage />
+  </InPlaceOfPage>
+);
+
+const NotFoundMessage = () => {
   const t = useTranslations();
 
   return (
@@ -574,6 +576,6 @@ export const PageNotFound = () => {
 /** The same where no frame stands around it. */
 export const DefaultNotFoundComponent = () => (
   <PageMain>
-    <PageNotFound />
+    <NotFoundMessage />
   </PageMain>
 );
