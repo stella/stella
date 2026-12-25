@@ -16,7 +16,7 @@ import { DOCUMENT_REVIEW_LIMITS } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useMountLayoutEffect } from "@stll/ui/effects";
+import { useLayoutSyncEffect, useMountLayoutEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
@@ -139,8 +139,25 @@ export const ReviewSteps = ({ children }: { children: ReactNode }) => {
   );
 };
 
+/** Puts a focus whose control has gone on the step's title. A reader who has
+ *  moved it elsewhere keeps it there. */
+const focusTitleIfLost = (step: HTMLElement) => {
+  const { activeElement, body } = document;
+  if (activeElement === null || activeElement === body) {
+    step
+      .querySelector<HTMLElement>("h2[tabindex]")
+      ?.focus({ preventScroll: true });
+  }
+};
+
 /** Hands the focus on when this step leaves, and takes it when it comes. */
-const ReviewStep = ({ children }: { children: ReactNode }) => {
+const ReviewStep = ({
+  children,
+  contentKey,
+}: {
+  children: ReactNode;
+  contentKey?: string | undefined;
+}) => {
   const handover = use(FocusHandoverContext);
   const stepRef = useRef<HTMLDivElement>(null);
   useMountLayoutEffect(() => {
@@ -149,9 +166,7 @@ const ReviewStep = ({ children }: { children: ReactNode }) => {
       return undefined;
     }
     if (handover.take()) {
-      step
-        .querySelector<HTMLElement>("h2[tabindex]")
-        ?.focus({ preventScroll: true });
+      focusTitleIfLost(step);
     }
     return () => {
       const { activeElement } = document;
@@ -163,6 +178,17 @@ const ReviewStep = ({ children }: { children: ReactNode }) => {
       );
     };
   });
+  // The next point can bring other buttons than the one just pressed.
+  const shownKey = useRef(contentKey);
+  useLayoutSyncEffect(() => {
+    if (shownKey.current === contentKey) {
+      return;
+    }
+    shownKey.current = contentKey;
+    if (stepRef.current !== null) {
+      focusTitleIfLost(stepRef.current);
+    }
+  }, [contentKey]);
   return (
     <div
       className="bg-background flex h-full min-h-0 flex-1 flex-col"
@@ -196,7 +222,7 @@ export const ReviewPage = ({
   place?: ReactNode;
   children: ReactNode;
 }) => (
-  <ReviewStep>
+  <ReviewStep contentKey={contentKey}>
     <ScrollArea className="min-h-0 flex-1" key={contentKey}>
       <div className="p-4">{children}</div>
     </ScrollArea>
@@ -691,6 +717,10 @@ export const ReviewStart = ({
     if (reference.fileFieldId === target.fileFieldId) {
       notifyUserProblem("expected", t("inspector.review.targetAsReference"));
       return;
+    }
+    // Chosen without a playbook: one proposed later does not join in.
+    if (playbookId === null) {
+      setChoice({ type: "none" });
     }
     setReferences((current) =>
       current.some(({ fileFieldId }) => fileFieldId === reference.fileFieldId)

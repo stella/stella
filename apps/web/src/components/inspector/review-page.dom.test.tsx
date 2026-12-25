@@ -71,3 +71,26 @@ test("moving through one step's content keeps the pressed button focused", () =>
   view.rerender(page("second"));
   expect(document.activeElement).toBe(next);
 });
+
+test("content that brings other buttons gives a lost focus its title", () => {
+  const page = (contentKey: string) => (
+    <ReviewSteps>
+      <ReviewPage
+        contentKey={contentKey}
+        main={
+          <button key={contentKey} type="button">
+            {common.next}
+          </button>
+        }
+      >
+        <ReviewHead title={contentKey} />
+      </ReviewPage>
+    </ReviewSteps>
+  );
+  const view = render(page("first"));
+  view.getByRole("button").focus();
+  view.rerender(page("second"));
+  expect(document.activeElement).toBe(
+    view.getByRole("heading", { name: "second" }),
+  );
+});

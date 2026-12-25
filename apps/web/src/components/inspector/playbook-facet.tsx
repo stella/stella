@@ -445,7 +445,11 @@ const PlaybookReview = ({
   // Retrying a failed run starts a new one from the same pinned basis and the
   // same confirmed positions: the run row is immutable, so a retry is a new run
   // rather than a resumed one.
+  const [retriedBasis, setRetriedBasis] = useState<RestoredReviewBasis | null>(
+    null,
+  );
   const retryRun = async (basis: RestoredReviewBasis) => {
+    setRetriedBasis(basis);
     reportStartFailure(
       await startRun({
         workspaceId,
@@ -757,10 +761,13 @@ const PlaybookReview = ({
         message={session.error ?? t("common.unexpectedError")}
         onChangeBasis={() => resetSession(entityId, fileFieldId)}
         onRetry={() => {
-          // A repeat of an earlier run has no setup here; that run, which this
-          // leads back to, holds what it repeats.
           if (session.setup === null) {
-            resetSession(entityId, fileFieldId);
+            // Only a repeat of an earlier run starts without a setup.
+            if (retriedBasis === null) {
+              resetSession(entityId, fileFieldId);
+              return;
+            }
+            detached(retryRun(retriedBasis), "playbook-facet.retry-review");
             return;
           }
           detached(
@@ -2187,7 +2194,10 @@ const ResultsView = ({
       return (
         <ReviewPage main={exportMenu("labelled")} others={tools}>
           {notice}
-          <NoReviewIssues />
+          <ReviewHead
+            basis={basisLines}
+            title={t("knowledge.playbooks.review.noFindings")}
+          />
           {trailing}
         </ReviewPage>
       );
@@ -2840,18 +2850,6 @@ const TableRunNoticeSection = ({
   );
 };
 
-const NoReviewIssues = () => {
-  const t = useTranslations();
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 py-8 text-center">
-      <CheckIcon className="text-success mb-1 size-5" />
-      <p className="text-foreground text-sm font-medium">
-        {t("knowledge.playbooks.review.noFindings")}
-      </p>
-    </div>
-  );
-};
-
 const REVIEW_WEIGHT_LABEL_KEYS = {
   serious: "inspector.review.weight.serious",
   smaller: "inspector.review.weight.smaller",
@@ -2961,6 +2959,12 @@ const ReviewResultList = ({
       onScrollToBlock(citation.blockId, citation.text);
     }
   };
+  // Whatever opened the point lets go of it, or it would open again.
+  const closePoint = () => {
+    setReadingId(null);
+    useReviewStore.getState().setFocusedId(entityId, null);
+    onLeaveFocus();
+  };
   // An answer leads on to the next open point; the last one leads back to the
   // verdict. Reopening one stays where it is.
   const shownId = useLatest(readingId);
@@ -2979,7 +2983,7 @@ const ReviewResultList = ({
     }
     const next = nextOpenFinding(orderedItems, item.id);
     if (next === null) {
-      setReadingId(null);
+      closePoint();
     } else {
       readFinding(next);
     }
@@ -3035,10 +3039,7 @@ const ReviewResultList = ({
         negotiation={negotiationBySourceId.get(reading.positionId)}
         onAcceptSuggestion={onAcceptSuggestion}
         onAddCounterpartyNote={onAddCounterpartyNote}
-        onBack={() => {
-          setReadingId(null);
-          onLeaveFocus();
-        }}
+        onBack={closePoint}
         onDecide={(decision) =>
           detached(
             answerFinding(reading, decision),
