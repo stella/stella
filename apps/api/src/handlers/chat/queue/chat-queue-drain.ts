@@ -426,7 +426,9 @@ const sendNextQueuedChatMessage = async ({
       refusalCode: CHAT_QUEUE_SEND_REFUSAL.refused,
     });
   }
-  let placeChanged = false;
+  const placeObservation: { outcome: "unchanged" | "changed" } = {
+    outcome: "unchanged",
+  };
   const context = {
     request,
     server: null,
@@ -448,7 +450,7 @@ const sendNextQueuedChatMessage = async ({
         revision: head.revision,
         placement: placed.value,
         onPlaceChanged: () => {
-          placeChanged = true;
+          placeObservation.outcome = "changed";
         },
       },
     },
@@ -461,7 +463,7 @@ const sendNextQueuedChatMessage = async ({
     await delivered.body?.cancel();
     return { type: "started" };
   }
-  if (placeChanged) {
+  if (placeObservation.outcome === "changed") {
     return { type: "place-changed" };
   }
   const refusal = queueDispositionOfRefusal(answer);

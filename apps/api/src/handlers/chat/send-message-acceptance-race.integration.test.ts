@@ -543,7 +543,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       });
       expect(placed.isOk()).toBe(true);
       if (placed.isErr()) {
-        return panic("turnRunTarget failed in test");
+        panic("turnRunTarget failed in test");
       }
 
       // Member moves the chat before acceptance acquires the thread lock.
@@ -895,7 +895,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       });
       expect(placed.isOk()).toBe(true);
       if (placed.isErr()) {
-        return panic("turnRunTarget failed in test");
+        panic("turnRunTarget failed in test");
       }
 
       let placeChangedCalls = 0;

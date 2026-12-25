@@ -81,6 +81,7 @@ import { applySendThreadSettingsOnTx } from "@/api/handlers/chat/send-thread-set
 import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
 import {
+  type ChatRewriteKeeping,
   chatRewriteKeepingOnTx,
   keepChatMessageRewriteOnTx,
   rewriteTooLongError,
@@ -1617,6 +1618,94 @@ const serverStartedTurnNotDue = (): HandlerError<409> =>
     message: "The turn the server would start is no longer due",
   });
 
+type ServerStartedTurnPlaceCheck = "same-place" | "moved" | "thread-gone";
+
+/**
+ * A server-started turn that took its place from the thread must still match
+ * where the thread runs under the lock: if the member moved it since
+ * preparation, leave the message queued and let the drain try again.
+ */
+const checkServerStartedTurnPlaceOnTx = async ({
+  source,
+  threadId,
+  tx,
+}: {
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<ServerStartedTurnPlaceCheck> => {
+  if (source.type === "member") {
+    return "same-place";
+  }
+  const lockedThread = await tx.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+  });
+  if (lockedThread === undefined) {
+    return "thread-gone";
+  }
+  return source.placement.matchesThread(chatRunTargetOf(lockedThread))
+    ? "same-place"
+    : "moved";
+};
+
+const removeRewrittenMessagesOnTx = async ({
+  keeping,
+  kind,
+  recordAuditEvent,
+  removedMessageIds,
+  replacedMessageId,
+  threadId,
+  tx,
+  userId,
+  workspaceId,
+}: {
+  keeping: ChatRewriteKeeping;
+  kind: ChatMessageRewriteKind;
+  recordAuditEvent: AuditRecorder;
+  removedMessageIds: readonly SafeId<"chatMessage">[];
+  replacedMessageId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | null;
+}): Promise<void> => {
+  await keepChatMessageRewriteOnTx({
+    editorUserId: userId,
+    keeping,
+    kind,
+    recordAuditEvent,
+    removedMessageIds,
+    replacedMessageId,
+    threadId,
+    tx,
+    workspaceId,
+  });
+  if (removedMessageIds.length === 0) {
+    return;
+  }
+  await tx
+    .delete(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.threadId, threadId),
+        inArray(chatMessages.id, removedMessageIds),
+      ),
+    );
+  // One truncation is one audit group: the deletions are recorded together so
+  // they share a single groupId.
+  await recordAuditEvent(
+    tx,
+    removedMessageIds.map((deletedMessageId) => ({
+      action: AUDIT_ACTION.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+      resourceId: deletedMessageId,
+      workspaceId,
+      metadata: { threadId, reason: "truncate_for_replay" },
+    })),
+  );
+};
+
 /**
  * A member's own turn releases the thread's held queue: it is the member's
  * next word, so the queue waits behind it instead. A new message of theirs
@@ -1781,30 +1870,26 @@ export const persistAcceptedMessageWithClaim = async ({
             (await receipted()) ?? refuseTurn("history-changed"),
           );
         }
-        // A server-started turn that took its place from the thread must still
-        // match where the thread runs under the lock: if the member moved it
-        // since preparation, leave the message queued and let the drain try
-        // again with the new place.
-        if (turnAcceptance.source.type !== "member") {
-          const lockedThread = await tx.query.chatThreads.findFirst({
-            where: { id: { eq: turnAcceptance.threadId } },
-            columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
-          });
-          if (lockedThread === undefined) {
+        const placeCheck = await checkServerStartedTurnPlaceOnTx({
+          source: turnAcceptance.source,
+          threadId: turnAcceptance.threadId,
+          tx,
+        });
+        switch (placeCheck) {
+          case "same-place":
+            break;
+          case "thread-gone":
             return Result.err(chatThreadNotFound());
-          }
-          if (
-            !turnAcceptance.source.placement.matchesThread(
-              chatRunTargetOf(lockedThread),
-            )
-          ) {
+          case "moved":
             return Result.err(
               new ServerStartedTurnPlaceChangedError({
                 message:
                   "The chat moved to a different place before the turn was accepted",
               }),
             );
-          }
+          default:
+            placeCheck satisfies never;
+            return panic("Unhandled server-started turn place check");
         }
         const taken = await takeTurnSourceOnTx({
           placement: placement.type,
@@ -1863,8 +1948,7 @@ export const persistAcceptedMessageWithClaim = async ({
                   removedMessageIds: deleteMessageIds,
                   // Kept before anything is replaced or removed, as it stood.
                   removeMessages: async () => {
-                    await keepChatMessageRewriteOnTx({
-                      editorUserId: userId,
+                    await removeRewrittenMessagesOnTx({
                       keeping: rewrite.keeping,
                       kind: rewrite.kind,
                       recordAuditEvent,
@@ -1872,31 +1956,9 @@ export const persistAcceptedMessageWithClaim = async ({
                       replacedMessageId: turnAcceptance.userMessageId,
                       threadId,
                       tx,
+                      userId,
                       workspaceId,
                     });
-                    if (deleteMessageIds.length === 0) {
-                      return;
-                    }
-                    await tx
-                      .delete(chatMessages)
-                      .where(
-                        and(
-                          eq(chatMessages.threadId, threadId),
-                          inArray(chatMessages.id, deleteMessageIds),
-                        ),
-                      );
-                    // One truncation is one audit group: the deletions are
-                    // recorded together so they share a single groupId.
-                    await recordAuditEvent(
-                      tx,
-                      deleteMessageIds.map((deletedMessageId) => ({
-                        action: AUDIT_ACTION.DELETE,
-                        resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-                        resourceId: deletedMessageId,
-                        workspaceId,
-                        metadata: { threadId, reason: "truncate_for_replay" },
-                      })),
-                    );
                   },
                 },
           turnAcceptance,
