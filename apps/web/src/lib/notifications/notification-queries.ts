@@ -1,7 +1,7 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { firstNotificationPage } from "@stll/ui/notification-history";
 
 import { api } from "@/lib/api";
