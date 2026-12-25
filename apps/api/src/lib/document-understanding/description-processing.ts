@@ -12,6 +12,7 @@ import type { RootDatabase } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { DOCUMENT_DESCRIPTION_WORKER_KINDS } from "@/api/lib/document-processing-contract";
+import { enqueueDocumentDescriptionRun } from "@/api/lib/document-processing-enqueue";
 import {
   completeDocumentProcessingRun,
   markRunCancelled,
@@ -24,6 +25,17 @@ import {
 } from "@/api/lib/document-processing-retry";
 import { descriptionRunBell } from "@/api/lib/document-understanding/description-bell";
 import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
+import {
+  COMPUTER_BUSY_CODE,
+  releaseNextDescriptionRun,
+} from "@/api/lib/document-understanding/request-description";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+const RELEASE_FAILED_SINK = failureSink({
+  event: "document_description.release_failed",
+  expected: [],
+});
 
 const DESCRIPTION_FAILURE_CODE = "description_failed";
 
@@ -39,6 +51,16 @@ const SWITCHED_OFF_RETRY_MS = 60 * 60 * 1000;
  */
 const TEXT_PENDING_RETRY_MS = 5 * 60 * 1000;
 
+/**
+ * A run that found the member's computer full is handed over again by the
+ * next description of theirs that settles. This is how long it waits when
+ * none does, as when other AI work holds the computer.
+ */
+const COMPUTER_BUSY_RETRY_MS = 60 * 1000;
+
+/** Whether a claimed run gave its place on the member's computer back. */
+type SettledRun = "place_free" | "waits_for_place";
+
 /** Describe a claimed run's file and settle the run by its outcome. */
 const settleClaimedRun = async ({
   claimToken,
@@ -50,7 +72,7 @@ const settleClaimedRun = async ({
   database: RootDatabase;
   executeDescription: typeof executeDescriptionRun;
   run: Parameters<typeof completeDocumentProcessingRun>[0]["run"];
-}): Promise<Result<void, unknown>> => {
+}): Promise<Result<SettledRun, unknown>> => {
   const source = await readCurrentDocumentSource({
     database,
     entityId: run.entityId,
@@ -67,12 +89,12 @@ const settleClaimedRun = async ({
     case "current":
     case "described":
       await completeDocumentProcessingRun({ claimToken, database, run });
-      return Result.ok(undefined);
+      return Result.ok("place_free");
     case "source_superseded":
     case "no_actor":
     case "ai_unavailable":
       await markRunCancelled(database, run.id, claimToken, outcome.type);
-      return Result.ok(undefined);
+      return Result.ok("place_free");
     case "period_exhausted":
       await deferDocumentProcessingAttempt({
         database,
@@ -82,7 +104,19 @@ const settleClaimedRun = async ({
         now: new Date(),
         until: outcome.until,
       });
-      return Result.ok(undefined);
+      return Result.ok("place_free");
+    case "computer_busy": {
+      const now = new Date();
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: COMPUTER_BUSY_CODE,
+        now,
+        until: new Date(now.getTime() + COMPUTER_BUSY_RETRY_MS),
+      });
+      return Result.ok("waits_for_place");
+    }
     case "switched_off": {
       const now = new Date();
       await deferDocumentProcessingAttempt({
@@ -93,7 +127,7 @@ const settleClaimedRun = async ({
         now,
         until: new Date(now.getTime() + SWITCHED_OFF_RETRY_MS),
       });
-      return Result.ok(undefined);
+      return Result.ok("place_free");
     }
     case "text_pending": {
       const now = new Date();
@@ -105,7 +139,7 @@ const settleClaimedRun = async ({
         now,
         until: new Date(now.getTime() + TEXT_PENDING_RETRY_MS),
       });
-      return Result.ok(undefined);
+      return Result.ok("place_free");
     }
     default:
       outcome satisfies never;
@@ -116,16 +150,19 @@ const settleClaimedRun = async ({
 /**
  * Describe the file of one queued description run and settle it. Every
  * claimed run rings the description bell once settled, so a request waiting
- * for it reads the record at once.
+ * for it reads the record at once; before that, the member's next run that
+ * waits for a place on their computer takes the one this run gave back.
  */
 export const processDocumentDescriptionRun = async ({
   database,
   runId,
   executeDescription = executeDescriptionRun,
+  enqueueRun = enqueueDocumentDescriptionRun,
 }: {
   database: RootDatabase;
   runId: SafeId<"documentProcessingRun">;
   executeDescription?: typeof executeDescriptionRun;
+  enqueueRun?: typeof enqueueDocumentDescriptionRun;
 }): Promise<void> => {
   const claimToken = Bun.randomUUIDv7();
   const run = await withAggregateTransaction(
@@ -166,6 +203,26 @@ export const processDocumentDescriptionRun = async ({
             : DESCRIPTION_FAILURE_CODE,
         now: new Date(),
       });
+    }
+    if (settled.unwrapOr("place_free") === "place_free") {
+      // Lost, the hand-over is made up for by the run's own retry time.
+      const released = await Result.tryPromise(async () => {
+        const next = await releaseNextDescriptionRun({
+          database,
+          now: new Date(),
+          organizationId: run.organizationId,
+          requestedBy: run.requestedBy,
+        });
+        if (next !== null) {
+          await enqueueRun(next);
+        }
+      });
+      if (Result.isError(released)) {
+        observeFailure(released.error, {
+          sink: RELEASE_FAILED_SINK,
+          ctx: { runId },
+        });
+      }
     }
   } finally {
     descriptionRunBell().ring(runId);

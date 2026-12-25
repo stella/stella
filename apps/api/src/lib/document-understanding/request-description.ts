@@ -1,17 +1,18 @@
 /**
  * Request the description of processed files for a member: one `description`
  * processing run per file and description version. A run still queued,
- * running or due for a scheduled retry is waited on as it is. A run that
+ * running or due for a scheduled retry is waited on as it is, except that a
+ * queued one no member asked for yet is now asked for by this one. A run that
  * ended is queued again for the member who asks now, except one whose
  * retries ran out less than `DESCRIPTION_FAILURE_HOLD_MS` ago: asking again
  * then waits for nothing, so a failing file is not retried on every request.
  */
 import { panic } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { documentProcessingRuns } from "@/api/db/schema";
 import type { DocumentProcessingStatus } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
+import type { RootDatabase, Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { transition } from "@/api/lib/db/transitions";
@@ -143,6 +144,7 @@ export const requestDocumentDescriptionRuns = async ({
         sourceSha256Hex: documentProcessingRuns.sourceSha256Hex,
         status: documentProcessingRuns.status,
         finishedAt: documentProcessingRuns.finishedAt,
+        requestedBy: documentProcessingRuns.requestedBy,
       })
       .from(documentProcessingRuns)
       .where(
@@ -171,12 +173,26 @@ export const requestDocumentDescriptionRuns = async ({
       continue;
     }
     runIds.push(run.id);
-    if (action === "wait") {
-      continue;
-    }
     const request =
       requested.get(sourceKey(run)) ??
       panic("A selected description run matches a request", { runId: run.id });
+    if (action === "wait") {
+      if (run.status === "queued" && run.requestedBy === null) {
+        // audit: skip - worker bookkeeping; the member's own request is audited by its caller
+        // db-await-in-loop: at most one per file asked for
+        await tx
+          .update(documentProcessingRuns)
+          .set({ requestedBy: request.requestedBy, updatedAt: now })
+          .where(
+            and(
+              eq(documentProcessingRuns.id, run.id),
+              eq(documentProcessingRuns.status, "queued"),
+              isNull(documentProcessingRuns.requestedBy),
+            ),
+          );
+      }
+      continue;
+    }
     // db-await-in-loop: one transition per ended run, at most one per file asked for
     const changed = await transition({
       tx,
@@ -211,4 +227,114 @@ export const requestDocumentDescriptionRuns = async ({
     runIds,
     queuedRunIds: [...insertedIds, ...requeued],
   };
+};
+
+type DescriptionRunsUnderWayOptions = {
+  runIds: readonly SafeId<"documentProcessingRun">[];
+  tx: Pick<Transaction, "select">;
+  workspaceId: SafeId<"workspace">;
+  now: Date;
+  /** How long the caller still waits. */
+  withinMs: number;
+};
+
+/**
+ * Whether any of these runs may still describe its file while the caller
+ * waits: one that runs, or whose next attempt is due by then. A run that settled in any way,
+ * or that waits for something later, is not under way.
+ */
+export const descriptionRunsUnderWay = async ({
+  runIds,
+  tx,
+  workspaceId,
+  now,
+  withinMs,
+}: DescriptionRunsUnderWayOptions): Promise<boolean> => {
+  const until = new Date(now.getTime() + withinMs);
+  const rows = await tx
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.workspaceId, workspaceId),
+        inArray(documentProcessingRuns.id, [...runIds]),
+        or(
+          eq(documentProcessingRuns.status, "running"),
+          and(
+            eq(documentProcessingRuns.status, "queued"),
+            isNull(documentProcessingRuns.nextAttemptAt),
+          ),
+          and(
+            inArray(documentProcessingRuns.status, ["queued", "failed"]),
+            isNotNull(documentProcessingRuns.nextAttemptAt),
+            sql`${documentProcessingRuns.nextAttemptAt} <= ${until}::timestamptz`,
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
+/** What a run keeps while it waits for a place on the member's computer. */
+export const COMPUTER_BUSY_CODE = "computer_busy";
+
+/** Concurrent releases may pick the same run; each then looks for another. */
+const RELEASE_TRIES = 3;
+
+type ReleaseNextDescriptionRunOptions = {
+  database: Pick<RootDatabase, "select" | "update">;
+  now: Date;
+  organizationId: SafeId<"organization">;
+  requestedBy: string | null;
+};
+
+/**
+ * Make the member's longest waiting description due now that a place on their
+ * computer is free, and return it to be handed to the queue; null when none
+ * waits.
+ */
+export const releaseNextDescriptionRun = async ({
+  database,
+  now,
+  organizationId,
+  requestedBy,
+}: ReleaseNextDescriptionRunOptions): Promise<SafeId<"documentProcessingRun"> | null> => {
+  if (requestedBy === null) {
+    return null;
+  }
+  const waiting = and(
+    eq(documentProcessingRuns.organizationId, organizationId),
+    eq(documentProcessingRuns.requestedBy, requestedBy),
+    eq(documentProcessingRuns.kind, "description"),
+    eq(documentProcessingRuns.status, "queued"),
+    eq(documentProcessingRuns.errorCode, COMPUTER_BUSY_CODE),
+    sql`${documentProcessingRuns.nextAttemptAt} > ${now}::timestamptz`,
+  );
+  for (let attempt = 0; attempt < RELEASE_TRIES; attempt += 1) {
+    // db-await-in-loop: bounded by RELEASE_TRIES; a second pass only after a lost race
+    const [next] = await database
+      .select({ id: documentProcessingRuns.id })
+      .from(documentProcessingRuns)
+      .where(waiting)
+      .orderBy(
+        asc(documentProcessingRuns.createdAt),
+        asc(documentProcessingRuns.id),
+      )
+      .limit(1);
+    if (next === undefined) {
+      return null;
+    }
+    // audit: skip - worker bookkeeping; the member's own request is audited by its caller
+    // db-await-in-loop: bounded by RELEASE_TRIES
+    const released = await database
+      .update(documentProcessingRuns)
+      .set({ nextAttemptAt: now, nextDeliveryAt: null, updatedAt: now })
+      .where(and(eq(documentProcessingRuns.id, next.id), waiting))
+      .returning({ id: documentProcessingRuns.id });
+    if (released.length > 0) {
+      return next.id;
+    }
+  }
+  return null;
 };

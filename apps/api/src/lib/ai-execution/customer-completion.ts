@@ -16,6 +16,7 @@ import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  actionComputerSide,
   type ActionPlaceDeps,
   type CallCloudOptions,
   type CloudSide,
@@ -25,9 +26,9 @@ import {
   decideActionPlace,
   type KeptComputer,
   type MemberComputer,
+  openCompletionCeiling,
   type PlaceWithoutComputer,
   placeWithoutComputer,
-  readComputerSide,
   recordedReason,
   settleCloudSide,
   type SettledCloudSide,
@@ -233,6 +234,7 @@ type RunAnswerOptions = {
   deps: CustomerCompletionDeps;
   progress: RunProgress;
   owner: RunOwner;
+  actionKind: ActionKind;
   computer: MemberComputer;
   instructions: string;
   messages: readonly ModelMessage[];
@@ -541,6 +543,7 @@ const runOnDesktop = async ({
   deps,
   progress,
   owner,
+  actionKind,
   computer,
   instructions,
   messages,
@@ -562,6 +565,7 @@ const runOnDesktop = async ({
     reasoningEffort: null,
     instructions,
     messages: messages.map((message) => ({ ...message })),
+    maxOpenCompletions: openCompletionCeiling(actionKind),
     ...(outputSchema === null ? {} : { outputSchema }),
   });
   if (started.isErr()) {
@@ -695,19 +699,19 @@ const computerSideOf = async (
 ): Promise<ComputerSide> => {
   const { actionKind, organizationId, userId } = options.admission;
   const standing = standingGap({ actionKind, userId });
-  if (standing !== null || userId === null) {
-    return { type: "gap", gap: standing ?? { type: "no_acting_member" } };
+  if (standing !== null) {
+    return { type: "gap", gap: standing };
   }
   // Only what a completion carries goes to a computer: text messages.
   const messages = completionMessages(options);
   if (messages.length === 0 || !messages.every(isTextOnly)) {
     return { type: "gap", gap: { type: "not_text" } };
   }
-  const read = async () =>
-    await readComputerSide(deps, { userId, organizationId });
-  return deps.session === undefined
-    ? await read()
-    : await deps.session.computer(read);
+  return await actionComputerSide(deps, {
+    actionKind,
+    userId,
+    organizationId,
+  });
 };
 
 /**
@@ -1197,6 +1201,7 @@ const runOnDesktopWithRecord = async ({
         deps,
         progress,
         owner,
+        actionKind: admission.actionKind,
         computer,
         instructions: options.system ?? "",
         messages: completionMessages(options),

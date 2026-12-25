@@ -28,6 +28,7 @@ import {
   ensureDocumentUnderstanding,
 } from "@/api/lib/document-understanding/ensure";
 import { readDocumentDescriptions } from "@/api/lib/document-understanding/read-record";
+import { descriptionRunsUnderWay } from "@/api/lib/document-understanding/request-description";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -45,7 +46,9 @@ const MAX_USER_INSTRUCTIONS_CHARS = 1500;
  * How long a request waits for the descriptions it asked for. A description
  * is one small-model call per file, run by the processing worker; most land
  * within seconds, and past this bound the suggestions are made with the file
- * names of the rest rather than keeping the member waiting.
+ * names of the rest rather than keeping the member waiting. On the member's
+ * computer two run at a time, so of many files few are described in time:
+ * `coverage` says which, and the rest go on for the next request.
  */
 const PLACEMENT_DESCRIPTION_WAIT_MS = 20_000;
 
@@ -209,6 +212,8 @@ const organizeSuggestionsHandler = async function* ({
     loadEmptyFolderContexts({ safeDb, workspaceId, body }),
   );
 
+  // The descriptions asked for next use the same computer.
+  await action.keepComputer();
   yield* Result.await(
     describeContexts({
       contexts,
@@ -706,6 +711,19 @@ const describeContexts = async ({
       const records = await awaitDocumentDescriptions({
         ensured,
         readRecords,
+        anyUnderWay: async (runIds, withinMs) =>
+          (
+            await safeDb(
+              async (tx) =>
+                await descriptionRunsUnderWay({
+                  runIds,
+                  tx,
+                  now: new Date(),
+                  withinMs,
+                  workspaceId,
+                }),
+            )
+          ).unwrap("A member who may read the files may read their runs"),
         entityVersionIds,
         timeoutMs: PLACEMENT_DESCRIPTION_WAIT_MS,
         signal,
@@ -882,9 +900,9 @@ const config = {
     "and entities.rename. With suggestMatter it also proposes a matter name " +
     "and the client's name and type, read from the documents, for turning " +
     "a personal matter into a client matter. It requests a description, as " +
-    "the caller, of each eligible file that lacks one (each description one " +
-    "metered AI action) and waits briefly for them; coverage says which " +
-    "files were judged by name alone.",
+    "the caller, of each eligible file that lacks one, on the caller's own " +
+    "computer or as one metered AI action each, and waits briefly for them; " +
+    "coverage says which files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

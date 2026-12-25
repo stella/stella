@@ -10,7 +10,10 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { UsageServiceTier } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { aiHandlerError } from "@/api/lib/ai-error";
-import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
+import {
+  actionComputerSide,
+  refusalBeforeStart,
+} from "@/api/lib/ai-execution/action-place";
 import {
   completionDepsOfRequest,
   type CustomerObjectDeps,
@@ -72,6 +75,11 @@ type MemberObjectOptions<TSchema extends v.GenericSchema> = {
 
 type MemberAction = {
   settings: AIWorkSettings;
+  /**
+   * Choose the member's computer now and keep the choice for the answer: for a
+   * handler about to ask for other AI work that would take its places there.
+   */
+  keepComputer: () => Promise<void>;
   generateObject: <TSchema extends v.GenericSchema>(
     options: MemberObjectOptions<TSchema>,
   ) => Promise<
@@ -123,6 +131,10 @@ export const openMemberAction = async ({
   if (refusal !== null) {
     return Result.err(refusal);
   }
+
+  const keepComputer = async () => {
+    await actionComputerSide(deps, { actionKind, organizationId, userId });
+  };
 
   const generateObject: MemberAction["generateObject"] = async <
     TSchema extends v.GenericSchema,
@@ -216,7 +228,7 @@ export const openMemberAction = async ({
       ranOn: ranOnOf(execution),
     }));
   };
-  return Result.ok({ settings, generateObject });
+  return Result.ok({ settings, keepComputer, generateObject });
 };
 
 type RequireMattersReadableOptions = MattersRead &

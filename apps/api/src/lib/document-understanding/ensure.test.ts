@@ -123,6 +123,7 @@ describe("waiting for descriptions", () => {
     const pending = runId(7);
     let reads = 0;
     const waiting = awaitDocumentDescriptions({
+      anyUnderWay: async () => await Promise.resolve(true),
       ensured: { records: [recordOf(1, "missing")], pendingRunIds: [pending] },
       entityVersionIds: [versionId(1)],
       readRecords: async () => {
@@ -143,6 +144,7 @@ describe("waiting for descriptions", () => {
   test("gives up at its bound with what it last read", async () => {
     let now = 0;
     const records = await awaitDocumentDescriptions({
+      anyUnderWay: async () => await Promise.resolve(true),
       ensured: { records: [recordOf(1, "missing")], pendingRunIds: [runId(8)] },
       entityVersionIds: [versionId(1)],
       readRecords: async () => {
@@ -161,6 +163,7 @@ describe("waiting for descriptions", () => {
 
   test("returns the last read when a read outlasts the bound", async () => {
     const records = await awaitDocumentDescriptions({
+      anyUnderWay: async () => await Promise.resolve(true),
       ensured: { records: [recordOf(1, "missing")], pendingRunIds: [runId(9)] },
       entityVersionIds: [versionId(1)],
       // A read that never answers.
@@ -174,9 +177,37 @@ describe("waiting for descriptions", () => {
     ]);
   });
 
+  test("ends once every run settled, however it did, with what was recorded", async () => {
+    const pending = [runId(1), runId(2)];
+    let underWay = true;
+    const waiting = awaitDocumentDescriptions({
+      ensured: {
+        records: [recordOf(1, "missing"), recordOf(2, "missing")],
+        pendingRunIds: pending,
+      },
+      entityVersionIds: [versionId(1), versionId(2)],
+      anyUnderWay: async () => {
+        const answer = underWay;
+        // The one described rings first, the cancelled one after it.
+        underWay = false;
+        descriptionRunBell().ring(runId(2));
+        return await Promise.resolve(answer);
+      },
+      readRecords: async () =>
+        await Promise.resolve([recordOf(1, "ready"), recordOf(2, "missing")]),
+      timeoutMs: 60_000,
+      signal: new AbortController().signal,
+    });
+    expect((await waiting).map((record) => record.description.state)).toEqual([
+      "ready",
+      "missing",
+    ]);
+  });
+
   test("does not wait when nothing was requested", async () => {
     let reads = 0;
     const records = await awaitDocumentDescriptions({
+      anyUnderWay: async () => await Promise.resolve(true),
       ensured: { records: [recordOf(1, "ready")], pendingRunIds: [] },
       entityVersionIds: [versionId(1)],
       readRecords: async () => {
