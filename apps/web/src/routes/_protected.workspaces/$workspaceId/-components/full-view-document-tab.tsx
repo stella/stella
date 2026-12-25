@@ -1,24 +1,8 @@
 import { useMountEffect } from "@stll/ui/effects";
 
-import {
-  leaveFullView,
-  showInFullView,
-} from "@/components/inspector/full-view-document";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-
-/** Mounted once per document in full view, whichever version it shows. */
-export const FullViewDocumentLifecycle = ({
-  entityId,
-}: {
-  entityId: string;
-}) => {
-  useMountEffect(() => () => {
-    leaveFullView(entityId);
-  });
-
-  return null;
-};
+import { takeOpenedDocument } from "@/components/inspector/opened-document";
 
 type InspectorFileOpenLifecycleProps = {
   entityId: string;
@@ -62,7 +46,7 @@ export const InspectorFileOpenLifecycle = ({
       metadataLane: "expanded",
       ...(facet === undefined ? {} : { facet }),
     });
-    if (showInFullView(entityId)) {
+    if (takeOpenedDocument(entityId)) {
       setActive(fieldId);
     }
   });
