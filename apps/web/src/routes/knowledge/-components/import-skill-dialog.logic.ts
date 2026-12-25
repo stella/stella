@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import { SKILL_PACKAGE_FILE_EXTENSIONS } from "@stll/api-contract";
 
 export const summarizeSkillImportFailures = <TFailure extends { code: string }>(
@@ -46,6 +48,40 @@ export const pickSkillPackFile = <TFile extends { name: string }>(
     (hasExtension(only, ".md") || hasNoExtension(only))
     ? only
     : null;
+};
+
+/** Files that cannot be read are not the same: one changed on disk is gone. */
+const sameContent = async (left: Blob, right: Blob): Promise<boolean> => {
+  const read = await Result.tryPromise(
+    async () => await Promise.all([left.arrayBuffer(), right.arrayBuffer()]),
+  );
+  if (Result.isError(read)) {
+    return false;
+  }
+  const [one, other] = read.value.map((buffer) => new Uint8Array(buffer));
+  return one?.every((byte, index) => byte === other?.[index]) ?? false;
+};
+
+/**
+ * A pack picked again, as the file it was first sent as. The browser gives a
+ * new File for every pick, and a submission repeats only with the same one.
+ */
+export const asFirstSent = async (
+  picked: File,
+  sent: readonly File[],
+): Promise<File> => {
+  for (const file of sent) {
+    if (
+      file === picked ||
+      (file.name === picked.name &&
+        file.type === picked.type &&
+        file.size === picked.size &&
+        (await sameContent(file, picked)))
+    ) {
+      return file;
+    }
+  }
+  return picked;
 };
 
 type SkippedFile<TReason extends string> = {

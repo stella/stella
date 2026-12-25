@@ -138,35 +138,55 @@ test("skills found at an address are imported without a key", async () => {
   ]);
 });
 
-test("the same pack sent again after a failure keeps its key", async () => {
-  const { imported, sent } = mount();
-  const pack = new File(["pack"], "notice-review.zip", {
-    type: "application/zip",
+const uploadsOf = (sent: ReturnType<typeof mount>["sent"]) =>
+  sent.filter(({ path }) => path.endsWith("/upload"));
+
+/** Every pick is a new File, as in a browser. */
+const choosePack = (content: string) => {
+  fireEvent.click(screen.getByRole("button", { name: tSkills.uploadPack }));
+  const input = document.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) {
+    return expect.unreachable("The file picker did not open");
+  }
+  Object.defineProperty(input, "files", {
+    value: [
+      new File([content], "notice-review.zip", { type: "application/zip" }),
+    ],
   });
-  const uploads = () => sent.filter(({ path }) => path.endsWith("/upload"));
-  const choosePack = () => {
-    fireEvent.click(screen.getByRole("button", { name: tSkills.uploadPack }));
-    const input = document.querySelector('input[type="file"]');
-    if (!(input instanceof HTMLInputElement)) {
-      return expect.unreachable("The file picker did not open");
-    }
-    Object.defineProperty(input, "files", { value: [pack] });
-    fireEvent.change(input);
-    return undefined;
-  };
-  choosePack();
-  await waitFor(() => expect(uploads()).toHaveLength(1));
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("button", { name: tSkills.uploadPack })
-        .hasAttribute("disabled"),
-    ).toBe(false),
-  );
-  choosePack();
+  fireEvent.change(input);
+  return undefined;
+};
+
+const retryButton = async () =>
+  await screen.findByRole("button", {
+    name: `${messages.common.retry}: notice-review.zip`,
+  });
+
+test.each([
+  {
+    again: "sent with the offered button",
+    resend: async () => fireEvent.click(await retryButton()),
+  },
+  { again: "picked once more", resend: () => choosePack("pack") },
+])("a pack $again after a failure keeps its key", async ({ resend }) => {
+  const { imported, sent } = mount();
+  choosePack("pack");
+  await retryButton();
+  await resend();
   await waitFor(() => expect(imported).toHaveLength(1));
-  const keys = uploads().map(({ key }) => key);
+  const keys = uploadsOf(sent).map(({ key }) => key);
   expect(keys).toHaveLength(2);
   expect(keys.at(0)).toBeString();
   expect(keys.at(1)).toBe(keys.at(0) ?? "");
+});
+
+test("another pack of the same name and size gets a key of its own", async () => {
+  const { imported, sent } = mount();
+  choosePack("pack");
+  await retryButton();
+  choosePack("kcap");
+  await waitFor(() => expect(imported).toHaveLength(1));
+  const keys = uploadsOf(sent).map(({ key }) => key);
+  expect(keys).toHaveLength(2);
+  expect(new Set(keys).size).toBe(2);
 });
