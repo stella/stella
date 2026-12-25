@@ -11,7 +11,14 @@ const STARTS_API =
   /uses: \.\/\.github\/actions\/setup-(?:e2e-stack|production-e2e)$|served-mcp-journeys\.sh/mu;
 const PRODUCTION_SETUP = ".github/actions/setup-production-e2e/action.yml";
 const DRIVES_API =
-  /run-in-image\.sh|served-mcp-journeys\.sh|playbook-journey\.ts/u;
+  /run-in-image\.sh|served-mcp-journeys\.sh|playbook-journey\.ts|e2e\/agent\/drive\.ts/u;
+// The check waits for the API to start and for nothing else. It may leave out
+// one matrix leg, whose browser step then checks the log itself.
+const CONDITION =
+  /^\$\{\{ !cancelled\(\) && steps\.(?<gate>[\w-]+)\.outcome == 'success'(?: && matrix\.shard != '(?<leg>[\w-]+)')? \}\}$/u;
+// A browser step whose one command runs under the check.
+const CHECKS_ITSELF =
+  /^bash scripts\/ci\/guard-committed-side-effects\.sh -- bash \S*run-in-image\.sh"?(?: [\w@./:=-]+)+$/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -31,11 +38,21 @@ const stepLists = (document: unknown): Record<string, unknown>[][] => {
   );
 };
 
-const text = (step: Record<string, unknown>): string =>
+const text = (step: Record<string, unknown> | undefined): string =>
   [
-    typeof step["uses"] === "string" ? `uses: ${step["uses"]}` : "",
-    typeof step["run"] === "string" ? step["run"] : "",
+    typeof step?.["uses"] === "string" ? `uses: ${step["uses"]}` : "",
+    typeof step?.["run"] === "string" ? step["run"] : "",
   ].join("\n");
+
+const condition = (step: Record<string, unknown> | undefined): string =>
+  typeof step?.["if"] === "string" ? step["if"] : "";
+
+const checksItself = ({ run }: Record<string, unknown>): boolean =>
+  typeof run === "string" && CHECKS_ITSELF.test(run);
+
+const skipsLeg = (step: Record<string, unknown>, leg: string): boolean =>
+  condition(step).includes(`matrix.shard != '${leg}'`) ||
+  /matrix\.shard == \d/u.test(condition(step));
 
 /** What keeps a job that starts the API from checking its log, if anything. */
 const problem = (steps: readonly Record<string, unknown>[]): string | null => {
@@ -43,23 +60,51 @@ const problem = (steps: readonly Record<string, unknown>[]): string | null => {
   if (start === -1) {
     return null;
   }
-  const guard = steps.findIndex((step) => text(step).includes(GUARD));
+  const guard = steps.findIndex(
+    (step) => text(step).includes(GUARD) && !checksItself(step),
+  );
   if (guard < start) {
     return `never runs ${GUARD}`;
   }
-  if (steps.findLastIndex((step) => DRIVES_API.test(text(step))) > guard) {
+  const relying = steps.filter(
+    (step) => DRIVES_API.test(text(step)) && !checksItself(step),
+  );
+  if (steps.findLastIndex((step) => relying.includes(step)) > guard) {
     return `runs ${GUARD} before its last browser step`;
   }
-  const { if: condition, "continue-on-error": tolerated } = steps[guard] ?? {};
-  if (typeof condition !== "string" || !condition.includes("!cancelled()")) {
-    return `skips ${GUARD} once a step has failed`;
+  const { "continue-on-error": tolerated } = steps[guard] ?? {};
+  if (tolerated !== undefined) {
+    return `ignores the result of ${GUARD}`;
   }
-  return tolerated === undefined ? null : `ignores the result of ${GUARD}`;
+  const groups = CONDITION.exec(condition(steps[guard]))?.groups;
+  const gate = steps.findIndex(({ id }) => id === groups?.["gate"]);
+  if (
+    groups === undefined ||
+    gate === -1 ||
+    gate > start ||
+    DRIVES_API.test(text(steps[gate]))
+  ) {
+    return `runs ${GUARD} on another condition than a started API`;
+  }
+  const leg = groups["leg"];
+  return leg === undefined ||
+    (relying.every((step) => skipsLeg(step, leg)) &&
+      steps.some(
+        (step) =>
+          checksItself(step) &&
+          condition(step).includes(`matrix.shard == '${leg}'`),
+      ))
+    ? null
+    : `leaves the ${leg} leg without ${GUARD}`;
 };
 
-const stack = { uses: "./.github/actions/setup-e2e-stack" };
-const browser = { run: "bash run-in-image.sh bun test:e2e" };
-const guard = { if: `\${{ !cancelled() }}`, run: `bash ${GUARD}` };
+const stack = { id: "stack", uses: "./.github/actions/setup-e2e-stack" };
+const browser = { id: "browser", run: "bash run-in-image.sh bun test:e2e" };
+const guardAfter = (gate: string, legs = "") => ({
+  if: `\${{ !cancelled() && steps.${gate}.outcome == 'success'${legs} }}`,
+  run: `bash ${GUARD}`,
+});
+const guard = guardAfter("stack");
 
 test("fixtures prove which jobs fail the check", () => {
   expect(problem([browser])).toBeNull();
@@ -68,12 +113,44 @@ test("fixtures prove which jobs fail the check", () => {
   expect(problem([stack, guard, browser])).toBe(
     `runs ${GUARD} before its last browser step`,
   );
-  expect(problem([stack, browser, { run: guard.run }])).toBe(
-    `skips ${GUARD} once a step has failed`,
+  const agent = { run: "bun apps/web/e2e/agent/drive.ts census" };
+  expect(problem([stack, guard, agent])).toBe(
+    `runs ${GUARD} before its last browser step`,
   );
+  const served = { id: "served", run: "bash scripts/served-mcp-journeys.sh" };
+  const services = { id: "services", run: "docker compose up" };
+  expect(problem([services, served, guardAfter("services")])).toBeNull();
+  const misgated = `runs ${GUARD} on another condition than a started API`;
+  expect(problem([stack, browser, { run: guard.run }])).toBe(misgated);
+  expect(
+    problem([stack, browser, { ...guard, if: `\${{ !cancelled() }}` }]),
+  ).toBe(misgated);
+  expect(problem([stack, browser, guardAfter("browser")])).toBe(misgated);
+  expect(problem([stack, browser, guardAfter("missing")])).toBe(misgated);
+  expect(problem([services, served, guardAfter("served")])).toBe(misgated);
   expect(problem([stack, { ...guard, "continue-on-error": true }])).toBe(
     `ignores the result of ${GUARD}`,
   );
+});
+
+test("fixtures prove a matrix leg left out of the check runs its own", () => {
+  const others = { ...browser, if: "matrix.shard != 'network'" };
+  const checking = (run: string) => ({ if: "matrix.shard == 'network'", run });
+  const own = checking(`bash ${GUARD} -- ${browser.run}`);
+  const guarded = guardAfter("stack", " && matrix.shard != 'network'");
+  expect(problem([stack, own, others, guarded])).toBeNull();
+  const unchecked = `leaves the network leg without ${GUARD}`;
+  expect(problem([stack, others, guarded])).toBe(unchecked);
+  expect(problem([stack, own, browser, guarded])).toBe(unchecked);
+  for (const run of [
+    browser.run,
+    // A failed browser command would skip the check.
+    `${browser.run}\nbash ${GUARD}\n`,
+    // The step would pass whatever the check found.
+    `bash ${GUARD} -- ${browser.run} || true`,
+  ]) {
+    expect(problem([stack, checking(run), others, guarded])).not.toBeNull();
+  }
 });
 
 test("every job that starts the API checks its log", () => {
@@ -101,13 +178,18 @@ test("every job that starts the API checks its log", () => {
   ).toEqual([]);
 });
 
-const runGuard = (log: string) => {
+const runGuard = (log: string, command: readonly string[] = []) => {
   const directory = mkdtempSync(path.join(tmpdir(), "committed-side-effects-"));
   try {
     const file = path.join(directory, "api.log");
     writeFileSync(file, log);
     const { exitCode, stdout } = Bun.spawnSync(
-      ["bash", path.join(root, GUARD), file],
+      [
+        "bash",
+        path.join(root, GUARD),
+        file,
+        ...(command.length === 0 ? [] : ["--", ...command]),
+      ],
       { timeout: 10_000 },
     );
     return { exitCode, output: stdout.toString() };
@@ -138,4 +220,29 @@ test("the check passes a log without the event and refuses an empty one", () => 
     ).exitCode,
   ).toBe(0);
   expect(runGuard("").exitCode).toBe(1);
+});
+
+test("the check follows a command and keeps its failure", () => {
+  const command = (exitCode: number) => [
+    "bash",
+    "-c",
+    `echo "ran $1"; exit ${exitCode}`,
+    "command",
+    "two words",
+  ];
+  const clean = "Started server\n";
+  const early = record({ message: EVENT, operation: "email.send" });
+  for (const { log, returned, exitCode } of [
+    { log: clean, returned: 0, exitCode: 0 },
+    { log: clean, returned: 3, exitCode: 3 },
+    { log: early, returned: 0, exitCode: 1 },
+    { log: early, returned: 3, exitCode: 1 },
+  ]) {
+    const result = runGuard(log, command(returned));
+    expect(result.exitCode).toBe(exitCode);
+    expect(result.output).toContain("ran two words");
+    expect(result.output.includes("email.send started before")).toBe(
+      log === early,
+    );
+  }
 });

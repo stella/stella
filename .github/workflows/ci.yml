@@ -5461,7 +5461,8 @@ jobs:
           path: apps/web/e2e/test-results/blob-report/
           retention-days: 7
 
-      - name: Check that jobs start after their writes commit
+      - &check_api_log
+        name: Check that jobs start after their writes commit
         timeout-minutes: 1
         if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
         run: bash scripts/ci/guard-committed-side-effects.sh
@@ -5613,7 +5614,7 @@ jobs:
           E2E_EXECUTION_PROFILE: network-baseline
           E2E_EXPECT_DEV_ROUTES: "false"
           PLAYWRIGHT_BLOB_OUTPUT_NAME: report-network-baseline.zip
-        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e -- route-smoke.spec.ts
+        run: bash scripts/ci/guard-committed-side-effects.sh -- bash .github/actions/setup-playwright/run-in-image.sh bun --filter @stll/web test:e2e -- route-smoke.spec.ts
 
       # Playwright clears its report directory at the next invocation.
       - name: Upload network baseline blob report
@@ -5703,7 +5704,7 @@ jobs:
 
       - name: Check that jobs start after their writes commit
         timeout-minutes: 1
-        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' && matrix.shard != 'network-baseline' }}
         run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Upload server logs
@@ -5915,10 +5916,7 @@ jobs:
           E2E_OUTPUT_DIR: test-results-collab
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:collab -- --project chromium
 
-      - name: Check that jobs start after their writes commit
-        timeout-minutes: 1
-        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
-        run: bash scripts/ci/guard-committed-side-effects.sh
+      - *check_api_log
 
       - name: Show API errors after a Vite canary failure
         if: failure() && steps.e2e-stack.outcome != 'skipped'

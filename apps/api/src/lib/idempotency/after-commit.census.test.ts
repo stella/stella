@@ -231,14 +231,122 @@ const earlyJobs = (
   return offenders;
 };
 
-// A test that replaces an enqueue function takes the queue's own check with it.
-const REPLACED_ENQUEUE =
-  /spyOn\(\s*\w+,\s*"(enqueue\w+)",?\s*\)(?!\s*\.mockImplementation\(\s*committedEnqueue\(\s*"\1")/gu;
+const CHECKED_STAND_IN = "committedEnqueue";
+const IMPLEMENTATIONS = new Set([
+  "mockImplementation",
+  "mockImplementationOnce",
+]);
+/** Every method that decides what a spied function does. */
+const REPLACES =
+  /^mock(?:Implementation|(?:Return|Resolved|Rejected)Value|Reset)/u;
 
-const uncheckedStandIns = (sourceText: string): string[] =>
-  [...sourceText.matchAll(REPLACED_ENQUEUE)].flatMap(([, name]) =>
-    name === undefined ? [] : [name],
-  );
+type Replacement = {
+  method: string;
+  /** Whether it repeats the queue's own check for the named function. */
+  checked: (name: string) => boolean;
+};
+
+const replacement = (
+  method: string,
+  argument: Node | undefined,
+): Replacement => ({
+  method,
+  checked: (name) => {
+    const checkedName =
+      argument?.type === "CallExpression"
+        ? argument.arguments.at(0)
+        : undefined;
+    return (
+      IMPLEMENTATIONS.has(method) &&
+      argument !== undefined &&
+      calleeName(argument) === CHECKED_STAND_IN &&
+      checkedName?.type === "Literal" &&
+      checkedName.value === name
+    );
+  },
+});
+
+/** The replacements chained onto `spy`, and the name the result is bound to. */
+const spyChain = (
+  spy: Node,
+  ancestors: readonly Node[],
+): { replacements: Replacement[]; local: string | undefined } => {
+  const replacements: Replacement[] = [];
+  let current = spy;
+  for (const ancestor of ancestors.toReversed()) {
+    if (ancestor.type === "CallExpression" && ancestor.callee === current) {
+      const method = calleeName(ancestor);
+      if (method !== undefined && REPLACES.test(method)) {
+        replacements.push(replacement(method, ancestor.arguments.at(0)));
+      }
+    } else if (ancestor.type === "VariableDeclarator") {
+      return { replacements, local: boundName(ancestor.id) };
+    } else if (
+      ancestor.type !== "MemberExpression" ||
+      ancestor.object !== current
+    ) {
+      break;
+    }
+    current = ancestor;
+  }
+  return { replacements, local: undefined };
+};
+
+/**
+ * Every enqueue function a test replaces without the queue's own check: where
+ * it is spied, whatever object holds it, or later through the same spy.
+ *
+ * Unseen: a fake queue handed to the code as a dependency, a spy another
+ * module returns, and side effects that are not an enqueue function.
+ */
+const uncheckedStandIns = (sourceText: string): string[] => {
+  // Parsing every test takes seconds, and few of them spy on a queue.
+  if (!sourceText.includes("spyOn") || !/["']enqueue/u.test(sourceText)) {
+    return [];
+  }
+  const parsed = parseSource("stand-ins.ts", sourceText);
+  const unchecked: string[] = [];
+  const spies = new Map<string, Set<string>>();
+  walk(parsed.program, (node, ancestors) => {
+    if (node.type !== "CallExpression" || calleeName(node) !== "spyOn") {
+      return;
+    }
+    const spied = node.arguments.at(1);
+    const name = spied?.type === "Literal" ? spied.value : undefined;
+    if (typeof name !== "string" || !name.startsWith("enqueue")) {
+      return;
+    }
+    const { replacements, local } = spyChain(node, ancestors);
+    if (
+      replacements.length === 0 ||
+      replacements.some(({ checked }) => !checked(name))
+    ) {
+      unchecked.push(name);
+    }
+    if (local !== undefined) {
+      spies.set(local, (spies.get(local) ?? new Set()).add(name));
+    }
+  });
+  walk(parsed.program, (node) => {
+    const method = calleeName(node);
+    if (
+      node.type !== "CallExpression" ||
+      node.callee.type !== "MemberExpression" ||
+      method === undefined ||
+      !REPLACES.test(method)
+    ) {
+      return;
+    }
+    const names = [
+      ...(spies.get(referencedName(node.callee.object) ?? "") ?? []),
+    ];
+    const { checked } = replacement(method, node.arguments.at(0));
+    if (names.length > 0 && !names.some(checked)) {
+      unchecked.push(...names);
+    }
+  });
+  return unchecked;
+};
 
 const sourceFiles = (): string[] =>
   [
@@ -382,6 +490,39 @@ export const enqueueLeaseRun = async () => {};`,
       ).mockImplementation(
         committedEnqueue("enqueueLeaseRun", async () => await work()),
       );`),
+    ).toEqual([]);
+    const checked = `mockImplementation(committedEnqueue("enqueueLeaseRun", work))`;
+    for (const target of [
+      "queue",
+      "deps.queue",
+      "queues[0]",
+      "queueOf(deps)",
+    ]) {
+      const spy = `spyOn(${target}, "enqueueLeaseRun")`;
+      expect(uncheckedStandIns(`${spy}.mockResolvedValue(1);`)).toEqual([
+        "enqueueLeaseRun",
+      ]);
+      expect(uncheckedStandIns(`${spy}.${checked};`)).toEqual([]);
+    }
+    const bound = `const enqueue = spyOn(queue, "enqueueLeaseRun").${checked};`;
+    for (const later of [
+      "mockResolvedValueOnce(undefined)",
+      "mockRejectedValueOnce(refusal)",
+      "mockImplementationOnce(async () => await work())",
+      `mockImplementationOnce(committedEnqueue("enqueueOther", work))`,
+      "mockReset()",
+    ]) {
+      expect(uncheckedStandIns(`${bound} enqueue.${later};`), later).toEqual([
+        "enqueueLeaseRun",
+      ]);
+      expect(
+        uncheckedStandIns(`${bound.slice(0, -1)}.${later};`),
+        later,
+      ).toEqual(["enqueueLeaseRun"]);
+    }
+    expect(
+      uncheckedStandIns(`${bound} enqueue.${checked}; enqueue.mockClear();
+        other.mockResolvedValueOnce(1);`),
     ).toEqual([]);
   });
 
