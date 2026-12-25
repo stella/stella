@@ -157,8 +157,11 @@ test(
       expect(remaining).toHaveLength(membersBefore.length - 1);
       expect(remaining.map(({ user }) => user.id)).not.toContain(member.userId);
 
-      // Their session ended with it, so what they save now is refused.
-      browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
+      // Their session ended with it, so what they save now is refused, like
+      // every other request of the open page.
+      browserErrors.expectCaptured(
+        /status of 401 \(Unauthorized\).*\/(?:v1|api\/auth)\//u,
+      );
       await nameField.press("Enter");
       await expect(theirs.getByText("Session expired").first()).toBeVisible(
         ready,

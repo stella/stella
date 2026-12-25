@@ -446,16 +446,19 @@ test("Replaying a workflow guide preserves the existing draft", async ({
 for (const availability of [
   {
     path: /\/v1\/entities\/[^/]+\/summaries\/count(?:\?|$)/u,
+    logged: /status of 503.*\/v1\/entities\/[^/]+\/summaries\/count/u,
     title: "Work with documents",
     name: "document count",
   },
   {
     path: /\/v1\/properties\/[^/?]+(?:\?|$)/u,
+    logged: /status of 503.*\/v1\/properties\//u,
     title: "Review in a table",
     name: "property count",
   },
   {
     path: /\/v1\/views\/[^/?]+(?:\?|$)/u,
+    logged: /status of 503.*\/v1\/views\//u,
     title: "Work with documents",
     name: "matter views",
   },
@@ -476,7 +479,7 @@ for (const availability of [
       await expect(
         page.getByRole("button", { name: HELP_BUTTON_NAME }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-      browserErrors.expectCaptured(/Failed to load resource:.*503/u);
+      browserErrors.expectCaptured(availability.logged);
       await page.route(availability.path, async (route) => {
         await respond(
           route,

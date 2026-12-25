@@ -136,7 +136,7 @@ test("a fresh reader shows specific copy when the API refuses its first chat que
       /Please sign in again|api_error|StreamReadError/u,
     );
   }
-  browserErrors.expectCaptured(/Failed to load resource:.*401/u);
+  browserErrors.expectCaptured(/status of 401 \(Unauthorized\).*\/v1\/chat/u);
   await page.route("**/v1/chat/threads/*/messages*", async (route) => {
     await respond(
       route,

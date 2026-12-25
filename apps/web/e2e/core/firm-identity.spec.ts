@@ -87,7 +87,9 @@ test(
     });
     await expect(handle).toHaveValue(oldHandle, ready);
     await handle.fill(TAKEN_HANDLE, ready);
-    browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
+    browserErrors.expectCaptured(
+      /status of 409 \(Conflict\).*\/v1\/organizations\/slug/u,
+    );
     await saveHandle.click(ready);
     await expect(
       dialog.getByRole("alert").filter({

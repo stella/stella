@@ -161,7 +161,9 @@ test(
         .getByRole("button", { name: "New group", exact: true })
         .click(ready);
       await groupName.fill(TAKEN_GROUP, ready);
-      browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
+      browserErrors.expectCaptured(
+        /status of 409 \(Conflict\).*\/v1\/organization-settings\/groups/u,
+      );
       await save.click(ready);
       await expect(
         page.getByRole("alert").filter({

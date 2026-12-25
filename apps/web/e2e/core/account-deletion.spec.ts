@@ -117,7 +117,9 @@ test(
     );
 
     // The owner is refused: nobody would be left to run the organization.
-    browserErrors.expectCaptured(/status of 400 \(Bad Request\)/u);
+    browserErrors.expectCaptured(
+      /status of 400 \(Bad Request\).*\/v1\/me\/delete\/send-otp/u,
+    );
     await page.goto(PROFILE_PAGE, { waitUntil: "commit" });
     const refused = await beginDeletion(page);
     await refused.send.click(ready);

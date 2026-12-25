@@ -215,7 +215,9 @@ test(
   },
   async ({ page, request, browserErrors }) => {
     // The browser logs the refused undo.
-    browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
+    browserErrors.expectCaptured(
+      /status of 409 \(Conflict\).*\/local-files\/undo/u,
+    );
     const file = await writeNotes(page);
     const before = await readFile(file);
     expect(before.byteLength).toBeGreaterThan(0);

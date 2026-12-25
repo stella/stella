@@ -9,6 +9,8 @@ import {
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
 const REFUSED_STATUS = 401;
+const REFUSED_CONSOLE_ERROR =
+  /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/u;
 
 const repeatedConsoleErrors = new WeakSet<ConsoleMessage>();
 
@@ -72,7 +74,7 @@ export const whileSessionIsReplaced = async <T>(
       const logged = consoleErrors.find(
         (message) =>
           message.location().url === refusal.url() &&
-          message.text().includes(`status of ${REFUSED_STATUS}`) &&
+          REFUSED_CONSOLE_ERROR.test(message.text()) &&
           !repeatedConsoleErrors.has(message),
       );
       if (logged !== undefined) {

@@ -165,7 +165,9 @@ test(
       await changeRole("Admin", "member");
 
       // Their page is still open on the settings; the save is refused.
-      browserErrors.expectCaptured(/status of 403 \(Forbidden\)/u);
+      browserErrors.expectCaptured(
+        /status of 403 \(Forbidden\).*\/v1\/document-types/u,
+      );
       expect(await add(), "a save after the role was lowered is refused").toBe(
         403,
       );

@@ -91,7 +91,9 @@ test(
     const stopWatching = watchColleague(invited.context);
     const theirs = invited.page;
     try {
-      browserErrors.expectCaptured(/status of 403 \(Forbidden\)/u);
+      browserErrors.expectCaptured(
+        /status of 403 \(Forbidden\).*\/organization\/get-invitation/u,
+      );
       await other.page.goto(link, { waitUntil: "commit" });
       await expect(
         other.page.getByRole("heading", {
@@ -146,7 +148,9 @@ test(
       ).toHaveCount(0);
 
       // The link works once, on screen and in the API.
-      browserErrors.expectCaptured(/status of 400 \(Bad Request\)/u);
+      browserErrors.expectCaptured(
+        /status of 400 \(Bad Request\).*\/organization\/get-invitation/u,
+      );
       await theirs.goto(link, { waitUntil: "commit" });
       await expect(
         theirs.getByRole("heading", {

@@ -129,7 +129,9 @@ test(
         ready,
       );
 
-      browserErrors.expectCaptured(/Failed to load resource:.*400/u);
+      browserErrors.expectCaptured(
+        /status of 400 \(Bad Request\).*\/v1\/rate-cards\//u,
+      );
       if (EXPECTS_DEV_RUNTIME) {
         browserErrors.expectCaptured(
           /rate_entry_overlap|overlaps with an existing entry/u,

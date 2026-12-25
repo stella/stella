@@ -98,7 +98,9 @@ test(
     };
     await expectSignedOut(page.request);
 
-    browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
+    browserErrors.expectCaptured(
+      /status of 401 \(Unauthorized\).*\/two-factor\/verify-totp/u,
+    );
     await codeInput(page).fill(authenticator.wrongCode());
     await expect(
       page.getByText("Invalid verification code. Try again.").first(),
@@ -174,10 +176,16 @@ test(
       );
 
       await expectSignedOut(other.context.request);
+      browserErrors.expectCaptured(
+        /status of 401 \(Unauthorized\).*\/v1\/me\//u,
+      );
       await theirs.reload({ waitUntil: "commit" });
       await expect(
         theirs.getByRole("textbox", { name: "Email", exact: true }),
       ).toBeVisible(ready);
+      browserErrors.expectCaptured(
+        /status of 401 \(Unauthorized\).*\/two-factor\/verify-backup-code/u,
+      );
       await enterRecoveryCode();
       await expect(
         theirs.getByText("Invalid backup code. Try again.").first(),

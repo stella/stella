@@ -81,7 +81,9 @@ test(
     await expect(notSetUp).toBeVisible();
 
     // An owner without an authenticator would lock themselves out.
-    browserErrors.expectCaptured(/status of 400 \(Bad Request\)/u);
+    browserErrors.expectCaptured(
+      /status of 400 \(Bad Request\).*\/v1\/organization-settings\/two-factor\/policy/u,
+    );
     await toggle.click(ready);
     await expect(
       page
@@ -136,8 +138,11 @@ test(
     await expect(toggle).toBeChecked(ready);
     await expectHeld();
 
-    // The colleague's page asks for matters and is refused as well.
-    browserErrors.expectCaptured(/status of 403 \(Forbidden\)/u);
+    // The colleague's page asks for matters and its other lists, and is
+    // refused as well.
+    browserErrors.expectCaptured(
+      /status of 403 \(Forbidden\).*\/(?:v1\/(?:workspaces|chat|notifications|organization-settings|signals)\/|v1\/(?:notifications|organization-settings)\)|api\/auth\/organization\/get-active-member-role)/u,
+    );
     const other = await openBrowserOf({
       api: null,
       browser,

@@ -115,7 +115,9 @@ test(
         reason: HOLD_REASON,
       });
       activeHoldId = hold.id;
-      browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
+      browserErrors.expectCaptured(
+        /status of 409 \(Conflict\).*\/v1\/entities\//u,
+      );
       const [refused] = await Promise.all([
         deletionAnswer(theirs, `/v1/entities/${matter.id}`),
         question

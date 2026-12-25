@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import type { ConsoleMessage, Page } from "@playwright/test";
+import { panic } from "better-result";
+import { STATUS_CODES } from "node:http";
 
 import { RENDER_STORM_CANARY_TAG } from "../../src/lib/render-storm-canary";
 import { watchWorkflow } from "../core/evidence";
@@ -15,6 +17,8 @@ import { test as base } from "./storm-watch-fixture";
 const isRenderStormEntry = (entry: string) =>
   entry.includes(`[${RENDER_STORM_CANARY_TAG}]`);
 
+const FIRST_ERROR_STATUS = 400;
+
 export type BrowserErrorCollector = {
   entries: () => string[];
   assertEmpty: (label: string) => void;
@@ -26,7 +30,8 @@ export type BrowserErrorCollector = {
    * longer emits fails the spec, forcing the stale expectation to be
    * removed — and matching entries are excluded from the final
    * empty-collection assertion. Everything unmatched (a render storm, an
-   * unrelated crash) still fails the spec.
+   * unrelated crash) still fails the spec. A failed response is declared with
+   * the path of its request; a pattern without one is refused.
    */
   expectCaptured: (pattern: RegExp) => void;
   /**
@@ -62,6 +67,24 @@ type BrowserErrorFixtures = {
 // local runs, same transport family, never an app bug.
 const TRANSIENT_NETWORK_ERROR =
   /net::(?:ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_NETWORK_CHANGED|ERR_NETWORK_IO_SUSPENDED|ERR_SOCKET_NOT_CONNECTED)/u;
+/** A failed response as an entry, without the address the browser gives. */
+const STATUS_ENTRIES_WITHOUT_PATH = Object.entries(STATUS_CODES)
+  .filter(([status]) => Number(status) >= FIRST_ERROR_STATUS)
+  .map(
+    ([status, text]) =>
+      `console.error: Failed to load resource: the server responded with a status of ${status} (${text})`,
+  );
+
+/** A pattern for a failed response names the address: one that does not would
+ * excuse the same status of every other request too. */
+const checkNamesPath = (pattern: RegExp) => {
+  if (STATUS_ENTRIES_WITHOUT_PATH.some((entry) => pattern.test(entry))) {
+    panic(
+      `${String(pattern)} matches a failed response of any address: add the path of the request`,
+    );
+  }
+  return pattern;
+};
 const RESOURCE_NOT_FOUND_CONSOLE_ERROR =
   /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/u;
 
@@ -138,10 +161,10 @@ export const createBrowserErrorCollector = (
     },
     entries: capturedEntries,
     expectCaptured: (pattern) => {
-      expectedPatterns.push(stateless(pattern));
+      expectedPatterns.push(checkNamesPath(stateless(pattern)));
     },
     tolerate: ({ pattern }) => {
-      toleratedPatterns.push(stateless(pattern));
+      toleratedPatterns.push(checkNamesPath(stateless(pattern)));
     },
     assertEmpty: (label) => {
       const collected = capturedEntries();
