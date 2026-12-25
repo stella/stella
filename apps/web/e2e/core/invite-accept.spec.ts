@@ -132,7 +132,10 @@ test(
       expect(members).toHaveLength(3);
       expect(
         members.find(({ user }) => user.id === joined.user.id),
-      ).toMatchObject({ role: "intern", user: { email } });
+      ).toMatchObject({
+        role: "intern",
+        user: { email },
+      });
 
       // The owner sees them as a member, no longer as an invitation.
       await page.reload({ waitUntil: "commit" });

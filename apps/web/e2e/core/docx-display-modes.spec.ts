@@ -119,7 +119,11 @@ for (const mode of DISPLAY_MODES) {
           request,
           workspace.id,
           workspace.filePropertyId,
-          { name, mimeType: DOCX_MIME_TYPE, buffer },
+          {
+            name,
+            mimeType: DOCX_MIME_TYPE,
+            buffer,
+          },
         );
         const history = async () =>
           await readDocumentVersionIds(
