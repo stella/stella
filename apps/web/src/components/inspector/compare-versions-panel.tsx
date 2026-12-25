@@ -36,6 +36,7 @@ import {
   type EntityVersion,
   entityVersionsKeys,
 } from "@/lib/workspaces/queries/entity-versions";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   getCurrentWorkspaceDocument,
   useWorkspaceViewParams,
@@ -108,15 +109,19 @@ const compareOutcomeOptions = ({
   CompareVersionsPanelProps,
   "entityId" | "workspaceId" | "filePropertyId"
 >) =>
-  queryOptions({
-    queryKey: [
-      "document-compare-outcome",
-      workspaceId,
-      entityId,
-      filePropertyId,
-    ] as const,
-    queryFn: async () => await Promise.resolve<CompareOutcome | null>(null),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "document-compare-outcome",
+        workspaceId,
+        entityId,
+        filePropertyId,
+      ] as const,
+      queryFn: async () => await Promise.resolve<CompareOutcome | null>(null),
+    }),
+    // The panel's own last outcome, kept in this tab.
+    { type: "independent" },
+  );
 
 export const CompareVersionsPanel = ({
   currentFieldId,
