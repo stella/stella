@@ -152,7 +152,7 @@ const ActivityWelcomePreview = ({
     id: "riverside-lease",
     name: t("welcomePreviewMatter"),
     reference: null,
-    color: "--option-emerald",
+    color: "--option-teal",
     clientName: null,
     signals: {
       lastWorkedAt: null,

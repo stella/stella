@@ -159,13 +159,9 @@ const colourExemptions = [
   },
   {
     reason:
-      "Colour choices offered to the user: preset swatches and the picker's " +
-      "spectrum are the values a user picks from and are stored as data.",
-    files: [
-      "packages/ui/src/components/color-picker.tsx",
-      "packages/ui/src/components/hex-color-picker.tsx",
-      "apps/desktop/src/clipboard/clipboard-style.ts",
-    ],
+      "A clip group stores its colour as a hex, so the palette is written " +
+      "out; scripts/sky-palette.test.ts binds it to the theme.",
+    files: ["apps/desktop/src/clipboard/clipboard-style.ts"],
   },
   {
     reason:
@@ -3433,7 +3429,6 @@ const config = {
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
         "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
-        "packages/ui/src/components/hex-color-picker.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -5567,7 +5562,6 @@ const config = {
         "packages/ui/src/components/fluted-glass.shared.ts",
         "packages/ui/src/components/fluted-glass.tsx",
         "packages/ui/src/components/color-picker.tsx",
-        "packages/ui/src/components/hex-color-picker.tsx",
         "**/*.test.{ts,tsx}",
       ],
       rules: {
@@ -7031,10 +7025,7 @@ const config = {
     },
     {
       // Color picker presets and gradients are color data, not theme-dependent chrome.
-      files: [
-        "packages/ui/src/**/color-picker.tsx",
-        "packages/ui/src/**/hex-color-picker.tsx",
-      ],
+      files: ["packages/ui/src/**/color-picker.tsx"],
       rules: {
         "no-inline-style-colors/no-inline-style-colors": "off",
         "no-raw-colors/no-raw-colors": "off",

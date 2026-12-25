@@ -5,6 +5,7 @@ import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { openGlobalSearch } from "../helpers/global-search";
+import { openMatterInfo } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import { expectUnknown, openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
@@ -188,9 +189,7 @@ test(
       await page.goto(`/workspaces/${hidden.id}/${hidden.viewId}`, {
         waitUntil: "commit",
       });
-      await page
-        .getByRole("button", { name: "Matter info", exact: true })
-        .click(ready);
+      await openMatterInfo(page, ready);
       const memberRow = page
         .locator("section")
         .filter({
@@ -304,9 +303,7 @@ test(
       await expectHidden();
 
       await page.reload({ waitUntil: "commit" });
-      await page
-        .getByRole("button", { name: "Matter info", exact: true })
-        .click(ready);
+      await openMatterInfo(page, ready);
       await expect(
         page.getByRole("button", { name: "Add to matter", exact: true }),
       ).toBeVisible(ready);

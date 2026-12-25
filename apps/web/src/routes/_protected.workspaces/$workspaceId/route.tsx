@@ -52,7 +52,7 @@ import {
 } from "@/lib/workspaces/use-workspace-view-params";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
-import { MatterUploadAction } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-upload-action";
+import { MatterHeaderActions } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-header-actions";
 import { ReportExportTracker } from "@/routes/_protected.workspaces/$workspaceId/-components/view/report-export-tracker";
 import { WorkspaceDropZone } from "@/routes/_protected.workspaces/$workspaceId/-components/workspace-drop-zone";
 import { loadWorkspaceRouteQueries } from "@/routes/_protected.workspaces/$workspaceId/-route-loader.logic";
@@ -357,7 +357,18 @@ function ActiveMatterRoute() {
         previewClearTimers={previewClearTimers}
       />
       <ReportExportTracker workspaceId={workspaceId} />
-      <MatterUploadAction workspaceId={workspaceId} />
+      <MatterHeaderActions
+        matter={
+          liveWorkspace && {
+            id: workspaceId,
+            name: liveWorkspace.name,
+            color: liveWorkspace.color,
+            client: liveWorkspace.client,
+            isArchived: liveWorkspace.status === WORKSPACE_STATUS.archived,
+          }
+        }
+        workspaceId={workspaceId}
+      />
       {/* Outlives the empty matter's first-use screen. */}
       <SharepointFirstUseImportDialog
         key={`sharepoint-import-${workspaceId}`}

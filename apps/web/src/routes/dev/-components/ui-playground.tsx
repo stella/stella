@@ -3,7 +3,6 @@ import type * as React from "react";
 
 import { useTranslations } from "use-intl";
 
-import { BRAND_COLORS } from "@stll/brand";
 import { sleep } from "@stll/concurrency/sleep";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import {
@@ -81,7 +80,6 @@ import {
   FrameTitle,
 } from "@stll/ui/frame";
 import { Heading } from "@stll/ui/heading";
-import { HexColorPicker } from "@stll/ui/hex-color-picker";
 import {
   AlignJustifyIcon,
   ArchiveIcon,
@@ -380,9 +378,6 @@ export function UiPlayground() {
   const [otpValue, setOtpValue] = useState("123");
   const [dateValue, setDateValue] = useState<string | null>("2026-04-27");
   const [colorValue, setColorValue] = useState("blue");
-  const [hexColor, setHexColor] = useState(
-    BRAND_COLORS.blueAccent.toUpperCase(),
-  );
   const [byokDialogOpen, setByokDialogOpen] = useState(false);
   const destructiveConfirmation = useDestructiveActionConfirmation(
     "delete this workspace",
@@ -777,7 +772,6 @@ export function UiPlayground() {
                   />
                   <ColorPicker
                     clearLabel={t("common.colorPicker.noColor")}
-                    labels={colorPickerText.labels}
                     onClear={() => setColorValue("")}
                     onSelect={setColorValue}
                     presets={colorPickerText.presets}
@@ -793,18 +787,6 @@ export function UiPlayground() {
                       </Button>
                     }
                     value={colorValue}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <span className="text-foreground text-sm font-medium">
-                    Hex color picker
-                  </span>
-                  <HexColorPicker
-                    className="!h-36 !w-full max-w-sm overflow-hidden rounded-lg border"
-                    color={hexColor}
-                    labels={colorPickerText.labels}
-                    onChange={setHexColor}
                   />
                 </div>
               </PlaygroundSection>
