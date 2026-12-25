@@ -552,7 +552,9 @@ describe("a read declaration against its handler", () => {
     const matters = 'scope: { type: "workspace-set", workspaceIds: [id] }';
     const people =
       "organizationReads: { organizationId: id, resources: [RESOURCE_TYPE.USER] }";
-    for (const place of [matter, matters]) {
+    const either =
+      'scope: id ? { type: "workspace", workspaceId: id } : { type: "organization", organizationId: id }';
+    for (const place of [matter, matters, either]) {
       expect(
         problemsOf(
           `{ resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER], ${place} },`,

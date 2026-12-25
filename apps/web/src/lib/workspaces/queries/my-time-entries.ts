@@ -69,7 +69,8 @@ export const myTimeEntriesInfiniteOptions = (
       getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
     {
-      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      // Each entry names its matter.
+      resources: [RESOURCE_TYPE.TIME_ENTRY, RESOURCE_TYPE.WORKSPACE],
       scope: { type: "organization", organizationId, userId },
     },
   );

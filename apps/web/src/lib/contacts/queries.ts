@@ -63,7 +63,8 @@ export const contactsOptions = (
       getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
     }),
     {
-      resources: [RESOURCE_TYPE.CONTACT],
+      // A client counts and lists its matters.
+      resources: [RESOURCE_TYPE.CONTACT, RESOURCE_TYPE.WORKSPACE],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );
@@ -85,7 +86,8 @@ export const contactOptions = (
       },
     }),
     {
-      resources: [RESOURCE_TYPE.CONTACT],
+      // A client counts and lists its matters.
+      resources: [RESOURCE_TYPE.CONTACT, RESOURCE_TYPE.WORKSPACE],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );

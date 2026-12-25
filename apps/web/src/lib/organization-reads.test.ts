@@ -34,6 +34,7 @@ import { pendingDeletionTasksOptions } from "@/lib/account/queries";
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { contactOptions, contactsOptions } from "@/lib/contacts/queries";
 import {
   flowDetailOptions,
   playbooksOptions,
@@ -270,6 +271,16 @@ const READS = [
     "the tools a chat may use without asking",
     chatToolGrantsOptions({ ...chat, threadId, userId }),
     [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.MCP_CONNECTOR],
+  ],
+  [
+    "the address book",
+    contactsOptions(organizationId),
+    [RESOURCE_TYPE.CONTACT, RESOURCE_TYPE.WORKSPACE],
+  ],
+  [
+    "a contact",
+    contactOptions(organizationId, ITEM),
+    [RESOURCE_TYPE.CONTACT, RESOURCE_TYPE.WORKSPACE],
   ],
   [
     "a matter's members",

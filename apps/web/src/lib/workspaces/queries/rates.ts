@@ -130,6 +130,7 @@ export const rateTablesOptions = (
         await readRateTables({ grant, owner }, signal),
     }),
     {
+      // Not refreshed by contact: the client of a card is only looked up, never shown.
       resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
       // A matter table changes with its matter; a card with its organization.
       scope:
@@ -204,7 +205,12 @@ export const rateEntriesOptions = (
       enabled: options.rateTableId.length > 0,
     }),
     {
-      resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+      // An entry shows the code and name of its activity.
+      resources: [
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.RATE_ENTRY,
+        RESOURCE_TYPE.BILLING_CODE,
+      ],
       scope:
         options.owner.scope === RATE_OWNER_SCOPE.MATTER
           ? { type: "workspace", workspaceId: options.owner.workspaceId }

@@ -3672,6 +3672,20 @@ const namedResources = (config: Node): Set<string> | undefined => {
   ]);
 };
 
+/** Whether a scope is a matter's, on any branch it is chosen from. */
+const mayBeMatterScope = (scope: Node): boolean => {
+  const value = unwrap(scope);
+  if (value.type === "ConditionalExpression") {
+    return (
+      mayBeMatterScope(bare(value.consequent)) ||
+      mayBeMatterScope(bare(value.alternate))
+    );
+  }
+  const type = objectProperty(value, "type");
+  const kind = type && unwrap(type);
+  return isStringLiteral(kind) && MATTER_SCOPES.has(kind.value);
+};
+
 /** What each branch of a declaration scoped to matters names, by list. */
 const namedMatterReads = (config: Node): MatterReads[] => {
   const value = unwrap(config);
@@ -3681,9 +3695,7 @@ const namedMatterReads = (config: Node): MatterReads[] => {
     );
   }
   const scope = objectProperty(value, "scope");
-  const type = scope && objectProperty(scope, "type");
-  const kind = type && unwrap(type);
-  if (!isStringLiteral(kind) || !MATTER_SCOPES.has(kind.value)) {
+  if (scope === undefined || !mayBeMatterScope(scope)) {
     return [];
   }
   const named = (options: Node | undefined) =>

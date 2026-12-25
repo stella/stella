@@ -53,7 +53,16 @@ export const myTimeSuggestionsOptions = (
         await fetchMyTimeSuggestions(range, signal),
     }),
     {
-      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      // A suggestion names its matter and carries the rate it would be billed at.
+      // Not refreshed by entity: every change of a document would prepare the suggestions again; its name follows with the next read.
+      resources: [
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.RATE_ENTRY,
+        RESOURCE_TYPE.BILLING_CODE,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );

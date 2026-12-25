@@ -80,6 +80,7 @@ export const calendarTasksOptions = (
         await fetchCalendarTasks({ ...key, signal }),
     }),
     {
+      // Not refreshed by entity_version: tasks are placed by their dates, never by a count of versions.
       resources: [
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.FIELD,
