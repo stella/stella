@@ -321,7 +321,7 @@ const CommentForm = ({
         autoFocus={onCancel !== undefined}
         editable={!saving}
         onChangeText={(body) => {
-          setDraft((current) => withBody(current, body));
+          setDraft((current) => withBody(current, body, caret));
         }}
         onSelectionChange={({ nativeEvent }) => {
           setCaret(nativeEvent.selection.end);

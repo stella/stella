@@ -52,7 +52,8 @@ export const commentContent = <TUserId extends string>(
       continue;
     }
     const start = written.length;
-    written += `@${part.name}`;
+    // A stored name may end in a space, which the trim below would cut.
+    written += `@${part.name.trim()}`;
     mentions.push({ userId: part.userId, start, end: written.length });
   }
   const lead = written.length - written.trimStart().length;

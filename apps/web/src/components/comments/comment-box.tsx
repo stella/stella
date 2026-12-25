@@ -199,7 +199,13 @@ export const CommentBox = ({
   });
 
   const boxKey = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing || picker !== null) {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+    // An open list takes the keys, except Enter once it has nobody to choose:
+    // the words then go out as they are written.
+    const nobody = view.type !== "pending" && shown.length === 0;
+    if (picker !== null && !(event.key === "Enter" && nobody)) {
       return;
     }
     if (event.key === "Enter") {

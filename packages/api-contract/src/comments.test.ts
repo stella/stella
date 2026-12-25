@@ -37,3 +37,12 @@ test("blank space around a comment is left out and its mentions still cover the 
     "@Eva",
   ]);
 });
+
+test("a name stored with a space at its end keeps its mention inside the comment", () => {
+  const { body, mentions } = commentContent([
+    text("Ask "),
+    person("a", "Eva "),
+  ]);
+  expect(body).toBe("Ask @Eva");
+  expect(mentions).toEqual([{ userId: "a", start: 4, end: 8 }]);
+});

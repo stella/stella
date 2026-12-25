@@ -17,7 +17,11 @@ const named = ({ body, mentions }: CommentContent) =>
 
 /** Types `@` and picks the person at the end of the draft. */
 const mention = (draft: CommentContent, person: typeof EVA) => {
-  const typed = withBody(draft, `${draft.body}@${person.name.slice(0, 1)}`);
+  const typed = withBody(
+    draft,
+    `${draft.body}@${person.name.slice(0, 1)}`,
+    draft.body.length,
+  );
   const query = personQuery(typed, typed.body.length);
   if (query === null) {
     throw new TypeError("the picker did not open");
@@ -50,7 +54,7 @@ describe("a comment being written on a phone", () => {
       both.body.replace(" @Jan", " and @Jan"),
       `${both.body}\n@later`,
     ]) {
-      const changed = withBody(both, body);
+      const changed = withBody(both, body, both.body.length);
       expect(changed.body).toBe(body);
       expect(named(changed)).toEqual(all);
     }
@@ -58,14 +62,33 @@ describe("a comment being written on a phone", () => {
 
   test("a name whose letters change names nobody any more", () => {
     const both = mention(mention(EMPTY, EVA), JAN);
-    expect(named(withBody(both, both.body.replace("Nová", "Nov")))).toEqual([
+    expect(named(withBody(both, both.body.replace("Nová", "Nov"), 8))).toEqual([
       ["jan", "@Jan"],
     ]);
-    expect(withBody(both, "").mentions).toEqual([]);
+    expect(withBody(both, "", both.body.length).mentions).toEqual([]);
   });
 
   test("a draft is stored without the space around it", () => {
-    const draft = settledDraft(withBody(mention(EMPTY, JAN), "  @Jan "));
+    const draft = settledDraft(withBody(mention(EMPTY, JAN), "  @Jan ", 0));
     expect(draft.body).toBe("@Jan");
+  });
+
+  test("deleting one of two people with the same name keeps the other", () => {
+    const first = { userId: "first", name: "Jan Novák" };
+    const second = { userId: "second", name: "Jan Novák" };
+    const both = mention(mention(EMPTY, first), second);
+    const one = "@Jan Novák ";
+    expect(named(withBody(both, one, one.length))).toEqual([
+      ["second", "@Jan Novák"],
+    ]);
+    expect(named(withBody(both, one, both.body.length))).toEqual([
+      ["first", "@Jan Novák"],
+    ]);
+  });
+
+  test("a name stored with a space at its end is named without it", () => {
+    const draft = settledDraft(mention(EMPTY, { userId: "eva", name: "Eva " }));
+    expect(draft.body).toBe("@Eva");
+    expect(named(draft)).toEqual([["eva", "@Eva"]]);
   });
 });
