@@ -3,8 +3,8 @@ mod allocation_support;
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-#[test]
-fn unchanged_sessions_neither_read_nor_allocate_payloads() {
+/// Unchanged sessions neither read nor allocate payloads.
+fn main() {
   allocation_support::census();
   for size in allocation_support::SIZES {
     let fixture = stella_desktop_lib::session_allocation_harness::Fixture::new(size);
