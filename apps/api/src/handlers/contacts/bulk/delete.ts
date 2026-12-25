@@ -2,11 +2,12 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CONTACT_BULK_DELETE_LIMIT, RESOURCE_TYPE } from "@stll/api-contract";
+import { CONTACT_BULK_DELETE_LIMIT } from "@stll/api-contract";
 
 import { contacts, workspaceContacts } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
+import { contactDeleteRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -15,11 +16,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockOwnedContactsForBulkDelete } from "@/api/lib/db/aggregate-lock";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import {
-  announceContactSetChanged,
-  announceSignalSetChanged,
-} from "@/api/lib/resource-realtime";
-import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import {
   flushSearchRepairsAfterCommit,
   flushWorkspaceSearchRepairs,
@@ -48,7 +45,7 @@ const config = {
   permissions: { contact: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",
-  realtime: organizationResourceSetUpdates(RESOURCE_TYPE.CONTACT),
+  realtime: contactDeleteRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "contact_directory",
@@ -220,7 +217,6 @@ const bulkDeleteContacts = createSafeRootHandler(
       ),
     });
     if (txResult.outcomes.some(({ status }) => status === "deleted")) {
-      announceContactSetChanged(organizationId);
       // The skills bound to a client go with it, and their law signals too.
       announceSignalSetChanged(organizationId);
     }

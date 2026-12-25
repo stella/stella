@@ -5,7 +5,7 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { contacts, workspaceContacts, workspaces } from "@/api/db/schema";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
-import { contactRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { contactDeleteRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -14,10 +14,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import {
-  announceContactSetChanged,
-  announceSignalSetChanged,
-} from "@/api/lib/resource-realtime";
+import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import {
   flushSearchRepairsAfterCommit,
   flushWorkspaceSearchRepairs,
@@ -186,7 +183,6 @@ export const deleteContactHandler = async function* ({
     ),
   });
 
-  announceContactSetChanged(organizationId);
   // The skills bound to a client go with it, and their law signals with them.
   announceSignalSetChanged(organizationId);
   return Result.ok({});
@@ -202,7 +198,7 @@ const deleteContactById = createSafeRootHandler(
       "irreversible.",
     permissions: { contact: ["delete"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
-    realtime: contactRealtimeUpdates,
+    realtime: contactDeleteRealtimeUpdates,
     mcp: { type: "tool", name: "delete_contact" },
     params: deleteContactParamsSchema,
   },

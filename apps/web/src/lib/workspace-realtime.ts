@@ -200,7 +200,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
   updateContact: { resources: [RESOURCE_TYPE.CONTACT] },
-  deleteContact: { resources: [RESOURCE_TYPE.CONTACT] },
+  // The skills bound to a client go with it.
+  deleteContact: {
+    resources: [
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
   changeSellerLogo: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
@@ -225,10 +235,18 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   createInvoice: {
-    resources: [RESOURCE_TYPE.INVOICE],
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
   },
   createCreditNote: {
-    resources: [RESOURCE_TYPE.INVOICE],
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
   },
   // Deleting an invoice returns its time entries and expenses to unbilled.
   deleteInvoice: {
@@ -243,14 +261,22 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.INVOICE],
   },
   createAdvanceInvoice: {
-    resources: [RESOURCE_TYPE.INVOICE],
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
   },
   // The paid advances a draft final invoice deducts, replaced as a set.
   deductInvoiceAdvances: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
   transitionInvoice: {
-    resources: [RESOURCE_TYPE.INVOICE],
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
   },
   sendInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
@@ -262,7 +288,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.INVOICE],
   },
   deleteInvoiceLine: {
-    resources: [RESOURCE_TYPE.INVOICE],
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
   },
   // A public invoice link's file: the server records the access and the
   // first view on the invoice's send, which no member session caches.

@@ -27,7 +27,6 @@ import { cents } from "@/api/lib/money";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { pickDefined } from "@/api/lib/pick-defined";
-import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import {
   flushContactSearchRepairs,
@@ -358,7 +357,6 @@ export const updateContactHandler = async function* ({
     context: handlerErrorContext(CONTACT_REPAIR_KEY),
   });
 
-  announceContactSetChanged(organizationId);
   return Result.ok(outcome.row);
 };
 

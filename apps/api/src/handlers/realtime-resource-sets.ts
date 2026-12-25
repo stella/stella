@@ -1,5 +1,6 @@
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
+import { CONTACT_DELETION_RESOURCE_TYPES } from "@/api/lib/resource-realtime";
 import {
   noResourceSetUpdates,
   organizationResourceSetUpdates,
@@ -34,6 +35,10 @@ export const organizationRealtimeUpdates = organizationResourceSetUpdates(
 
 export const contactRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.CONTACT,
+);
+
+export const contactDeleteRealtimeUpdates = organizationResourceSetUpdates(
+  CONTACT_DELETION_RESOURCE_TYPES,
 );
 
 export const documentTypeRealtimeUpdates = organizationResourceSetUpdates(
@@ -167,10 +172,17 @@ export const invoiceRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.INVOICE,
 );
 
-/** Deleting an invoice returns its time entries and expenses to unbilled. */
-export const invoiceDeleteRealtimeUpdates = organizationResourceSetUpdates([
+/** An invoice change that bills time entries and expenses, or returns them to
+ *  unbilled. */
+export const invoiceWorkRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.INVOICE,
   RESOURCE_TYPE.TIME_ENTRY,
+  RESOURCE_TYPE.EXPENSE,
+]);
+
+/** An invoice line that bills an expense. */
+export const invoiceExpenseRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.INVOICE,
   RESOURCE_TYPE.EXPENSE,
 ]);
 

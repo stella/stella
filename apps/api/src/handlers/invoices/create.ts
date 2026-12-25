@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { resultTx } from "@/api/db/safe-db";
-import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { invoiceWorkRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
 import {
@@ -45,7 +45,7 @@ const createInvoice = createSafeHandler(
     permissions: { invoice: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
-    realtime: invoiceRealtimeUpdates,
+    realtime: invoiceWorkRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",
