@@ -138,7 +138,7 @@ test("a sibling commit cannot apply the account before the root route hydrates",
     ),
   );
   try {
-    expect(siblingCommits).toBe(1);
+    await waitFor(() => expect(siblingCommits).toBe(1));
     expect(selectLoadedLang(useI18nStore.getState())).toBe("en");
     expect(serverOutput.textContent).toBe("en");
 
