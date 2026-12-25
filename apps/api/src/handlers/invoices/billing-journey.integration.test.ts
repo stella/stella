@@ -451,9 +451,11 @@ test("an entry split between two invoices, credited and split again never bills 
   });
   expect(await billedInTotal([draft])).toBe(8333);
   await takeOff(draft, hour);
+  expect(await billedInTotal([draft])).toBe(0);
 
   // 50, 30 and 20 percent of 25 minutes: 13, 7 and 5.
   const parts = await splitInto(hour, [50, 30, 20]);
+  expect(await tryInvoice({ timeEntryIds: [hour] })).toHaveProperty("code");
   const [largest = panic("The split has no parts"), ...rest] = parts;
   const first = await invoice({ timeEntryIds: [largest] });
   const second = await invoice({ timeEntryIds: rest });
@@ -471,6 +473,7 @@ test("an entry split between two invoices, credited and split again never bills 
   expect(await billedInTotal([first, credit])).toBe(0);
   expect(await placeOf(largest)).toEqual(FREE);
   const halves = await splitInto(largest, [50, 50]);
+  expect(await tryInvoice({ timeEntryIds: [largest] })).toHaveProperty("code");
   const last = await invoice({ timeEntryIds: halves });
   await issue(last);
 
