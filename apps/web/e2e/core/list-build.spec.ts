@@ -107,17 +107,12 @@ test(
         await loseFirstReply(page, `/v1/lists/${matter.id}/sections`);
         await add(newSection);
         await expect(replyLost).toBeVisible(ready);
-        // Closed, so that the next lost reply shows a notice of its own.
-        await page
-          .locator('[data-slot="toast-viewport"] > *')
-          .filter({ has: replyLost })
-          .getByRole("button", { name: "Close notification", exact: true })
-          .click(ready);
-        await expect(replyLost).toHaveCount(0, ready);
         await add(newSection);
         await expect(
           newSection.getByRole("textbox", { name: "Category", exact: true }),
         ).toHaveValue("", ready);
+        // The notice leaves by itself, so the next lost reply shows its own.
+        await expect(replyLost).toHaveCount(0, ready);
 
         const newColumn = formWith("combobox", "Columns");
         await newColumn
