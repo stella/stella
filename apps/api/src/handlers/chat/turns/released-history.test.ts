@@ -15,6 +15,7 @@ import type {
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { THREAD_ID, TURN_ID } from "@/api/tests/helpers/fake-local-computer";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -99,14 +100,7 @@ describe("releasedTurnHistory", () => {
       },
       source: (async function* (): AsyncIterable<StreamChunk> {
         yield text;
-        yield {
-          type: EventType.MESSAGES_SNAPSHOT,
-          messages: messages.map((entry) => ({
-            ...entry,
-            content: "",
-            role: "assistant" as const,
-          })),
-        };
+        yield buildWireSnapshot(messages);
       })(),
     })) {
       shown.push(chunk);
