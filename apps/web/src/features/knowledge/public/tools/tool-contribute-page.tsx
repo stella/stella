@@ -411,7 +411,7 @@ const AddSkillForm = () => {
       >
         <div className="flex gap-2">
           <Input
-            className="font-mono uppercase"
+            className="font-mono"
             dir="ltr"
             id="skill-jurisdictions"
             maxLength={CATALOGUE_JURISDICTION_LENGTH}

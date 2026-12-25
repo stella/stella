@@ -99,11 +99,9 @@ const LABEL_CLASS_NAME = {
     vertical: "font-medium",
   },
   sheet: {
-    auto: "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
-    horizontal:
-      "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
-    vertical:
-      "text-muted-foreground min-w-0 font-medium tracking-wide wrap-anywhere uppercase",
+    auto: "text-muted-foreground min-w-0 font-medium wrap-anywhere",
+    horizontal: "text-muted-foreground min-w-0 font-medium wrap-anywhere",
+    vertical: "text-muted-foreground min-w-0 font-medium wrap-anywhere",
   },
 } as const satisfies {
   list: Record<Exclude<DetailsOrientation, "horizontal">, string>;

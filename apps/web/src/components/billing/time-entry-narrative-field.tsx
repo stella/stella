@@ -196,7 +196,7 @@ export const TimeEntryNarrativeField = ({
               {(item: LanguagePickerOption) => (
                 <ComboboxItem key={item.code} value={item}>
                   {item.label}
-                  <span className="text-muted-foreground ms-2 uppercase">
+                  <span className="text-muted-foreground ms-2">
                     {item.code}
                   </span>
                 </ComboboxItem>

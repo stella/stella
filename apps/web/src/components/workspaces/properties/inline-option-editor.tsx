@@ -126,7 +126,7 @@ export const InlineOptionEditor = ({
   return (
     <div className="bg-muted/64 flex flex-col gap-2 rounded-lg border p-3">
       <div className="flex items-center gap-1.5">
-        <span className="text-muted-foreground text-2xs font-medium tracking-[0.08em] uppercase">
+        <span className="text-muted-foreground text-2xs font-medium">
           {t("workspaces.properties.optionsLabel")}
         </span>
       </div>

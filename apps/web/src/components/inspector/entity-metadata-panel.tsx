@@ -459,7 +459,7 @@ const EntityMetadataContent = ({
       <>
         <span
           className={cn(
-            "text-foreground-strong-muted text-3xs inline-flex items-center gap-1 font-medium tracking-wide uppercase",
+            "text-foreground-strong-muted text-3xs inline-flex items-center gap-1 font-medium",
             isPending && "opacity-60",
           )}
         >
@@ -524,7 +524,7 @@ const EntityMetadataContent = ({
           </Button>
           {isActive && activeJustification && fileFieldId !== null && (
             <div className="border-s-primary mx-2 mb-2 max-h-48 overflow-y-auto border-s-2 ps-3">
-              <div className="text-primary text-3xs mb-1 font-semibold tracking-wide uppercase">
+              <div className="text-primary text-3xs mb-1 font-semibold">
                 {t("workspaces.justification")}
               </div>
               <div className="text-foreground-strong-muted text-xs leading-relaxed wrap-break-word">

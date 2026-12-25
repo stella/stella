@@ -81,7 +81,7 @@ export const TemplateLanguagesField = ({
               key={tag}
             >
               {languagePickerLabel(tag, lang)}
-              <span className="text-muted-foreground uppercase">{tag}</span>
+              <span className="text-muted-foreground">{tag}</span>
               <Tooltip
                 content={t("common.remove")}
                 render={
@@ -120,7 +120,7 @@ export const TemplateLanguagesField = ({
               {(item: LanguagePickerOption) => (
                 <ComboboxItem key={item.code} value={item}>
                   {item.label}
-                  <span className="text-muted-foreground ms-2 uppercase">
+                  <span className="text-muted-foreground ms-2">
                     {item.code}
                   </span>
                 </ComboboxItem>

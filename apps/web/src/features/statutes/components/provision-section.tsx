@@ -14,7 +14,7 @@ export const ProvisionSection = ({
   const format = useFormatter();
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+      <h3 className="text-muted-foreground text-xs font-medium">
         {title}
         {count === null ? null : (
           <span className="ms-2 tabular-nums">{format.number(count)}</span>

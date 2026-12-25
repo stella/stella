@@ -52,7 +52,7 @@ export const InspectorEntityTab = ({
            * value could still carry one, and a JSX child beats a spread
            * `children` positionally. */}
           {!active && glyph !== undefined ? (
-            <span className="text-[9px] leading-none font-semibold tracking-tight uppercase">
+            <span className="text-[9px] leading-none font-semibold tracking-tight">
               {glyph}
             </span>
           ) : (

@@ -338,7 +338,7 @@ const RowStats = ({ template, lang, usage, usageRef }: RowStatsProps) => {
           {template.languages.map((tag) => (
             <span
               aria-label={languagePickerLabel(tag, lang)}
-              className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-medium uppercase"
+              className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-medium"
               key={tag}
               role="group"
             >
