@@ -165,6 +165,9 @@ export default {
         };
         return {
           CallExpression(node) {
+            if (!isAstNode(node)) {
+              return;
+            }
             if (readsOneForm(node)) {
               report(node, "oneForm");
             } else if (pressesFoundControl(node)) {
@@ -174,6 +177,7 @@ export default {
           MemberExpression(node) {
             // Outside DOM tests, `disabled` is a field of some options.
             if (
+              isAstNode(node) &&
               file.includes(".dom.test.") &&
               memberPropertyName(node) === "disabled" &&
               isExpectCall(surrounding(node)) &&
