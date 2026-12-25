@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { ChatReconnectError } from "@stll/chat/durable-transport";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -36,7 +37,7 @@ const openLoadedTurn = (answer: PersistedChatMessage = DRAFTING) => {
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000a"),
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [answer],
     key: { scope: "global", threadId: toChatThreadId("thread-rejoin") },
     onError: (error) => {

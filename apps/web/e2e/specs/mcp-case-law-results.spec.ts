@@ -1129,7 +1129,7 @@ for (const locale of ["cs-CZ", "en-GB", "sk-SK"]) {
           ':not([aria-hidden="true"], [aria-hidden="true"] *, [inert], [inert] *)',
         ),
       );
-    expect(await controls.count()).toBeGreaterThan(0);
+    await expect(controls.first()).toBeVisible();
     for (const control of await controls.all()) {
       await expect(control).toHaveAccessibleName(/\S/u);
     }

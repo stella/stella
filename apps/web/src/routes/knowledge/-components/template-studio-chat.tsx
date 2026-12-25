@@ -81,7 +81,7 @@ import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import {
-  CHAT_PINNED_TO_CLOUD,
+  pinnedToCloud,
   useChatKeyPrompt,
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
@@ -131,6 +131,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
+import {
+  templateStudioChatContext,
+  templateStudioThreadContext,
+} from "@/routes/knowledge/-components/template-studio-chat-context";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
 import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
 import {
@@ -738,36 +742,22 @@ const TemplateStudioChatInner = ({
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
 
-  // No `handleActiveDocxEditToolCall` in the context: the transport
-  // never invokes it (the approve path below client-executes the tool),
-  // and `getActiveTemplate` already keys the cache as "active-template".
-  //
-  // `getEditApplyMode` is pinned to a literal "manual" -- never the
-  // user's composer-wide edit-mode preference -- because Template Studio
-  // has no entity-backed active file for the automatic `suggest_changes`
-  // apply to write a version against; `getChatTools` only keeps the
-  // client-executed queue variant (which this surface's suggestion stepper
-  // depends on) registered when `editApplyMode !== "auto"`. There is no
-  // edit-mode selector rendered on
-  // this surface (see `ChatComposerDock` below, no `endExtras`), so this
-  // is the only place that value is ever decided here.
-  const chatThreadContext = {
-    allowMissingThread: true,
-    getUserContext,
+  const threadContext = templateStudioThreadContext({
+    getActiveTemplate,
     getSendMode,
-    getActiveTemplate: () => getActiveTemplate(),
-    getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.manual,
-  };
+    getUserContext,
+  });
   const { data } = useSuspenseQuery(
     chatThreadOptions({
       activeOrganizationId,
       key: threadRef,
-      context: chatThreadContext,
+      context: threadContext,
     }),
   );
+  const getThreadRunTarget = useLatestCallback(() => data.runTarget);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
-    context: chatThreadContext,
+    context: templateStudioChatContext({ threadContext, getThreadRunTarget }),
     data,
     key: threadRef,
   });
@@ -779,7 +769,7 @@ const TemplateStudioChatInner = ({
     turnRef.current = turn;
   }, [chat]);
   // Its turns drive the template open in this page.
-  const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
+  const sendGate = useChatSendGate(pinnedToCloud(data.runTarget));
 
   const {
     activitySession,

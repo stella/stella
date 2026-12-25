@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Pasirenkamas perrašymas; kitu atveju sukuriamas iš organizacijos pavadinimo.",
       "displayNamePersonHint": "Pasirenkamas perrašymas; kitu atveju sukuriamas iš vardo ir pavardės.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Įveskite 8 skaitmenų IČO."
+      "invalidIco": "Įveskite 8 skaitmenų IČO.",
+      "personNameRequired": "Įveskite vardą arba pavardę."
     },
     "createOrganization": "Sukurti \"{name}\" kaip organizaciją",
     "createPerson": "Sukurti \"{name}\" kaip asmenį",

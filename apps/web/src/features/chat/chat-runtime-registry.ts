@@ -27,6 +27,10 @@ import {
   matchesAnyChatThreadQueryKey,
   parseChatThreadQueryKey,
 } from "@/features/chat/chat-query-contract";
+import {
+  chatThreadSharesOptions,
+  isCoworkedChat,
+} from "@/features/chat/thread-shares/thread-shares-options";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -38,10 +42,7 @@ import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { isClassifiedRunError } from "./chat-provider-diagnostic";
-import type {
-  ChatThreadKey,
-  ChatThreadOptionsContext,
-} from "./chat-query-contract";
+import type { ChatSurfaceContext, ChatThreadKey } from "./chat-query-contract";
 import {
   chatRuntimeMessageWriter,
   createChatRuntime,
@@ -129,7 +130,7 @@ type ChatRuntimeRegistryEntry = {
   activeOrganizationId: string;
   threadId: ChatThreadId;
   runtime: ChatRuntime;
-  surface: { current: ChatThreadOptionsContext | undefined };
+  surface: { current: ChatSurfaceContext };
   seed: { current: ChatThreadFetched; queryClient: QueryClient };
   /**
    * Stringified query key of the pure-data query this entry belongs to.
@@ -669,7 +670,7 @@ const latestThreadRead = (
  */
 const toChatRuntimeRegistryKey = (
   queryKeyString: string,
-  context: ChatThreadOptionsContext | undefined,
+  context: ChatSurfaceContext,
 ): string => `${queryKeyString}#${chatContextCapabilityFingerprint(context)}`;
 
 /**
@@ -813,7 +814,7 @@ const trackChatRuntimeRebuildChurn = (threadIdentity: string): void => {
 
 export type AcquireChatRuntimeArgs = {
   activeOrganizationId: string;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   /**
    * The pure-data result of the matching `chatThreadOptions` query.
    * Seeds a freshly built runtime (`messages` are already sanitized by
@@ -898,7 +899,7 @@ export const acquireChatRuntime = ({
   installChatRuntimeCleanup(queryClient);
   const { queryKey: threadQueryKey } = chatThreadOptions({
     activeOrganizationId,
-    context: context ?? {},
+    context,
     key,
   });
   const queryKeyString = JSON.stringify(threadQueryKey);
@@ -1010,6 +1011,14 @@ export const acquireChatRuntime = ({
   };
   const localRunners = localRunnersOptions(activeOrganizationId);
   const { queryKey: localRunnersKey } = localRunners;
+  const latestRead = () => {
+    const cached = queryClient.getQueryData(threadQueryKey);
+    return cached !== undefined && cached.readAt >= data.readAt ? cached : data;
+  };
+  const { queryKey: sharesKey } = chatThreadSharesOptions({
+    activeOrganizationId,
+    threadRef: key,
+  });
   const surface = { current: context };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
@@ -1067,15 +1076,15 @@ export const acquireChatRuntime = ({
       subscribe: (onChange) =>
         new QueryObserver(queryClient, localRunners).subscribe(onChange),
     },
+    isCoworked: () =>
+      isCoworkedChat({
+        access: latestRead().access,
+        shares: queryClient.getQueryData(sharesKey),
+      }),
     // The cached read holds it: a pick writes it there once it is stored
     // (`applyChatModelChange`), without a read that would rebuild the runtime.
     threadRunTarget: {
-      read: () => {
-        const cached = queryClient.getQueryData(threadQueryKey);
-        const latest =
-          cached !== undefined && cached.readAt >= data.readAt ? cached : data;
-        return latest.runTarget ?? CHAT_CLOUD_RUN_TARGET;
-      },
+      read: () => latestRead().runTarget ?? CHAT_CLOUD_RUN_TARGET,
       keep: (runTarget) => {
         queryClient.setQueryData(
           threadQueryKey,
@@ -1086,16 +1095,14 @@ export const acquireChatRuntime = ({
     turnsStarted,
   });
   keepChatMessageRows({ replaced: threadRuntimes, session: runtime });
-  if (context !== undefined) {
-    storedThreadReaders.set(
-      runtime,
-      async () =>
-        await queryClient.query({
-          ...chatThreadOptions({ activeOrganizationId, context, key }),
-          staleTime: 0,
-        }),
-    );
-  }
+  storedThreadReaders.set(
+    runtime,
+    async () =>
+      await queryClient.query({
+        ...chatThreadOptions({ activeOrganizationId, context, key }),
+        staleTime: 0,
+      }),
+  );
   builtRuntimes.set(runtime, {
     key: registryKey,
     plain: {

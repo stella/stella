@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import {
   chatRuntimeMessageWriter,
   createChatRuntime,
@@ -87,7 +88,7 @@ const openPage = ({
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages,
     key: { scope: "global", threadId },
     onError: (error) => {

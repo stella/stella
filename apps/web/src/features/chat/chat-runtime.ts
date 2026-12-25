@@ -191,6 +191,7 @@ import {
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "./chat-query-contract";
 import type {
   ActiveFileContext,
+  ChatSurfaceContext,
   ChatThreadKey,
   ChatThreadOptionsContext,
 } from "./chat-query-contract";
@@ -434,6 +435,11 @@ export type ChatRuntime = ChatActivitySession & {
     options?: ChatSendMessageOptions,
   ) => Promise<ChatAnswerDelivery>;
   /**
+   * Why a new answer to an answered question would be held in the place the
+   * surface shows, or null when it may go. Asked before the page rewinds.
+   */
+  answerAgainHold: () => ChatRequestError | null;
+  /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
    */
@@ -636,10 +642,7 @@ type CreateChatRuntimeProps = {
   /** What the member said on this page; one over all runtimes of the page. */
   commands?: ChatCommandClient;
   /** A registry-owned runtime reads the attached surface at send time. */
-  context:
-    | ChatThreadOptionsContext
-    | undefined
-    | (() => ChatThreadOptionsContext | undefined);
+  context: ChatSurfaceContext | (() => ChatSurfaceContext);
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
   /** Hears each error the page shows; the runtime then reloads the thread. */
@@ -658,6 +661,8 @@ type CreateChatRuntimeProps = {
   /** The turns the page started on the thread in the runtimes this one
    *  replaces: replacing a runtime is not a turn, so the count goes on. */
   turnsStarted?: number | undefined;
+  /** Whether people co-work in the thread, as far as the page has read. */
+  isCoworked?: (() => boolean) | undefined;
   /** Defaults to stella's models at the default level. */
   threadRunTarget?: ThreadRunTargetHolder | undefined;
   approvalCeiling: ApprovalCeilingSource;
@@ -916,6 +921,25 @@ const hasUserMessage = (
     (message) => message.role === "user" && message.id === messageId,
   );
 
+/**
+ * Why a turn that starts from an answer is held at `runTarget`, or null when
+ * it may go: a computer's run starts from a message of the member's. Its
+ * owner and its co-workers read of a co-worked chat that it runs on none, as
+ * the server says for a new message.
+ */
+const answerAgainHoldAt = (
+  runTarget: ChatRunTarget | undefined,
+  coworked: boolean,
+): ChatRequestError | null => {
+  if (runTarget?.kind !== CHAT_RUN_TARGET_KIND.local) {
+    return null;
+  }
+  return new ChatRequestError({
+    kind: coworked ? "shared_chat_on_computer" : "computer_cannot_take",
+    message: "A run on a computer cannot start from an answer",
+  });
+};
+
 /** Whether a send answers a question of the thread again, which starts a turn;
  *  a first answer continues the turn that asked. */
 const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
@@ -934,6 +958,7 @@ export const createChatRuntime = ({
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
+  isCoworked = () => false,
   threadRunTarget = heldRunTarget(CHAT_CLOUD_RUN_TARGET),
   approvalCeiling,
   turnsStarted = 0,
@@ -1621,26 +1646,31 @@ export const createChatRuntime = ({
             message: "Chat request could not be prepared",
             cause,
           }),
+      }).andThen((request): Result<ChatSendRequest, ChatRequestError> => {
+        // Asked before the page rewound (`answerAgainHold`), and again for
+        // the place the request was built with.
+        const hold =
+          request.answerAgain === undefined
+            ? null
+            : answerAgainHoldAt(request.runTarget, isCoworked());
+        return hold === null ? Result.ok(request) : Result.err(hold);
       });
       const requestBody = readQueryResult(prepared);
       // The turn's browser steps run at the level it was last sent with: the
-      // member's message sets it, an answer only lowers it. A send that names
-      // no target runs where the thread runs. A consult that names none counts
-      // as Ask at most: the page may not have read the thread's latest level,
-      // and asking once more than the server's rule needs is safe.
-      const threadRunsOn = threadRunTarget.read();
+      // member's message sets it, an answer only lowers it. Only a consult
+      // names no target. It counts as Ask at most: the page may not have read
+      // the thread's latest level, and asking once more than the server's rule
+      // needs is safe.
       postedRun = {
         requested: requestBody.runTarget,
         runTarget:
           requestBody.runTarget ??
-          (requestBody.consult === undefined
-            ? threadRunsOn
-            : chatCloudRunTarget(
-                approvalModeWithin({
-                  mode: threadRunsOn.approvals,
-                  ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
-                }),
-              )),
+          chatCloudRunTarget(
+            approvalModeWithin({
+              mode: threadRunTarget.read().approvals,
+              ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+            }),
+          ),
       };
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
@@ -3120,6 +3150,8 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
+    answerAgainHold: () =>
+      answerAgainHoldAt(readContext().getRunTarget(), isCoworked()),
     answerAskUser: async ({ output, toolCallId }, options) => {
       const startsTurn = answersAgain(options);
       return await questionAnswers.send({
@@ -3366,7 +3398,7 @@ export const buildSendRequestBody = ({
   requestBody,
   answers,
 }: {
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   key: ChatThreadKey;
   messages: PersistedChatMessage[];
   purpose?: ChatSendBodyPurpose | undefined;
@@ -3432,28 +3464,43 @@ export const buildSendRequestBody = ({
     body.workspaceId = toSafeId<"workspace">(key.workspaceId);
   }
 
-  const userContext = context?.getUserContext?.();
+  const userContext = context.getUserContext?.();
   if (userContext) {
     body.userContext = userContext;
   }
 
   applyChatContext({ body, context });
 
-  applyConsultAndRunTarget({
-    body,
-    context,
-    key,
-    messageRole: message.role,
-    requestedTarget:
-      message.role === "assistant"
-        ? answerRunTarget({
-            turn: undefined,
-            ...answers,
-            picked: context?.getRunTarget?.(),
-          })
-        : requestBody?.runTarget,
-    resumesRun: run.resume !== undefined,
-  });
+  const turnKind = sentTurnKindOf({ message, requestBody, run });
+  switch (turnKind) {
+    case "new":
+      applyConsultAndRunTarget({
+        body,
+        context,
+        key,
+        messageRole: message.role,
+        requestedTarget: requestBody?.runTarget,
+      });
+      break;
+    case "answered-again": {
+      const shown = requestBody?.runTarget ?? context.getRunTarget();
+      body.runTarget =
+        shown.kind === CHAT_RUN_TARGET_KIND.local
+          ? shown
+          : answerRunTarget({ turn: undefined, ...answers, picked: shown });
+      break;
+    }
+    case "resumed":
+      body.runTarget = answerRunTarget({
+        turn: undefined,
+        ...answers,
+        picked: context.getRunTarget(),
+      });
+      break;
+    default:
+      turnKind satisfies never;
+      return panic("Unhandled chat turn kind");
+  }
 
   const { editApplyMode, docxEditRepresentation } =
     resolveChatRequestDocxEditPreferences({
@@ -3543,44 +3590,66 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   keyof ChatSendRequestDraft
 >;
 
+/**
+ * `new`: the request starts a turn, in the place the composer shows.
+ * `answered-again`: it starts one in that place too, on stella at no higher
+ * level than the turn that asked (`answerRunTarget`).
+ * `resumed`: it answers a turn that waits, which goes on where it paused
+ * (`answerRunTarget`).
+ */
+type SentTurnKind = "new" | "answered-again" | "resumed";
+
+/** An answer given again posts an assistant message as an answer to a waiting
+ *  turn does, but starts a turn of its own. */
+const sentTurnKindOf = ({
+  message,
+  requestBody,
+  run,
+}: {
+  message: Pick<PersistedChatMessage, "role">;
+  requestBody: ChatContinuationRequestBody | undefined;
+  run: Pick<RunAgentInputContext, "resume">;
+}): SentTurnKind => {
+  if (run.resume !== undefined) {
+    return "resumed";
+  }
+  if (requestBody?.answerAgain !== undefined) {
+    return "answered-again";
+  }
+  // A turn read back without its interrupts is answered with no resume.
+  return message.role === "assistant" ? "resumed" : "new";
+};
+
 const applyConsultAndRunTarget = ({
   body,
   context,
   key,
   messageRole,
   requestedTarget,
-  resumesRun,
 }: {
   body: ChatSendRequestDraft;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   key: ChatThreadKey;
   messageRole: "assistant" | "system" | "user";
   requestedTarget: ChatRunTarget | undefined;
-  resumesRun: boolean;
 }): void => {
   const pendingConsult =
-    messageRole === "user" &&
-    !resumesRun &&
-    body.sendMode !== CHAT_SEND_MODE.anonymized
+    messageRole === "user" && body.sendMode !== CHAT_SEND_MODE.anonymized
       ? takeChatConsult(key)
       : null;
 
-  const runTarget = requestedTarget ?? context?.getRunTarget?.();
+  const runTarget = requestedTarget ?? context.getRunTarget();
   if (pendingConsult !== null) {
     body.consult = pendingConsult;
     // A consult names its own participants, so it names no computer to run on.
     // Without a level picked for stella's models it names no target at all: the
     // server then runs it within the thread's level (`cloudRunTargetWithinThread`).
-    if (runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud) {
+    if (runTarget.kind === CHAT_RUN_TARGET_KIND.cloud) {
       body.runTarget = runTarget;
     }
     return;
   }
-  if (runTarget !== undefined) {
-    // A surface with a Run on choice names it, cloud included; the server runs
-    // a send that names none where its thread runs.
-    body.runTarget = runTarget;
-  }
+  body.runTarget = runTarget;
 };
 
 const applyChatContext = ({
@@ -3588,9 +3657,9 @@ const applyChatContext = ({
   context,
 }: {
   body: ChatSendRequestDraft;
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
 }) => {
-  const activeFile = context?.getActiveFile?.();
+  const activeFile = context.getActiveFile?.();
   if (activeFile) {
     body.activeFile = {
       entityId: toSafeId<"entity">(activeFile.entityId),
@@ -3611,7 +3680,7 @@ const applyChatContext = ({
     };
   }
 
-  const activeDraft = context?.getActiveDraft?.();
+  const activeDraft = context.getActiveDraft?.();
   if (activeDraft) {
     body.activeDraft = {
       fileName: activeDraft.fileName,
@@ -3628,14 +3697,14 @@ const applyChatContext = ({
     };
   }
 
-  const activeDecision = context?.getActiveDecision?.();
+  const activeDecision = context.getActiveDecision?.();
   if (activeDecision) {
     body.activeDecision = {
       decisionId: toSafeId<"caseLawDecision">(activeDecision.decisionId),
     };
   }
 
-  const activeExternal = context?.getActiveExternal?.();
+  const activeExternal = context.getActiveExternal?.();
   if (activeExternal) {
     body.activeExternal = {
       title: activeExternal.title,
@@ -3658,7 +3727,7 @@ const applyChatContext = ({
     };
   }
 
-  const activeSkill = context?.getActiveSkill?.();
+  const activeSkill = context.getActiveSkill?.();
   if (activeSkill) {
     body.activeSkill = {
       skillName: activeSkill.skillName,
@@ -3669,7 +3738,7 @@ const applyChatContext = ({
     };
   }
 
-  const activeLibraryEdition = context?.getActiveLibraryEdition?.();
+  const activeLibraryEdition = context.getActiveLibraryEdition?.();
   if (activeLibraryEdition) {
     body.activeLibraryEdition = {
       editionId: toSafeId<"libraryEdition">(activeLibraryEdition.editionId),
@@ -3683,14 +3752,14 @@ const applyChatContext = ({
     };
   }
 
-  const activeStatute = context?.getActiveStatute?.();
+  const activeStatute = context.getActiveStatute?.();
   if (activeStatute) {
     body.activeStatute = {
       documentId: toSafeId<"legislationDocument">(activeStatute.documentId),
     };
   }
 
-  const activeTemplate = context?.getActiveTemplate?.();
+  const activeTemplate = context.getActiveTemplate?.();
   if (activeTemplate) {
     body.activeTemplate = {
       fileName: activeTemplate.fileName,
@@ -3705,7 +3774,7 @@ const applyChatContext = ({
     };
   }
 
-  const contextMatterIds = context?.getContextMatterIds?.();
+  const contextMatterIds = context.getContextMatterIds?.();
   if (contextMatterIds !== undefined) {
     body.contextMatterIds = contextMatterIds.map((id) =>
       toSafeId<"workspace">(id),
@@ -3718,7 +3787,7 @@ const getRequestSendMode = (
 ): ChatSendMode | null => requestBody?.sendMode ?? null;
 
 type ResolveChatRequestSendModeProps = {
-  context: ChatThreadOptionsContext | undefined;
+  context: ChatSurfaceContext;
   key: ChatThreadKey;
   messages: readonly PersistedChatMessage[];
   purpose: ChatSendBodyPurpose;
@@ -3741,7 +3810,7 @@ const resolveChatRequestSendMode = ({
     (activeTurn?.userMessageId === userMessageId
       ? activeTurn.sendMode
       : null) ??
-    context?.getSendMode?.() ??
+    context.getSendMode?.() ??
     CHAT_SEND_MODE.rawOverride;
 
   if (userMessageId && purpose === "send") {
@@ -3813,8 +3882,8 @@ const resolveChatRequestDocxEditPreferences = ({
     };
   } else {
     preferences = {
-      editApplyMode: context?.getEditApplyMode?.(),
-      docxEditRepresentation: context?.getDocxEditRepresentation?.(),
+      editApplyMode: context.getEditApplyMode?.(),
+      docxEditRepresentation: context.getDocxEditRepresentation?.(),
     };
   }
 

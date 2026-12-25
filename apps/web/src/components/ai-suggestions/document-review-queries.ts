@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ReviewFlag } from "@stll/api-contract";
@@ -10,22 +10,13 @@ import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
-
-const DOCUMENT_REVIEW_SOURCE_LIMIT = 20;
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 // The restore decision only ever looks at the newest runs for one document
 // (the active one, else the newest completed one), so the facet never pages
 // through a document's whole review history.
 const DOCUMENT_REVIEW_RUN_HISTORY_LIMIT = 10;
-
-const documentReviewSourceKeys = {
-  all: (workspaceId: string) =>
-    ["document-review-sources", workspaceId] as const,
-  search: (workspaceId: string, q: string) =>
-    [...documentReviewSourceKeys.all(workspaceId), { q }] as const,
-};
 
 /** One document's review history: the target the runs belong to. */
 export type DocumentReviewRunTarget = {
@@ -143,43 +134,18 @@ export const documentReviewPartiesDetectOptions = (
   target: DocumentReviewRunTarget,
   queryClient: QueryClient,
 ) =>
-  queryOptions({
-    ...documentReviewPartiesOptions(target, "detect"),
-    initialData: () => {
-      const cached = queryClient.getQueryData(
-        documentReviewPartiesOptions(target, "cached").queryKey,
-      );
-      return cached?.type === "cached" ? cached : undefined;
-    },
-  });
-
-export const documentReviewSourcesOptions = ({
-  workspaceId,
-  q,
-}: {
-  workspaceId: string;
-  q: string;
-}) =>
-  infiniteQueryOptions({
-    queryKey: documentReviewSourceKeys.search(workspaceId, q),
-    queryFn: async ({ pageParam, signal }) => {
-      const workspaceApi = api.workspaces({
-        workspaceId: toSafeId<"workspace">(workspaceId),
-      });
-
-      const response = await workspaceApi["document-reviews"].sources.get({
-        fetch: { signal },
-        query: {
-          q,
-          limit: DOCUMENT_REVIEW_SOURCE_LIMIT,
-          ...(pageParam ? { cursor: pageParam } : {}),
-        },
-      });
-      return unwrapApiResponse(response);
-    },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      ...documentReviewPartiesOptions(target, "detect"),
+      initialData: () => {
+        const cached = queryClient.getQueryData(
+          documentReviewPartiesOptions(target, "cached").queryKey,
+        );
+        return cached?.type === "cached" ? cached : undefined;
+      },
+    }),
+    { type: "no-live-refresh" },
+  );
 
 type FetchDocumentReviewRunsOptions = {
   /** Answer with the newest run's findings as well. The facet needs both the

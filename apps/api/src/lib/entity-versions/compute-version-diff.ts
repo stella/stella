@@ -1,3 +1,4 @@
+import { isPanic, Result } from "better-result";
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -6,6 +7,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
+import { updateEntityVersion } from "@/api/lib/entity-versions/update-entity-version";
 import { countVersionDiffWords } from "@/api/lib/entity-versions/version-diff-word-counts";
 import { compareScannedDocxVersions } from "@/api/lib/file-scan/document-parsers";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -14,25 +16,35 @@ import { createFileKey } from "@/api/lib/files/utils";
 const VERSION_DIFF_STATS_SCOPES = ["text"] as const;
 
 /**
- * Compute word-level diff stats between a version and its
- * predecessor, then store the result on the version row.
- *
- * Runs as fire-and-forget after finalization; failure is
- * captured but does not block the user.
+ * Nothing else counts the words of a version later, so a count that fails is
+ * made again here. It can be: the reads change nothing, and the write stores
+ * the same count for the same two files.
  */
-export const computeVersionDiffStats = async ({
-  versionId,
-  entityId,
-  scopedDb,
-  workspaceId,
-  organizationId,
-}: {
+const COUNT_RETRY = {
+  retry: {
+    times: 3,
+    delayMs: 500,
+    backoff: "exponential" as const,
+    shouldRetry: (cause: unknown) => !isPanic(cause),
+  },
+};
+
+type VersionDiffStatsOptions = {
   versionId: SafeId<"entityVersion">;
   entityId: SafeId<"entity">;
   scopedDb: ScopedDb;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
-}): Promise<void> => {
+};
+
+/** The stored files of a version and its predecessor, or null when there is nothing to compare. */
+const readComparedFiles = async ({
+  versionId,
+  entityId,
+  scopedDb,
+  workspaceId,
+  organizationId,
+}: VersionDiffStatsOptions) => {
   // Get the new version's number
   const newVersion = await scopedDb((tx) =>
     tx.query.entityVersions.findFirst({
@@ -46,7 +58,7 @@ export const computeVersionDiffStats = async ({
   );
 
   if (!newVersion || newVersion.versionNumber <= 1) {
-    return; // First version, nothing to diff
+    return null; // First version, nothing to diff
   }
 
   // Get the previous version
@@ -68,7 +80,7 @@ export const computeVersionDiffStats = async ({
 
   const prevVersionId = prevVersion.at(0)?.id;
   if (!prevVersionId) {
-    return;
+    return null;
   }
 
   // Fetch DOCX fields for both versions in one query that joins entity_versions
@@ -115,7 +127,7 @@ export const computeVersionDiffStats = async ({
   );
 
   if (!newFile || !prevFile) {
-    return; // Non-DOCX versions
+    return null; // Non-DOCX versions
   }
 
   // Download both DOCX files
@@ -140,17 +152,53 @@ export const computeVersionDiffStats = async ({
     }),
   ]);
 
-  const diff = await compareScannedDocxVersions(prevStored, newStored, {
-    include: VERSION_DIFF_STATS_SCOPES,
-  });
+  return { base: prevStored, revised: newStored };
+};
+
+const countVersionDiff = async (
+  options: VersionDiffStatsOptions,
+): Promise<void> => {
+  const compared = await readComparedFiles(options);
+  if (compared === null) {
+    return;
+  }
+
+  const diff = await compareScannedDocxVersions(
+    compared.base,
+    compared.revised,
+    {
+      include: VERSION_DIFF_STATS_SCOPES,
+    },
+  );
   const { wordsAdded, wordsRemoved } = countVersionDiffWords(diff);
 
-  await scopedDb(async (tx) => {
-    // audit: skip — derived diff stats cache, not a user-facing state
-    // change; runs fire-and-forget after the audited version write
-    await tx
-      .update(entityVersions)
-      .set({ diffWordsAdded: wordsAdded, diffWordsRemoved: wordsRemoved })
-      .where(eq(entityVersions.id, versionId));
-  });
+  const { scopedDb, workspaceId, entityId, versionId } = options;
+  await scopedDb(
+    async (tx) =>
+      await updateEntityVersion({
+        tx,
+        workspaceId,
+        entityId,
+        versionId,
+        set: { diffWordsAdded: wordsAdded, diffWordsRemoved: wordsRemoved },
+      }),
+  );
 };
+
+/**
+ * Compute word-level diff stats between a version and its
+ * predecessor, then store the result on the version row.
+ *
+ * Runs detached after finalization; the caller captures a failure that
+ * outlasts the repeats, which does not block the user.
+ */
+export const computeVersionDiffStats = async (
+  options: VersionDiffStatsOptions,
+): Promise<Result<void, unknown>> =>
+  await Result.tryPromise(
+    {
+      try: async () => await countVersionDiff(options),
+      catch: (cause) => cause,
+    },
+    COUNT_RETRY,
+  );

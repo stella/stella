@@ -34,6 +34,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 import { deferred } from "@stll/test-kit";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { getChatAssistantTurnError } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { selectCreateDocumentDrafts } from "@/components/chat/create-document-draft.logic";
@@ -154,7 +155,7 @@ test("retains answer revisions when hydrating and refreshing the live runtime", 
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [originalAnswer],
     key: { scope: "global", threadId: toChatThreadId("thread-A") },
     onError: (error) => {
@@ -985,7 +986,10 @@ describe("buildSendRequestBody", () => {
     const threadId = toChatThreadId("thread-A");
     expect(
       buildSendRequestBody({
-        context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+        context: {
+          ...CLOUD_CHAT_SURFACE,
+          getSendMode: () => CHAT_SEND_MODE.anonymized,
+        },
         key: { scope: "global", threadId },
         messages: [createMessage()],
         run: { runId: "run-A", threadId },
@@ -996,12 +1000,11 @@ describe("buildSendRequestBody", () => {
     });
   });
 
-  test("names the Run on choice, cloud included, and nothing without one", () => {
+  test("names where the surface runs its turns, stella included", () => {
     const threadId = toChatThreadId("thread-A");
-    const bodyFor = (runTarget: ChatRunTarget | undefined) =>
+    const bodyFor = (runTarget: ChatRunTarget) =>
       buildSendRequestBody({
-        context:
-          runTarget === undefined ? {} : { getRunTarget: () => runTarget },
+        context: { getRunTarget: () => runTarget },
         key: { scope: "global", threadId },
         messages: [createMessage()],
         run: { runId: "run-A", threadId },
@@ -1020,7 +1023,6 @@ describe("buildSendRequestBody", () => {
       kind: "cloud",
       approvals: "ask",
     });
-    expect("runTarget" in bodyFor(undefined)).toBe(false);
   });
 
   test("a consult names a target only for a member who picked stella's models", () => {
@@ -1034,11 +1036,10 @@ describe("buildSendRequestBody", () => {
         { kind: "local", harness: "codex", modelId: "gpt-5-codex" },
       ],
     };
-    const consultFor = (runTarget: ChatRunTarget | undefined) => {
+    const consultFor = (runTarget: ChatRunTarget) => {
       setChatConsult(key, consult);
       return buildSendRequestBody({
-        context:
-          runTarget === undefined ? {} : { getRunTarget: () => runTarget },
+        context: { getRunTarget: () => runTarget },
         key,
         messages: [createMessage()],
         run: { runId: "run-A", threadId: key.threadId },
@@ -1053,17 +1054,15 @@ describe("buildSendRequestBody", () => {
       approvals: "full_auto",
       reasoningEffort: null,
     } as const;
-    for (const runTarget of [undefined, computer]) {
-      const body = consultFor(runTarget);
-      expect(body).toMatchObject({ consult });
-      expect("runTarget" in body).toBe(false);
-    }
+    const body = consultFor(computer);
+    expect(body).toMatchObject({ consult });
+    expect("runTarget" in body).toBe(false);
   });
 
   test("forwards the complete native AG-UI interrupt continuation", () => {
     const threadId = toChatThreadId("thread-A");
     const body = buildSendRequestBody({
-      context: {},
+      context: CLOUD_CHAT_SURFACE,
       key: { scope: "global", threadId },
       messages: [{ ...createMessage(), role: "assistant" }],
       run: {
@@ -1135,7 +1134,7 @@ describe("buildSendRequestBody", () => {
     } as const satisfies ChatThreadOptionsContext;
 
     const body = buildSendRequestBody({
-      context,
+      context: { ...CLOUD_CHAT_SURFACE, ...context },
       key: { scope: "global", threadId },
       messages: [createMessage("message-A")],
       run: { runId: "run-A", threadId },
@@ -1171,6 +1170,7 @@ describe("buildSendRequestBody", () => {
     } as const satisfies Required<Block>;
     const body = buildSendRequestBody({
       context: {
+        ...CLOUD_CHAT_SURFACE,
         getActiveDecision: () => ({ decisionId: "decision-A" }),
         getActiveDraft: () => ({
           docxEditSnapshot: {
@@ -1273,7 +1273,10 @@ describe("buildSendRequestBody", () => {
 
     expect(
       buildSendRequestBody({
-        context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+        context: {
+          ...CLOUD_CHAT_SURFACE,
+          getSendMode: () => CHAT_SEND_MODE.anonymized,
+        },
         key,
         messages: [createMessage()],
         requestBody: { sendMode: CHAT_SEND_MODE.rawOverride },
@@ -1285,7 +1288,10 @@ describe("buildSendRequestBody", () => {
     });
     expect(
       buildSendRequestBody({
-        context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+        context: {
+          ...CLOUD_CHAT_SURFACE,
+          getSendMode: () => CHAT_SEND_MODE.anonymized,
+        },
         key,
         messages: [
           createMessage(),
@@ -1322,6 +1328,7 @@ describe("buildSendRequestBody", () => {
     let docxEditRepresentation: "tracked-changes" | "direct" | undefined =
       "tracked-changes";
     const context = {
+      ...CLOUD_CHAT_SURFACE,
       getDocxEditRepresentation: () => docxEditRepresentation,
       getEditApplyMode: () => editApplyMode,
     };
@@ -1379,6 +1386,7 @@ describe("buildSendRequestBody", () => {
     const key = { scope: "global", threadId } as const;
     const initial = buildSendRequestBody({
       context: {
+        ...CLOUD_CHAT_SURFACE,
         getDocxEditRepresentation: () => "direct",
         getEditApplyMode: () => "auto",
       },
@@ -1397,6 +1405,7 @@ describe("buildSendRequestBody", () => {
     expect(
       buildSendRequestBody({
         context: {
+          ...CLOUD_CHAT_SURFACE,
           getDocxEditRepresentation: () => "tracked-changes",
           getEditApplyMode: () => "manual",
         },
@@ -1425,6 +1434,7 @@ describe("buildSendRequestBody", () => {
     const threadId = toChatThreadId("thread-A");
     const body = buildSendRequestBody({
       context: {
+        ...CLOUD_CHAT_SURFACE,
         getDocxEditRepresentation: () => "direct",
         getEditApplyMode: () => "auto",
       },
@@ -1459,7 +1469,10 @@ describe("buildSendRequestBody", () => {
 
     expect(
       buildSendRequestBody({
-        context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+        context: {
+          ...CLOUD_CHAT_SURFACE,
+          getSendMode: () => CHAT_SEND_MODE.anonymized,
+        },
         key: { scope: "global", threadId },
         messages: [createMessage()],
         requestBody: {
@@ -1480,7 +1493,10 @@ describe("buildSendRequestBody", () => {
     const key = { scope: "global", threadId } as const;
 
     buildSendRequestBody({
-      context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+      context: {
+        ...CLOUD_CHAT_SURFACE,
+        getSendMode: () => CHAT_SEND_MODE.anonymized,
+      },
       key,
       messages: [createMessage("message-A")],
       requestBody: { sendMode: CHAT_SEND_MODE.rawOverride },
@@ -1489,7 +1505,10 @@ describe("buildSendRequestBody", () => {
 
     expect(
       buildSendRequestBody({
-        context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+        context: {
+          ...CLOUD_CHAT_SURFACE,
+          getSendMode: () => CHAT_SEND_MODE.anonymized,
+        },
         key,
         messages: [createMessage("message-A"), createMessage("message-B")],
         run: { runId: "run-B", threadId },
@@ -1554,7 +1573,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: () => {},
@@ -1625,7 +1644,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -1703,7 +1722,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [
         {
           id: "33333333-3333-4333-8333-333333333333",
@@ -1811,7 +1830,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [pendingMessage],
       key: { scope: "global", threadId },
       onError: () => {},
@@ -1866,7 +1885,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [pendingMessage],
       key: { scope: "global", threadId },
       onError: () => {},
@@ -1933,7 +1952,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [pendingMessage],
       key: { scope: "global", threadId },
       onError: () => {},
@@ -2025,7 +2044,7 @@ describe("chat runtime", () => {
       const runtime = createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
-        context: undefined,
+        context: CLOUD_CHAT_SURFACE,
         initialMessages: [
           {
             id: "33333333-3333-4333-8333-333333333338",
@@ -2127,7 +2146,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [pendingMessage],
       key: { scope: "global", threadId },
       onError: () => {},
@@ -2211,7 +2230,10 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
+      context: {
+        ...CLOUD_CHAT_SURFACE,
+        getSendMode: () => CHAT_SEND_MODE.anonymized,
+      },
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2294,7 +2316,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [
         createMessage(userMessageId),
         {
@@ -2355,7 +2377,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2415,7 +2437,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2492,7 +2514,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2562,7 +2584,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2734,7 +2756,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2922,7 +2944,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -2993,7 +3015,7 @@ describe("chat runtime", () => {
       const runtime = createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
-        context: undefined,
+        context: CLOUD_CHAT_SURFACE,
         initialMessages: [],
         key: { scope: "global", threadId },
         onError: (error) => {
@@ -3105,7 +3127,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -3206,7 +3228,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -3382,7 +3404,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -3598,7 +3620,7 @@ describe("chat runtime", () => {
       const runtime = createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
-        context: undefined,
+        context: CLOUD_CHAT_SURFACE,
         initialMessages: [],
         key: { scope: "global", threadId },
         onError: (error) => {
@@ -3724,7 +3746,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: () => {},
@@ -3907,7 +3929,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -3945,7 +3967,7 @@ describe("chat runtime", () => {
     const rebuilt = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: serverTranscript,
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -4022,7 +4044,7 @@ describe("chat runtime", () => {
         const runtime = createChatRuntime({
           approvalCeiling: UNREAD_APPROVAL_CEILING,
           activeTurnId: null,
-          context: undefined,
+          context: CLOUD_CHAT_SURFACE,
           initialMessages: [],
           key: { scope: "global", threadId },
           onError: (error) => {
@@ -4066,7 +4088,7 @@ describe("chat runtime", () => {
     const runtime = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId },
       onError: (error) => {
@@ -4105,7 +4127,7 @@ describe("chat runtime identity across query refetch", () => {
     chat: createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: [],
       key: { scope: "global", threadId: toChatThreadId("thread-shared") },
       onError: () => {},
@@ -4339,7 +4361,7 @@ describe("acquireChatRuntime reconcile", () => {
       );
       const runtime = acquireChatRuntime({
         activeOrganizationId,
-        context: { allowMissingThread: true },
+        context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
         data: buildThreadData(),
         key: {
           scope: "global",
@@ -4381,7 +4403,7 @@ describe("acquireChatRuntime reconcile", () => {
     });
     const runtime = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData(),
       key: threadRef,
       queryClient: new QueryClient(),
@@ -4447,7 +4469,7 @@ describe("acquireChatRuntime reconcile", () => {
     });
     const runtime = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData(),
       key: threadRef,
       queryClient: new QueryClient(),
@@ -4484,14 +4506,14 @@ describe("acquireChatRuntime reconcile", () => {
 
     const first = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data,
       key: threadRef,
       queryClient,
     });
     const second = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData(),
       key: threadRef,
       queryClient,
@@ -4511,6 +4533,7 @@ describe("acquireChatRuntime reconcile", () => {
     const first = acquireChatRuntime({
       activeOrganizationId,
       context: {
+        ...CLOUD_CHAT_SURFACE,
         allowMissingThread: true,
         getSendMode: () => CHAT_SEND_MODE.rawOverride,
       },
@@ -4525,6 +4548,7 @@ describe("acquireChatRuntime reconcile", () => {
     const rebuilt = acquireChatRuntime({
       activeOrganizationId,
       context: {
+        ...CLOUD_CHAT_SURFACE,
         allowMissingThread: true,
         getSendMode: () => CHAT_SEND_MODE.anonymized,
       },
@@ -4577,7 +4601,7 @@ describe("acquireChatRuntime reconcile", () => {
     const preSendData = buildThreadData();
     const handoff = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: preSendData,
       key: threadRef,
       queryClient,
@@ -4594,7 +4618,7 @@ describe("acquireChatRuntime reconcile", () => {
     // (invariant: an in-flight stream survives navigation).
     const reattached = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: newerThreadData(),
       key: threadRef,
       queryClient,
@@ -4612,7 +4636,7 @@ describe("acquireChatRuntime reconcile", () => {
     // rebuilding a runtime from pre-send messages.
     const beforeRefetch = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: preSendData,
       key: threadRef,
       queryClient,
@@ -4626,7 +4650,7 @@ describe("acquireChatRuntime reconcile", () => {
     // getters).
     const afterRefetch = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: newerThreadData(),
       key: threadRef,
       queryClient,
@@ -4663,7 +4687,7 @@ describe("acquireChatRuntime reconcile", () => {
     );
     const runtime = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData(),
       key: threadRef,
       queryClient,
@@ -4686,7 +4710,7 @@ describe("acquireChatRuntime reconcile", () => {
     // holds the message the page sent.
     const reconciled = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData({
         lastActivityAt: "2026-07-08T10:00:00.000Z",
         messages: [
@@ -4713,7 +4737,7 @@ describe("acquireChatRuntime reconcile", () => {
     globalThis.fetch = createFetchMock(async (_input, init) =>
       createSseResponse(createApprovalSseChunks(parseChatRequestRunId(init))),
     );
-    const context = { allowMissingThread: true };
+    const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const runtime = acquireChatRuntime({
       activeOrganizationId,
       context,
@@ -4770,7 +4794,7 @@ describe("acquireChatRuntime reconcile", () => {
     ] satisfies PersistedChatMessage[];
     const runtime = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData({
         lastActivityAt,
         messages: pendingMessages,
@@ -4782,7 +4806,7 @@ describe("acquireChatRuntime reconcile", () => {
 
     const reconciled = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data: buildThreadData({
         lastActivityAt,
         threadRevision: "revision-after-resolution",
@@ -4810,7 +4834,7 @@ describe("acquireChatRuntime reconcile", () => {
     globalThis.fetch = createFetchMock(async (_input, init) =>
       createSseResponse(createApprovalSseChunks(parseChatRequestRunId(init))),
     );
-    const context = { allowMissingThread: true };
+    const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const preSendData = buildThreadData();
     const runtime = acquireChatRuntime({
       activeOrganizationId,
@@ -4849,7 +4873,7 @@ describe("acquireChatRuntime reconcile", () => {
     globalThis.fetch = createFetchMock(async (_input, init) =>
       createSseResponse(createApprovalSseChunks(parseChatRequestRunId(init))),
     );
-    const context = { allowMissingThread: true };
+    const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const runtime = acquireChatRuntime({
       activeOrganizationId,
       context,
@@ -4890,7 +4914,7 @@ describe("acquireChatRuntime reconcile", () => {
         createApprovalSseChunks(parseChatRequestRunId(init)),
       );
     });
-    const context = { allowMissingThread: true };
+    const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const preSendData = buildThreadData();
     const runtime = acquireChatRuntime({
       activeOrganizationId,
@@ -4944,7 +4968,7 @@ describe("acquireChatRuntime reconcile", () => {
       responseIndex += 1;
       return createSseResponse(chunks);
     });
-    const context = { allowMissingThread: true };
+    const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const runtime = acquireChatRuntime({
       activeOrganizationId,
       context,
@@ -5014,6 +5038,7 @@ describe("acquireChatRuntime reconcile", () => {
       context: { allowMissingThread: true },
     });
     const decisionContext = {
+      ...CLOUD_CHAT_SURFACE,
       allowMissingThread: true,
       getActiveDecision: () => ({ decisionId: "decision-A" }),
     };
@@ -5027,7 +5052,7 @@ describe("acquireChatRuntime reconcile", () => {
 
     const plainRuntime = acquireChatRuntime({
       activeOrganizationId,
-      context: { allowMissingThread: true },
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
       data,
       key: threadRef,
       queryClient,
@@ -5045,7 +5070,7 @@ describe("acquireChatRuntime reconcile", () => {
     expect(
       acquireChatRuntime({
         activeOrganizationId,
-        context: { allowMissingThread: true },
+        context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
         data,
         key: threadRef,
         queryClient,
@@ -5068,7 +5093,7 @@ describe("acquireChatRuntime reconcile", () => {
     expect(
       acquireChatRuntime({
         activeOrganizationId,
-        context: { allowMissingThread: true },
+        context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
         data,
         key: threadRef,
         queryClient,
@@ -5105,10 +5130,11 @@ describe("acquireChatRuntime reconcile", () => {
     });
 
     const staleData = buildThreadData();
-    const plainContext = { allowMissingThread: true };
+    const plainContext = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     // Inspector-like context: `getActiveDecision` changes the registry
     // fingerprint but not the query key.
     const decisionContext = {
+      ...CLOUD_CHAT_SURFACE,
       allowMissingThread: true,
       getActiveDecision: () => ({ decisionId: "decision-A" }),
     };
@@ -5201,11 +5227,12 @@ describe("acquireChatRuntime reconcile", () => {
     });
 
     const staleData = buildThreadData();
-    const plainContext = { allowMissingThread: true };
+    const plainContext = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     // `getActiveTemplate` flips contextKind, so this surface's PURE-DATA
     // query key differs from the plain one — the busy reattach must
     // match on thread identity, not on the query key.
     const templateContext = {
+      ...CLOUD_CHAT_SURFACE,
       allowMissingThread: true,
       getActiveTemplate: () => ({
         fileName: "template.docx",
@@ -5273,8 +5300,9 @@ describe("acquireChatRuntime reconcile", () => {
     });
 
     const staleData = buildThreadData();
-    const plainContext = { allowMissingThread: true };
+    const plainContext = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const templateContext = {
+      ...CLOUD_CHAT_SURFACE,
       allowMissingThread: true,
       getActiveTemplate: () => ({
         fileName: "template.docx",
@@ -5361,8 +5389,9 @@ describe("acquireChatRuntime reconcile", () => {
   test("GC sweep removes only the entries of the removed query key", () => {
     const queryClient = new QueryClient();
     const staleData = buildThreadData();
-    const plainContext = { allowMissingThread: true };
+    const plainContext = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
     const templateContext = {
+      ...CLOUD_CHAT_SURFACE,
       allowMissingThread: true,
       getActiveTemplate: () => ({
         fileName: "template.docx",
