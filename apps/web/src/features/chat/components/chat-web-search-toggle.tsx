@@ -41,7 +41,14 @@ export const useSetChatWebSearch = (
     (state) => state.setEnabledPreference,
   );
 
+  // Every cached query for this thread (the thread page's
+  // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
+  // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
+  const filters = {
+    predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
+  };
   const { mutate } = useMutation({
+    meta: { showsAhead: [filters] },
     scope: {
       id: `chat-web-search-toggle:${threadRef.scope}:${threadRef.threadId}`,
     },
@@ -60,14 +67,8 @@ export const useSetChatWebSearch = (
       return unwrapApiResponse(response);
     },
     onMutate: async (nextEnabled) => {
-      // Every cached query for this thread (the thread page's
-      // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
-      // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
       // Flipping them here turns the icon on/off instantly and smoothly
       // instead of snapping only once the PATCH round-trips.
-      const filters = {
-        predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
-      };
       await queryClient.cancelQueries(filters);
       const previous = queryClient.getQueriesData(filters);
       queryClient.setQueriesData(filters, (old) =>

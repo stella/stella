@@ -215,6 +215,7 @@ export const useOptimisticMarkMutations = <
     await patchAnnotationCache(queryClient, queryKey, patch);
 
   const settle = (operation: "create" | "update" | "delete") => ({
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onError: (
       error: unknown,
       _input: unknown,

@@ -102,6 +102,7 @@ export const useUpdateView = (workspaceId: string) => {
         .post(body);
       return unwrapApiResponse(response);
     },
+    meta: { showsAhead: [{ queryKey: localizedKey, exact: true }] },
     onMutate: async ({ viewId, ...body }) => {
       await queryClient.cancelQueries({ queryKey: localizedKey });
       readQueryResult(
@@ -213,6 +214,11 @@ export const useReorderViews = (workspaceId: string) => {
           viewIds: viewIds.map((viewId) => toSafeId<"workspaceView">(viewId)),
         });
       return unwrapApiResponse(response);
+    },
+    meta: {
+      showsAhead: [
+        { queryKey: viewsOptions(workspaceId).queryKey, exact: true },
+      ],
     },
     onMutate: async ({ viewIds }) =>
       readQueryResult(await cache.apply(viewIds)),
