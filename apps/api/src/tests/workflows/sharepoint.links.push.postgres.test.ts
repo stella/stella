@@ -3,8 +3,11 @@ import { deepStrictEqual } from "node:assert";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
-  SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_WRITE_RUN_KIND,
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+  SHAREPOINT_WRITE_RUN_STATUS,
+  type SharepointWriteRunOutcome,
 } from "@stll/api-contract/sharepoint";
 
 import {
@@ -12,7 +15,6 @@ import {
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
 } from "@/api/db/schema";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
-import { unwrapStatus } from "@/api/http/status";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   withSharepointDocumentWorkflow,
@@ -33,7 +35,8 @@ testPostgresWriteWorkflow(
         event,
         linkDocument,
         linkRow,
-        linkView,
+        queuedRun,
+        carryOut,
         requestTo,
         read,
         before,
@@ -138,22 +141,45 @@ testPostgresWriteWorkflow(
               hint: "Keep the document up to date with sharepoint.links.update (mode synced), then push it.",
             },
           },
-          retry: push(target),
-          success: {
-            result: SHAREPOINT_LINK_PUSH_RESULT.pushed,
-            link: linkView(pushed),
+          retry: () => push(target),
+          replay: "stored-response",
+          seededIds: [],
+          createdResponse: {
+            idKey: "id",
+            idIn: "run",
+            expected: (id) => ({
+              run: { id, status: SHAREPOINT_WRITE_RUN_STATUS.queued },
+            }),
           },
-          after,
-        });
-        // The file holds the version already: a repeat writes nothing.
-        deepStrictEqual(
-          unwrapStatus(await pushSharepointLink.handler(push(target))),
-          unwrapStatus({
-            result: SHAREPOINT_LINK_PUSH_RESULT.inSync,
-            link: linkView(pushed),
+          // The request only starts the write: neither side has changed yet.
+          created: (id) => ({
+            ...initial,
+            runs: [queuedRun(id, SHAREPOINT_WRITE_RUN_KIND.update)],
           }),
+        });
+        const completed = (id: string, outcome: SharepointWriteRunOutcome) => ({
+          ...queuedRun(id, SHAREPOINT_WRITE_RUN_KIND.update),
+          status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+          outcome,
+        });
+        const first = (await read()).runs.at(0) ?? panic("No write started");
+        await carryOut(first.id);
+        const firstEnded = completed(
+          first.id,
+          SHAREPOINT_WRITE_RUN_OUTCOME.pushed,
         );
-        deepStrictEqual(await read(), after);
+        deepStrictEqual(await read(), { ...after, runs: [firstEnded] });
+        // The file holds the version already: a repeat writes nothing.
+        await pushSharepointLink.handler(push(target));
+        const second = (await read()).runs.at(1) ?? panic("No second write");
+        await carryOut(second.id);
+        deepStrictEqual(await read(), {
+          ...after,
+          runs: [
+            firstEnded,
+            completed(second.id, SHAREPOINT_WRITE_RUN_OUTCOME.inSync),
+          ],
+        });
       },
     );
   },

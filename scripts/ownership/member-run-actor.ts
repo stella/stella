@@ -23,6 +23,7 @@ export default {
         "apps/api/src/lib/bilingual/run-queue.ts",
         "apps/api/src/lib/recording-transcription/run-queue.ts",
         "apps/api/src/handlers/reports/report-export-queue.ts",
+        "apps/api/src/handlers/sharepoint/write-runs/worker.ts",
         "apps/api/src/lib/skill-blind-tests/run-queue.ts",
         "apps/api/src/handlers/data-exports/data-export-worker.ts",
         "apps/api/src/lib/lists/generation/run-queue.ts",

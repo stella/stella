@@ -1,65 +1,48 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import * as v from "valibot";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
-  SHAREPOINT_ITEM_KIND,
   SHAREPOINT_LINK_DESTINATION,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_ROOT_ITEM_ID,
+  SHAREPOINT_WRITE_RUN_KIND,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
   checkSharepointFileName,
   SHAREPOINT_FILE_NAME_MAX_LENGTH,
-  splitSharepointFileName,
 } from "@stll/api-contract/sharepoint-file-name";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
-import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  confirmAccessWarningSchema,
-  sharepointAccessWarning,
-} from "@/api/handlers/sharepoint/access-warning";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import { confirmAccessWarningSchema } from "@/api/handlers/sharepoint/access-warning";
 import {
   sharepointDriveIdSchema,
   sharepointFolderIdSchema,
 } from "@/api/handlers/sharepoint/browse-input";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
+import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
+import { notLinkedError } from "@/api/handlers/sharepoint/links/link-view";
 import {
-  readCurrentFile,
-  readDocumentLink,
-} from "@/api/handlers/sharepoint/file-links";
+  type NewFileFolder,
+  readUnsavedDocument,
+} from "@/api/handlers/sharepoint/sync/save-as-new-file";
 import {
-  getSharepointDriveItem,
-  type GraphAccess,
-} from "@/api/handlers/sharepoint/graph-client";
-import {
-  documentLinkView,
-  notLinkedError,
-} from "@/api/handlers/sharepoint/links/link-view";
-import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
-import {
-  CREATE_OUTCOME,
-  createLinkedFile,
-} from "@/api/handlers/sharepoint/sync/create-link";
-import { createRefusalError } from "@/api/handlers/sharepoint/sync/graph-write-client";
+  startSharepointWriteRun,
+  WRITE_RUN_START_REALTIME,
+} from "@/api/handlers/sharepoint/write-runs/start-run";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   documentWriteRefusal,
   documentWriteRefusalHandlerError,
 } from "@/api/lib/entities/authorize-document-write";
-import {
-  readEntityVersionFile,
-  resolveEntityVersionFile,
-} from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 const destinationSchema = v.variant("type", [
   v.strictObject({
@@ -112,22 +95,23 @@ const config = {
   contentDelivery: {
     type: "none",
     reason:
-      "Writes the document version's file to a new SharePoint file; the answer returns no stored-file bytes.",
+      "Starts a background write of the document version's file; the answer returns no stored-file bytes.",
   },
   description:
-    "Save a document that has no SharePoint file as a new file in a " +
+    "Start saving a document that has no SharePoint file as a new file in a " +
     "SharePoint or OneDrive folder, with the caller's own Microsoft account, " +
     "which must have granted file write access, and keep the document up to " +
     "date with it. The file holds the document's current version. A folder " +
-    "that already holds the name is refused and nothing is replaced. Returns " +
-    "the link as sharepoint.links.get does. Refused while the matter is " +
-    "archived. When the organization asks members to confirm who can read " +
-    "files from SharePoint and anyone else can open the matter, nothing is " +
+    "that already holds the name is refused and nothing is replaced. The save " +
+    "runs in the background: poll sharepoint.write-runs.get with the returned " +
+    "run id until it ends. Refused while the matter is archived. When the " +
+    "organization asks members to confirm who can read files from SharePoint and anyone else can open the matter, nothing is " +
     `saved and it returns ${SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE} ` +
     "unless confirmAccessWarning is set.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: entityRealtimeUpdates,
+  idempotency: { type: "replay" },
+  realtime: WRITE_RUN_START_REALTIME,
   mcp: {
     type: "capability",
     reason: "document_processing",
@@ -141,54 +125,46 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "An attempt row, unique per document while it is started, commits before the upload; the link is inserted with the attempt's commit in one transaction, and the link's one-per-document index turns a concurrent import or save into sharepoint_already_linked.",
+      "Inserts one queued run. Its worker records an attempt, unique per document while it is started, before the upload and inserts the link with the attempt's commit in one transaction, where the link's one-per-document index turns a concurrent import or save into sharepoint_already_linked.",
   },
 } satisfies WorkspaceHandlerConfig;
 
-const alreadyLinkedError = () =>
-  new HandlerError({
-    status: 409,
-    code: SHAREPOINT_REFUSAL_CODE.alreadyLinked,
-    message: "The document is linked to a SharePoint file already",
-    hint: "Read the link with sharepoint.links.get; write new versions to its file with sharepoint.links.push.",
-  });
+type ReadFolderOptions = {
+  destination: v.InferOutput<typeof destinationSchema>;
+  safeDb: SafeDb;
+  workspaceId: SafeId<"workspace">;
+};
 
-/** An earlier save of another version became the link; this one sent nothing. */
-const earlierSaveLinkedError = () =>
-  new HandlerError({
-    status: 409,
-    code: SHAREPOINT_REFUSAL_CODE.alreadyLinked,
-    message:
-      "An earlier save of the document landed first and is now its link; its file holds the version that save sent, not the current one",
-    hint: "Read the link with sharepoint.links.get; write the current version to its file with sharepoint.links.push.",
-  });
-
-const saveRunningError = () =>
-  new HandlerError({
-    status: 409,
-    code: SHAREPOINT_REFUSAL_CODE.linkChanged,
-    message:
-      "Another save of the document to SharePoint is running or settled first",
-    hint: "Read the link with sharepoint.links.get after a few minutes; save again if the document has none.",
-  });
-
-/** A version without a file, or with an empty one, holds nothing to save. */
-const nothingToSaveError = () =>
-  new HandlerError({
-    status: 409,
-    code: SHAREPOINT_REFUSAL_CODE.noFileContent,
-    message:
-      "The document's current version holds no file content to save to SharePoint",
-    hint: "Save a file to the document, then save it to SharePoint.",
-  });
-
-const extensionChangedError = () =>
-  new HandlerError({
-    status: 400,
-    code: SHAREPOINT_REFUSAL_CODE.invalidFileName,
-    message: "The new name must keep the document's file extension",
-    hint: "Keep the original file extension when naming the new file and retry sharepoint.links.create.",
-  });
+/** The chosen folder, or the file whose folder takes the new one. */
+const readFolder = async ({
+  destination,
+  safeDb,
+  workspaceId,
+}: ReadFolderOptions): Promise<
+  Result<NewFileFolder, HandlerError | SafeDbError>
+> => {
+  if (destination.type === SHAREPOINT_LINK_DESTINATION.folder) {
+    return Result.ok({
+      type: "folder",
+      driveId: destination.driveId,
+      parentItemId: destination.parentItemId,
+    });
+  }
+  const { entityId } = destination;
+  const beside = await safeDb(
+    async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
+  );
+  if (Result.isError(beside)) {
+    return Result.err(beside.error);
+  }
+  return beside.value === null
+    ? Result.err(notLinkedError())
+    : Result.ok({
+        type: "beside",
+        driveId: beside.value.driveId,
+        siblingItemId: beside.value.itemId,
+      });
+};
 
 const createSharepointLink = createSafeHandler(
   config,
@@ -196,8 +172,6 @@ const createSharepointLink = createSafeHandler(
     body: { destination, fileName, confirmAccessWarning },
     getWorkspaceAccess,
     params: { entityId },
-    recordAuditEvent,
-    request,
     safeDb,
     session,
     user,
@@ -225,182 +199,33 @@ const createSharepointLink = createSafeHandler(
       );
     }
     const organizationId = session.activeOrganizationId;
-    const existing = yield* Result.await(
-      safeDb(
-        async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
-      ),
-    );
-    if (existing !== null) {
-      return Result.err(alreadyLinkedError());
-    }
-    // The saved file's later SharePoint versions come into the matter, as
-    // when a linked document starts being kept up to date, so the same
-    // confirmation applies before anything is recorded or sent.
-    const accessWarning = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await sharepointAccessWarning(tx, {
-            organizationId,
-            workspaceId,
-            callerId: user.id,
-            confirmed: confirmAccessWarning === true,
-            subject: { type: "keep_up_to_date", entityId },
-          }),
-      ),
-    );
-    if (accessWarning.type === "unconfirmed") {
-      return Result.err(accessWarning.refusal);
-    }
-    const beside =
-      destination.type === SHAREPOINT_LINK_DESTINATION.besideLinkedDocument
-        ? yield* Result.await(
-            safeDb(
-              async (tx) =>
-                await readDocumentLink(tx, {
-                  workspaceId,
-                  entityId: destination.entityId,
-                }),
-            ),
-          )
-        : null;
-    if (
-      destination.type === SHAREPOINT_LINK_DESTINATION.besideLinkedDocument &&
-      beside === null
-    ) {
-      return Result.err(notLinkedError());
-    }
-    const current = yield* Result.await(
-      safeDb(
-        async (tx) => await readCurrentFile(tx, { workspaceId, entityId }),
-      ),
-    );
-    if (current === null) {
-      return Result.err(nothingToSaveError());
-    }
-    const file = yield* Result.await(
-      resolveEntityVersionFile({
+    yield* Result.await(
+      readUnsavedDocument({
         safeDb,
+        organizationId,
         workspaceId,
+        userId: user.id,
         entityId,
-        fileFieldId: current.fieldId,
-        allowReadOnly: true,
+        fileName: name.name,
+        accessWarningConfirmed: confirmAccessWarning === true,
       }),
     );
-    const { extension } = splitSharepointFileName(file.fileName);
-    if (
-      splitSharepointFileName(name.name).extension.toLowerCase() !==
-      extension.toLowerCase()
-    ) {
-      return Result.err(extensionChangedError());
-    }
-    const scanned = yield* Result.await(
-      readEntityVersionFile(file, organizationId, request.signal),
+    const folder = yield* Result.await(
+      readFolder({ destination, safeDb, workspaceId }),
     );
-    const bytes = new Uint8Array(scanned.bytes);
-    if (bytes.byteLength === 0) {
-      return Result.err(nothingToSaveError());
-    }
-    const writer = {
+    return await startSharepointWriteRun({
       safeDb,
       organizationId,
       workspaceId,
       userId: user.id,
-      recordAuditEvent,
-    };
-    /**
-     * Saves into the chosen folder, or the one holding the other document's
-     * file. Declared apart so `withSharepointGraph` infers its error lane from
-     * this body rather than from the handler around it.
-     */
-    const saveFile = async (graphAccess: GraphAccess) => {
-      let folder: { driveId: string; parentItemId: string };
-      if (beside === null) {
-        if (
-          destination.type === SHAREPOINT_LINK_DESTINATION.besideLinkedDocument
-        ) {
-          return panic("A destination beside a document reads its link");
-        }
-        folder = destination;
-      } else {
-        const original = await getSharepointDriveItem({
-          graphAccess,
-          driveId: beside.driveId,
-          itemId: beside.itemId,
-        });
-        if (Result.isError(original)) {
-          return Result.err(original.error);
-        }
-        const { kind, parentItemId } = original.value;
-        if (kind !== SHAREPOINT_ITEM_KIND.file || parentItemId === null) {
-          return Result.err(
-            new HandlerError({
-              status: 404,
-              code: SHAREPOINT_REFUSAL_CODE.notFound,
-              message:
-                "The other document's SharePoint file is not in a folder any more",
-              hint: "Choose the folder with destination type folder.",
-            }),
-          );
-        }
-        folder = { driveId: beside.driveId, parentItemId };
-      }
-      const saved = await createLinkedFile({
-        graphAccess,
-        writer,
-        accessWarning,
-        entityId,
-        version: { id: file.entityVersionId, bytes },
-        destination: {
-          driveId: folder.driveId,
-          parentItemId: folder.parentItemId,
-          fileName: name.name,
-        },
-        now: new Date(),
-      });
-      if (Result.isError(saved)) {
-        return Result.err(saved.error);
-      }
-      return saved.value.type === CREATE_OUTCOME.refused
-        ? Result.err(createRefusalError(saved.value.refusal))
-        : Result.ok(saved.value);
-    };
-    const outcome = yield* Result.await(
-      withSharepointGraph({
-        capability: "files.readwrite",
-        organizationId,
-        userId: user.id,
-        safeDb,
-        recordAuditEvent,
-        signal: request.signal,
-        call: saveFile,
-      }),
-    );
-    switch (outcome.type) {
-      case CREATE_OUTCOME.created:
-        break;
-      case CREATE_OUTCOME.linked:
-        return Result.err(alreadyLinkedError());
-      case CREATE_OUTCOME.recovered:
-        // Only a successful answer is announced for the route, yet the
-        // document is linked now: open views read the link again.
-        broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
-        return Result.err(earlierSaveLinkedError());
-      case CREATE_OUTCOME.busy:
-      case CREATE_OUTCOME.superseded:
-        return Result.err(saveRunningError());
-      default:
-        outcome satisfies never;
-        return panic("Unhandled SharePoint create outcome");
-    }
-    const link = yield* Result.await(
-      safeDb(
-        async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
-      ),
-    );
-    if (link === null) {
-      return Result.err(notLinkedError());
-    }
-    return Result.ok({ link: documentLinkView(link) });
+      entityId,
+      write: {
+        kind: SHAREPOINT_WRITE_RUN_KIND.create,
+        fileName: name.name,
+        folder,
+        accessWarningConfirmed: confirmAccessWarning === true,
+      },
+    });
   },
 );
 

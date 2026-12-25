@@ -508,6 +508,7 @@ const TABLE_CLASSIFICATIONS = {
   sharepointOAuthState: FORMAT_SCOPE_EXCLUSION,
   sharepointPushAttempts: FORMAT_SCOPE_EXCLUSION,
   sharepointSyncConflicts: FORMAT_SCOPE_EXCLUSION,
+  sharepointWriteRuns: FORMAT_SCOPE_EXCLUSION,
   signalEvents: FORMAT_SCOPE_EXCLUSION,
   signals: FORMAT_SCOPE_EXCLUSION,
   aiExecutionRecords: FORMAT_SCOPE_EXCLUSION,

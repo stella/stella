@@ -27,6 +27,7 @@ import {
   WORKSPACE_STATUS,
   type WorkspaceStatus,
 } from "@stll/api-contract/workspace-status";
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -60,7 +61,7 @@ import {
 } from "@/api/handlers/sharepoint/sync/push-link";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
-import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
@@ -98,6 +99,11 @@ import {
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
+import {
+  finishSharepointWrite,
+  holdSharepointWriteHandoff,
+  type WriteRunAuditEvent,
+} from "@/api/tests/helpers/sharepoint-write-run";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -129,13 +135,33 @@ const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
 const GRAPH_ACCESS = testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN);
 
 let graph: FakeGraph;
-let events: AuditEvent[];
+let events: WriteRunAuditEvent[];
 const documents: SafeId<"entity">[] = [];
 
 const recordAuditEvent: AuditRecorder = async (_tx, event) => {
   events.push(...(Array.isArray(event) ? event : [event]));
   await Promise.resolve();
 };
+
+const heldHandoff = holdSharepointWriteHandoff();
+
+/** Ends a started write as member A1's worker does. */
+const finish = async (
+  started: Parameters<typeof finishSharepointWrite>[0],
+  signal?: AbortSignal,
+) =>
+  await finishSharepointWrite(started, {
+    owner: {
+      testDb,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    },
+    onAudit: (recorded) => {
+      pushEach(events, recorded);
+    },
+    ...(signal === undefined ? {} : { signal }),
+  });
 
 const operations = () =>
   events.map(({ metadata }) => metadata?.operation).filter(Boolean);
@@ -238,11 +264,15 @@ const callAsA1 = (
 const pushCall = async (
   entityId: SafeId<"entity">,
   workspaceStatus: WorkspaceStatus = WORKSPACE_STATUS.active,
+  signal?: AbortSignal,
 ) =>
-  await pushSharepointLink.handler(
-    createTestHandlerContext<Parameters<typeof pushSharepointLink.handler>[0]>(
-      callAsA1(entityId, workspaceStatus),
+  await finish(
+    await pushSharepointLink.handler(
+      createTestHandlerContext<
+        Parameters<typeof pushSharepointLink.handler>[0]
+      >(callAsA1(entityId, workspaceStatus)),
     ),
+    signal,
   );
 
 const push = async (
@@ -564,6 +594,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  heldHandoff.mockRestore();
   await testDb
     .delete(sharepointFileLinks)
     .where(eq(sharepointFileLinks.organizationId, ids.orgA));
@@ -949,16 +980,7 @@ describe("pushing a document to its file", () => {
     const pushing = withOutboundTestFetch(
       graph.fetch,
       async () =>
-        await pushSharepointLink.handler(
-          createTestHandlerContext<
-            Parameters<typeof pushSharepointLink.handler>[0]
-          >({
-            ...callAsA1(entityId),
-            request: new Request("https://example.test/push", {
-              signal: caller.signal,
-            }),
-          }),
-        ),
+        await pushCall(entityId, WORKSPACE_STATUS.active, caller.signal),
     );
     await hold.reached;
     caller.abort();

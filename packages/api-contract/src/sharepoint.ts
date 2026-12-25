@@ -70,6 +70,8 @@ export const SHAREPOINT_REFUSAL_CODE = {
   nameTaken: "sharepoint_name_taken",
   /** The caller may not add files to the destination folder. */
   destinationDenied: "sharepoint_destination_denied",
+  /** The caller started no such write to SharePoint in this matter. */
+  writeRunNotFound: "sharepoint_write_run_not_found",
 } as const;
 
 /**
@@ -270,6 +272,43 @@ export const SHAREPOINT_LINK_PUSH_RESULT = {
   /** Another write or push moved the link first; its record stands. */
   superseded: "superseded",
 } as const;
+
+/** What a background write to SharePoint does with the document. */
+export const SHAREPOINT_WRITE_RUN_KIND = {
+  /** Saves it as a new file and links it to that file. */
+  create: "create",
+  /** Writes its current version to the file it is linked to. */
+  update: "update",
+} as const;
+export type SharepointWriteRunKind =
+  (typeof SHAREPOINT_WRITE_RUN_KIND)[keyof typeof SHAREPOINT_WRITE_RUN_KIND];
+
+/** Where a background write to SharePoint stands. */
+export const SHAREPOINT_WRITE_RUN_STATUS = {
+  /** Not started; nothing was sent. */
+  queued: "queued",
+  running: "running",
+  /** It ended as intended; `outcome` says how. */
+  completed: "completed",
+  /** It ended without a confirmed write; `error` says why. */
+  refused: "refused",
+  /**
+   * It stopped without an answer, so the file may or may not hold the
+   * version. It is never sent again by itself.
+   */
+  unknown: "unknown",
+} as const;
+export type SharepointWriteRunStatus =
+  (typeof SHAREPOINT_WRITE_RUN_STATUS)[keyof typeof SHAREPOINT_WRITE_RUN_STATUS];
+
+/** What a completed background write to SharePoint did. */
+export const SHAREPOINT_WRITE_RUN_OUTCOME = {
+  /** The new file holds the version, and the document is linked to it. */
+  created: "created",
+  ...SHAREPOINT_LINK_PUSH_RESULT,
+} as const;
+export type SharepointWriteRunOutcome =
+  (typeof SHAREPOINT_WRITE_RUN_OUTCOME)[keyof typeof SHAREPOINT_WRITE_RUN_OUTCOME];
 
 /**
  * Where a document saved to SharePoint for the first time goes: a folder the
