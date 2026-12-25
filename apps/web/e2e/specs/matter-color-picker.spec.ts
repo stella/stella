@@ -6,7 +6,7 @@ import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
-test("sidebar color picker saves a palette color and stays open", async ({
+test("sidebar color picker saves a palette color and shows it when reopened", async ({
   page,
   request,
 }) => {
@@ -59,8 +59,10 @@ test("sidebar color picker saves a palette color and stays open", async ({
     );
     expect(saved.color).toBe("--option-teal");
 
+    // Choosing a color closes the picker; opened again, it shows the choice.
+    await expect(colorPicker).toBeHidden();
+    await colorTrigger.click();
     await expect(teal).toHaveAttribute("aria-pressed", "true");
-    await expect(colorPicker).toBeVisible();
     await expect(page).toHaveURL(
       new RegExp(`/workspaces/${workspace.id}/${workspace.viewId}$`, "u"),
     );
