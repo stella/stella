@@ -21,6 +21,7 @@ const tags = {
   notifications: "@core-notifications",
   ownAccount: "@core-own-account",
   matterNumbers: "@core-matter-numbers",
+  accountDeletion: "@core-account-deletion",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -30,6 +31,10 @@ const listedOrganizations = v.array(v.object({ id: v.string() }));
 export const accessArea = {
   tags,
   covers: {
+    [tags.accountDeletion]: {
+      screens: ["/settings/account/profile"],
+      queues: ["account-deletion-cleanup"],
+    },
     [tags.inviteAccept]: {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
     },
@@ -68,6 +73,7 @@ export const accessArea = {
     },
   },
   required: {
+    [tags.accountDeletion]: ["send", "delete-account", "navigation", "task"],
     [tags.organizationLogin]: ["activate", "navigation", "session"],
     [tags.professionalUse]: ["accept", "acceptance", "matter-list"],
     [tags.inviteAccept]: [
@@ -228,6 +234,19 @@ export const accessArea = {
     ],
   },
   writes: {
+    "delete-account": {
+      pattern: /^POST \/v1\/me\/delete\/verify$/u,
+      domain: null,
+      // The one open task that somebody takes over.
+      body: v.pipe(
+        v.object({
+          reassignments: v.strictTuple([v.object({ entityId: identifier })]),
+        }),
+        v.transform(({ reassignments: [{ entityId }] }) => ({
+          taskId: entityId,
+        })),
+      ),
+    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
