@@ -1,38 +1,12 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 
-import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
-import {
-  createStatuteIndexPath,
-  createStatutePath,
-  createStatuteRouteParams,
-} from "@stll/api-contract/statute-route";
-
-import {
-  type StatutesIndexSearch,
-  statutesIndexSearchSchema,
-} from "@/features/statutes/statute-index-search.schema";
-import { getTranslator } from "@/i18n/i18n-store";
-import { pageTitle } from "@/lib/page-title";
-import {
-  createLegalCollectionJsonLd,
-  createPublicLawCanonicalUrl,
-  createPublicLawHead,
-} from "@/lib/public-law-seo";
+import { statutesIndexSearchSchema } from "@/features/statutes/statute-index-search.schema";
 import { isPublicStatuteCountry } from "@/lib/statutes/statute-route";
 import { loadPublicStatutesIndex } from "@/routes/law/-statutes-index.logic";
 
 import { PublicStatutesIndex } from "./-index.page";
 import { PublicStatutesIndexPending } from "./-index.pending";
 import { PublicStatutesIndexError } from "./-statutes-index-error";
-
-const createStatutesIndexPath = (
-  country: string,
-  { q }: StatutesIndexSearch,
-): `/law/${string}` => {
-  const path = createStatuteIndexPath(country);
-
-  return q ? `${path}?q=${encodeURIComponent(q)}` : path;
-};
 
 export const Route = createFileRoute("/law/$country/statutes/")({
   validateSearch: statutesIndexSearchSchema,
@@ -69,41 +43,13 @@ export const Route = createFileRoute("/law/$country/statutes/")({
       queryClient,
       search: deps,
     }),
-  head: ({ loaderData, match, params }) => {
-    const t = getTranslator();
-    const title = pageTitle("statutes.title");
-    const description = t("statutes.description");
-    const path = createStatutesIndexPath(params.country, match.search);
-
-    return createPublicLawHead({
-      description,
-      indexing: match.search.q === undefined ? "default" : "noindex",
-      jsonLd: createLegalCollectionJsonLd({
-        t,
-        canonicalUrl: createPublicLawCanonicalUrl(path),
-        description,
-        kind: "statutes",
-        items: loaderData
-          ? loaderData.statutes.map((statute) => ({
-              name: statuteDisplayLabel(statute).text,
-              url: createPublicLawCanonicalUrl(
-                createStatutePath(
-                  createStatuteRouteParams({
-                    country: statute.country,
-                    documentId: statute.id,
-                    eli: statute.eli,
-                    slug: statute.slug,
-                    version: null,
-                  }),
-                ),
-              ),
-            }))
-          : [],
-        name: title,
-      }),
-      path,
-      title,
-      type: "website",
+  head: async ({ loaderData, match, params }) => {
+    const { createStatutesIndexHead } =
+      await import("@/routes/law/-statutes-index.logic");
+    return createStatutesIndexHead({
+      country: params.country,
+      search: match.search,
+      statutes: loaderData?.statutes ?? [],
     });
   },
   errorComponent: PublicStatutesIndexError,

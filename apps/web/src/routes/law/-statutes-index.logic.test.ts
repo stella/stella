@@ -7,8 +7,10 @@ import { runInRequest } from "@stll/start-runtime/test-request";
 import { statutesInfiniteOptions } from "@/features/statutes/queries/statutes";
 import { statutesIndexSearchSchema } from "@/features/statutes/statute-index-search.schema";
 import { statuteDocumentIdentity } from "@/lib/legal/statute-act-number";
+import { toSafeId } from "@/lib/safe-id";
 import {
   createStatuteListFilters,
+  createStatutesIndexHead,
   loadPublicStatutesIndex,
 } from "@/routes/law/-statutes-index.logic";
 
@@ -174,4 +176,33 @@ describe("public statute full-text loader", () => {
       }
     },
   );
+});
+
+test("the document head names and links every act on the page", () => {
+  const search = v.parse(statutesIndexSearchSchema, {});
+  const head = JSON.stringify(
+    createStatutesIndexHead({
+      country: "cze",
+      search,
+      statutes: [
+        {
+          country: "CZE",
+          documentType: "zákon",
+          eli: "/eli/cz/sb/2012/89",
+          id: toSafeId<"legislationDocument">(
+            "0198c0de-0000-7000-8000-000000000001",
+          ),
+          slug: null,
+          title: "89/2012 Sb., občanský zákoník",
+        },
+      ],
+    }),
+  );
+  expect(head).toContain("Zákon č. 89/2012 Sb., občanský zákoník");
+  expect(head).toContain("/law/cze/statutes/");
+  expect(
+    JSON.stringify(
+      createStatutesIndexHead({ country: "cze", search, statutes: [] }),
+    ),
+  ).not.toContain("itemListElement");
 });
