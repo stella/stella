@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { load } from "@stll/html";
 import {
   EMAIL_PREVIEW_DOM_OPTIONS,
+  loadEmailDocument,
   serializeEmailPreviewMarkup,
 } from "@stll/html/email";
 import { isTag } from "@stll/html/nodes";
@@ -95,19 +96,29 @@ describe("email preview elements", () => {
     expect(Object.isFrozen(EMAIL_PREVIEW_DOM_OPTIONS)).toBe(true);
   });
 
-  test("uses one document mode for email preview parsing and output", async () => {
-    const source = await Bun.file(
-      new URL("../../../../../packages/html/src/email.ts", import.meta.url),
-    ).text();
-
-    expect(source.match(/(?<![A-Za-z])load\(/gu) ?? []).toHaveLength(1);
-    expect(source).toContain("load(html, EMAIL_PREVIEW_DOM_OPTIONS)");
-    expect(source.match(/\.html\(/gu) ?? []).toHaveLength(0);
-    expect(source.match(/(?<![A-Za-z])serializeOuter\(/gu) ?? []).toHaveLength(
-      1,
+  // The preview runs no scripts, so it renders what `noscript` holds.
+  test("content for readers without scripts is parsed as elements, so it can be cleaned", () => {
+    const $ = loadEmailDocument(
+      `<body><noscript><a href="${REMOTE_URL}">Open</a></noscript></body>`,
     );
-    expect(source).toContain("serializeEmailNode(html)");
-    expect(source).toContain("serializeOuter(node, EMAIL_PREVIEW_DOM_OPTIONS)");
+
+    expect($("noscript a").attr("href")).toBe(REMOTE_URL);
+  });
+
+  test("the finished preview leaves out what a message holds for readers without scripts, and keeps the rest", () => {
+    const parsed = htmlEmail(
+      `<body><p>Faktura je v příloze.</p><noscript><p>Fakturu <a href="${REMOTE_URL}">otevřete zde</a>.</p>&lt;a href="${REMOTE_URL}"&gt;opis&lt;/a&gt;</noscript></body>`,
+    );
+
+    for (const rendered of [
+      renderEmailHtml(parsed),
+      renderEmailBodyHtml(parsed),
+    ]) {
+      expect(rendered).toContain("Faktura je v příloze.");
+      expect(rendered).not.toContain("noscript");
+      expect(rendered).not.toContain("otevřete zde");
+      expect(rendered).not.toContain(REMOTE_URL);
+    }
   });
 
   test("places the preview document policy first for every render path", () => {
