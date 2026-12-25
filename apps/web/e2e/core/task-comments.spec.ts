@@ -51,7 +51,10 @@ test(
     const { box, pane } = await openTask(page);
     await box.click();
     await box.pressSequentially("Please check this, @Rad");
-    await page.getByRole("option", { name: COLLEAGUE }).click(ready);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: COLLEAGUE })
+      .click(ready);
     await page.keyboard.press("Enter");
     const named = [member.userId];
     await expect
@@ -104,11 +107,12 @@ test(
     await expect(kept).toContainText("by Friday", ready);
     await kept.hover();
     await kept.getByRole("button", { name: "Delete comment" }).click(ready);
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: /delete/iu })
-      .click(ready);
+    const confirm = page.getByRole("alertdialog");
+    await confirm.getByRole("button", { name: /delete/iu }).click(ready);
+    await expect.poll(async () => await stored(member.api), ready).toEqual([]);
+    // The open dialog hides the page behind it from role queries.
+    await expect(confirm).toBeHidden(ready);
+    await expect(reopened.box).toBeVisible(ready);
     await expect(kept).toHaveCount(0, ready);
-    expect(await stored(member.api)).toEqual([]);
   },
 );
