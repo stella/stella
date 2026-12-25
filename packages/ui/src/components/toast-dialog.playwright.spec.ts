@@ -16,46 +16,39 @@ const viewports = [
   { width: 1024, height: 700 },
   { width: 1440, height: 900 },
 ] as const;
-const TOAST = "[data-slot=toast-viewport] > [data-position]";
+const STACK = "[data-slot=toast-viewport]";
+const TOAST = `${STACK} > [data-position]`;
 
-/** The buttons of `popup` that a notice covers or that left the screen. */
+/**
+ * The buttons of `popup` that a pointer cannot reach at their middle or near
+ * an edge: covered by a notice, scrolled away or off the screen.
+ */
 const unreachableButtons = async (popup: Locator) =>
   popup.evaluate((element, toastSelector) => {
     const { ownerDocument: root } = element;
-    const toasts = [...root.querySelectorAll(toastSelector)];
-    const moving = [element, ...toasts].some(
+    const moving = [element, ...root.querySelectorAll(toastSelector)].some(
       (part) => part.getAnimations().length > 0,
     );
     if (moving) {
       return "moving";
     }
-    const { clientHeight, clientWidth } = root.documentElement;
     return [...element.querySelectorAll("button")]
       .filter((button) => {
-        const box = button.getBoundingClientRect();
-        const outside =
-          box.top < 0 ||
-          box.left < 0 ||
-          box.bottom > clientHeight ||
-          box.right > clientWidth;
-        return (
-          outside ||
-          toasts.some((toast) => {
-            const cover = toast.getBoundingClientRect();
-            return (
-              cover.left < box.right &&
-              cover.right > box.left &&
-              cover.top < box.bottom &&
-              cover.bottom > box.top
-            );
-          })
-        );
+        const { bottom, height, left, right, top, width } =
+          button.getBoundingClientRect();
+        const middle = { x: left + width / 2, y: top + height / 2 };
+        return [
+          middle,
+          { x: middle.x, y: top + 3 },
+          { x: middle.x, y: bottom - 3 },
+          { x: left + 3, y: middle.y },
+          { x: right - 3, y: middle.y },
+        ].some(({ x, y }) => !button.contains(root.elementFromPoint(x, y)));
       })
       .map((button) => button.getAttribute("aria-label") ?? button.textContent);
   }, TOAST);
 
-const saveIn = async (page: Page, surface: string) => {
-  await page.goto(fixturePath);
+const saveOn = async (page: Page, surface: string) => {
   await page.getByRole("button", { name: surface, exact: true }).click();
   const save = page.getByRole("button", { name: "Save", exact: true });
   const popup = page
@@ -63,6 +56,11 @@ const saveIn = async (page: Page, surface: string) => {
     .filter({ has: save });
   await popup.getByRole("button", { name: "Save", exact: true }).click();
   return popup;
+};
+
+const saveIn = async (page: Page, surface: string) => {
+  await page.goto(fixturePath);
+  return await saveOn(page, surface);
 };
 
 for (const surface of surfaces) {
@@ -87,6 +85,98 @@ for (const surface of surfaces) {
     }
   });
 }
+
+const lowScreens = [
+  { width: 640, height: 360 },
+  { width: 1280, height: 260 },
+  // A desktop at 400 percent zoom, and a phone with its keyboard open.
+  { width: 320, height: 256 },
+  { width: 390, height: 420 },
+] as const;
+const STATUS_BAR_PX = 47;
+
+for (const surface of [
+  "dialog of many clauses",
+  "alert dialog of many clauses",
+  "sheet of many clauses",
+] as const) {
+  test(`three long notices leave the buttons of a ${surface} free on a low screen`, async ({
+    page,
+  }) => {
+    for (const viewport of lowScreens) {
+      for (const inset of [0, STATUS_BAR_PX]) {
+        // A phone's status bar does not come with a zoomed desktop.
+        if (inset > 0 && viewport.width === 320) {
+          continue;
+        }
+        const screen = `${viewport.width}x${viewport.height}, inset ${inset}`;
+        await page.setViewportSize(viewport);
+        await page.goto(fixturePath);
+        await page.evaluate((top) => {
+          document.documentElement.style.setProperty(
+            "--safe-area-top",
+            `${top}px`,
+          );
+        }, inset);
+        const popup = await saveOn(page, surface);
+        await expect(page.locator(TOAST)).toHaveCount(3);
+        await expect
+          .poll(async () => unreachableButtons(popup), {
+            message: `buttons covered at ${screen}`,
+          })
+          .toEqual([]);
+        await page.locator(STACK).hover();
+        await expect(page.locator(`${TOAST}[data-expanded]`)).toHaveCount(3);
+        await expect
+          .poll(async () => unreachableButtons(popup), {
+            message: `buttons covered at ${screen}, notices spread out`,
+          })
+          .toEqual([]);
+        // What does not fit is reached by scrolling the stack itself.
+        const last = page.getByText("First clause not saved", { exact: true });
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport();
+        await expect
+          .poll(async () => unreachableButtons(popup), {
+            message: `buttons covered at ${screen}, notices scrolled`,
+          })
+          .toEqual([]);
+      }
+    }
+  });
+}
+
+test("the inset of the screen counts once above the notices and the dialog", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const surface of ["fullscreen dialog", "sheet"] as const) {
+    const tops: number[] = [];
+    for (const inset of [0, STATUS_BAR_PX]) {
+      await page.goto(fixturePath);
+      await page.evaluate((top) => {
+        document.documentElement.style.setProperty(
+          "--safe-area-top",
+          `${top}px`,
+        );
+      }, inset);
+      const popup = await saveOn(page, surface);
+      await expect(page.locator(TOAST)).toHaveCount(2);
+      await expect
+        .poll(async () => unreachableButtons(popup), {
+          message: `buttons of a ${surface} covered, inset ${inset}`,
+        })
+        .toEqual([]);
+      const title = await popup.getByRole("heading").boundingBox();
+      tops.push(title?.y ?? Number.NaN);
+    }
+    const [without, withInset] = tops;
+    expect(withInset).toBeGreaterThan(Number(without));
+    expect(Number(withInset) - Number(without)).toBeLessThanOrEqual(
+      STATUS_BAR_PX + 1,
+    );
+  }
+});
 
 test("three long notices leave a dialog half of a low screen", async ({
   page,

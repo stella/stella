@@ -4,15 +4,45 @@
 
 import { requireDialogName } from "./require-dialog-name";
 
-/** Room the shown notices take from the top edge; unset without any. */
+/**
+ * The one line both sides keep to, measured from the top edge of the screen,
+ * its inset included: notices stay above it, dialogs below. Unset without
+ * notices.
+ */
 export const NOTICE_ROOM_VAR = "--stella-notice-room";
+
+// The gap above and below the notices, their `--toast-inset` beside a dialog.
+const NOTICE_GAP = "1rem";
+
+type NoticeRoomOptions = {
+  /** What the notices would take spread out, in px, and how many they are. */
+  height: number;
+  count: number;
+  /** What a phone's keyboard leaves of the screen, in px. */
+  screen: number;
+};
+
+/**
+ * Room for the notices spread out, as pointing at them shows them, unless the
+ * dialog needs it: they get at most two fifths of the usable screen, and never
+ * what a dialog's title and buttons take (`--stella-dialog-floor`).
+ */
+export const noticeRoom = ({ height, count, screen }: NoticeRoomOptions) => {
+  const usable = `${String(screen)}px - var(--safe-area-top) - var(--safe-area-bottom)`;
+  const wanted = `${String(height)}px + ${String(count - 1)} * 0.75rem + 2 * ${NOTICE_GAP}`;
+  return `calc(var(--safe-area-top) + max(4rem, min(${wanted}, (${usable}) * 0.4, ${usable} - var(--stella-dialog-floor))))`;
+};
+
+/** The stack ends above the line and scrolls inside, folded or spread out. */
+export const NOTICE_STACK_CLASS_NAME =
+  "h-[calc(var(--stella-notice-room,40dvh)-var(--safe-area-top)-2*var(--toast-inset))] scrollbar-subtle overflow-x-hidden overflow-y-auto overscroll-contain";
 
 /**
  * A centred dialog keeps its place while its own share of the free space above
- * it holds the notices. The viewport's gutter is at least 1rem of that room.
+ * it holds the notices. The viewport's own gutter is part of that room.
  */
 export const NOTICE_ROOM_CENTERED_CLASS_NAME =
-  "grid-rows-[minmax(max(0px,calc(var(--stella-notice-room,0px)-1rem)),1fr)_auto_3fr]";
+  "grid-rows-[minmax(max(0px,calc(var(--stella-notice-room,0px)-max(1rem,var(--safe-area-top)))),1fr)_auto_3fr]";
 
 /** A bottom sheet leaves the page visible above it, or the notices. */
 export const NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME =
@@ -20,6 +50,17 @@ export const NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME =
 
 export const NOTICE_ROOM_FULLSCREEN_CLASS_NAME =
   "max-sm:grid-rows-[0_1fr_0] max-sm:p-0 max-sm:pt-[var(--stella-notice-room,0px)]";
+
+/** Below the notices a surface is off the top edge, whose inset they hold. */
+export const NOTICE_ROOM_TOP_EDGE_CLASS_NAME =
+  "pt-[max(0px,calc(var(--safe-area-top)-var(--stella-notice-room,0px)))]";
+
+export const NOTICE_ROOM_FULLSCREEN_POPUP_CLASS_NAME =
+  "max-sm:pt-[max(0px,calc(var(--safe-area-top)-var(--stella-notice-room,0px)))]";
+
+/** The corner button of such a surface. */
+export const NOTICE_ROOM_CORNER_CLASS_NAME =
+  "top-[calc(--spacing(2)+max(0px,var(--safe-area-top)-var(--stella-notice-room,0px)))]";
 
 const openViewports = new Set<HTMLElement>();
 const listeners = new Set<() => void>();
@@ -66,6 +107,23 @@ export const subscribeDialogOpen = (listener: () => void) => {
     listeners.delete(listener);
   };
 };
+
+// The visual viewport is what a phone's keyboard leaves; unlike `dvh` it
+// shrinks with the keyboard everywhere. Pinching must not count as less.
+export const subscribeScreenHeight = (listener: () => void) => {
+  const target = window.visualViewport ?? window;
+  target.addEventListener("resize", listener);
+  return () => {
+    target.removeEventListener("resize", listener);
+  };
+};
+
+export const readScreenHeight = () => {
+  const visual = window.visualViewport;
+  return Math.round(visual ? visual.height * visual.scale : window.innerHeight);
+};
+
+export const readServerScreenHeight = () => 0;
 
 export const readDialogOpen = () => openViewports.size > 0;
 

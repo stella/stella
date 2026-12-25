@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import {
   AlertDialog,
   AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
   AlertDialogTrigger,
@@ -131,6 +132,31 @@ const ToastDialogFixture = () => (
           </SheetPanel>
           <SheetFooter>
             <Actions />
+          </SheetFooter>
+        </SheetPopup>
+      </Sheet>
+      <AlertDialog>
+        <AlertDialogTrigger>alert dialog of many clauses</AlertDialogTrigger>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete clauses?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Actions onSave={saveAll} />
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+      <Sheet>
+        <SheetTrigger>sheet of many clauses</SheetTrigger>
+        <SheetPopup closeLabel="Close">
+          <SheetHeader>
+            <SheetTitle>Clauses</SheetTitle>
+          </SheetHeader>
+          <SheetPanel>
+            <TallContent />
+          </SheetPanel>
+          <SheetFooter>
+            <Actions onSave={saveAll} />
           </SheetFooter>
         </SheetPopup>
       </Sheet>

@@ -5,7 +5,11 @@ import type * as React from "react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
-import { dialogViewportRef } from "../lib/notice-room";
+import {
+  dialogViewportRef,
+  NOTICE_ROOM_CORNER_CLASS_NAME,
+  NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
+} from "../lib/notice-room";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import {
   DIALOG_MOTION,
@@ -14,7 +18,6 @@ import {
 import {
   SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
   SAFE_AREA_INLINE_CLASS_NAME,
-  SAFE_AREA_TOP_EDGE_CLASS_NAME,
 } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -127,17 +130,17 @@ const SheetPopup = ({
           ],
           side === "block-start" && [
             "border-b",
-            SAFE_AREA_TOP_EDGE_CLASS_NAME,
+            NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_INLINE_CLASS_NAME,
           ],
           side === "inline-start" && [
             "w-[calc(100%-(--spacing(12)))] max-w-md border-e ps-(--safe-area-inline-start) [&.w-full.max-w-none]:pe-(--safe-area-inline-end)",
-            SAFE_AREA_TOP_EDGE_CLASS_NAME,
+            NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
           ],
           side === "inline-end" && [
             "w-[calc(100%-(--spacing(12)))] max-w-md border-s pe-(--safe-area-inline-end) [&.w-full.max-w-none]:ps-(--safe-area-inline-start)",
-            SAFE_AREA_TOP_EDGE_CLASS_NAME,
+            NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
           ],
           variant === "inset" &&
@@ -154,8 +157,7 @@ const SheetPopup = ({
             className={cn(
               "absolute end-[calc(--spacing(2)+var(--safe-area-inline-end))] top-2",
               // Beside the status bar when the popup reaches the top edge.
-              side !== "block-end" &&
-                "top-[calc(--spacing(2)+var(--safe-area-top))]",
+              side !== "block-end" && NOTICE_ROOM_CORNER_CLASS_NAME,
             )}
             render={<Button size="icon" variant="ghost" />}
           >

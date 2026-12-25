@@ -15,9 +15,14 @@ import {
 } from "../icons";
 import {
   NOTICE_ROOM_VAR,
+  NOTICE_STACK_CLASS_NAME,
+  noticeRoom,
   readDialogOpen,
+  readScreenHeight,
   readServerDialogOpen,
+  readServerScreenHeight,
   subscribeDialogOpen,
+  subscribeScreenHeight,
 } from "../lib/notice-room";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
@@ -214,30 +219,16 @@ const TOP_POSITION = {
   "bottom-right": "top-right",
 } as const satisfies Record<ToastPosition, ToastPosition>;
 
-/**
- * The room the open stack takes at the top edge, with the inset above it and
- * the same gap below. Counts the stack spread out, as pointing at it shows it,
- * up to a share of the screen that leaves the dialog a usable height. The
- * closed stack fits that share; a taller one lies over the dialog's upper part
- * while it is pointed at.
- */
-const noticeRoom = (
+const shownToasts = (
   toasts: readonly Pick<
     ToastObject<ToastData>,
     "height" | "limited" | "transitionStatus"
   >[],
-) => {
-  const shown = toasts.filter(
+) =>
+  toasts.filter(
     ({ limited, transitionStatus }) =>
       limited !== true && transitionStatus !== "ending",
   );
-  if (shown.length === 0) {
-    return undefined;
-  }
-  const height = shown.reduce((sum, toast) => sum + (toast.height ?? 0), 0);
-  // 0.75rem is the stack's `--toast-gap`, 1rem its `--toast-inset`.
-  return `min(${String(height)}px + ${String(shown.length - 1)} * 0.75rem + 2rem + var(--safe-area-top), 40dvh)`;
-};
 
 const Toasts = ({
   closeLabel,
@@ -255,7 +246,20 @@ const Toasts = ({
   const position = besideDialog
     ? TOP_POSITION[restingPosition]
     : restingPosition;
-  const room = besideDialog ? noticeRoom(toasts) : undefined;
+  const screen = React.useSyncExternalStore(
+    subscribeScreenHeight,
+    readScreenHeight,
+    readServerScreenHeight,
+  );
+  const shown = shownToasts(toasts);
+  const room =
+    besideDialog && shown.length > 0
+      ? noticeRoom({
+          count: shown.length,
+          height: shown.reduce((sum, { height }) => sum + (height ?? 0), 0),
+          screen,
+        })
+      : undefined;
   useLayoutSyncEffect(() => {
     if (room === undefined) {
       return undefined;
@@ -283,7 +287,11 @@ const Toasts = ({
           // own action stays readable; still below actively-open context
           // menus (z-[100]). See @stll/ui/overlay-layer for the ladder.
           "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)]",
-          !besideDialog && "sm:[--toast-inset:--spacing(8)]",
+          besideDialog
+            ? NOTICE_STACK_CLASS_NAME
+            : "sm:[--toast-inset:--spacing(8)]",
+          // Empty, or with its last notice leaving, the stack holds no room.
+          besideDialog && room === undefined && "pointer-events-none",
           SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME,
           // Vertical positioning, clear of the status bar and home indicator
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--safe-area-top))]",
@@ -318,6 +326,9 @@ const Toasts = ({
               "data-[position*=bottom]:transform-[translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--toast-peek))-(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]",
               // Limited state
               "data-limited:opacity-0",
+              // The stack's own box catches the pointer between two notices,
+              // and only what is shown may make it scroll.
+              besideDialog && "after:hidden data-limited:transform-none!",
               // Expanded state
               "data-expanded:h-(--toast-height)",
               "data-position:data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]",
