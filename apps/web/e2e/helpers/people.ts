@@ -72,7 +72,7 @@ export const openBrowserOf = async ({
 };
 
 export type ApiCall = {
-  method: "DELETE" | "GET" | "POST" | "PUT";
+  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
   path: string;
   data?: Record<string, unknown>;
 };
