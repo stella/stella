@@ -1100,6 +1100,7 @@
         "title": "Co chcesz śledzić?"
       }
     },
+    "matterActions": "Akcje dotyczące sprawy",
     "matterInfo": "Informacje o sprawie",
     "mattersCount": "{count, plural, one {# sprawa} few {# sprawy} many {# spraw} other {# sprawy}}",
     "members": {

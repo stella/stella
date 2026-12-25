@@ -1100,6 +1100,7 @@
         "title": "What do you want to keep track of?"
       }
     },
+    "matterActions": "Matter actions",
     "matterInfo": "Matter info",
     "mattersCount": "{count, plural, one {# matter} other {# matters}}",
     "members": {

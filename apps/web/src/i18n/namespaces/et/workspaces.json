@@ -1100,6 +1100,7 @@
         "title": "Mida soovite jälgida?"
       }
     },
+    "matterActions": "Toimiku toimingud",
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",
     "members": {

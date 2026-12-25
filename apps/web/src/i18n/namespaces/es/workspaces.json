@@ -1100,6 +1100,7 @@
         "title": "¿De qué quiere llevar un seguimiento?"
       }
     },
+    "matterActions": "Acciones del asunto",
     "matterInfo": "Información del asunto",
     "mattersCount": "{count, plural, one {# asunto} other {# asuntos} many {# asuntos}}",
     "members": {

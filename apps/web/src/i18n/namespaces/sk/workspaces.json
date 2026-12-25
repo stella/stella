@@ -1100,6 +1100,7 @@
         "title": "Čo chcete sledovať?"
       }
     },
+    "matterActions": "Akcie so spisom",
     "matterInfo": "Informácie o spise",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisov} many {# spisu}}",
     "members": {

@@ -1100,6 +1100,7 @@
         "title": "Ką norite stebėti?"
       }
     },
+    "matterActions": "Bylos veiksmai",
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",
     "members": {

@@ -1100,6 +1100,7 @@
         "title": "Mit szeretne nyomon követni?"
       }
     },
+    "matterActions": "Ügy műveletei",
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",
     "members": {

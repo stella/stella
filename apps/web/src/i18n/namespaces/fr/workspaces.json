@@ -1100,6 +1100,7 @@
         "title": "Que souhaitez-vous suivre ?"
       }
     },
+    "matterActions": "Actions sur le dossier",
     "matterInfo": "Informations sur le dossier",
     "mattersCount": "{count, plural, one {# dossier} other {# dossiers} many {# dossiers}}",
     "members": {

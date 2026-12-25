@@ -1100,6 +1100,7 @@
         "title": "O que você quer acompanhar?"
       }
     },
+    "matterActions": "Ações do caso",
     "matterInfo": "Informações do caso",
     "mattersCount": "{count, plural, one {# caso} many {# casos} other {# casos}}",
     "members": {

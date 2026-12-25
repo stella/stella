@@ -8650,6 +8650,7 @@
   "workspaces.lists.start.timeline.name": "Timeline",
   "workspaces.lists.start.timeline.title": "What happened and when",
   "workspaces.lists.start.title": "What do you want to keep track of?",
+  "workspaces.matterActions": "Matter actions",
   "workspaces.matterInfo": "Matter info",
   "workspaces.mattersCount": "{count, plural, one {# matter} other {# matters}}",
   "workspaces.members.addMember": "Add to matter",

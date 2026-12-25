@@ -1100,6 +1100,7 @@
         "title": "Di cosa vuole tenere traccia?"
       }
     },
+    "matterActions": "Azioni sulla pratica",
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",
     "members": {

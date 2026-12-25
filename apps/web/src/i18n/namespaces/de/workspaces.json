@@ -1100,6 +1100,7 @@
         "title": "Was möchten Sie im Blick behalten?"
       }
     },
+    "matterActions": "Aktionen für die Akte",
     "matterInfo": "Akteninformationen",
     "mattersCount": "{count, plural, one {# Akte} other {# Akten}}",
     "members": {

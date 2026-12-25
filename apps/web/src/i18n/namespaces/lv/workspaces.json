@@ -1100,6 +1100,7 @@
         "title": "Kam vēlaties sekot līdzi?"
       }
     },
+    "matterActions": "Lietas darbības",
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",
     "members": {

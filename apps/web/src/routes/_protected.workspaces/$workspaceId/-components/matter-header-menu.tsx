@@ -48,7 +48,7 @@ export const MatterHeaderMenu = ({
             <ToolbarIconAction
               density="header"
               icon={<MoreHorizontalIcon className="size-4" />}
-              label={t("common.actions")}
+              label={t("workspaces.matterActions")}
             />
           }
         />
