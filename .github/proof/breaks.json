@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-list-verify",
+    "file": "apps/api/src/lib/lists/verification/recheck.ts",
+    "search": "payload.requestKey === keyOf.get(claimId),",
+    "replace": "payload.requestKey !== keyOf.get(claimId),",
+    "expect": "the repeated request checked the claim once"
+  },
+  {
+    "tag": "@core-list-build",
+    "file": "apps/api/src/handlers/lists/items/reviews/update.ts",
+    "search": ".set({ reviewStatus: decision, updatedAt: new Date() })",
+    "replace": ".set({ updatedAt: new Date() })",
+    "expect": "the fact is marked as reviewed"
+  },
+  {
+    "tag": "@core-column-review",
+    "file": "apps/api/src/handlers/fields/column-flag/update.logic.ts",
+    "search": "    if (\n      onlyAddedAt !== undefined &&\n      (mark?.addedAt !== onlyAddedAt || mark.addedBy !== userId)\n    ) {\n      continue;\n    }\n\n    const manualFlags",
+    "replace": "    const manualFlags",
+    "expect": "undoing the column keeps the answer reviewed by hand"
+  }
+]
