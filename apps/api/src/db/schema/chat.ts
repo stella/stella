@@ -1141,6 +1141,8 @@ export const chatQueueHolds = p.pgTable(
     queuedMessageId: safeUuid<"chatMessage">("queued_message_id"),
     /** Why that send was refused, as the send's error code. */
     refusalCode: p.text("refusal_code"),
+    /** When a `computer-away` hold expires (head message sent time + 3 days). */
+    holdExpiresAt: timestamptz("hold_expires_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -1164,9 +1166,17 @@ export const chatQueueHolds = p.pgTable(
           ${table.queuedMessageId} IS NULL AND ${table.refusalCode} IS NULL
       END`,
     ),
+    p.check(
+      "chat_queue_holds_expiry_check",
+      sql`${table.reason} = 'computer-away' OR ${table.holdExpiresAt} IS NULL`,
+    ),
     p
       .index("chat_queue_holds_org_user_idx")
       .on(table.organizationId, table.userId),
+    p
+      .index("chat_queue_holds_computer_away_expiry_idx")
+      .on(table.holdExpiresAt, table.threadId)
+      .where(sql`${table.reason} = 'computer-away'`),
     // The owner connection (the queue's sender, the turn reaper) is held to
     // RLS too (FORCE), so it is admitted by name.
     p.pgPolicy("chat_queue_holds_owner_access", {

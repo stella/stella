@@ -1,3 +1,5 @@
+import { DAY_IN_MS } from "@stll/time";
+
 /**
  * Messages a member queued in a chat thread, kept by the server. A queued
  * message is not part of the conversation until it is sent: the server sends
@@ -13,6 +15,13 @@ export const CHAT_QUEUE_LIMIT = 20;
  * several people work in no one fills the queue for the others.
  */
 export const CHAT_QUEUE_PER_SENDER_LIMIT = 10;
+
+/**
+ * How long a `computer-away` hold waits before expiring into a manual
+ * `send-refused` (`computer_away_expired`) hold: 3 days from the head
+ * message's sent time (or from a member's resume click).
+ */
+export const CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS = 3 * DAY_IN_MS;
 
 /**
  * Why a thread's queue waits although its turn has ended. Each is shown with
@@ -110,6 +119,8 @@ export const CHAT_QUEUE_SEND_REFUSAL = {
   memberUnavailable: "member_unavailable",
   /** The send was refused without a code of its own. */
   refused: "send_refused",
+  /** The member's computer did not connect within `CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS`. */
+  computerAwayExpired: "computer_away_expired",
 } as const;
 
 /** Text of a queued message shown in the queue, at most this long. */
