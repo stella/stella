@@ -275,6 +275,27 @@ export type OfferedInteraction = {
   toolCallId: string;
 };
 
+type StoredPart = ThreadInvariantSnapshot["messages"][number]["parts"][number];
+type StoredSubagentPart = Extract<StoredPart, { type: "subagent" }>;
+type StoredPartAtAnyDepth =
+  | StoredPart
+  | StoredSubagentPart["subagent"]["messages"][number]["parts"][number];
+
+/** `parts`, each sub-agent part followed by the parts its run holds. */
+export const partsAtAnyDepth = (
+  parts: readonly StoredPartAtAnyDepth[],
+): StoredPartAtAnyDepth[] =>
+  parts.flatMap((part) =>
+    part.type === "subagent"
+      ? [
+          part,
+          ...partsAtAnyDepth(
+            part.subagent.messages.flatMap((message) => message.parts),
+          ),
+        ]
+      : [part],
+  );
+
 /**
  * The interactions the stored thread offers the user: what each message an
  * `awaiting-user` turn owns awaits.
@@ -293,7 +314,7 @@ export const offeredInteractionsOf = ({
       // The production reader of what a turn awaits, so this lists exactly
       // what a continuation is validated against.
       memberWaitsOf(row).flatMap(({ toolCallId, type }) => {
-        const part = row.parts.find(
+        const part = partsAtAnyDepth(row.parts).find(
           (candidate) =>
             candidate.type === "tool-call" && candidate.id === toolCallId,
         );

@@ -120,6 +120,7 @@ const streamChatFinishing =
     finishFailure = Promise.resolve()
       .then(async () => {
         await onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: attachTerminalTurnOutcome({
             message: toPersistableChatMessage({
