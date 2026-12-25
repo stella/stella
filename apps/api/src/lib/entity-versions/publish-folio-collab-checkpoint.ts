@@ -231,6 +231,7 @@ const lockPublicationRoom = async ({
           entityId: folioCollabRooms.entityId,
           generation: folioCollabRooms.generation,
           propertyId: folioCollabRooms.propertyId,
+          savedSnapshotCut: folioCollabRooms.savedSnapshotCut,
         })
         .from(folioCollabRooms),
   });
@@ -564,6 +565,34 @@ export const publishCheckpointInTransaction = async ({
       filePropertyId: room.propertyId,
     },
   });
+  // The version already holds these bytes, so the room's text is saved in it.
+  if (
+    versionWrite.status === "replayed" &&
+    room.checkpointSnapshotSha256Hex !== null
+  ) {
+    const savedSnapshotCut = {
+      versionId: room.baseVersionId,
+      sha256Hex: room.checkpointSnapshotSha256Hex,
+    };
+    await tx
+      .update(folioCollabRooms)
+      .set({ savedSnapshotCut })
+      .where(
+        and(
+          eq(folioCollabRooms.id, roomId),
+          eq(folioCollabRooms.workspaceId, workspaceId),
+          eq(folioCollabRooms.generation, body.expectedGeneration),
+        ),
+      );
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.FOLIO_COLLAB_ROOM,
+      resourceId: roomId,
+      changes: {
+        savedSnapshotCut: { old: room.savedSnapshotCut, new: savedSnapshotCut },
+      },
+    });
+  }
   if (versionWrite.status === "ok") {
     await requestNativeExtractionRun({ entityId: room.entityId, tx });
     await oweWork(tx, {

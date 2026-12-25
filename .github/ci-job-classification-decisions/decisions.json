@@ -395,6 +395,10 @@
     "kind": "priority",
     "qualifier": "Publishes flaky-test quarantine proposals as a signed-commit pull request."
   },
+  "candidate:.github/workflows/flaky-test-quarantine.yml/time-limits": {
+    "kind": "ordinary",
+    "qualifier": "Reads logs of completed runs on scheduled or manual runs; no publication or deployment."
+  },
   "candidate:.github/workflows/generated-conflicts-publish.yml/publish": {
     "kind": "priority",
     "qualifier": "Publishes generated-only conflict resolutions to pull-request branches."

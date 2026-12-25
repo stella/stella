@@ -6,6 +6,8 @@
  * Selects only `entities.kind = 'document'` rows whose `extracted_content`
  * has `citations_outcome IN ('not_indexed', 'failed')`, and walks them page by
  * page; the database load check of `db/backfill-runtime.ts` admits each page.
+ * Start the image as the API task or as `case-law-replay`: rebuilding a document
+ * needs the storage settings (`S3_*`), which `api-migrate` does not have.
  *
  * Prints one JSON line per page: how many documents it took up, which of them
  * still wait (`unfinished`) and the cursor of the next page. The last line
@@ -33,13 +35,13 @@ import { Temporal } from "@stll/time";
 
 import {
   admitScriptPage,
+  BACKFILL_TABLE_CONTENTION,
   createDatabaseLoadVerdictReader,
 } from "@/api/db/backfill-runtime";
 import { rootDb } from "@/api/db/root";
 import { entities, extractedContent } from "@/api/db/schema";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { createCursorPage } from "@/api/lib/pagination";
@@ -79,13 +81,10 @@ const readWaitingDocuments = async (
     .orderBy(extractedContent.entityId)
     .limit(PAGE_SIZE + 1);
 
-const createLoadVerdictReader = (database: BackfillDatabase) =>
+/** One document is rebuilt per transaction, as any save of it does. */
+const createLoadVerdictReader = () =>
   createDatabaseLoadVerdictReader({
-    db: {
-      transaction: async (work) =>
-        await withAggregateTransaction(database, work),
-    },
-    tableName: "document_citations",
+    tableContention: BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES,
     warn: logger.warn,
   });
 
@@ -169,8 +168,12 @@ export const backfillDocumentCitations = async (
   {
     database = rootDb,
     read = async (after) => await readWaitingDocuments(database, after),
-    refresh = async (id) => await upsertSearchDocument(id, { database }),
-    readLoadVerdict = createLoadVerdictReader(database),
+    refresh = async (id) =>
+      await upsertSearchDocument(id, {
+        database,
+        lockTimeoutMs: loadGateHealthConfig().batchLockTimeoutMs,
+      }),
+    readLoadVerdict = createLoadVerdictReader(),
     stop,
     print,
   }: BackfillDependencies,

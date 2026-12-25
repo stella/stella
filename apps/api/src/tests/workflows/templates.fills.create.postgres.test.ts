@@ -15,16 +15,17 @@ import {
   notice,
   readNotice,
   refusal,
-  templateFillFixture,
   values,
+  withPostgresTemplateFill,
 } from "@/api/tests/helpers/template-fill-workflow";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
-testWriteWorkflow(
+testPostgresWriteWorkflow(
   create,
-  "a matter fill saves the filled notice with the chosen stationery and preserves a template footer",
-  async (verify, withTemplate) => {
-    await withTemplate(
+  "a matter fill saves the filled notice once, even when it is sent twice, with the chosen stationery and preserves a template footer",
+  async (verify, databaseUrl) => {
+    await withPostgresTemplateFill(
+      databaseUrl,
       async ({
         context,
         templateId,
@@ -41,6 +42,11 @@ testWriteWorkflow(
         ) =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
             ...context,
+            request: new Request(
+              `https://example.test/v1/templates/${id}/fill-to/${workspaceId}`,
+              { method: "POST" },
+            ),
+            route: "/v1/templates/:templateId/fill-to/:workspaceId",
             params: { templateId: id, workspaceId },
             body: { values, ...options },
           });
@@ -100,7 +106,8 @@ testWriteWorkflow(
           before: { fills: [], documents: [], auditActions: [] },
           refused: request(createSafeId<"template">()),
           refusal,
-          retry: request(templateId),
+          retry: () => request(templateId),
+          replay: "stored-response",
           createdResponse: {
             idKey: "entityId",
             expected: (entityId) => ({
@@ -149,5 +156,5 @@ testWriteWorkflow(
       },
     );
   },
-  templateFillFixture("matter"),
+  "STELLA_RUN_POSTGRES_TESTS",
 );

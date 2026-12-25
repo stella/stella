@@ -67,7 +67,8 @@ testRlsWriteWorkflow(
         code: 400,
         response: { message: "A matter holds only one overview view" },
       },
-      retry: input("lawyer"),
+      retry: () => input("lawyer"),
+      replay: "stored-response",
       seededIds: [files.id, overview.id],
       createdResponse: {
         idKey: "id",

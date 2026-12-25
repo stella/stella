@@ -85,7 +85,7 @@ const cleanupSettlementFailure = failureSink({
   expected: [],
 });
 
-type CreateEntityFromBufferInput = {
+export type CreateEntityFromBufferInput = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
@@ -163,7 +163,7 @@ export class SameBytesFiledError extends TaggedError("SameBytesFiledError")<{
   name: string;
 }> {}
 
-type CreateEntityFromBufferValue = {
+export type CreateEntityFromBufferValue = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
   fieldId: SafeId<"field">;
@@ -171,25 +171,22 @@ type CreateEntityFromBufferValue = {
   renamed: boolean;
 };
 
-export type CreateEntityFromBufferResult = Result<
-  CreateEntityFromBufferValue,
+export type CreateEntityFromBufferError =
   | DocumentTooLargeError
   | DocumentWriteRefusedError
   | EntityLimitError
   | InvalidParentError
   | MissingFilePropertyError
-  | OrganizationFileUsageError
+  | OrganizationFileUsageError;
+
+export type CreateEntityFromBufferResult = Result<
+  CreateEntityFromBufferValue,
+  CreateEntityFromBufferError
 >;
 
 type CreateDocumentResult = Result<
   CreateEntityFromBufferValue,
-  | DocumentTooLargeError
-  | DocumentWriteRefusedError
-  | EntityLimitError
-  | InvalidParentError
-  | MissingFilePropertyError
-  | OrganizationFileUsageError
-  | SameBytesFiledError
+  CreateEntityFromBufferError | SameBytesFiledError
 >;
 
 /**

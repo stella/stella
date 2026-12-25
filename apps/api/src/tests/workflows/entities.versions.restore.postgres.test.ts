@@ -159,7 +159,13 @@ testPostgresWriteWorkflow(
             }),
             before: initial,
             refused: input(withdrawn.id),
-            refusal: { code: 404, response: { message: "Version not found" } },
+            refusal: {
+              code: 404,
+              response: {
+                code: "source_version_not_found",
+                message: "Version not found",
+              },
+            },
             retry: input(source.id),
             seededIds: [...initial.versions].map((row) => row.id),
             createdResponse: {

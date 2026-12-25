@@ -10,12 +10,12 @@ import {
   DOCUMENT_WINDOW_KIND,
   documentHeadParts,
   serializedBytes,
-  SERVER_RENDER_DOCUMENT_WINDOW,
 } from "@stll/legal-ast/document-window";
 import type {
   DocumentHeadWindow,
   DocumentWindow,
 } from "@stll/legal-ast/document-window";
+import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readStatuteBySlugQuerySchema } from "@/api/handlers/legislation/by-slug";
