@@ -11,7 +11,7 @@ import {
   downloadDocxFixture,
   downloadedDocumentXml,
 } from "@/testing/download-docx.test-fixtures";
-import { serveStoredFile } from "@/testing/storage-link.test-fixtures";
+import { serveStoredFile } from "@/testing/storage-link.fixtures";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
