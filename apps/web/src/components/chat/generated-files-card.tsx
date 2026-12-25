@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { documentFormat } from "@stll/api-contract/document-format";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { formatFileSize } from "@stll/ui/file-size";
@@ -18,6 +19,14 @@ import {
   decodeBase64DataUrl,
 } from "@/components/chat/chat-thread-messages.logic";
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
+import {
+  GeneratedFileSaveControl,
+  GeneratedFileSavesScope,
+} from "@/components/chat/generated-file-save";
+import type {
+  GeneratedFileSaves,
+  GeneratedFilesChat,
+} from "@/components/chat/generated-file-save";
 import {
   chatMessageFilesZipUrl,
   fileTypeLabelKey,
@@ -56,6 +65,8 @@ type ResolvedGeneratedFile = {
   mimeType: string;
   sizeBytes: number | undefined;
   contentUrl: string | null;
+  /** The stored file, or null for one that is only in the message. */
+  fileId: string | null;
   unscannedReasons: ReturnType<typeof knownUnscannedContentReasons>;
 };
 
@@ -81,6 +92,7 @@ const resolveGeneratedFiles = (
       mimeType,
       sizeBytes: part.metadata?.sizeBytes,
       contentUrl,
+      fileId: userFileIdFromUrl(url),
       unscannedReasons: knownUnscannedContentReasons(
         part.metadata?.unscannedContent,
       ),
@@ -168,6 +180,8 @@ type SecondaryLineOptions = {
   typeLabel: string;
   sizeBytes: number | undefined;
   unavailableLabel: string;
+  /** The matter the file was saved to. */
+  matterName: string | undefined;
   format: ReturnType<typeof useFormatter>;
 };
 
@@ -176,20 +190,25 @@ const formatSecondaryLine = ({
   typeLabel,
   sizeBytes,
   unavailableLabel,
+  matterName,
   format,
 }: SecondaryLineOptions): string => {
   if (isUnavailable) {
     return unavailableLabel;
   }
-  if (sizeBytes === undefined) {
-    return typeLabel;
-  }
-  return `${typeLabel} · ${formatFileSize(sizeBytes, format)}`;
+  return [
+    typeLabel,
+    sizeBytes === undefined ? undefined : formatFileSize(sizeBytes, format),
+    matterName,
+  ]
+    .filter((detail) => detail !== undefined)
+    .join(" · ");
 };
 
 type GeneratedFilesCardProps = {
   parts: readonly ChatAttachmentPart[];
-  threadId?: string | undefined;
+  /** The stored chat the files belong to; without it nothing can be saved. */
+  chat?: GeneratedFilesChat | undefined;
   messageId?: string | undefined;
 };
 
@@ -199,18 +218,52 @@ type GeneratedFilesCardProps = {
  */
 export const GeneratedFilesCard = ({
   parts,
-  threadId,
+  chat,
   messageId,
 }: GeneratedFilesCardProps) => {
+  if (parts.length === 0) {
+    return null;
+  }
+  if (chat === undefined) {
+    return <GeneratedFiles messageId={messageId} parts={parts} saves={null} />;
+  }
+  return (
+    <GeneratedFileSavesScope
+      chat={chat}
+      hasStoredFile={parts.some(
+        ({ source }) => userFileIdFromUrl(source.value) !== null,
+      )}
+    >
+      {(saves) => (
+        <GeneratedFiles
+          messageId={messageId}
+          parts={parts}
+          saves={saves}
+          threadId={chat.threadRef.threadId}
+        />
+      )}
+    </GeneratedFileSavesScope>
+  );
+};
+
+type GeneratedFilesProps = {
+  parts: readonly ChatAttachmentPart[];
+  messageId: string | undefined;
+  saves: GeneratedFileSaves | null;
+  threadId?: string | undefined;
+};
+
+const GeneratedFiles = ({
+  parts,
+  threadId,
+  messageId,
+  saves,
+}: GeneratedFilesProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
-
-  if (parts.length === 0) {
-    return null;
-  }
 
   const items = resolveGeneratedFiles(parts, t("chat.attachment"));
   const downloadableItems = items.filter((item) => item.contentUrl !== null);
@@ -364,6 +417,10 @@ export const GeneratedFilesCard = ({
             typeLabel,
             sizeBytes: item.sizeBytes,
             unavailableLabel: t("common.unavailable"),
+            matterName:
+              item.fileId === null
+                ? undefined
+                : saves?.documentOf(item.fileId)?.workspaceName,
             format,
           });
 
@@ -407,6 +464,14 @@ export const GeneratedFilesCard = ({
               key={item.key}
             >
               {renderRowLinkOrAction(item, rowContent)}
+
+              {saves !== null && item.fileId !== null && !isUnavailable && (
+                <GeneratedFileSaveControl
+                  fileId={item.fileId}
+                  fileName={item.title}
+                  saves={saves}
+                />
+              )}
 
               {!isUnavailable && (
                 <Button

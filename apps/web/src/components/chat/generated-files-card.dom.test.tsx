@@ -23,12 +23,18 @@ testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");
 
 const originalFetch = globalThis.fetch;
 
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { chatFileDocumentsOptions } =
+  await import("@/features/chat/chat-file-documents-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { toSafeId } = await import("@/lib/safe-id");
 const { GeneratedFilesCard } =
   await import("@/components/chat/generated-files-card");
 const {
@@ -50,16 +56,49 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const renderCard = (props: Parameters<typeof GeneratedFilesCard>[0]) =>
-  render(
+type RenderCardOptions = {
+  parts: readonly ChatAttachmentPart[];
+  messageId?: string;
+  threadId?: string;
+};
+
+/** The card in a chat that saved none of its files; it reads nothing more. */
+const renderCard = ({ messageId, parts, threadId }: RenderCardOptions) => {
+  const client = new QueryClient();
+  const chat =
+    threadId === undefined
+      ? undefined
+      : {
+          activeOrganizationId: "org-fixture",
+          threadRef: {
+            scope: "global" as const,
+            threadId: toSafeId<"chatThread">(threadId),
+          },
+        };
+  client.setQueryDefaults(roleOptions.queryKey, { staleTime: Infinity });
+  client.setQueryData(roleOptions.queryKey, "owner");
+  if (chat !== undefined) {
+    client.setQueryData(chatFileDocumentsOptions(chat).queryKey, {
+      type: "complete",
+      documents: [],
+    });
+  }
+  return render(
     <IntlProvider locale="en" messages={messages}>
       <FormattingProvider locale="en" timeZone="UTC">
-        <TooltipProvider>
-          <GeneratedFilesCard {...props} />
-        </TooltipProvider>
+        <QueryClientProvider client={client}>
+          <TooltipProvider>
+            <GeneratedFilesCard
+              chat={chat}
+              messageId={messageId}
+              parts={parts}
+            />
+          </TooltipProvider>
+        </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,
   );
+};
 
 const docxPart = (
   id: string,

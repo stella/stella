@@ -1,0 +1,297 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+
+import type { OrganizationRoleName } from "@stll/auth-model";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
+import type { GeneratedFilesChat } from "@/components/chat/generated-file-save";
+
+import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
+
+// A DOM for this file only; everything that touches it loads afterwards.
+GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+
+const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
+testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");
+
+const originalFetch = globalThis.fetch;
+
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
+  await import("@tanstack/react-router");
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { IntlProvider } = await import("use-intl");
+const { ToastProvider } = await import("@stll/ui/toast");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { default: messages } = await import("@/i18n/langs/en.json");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { toSafeId } = await import("@/lib/safe-id");
+const { GeneratedFilesCard } =
+  await import("@/components/chat/generated-files-card");
+
+const ORGANIZATION_ID = "org-fixture";
+const THREAD_ID = toSafeId<"chatThread">(
+  "019a0000-0000-7000-8000-000000000001",
+);
+const MATTER_ID = "019a0000-0000-7000-8000-000000000002";
+const FILE_ID = "019a0000-0000-7000-8000-000000000003";
+const ENTITY_ID = "019a0000-0000-7000-8000-000000000004";
+const MATTER_NAME = "Harbour lease";
+/** The buttons of the card's one file, each named after it. */
+const SAVE = "Save: lease.pdf";
+const SELECT_A_MATTER = "Select a matter: lease.pdf";
+const OPEN_DOCUMENT = "Open document: lease.pdf";
+
+const MATTER_CHAT: GeneratedFilesChat = {
+  activeOrganizationId: ORGANIZATION_ID,
+  threadRef: {
+    scope: "workspace",
+    threadId: THREAD_ID,
+    workspaceId: MATTER_ID,
+  },
+};
+const CHAT_WITHOUT_MATTER: GeneratedFilesChat = {
+  activeOrganizationId: ORGANIZATION_ID,
+  threadRef: { scope: "global", threadId: THREAD_ID },
+};
+
+const LEASE: ChatAttachmentPart = {
+  type: "document",
+  source: {
+    type: "url",
+    value: `stella://file::${FILE_ID}`,
+    mimeType: "application/pdf",
+  },
+  metadata: { filename: "lease.pdf", sizeBytes: 2048 },
+};
+
+/** The server's side of the card: what is stored outlives a remount. */
+const createServer = () => {
+  const state = {
+    listStatus: 200,
+    listReads: 0,
+    saveBodies: [] as unknown[],
+    saveRefusal: null as string | null,
+    saved: false,
+    release: null as (() => void) | null,
+  };
+  const respond = async (request: Request): Promise<Response> => {
+    const { pathname } = new URL(request.url);
+    if (pathname.endsWith("/file-documents")) {
+      state.listReads += 1;
+      return state.listStatus === 200
+        ? Response.json({
+            type: "complete",
+            documents: state.saved
+              ? [
+                  {
+                    fileId: FILE_ID,
+                    entityId: ENTITY_ID,
+                    workspaceId: MATTER_ID,
+                    workspaceName: MATTER_NAME,
+                  },
+                ]
+              : [],
+          })
+        : Response.json({ message: "Unavailable" }, { status: 500 });
+    }
+    if (request.method === "POST" && pathname.endsWith("/document")) {
+      expect(pathname).toBe(
+        `/v1/chat/threads/${THREAD_ID}/files/${FILE_ID}/document`,
+      );
+      state.saveBodies.push(await request.json());
+      if (state.saveRefusal !== null) {
+        return Response.json(
+          { code: "file_security_rejected", message: state.saveRefusal },
+          { status: 422 },
+        );
+      }
+      await new Promise<void>((resolve) => {
+        state.release = resolve;
+      });
+      state.saved = true;
+      return Response.json({ entityId: ENTITY_ID, workspaceId: MATTER_ID });
+    }
+    if (request.method === "GET" && pathname === "/v1/workspaces") {
+      return Response.json({
+        workspaces: [
+          { id: MATTER_ID, name: MATTER_NAME, client: null, color: null },
+        ],
+      });
+    }
+    return Response.json([]);
+  };
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      await respond(new Request(input, init)),
+    { preconnect: originalFetch.preconnect },
+  );
+  return state;
+};
+
+type MountOptions = {
+  chat: GeneratedFilesChat;
+  role?: OrganizationRoleName;
+};
+
+const mountCard = async ({ chat, role = "owner" }: MountOptions) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(roleOptions.queryKey, role);
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <GeneratedFilesCard chat={chat} messageId="message" parts={[LEASE]} />
+      ),
+    }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  return render(
+    <IntlProvider locale="en" messages={messages}>
+      <FormattingProvider locale="en" timeZone="UTC">
+        <QueryClientProvider client={client}>
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: ORGANIZATION_ID,
+              id: "user-fixture",
+              email: "member@example.test",
+              image: null,
+              name: "Fixture member",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <TooltipProvider>
+              <ToastProvider closeLabel="Close notification">
+                <RouterProvider router={router} />
+              </ToastProvider>
+            </TooltipProvider>
+          </AuthenticatedUserProvider>
+        </QueryClientProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+};
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+});
+
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+describe("saving a chat's file from its card", () => {
+  test("one click saves into the chat's matter, a second one meanwhile does nothing, and a reload shows where it went", async () => {
+    const server = createServer();
+    const view = await mountCard({ chat: MATTER_CHAT });
+
+    const button = await view.findByRole("button", { name: SAVE });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(server.release).not.toBeNull();
+    });
+    server.release?.();
+
+    await view.findByRole("button", { name: OPEN_DOCUMENT });
+    expect(view.getByText(new RegExp(` · ${MATTER_NAME}$`, "u"))).toBeTruthy();
+    expect(server.saveBodies).toEqual([
+      { workspaceId: MATTER_ID, parentId: null },
+    ]);
+    // The answer does not say whether the document is new, so nor does this.
+    await view.findByText(messages.common.saved);
+    expect(
+      view.queryByText(messages.workspaces.copyToMatter.copied),
+    ).toBeNull();
+
+    view.unmount();
+    const reloaded = await mountCard({ chat: MATTER_CHAT });
+    await reloaded.findByRole("button", { name: OPEN_DOCUMENT });
+    expect(reloaded.queryByRole("button", { name: SAVE })).toBeNull();
+  });
+
+  test("a chat without a matter asks which one", async () => {
+    const server = createServer();
+    const view = await mountCard({ chat: CHAT_WITHOUT_MATTER });
+
+    const opener = await view.findByRole("button", { name: SELECT_A_MATTER });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await view.findByRole("dialog");
+    expect(server.saveBodies).toEqual([]);
+    fireEvent.click(await view.findByText(MATTER_NAME));
+    const saveButton = await waitFor(() => {
+      const found = [...dialog.querySelectorAll("button")].find(
+        ({ textContent }) => textContent === messages.common.save,
+      );
+      expect(found?.disabled).toBe(false);
+      return found;
+    });
+    if (saveButton !== undefined) {
+      fireEvent.click(saveButton);
+    }
+    await waitFor(() => {
+      expect(server.release).not.toBeNull();
+    });
+    server.release?.();
+
+    await view.findByRole("button", { name: OPEN_DOCUMENT });
+    await waitFor(() => {
+      expect(dialog.isConnected).toBe(false);
+    });
+    // The button that opened the picker is gone; focus is on what replaced it.
+    await waitFor(() => {
+      expect(
+        globalThis.document.activeElement?.getAttribute("aria-label"),
+      ).toBe(OPEN_DOCUMENT);
+    });
+    expect(server.saveBodies).toEqual([
+      { workspaceId: MATTER_ID, parentId: null },
+    ]);
+  });
+
+  test("a refused file says so and stays on offer", async () => {
+    const server = createServer();
+    server.saveRefusal = "File rejected: the content is not a PDF";
+    const view = await mountCard({ chat: MATTER_CHAT });
+
+    fireEvent.click(await view.findByRole("button", { name: SAVE }));
+
+    await view.findByText(messages.errors.apiCodes.fileSecurityRejected);
+    expect(view.getByRole("button", { name: SAVE })).toBeTruthy();
+    expect(view.queryByRole("button", { name: OPEN_DOCUMENT })).toBeNull();
+  });
+
+  test("a failed read of where files went leaves the save on offer", async () => {
+    const server = createServer();
+    server.listStatus = 500;
+    const view = await mountCard({ chat: MATTER_CHAT });
+
+    await waitFor(() => {
+      expect(server.listReads).toBeGreaterThan(0);
+    });
+    expect(view.getByRole("button", { name: SAVE })).toBeTruthy();
+  });
+
+  test("a member who may not add documents is offered no save", async () => {
+    const server = createServer();
+    const view = await mountCard({ chat: MATTER_CHAT, role: "external" });
+
+    await waitFor(() => {
+      expect(server.listReads).toBeGreaterThan(0);
+    });
+    expect(view.queryByRole("button", { name: SAVE })).toBeNull();
+    expect(view.queryByRole("button", { name: SELECT_A_MATTER })).toBeNull();
+  });
+});
