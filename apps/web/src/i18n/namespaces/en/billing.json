@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Optional override; otherwise generated from the organization name.",
       "displayNamePersonHint": "Optional override; otherwise generated from the first and last name.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Enter an 8-digit IČO."
+      "invalidIco": "Enter an 8-digit IČO.",
+      "personNameRequired": "Enter a first or last name."
     },
     "createOrganization": "Create \"{name}\" as organization",
     "createPerson": "Create \"{name}\" as person",

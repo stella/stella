@@ -26,8 +26,10 @@
 //      `src/i18n/langs/<locale>.json` and no domain catalog but the English
 //      shell (SHELL_CATALOG_MODULE); the root loads the rest before it
 //      renders.
-//   6. Deferred boot modules stay out of startup: neither `src/lib/auth-client.ts`
-//      nor any `vendor-base-ui-deferred-*` chunk may enter the initial chunks.
+//   6. Deferred boot modules stay out of startup: no module of
+//      DEFERRED_STARTUP_MODULES, no package of DEFERRED_STARTUP_PATH_MATCHERS
+//      outside its leaf modules, and no `vendor-base-ui-deferred-*` chunk may
+//      enter the initial chunks.
 //
 // Gates 3, 4, 5 and 6 allow no offender.
 //
@@ -423,7 +425,38 @@ const DEFERRED_STARTUP_MODULES = new Set([
 const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   readonly target: string;
   readonly segment: string;
+  /** Modules under the segment that hold only what startup reads. */
+  readonly leaves?: readonly string[];
 }[] = [
+  {
+    target: "@stll/legal-ast",
+    segment: "packages/legal-ast/src/",
+    leaves: ["packages/legal-ast/src/document-window-budget.ts"],
+  },
+  {
+    target: "@stll/money",
+    segment: "packages/money/src/",
+    leaves: [
+      "packages/money/src/cents.ts",
+      "packages/money/src/minor-unit-amount.ts",
+    ],
+  },
+  {
+    target: "@noble/hashes",
+    segment: "node_modules/@noble/hashes/",
+  },
+  {
+    target: "packages/api-contract/src/document-format.ts",
+    segment: "packages/api-contract/src/document-format.ts",
+  },
+  {
+    target: "packages/api-contract/src/statute-identity.ts",
+    segment: "packages/api-contract/src/statute-identity.ts",
+  },
+  {
+    target: "packages/api-contract/src/statute-query-intent.ts",
+    segment: "packages/api-contract/src/statute-query-intent.ts",
+  },
   {
     target: "packages/text-normalize/src/unaccent-rules.ts",
     segment: "packages/text-normalize/src/unaccent-rules.ts",
@@ -486,7 +519,10 @@ export const startupDeferredModules = (
       continue;
     }
     for (const matcher of DEFERRED_STARTUP_PATH_MATCHERS) {
-      if (file.includes(matcher.segment)) {
+      if (
+        file.includes(matcher.segment) &&
+        !matcher.leaves?.some((leaf) => file.endsWith(leaf))
+      ) {
         matchedModuleBytes.set(
           matcher.target,
           (matchedModuleBytes.get(matcher.target) ?? 0) + bytes,
@@ -684,7 +720,7 @@ export const evaluateStartup = (
       title: `Deferred boot target at startup: ${offender.target}`,
       message:
         offender.kind === "deferred-module"
-          ? `${offender.target} puts ${kib(offender.bytes)} minified into the initial chunks. Import it dynamically inside async operations or use the lightweight permission helpers instead of a static route/boot import.`
+          ? `${offender.target} puts ${kib(offender.bytes)} minified into the initial chunks. Import it dynamically inside async operations, or move the constant or function startup needs into a leaf module of its owner.`
           : `${offender.target} (${kib(offender.bytes)} minified) entered the initial chunks. Remove the eager startup import pulling a deferred Base UI primitive into __root__ preloads.`,
     });
   }

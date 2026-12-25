@@ -8,6 +8,7 @@ import fc from "fast-check";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { databaseRelations } from "@/api/db/database-relations";
 import {
@@ -562,6 +563,7 @@ if (!databaseUrl || !runPostgresTests) {
           ),
           async (operations) => {
             await withFixture(async ({ client, ids, sources }) => {
+              const redacted = new Set<string>();
               const edges = [
                 await insertEdge(client, {
                   citing: member(ids, 0),
@@ -648,10 +650,28 @@ if (!databaseUrl || !runPostgresTests) {
                     );
                     break;
                   }
-                  case 11:
+                  case 11: {
                     // Redaction keeps the row and its edges but unpublishes it.
-                    await client`UPDATE case_law_decisions SET redacted_at = ${value % 2 ? "2026-03-01T00:00:00Z" : null}::timestamptz WHERE id = ${decision}::uuid`;
+                    const redactedAt =
+                      value % 2 ? "2026-03-01T00:00:00Z" : null;
+                    if (redactedAt === null && redacted.has(decision)) {
+                      await client`SAVEPOINT refused_clear`;
+                      const refused = await rejectionOf(
+                        client`UPDATE case_law_decisions SET redacted_at = NULL WHERE id = ${decision}::uuid`,
+                      );
+                      await client`ROLLBACK TO SAVEPOINT refused_clear`;
+                      await client`RELEASE SAVEPOINT refused_clear`;
+                      expect(Bun.inspect(refused)).toContain(
+                        "Cannot clear redacted_at on an erased case-law decision",
+                      );
+                      break;
+                    }
+                    await client`UPDATE case_law_decisions SET redacted_at = ${redactedAt}::timestamptz WHERE id = ${decision}::uuid`;
+                    if (redactedAt !== null) {
+                      redacted.add(decision);
+                    }
                     break;
+                  }
                   // One statement over many edges, each row moving its own way.
                   case 12: {
                     const added = await client<{ id: string }[]>`

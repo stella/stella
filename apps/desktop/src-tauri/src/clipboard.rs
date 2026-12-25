@@ -4901,6 +4901,7 @@ pub fn initialize_and_watch(
   let retention_telemetry = telemetry.clone();
   tauri::async_runtime::spawn(async move {
     let mut interval = tokio::time::interval(RETENTION_SWEEP_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     interval.tick().await;
     loop {
       interval.tick().await;
