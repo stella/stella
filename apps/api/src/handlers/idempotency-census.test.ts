@@ -1166,10 +1166,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/playbooks": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/playbooks": { type: "replay" },
   "POST /v1/playbooks/:playbookId/approve": {
     type: "non-replay",
     reason: "current-state",
@@ -1178,10 +1175,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/playbooks/from-run": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/playbooks/from-run": { type: "replay" },
   "POST /v1/playbooks/from-starter": {
     type: "non-replay",
     reason: "authorization-in-handler",

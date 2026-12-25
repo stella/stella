@@ -4,11 +4,15 @@ import { createPlaybookDefinitionHandler } from "@/api/handlers/playbooks/create
 import { playbookDefinitionBodySchema } from "@/api/handlers/playbooks/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // Deriving the questions asks a model, too long for one transaction.
+  idempotency: { type: "replay", commit: "handler" },
   description:
     "Create a playbook definition in the organization from a name, an " +
     "optional description, an optional document-type scope, and its " +
@@ -32,6 +36,7 @@ const createPlaybookDefinition = createSafeRootHandler(
     recordAuditEvent,
     getActiveWorkspaceIds,
     getOrgAISettings,
+    requestReceipt,
   }) {
     const accessibleWorkspaceIds = yield* Result.await(
       Result.tryPromise(async () => await getActiveWorkspaceIds()),
@@ -60,8 +65,11 @@ const createPlaybookDefinition = createSafeRootHandler(
       recordAuditEvent,
       body,
       origin: { type: "authored" },
+      completeReceipt: async (tx, created) =>
+        await completeHandlerReceipt(tx, { requestReceipt, body: created }),
     });
   },
+  { authorize: authorizeOrganizationReplay },
 );
 
 export default createPlaybookDefinition;
