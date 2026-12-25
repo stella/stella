@@ -1,5 +1,5 @@
 import { apiGet, apiPut } from "../helpers/api";
-import { createBilledClient } from "../helpers/billing";
+import { createBilledClient, enrolInBilling } from "../helpers/billing";
 import { loseFirstReply } from "../helpers/lost-reply";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -20,11 +20,9 @@ test(
   { tag: CORE_WORKFLOW.firmTools },
   async ({ colleague, ownOrganization, page, request }) => {
     const secondAdmin = await ownOrganization.addMember("co-admin", "admin");
-    await apiPut(
-      request,
-      "/organization-settings/feature-enrolments/time-billing",
-      {},
-    );
+    // Each person turns billing on for themselves.
+    await enrolInBilling(request);
+    await enrolInBilling(secondAdmin);
     const client = await createBilledClient(request);
     const other = await apiPut<{ id: string }>(request, "/contacts", {
       type: "organization",
