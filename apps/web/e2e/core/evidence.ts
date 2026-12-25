@@ -145,6 +145,14 @@ export const MOCK_ANNOTATION = "core-mocked-response";
 /** Names a screen the journey opened, never the address it was opened at. */
 export const SCREEN_ANNOTATION = "core-screen";
 
+// Each write or navigation of the browser can overlap one read; a page that
+// has settled sends none.
+const MAX_READ_ATTEMPTS = 5;
+
+/** What the uploaded document must look like to an independent read. */
+type UploadedDocument =
+  { status: "stored"; fields: ReadonlySet<string> } | { status: "deleted" };
+
 // A Playwright worker runs one test at a time. A test may have several
 // independently authenticated API contexts, including one created inside
 // the test. The auto fixture owns this subscription until teardown.
@@ -154,7 +162,7 @@ type EvidenceOwner = {
   pending: Promise<void> | undefined;
   sessions: Map<string, { workspaceId: string; entityId: string }>;
   targets: Map<string, string>;
-  uploadFields?: Set<string>;
+  uploaded: UploadedDocument | undefined;
   chatTurns: Map<string, Set<string>>;
   chatRewriteRuns: Set<string>;
   observe: (response: BrowserResponse) => void;
@@ -174,7 +182,10 @@ const matchesTarget = (
   );
 
 // A request already in flight can return an earlier snapshot after a write
-// or navigation. Only reads wholly inside one observation interval count.
+// or navigation. Only reads wholly inside one observation interval count, so
+// a registered read that overlapped is sent again and the caller gets the
+// answer that counted. `classify` names registered reads only: a request it
+// does not name, such as a write, is never sent twice.
 const withinReadBoundary = async <T>(
   send: () => Promise<T>,
   classify: (
@@ -184,10 +195,13 @@ const withinReadBoundary = async <T>(
   ) => WorkflowEvidence | undefined,
 ) => {
   const owner = current;
-  const boundary = owner?.boundary;
-  const value = await send();
-  if (owner && current === owner) {
-    const completedAt = owner.boundary;
+  for (let attempt = 1; ; attempt += 1) {
+    const boundary = owner?.boundary;
+    const value = await send();
+    if (!owner || current !== owner) {
+      return value;
+    }
+    const stable = owner.boundary === boundary;
     const pending = owner.pending;
     if (pending) {
       await pending;
@@ -195,18 +209,18 @@ const withinReadBoundary = async <T>(
         owner.pending = undefined;
       }
     }
-    const kind = classify(value, owner, completedAt === boundary);
-    if (kind !== undefined) {
-      owner.annotations.push({
-        type:
-          completedAt === boundary
-            ? EVIDENCE_ANNOTATION
-            : OVERLAPPING_READ_ANNOTATION,
-        description: kind,
-      });
+    const kind = classify(value, owner, stable);
+    if (kind === undefined) {
+      return value;
+    }
+    owner.annotations.push({
+      type: stable ? EVIDENCE_ANNOTATION : OVERLAPPING_READ_ANNOTATION,
+      description: kind,
+    });
+    if (stable || attempt === MAX_READ_ATTEMPTS || current !== owner) {
+      return value;
     }
   }
-  return value;
 };
 
 const record = (owner: EvidenceOwner, kind: WorkflowEvidence) => {
@@ -307,28 +321,30 @@ const classifyRead = (
       ) {
         return undefined;
       }
-      if (owner.uploadFields && kind === "tree") {
+      if (owner.uploaded && kind === "tree") {
         const tree = v.safeParse(uploadedTree, value);
-        if (
-          !tree.success ||
-          !tree.output.items.some(
-            ({ entityId }) => entityId === owner.targets.get("entityId"),
-          )
-        ) {
+        if (!tree.success) {
+          return undefined;
+        }
+        const listed = tree.output.items.some(
+          ({ entityId }) => entityId === owner.targets.get("entityId"),
+        );
+        if (listed !== (owner.uploaded.status === "stored")) {
           return undefined;
         }
       }
-      if (owner.uploadFields && kind === "entity" && stable) {
+      if (owner.uploaded?.status === "stored" && kind === "entity" && stable) {
         const stored = v.safeParse(storedFields, value);
         if (!stored.success) {
           return undefined;
         }
-        owner.uploadFields = new Set(
+        const fields = new Set(
           stored.output.fields
             .filter((field) => field.content.type === "file")
             .map((field) => field.id),
         );
-        if (!owner.uploadFields.size) {
+        owner.uploaded = { status: "stored", fields };
+        if (!fields.size) {
           return undefined;
         }
       }
@@ -371,10 +387,11 @@ export const readDownload = async (
       },
       ({ bytes, ok }, owner) => {
         if (
-          owner.uploadFields &&
-          (!file ||
+          owner.uploaded &&
+          (owner.uploaded.status === "deleted" ||
+            !file ||
             file.workspaceId !== owner.targets.get("workspaceId") ||
-            !owner.uploadFields.has(file.fieldId))
+            !owner.uploaded.fields.has(file.fieldId))
         ) {
           return undefined;
         }
@@ -562,7 +579,9 @@ const bindWrite = (
   }
   if (matchesTarget(owner, fields)) {
     if (kind === "upload") {
-      owner.uploadFields = new Set();
+      owner.uploaded = { status: "stored", fields: new Set() };
+    } else if (kind === "delete-file") {
+      owner.uploaded = { status: "deleted" };
     }
     for (const [name, id] of Object.entries(fields)) {
       owner.targets.set(name, id);
@@ -679,6 +698,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   const screens = new Set<string>();
   const owner: EvidenceOwner = {
     pending: undefined,
+    uploaded: undefined,
     sessions: new Map(),
     annotations: info.annotations,
     boundary: 0,
