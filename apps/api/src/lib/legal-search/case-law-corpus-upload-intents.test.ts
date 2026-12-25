@@ -100,3 +100,23 @@ describe("case-law corpus upload intents", () => {
     ).toEqual({ type: "release", addresses: [packKey] });
   });
 });
+
+// Read as text: a second clock agrees with the database's until they drift, so
+// no result shows which one a lease was measured by.
+test("leases and cleanup times come from the database's clock alone", async () => {
+  const [intents, locks] = await Promise.all(
+    ["case-law-corpus-upload-intents.ts", "../db/aggregate-lock.ts"].map(
+      async (file) => await Bun.file(new URL(file, import.meta.url)).text(),
+    ),
+  );
+  const claim = locks
+    ?.split("export const claimCaseLawCorpusUploadIntentCleanups")
+    .at(1)
+    ?.split("\nexport ")
+    .at(0);
+  const ownClock = /new Date\(|Date\.now\(|Temporal\.Now/u;
+
+  expect(claim).toContain("nextCleanupAt");
+  expect(claim).not.toMatch(ownClock);
+  expect(intents).not.toMatch(ownClock);
+});
