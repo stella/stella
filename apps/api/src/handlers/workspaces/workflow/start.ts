@@ -127,6 +127,16 @@ export const createWorkflowStart = (
         }),
       );
 
+      if (status === "refused") {
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: "workflow_already_running",
+            message: "A workflow is already running in this workspace",
+          }),
+        );
+      }
+
       // The queue answers a failed enqueue as a status, so returning it verbatim
       // would report a workflow that will never run as a 200.
       if (!isReportedWorkflowStartStatus(status)) {

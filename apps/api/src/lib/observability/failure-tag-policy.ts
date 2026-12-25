@@ -11,6 +11,7 @@ import type { FailureTag } from "@/api/lib/observability/failure-tags.gen";
  */
 export const TAGGED_FAILURE_REASON = {
   DoctorError: "tagged_failure",
+  WaitingStartAbandonedError: "tagged_failure",
   InstallChannelError: "tagged_failure",
   NativeUpdateError: "tagged_failure",
   AnalysisInputVersionChangedError: "conflict",
@@ -665,7 +666,6 @@ export const TAGGED_FAILURE_REASON = {
   StoredDerivationRefusedError: "tagged_failure",
   StoredRawBudgetError: "tagged_failure",
   StoredRawReadError: "tagged_failure",
-  StragglerCatchUpError: "tagged_failure",
   StreamDeadlineError: "tagged_failure",
   StructuredOutputBudgetError: "tagged_failure",
   StyleSetPackageCleanupRequeueError: "tagged_failure",

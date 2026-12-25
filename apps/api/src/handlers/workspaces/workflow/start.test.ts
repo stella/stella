@@ -148,7 +148,7 @@ describe("workflow start handler", () => {
     const rejected: WorkflowStartStatus[] = [];
     for (const { status, result } of outcomes) {
       if ("code" in result) {
-        expect(result.code).toBe(500);
+        expect(result.code).toBe(status === "refused" ? 409 : 500);
         rejected.push(status);
         continue;
       }
@@ -157,7 +157,7 @@ describe("workflow start handler", () => {
       expect(status).toBe(result.status);
     }
 
-    expect(rejected).toEqual(["failed"]);
+    expect(rejected).toEqual(["failed", "refused"]);
     // Declared set equals exercised set: every status the queue can answer
     // went through the handler above.
     expect(outcomes.map(({ status }) => status)).toEqual([
