@@ -105,6 +105,7 @@ test(
     const reopened = await openTask(page);
     const kept = reopened.pane.getByRole("listitem");
     await expect(kept).toContainText("by Friday", ready);
+    expect(await stored()).toEqual([edited]);
     await kept.hover();
     await kept.getByRole("button", { name: "Delete comment" }).click(ready);
     const confirm = page.getByRole("alertdialog");
