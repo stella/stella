@@ -6,6 +6,7 @@ import {
   checkBaseline,
   checkMigratedMutationTargets,
   inspectMutationQueryInvalidation,
+  rolledOutFindings,
 } from "./check-mutation-query-invalidation.ts";
 import { inspectMutationQuerySources } from "./mutation-query-census.ts";
 
@@ -1842,6 +1843,22 @@ export const useSave = () => useMutation(${options});`,
         "{ mutationFn, meta: { showsAhead: [] }, onMutate() { client.setQueriesData(filters, next); } }",
       valid: false,
     },
+    // The list has to be there to be read.
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: undefined }, onMutate: prepare }",
+      valid: false,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: open ? [title] : [] }, onMutate: prepare }",
+      valid: false,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: titles }, onMutate: prepare }",
+      valid: false,
+    },
     // Behind a function of the module, called or handed over.
     {
       options:
@@ -1873,4 +1890,36 @@ export const useSave = () => useMutation(${options});`,
       ),
     ).filter(({ id }) => id.endsWith(":shows-ahead")),
   ).toEqual([]);
+});
+
+test("a save counts while its rollout is dated only where it was changed", () => {
+  const sources = [
+    ...validSources,
+    {
+      file: "apps/web/src/save.ts",
+      text: `import { useMutation } from "@tanstack/react-query";
+export const useSave = () => useMutation({
+  mutationFn,
+  meta: { showsAhead: [] },
+  onMutate: () => {
+    client.setQueryData(["title"], "New");
+  },
+});`,
+    },
+  ];
+  const findings = violations(sources);
+  expect(findings).toHaveLength(1);
+  const whenChanged = (changed: number) =>
+    rolledOutFindings({
+      findings,
+      enforces: ({ file, line }) =>
+        file === "apps/web/src/save.ts" && line === changed,
+    }).length;
+  expect([1, 2, 3, 4, 5, 6, 7, 8].map(whenChanged)).toEqual([
+    0, 0, 0, 1, 1, 1, 1, 0,
+  ]);
+  const always = findings.map(({ rollout: _rollout, ...finding }) => finding);
+  expect(
+    rolledOutFindings({ findings: always, enforces: () => false }),
+  ).toHaveLength(1);
 });
