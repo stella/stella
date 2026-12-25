@@ -127,8 +127,8 @@ export type CardDirection = "ltr" | "rtl";
  */
 export const CARD_FACES = {
   ltr: {
-    family: "Cabinet Grotesk",
-    path: resolveLandingPath("public", "fonts", "CabinetGrotesk-Regular.otf"),
+    family: "DM Sans",
+    path: resolveLandingPath("public", "fonts", "DMSans-Light.ttf"),
   },
   rtl: {
     family: "IBM Plex Sans Arabic",
