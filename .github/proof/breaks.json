@@ -1,0 +1,58 @@
+[
+  {
+    "tag": "@core-matter-parties",
+    "file": "apps/web/src/components/workspaces/parties-section.tsx",
+    "search": "role: selectedRole,",
+    "replace": "role: \"other\",",
+    "expect": "the party stands in the chosen role"
+  },
+  {
+    "tag": "@core-email-handling",
+    "file": "apps/api/src/handlers/workspaces/correspondence/update.ts",
+    "search": "assigneeId: body.assigneeId,",
+    "replace": "assigneeId: existing.assigneeId,",
+    "expect": "the email belongs to the chosen colleague"
+  },
+  {
+    "tag": "@core-email-unsubscribe",
+    "file": "apps/api/src/handlers/email-unsubscribe/unsubscribe.ts",
+    "search": "NOTIFICATION_CHANNEL.EMAIL,",
+    "replace": "NOTIFICATION_CHANNEL.IN_APP,",
+    "expect": "the app itself still tells about assigned tasks"
+  },
+  {
+    "tag": "@core-fact-list",
+    "file": "apps/api/src/handlers/lists/generation-candidates/acceptance/create.ts",
+    "search": "scoring: candidate.scoring ?? \"included\",",
+    "replace": "scoring: \"included\",",
+    "expect": "the witness account waits for a reviewer"
+  },
+  {
+    "tag": "@core-list-verify",
+    "file": "apps/api/src/lib/lists/verification/recheck.ts",
+    "search": "payload.requestKey === keyOf.get(claimId),",
+    "replace": "payload.requestKey !== keyOf.get(claimId),",
+    "expect": "the repeated request checked the claim once"
+  },
+  {
+    "tag": "@core-list-build",
+    "file": "apps/api/src/handlers/lists/items/reviews/update.ts",
+    "search": ".set({ reviewStatus: decision, updatedAt: new Date() })",
+    "replace": ".set({ updatedAt: new Date() })",
+    "expect": "the fact is marked as checked"
+  },
+  {
+    "tag": "@core-column-review",
+    "file": "apps/api/src/handlers/fields/column-flag/update.logic.ts",
+    "search": "    if (\n      onlyAddedAt !== undefined &&\n      (mark?.addedAt !== onlyAddedAt || mark.addedBy !== userId)\n    ) {\n      continue;\n    }\n\n    const manualFlags",
+    "replace": "    const manualFlags",
+    "expect": "undoing the column keeps the answer reviewed by hand"
+  },
+  {
+    "tag": "@core-playbook-library",
+    "file": "apps/api/src/handlers/playbooks/versions/restore.ts",
+    "search": "            ...version,\n",
+    "replace": "            description: version.description,\n",
+    "expect": "the approved name is back in the editor"
+  }
+]
