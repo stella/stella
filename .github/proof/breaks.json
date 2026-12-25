@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-table-review",
+    "file": "apps/api/src/lib/workflow-target-queries.ts",
+    "search": "documents.size >= documentsOfMatter ? \"workspace\" : \"cells\",",
+    "replace": "documents.size >= documentsOfMatter ? \"workspace\" : \"workspace\",",
+    "expect": "the column stays open for the document outside the page"
+  },
+  {
+    "tag": "@core-table-review",
+    "file": "apps/api/src/lib/workflow-target-queries.ts",
+    "search": "  if (inputEntityIds !== undefined && inputEntityIds.length > 0) {\n    const entityRows",
+    "replace": "  if (inputEntityIds !== undefined && inputEntityIds.length > 1000) {\n    const entityRows",
+    "expect": "a run of the page leaves the document outside it alone"
+  }
+]
