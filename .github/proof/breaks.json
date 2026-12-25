@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-list-build",
+    "file": "apps/api/src/handlers/lists/items/reviews/update.ts",
+    "search": ".set({ reviewStatus: decision, updatedAt: new Date() })",
+    "replace": ".set({ updatedAt: new Date() })",
+    "expect": "the fact is marked as reviewed"
+  },
+  {
+    "tag": "@core-playbook-library",
+    "file": "apps/api/src/handlers/playbooks/versions/restore.ts",
+    "search": "            ...version,\n",
+    "replace": "            description: version.description,\n",
+    "expect": "the approved name is back in the editor"
+  }
+]
