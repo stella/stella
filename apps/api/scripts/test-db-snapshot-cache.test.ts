@@ -24,9 +24,9 @@ import {
   acquireCurrentSnapshot,
   SnapshotBuildError,
   snapshotDigest,
-  snapshotInputPaths,
   snapshotKey,
 } from "./test-db-snapshot-cache";
+import { snapshotInputPaths } from "./test-db-snapshot-inputs";
 
 const temporaryRoots: string[] = [];
 const fixture = () => {

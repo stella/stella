@@ -11,6 +11,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
+import { SNAPSHOT_BUILDER_PATH } from "../apps/api/scripts/test-db-snapshot-inputs";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   analyzeModule,
@@ -20,7 +21,9 @@ import {
   API_SHARD_SECONDS,
   API_TEST_RUNNER_ENTRYPOINTS,
   buildImportGraph,
+  readSnapshotInputs,
   selectApiTestImpact,
+  SNAPSHOT_MODULES,
 } from "./api-test-impact";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
 import { workflowJobSteps } from "./workflow-steps";
@@ -1250,6 +1253,107 @@ test("a declared input with a known reader selects only the tests that import it
     expect(selectApiTestImpact({ root, changed: [rollout] }).mode).toBe("all");
   });
 });
+
+const SNAPSHOT_TEST = "src/snapshot-user.test.ts";
+
+/** A test that opens the snapshot, and a builder with one module of its own. */
+const writeSnapshotUser = (write: (file: string, text: string) => void) => {
+  const [cache, ...others] = SNAPSHOT_MODULES;
+  for (const file of others) {
+    write(
+      file,
+      'import { readFileSync } from "node:fs"; export const read = (repositoryRoot: string) => readFileSync(repositoryRoot);',
+    );
+  }
+  write(
+    cache ?? "",
+    others.map((file) => `import "../../../${file}";`).join("\n"),
+  );
+  write(`apps/api/${SNAPSHOT_TEST}`, `import "../../../${cache}";`);
+  write(
+    SNAPSHOT_BUILDER_PATH,
+    'import "../src/schema"; import "../../../packages/example/src/feature"; import "../../../scripts/statements";',
+  );
+  write("apps/api/src/schema.ts", "export const schema = 1;");
+  write("scripts/statements.ts", "export const statements = 1;");
+  write("scripts/other.ts", "export const other = 1;");
+};
+
+test("a change selects the tests that use the snapshot only when the snapshot is built from it", () => {
+  withRepository((root, write) => {
+    writeSnapshotUser(write);
+    for (const changed of [
+      "apps/api/src/schema.ts",
+      "packages/example/src/feature.ts",
+      "scripts/statements.ts",
+    ]) {
+      expect(readSnapshotInputs(root)?.has(changed), changed).toBe(true);
+      const selection = selectApiTestImpact({ root, changed: [changed] });
+      expect(selection.mode, changed).toBe("selected");
+      expect(selection.files, changed).toContain(SNAPSHOT_TEST);
+    }
+    for (const changed of ["apps/web/src/screen.tsx", "scripts/other.ts"]) {
+      expect(
+        selectApiTestImpact({ root, changed: [changed] }).mode,
+        changed,
+      ).toBe("none");
+    }
+  });
+});
+
+test("a snapshot whose inputs cannot be listed may read any file", () => {
+  withRepository((root, write) => {
+    writeSnapshotUser(write);
+    write(SNAPSHOT_BUILDER_PATH, 'import "./missing";');
+    expect(readSnapshotInputs(root)).toBeUndefined();
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/src/screen.tsx"] }),
+    ).toEqual({ mode: "selected", files: [SNAPSHOT_TEST], shards: 1 });
+  });
+});
+
+test.each([
+  ["an empty list", () => []],
+  [
+    "a package of another checkout",
+    (root: string) => [path.join(root, "bun.lock"), "/elsewhere/packages/a.ts"],
+  ],
+])("%s is no list of snapshot inputs", (_, list) => {
+  expect(readSnapshotInputs("/checkout", list)).toBeUndefined();
+});
+
+// timeout: Two walks over the real repository graph, like the tests above.
+test("a real snapshot input selects every test that uses the snapshot", () => {
+  const repositoryRoot = path.resolve(import.meta.dir, "..");
+  const inputs = readSnapshotInputs(repositoryRoot) ?? new Set<string>();
+  const changed = [...inputs].find(
+    (file) =>
+      file.startsWith("packages/") &&
+      !Object.values(API_ALL_RULES).some((rule) => rule.test(file)),
+  );
+  if (changed === undefined) {
+    expect.unreachable("a snapshot input outside the full-suite rules");
+  }
+  const tests = listApiTestPaths(path.join(repositoryRoot, "apps/api"));
+  const graph = buildImportGraph(
+    repositoryRoot,
+    tests.map((file) => `apps/api/${file}`),
+  );
+  for (const file of SNAPSHOT_MODULES) {
+    expect(graph.reaches.has(file), file).toBe(true);
+  }
+  const users = tests.filter((file) =>
+    [...graph.closure(`apps/api/${file}`)].some((module) =>
+      SNAPSHOT_MODULES.has(module),
+    ),
+  );
+  expect(users.length).toBeGreaterThan(100);
+  const selection = selectApiTestImpact({ changed: [changed] });
+  if (selection.mode !== "all") {
+    const selected = new Set(selection.files);
+    expect(users.filter((file) => !selected.has(file))).toEqual([]);
+  }
+}, 120_000);
 
 // timeout: builds the import graph of every API test once.
 test("every declared input reader is an API test input no other module of an API test names", () => {
