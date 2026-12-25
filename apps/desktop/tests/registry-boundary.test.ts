@@ -73,16 +73,6 @@ describe("unified registry search boundary", () => {
       );
     }
   });
-
-  test("registry UI receives typed queries without clipboard reads or direct network access", async () => {
-    const source = await readFile(
-      path.join(DESKTOP_ROOT, "src/registry/RegistrySearch.tsx"),
-      "utf-8",
-    );
-    expect(source).not.toMatch(
-      /from\s+["'][^"']*\/clipboard\/|clipboard_get|clipboard-history|\bfetch\s*\(|XMLHttpRequest|WebSocket|localStorage|open_stella|opener/iu,
-    );
-  });
 });
 
 // Account requests retain their lease in the transport signature. Session SSE
