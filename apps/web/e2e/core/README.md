@@ -93,6 +93,9 @@ A failed journey runs a second time. If it passes, the report calls it flaky
 and the night still fails. The flaky-test quarantine admits Bun tests only, so
 it cannot excuse a journey.
 
+A journey in `flagged/` uses a feature that the production build leaves out.
+It runs in a part of its own, against a web build with that feature's flag on.
+
 Every test in this folder runs, tagged or not, and one without exactly one
 registered tag fails the run. After a re-run of the failed jobs, each part
 counts with the newest attempt it ran in; the report names that attempt.
