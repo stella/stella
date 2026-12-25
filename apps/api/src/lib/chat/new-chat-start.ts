@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -34,6 +34,7 @@ import {
 } from "@/api/lib/ai-execution/computer-availability";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
+import type { AgentOnComputer } from "@/api/lib/chat/run-target";
 import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 
@@ -134,44 +135,54 @@ type AgentOnComputerOptions = {
  * `harness` with the model a turn that names only the harness runs: the
  * member's last choice of it, else its default, on a connected computer
  * before any other. While no computer offers it, their last choice stands, so
- * routing says what keeps the turn. Null when neither names a model.
+ * routing says what keeps the turn; without one, the answer here does.
  */
 export const agentOnComputer = ({
   harness,
   lastChoice,
   runners,
-}: AgentOnComputerOptions): LastChoiceOnComputer | null => {
+}: AgentOnComputerOptions): AgentOnComputer => {
   const last =
     lastChoice?.kind === CHAT_RUN_TARGET_KIND.local &&
     lastChoice.harness === harness
       ? lastChoice
       : null;
-  const ready = [true, false]
-    .flatMap((isConnected) =>
-      runners
-        .filter(({ connected }) => connected === isConnected)
-        .flatMap(({ harnesses }) => harnesses),
-    )
-    .find(
-      (report): report is ReadyHarnessReport =>
-        report.id === harness && report.state === "ready",
-    );
-  if (ready === undefined) {
-    return last;
-  }
-  const offered = last === null ? null : offeredLastChoice(ready, last);
-  const model = defaultModelOf(ready.models);
-  return (
-    offered ??
-    (model === undefined
-      ? null
-      : {
-          kind: CHAT_RUN_TARGET_KIND.local,
-          harness,
-          model: model.id,
-          reasoningEffort: null,
-        })
+  const reportsWhere = (isConnected: boolean) =>
+    runners
+      .filter(({ connected }) => connected === isConnected)
+      .flatMap(({ harnesses }) => harnesses)
+      .filter(({ id }) => id === harness);
+  const connected = reportsWhere(true);
+  const ready = [...connected, ...reportsWhere(false)].find(
+    (report): report is ReadyHarnessReport => report.state === "ready",
   );
+  if (ready !== undefined) {
+    const { approvalModes } = ready;
+    const offered = last === null ? null : offeredLastChoice(ready, last);
+    if (offered !== null) {
+      return { type: "found", agent: offered, approvalModes };
+    }
+    const model =
+      defaultModelOf(ready.models) ??
+      panic("A ready harness reports at least one model");
+    return {
+      type: "found",
+      agent: {
+        kind: CHAT_RUN_TARGET_KIND.local,
+        harness,
+        model: model.id,
+        reasoningEffort: null,
+      },
+      approvalModes,
+    };
+  }
+  if (last !== null) {
+    return { type: "found", agent: last, approvalModes: null };
+  }
+  const report = connected.at(0);
+  return report === undefined
+    ? { type: "not-reported" }
+    : { type: "not-ready", report };
 };
 
 type ChooseOnComputerOptions = {

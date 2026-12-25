@@ -26,6 +26,7 @@ import {
   routeWaitsForComputer,
 } from "@/api/handlers/chat/local-run-route";
 import { parseQueuedChatSend } from "@/api/handlers/chat/queue/chat-queue-store";
+import { placeQueuedSend } from "@/api/handlers/chat/queue/queued-send-place";
 import type sendMessage from "@/api/handlers/chat/send-message";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { createResponseSet } from "@/api/http/context";
@@ -33,13 +34,8 @@ import { status, unwrapStatus } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
-import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
-import { agentOnComputer } from "@/api/lib/chat/new-chat-start";
-import {
-  chatRunTargetOf,
-  queuedTurnRunTarget,
-} from "@/api/lib/chat/run-target";
+import type { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
@@ -306,53 +302,6 @@ const queuedSendBody = (
   });
 };
 
-type PlaceQueuedSendOptions = Pick<
-  Parameters<typeof queuedTurnRunTarget>[0],
-  "send" | "shownPlace" | "thread"
-> & {
-  caller: ResolvedSender["caller"];
-  dependencies: Pick<ChatQueueDrainDependencies, "readMemberRunners">;
-  owner: RunOwner;
-  threadId: SafeId<"chatThread">;
-};
-
-/**
- * Where a queued message runs now. One queued without a target (the phone's,
- * which names the place it showed) runs where the thread runs, or in the shown
- * place once the thread left it: it then waits for that computer, and the turn
- * is placed there rather than left to guess.
- */
-const placeQueuedSend = async ({
-  caller,
-  dependencies,
-  owner,
-  threadId,
-  ...queued
-}: PlaceQueuedSendOptions) => {
-  const placed = await queuedTurnRunTarget<unknown>({
-    ...queued,
-    readAgentOnComputer: async (harness) =>
-      await Result.gen(async function* () {
-        const runners = yield* Result.await(
-          dependencies.readMemberRunners(owner),
-        );
-        const lastChoice = yield* Result.await(
-          caller.safeDb(async (tx) => await readChatLastRunOn(tx, owner)),
-        );
-        return Result.ok(agentOnComputer({ harness, lastChoice, runners }));
-      }),
-    readApprovalCeiling: async () =>
-      await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
-  });
-  if (placed.isErr()) {
-    observeFailure(placed.error, {
-      sink: queuedSendFailed,
-      ctx: { feature: "chat.queue", step: "run-target", threadId },
-    });
-  }
-  return placed;
-};
-
 /**
  * Send the thread's next queued message as the member who queued it, once.
  * For an unheld queue nothing is stored before the send's own acceptance takes
@@ -431,14 +380,17 @@ const sendNextQueuedChatMessage = async ({
   const { shownPlace, ...send } = parseQueuedChatSend(head.request);
   const placed = await placeQueuedSend({
     caller,
-    dependencies,
     owner,
+    readMemberRunners: dependencies.readMemberRunners,
     send,
     shownPlace,
     thread: threadRunTarget,
-    threadId,
   });
   if (placed.isErr()) {
+    observeFailure(placed.error, {
+      sink: queuedSendFailed,
+      ctx: { feature: "chat.queue", step: "run-target", threadId },
+    });
     return { type: "retry-later" };
   }
   // Every refusal below was met outside the thread lock: it holds the queue
@@ -455,34 +407,35 @@ const sendNextQueuedChatMessage = async ({
       write,
     });
 
-  const refuse = async () =>
+  const refuse = async (refusalCode: string) =>
     await hold({
       reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
       queuedMessageId: head.id,
-      refusalCode: CHAT_QUEUE_SEND_REFUSAL.refused,
+      refusalCode,
     });
   const waitForComputer = async (): Promise<ChatQueueSendOutcome> =>
     heldComputerAway
       ? { type: "held", reason: CHAT_QUEUE_HOLD_REASON.computerAway }
       : await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
-  const mayUseComputer = isFeatureEnabled(
-    caller.featureAccessSnapshot,
-    DESKTOP_RUNNER_FEATURE_ID,
-    owner,
-  );
-  const placement = placed.value;
-  if (placement === null && mayUseComputer) {
-    // No computer has reported the agent ready: one that does names its model.
+  const place = placed.value;
+  if (place.type === "computer-away") {
     return await waitForComputer();
   }
-  const runTarget = placement?.runTarget;
-  if (runTarget?.kind === CHAT_RUN_TARGET_KIND.local && mayUseComputer) {
+  if (
+    place.type === "placed" &&
+    place.placement.runTarget.kind === CHAT_RUN_TARGET_KIND.local &&
+    isFeatureEnabled(
+      caller.featureAccessSnapshot,
+      DESKTOP_RUNNER_FEATURE_ID,
+      owner,
+    )
+  ) {
     const route = await dependencies.routeLocalRun({
       owner: {
         organizationId: caller.session.activeOrganizationId,
         userId: caller.user.id,
       },
-      target: runTarget,
+      target: place.placement.runTarget,
     });
     if (Result.isError(route)) {
       return { type: "retry-later" };
@@ -502,13 +455,13 @@ const sendNextQueuedChatMessage = async ({
       return { type: released };
     }
   }
-  if (placement === null) {
-    return await refuse();
+  if (place.type === "refused") {
+    return await refuse(place.code);
   }
 
   const body = queuedSendBody(send, threadId);
   if (!body.success) {
-    return await refuse();
+    return await refuse(CHAT_QUEUE_SEND_REFUSAL.refused);
   }
   const placeObservation: { outcome: "unchanged" | "changed" } = {
     outcome: "unchanged",
@@ -532,7 +485,7 @@ const sendNextQueuedChatMessage = async ({
         type: "queue",
         queuedMessageId: head.id,
         revision: head.revision,
-        placement,
+        placement: place.placement,
         onPlaceChanged: () => {
           placeObservation.outcome = "changed";
         },

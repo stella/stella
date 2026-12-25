@@ -4,12 +4,14 @@ import { eq, sql } from "drizzle-orm";
 import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { AI_FAILURE_CODES } from "@stll/api-contract";
 import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
   type ChatLocalRunTarget,
@@ -648,11 +650,6 @@ if (!databaseUrl || !enabled) {
         placed: CODEX,
       },
       {
-        shown: CODEX,
-        movedTo: chatCloudRunTarget("plan"),
-        placed: { ...CODEX, approvals: "plan" },
-      },
-      {
         shown: chatCloudRunTarget("full_auto"),
         movedTo: { ...CODEX, approvals: "full_auto" },
         placed: chatCloudRunTarget("ask"),
@@ -677,6 +674,64 @@ if (!databaseUrl || !enabled) {
 
           expect(routed).toEqual(placed.kind === "local" ? [placed] : []);
           expect(sent).toEqual([{ named: undefined, placed }]);
+          expect(await storedTargetOf(fixture.threadId)).toEqual(movedTo);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test.each<{
+      name: string;
+      movedTo: ChatRunTarget;
+      reported: DesktopRunnerHarnessReport;
+      agents: "on" | "off";
+      refusalCode: string;
+    }>([
+      {
+        name: "is signed out",
+        movedTo: CHAT_CLOUD_RUN_TARGET,
+        reported: { id: "codex", state: "needs_login", version: "0.50.0" },
+        agents: "on",
+        refusalCode: AI_FAILURE_CODES.local_runner_needs_login,
+      },
+      {
+        name: "runs at no level the chat allows",
+        movedTo: chatCloudRunTarget("plan"),
+        reported: READY_CODEX,
+        agents: "on",
+        refusalCode: AI_FAILURE_CODES.local_runner_approvals_unavailable,
+      },
+      {
+        name: "is turned off",
+        movedTo: chatCloudRunTarget("plan"),
+        reported: READY_CODEX,
+        agents: "off",
+        refusalCode: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+      },
+    ])(
+      "a message shown an agent that $name is held with that reason, not as computer-away",
+      async ({ agents, movedTo, refusalCode, reported }) => {
+        const fixture = await seedThread(CODEX, "full_auto", agents);
+        try {
+          await enqueueShown(fixture, CODEX);
+          await moveThread(fixture.threadId, movedTo);
+          const { drainer, sent } = drainerWith(ROUTED, [reporting(reported)]);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([]);
+          expect(
+            await db
+              .select({
+                reason: chatQueueHolds.reason,
+                refusalCode: chatQueueHolds.refusalCode,
+              })
+              .from(chatQueueHolds)
+              .where(eq(chatQueueHolds.threadId, fixture.threadId)),
+          ).toEqual([
+            { reason: CHAT_QUEUE_HOLD_REASON.sendRefused, refusalCode },
+          ]);
           expect(await storedTargetOf(fixture.threadId)).toEqual(movedTo);
         } finally {
           await fixture.cleanUp();

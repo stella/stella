@@ -22,6 +22,7 @@ import {
   agentOnComputer,
   readNewChatStart,
 } from "@/api/lib/chat/new-chat-start";
+import type { AgentOnComputer } from "@/api/lib/chat/run-target";
 import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -186,10 +187,14 @@ describe("the agent a message was shown, with no model named", () => {
   const { approvals: _level, ...lastClaude } = LAST_CLAUDE_TARGET;
   const { approvals: _asks, ...codexDefault } = on("codex");
   const { approvals: _ask, ...claudeDefault } = on("claude-code");
+  const found = (
+    agent: Extract<AgentOnComputer, { type: "found" }>["agent"],
+    approvalModes: readonly "ask"[] | null = ["ask"],
+  ) => ({ type: "found" as const, agent, approvalModes });
   test.each<{
     name: string;
     options: Parameters<typeof agentOnComputer>[0];
-    agent: ReturnType<typeof agentOnComputer>;
+    agent: AgentOnComputer;
   }>([
     {
       name: "runs the last choice of it",
@@ -198,12 +203,12 @@ describe("the agent a message was shown, with no model named", () => {
         lastChoice: LAST_CLAUDE,
         runners: BOTH,
       },
-      agent: lastClaude,
+      agent: found(lastClaude),
     },
     {
       name: "runs its default when another agent was chosen last",
       options: { harness: "codex", lastChoice: LAST_CLAUDE, runners: BOTH },
-      agent: codexDefault,
+      agent: found(codexDefault),
     },
     {
       name: "runs its default when the chosen model is gone",
@@ -212,7 +217,7 @@ describe("the agent a message was shown, with no model named", () => {
         lastChoice: { ...LAST_CLAUDE, model: "claude-code-gone" },
         runners: BOTH,
       },
-      agent: claudeDefault,
+      agent: found(claudeDefault),
     },
     {
       name: "is read from a computer that is away",
@@ -221,7 +226,7 @@ describe("the agent a message was shown, with no model named", () => {
         lastChoice: null,
         runners: [computer(signedOut("codex")), away(ready("codex"))],
       },
-      agent: codexDefault,
+      agent: found(codexDefault),
     },
     {
       name: "keeps the last choice while it is signed out",
@@ -230,12 +235,21 @@ describe("the agent a message was shown, with no model named", () => {
         lastChoice: LAST_CLAUDE,
         runners: [computer(signedOut("claude-code"))],
       },
-      agent: lastClaude,
+      agent: found(lastClaude, null),
     },
     {
       name: "is not known where no computer ever offered it",
       options: { harness: "codex", lastChoice: LAST_CLAUDE, runners: [] },
-      agent: null,
+      agent: { type: "not-reported" },
+    },
+    {
+      name: "is not ready where it is signed out and was never chosen",
+      options: {
+        harness: "codex",
+        lastChoice: null,
+        runners: [computer(signedOut("codex"))],
+      },
+      agent: { type: "not-ready", report: signedOut("codex") },
     },
   ])("$name", ({ agent, options }) => {
     expect(agentOnComputer(options)).toEqual(agent);

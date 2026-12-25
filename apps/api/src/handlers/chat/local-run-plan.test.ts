@@ -40,6 +40,7 @@ import {
 import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  type AgentOnComputer,
   chatRunTargetOf,
   NO_STORED_CHAT_RUN_TARGET,
   queuedTurnRunTarget,
@@ -847,6 +848,18 @@ const placedAt = async <E>(
 ): Promise<Result<ChatRunTarget, E>> =>
   (await turnRunTarget(turn)).map(({ runTarget }) => runTarget);
 
+type QueuedPlace =
+  Awaited<ReturnType<typeof queuedTurnRunTarget>> extends Result<
+    infer TPlace,
+    unknown
+  >
+    ? TPlace
+    : never;
+const placementOf = (place: QueuedPlace) =>
+  place.type === "placed"
+    ? place.placement
+    : panic(`The message was not placed: ${place.type}`);
+
 describe("a thread's stored run target", () => {
   test("a target survives the thread columns, the default cloud level as a choice of its own", () => {
     for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
@@ -983,10 +996,16 @@ describe("a thread's stored run target", () => {
           { ...LOCAL, approvals: mode },
         ] satisfies ChatRunTarget[]) {
           for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
-            const placement = (
+            const place = (
               await queuedTurnRunTarget({
                 readAgentOnComputer: async () =>
-                  await Promise.resolve(Result.ok(AGENT)),
+                  await Promise.resolve(
+                    Result.ok({
+                      type: "found",
+                      agent: AGENT,
+                      approvalModes: levels,
+                    }),
+                  ),
                 readApprovalCeiling: async () =>
                   await Promise.resolve(Result.ok(ceiling)),
                 send: {},
@@ -994,7 +1013,8 @@ describe("a thread's stored run target", () => {
                 thread,
               })
             ).unwrap();
-            const target = placement?.runTarget;
+            const placement = placementOf(place);
+            const target = placement.runTarget;
             const stayed = shown.kind === thread.kind;
             const most = stayed ? ceiling : "ask";
             const approvals = isApprovalModeWithin(mode, most) ? mode : most;
@@ -1009,7 +1029,7 @@ describe("a thread's stored run target", () => {
                 chatCloudRunTarget(later),
                 { ...LOCAL, approvals: later },
               ] satisfies ChatRunTarget[]) {
-                expect(placement?.matchesThread(now)).toBe(
+                expect(placement.matchesThread(now)).toBe(
                   now.kind === thread.kind &&
                     isApprovalModeWithin(approvals, later),
                 );
@@ -1036,20 +1056,52 @@ describe("a thread's stored run target", () => {
           shownPlace: chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET),
         })
       ).unwrap();
-      expect(queued?.runTarget).toEqual((await placedAt(turn)).unwrap());
+      expect(placementOf(queued).runTarget).toEqual(
+        (await placedAt(turn)).unwrap(),
+      );
     }
   });
 
-  test("a queued message whose shown agent no model is known of is not placed", async () => {
-    expect(
-      await queuedTurnRunTarget({
-        readAgentOnComputer: async () => await Promise.resolve(Result.ok(null)),
-        readApprovalCeiling: () => panic("Nothing to hold to a ceiling"),
-        send: {},
-        shownPlace: chatRunPlaceOf(LOCAL),
-        thread: CHAT_CLOUD_RUN_TARGET,
-      }),
-    ).toEqual(Result.ok(null));
+  test("a queued message runs at a level its shown agent offers, or not at all", async () => {
+    const { approvals: _level, ...agent } = LOCAL;
+    const placeAt = async (
+      found: AgentOnComputer,
+      level: DesktopRunnerApprovalMode,
+    ) =>
+      (
+        await queuedTurnRunTarget({
+          readAgentOnComputer: async () =>
+            await Promise.resolve(Result.ok(found)),
+          readApprovalCeiling: () => panic("Nothing to hold to a ceiling"),
+          send: {},
+          shownPlace: chatRunPlaceOf(LOCAL),
+          thread: chatCloudRunTarget(level),
+        })
+      ).unwrap();
+    for (const approvalModes of [
+      ["ask", "auto", "full_auto"],
+      ["plan", "ask"],
+      null,
+    ] satisfies (DesktopRunnerApprovalMode[] | null)[]) {
+      const found: AgentOnComputer = { type: "found", agent, approvalModes };
+      for (const level of ["ask", "auto", "full_auto"] as const) {
+        expect(placementOf(await placeAt(found, level)).runTarget).toEqual({
+          ...agent,
+          approvals: "ask",
+        });
+      }
+      const atPlan = await placeAt(found, "plan");
+      if (approvalModes?.includes("plan") === false) {
+        expect(atPlan).toEqual({ type: "no-level" });
+      } else {
+        expect(placementOf(atPlan).runTarget).toMatchObject({
+          approvals: "plan",
+        });
+      }
+    }
+    // Why the agent takes no turn is passed on as it was found.
+    const unreported = { type: "not-reported" } as const;
+    expect(await placeAt(unreported, "ask")).toEqual(unreported);
   });
 
   test("only the rule places a turn the server starts", () => {
