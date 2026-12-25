@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Najpierw zakończ bieżące wyodrębnianie i jego weryfikację.",
       "confirmStart": "{units, plural, one {Uruchom, # jednostka} few {Uruchom, # jednostki} many {Uruchom, # jednostek} other {Uruchom, # jednostki}}",
-      "dialogDescription": "Każdy fakt akceptujesz lub odrzucasz, zanim trafi do rejestru.",
-      "dialogTitle": "Wyodrębnij fakty z dokumentów",
+      "dialogDescription": "Każdy fakt akceptujesz lub odrzucasz, zanim trafi na listę.",
       "documentsChosen": "{count, plural, one {Wybrano #, maksymalnie {max}} few {Wybrano #, maksymalnie {max}} many {Wybrano #, maksymalnie {max}} other {Wybrano #, maksymalnie {max}}}",
       "documentsLabel": "Dokumenty do przeczytania",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Dokument zmienił się lub został usunięty po rozpoczęciu wyodrębniania. Wybierz dokumenty ponownie.",
         "unsupportedFormat": "Fakty można odczytać tylko z plików DOCX, PDF oraz plików z wersją PDF."
       },
-      "extractFromDocuments": "Wyodrębnij z dokumentów",
       "failedTitle": "Wyodrębnianie faktów nie powiodło się",
       "instructionLabel": "Na co zwrócić uwagę (opcjonalnie)",
       "instructionPlaceholder": "Na przykład: płatności między stronami i ich daty",
@@ -197,7 +195,7 @@
       "selectDocument": "Proszę wybrać co najmniej jeden dokument.",
       "startFailed": "Nie udało się rozpocząć wyodrębniania faktów",
       "starting": "Rozpoczyna się wyodrębnianie faktów…",
-      "submit": "{count, plural, =0 {Wyodrębnij fakty} one {Wyodrębnij fakty z # dokumentu} few {Wyodrębnij fakty z # dokumentów} many {Wyodrębnij fakty z # dokumentów} other {Wyodrębnij fakty z # dokumentu}}"
+      "submit": "{count, plural, =0 {Znajdź fakty} one {Znajdź fakty w # dokumencie} few {Znajdź fakty w # dokumentach} many {Znajdź fakty w # dokumentach} other {Znajdź fakty w # dokumentu}}"
     },
     "factTier": {
       "testimony": {

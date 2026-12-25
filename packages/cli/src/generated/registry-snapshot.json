@@ -12569,6 +12569,24 @@
           ],
           "description": "Description for creation in list_id"
         },
+        "occurred_on": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "ISO YYYY-MM-DD"
+            },
+            "precision": {
+              "enum": ["day", "month", "year"],
+              "type": "string",
+              "description": "Known part of the date"
+            }
+          },
+          "required": ["date", "precision"],
+          "additionalProperties": false,
+          "description": "When a fact or event created in list_id happened, as precisely as it is known"
+        },
         "due_date": {
           "anyOf": [
             {

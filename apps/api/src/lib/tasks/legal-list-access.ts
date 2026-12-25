@@ -12,6 +12,7 @@ const LIST_PLACEMENT_FIELDS = [
   "listSectionId",
   "listPosition",
   "listDescription",
+  "occurredOn",
 ] as const;
 
 const taskInputUsesLegalLists = (body: unknown): boolean =>
@@ -78,6 +79,7 @@ export const projectNativeTaskListInput = (
   delete properties["list_id"];
   delete properties["list_section_id"];
   delete properties["description"];
+  delete properties["occurred_on"];
   if (properties["item_type"] !== undefined) {
     properties["item_type"] = { type: "string", enum: ["task"] };
   }
@@ -90,6 +92,6 @@ export const nativeTaskInputUsesLegalLists = (args: unknown): boolean =>
     args["item_type"] !== null &&
     args["item_type"] !== "task") ||
     args["description"] !== undefined ||
-    ["list_id", "list_section_id"].some(
+    ["list_id", "list_section_id", "occurred_on"].some(
       (field) => args[field] !== undefined && args[field] !== null,
     ));

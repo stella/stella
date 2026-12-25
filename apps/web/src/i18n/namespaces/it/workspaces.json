@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Nessun membro corrispondente"
     },
     "lists": {
-      "alreadyVerified": "Questo elemento è già verificato.",
-      "selectColumnToAdd": "Seleziona una colonna da aggiungere."
+      "addColumn": "Aggiungi una colonna",
+      "addDate": "Aggiungi una data",
+      "addDocument": "Aggiungi il documento",
+      "addEntry": "Aggiungi voce",
+      "addSection": "Aggiungi una sezione",
+      "archived": "Elenco archiviato",
+      "changeFailed": "Impossibile modificare l’elenco",
+      "checked": "Verificato da",
+      "dates": {
+        "due": "Scade il {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Impossibile salvare la data"
+      },
+      "emptySection": "Qui non ci sono ancora voci",
+      "entries": "{count, plural, one {# voce} many {# di voci} other {# voci}}",
+      "entriesChecked": "{checked, number} di {count, number} verificate",
+      "fillIn": "Compila dai documenti",
+      "markChecked": "Segna come verificato",
+      "newList": "Nuovo elenco",
+      "otherEntries": "Altre voci",
+      "proofAndHistory": "Prove e cronologia",
+      "section": "Scegli una sezione",
+      "selectColumnToAdd": "Seleziona una colonna da aggiungere.",
+      "start": {
+        "description": "Ogni voce può rimandare alla pagina che la dimostra.",
+        "facts": {
+          "description": "stella può trovarli nei suoi documenti",
+          "name": "Fatti del caso",
+          "title": "I fatti e le loro prove"
+        },
+        "open": {
+          "description": "Un elenco vuoto per qualsiasi tipo di voce",
+          "title": "Qualcos’altro"
+        },
+        "questions": {
+          "description": "Ciò che resta da scoprire",
+          "title": "Questioni aperte"
+        },
+        "requirements": {
+          "description": "Per una due diligence o un closing",
+          "name": "Requisiti",
+          "title": "Requisiti da verificare"
+        },
+        "timeline": {
+          "description": "Il caso come linea del tempo",
+          "name": "Linea del tempo",
+          "title": "Che cosa è successo e quando"
+        },
+        "title": "Di cosa vuole tenere traccia?"
+      }
     },
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",

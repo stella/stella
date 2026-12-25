@@ -63,9 +63,31 @@ const LIST = {
   id: LIST_ID,
   name: "Closing steps",
   description: null,
+  purpose: "open",
   status: "active",
   createdAt: SAVED_AT,
   updatedAt: SAVED_AT,
+};
+
+const ITEM = {
+  id: ITEM_ID,
+  name: "Signing",
+  itemType: "fact",
+  status: "open",
+  priority: "none",
+  description: null,
+  dueDate: null,
+  sectionId: null,
+  position: 0,
+  customFields: [
+    {
+      propertyId: PROPERTY_ID,
+      content: { type: "text", version: 1, value: "Signed in Prague" },
+    },
+  ],
+  factDetails: null,
+  firstSource: null,
+  verified: null,
 };
 
 let columnName = "Counterparty";
@@ -96,10 +118,11 @@ globalThis.fetch = Object.assign(
         ],
       });
     }
-    if (
-      pathname.endsWith(`/${LIST_ID}/items`) ||
-      pathname.endsWith(`/${LIST_ID}/generations`)
-    ) {
+    if (pathname.endsWith(`/${LIST_ID}/items`)) {
+      // One page of several, so the heading can only count what the list says.
+      return Response.json({ items: [ITEM], nextCursor: "next-page" });
+    }
+    if (pathname.endsWith(`/${LIST_ID}/generations`)) {
       return Response.json({ items: [], nextCursor: null });
     }
     if (method === "DELETE" && pathname.endsWith(`/entities/${WORKSPACE_ID}`)) {
@@ -107,7 +130,18 @@ globalThis.fetch = Object.assign(
       return Response.json({ success: true });
     }
     if (pathname.endsWith(`/properties/${WORKSPACE_ID}`)) {
-      return Response.json([]);
+      return Response.json([
+        {
+          id: PROPERTY_ID,
+          workspaceId: WORKSPACE_ID,
+          name: columnName,
+          status: "fresh",
+          content: { type: "text", version: 1 },
+          tool: { type: "manual-input", version: 1, dependencies: [] },
+          system: false,
+          createdAt: SAVED_AT,
+        },
+      ]);
     }
     return panic("Unexpected lists page request", { method, pathname });
   },
@@ -232,19 +266,24 @@ const mountLists = async () => {
 
 test("a list's column shows its new name after a colleague renames it", async () => {
   const { changedElsewhere } = await mountLists();
-  await screen.findByRole("columnheader", { name: "Counterparty" });
+  await waitFor(() =>
+    expect(screen.queryAllByText("Counterparty").length).toBe(1),
+  );
   columnName = "Other party";
   await changedElsewhere(RESOURCE_TYPE.PROPERTY);
-  await screen.findByRole("columnheader", { name: "Other party" });
+  await waitFor(() =>
+    expect(screen.queryAllByText("Other party").length).toBe(1),
+  );
+  expect(screen.queryAllByText("Counterparty").length).toBe(0);
   expect(detailReads).toBe(2);
 });
 
 test("a list's item count follows an item deleted elsewhere in the matter", async () => {
   const { changedElsewhere } = await mountLists();
-  await screen.findByText("7");
+  await screen.findByText("7 entries in all");
   itemCount = 6;
   await changedElsewhere(RESOURCE_TYPE.ENTITY);
-  await screen.findByText("6");
+  await screen.findByText("6 entries in all");
   await waitFor(() => expect(detailReads).toBe(2));
 });
 
@@ -256,11 +295,11 @@ test("a list's item count follows an item the person deletes", async () => {
   });
   try {
     await mountLists();
-    await screen.findByText("7");
+    await screen.findByText("7 entries in all");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: DELETE_ITEM }));
     });
-    await screen.findByText("6");
+    await screen.findByText("6 entries in all");
     expect(detailReads).toBe(2);
   } finally {
     toast.mockRestore();

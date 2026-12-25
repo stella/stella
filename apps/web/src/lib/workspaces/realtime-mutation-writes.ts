@@ -1487,6 +1487,16 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/workspaces/:workspaceId/recording-transcriptions/runs",
     },
   ],
+  updateList: [
+    { type: "handler-route", method: "PATCH", route: "/lists/:workspaceId" },
+  ],
+  updateListItem: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/lists/:workspaceId/items",
+    },
+  ],
   createListItemSource: [
     {
       type: "handler-route",

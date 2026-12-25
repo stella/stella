@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Aucun membre correspondant"
     },
     "lists": {
-      "alreadyVerified": "Cet élément a déjà été vérifié.",
-      "selectColumnToAdd": "Sélectionnez une colonne à ajouter."
+      "addColumn": "Ajouter une colonne",
+      "addDate": "Ajouter une date",
+      "addDocument": "Ajouter le document",
+      "addEntry": "Ajouter une entrée",
+      "addSection": "Ajouter une section",
+      "archived": "Liste archivée",
+      "changeFailed": "Impossible de modifier la liste",
+      "checked": "Vérifié par",
+      "dates": {
+        "due": "Échéance le {date}",
+        "happened": "Date : {date}",
+        "saveFailed": "Impossible d’enregistrer la date"
+      },
+      "emptySection": "Aucune entrée ici pour l’instant",
+      "entries": "{count, plural, one {# entrée} many {# d’entrées} other {# entrées}}",
+      "entriesChecked": "{checked, number} sur {count, number} vérifiées",
+      "fillIn": "Remplir à partir de documents",
+      "markChecked": "Marquer comme vérifié",
+      "newList": "Nouvelle liste",
+      "otherEntries": "Autres entrées",
+      "proofAndHistory": "Preuves et historique",
+      "section": "Choisir une section",
+      "selectColumnToAdd": "Sélectionnez une colonne à ajouter.",
+      "start": {
+        "description": "Chaque entrée peut renvoyer à la page qui la prouve.",
+        "facts": {
+          "description": "stella peut les trouver dans vos documents",
+          "name": "Faits de l’affaire",
+          "title": "Les faits et leurs preuves"
+        },
+        "open": {
+          "description": "Une liste vide pour tout type d’entrée",
+          "title": "Autre chose"
+        },
+        "questions": {
+          "description": "Ce qu’il vous reste à découvrir",
+          "title": "Questions ouvertes"
+        },
+        "requirements": {
+          "description": "Pour une due diligence ou un closing",
+          "name": "Exigences",
+          "title": "Exigences à vérifier"
+        },
+        "timeline": {
+          "description": "L’affaire sous forme de chronologie",
+          "name": "Chronologie",
+          "title": "Ce qui s’est passé et quand"
+        },
+        "title": "Que souhaitez-vous suivre ?"
+      }
     },
     "matterInfo": "Informations sur le dossier",
     "mattersCount": "{count, plural, one {# dossier} other {# dossiers} many {# dossiers}}",

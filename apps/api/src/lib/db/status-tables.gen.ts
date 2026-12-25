@@ -599,6 +599,7 @@ export const ENUM_COLUMNS = {
   legal_list_verification_blocks: ["entity_feature_gate", "kind"],
   legal_list_verification_read_receipts: ["entity_feature_gate"],
   legal_list_verification_runs: ["entity_feature_gate", "error_code"],
+  legal_lists: ["purpose"],
   legal_reader_annotations: [
     "color",
     "kind",

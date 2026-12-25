@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Žádní odpovídající členové"
     },
     "lists": {
-      "alreadyVerified": "Tato položka už byla ověřena.",
-      "selectColumnToAdd": "Vyberte sloupec, který chcete přidat."
+      "addColumn": "Přidat sloupec",
+      "addDate": "Přidat datum",
+      "addDocument": "Přidat dokument",
+      "addEntry": "Přidat položku",
+      "addSection": "Přidat oddíl",
+      "archived": "Seznam archivován",
+      "changeFailed": "Seznam se nepodařilo změnit",
+      "checked": "Zkontroloval(a)",
+      "dates": {
+        "due": "Termín {date}",
+        "happened": "Datum: {date}",
+        "saveFailed": "Datum se nepodařilo uložit"
+      },
+      "emptySection": "Zatím tu nejsou žádné záznamy",
+      "entries": "{count, plural, one {# položka} few {# položky} many {# položky} other {# položek}}",
+      "entriesChecked": "Zkontrolováno {checked, number} z {count, number}",
+      "fillIn": "Doplnit z dokumentů",
+      "markChecked": "Označit jako zkontrolované",
+      "newList": "Nový seznam",
+      "otherEntries": "Ostatní položky",
+      "proofAndHistory": "Doklady a historie",
+      "section": "Vyberte oddíl",
+      "selectColumnToAdd": "Vyberte sloupec, který chcete přidat.",
+      "start": {
+        "description": "Každá položka může odkazovat na stránku, která ji dokládá.",
+        "facts": {
+          "description": "stella je umí najít ve vašich dokumentech",
+          "name": "Fakta případu",
+          "title": "Fakta a jejich doložení"
+        },
+        "open": {
+          "description": "Prázdný seznam pro jakékoli položky",
+          "title": "Něco jiného"
+        },
+        "questions": {
+          "description": "Co ještě potřebujete zjistit",
+          "title": "Otevřené otázky"
+        },
+        "requirements": {
+          "description": "Pro due diligence nebo closing",
+          "name": "Požadavky",
+          "title": "Požadavky ke kontrole"
+        },
+        "timeline": {
+          "description": "Případ na časové ose",
+          "name": "Časová osa",
+          "title": "Co se stalo a kdy"
+        },
+        "title": "Co chcete sledovat?"
+      }
     },
     "matterInfo": "Informace o spisu",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisů} many {# spisu}}",
