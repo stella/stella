@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-recording-transcript",
+    "file": "apps/api/src/lib/recording-transcription/run-queue.ts",
+    "search": "      if (piece.speech) {",
+    "replace": "      if (piece.speech && piece.index !== 1) {",
+    "expect": "every piece is written once"
+  },
+  {
+    "tag": "@core-recording-transcript",
+    "file": "apps/web/src/components/inspector/transcribe-recording.tsx",
+    "search": "\"Idempotency-Key\": replayRequest.headers[\"Idempotency-Key\"],",
+    "replace": "\"Idempotency-Key\": `${replayRequest.headers[\"Idempotency-Key\"]}-${Date.now()}`,",
+    "expect": "the retry repeats the same start"
+  },
+  {
+    "tag": "@core-recording-transcript",
+    "file": "apps/web/src/components/chat/chat-dictation-audio.ts",
+    "search": "const text = result.value.data.text.trim();",
+    "replace": "const text = result.value.data.text.trim().split(\". \").at(-1) ?? \"\";",
+    "expect": "everything said is in the message"
+  }
+]
