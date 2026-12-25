@@ -149,8 +149,6 @@
   "apps/web/src/features/sso/sso-api.ts#lookupSsoProviders POST /v1/auth/sso/discover": 1,
   "apps/web/src/i18n/client-document-locale.ts#updateProfileLocale POST /update-user": 1,
   "apps/web/src/lib/account/mcp-handoff.ts#redeem POST /mcp-handoff/redeem": 1,
-  "apps/web/src/lib/api.ts#module POST /public/email-unsubscribe/:": 1,
-  "apps/web/src/lib/api.ts#module POST /public/invoice-links/download": 1,
   "apps/web/src/lib/api.ts#module POST /public/invoice-links/view": 1,
   "apps/web/src/lib/api.ts#module POST /v1/chat/threads/:/connectors/:": 1,
   "apps/web/src/lib/api.ts#module POST /v1/mcp/connectors/:/connect": 1,
