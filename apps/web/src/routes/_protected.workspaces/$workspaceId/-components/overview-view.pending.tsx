@@ -1,29 +1,41 @@
 import { FaceLabelPending } from "@stll/ui/control-face";
-import { Heading } from "@stll/ui/heading";
-
-import { OverviewFactsPending } from "@/components/overview-facts.pending";
+import {
+  List,
+  ListGroup,
+  ListGroupHeader,
+  ListGroupHeading,
+  ListGroupTitlePending,
+  ListItemSkeleton,
+} from "@stll/ui/list-shell";
 
 /** The overview's page: its own scroll column, sized to the view's body. */
 export const OVERVIEW_VIEW_CLASS =
-  "@container flex flex-1 flex-col gap-8 overflow-y-auto px-4 py-6 tabular-nums sm:px-8 sm:py-8";
+  "@container/overview flex flex-1 flex-col gap-8 overflow-y-auto px-4 py-6 tabular-nums sm:px-8 sm:py-8";
+
+export const OVERVIEW_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-8";
+
+/** The hours stand beside the work once there is room for both. */
+export const OVERVIEW_GRID_WITH_TIME_CLASS =
+  "@4xl/overview:grid-cols-[minmax(0,1fr)_22rem] items-start";
 
 /**
- * The overview before its data: the line of facts and the agenda's leading
- * line. What stands below depends on reads still in flight, so it joins once
- * they load and nothing above it moves.
+ * The overview before its data: the agenda's list. What stands beside and
+ * below it depends on reads still in flight, so it joins once they load.
  */
 export const OverviewViewPending = () => (
   <div aria-hidden="true" className={OVERVIEW_VIEW_CLASS}>
-    <OverviewFactsPending />
-    <div>
-      <div className="mb-2 flex h-7 items-center">
-        <Heading level={2} variant="label">
-          <FaceLabelPending className="w-28" />
-        </Heading>
-      </div>
-      <Heading level={3} variant="title">
-        <FaceLabelPending className="w-64" />
-      </Heading>
-    </div>
+    <ListGroup>
+      <ListGroupHeader>
+        <ListGroupHeading>
+          <ListGroupTitlePending />
+        </ListGroupHeading>
+        <FaceLabelPending className="h-7 w-14" />
+      </ListGroupHeader>
+      <List>
+        {[0, 1, 2].map((index) => (
+          <ListItemSkeleton index={index} key={index} media trailing="text" />
+        ))}
+      </List>
+    </ListGroup>
   </div>
 );

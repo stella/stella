@@ -5,19 +5,28 @@ import { UploadIcon } from "@stll/ui/icons";
 import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 
 import { useTrailEndsAtMatter } from "@/components/breadcrumbs/use-trail-ends-at-matter";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import type { MatterTarget } from "@/components/workspaces/matter-context-menu";
+import { MatterHeaderMenu } from "@/components/workspaces/matter-header-menu";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
 
-/**
- * The matter's upload action, published into the app header so it is one
- * click away from every matter tab (overview, table, files, correspondence).
- * An open document owns the header instead, so the action steps out there.
- */
-export const MatterUploadAction = ({
-  workspaceId,
-}: {
+type MatterHeaderActionsProps = {
+  /** Absent until the matter has been read. */
+  matter: MatterTarget | undefined;
   workspaceId: string;
-}) => {
+};
+
+/**
+ * The matter's actions, published into the app header so they are at hand on
+ * every matter tab (overview, table, files, correspondence): the upload, then
+ * one menu with everything else. An open document owns the header instead, so
+ * they step out there.
+ */
+export const MatterHeaderActions = ({
+  matter,
+  workspaceId,
+}: MatterHeaderActionsProps) => {
   const t = useTranslations("workspaces");
   const [, createFileEntities] = useCreateFileEntities(workspaceId);
   const label = t("uploadDocuments");
@@ -42,6 +51,18 @@ export const MatterUploadAction = ({
           });
         }}
       />
+      {matter !== undefined && (
+        <MatterHeaderMenu
+          matter={matter}
+          onOpenInfo={() =>
+            useInspectorTabsStore.getState().openMatter({
+              workspaceId,
+              label: matter.name,
+              color: matter.color,
+            })
+          }
+        />
+      )}
     </ChromeHeaderActions>
   );
 };

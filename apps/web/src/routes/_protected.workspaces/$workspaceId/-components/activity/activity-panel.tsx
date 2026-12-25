@@ -180,6 +180,10 @@ const advancedFilterCount = (filters: MatterActivityFilters) =>
     filters.toExclusive !== null,
   ].filter(Boolean).length;
 
+/** As tall with its controls as without them, so nothing below moves. */
+const ACTIVITY_HEADING_ROW_CLASS =
+  "mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2 ps-1";
+
 const ActivityHeading = () => {
   const t = useTranslations();
   return (
@@ -194,7 +198,7 @@ export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => (
     <Suspense
       fallback={
         <>
-          <div className="mb-3">
+          <div className={ACTIVITY_HEADING_ROW_CLASS}>
             <ActivityHeading />
           </div>
           <ActivityTimelineSkeleton />
@@ -217,7 +221,7 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
     toMatterActivityDatePickerValues(filters);
   const isFilterPending = filters !== deferredFilters;
   const heading = (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className={ACTIVITY_HEADING_ROW_CLASS}>
       <ActivityHeading />
       <div className="flex flex-wrap items-center justify-end gap-1.5">
         <ActivityAdvancedFilters
@@ -253,7 +257,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
             className="h-7 gap-1.5 [@media(any-pointer:coarse)]:h-11"
             render={<Button size="sm" variant="ghost" />}
           >
-            <ListFilterIcon className="size-3.5" />
             {t(categoryLabelKeys[filters.category])}
             <ChevronDownIcon className="size-3" />
           </MenuTrigger>
@@ -638,10 +641,14 @@ const ActivityTimeline = ({
   ) {
     return (
       <>
-        <ActivityHeading />
-        <p className="text-muted-foreground mt-2 text-sm">
-          {t("workspaces.overview.activity.empty")}
-        </p>
+        <div className={ACTIVITY_HEADING_ROW_CLASS}>
+          <ActivityHeading />
+        </div>
+        <div className={ACTIVITY_SURFACE_CLASS}>
+          <p className="text-muted-foreground px-4 py-4 text-sm">
+            {t("workspaces.overview.activity.empty")}
+          </p>
+        </div>
       </>
     );
   }
@@ -708,7 +715,10 @@ const ActivityTimeline = ({
     activityContent = (
       <div>
         {days.map((dayGroups) => (
-          <div key={activityDayKey(dayGroups[0].items[0].activityAt)}>
+          <div
+            className="[&:first-child>time]:border-t-0"
+            key={activityDayKey(dayGroups[0].items[0].activityAt)}
+          >
             <TimelineDateMarker activityAt={dayGroups[0].items[0].activityAt} />
             {dayGroups.map((group) => (
               <ActivityRunRow
@@ -736,6 +746,7 @@ const ActivityTimeline = ({
       <div
         aria-busy={isFilterPending}
         className={cn(
+          ACTIVITY_SURFACE_CLASS,
           isFilterPending
             ? "opacity-60 transition-opacity duration-150"
             : "opacity-100 transition-opacity duration-150",
@@ -821,13 +832,17 @@ const ActivityLoadSentinel = ({
   );
 };
 
+/** The surface the days stand on, as the page's lists have it. */
+const ACTIVITY_SURFACE_CLASS =
+  "bg-background ring-border overflow-hidden rounded-xl shadow-xs/5 ring-1";
+
 /** A row: when, then what happened. */
-const ACTIVITY_ROW_CLASS = "grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3";
+const ACTIVITY_ROW_CLASS = "grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 px-4";
 
 const ACTIVITY_SKELETON_WIDTHS = ["w-24", "w-32", "w-28", "w-36"] as const;
 
 const ActivityTimelineSkeleton = () => (
-  <div aria-hidden="true">
+  <div aria-hidden="true" className={ACTIVITY_SURFACE_CLASS}>
     <div className="py-2">
       {ACTIVITY_SKELETON_WIDTHS.slice(0, 3).map((width) => (
         <div className={cn(ACTIVITY_ROW_CLASS, "min-h-14 py-2.5")} key={width}>
@@ -903,7 +918,7 @@ const TimelineDateMarker = ({ activityAt }: { activityAt: string }) => {
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
     <time
-      className="text-muted-foreground block border-b pt-4 pb-1.5 text-xs tabular-nums"
+      className="bg-muted/50 text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
       dateTime={activityAt}
     >
       {format.dateTime(timestamp, { dateStyle: "long" })}
