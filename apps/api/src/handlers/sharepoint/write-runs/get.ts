@@ -82,8 +82,6 @@ const UNPROJECTED_RUN_COLUMNS = [
   "heartbeatAt",
   // Which members may see the row; the database applies it.
   "entityFeatureGate",
-  "entityFeatureWorkspaceIds",
-  "entityFeatureOrganizationIds",
 ] as const satisfies readonly (keyof RunRow)[];
 
 true satisfies UnprojectedColumns<

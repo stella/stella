@@ -8,8 +8,6 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- entity_feature_gate_registry migration that follows.
 CREATE TABLE "sharepoint_write_runs" (
 	"entity_feature_gate" text DEFAULT 'pending' NOT NULL,
-	"entity_feature_workspace_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
-	"entity_feature_organization_ids" text[] DEFAULT '{}'::text[] NOT NULL,
 	"id" uuid PRIMARY KEY,
 	"organization_id" varchar(128) NOT NULL,
 	"workspace_id" uuid NOT NULL,
@@ -52,6 +50,7 @@ CREATE INDEX "sharepoint_write_runs_finished_idx" ON "sharepoint_write_runs" ("f
 ALTER TABLE "sharepoint_write_runs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "sharepoint_write_runs" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "sharepoint_write_runs" TO stella;--> statement-breakpoint
+CREATE POLICY "sharepoint_write_runs_owner" ON "sharepoint_write_runs" AS PERMISSIVE FOR ALL TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.sharepoint_write_runs'::regclass)) WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.sharepoint_write_runs'::regclass));--> statement-breakpoint
 CREATE POLICY "sharepoint_write_runs_workspace_select" ON "sharepoint_write_runs" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   CASE
   WHEN workspace_id = ANY(

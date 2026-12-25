@@ -17,6 +17,7 @@ import {
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
 
+const API_ROOT = path.resolve(import.meta.dir, "../..");
 const STAND_IN_PRELOAD = "./src/dev/register-local-microsoft.ts";
 const FETCH_PRELOAD = "./src/tests/local-stack-fetch.ts";
 const WITH_STAND_IN = ["--preload", STAND_IN_PRELOAD] as const;
@@ -53,8 +54,11 @@ let spies: ReturnType<typeof spyOnRequests>;
 beforeAll(async () => {
   spies = spyOnRequests();
   process.execArgv.push("--preload", FETCH_PRELOAD);
-  // The preload keeps the requests it finds, here the spies, to send with.
-  await import("@/api/dev/register-local-microsoft");
+  // The preload keeps the requests it finds, here the spies, to send with. A
+  // name of its own loads it again when the file is repeated in one process.
+  await import(
+    `${path.resolve(API_ROOT, STAND_IN_PRELOAD)}?run=${Bun.randomUUIDv7()}`
+  );
   process.execArgv.splice(-2);
 });
 
@@ -219,7 +223,7 @@ const runWithPreload = (
 ) =>
   Bun.spawnSync({
     cmd: [process.execPath, "--no-env-file", ...preloads, "-e", script],
-    cwd: path.resolve(import.meta.dir, "../.."),
+    cwd: API_ROOT,
     env: { ...process.env, ...mode },
   });
 

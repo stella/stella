@@ -1229,7 +1229,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
-    reads: "unmeasured",
+    reads: { budget: "scheduled.sharepoint.reconcileWriteRuns" },
   },
   {
     description:

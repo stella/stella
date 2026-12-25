@@ -17,12 +17,13 @@ import entry15 from "./legislation.backfillExpressionIds.fiveMinute";
 import entry16 from "./library.recountUsage.minute";
 import entry17 from "./referenceRates.refresh.sixHourly";
 import entry18 from "./requests.sweepReceipts.hourly";
-import entry19 from "./sharepoint.syncPoll.everyFiveMinutes";
-import entry20 from "./skillBlindTests.reconcileQueuedRuns.fiveMinute";
-import entry21 from "./skillBlindTests.sweepExpired.hourly";
-import entry22 from "./softLaw.sync.daily";
-import entry23 from "./usage.eraseHostedCustomers.minute";
-import entry24 from "./usage.reconcilePolicySeeds.hourly";
+import entry19 from "./sharepoint.reconcileWriteRuns.fiveMinute";
+import entry20 from "./sharepoint.syncPoll.everyFiveMinutes";
+import entry21 from "./skillBlindTests.reconcileQueuedRuns.fiveMinute";
+import entry22 from "./skillBlindTests.sweepExpired.hourly";
+import entry23 from "./softLaw.sync.daily";
+import entry24 from "./usage.eraseHostedCustomers.minute";
+import entry25 from "./usage.reconcilePolicySeeds.hourly";
 
 export default {
   "agentSkills.cleanOriginalObjects.oneMinute": entry0,
@@ -44,10 +45,11 @@ export default {
   "library.recountUsage.minute": entry16,
   "referenceRates.refresh.sixHourly": entry17,
   "requests.sweepReceipts.hourly": entry18,
-  "sharepoint.syncPoll.everyFiveMinutes": entry19,
-  "skillBlindTests.reconcileQueuedRuns.fiveMinute": entry20,
-  "skillBlindTests.sweepExpired.hourly": entry21,
-  "softLaw.sync.daily": entry22,
-  "usage.eraseHostedCustomers.minute": entry23,
-  "usage.reconcilePolicySeeds.hourly": entry24,
+  "sharepoint.reconcileWriteRuns.fiveMinute": entry19,
+  "sharepoint.syncPoll.everyFiveMinutes": entry20,
+  "skillBlindTests.reconcileQueuedRuns.fiveMinute": entry21,
+  "skillBlindTests.sweepExpired.hourly": entry22,
+  "softLaw.sync.daily": entry23,
+  "usage.eraseHostedCustomers.minute": entry24,
+  "usage.reconcilePolicySeeds.hourly": entry25,
 } as const;

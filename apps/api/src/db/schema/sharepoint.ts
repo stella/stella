@@ -181,6 +181,12 @@ const sharepointFileLinksOwner = sql.raw(
   `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.sharepoint_file_links'::regclass)`,
 );
 
+// The reconcile sweep reads and closes runs of every organization as the
+// table owner; a run's worker acts in its member's scoped transaction.
+const sharepointWriteRunsOwner = sql.raw(
+  `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.sharepoint_write_runs'::regclass)`,
+);
+
 // One matter document imported from one SharePoint drive item: which item it
 // is, and the remote version the document last took from it. The import
 // writes the row in the transaction that writes the document or version, so
@@ -665,8 +671,6 @@ export const sharepointWriteRuns = p.pgTable(
   "sharepoint_write_runs",
   {
     ...entityFeatureGateColumns(),
-    ...entityFeatureWorkspaceGateColumns(),
-    ...entityFeatureOrganizationGateColumns(),
     id: pUuid<"sharepointWriteRun">().primaryKey(),
     organizationId: safeOrganizationId("organization_id")
       .notNull()
@@ -849,6 +853,12 @@ export const sharepointWriteRuns = p.pgTable(
           ],
         },
       },
+    }),
+    p.pgPolicy("sharepoint_write_runs_owner", {
+      for: "all",
+      to: "public",
+      using: sharepointWriteRunsOwner,
+      withCheck: sharepointWriteRunsOwner,
     }),
     ...wsOrganizationPolicies("sharepoint_write_runs", {
       columns: table,

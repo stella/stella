@@ -235,12 +235,6 @@
     }
   },
   {
-    "id": "job:sharepoint.reconcileWriteRuns.fiveMinute",
-    "reason": {
-      "type": "tenant-unmeasured"
-    }
-  },
-  {
     "id": "job:styleSets.reconcilePackageCleanups.fiveMinute",
     "reason": {
       "type": "tenant-unmeasured"

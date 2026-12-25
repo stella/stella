@@ -12,7 +12,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 
 import {
@@ -598,6 +598,70 @@ describe("runs no worker drives", () => {
     expect(Result.isOk(swept)).toBe(true);
     expect(added).toEqual([{ runId: queued, userId: ids.userA1 }]);
   });
+});
+
+test("the sweep reaches every run where the table's owner is an ordinary role", async () => {
+  const entityId = await seedUnpushedDocument();
+  const unstarted = await seedRun({
+    entityId,
+    createdAt: minutesAgo(MINUTES_PER_HOUR + 1),
+  });
+  await seedRun({
+    entityId,
+    status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+    outcome: SHAREPOINT_WRITE_RUN_OUTCOME.pushed,
+    startedAt: minutesAgo(31 * MINUTES_PER_DAY),
+    finishedAt: minutesAgo(31 * MINUTES_PER_DAY),
+  });
+  const role = sql.identifier("sharepoint_write_run_owner");
+
+  const swept: object[] = [];
+  const outcome = await Result.tryPromise({
+    try: async () =>
+      await testDb.transaction(async (tx) => {
+        await tx.execute(
+          sql`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS`,
+        );
+        await tx.execute(
+          sql`ALTER TABLE public.sharepoint_write_runs OWNER TO ${role}`,
+        );
+        // As the migration leaves it; the test schema carries only policies.
+        await tx.execute(
+          sql`ALTER TABLE public.sharepoint_write_runs FORCE ROW LEVEL SECURITY`,
+        );
+        await tx.execute(sql`SET LOCAL ROLE ${role}`);
+        // The sweep's own transactions nest under this one.
+        const db = asTestRaw<SchedulerTaskContext["db"]>({
+          select: tx.select.bind(tx),
+          transaction: tx.transaction.bind(tx),
+        });
+        swept.push({
+          closed: await sharepointWriteRunQueue.reconcileStuck({ db }),
+          deleted: await sharepointWriteRunQueue.deleteEnded?.({ db }),
+          left: await tx
+            .select({
+              id: sharepointWriteRuns.id,
+              status: sharepointWriteRuns.status,
+            })
+            .from(sharepointWriteRuns)
+            .where(eq(sharepointWriteRuns.entityId, entityId)),
+        });
+        // Takes the role and its ownership out again.
+        tx.rollback();
+      }),
+    catch: (error) => error,
+  });
+
+  expect(Result.isError(outcome) ? outcome.error : null).toBeInstanceOf(
+    TransactionRollbackError,
+  );
+  expect(swept).toEqual([
+    {
+      closed: 1,
+      deleted: 1,
+      left: [{ id: unstarted, status: SHAREPOINT_WRITE_RUN_STATUS.refused }],
+    },
+  ]);
 });
 
 test("ended runs are deleted after thirty days, and none that still goes on", async () => {
