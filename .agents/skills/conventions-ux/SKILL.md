@@ -160,6 +160,13 @@ first level they take in at a glance, and it is short.
   apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts,
   apps/web/e2e/specs/onboarding.spec.ts,
   apps/outlook/e2e/sign-in.spec.ts]
+- **A bar of actions ends with the main button.** In a dialog, a setup step
+  or the bar under a panel, the main button stands last, at the end of the
+  row (the right in English), and quieter actions stand before it. The start
+  of the bar says where the person is: "1 of 6" with its arrows, or how far
+  a run has come. The bar's component sets the places, so no screen orders
+  them itself (`ReviewPage`, `DialogFooter`, `SetupFooter`). [test:
+  apps/web/src/components/inspector/review-page.dom.test.tsx]
 - **A setup step asks one thing.** Each choice is a title and one short
   line; an answer that is not offered says why on that line. Controls show
   only inside the choice that was made, and extras, such as a second key,

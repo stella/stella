@@ -981,20 +981,26 @@ export const recentPlaybooksOptions = (
   organizationId: string,
   userId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.recent(organizationId, userId, {
-      limit: RECENT_PLAYBOOKS_LIMIT,
-    }),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.recent.get({
-        query: { limit: RECENT_PLAYBOOKS_LIMIT },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.playbooks.recent(organizationId, userId, {
+        limit: RECENT_PLAYBOOKS_LIMIT,
+      }),
+      queryFn: async ({ signal }) => {
+        const response = await api.playbooks.recent.get({
+          query: { limit: RECENT_PLAYBOOKS_LIMIT },
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.PLAYBOOK],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Org-owned document-type taxonomy, used to scope a playbook to a document type
 // in the editor. Root-scoped API (keyed off the active org); keyed by org so a

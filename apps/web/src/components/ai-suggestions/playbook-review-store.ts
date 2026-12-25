@@ -100,6 +100,8 @@ export type ReviewProposal = {
 export type DocumentReviewSession = {
   status: ReviewStatus;
   setup: ReviewSetup | null;
+  /** How the setup was started, so a retry starts it the same way. */
+  startMode: ReviewStartMode;
   error: string | null;
   /** The durable run this facet tracks, or `null` while none has started. */
   runId: string | null;
@@ -230,6 +232,7 @@ type Actions = {
 const blankSession = (): DocumentReviewSession => ({
   status: "idle",
   setup: null,
+  startMode: REVIEW_START_MODE.immediate,
   error: null,
   runId: null,
   restore: "allowed",
@@ -381,6 +384,7 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
             ...blankSession(),
             status: "proposing-positions",
             setup,
+            startMode,
             requestId,
             positions: seededPositions,
             proposal: {
