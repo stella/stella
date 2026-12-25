@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-clause-restore",
+    "file": "apps/api/src/handlers/clauses/versions/restore.ts",
+    "search": "const restoredBody = version.body;",
+    "replace": "const restoredBody = locked.body;",
+    "expect": "the earlier wording stands again"
+  },
+  {
+    "tag": "@core-clause-library",
+    "file": "apps/web/src/routes/knowledge/-components/clause-form-dialog.tsx",
+    "search": "...(categoryId && { categoryId }),",
+    "replace": "",
+    "expect": "the clause is filed in its category"
+  },
+  {
+    "tag": "@core-template-new",
+    "file": "apps/web/src/routes/knowledge/-components/template-list.tsx",
+    "search": ": toSafeId<\"templateCategory\">(categoryId),",
+    "replace": ": null,",
+    "expect": "the template is filed in its category"
+  },
+  {
+    "tag": "@core-template-parts",
+    "file": "apps/api/src/lib/template-clause-links.ts",
+    "search": "        .set({ slotName })\n",
+    "replace": "        .set({ slotName: link.slotName })\n",
+    "expect": "the clause follows its slot to the new name"
+  },
+  {
+    "tag": "@core-house-templates",
+    "file": "apps/api/src/handlers/style-sets/from-editor/update.ts",
+    "search": "            body.settings,\n",
+    "replace": "            source.settings,\n",
+    "expect": "the style set keeps its changed margin"
+  }
+]
