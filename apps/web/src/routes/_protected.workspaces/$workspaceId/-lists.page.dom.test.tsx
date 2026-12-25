@@ -82,7 +82,7 @@ const ITEM = {
   customFields: [
     {
       propertyId: PROPERTY_ID,
-      content: { type: "text", version: 1, value: "Acme" },
+      content: { type: "text", version: 1, value: "Signed in Prague" },
     },
   ],
   factDetails: null,
