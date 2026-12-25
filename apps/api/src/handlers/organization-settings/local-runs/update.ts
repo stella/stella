@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_LOCAL_RUN_APPROVAL_CEILINGS } from "@stll/api-contract/chat-run-target";
 
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { updateLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
@@ -19,6 +20,7 @@ const config = {
     "administrator's is refused with version_conflict. Changes are audited.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   // An agent that could change this could raise its own ceiling.
   mcp: { type: "internal", reason: "agent_autonomy_ceiling" },
   body: v.strictObject({

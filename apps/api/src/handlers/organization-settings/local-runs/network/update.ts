@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { localRunNetworkPolicySchema } from "@stll/api-contract/local-run-network";
 
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { updateLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
@@ -23,6 +24,7 @@ const config = {
     "refused with version_conflict. Changes are audited.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   // An agent that could change this could lift its own limit.
   mcp: { type: "internal", reason: "agent_autonomy_ceiling" },
   body: v.strictObject({ policy: localRunNetworkPolicySchema }),

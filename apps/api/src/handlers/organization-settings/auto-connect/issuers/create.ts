@@ -4,6 +4,7 @@ import { addAutoConnectIssuerBodySchema } from "@stll/api-contract/auto-connect"
 
 import { trustOrgAutoConnectIssuer } from "@/api/db/root";
 import { mapAutoConnectIssuerError } from "@/api/handlers/organization-settings/auto-connect/error-map";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
@@ -14,6 +15,7 @@ const config = {
     "Trust a Claude organization's issuer, so its members connect Claude to stella without signing in and without the organization's SSO and two-factor checks.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   mcp: { type: "internal", reason: "auth_plumbing" },
   body: addAutoConnectIssuerBodySchema,
   aggregateMutation: {

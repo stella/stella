@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { organizationSettings } from "@/api/db/schema";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -34,6 +35,7 @@ const config = {
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   mcp: { type: "internal", reason: "provider_secret" },
   body: updateWebSearchKeyBody,
 } satisfies HandlerConfig;

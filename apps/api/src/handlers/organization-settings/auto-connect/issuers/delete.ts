@@ -4,6 +4,7 @@ import { autoConnectIssuerParamsSchema } from "@stll/api-contract/auto-connect";
 
 import { removeOrgAutoConnectIssuer } from "@/api/db/root";
 import { mapAutoConnectIssuerError } from "@/api/handlers/organization-settings/auto-connect/error-map";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
@@ -14,6 +15,7 @@ const config = {
     "Stop trusting a Claude organization's issuer. Its members' connections stop within the lifetime of the tokens they hold.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   mcp: { type: "internal", reason: "auth_plumbing" },
   params: autoConnectIssuerParamsSchema,
   aggregateMutation: {

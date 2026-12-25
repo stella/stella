@@ -14,6 +14,7 @@ import type {
 } from "@stll/ai-catalog";
 
 import { organizationSettings } from "@/api/db/schema";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   type DataRegion,
   type DecisionModelProvider,
@@ -146,6 +147,7 @@ export const updateAIConfigConfig = {
   },
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   mcp: { type: "internal", reason: "provider_secret" },
   body: updateAIConfigBody,
 } satisfies HandlerConfig;

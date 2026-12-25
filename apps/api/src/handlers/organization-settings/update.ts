@@ -31,6 +31,7 @@ import {
   organizationSettings,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -184,6 +185,7 @@ const config = {
     "organization-settings.practice-jurisdictions.update.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   mcp: { type: "tool", name: "update_organization_settings" },
   body: updateOrganizationSettingsBodySchema,
 } satisfies HandlerConfig;
