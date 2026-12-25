@@ -3,7 +3,6 @@ import {
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
-import { isRedirect } from "@tanstack/react-router";
 import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -162,8 +161,8 @@ const signInAs = async (
   await refreshAuthQueries(client.queryClient);
 };
 
-/** What the next navigation's root guard does: `"stay"`, the redirect it
- *  throws, or `"pending"` while the page reloads. */
+/** What the next navigation's root guard does: `"stay"`, or `"pending"` while
+ *  the page loads as a new document. */
 const nextNavigation = async (
   queryClient: QueryClient,
   location: { pathname: string; hash?: string },
@@ -183,7 +182,7 @@ const nextNavigation = async (
       await guard;
       result = "stay";
     } catch (error: unknown) {
-      result = isRedirect(error) ? "redirect" : error;
+      result = error;
     }
   })();
   for (let i = 0; i < 4; i += 1) {
@@ -226,9 +225,11 @@ describe("sign-in and the client cache", () => {
         pathname: "/auth/organization",
       }),
     ).toBe("stay");
+    client.reloads.length = 0;
     expect(
       await nextNavigation(client.queryClient, { pathname: "/chat" }),
-    ).toBe("redirect");
+    ).toBe("pending");
+    expect(client.reloads).toEqual(["/chat"]);
 
     // The next list read starts from nothing cached and asks the server.
     expect(await readThreads(client.queryClient)).toBe("null");
@@ -245,9 +246,11 @@ describe("sign-in and the client cache", () => {
 
     expect(client.reloads).toEqual(["/chat"]);
     expect(cachedKeys(client.queryClient)).toEqual(SESSION_ONLY);
+    client.reloads.length = 0;
     expect(
       await nextNavigation(client.queryClient, { pathname: "/chat" }),
-    ).toBe("redirect");
+    ).toBe("pending");
+    expect(client.reloads).toEqual(["/chat"]);
   });
 
   test("a page named with a fragment reloads at that address", async () => {
