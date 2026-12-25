@@ -5,10 +5,9 @@ import { MCP_DEFAULT_RESOURCE_SCOPES } from "@stll/api-contract/mcp";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { oauthClient, oauthConsent, user } from "@/api/db/auth-schema";
-import { rootDb } from "@/api/db/root";
 import {
   canonicalHandoffPath,
-  createWebHandoffService,
+  createWebHandoffMint,
 } from "@/api/lib/auth/mcp-web-handoff";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -38,41 +37,39 @@ await runScriptWithErrorOutput(async () => {
   }
   const clientId = Bun.randomUUIDv7();
   const scopes = [...MCP_DEFAULT_RESOURCE_SCOPES];
-  const { userId } = await withAggregateTransaction(
-    openMaintenanceDb({ readOnly: false }),
-    async (tx) => {
-      const [person] = await tx
-        .select({ userId: user.id })
-        .from(user)
-        .where(eq(user.email, email));
-      if (person === undefined) {
-        panic("Nobody has this email");
-      }
-      await tx.insert(oauthClient).values({
-        id: createSafeId<"mcpOAuthClient">(),
-        clientId,
-        registrationOrigin: "managed",
-        name: "Journey assistant",
-        redirectUris: [],
-        scopes,
-      });
-      await tx.insert(oauthConsent).values({
-        id: Bun.randomUUIDv7(),
-        clientId,
-        userId: person.userId,
-        referenceId: organizationId,
-        scopes,
-      });
-      return person;
-    },
-  );
-  const service = createWebHandoffService({
-    db: rootDb,
+  const db = openMaintenanceDb({ readOnly: false });
+  const { userId } = await withAggregateTransaction(db, async (tx) => {
+    const [person] = await tx
+      .select({ userId: user.id })
+      .from(user)
+      .where(eq(user.email, email));
+    if (person === undefined) {
+      panic("Nobody has this email");
+    }
+    await tx.insert(oauthClient).values({
+      id: createSafeId<"mcpOAuthClient">(),
+      clientId,
+      registrationOrigin: "managed",
+      name: "Journey assistant",
+      redirectUris: [],
+      scopes,
+    });
+    await tx.insert(oauthConsent).values({
+      id: Bun.randomUUIDv7(),
+      clientId,
+      userId: person.userId,
+      referenceId: organizationId,
+      scopes,
+    });
+    return person;
+  });
+  const mint = createWebHandoffMint({
+    db,
     budget: new InMemoryRateLimitContext(),
     enabled: () => true,
     textEnabled: () => false,
   });
-  const code = await service.mint(
+  const code = await mint(
     {
       credentialType: "oauth",
       grantedScopes: scopes,
