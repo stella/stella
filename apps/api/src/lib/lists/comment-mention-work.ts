@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+
 import { member } from "@/api/db/auth-schema";
-import { legalListItemComments, NOTIFICATION_KIND } from "@/api/db/schema";
+import { legalListItemComments } from "@/api/db/schema";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
 import {
