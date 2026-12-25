@@ -1,0 +1,8 @@
+[
+  {
+    "key": "journey_plan",
+    "displayName": "Journey plan",
+    "monthlyUsageUnits": 50,
+    "hostedPolicyRef": "journey-plan"
+  }
+]
