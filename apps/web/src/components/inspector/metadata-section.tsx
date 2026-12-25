@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useTranslations } from "use-intl";
 
@@ -60,6 +61,36 @@ export type MetadataFoldState = readonly [
   open: boolean,
   setOpen: (open: boolean) => void,
 ];
+
+const nextFrame = async () =>
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+
+/**
+ * Opens a fold from elsewhere in the tab and brings it into view. The last
+ * fold of the tab has room below it only once it has grown, so the scroll
+ * waits for that.
+ */
+export const revealFold = async (
+  fold: HTMLElement | null,
+  open: () => void,
+) => {
+  flushSync(open);
+  if (fold === null) {
+    return;
+  }
+  fold.querySelector("button")?.focus({ preventScroll: true });
+  // The panel starts to grow in the frame after the one it mounts in.
+  await nextFrame();
+  await nextFrame();
+  await Promise.allSettled(
+    fold.getAnimations({ subtree: true }).map(async ({ finished }) => {
+      await finished;
+    }),
+  );
+  fold.scrollIntoView({ block: "start" });
+};
 
 type MetadataFoldProps = {
   children: ReactNode;

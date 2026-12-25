@@ -268,3 +268,28 @@ test("an untouched field follows the file and saves nothing", async () => {
   fireEvent.blur(await field());
   expect(requests.mock.calls).toHaveLength(reads);
 });
+
+test("a refused refresh keeps the rows and offers another try", async () => {
+  let down = false;
+  answerWith(() =>
+    down
+      ? Response.json({ message: "Down" }, { status: 500 })
+      : Response.json({
+          status: "available",
+          editable: true,
+          properties: [
+            { key: "author", value: { type: "text", value: "Former author" } },
+          ],
+        }),
+  );
+  const { client, view } = renderSection();
+  openSection(view);
+  const author = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+  fireEvent.change(await author(), { target: { value: "Rosa Villalba" } });
+
+  down = true;
+  await client.invalidateQueries();
+  await view.findByRole("button", { name: messages.common.retry });
+  expect((await author()).value).toBe("Rosa Villalba");
+});

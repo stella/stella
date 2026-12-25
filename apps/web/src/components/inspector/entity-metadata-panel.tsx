@@ -34,6 +34,7 @@ import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
 import {
   MetadataBlank,
   MetadataRow,
+  revealFold,
 } from "@/components/inspector/metadata-section";
 import { UnusualFileProperties } from "@/components/inspector/unusual-file-properties";
 import { useUnusualFileProperties } from "@/components/inspector/use-unusual-file-properties";
@@ -571,12 +572,10 @@ const EntityMetadataContent = ({
               type === "hidden-text"
                 ? [hiddenTextOpenState, hiddenTextFold]
                 : [filePropertiesOpenState, filePropertiesFold];
-            setOpen(true);
-            // The fold may stand below the visible part of the tab.
-            fold.current
-              ?.querySelector("button")
-              ?.focus({ preventScroll: true });
-            fold.current?.scrollIntoView({ block: "start" });
+            detached(
+              revealFold(fold.current, () => setOpen(true)),
+              "entity-metadata-panel.reveal-fold",
+            );
           }}
           unusual={unusual}
         />

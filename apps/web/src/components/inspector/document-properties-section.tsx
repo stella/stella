@@ -156,32 +156,35 @@ export const DocumentPropertiesSection = ({
       }
       title={t("inspector.metadata.documentProperties.heading")}
     >
-      <DocumentPropertiesList
-        fileFieldId={fileFieldId}
-        unusual={unusual}
-        workspaceId={workspaceId}
-      />
+      {/* A refused refresh keeps the rows, and what is typed in them. */}
+      <div className="px-4">
+        <QueryViewFeedback view={properties} />
+      </div>
+      {properties.type === "items" && (
+        <DocumentPropertiesList
+          fileFieldId={fileFieldId}
+          result={properties.items}
+          unusual={unusual}
+          workspaceId={workspaceId}
+        />
+      )}
     </MetadataFold>
   );
 };
 
+type DocumentPropertiesListProps = Pick<
+  DocumentPropertiesSectionProps,
+  "fileFieldId" | "unusual" | "workspaceId"
+> & { result: DocumentPropertiesResult };
+
 const DocumentPropertiesList = ({
   workspaceId,
   fileFieldId,
+  result: data,
   unusual,
-}: Omit<DocumentPropertiesSectionProps, "foldRef" | "openState">) => {
+}: DocumentPropertiesListProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const { data, isPending, isError } = useQuery(
-    documentPropertiesOptions({ workspaceId, fieldId: fileFieldId }),
-  );
-
-  if (isPending) {
-    return <Message>{t("common.loading")}</Message>;
-  }
-  if (isError) {
-    return <Message>{t("common.somethingWentWrong")}</Message>;
-  }
   if (data.status !== "available") {
     return <Message>{t(UNAVAILABLE_MESSAGE_KEYS[data.status])}</Message>;
   }
@@ -319,6 +322,7 @@ const EditablePropertyValue = ({
 
   const save = async () => {
     if (draft === null || draft === value) {
+      setDraft(null);
       return;
     }
     setSaving(true);

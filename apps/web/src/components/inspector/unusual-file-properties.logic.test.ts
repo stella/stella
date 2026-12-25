@@ -29,10 +29,14 @@ test("a title left over from another document is unusual", () => {
   ).toEqual(["other-title"]);
 });
 
-test("two files of one format are not one document", () => {
-  expect(
-    typesFor([title("Microsoft Word - NDA.docx")], "Employment_Contract.docx"),
-  ).toEqual(["other-title"]);
+test("one shared piece of a word does not make two names one", () => {
+  for (const [value, name] of [
+    ["Microsoft Word - NDA.docx", "Employment_Contract.docx"],
+    ["NDA", "Standard_Agreement.docx"],
+    ["Lease", "Release_Agreement.docx"],
+  ] as const) {
+    expect(typesFor([title(value)], name)).toEqual(["other-title"]);
+  }
 });
 
 test("a title that repeats the file name, in any spelling, is not", () => {
