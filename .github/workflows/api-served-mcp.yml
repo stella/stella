@@ -103,12 +103,18 @@ jobs:
         run: docker logout ghcr.io
 
       - name: Run the MCP journeys against the served API bundle
+        id: journeys
         timeout-minutes: 8
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/stella
           REDIS_URL: redis://127.0.0.1:6379
           SERVED_MCP_API_LOG: ${{ runner.temp }}/served-api.log
         run: bash scripts/served-mcp-journeys.sh
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.journeys.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh "$RUNNER_TEMP/served-api.log"
 
       - name: Upload the API log
         if: failure()
