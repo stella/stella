@@ -1127,6 +1127,20 @@ describe("notice publication outcomes", () => {
     expect(decisions.at(1)?.rawHash).toBe(decisions.at(3)?.rawHash);
   });
 
+  test("a joined case's other numbers are identifiers of its one decision", async () => {
+    const joined = await decisionFrom(
+      noticeEn.replaceAll(
+        "Case C-128/22",
+        "Joined Cases C-128/22 and C-129/22",
+      ),
+    );
+    expect(joined.caseNumber).toBe("C-128/22");
+    expect(joined.identifiers).toEqual([
+      { type: "case-number", value: "C-129/22" },
+    ]);
+    expect((await decisionFrom(noticeEn)).identifiers).toBeUndefined();
+  });
+
   test("notice publication and content changes alter the source hash", async () => {
     const absent = await decisionFrom(undefined);
     const present = await decisionFrom(noticeEn);

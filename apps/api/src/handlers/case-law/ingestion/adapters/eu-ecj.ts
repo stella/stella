@@ -170,6 +170,7 @@ import { sanitizeErrorForOutput } from "@stll/errors";
 import { load } from "@stll/html";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import {
   type Block,
   type DocumentAst,
@@ -854,6 +855,47 @@ export const ecjCaseNumber = (
     }
   }
   return derived;
+};
+
+/**
+ * The other case numbers one decision settles, as the publisher states them.
+ *
+ * Joined cases end in one document, filed under the first case's CELEX. The
+ * publisher names them all beside each other (`Joined Cases C-6/90 and
+ * C-9/90`), and a citation may print any of them, so each is an identifier of
+ * the decision. Only a statement naming the decision's own docket speaks of
+ * it, and only dockets of the same court are read: an appeal's wording can
+ * also name the case it was brought against. A span ("3/57 to 7/57") gives
+ * the two dockets it prints, never the ones between them.
+ */
+export const ecjJoinedCaseNumbers = (
+  caseNumber: string,
+  statements: readonly string[],
+): readonly string[] => {
+  const joined = new Set<string>();
+  const courtOf = (docket: string): string =>
+    /^[A-Z]-/u.exec(docket)?.[0] ?? "";
+  for (const statement of statements) {
+    const dockets = [...statement.matchAll(STATED_DOCKET)].flatMap(
+      ({ groups }) => {
+        const { letter, number, year } = groups ?? {};
+        return number === undefined || year === undefined
+          ? []
+          : [
+              `${letter === undefined ? "" : `${letter}-`}${withoutLeadingZeros(number)}/${year}`,
+            ];
+      },
+    );
+    if (!dockets.includes(caseNumber)) {
+      continue;
+    }
+    for (const docket of dockets) {
+      if (docket !== caseNumber && courtOf(docket) === courtOf(caseNumber)) {
+        joined.add(docket);
+      }
+    }
+  }
+  return [...joined];
 };
 
 /** One language variant of one decision, as Cellar lists it. */
@@ -2210,10 +2252,18 @@ const ecjDecisionFromParts = ({
   const celexCaseNumber = celexToCaseNumber(celex);
   // A manifestation read without its Formex or its notice states nothing
   // through the part it lacks.
+  const caseIdentifier = facts === undefined ? [] : facts.caseIdentifier;
+  const formexDockets =
+    bibliography === undefined ? [] : bibliography.caseNumber;
   const caseNumber = ecjCaseNumber(celex, [
-    ...(bibliography === undefined ? [] : bibliography.caseNumber),
-    ...(facts === undefined ? [] : facts.caseIdentifier),
+    ...formexDockets,
+    ...caseIdentifier,
   ]);
+  // Formex states each docket of the document in an element of its own.
+  const [firstJoined, ...otherJoined] = ecjJoinedCaseNumbers(caseNumber, [
+    formexDockets.join(", "),
+    ...caseIdentifier,
+  ]).map((value) => ({ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value }));
   const {
     documentAst,
     sections,
@@ -2274,6 +2324,9 @@ const ecjDecisionFromParts = ({
       ...(caseNumber === celexCaseNumber
         ? {}
         : { legacyCaseNumber: celexCaseNumber }),
+      ...(firstJoined === undefined
+        ? {}
+        : { identifiers: [firstJoined, ...otherJoined] }),
       ecli,
       court: statedCourt,
       country: ADAPTER_MANIFESTS[ADAPTER_KEYS.EU_ECJ].country,

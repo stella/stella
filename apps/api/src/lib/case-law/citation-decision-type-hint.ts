@@ -44,8 +44,11 @@ export const CITATION_DECISION_TYPE_HINTS = [
 
 /**
  * Which stored `decision_type` values each hint names, lowercase, as the
- * adapters write them for the Czech and Slovak courts. A hint matches a
- * candidate when `lower(decision_type)` is in its family.
+ * adapters write them for the Czech, Slovak and Hungarian courts, and for the
+ * Court of Justice, whose rows carry one English type in every language. One
+ * case there can hold a judgment, an order and the Advocate General's opinion,
+ * and "rozsudek ve věci C-72/24" says which. A hint matches a candidate when
+ * `lower(decision_type)` is in its family.
  */
 export const CITATION_DECISION_TYPE_HINT_FAMILIES = {
   // `határozat` is Hungarian for a decision of any kind; `hu-bhgy` stores it
@@ -53,9 +56,23 @@ export const CITATION_DECISION_TYPE_HINT_FAMILIES = {
   // decision of a body that issues nothing else (the Alkotmánybíróság, the
   // Kúria's jogegységi határozat).
   [CITATION_DECISION_TYPE_HINT.MERITS]: ["nález", "határozat"],
-  [CITATION_DECISION_TYPE_HINT.ORDER]: ["usnesení", "uznesenie", "végzés"],
-  [CITATION_DECISION_TYPE_HINT.JUDGMENT]: ["rozsudek", "rozsudok", "ítélet"],
-  [CITATION_DECISION_TYPE_HINT.OPINION]: ["stanovisko", "stanovisko pléna"],
+  [CITATION_DECISION_TYPE_HINT.ORDER]: [
+    "usnesení",
+    "uznesenie",
+    "végzés",
+    "order",
+  ],
+  [CITATION_DECISION_TYPE_HINT.JUDGMENT]: [
+    "rozsudek",
+    "rozsudok",
+    "ítélet",
+    "judgment",
+  ],
+  [CITATION_DECISION_TYPE_HINT.OPINION]: [
+    "stanovisko",
+    "stanovisko pléna",
+    "opinion",
+  ],
 } as const satisfies Record<CitationDecisionTypeHint, readonly string[]>;
 
 /**

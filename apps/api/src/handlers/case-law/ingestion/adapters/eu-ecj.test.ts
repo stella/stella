@@ -32,6 +32,7 @@ import {
   ECJ_DECISION_PATTERN,
   ECJ_TOTAL_COUNT_QUERY,
   ecjCaseNumber,
+  ecjJoinedCaseNumbers,
   ecjListingIdentity,
   euEcjAdapter as ecjAdapter,
   readDecisionsByCelex,
@@ -175,6 +176,51 @@ describe("ecjCaseNumber", () => {
   test("keeps the CELEX reading when the publisher states no docket", () => {
     expect(ecjCaseNumber("62024CJ0436", [])).toBe("C-436/24");
   });
+});
+
+describe("ecjJoinedCaseNumbers", () => {
+  test.each([
+    {
+      caseNumber: "C-615/20",
+      statements: ["Joined Cases C-615/20 and C-671/20."],
+      expected: ["C-671/20"],
+    },
+    // The publisher's other languages, dashes and spacing.
+    {
+      caseNumber: "C-615/20",
+      statements: ["Sujungtos bylos C‑615/20 ir C‑671/20."],
+      expected: ["C-671/20"],
+    },
+    {
+      caseNumber: "T-371/94",
+      statements: ["T-371/94, T-394/94", "Joined cases T-371/94 and T-394/94."],
+      expected: ["T-394/94"],
+    },
+    // Before 1989, and a span whose inner cases are not printed.
+    {
+      caseNumber: "7/56",
+      statements: ["Joined cases 7/56, 3/57 to 7/57."],
+      expected: ["3/57", "7/57"],
+    },
+    { caseNumber: "C-128/22", statements: ["Case C-128/22."], expected: [] },
+    { caseNumber: "C-128/22", statements: [], expected: [] },
+    // Another decision's statement, and the case an appeal was brought against.
+    {
+      caseNumber: "C-128/22",
+      statements: ["Joined Cases C-6/90 and C-9/90."],
+      expected: [],
+    },
+    {
+      caseNumber: "C-185/95",
+      statements: ["Case C-185/95 P, on appeal from T-145/89."],
+      expected: [],
+    },
+  ])(
+    "$caseNumber in $statements → $expected",
+    ({ caseNumber, statements, expected }) => {
+      expect(ecjJoinedCaseNumbers(caseNumber, statements)).toEqual(expected);
+    },
+  );
 });
 
 // -- celexToCaseNumber --
