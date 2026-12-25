@@ -368,14 +368,14 @@ const openAICompatibleModelKey = ({
  * the first waits for the key of the address the row shows, or for the word
  * that it takes none; the second for a key its provider cannot do without.
  */
-export type ProviderKeyIntent =
+type ProviderKeyIntent =
   | { type: "keep" }
   | { type: "store"; apiKey: string }
   | { type: "none" }
   | { type: "awaited" }
   | { type: "missing" };
 
-export const providerKeyIntent = (
+const providerKeyIntent = (
   draft: ProviderCredentialDraft,
 ): ProviderKeyIntent => {
   const apiKey = draft.apiKey.trim();
