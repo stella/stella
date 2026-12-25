@@ -597,6 +597,7 @@ export type StructuralApiRefusalCode =
   | "previous_version_not_found"
   | "professional_use_statement_outdated"
   | "properties_limit_reached"
+  | "provider_already_exists"
   | "provider_error"
   | "provider_key_rejected"
   | "provider_not_found"
@@ -697,6 +698,9 @@ export type StructuralApiRefusalCode =
   | "vat_rate_missing"
   | "verification_decision_model_unavailable"
   | "verification_not_found"
+  | "workflow_already_running"
+  | "workflow_service_tier_unavailable"
+  | "workflow_waiting_list_full"
   | "workspace_not_active";
 
 /**

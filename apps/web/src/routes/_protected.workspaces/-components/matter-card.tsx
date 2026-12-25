@@ -8,6 +8,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, parsePlainDate, Temporal } from "@stll/time";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { FileIcon } from "@stll/ui/icons";
 import { IdentityText } from "@stll/ui/identity-text";
 import { getMatterColor } from "@stll/ui/matter-colors";
@@ -179,8 +180,10 @@ export const MatterCard = ({
           >
             {/* Line 1: name + reference */}
             <div className={MATTER_CARD_TITLE_ROW_CLASS}>
-              <h2
-                className="min-w-0 flex-1 overflow-hidden text-sm font-semibold whitespace-pre"
+              <Heading
+                className="min-w-0 flex-1 overflow-hidden whitespace-pre"
+                level={2}
+                variant="label"
                 dir="auto"
               >
                 {rename.status === "editing" ? (
@@ -202,7 +205,7 @@ export const MatterCard = ({
                     matter={workspace}
                   />
                 )}
-              </h2>
+              </Heading>
               {showMatterNumber &&
                 rename.status !== "editing" &&
                 workspace.reference && (

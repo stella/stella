@@ -651,7 +651,8 @@ export const authClient = create("automatic");`,
 };
 const AUTH_ENDPOINTS = [
   { path: "/update-user", options: { method: "POST" } },
-  { path: "/organization/set-active", options: { method: "POST" } },
+  // No server serves it, so no reason can ever declare it.
+  { path: "/organization/made-up-write", options: { method: "POST" } },
   { path: "/organization/list", options: { method: "GET" } },
   { path: "/organization/leave", options: { method: "POST" } },
   { path: "/sign-out", options: { method: "POST" } },
@@ -708,9 +709,9 @@ describe("auth client writes", () => {
     },
     "an undeclared write is open": {
       page: `${imported}
-        export const useSwitch = () => useMutation({ mutationFn: async () => await authClient.organization.setActive({}) });`,
+        export const useMadeUp = () => useMutation({ mutationFn: async () => await authClient.organization.madeUpWrite({}) });`,
       expected: [
-        "POST /organization/set-active: it runs in the `mutationFn` option of `useMutation`",
+        "POST /organization/made-up-write: it runs in the `mutationFn` option of `useMutation`",
       ],
     },
     "a read needs no declaration": {
@@ -832,7 +833,7 @@ describe("auth client writes", () => {
     );
     expect(Object.fromEntries(declared)).toEqual({
       "/update-user": "nothing",
-      "/organization/set-active": "nothing",
+      "/organization/made-up-write": "nothing",
       "/organization/list": "read",
       "/sign-out": "no-resource-updates",
       "/get-session": "read",

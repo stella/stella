@@ -56,6 +56,10 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/saved-searches" },
   { method: "POST", path: "/v1/saved-time-narratives" },
   { method: "POST", path: "/v1/seller-profiles" },
+  { method: "POST", path: "/v1/signals/:signalId/acceptances" },
+  { method: "POST", path: "/v1/signals/:signalId/assignments" },
+  { method: "POST", path: "/v1/signals/:signalId/dismissals" },
+  { method: "POST", path: "/v1/signals/:signalId/snoozes" },
   { method: "POST", path: "/v1/tasks/:workspaceId/links" },
   { method: "POST", path: "/v1/templates/lookup-formats" },
   {
@@ -86,6 +90,10 @@ export const REPLAY_CAPABLE_ROUTES = [
   {
     method: "POST",
     path: "/v1/workspaces/:workspaceId/recording-transcriptions/runs",
+  },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/reports/templates/clone-builtin",
   },
   { method: "PUT", path: "/v1/billing-codes/:workspaceId" },
   { method: "PUT", path: "/v1/clause-categories" },

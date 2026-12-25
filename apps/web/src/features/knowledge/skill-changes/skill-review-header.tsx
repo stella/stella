@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -45,9 +46,9 @@ export const SkillReviewHeader = ({
       >
         <DirectionalIcon icon={ArrowLeftIcon} />
       </Button>
-      <h1 className="min-w-0 flex-1 text-base font-semibold">
+      <Heading className="min-w-0 flex-1" level={1} variant="section">
         <TruncatedText>{name}</TruncatedText>
-      </h1>
+      </Heading>
       {children}
     </div>
   );

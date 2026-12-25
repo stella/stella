@@ -1022,6 +1022,19 @@
   "session": {
     "expired": "Votre session a expiré",
     "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
+    "noOrganization": {
+      "description": "Votre texte est toujours là. Si vous en avez besoin, copiez-le avant de continuer.",
+      "title": "Vous ne pouvez plus enregistrer sur cette page"
+    },
+    "otherOrganization": {
+      "continueIn": "Continuer dans {organization}",
+      "stillShown": "Cette page affiche toujours l’organisation {organization}. Votre saisie reste ici. Pour continuer à y travailler, revenez à cette organisation.",
+      "switchBack": "Revenir à l’organisation",
+      "switchBackFailed": "Impossible de revenir à l’organisation",
+      "title": "Une autre organisation est maintenant ouverte dans ce navigateur",
+      "unsaved": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page.",
+      "unsavedUntilSwitchBack": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page. Pour l’enregistrer, revenez à l’organisation {organization}, puis enregistrez de nouveau."
+    },
     "rateLimitExceeded": "Trop de tentatives. Veuillez réessayer plus tard.",
     "reauthenticationRequired": "Reconnectez-vous pour poursuivre cette action.",
     "signIn": "Se connecter",
@@ -1034,7 +1047,8 @@
       "setUp": "Configurer l'authentification à deux facteurs",
       "setupRequiredDescription": "Cette organisation exige l'authentification à deux facteurs. Configurez une application d'authentification pour continuer. Vos autres organisations ne sont pas concernées.",
       "setupRequiredTitle": "Authentification à deux facteurs requise"
-    }
+    },
+    "unfinishedWork": "L’enregistrement ou l’envoi sur cette page n’est pas terminé. Si vous quittez maintenant, vous risquez de perdre du travail non enregistré."
   },
   "success": {
     "aiConfigDeleted": "Configuration de l’IA supprimée",

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
@@ -34,7 +35,9 @@ export const CorrespondenceDetailShell = ({
   <div className="flex h-full flex-col">
     <div className="flex items-center gap-3 border-b px-4 py-3">
       {back}
-      <h1 className="min-w-0 flex-1 text-sm font-medium">{title}</h1>
+      <Heading className="min-w-0 flex-1" level={1} variant="label">
+        {title}
+      </Heading>
       {action}
     </div>
     <ScrollArea className="min-h-0 flex-1">
@@ -82,9 +85,6 @@ export const CorrespondenceSection = ({
   </section>
 );
 
-/** A section's heading inside a `fields` section: it spans both columns. */
-export const FIELDS_HEADING_CLASS = "text-sm font-medium sm:col-span-2";
-
 /** A labelled value of the message: the label over its value. */
 export const DetailField = ({
   children,
@@ -117,7 +117,9 @@ const DetailFieldSkeleton = ({ label }: { label: PendingTextKey | null }) => (
 
 /** The message's body: its heading over the text. */
 export const BodySectionHeading = ({ children }: { children: ReactNode }) => (
-  <h2 className="mb-3 text-sm font-medium">{children}</h2>
+  <Heading className="mb-3" level={2} variant="label">
+    {children}
+  </Heading>
 );
 
 const BODY_LINE_WIDTHS: readonly string[] = [
@@ -138,12 +140,12 @@ const CorrespondencePendingBody = ({
       {/* How it came in: its delivery checks, or who uploaded it. */}
       <CorrespondenceSection>
         {summary?.source === "delivery" ? (
-          <h2 className="text-sm font-medium">
+          <Heading level={2} variant="label">
             <PendingText
               barClassName="w-36"
               id="correspondence.deliveryAuthentication"
             />
-          </h2>
+          </Heading>
         ) : (
           <FaceLabelPending className="w-36" />
         )}

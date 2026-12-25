@@ -1,7 +1,10 @@
 import * as v from "valibot";
 
 import retryCell from "@/api/handlers/workspaces/cells/retry";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { memberAssignmentRequiredError } from "@/api/lib/ai-config-response";
 import { withExtraction } from "@/api/tests/helpers/extraction-run-workflow";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   expectRefusals,
   FORBIDDEN,
@@ -23,15 +26,31 @@ testRlsWriteWorkflow(
           by: keyof typeof people,
           entityId = ids.entityA1,
           propertyId = column,
+          orgAIConfigStatus:
+            | typeof ORG_AI_CONFIG_STATUS.ok
+            | typeof ORG_AI_CONFIG_STATUS.memberAssignmentRequired = ORG_AI_CONFIG_STATUS.ok,
         ) =>
           request(retryCell, {
             by,
             matter: by === "stranger" ? ids.wsB1 : ids.wsA1,
             method: "POST",
             route: "/v1/workspaces/:workspaceId/cell-retry",
+            getOrgAISettings: createTestOrgAISettingsGetter({
+              orgAIConfigStatus,
+            }),
             body: v.parse(retryCell.config.body, { entityId, propertyId }),
           });
+        const { code, message, status } = memberAssignmentRequiredError();
         await expectRefusals(retryCell, read, [
+          {
+            input: input(
+              "lawyer",
+              ids.entityA1,
+              column,
+              ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+            ),
+            refusal: { code: status, response: { code, message } },
+          },
           { input: input("intern"), refusal: FORBIDDEN },
           { input: input("stranger"), refusal: NOT_FOUND },
           {
@@ -57,7 +76,8 @@ testRlsWriteWorkflow(
             refusal: {
               code: 409,
               response: {
-                message: "A workflow is already running in this workspace",
+                code: "workflow_already_running",
+                message: "A workflow is already running in this matter",
               },
             },
           },

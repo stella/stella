@@ -11,6 +11,7 @@ import { Button } from "@stll/ui/components/button";
 import { Skeleton } from "@stll/ui/components/skeleton";
 import { Textarea } from "@stll/ui/components/textarea";
 import { CopyButton } from "@stll/ui/copy-button";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   CheckIcon,
@@ -72,10 +73,15 @@ export const AssistTurnView = ({
   const Icon = KIND_ICON[turn.kind];
   return (
     <article className="flex flex-col gap-2">
-      <h3 className="text-muted-foreground flex min-w-0 items-start gap-1.5 px-1 text-xs">
+      <Heading
+        className="flex min-w-0 items-start gap-1.5 px-1"
+        level={3}
+        tone="muted"
+        variant="note"
+      >
         <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <span className="line-clamp-2 text-pretty">{turn.prompt}</span>
-      </h3>
+      </Heading>
       <TurnBody onRetry={onRetry} snapshot={snapshot} t={t} turn={turn} />
     </article>
   );

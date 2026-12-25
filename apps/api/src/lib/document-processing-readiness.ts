@@ -178,7 +178,7 @@ export const refreshDocumentOcrWorkerReadiness = async ({
  * nothing, so the write and the connect behind it keep running after the
  * caller has given up on them.
  */
-export type SingleFlightBeat = {
+type SingleFlightBeat = {
   /**
    * The underlying work. This alone decides when the slot is free, because a
    * slot released on the caller's deadline would let the next interval attach

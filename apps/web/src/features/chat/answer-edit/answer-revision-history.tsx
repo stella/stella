@@ -8,6 +8,7 @@ import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revision
 import type { ChatMessageRevisionEdit } from "@stll/api-contract/chat-message-revisions";
 import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -198,7 +199,9 @@ export const AnswerRevisionHistoryContent = ({
   };
   return (
     <div className="min-w-0 space-y-3">
-      <h2 className="text-sm font-medium">{t("chat.answerEdit.history")}</h2>
+      <Heading level={2} variant="label">
+        {t("chat.answerEdit.history")}
+      </Heading>
       {writeState.status === "stale" && (
         <p role="alert">{t("chat.answerEdit.stale")}</p>
       )}

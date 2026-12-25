@@ -4,7 +4,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { isPanic, panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
@@ -38,14 +38,11 @@ import {
 } from "@/components/billing/time-entry-copy.logic";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
-import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import {
   useCreateTimeEntry,
@@ -93,7 +90,6 @@ export const PersonalTimesheetDay = ({
 }: PersonalTimesheetDayProps) => {
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
-  const t = useTranslations();
   const timezoneId = Temporal.Now.timeZoneId();
   const userId = useAuthenticatedUser().id;
   const [dialog, setDialog] = useState<DayDialog>({ type: "closed" });
@@ -135,19 +131,16 @@ export const PersonalTimesheetDay = ({
   const decideSuggestion = useDecideTimeSuggestion();
 
   const missingRateMessage = useMissingRateMessage();
-  const reportFailure = (
-    error: unknown,
-    fingerprintKey: ExceptionFingerprintKey,
-  ) => {
+  // Every time write reports its own failure. A row has no form to say that
+  // the rate is missing, so that is said here.
+  const reportMissingRate = (error: unknown) => {
     if (isTimeEntryRateRequired(error)) {
       notifyUserProblem("expected", missingRateMessage);
       return;
     }
-    getAnalytics().captureError(error, {
-      fingerprintKey,
-      scope: { type: "handler", handlerId: fingerprintKey },
-    });
-    notifyUserError(error, t(quickEntryRefusalKey(error)));
+    if (isPanic(error)) {
+      panic("The suggestion could not be decided", error);
+    }
   };
 
   // Each in-flight decision stays disabled until its own request settles, so
@@ -231,7 +224,9 @@ export const PersonalTimesheetDay = ({
       if (isTimeEntryRateRequired(error)) {
         return Result.err(error);
       }
-      reportFailure(error, "PersonalTimesheetDay:submit");
+      if (isPanic(error)) {
+        return panic("The timesheet dialog could not submit", error);
+      }
     }
     return undefined;
   };
@@ -309,17 +304,13 @@ export const PersonalTimesheetDay = ({
                 narrative,
                 narrativeLanguage: null,
                 billable: suggestion.billableByDefault,
-              }).catch((error: unknown) =>
-                reportFailure(error, "PersonalTimesheetDay:accept-suggestion"),
-              ),
+              }).catch(reportMissingRate),
               "personal-timesheet-day.accept-suggestion",
             );
           }}
           onDismiss={(suggestion) => {
             detached(
-              dismissSuggestion(suggestion).catch((error: unknown) =>
-                reportFailure(error, "PersonalTimesheetDay:dismiss-suggestion"),
-              ),
+              dismissSuggestion(suggestion).catch(reportMissingRate),
               "personal-timesheet-day.dismiss-suggestion",
             );
           }}
@@ -507,14 +498,9 @@ export const PersonalTimesheetDay = ({
                 if (!deletingId) {
                   return;
                 }
-                detached(
-                  deleteEntry
-                    .mutateAsync({ workspaceId, id: deletingId })
-                    .then(() => setDeletingId(null))
-                    .catch((error: unknown) => {
-                      reportFailure(error, "PersonalTimesheetDay:delete-entry");
-                    }),
-                  "personal-timesheet-day.delete-entry",
+                deleteEntry.mutate(
+                  { workspaceId, id: deletingId },
+                  { onSuccess: () => setDeletingId(null) },
                 );
               }}
               variant="destructive"

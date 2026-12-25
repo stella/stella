@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon, PlusIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
@@ -28,9 +29,9 @@ export const InvoicesShell = ({
     {/* The actions wrap under the title on a phone instead of running past
         the screen's edge. */}
     <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-      <h1 className="text-sm font-medium">
+      <Heading level={1} variant="label">
         <PendingText id="common.invoices" />
-      </h1>
+      </Heading>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </header>
     <ScrollArea className="flex-1">

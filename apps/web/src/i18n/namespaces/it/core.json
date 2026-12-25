@@ -1022,6 +1022,19 @@
   "session": {
     "expired": "Sessione scaduta",
     "expiredDescription": "Accedi da una nuova scheda. Ciò che hai digitato resta in questa pagina.",
+    "noOrganization": {
+      "description": "Il tuo testo è ancora qui. Se ti serve, copialo prima di continuare.",
+      "title": "Non puoi più salvare in questa pagina"
+    },
+    "otherOrganization": {
+      "continueIn": "Continua in {organization}",
+      "stillShown": "Questa pagina mostra ancora l’organizzazione {organization}. Ciò che hai digitato resta qui. Per continuare a lavorarci, torna a quell’organizzazione.",
+      "switchBack": "Torna all’organizzazione",
+      "switchBackFailed": "Impossibile tornare all’organizzazione",
+      "title": "Ora in questo browser è aperta un’altra organizzazione",
+      "unsaved": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina.",
+      "unsavedUntilSwitchBack": "La modifica non è stata salvata. Ciò che hai digitato resta in questa pagina. Per salvarlo, torna all’organizzazione {organization} e salva di nuovo."
+    },
     "rateLimitExceeded": "Troppi tentativi. Riprova più tardi.",
     "reauthenticationRequired": "Accedi di nuovo per continuare con questa azione.",
     "signIn": "Accedi",
@@ -1034,7 +1047,8 @@
       "setUp": "Configura l’autenticazione a due fattori",
       "setupRequiredDescription": "Questa organizzazione richiede l’autenticazione a due fattori. Configura un’app di autenticazione per continuare. Le tue altre organizzazioni non sono interessate.",
       "setupRequiredTitle": "Autenticazione a due fattori obbligatoria"
-    }
+    },
+    "unfinishedWork": "Il salvataggio o il caricamento in questa pagina non è terminato. Se esci ora, potresti perdere il lavoro non salvato."
   },
   "success": {
     "aiConfigDeleted": "Configurazione AI rimossa",

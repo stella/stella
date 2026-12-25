@@ -1022,6 +1022,19 @@
   "session": {
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "noOrganization": {
+      "description": "Ihr Text ist noch da. Wenn Sie ihn brauchen, kopieren Sie ihn, bevor Sie fortfahren.",
+      "title": "Auf dieser Seite können Sie nicht mehr speichern"
+    },
+    "otherOrganization": {
+      "continueIn": "In der Organisation {organization} fortfahren",
+      "stillShown": "Diese Seite gehört weiterhin zur Organisation {organization}. Ihre Eingaben bleiben hier erhalten. Um darin weiterzuarbeiten, wechseln Sie zurück.",
+      "switchBack": "Zurückwechseln",
+      "switchBackFailed": "Das Zurückwechseln ist fehlgeschlagen",
+      "title": "In diesem Browser ist jetzt eine andere Organisation geöffnet",
+      "unsaved": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+      "unsavedUntilSwitchBack": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten. Um sie zu speichern, wechseln Sie zurück zur Organisation {organization} und speichern Sie erneut."
+    },
     "rateLimitExceeded": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
     "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
     "signIn": "Anmelden",
@@ -1034,7 +1047,8 @@
       "setUp": "Zwei-Faktor-Authentifizierung einrichten",
       "setupRequiredDescription": "Diese Organisation verlangt Zwei-Faktor-Authentifizierung. Richten Sie eine Authenticator-App ein, um fortzufahren. Ihre anderen Organisationen sind nicht betroffen.",
       "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich"
-    }
+    },
+    "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen."
   },
   "success": {
     "aiConfigDeleted": "KI-Konfiguration entfernt",

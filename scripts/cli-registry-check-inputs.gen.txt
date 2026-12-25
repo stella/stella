@@ -62,8 +62,11 @@ apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
+apps/api/src/lib/extraction-runs/phase.ts
 apps/api/src/lib/extraction-runs/request-run-store.ts
+apps/api/src/lib/extraction-runs/scope.ts
 apps/api/src/lib/extraction-runs/store.ts
+apps/api/src/lib/extraction-runs/waiting-starts.ts
 apps/api/src/lib/fields/cell-override.ts
 apps/api/src/lib/fields/write-field.ts
 apps/api/src/lib/github/github-write.ts
@@ -114,6 +117,7 @@ apps/api/src/lib/signals/emit.ts
 apps/api/src/lib/signals/proofs/may-create-signal-request.ts
 apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
+apps/api/src/lib/signals/replay-authorization.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
 apps/api/src/lib/skill-blind-tests/answer-model.ts

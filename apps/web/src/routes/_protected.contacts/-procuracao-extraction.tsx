@@ -22,6 +22,7 @@ import { contactsKeys } from "@/lib/contacts/queries";
 import { toAPIError } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { withActiveUpload } from "@/lib/files/active-uploads";
 import { validateUploadFileSize } from "@/lib/files/upload-file-validation";
 import { customFieldId } from "@/routes/_protected.contacts/-import-candidate";
 import type {
@@ -163,42 +164,43 @@ export const useProcuracaoExtraction = (): ProcuracaoExtractionState => {
 
     setIsExtracting(true);
     const extraction = await Result.tryPromise({
-      try: async () => {
-        const fileBuffer = await file.arrayBuffer();
-        const presignResponse = await api.contacts["procuracao-upload"].post({
-          name: file.name,
-          mimeType: file.type || "application/octet-stream",
-          size: file.size,
-          sha256Hex: await sha256Hex(fileBuffer),
-        });
-
-        if (presignResponse.error) {
-          throw toAPIError(presignResponse.error);
-        }
-
-        const putResponse = await fetchWithTimeout(presignResponse.data.url, {
-          method: "PUT",
-          headers: presignResponse.data.headers,
-          body: file,
-          timeoutMs: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
-        });
-        if (!putResponse.ok) {
-          throw new ClientOperationError({
-            action: "upload-procuracao-source",
-            message: `Upload failed with status ${putResponse.status}`,
+      try: async () =>
+        await withActiveUpload(async () => {
+          const fileBuffer = await file.arrayBuffer();
+          const presignResponse = await api.contacts["procuracao-upload"].post({
+            name: file.name,
+            mimeType: file.type || "application/octet-stream",
+            size: file.size,
+            sha256Hex: await sha256Hex(fileBuffer),
           });
-        }
 
-        const response = await api.contacts["extract-from-procuracao"].post({
-          uploadId: presignResponse.data.uploadId,
-        });
+          if (presignResponse.error) {
+            throw toAPIError(presignResponse.error);
+          }
 
-        if (response.error) {
-          throw toAPIError(response.error);
-        }
+          const putResponse = await fetchWithTimeout(presignResponse.data.url, {
+            method: "PUT",
+            headers: presignResponse.data.headers,
+            body: file,
+            timeoutMs: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
+          });
+          if (!putResponse.ok) {
+            throw new ClientOperationError({
+              action: "upload-procuracao-source",
+              message: `Upload failed with status ${putResponse.status}`,
+            });
+          }
 
-        return response.data;
-      },
+          const response = await api.contacts["extract-from-procuracao"].post({
+            uploadId: presignResponse.data.uploadId,
+          });
+
+          if (response.error) {
+            throw toAPIError(response.error);
+          }
+
+          return response.data;
+        }),
       catch: (error) => error,
     });
     setIsExtracting(false);

@@ -134,6 +134,61 @@ describe("extraction run store contract", () => {
     expect(run.startedAt).toBeNull();
   });
 
+  test("a run says how far it got to a start that comes back to it", async () => {
+    const again = async (key: Awaited<ReturnType<typeof createRun>>) =>
+      await store.create({ ...key, requestedBy: userId, scope: "workspace" });
+    const key = await createRun();
+    expect(await again(key)).toBe("planning");
+    await store.start({ ...key, total: 2 });
+    expect(await again(key)).toBe("begun");
+    await store.fail(key);
+    expect(await again(key)).toBe("begun");
+
+    // A worker's progress never says that every job is in the queue.
+    const partQueued = await createRun();
+    await store.syncProgress({ ...partQueued, completed: 1, total: 3 });
+    expect(await again(partQueued)).toBe("part-queued");
+    await store.start({ ...partQueued, total: 3 });
+    expect(await again(partQueued)).toBe("begun");
+    expect(await readRun(partQueued.id)).toMatchObject({
+      completed: 1,
+      status: "running",
+      total: 3,
+    });
+
+    const endedPartQueued = await createRun();
+    await store.syncProgress({ ...endedPartQueued, completed: 1, total: 3 });
+    await store.fail(endedPartQueued);
+    expect(await again(endedPartQueued)).toBe("not-begun");
+
+    const neverQueued = await createRun();
+    await store.fail(neverQueued);
+    expect(await again(neverQueued)).toBe("not-begun");
+
+    const empty = await createRun();
+    await store.skip(empty);
+    expect(await again(empty)).toBe("begun");
+  });
+
+  test("the last job in the queue is recorded once and moves no finished run back", async () => {
+    const key = await createRun();
+    await store.syncProgress({ ...key, completed: 2, total: 2 });
+    await store.complete(key);
+    await store.start({ ...key, total: 2 });
+    const queued = await readRun(key.id);
+    expect(queued).toMatchObject({
+      completed: 2,
+      status: "completed",
+      total: 2,
+    });
+    expect(queued.jobsQueuedAt).not.toBeNull();
+    await store.start({ ...key, total: 5 });
+    expect(await readRun(key.id)).toMatchObject({
+      jobsQueuedAt: queued.jobsQueuedAt,
+      total: 2,
+    });
+  });
+
   test("syncs absolute progress monotonically and bounds it to the target", async () => {
     const key = await createRun();
     await store.start({ ...key, total: 5 });

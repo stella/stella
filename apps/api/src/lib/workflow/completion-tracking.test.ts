@@ -3,12 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { coordinationKey } from "@stll/redis-config/keys";
 
 import {
-  COMPLETE_ENTITY_SCRIPT,
   parseEntityCompletionReply,
   recordEntityCompletion,
   resetCompletionState,
   type WorkflowCompletionKeys,
 } from "@/api/lib/workflow/completion-tracking";
+import {
+  createWorkflowRunRedis,
+  type WorkflowRunRedisState,
+} from "@/api/tests/helpers/workflow-run-redis";
 
 describe("completion reply validation", () => {
   test("accepts bounded integer progress", () => {
@@ -37,80 +40,6 @@ describe("completion reply validation", () => {
   });
 });
 
-type FakeRedisState = {
-  strings: Map<string, string>;
-  sets: Map<string, Set<string>>;
-  ttlSec: Map<string, number>;
-};
-
-const arg = (args: string[], index: number): string => {
-  const value = args.at(index);
-  if (value === undefined) {
-    throw new TypeError(`Missing Redis argument at index ${index}`);
-  }
-  return value;
-};
-
-const createFakeRedis = (state: FakeRedisState) => ({
-  send: async (command: string, args: string[]): Promise<unknown> => {
-    if (command === "DEL") {
-      for (const key of args) {
-        state.strings.delete(key);
-        state.sets.delete(key);
-        state.ttlSec.delete(key);
-      }
-      return args.length;
-    }
-    if (command === "SET") {
-      state.strings.set(arg(args, 0), arg(args, 1));
-      if (arg(args, 2) === "EX") {
-        state.ttlSec.set(arg(args, 0), Number(arg(args, 3)));
-      }
-      return "OK";
-    }
-    if (command !== "EVAL" || arg(args, 0) !== COMPLETE_ENTITY_SCRIPT) {
-      throw new TypeError(`Unexpected Redis command: ${command}`);
-    }
-
-    const requestIdKey = arg(args, 2);
-    const runningKey = arg(args, 3);
-    const completedEntitiesKey = arg(args, 4);
-    const totalKey = arg(args, 5);
-    const transitionalCompletedKey = arg(args, 6);
-    const setModeKey = arg(args, 7);
-    const activeRequestId = arg(args, 8);
-    const transitionalRunningLockValue = arg(args, 9);
-    const entityId = arg(args, 10);
-    const runStateTtlSec = Number(arg(args, 11));
-
-    if (
-      state.strings.get(requestIdKey) !== activeRequestId ||
-      (state.strings.get(runningKey) !== activeRequestId &&
-        state.strings.get(runningKey) !== transitionalRunningLockValue)
-    ) {
-      return [0, 0, 0];
-    }
-    const total = Number(state.strings.get(totalKey));
-    if (!Number.isFinite(total) || total < 1) {
-      return [0, 0, 0];
-    }
-
-    const completed = state.sets.get(completedEntitiesKey) ?? new Set<string>();
-    completed.add(entityId);
-    state.sets.set(completedEntitiesKey, completed);
-    state.ttlSec.set(completedEntitiesKey, runStateTtlSec);
-    let completedCount = completed.size;
-    if (state.strings.has(setModeKey)) {
-      state.ttlSec.set(setModeKey, runStateTtlSec);
-    } else {
-      completedCount +=
-        Number(state.strings.get(transitionalCompletedKey)) || 0;
-      state.ttlSec.set(transitionalCompletedKey, runStateTtlSec);
-    }
-    return [1, Math.min(completedCount, total), total];
-  },
-});
-
 describe("entity completion state", () => {
   // Built through the shared key builder rather than spelled out, so the
   // fixture cannot drift from the hashtag layout the script depends on.
@@ -127,7 +56,7 @@ describe("entity completion state", () => {
   const activeRequestId = "req_1";
   const transitionalRunningLockValue = "1";
 
-  const seedActiveRun = (total: number): FakeRedisState => ({
+  const seedActiveRun = (total: number): WorkflowRunRedisState => ({
     strings: new Map([
       [keys.requestId, activeRequestId],
       [keys.running, activeRequestId],
@@ -138,9 +67,9 @@ describe("entity completion state", () => {
     ttlSec: new Map(),
   });
 
-  const complete = async (state: FakeRedisState, entityId: string) =>
+  const complete = async (state: WorkflowRunRedisState, entityId: string) =>
     await recordEntityCompletion({
-      redis: createFakeRedis(state),
+      redis: createWorkflowRunRedis(state),
       keys,
       activeRequestId,
       transitionalRunningLockValue,
@@ -177,7 +106,7 @@ describe("entity completion state", () => {
     const state = seedActiveRun(2);
     state.sets.set(keys.completedEntities, new Set(["stale_a", "stale_b"]));
     await resetCompletionState({
-      redis: createFakeRedis(state),
+      redis: createWorkflowRunRedis(state),
       completedEntitiesKey: keys.completedEntities,
       transitionalCompletedKey: keys.transitionalCompleted,
       setModeKey: keys.setMode,
