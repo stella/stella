@@ -20,6 +20,7 @@ const tags = {
   listBuild: "@core-list-build",
   listVerify: "@core-list-verify",
   workHandover: "@core-work-handover",
+  columnReview: "@core-column-review",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -190,6 +191,25 @@ export const mattersArea = {
       "claim-comments",
       "source-kinds",
     ],
+    // The reply to the first new columns is lost on purpose; the repeated one
+    // counts. The column is marked as reviewed and then the mark is undone.
+    [tags.columnReview]: [
+      "suggest-column-prompt",
+      "add-columns",
+      "navigation",
+      "columns",
+      "table-rows",
+      "translate-answers",
+      "flag-answer",
+      "flag-column",
+      "table-rows",
+      "flag-column",
+      "table-rows",
+      "change-column",
+      "navigation",
+      "columns",
+      "table-rows",
+    ],
     // The reply to the first request is lost on purpose; the repeated one
     // counts.
     [tags.matterParties]: [
@@ -321,6 +341,33 @@ export const mattersArea = {
     "comment-claim": {
       pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-comments$/u,
       domain: "lists",
+    },
+    "suggest-column-prompt": {
+      pattern:
+        /^POST \/v1\/properties\/(?<workspaceId>[^/]+)\/suggest-prompt$/u,
+      domain: "properties",
+    },
+    "add-columns": {
+      pattern: /^PUT \/v1\/properties\/(?<workspaceId>[^/]+)\/batch$/u,
+      domain: "properties",
+    },
+    "change-column": {
+      pattern:
+        /^POST \/v1\/properties\/(?<workspaceId>[^/]+)\/property\/[^/]+$/u,
+      domain: "properties",
+    },
+    "translate-answers": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/cells\/translate$/u,
+      domain: "matters",
+    },
+    "flag-answer": {
+      pattern: /^PATCH \/v1\/fields\/(?<workspaceId>[^/]+)\/metadata$/u,
+      domain: "fields",
+    },
+    "flag-column": {
+      pattern: /^PATCH \/v1\/fields\/(?<workspaceId>[^/]+)\/metadata-batch$/u,
+      domain: "fields",
     },
     "add-party": {
       pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
@@ -461,6 +508,10 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    columns: { pattern: /^GET \/v1\/properties\/(?<workspaceId>[^/]+)$/u },
+    "table-rows": {
+      pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/query$/u,
+    },
     parties: {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
     },
