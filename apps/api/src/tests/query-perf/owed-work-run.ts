@@ -1,8 +1,8 @@
 import { Result } from "better-result";
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
-import { owedWork, workspaces } from "@/api/db/schema";
+import { workspaces } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
 import { createOwedWorkTask } from "@/api/lib/scheduler/tasks/owed-work";
@@ -10,6 +10,7 @@ import type {
   GatedTestClientScope,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { tokenRevocationFixture } from "@/api/tests/helpers/token-revocation";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
@@ -153,15 +154,10 @@ export const measureOwedWorkRunHistory = async (
   for (const [scenario, seed] of Object.entries(OWED_WORK_SCENARIOS)) {
     for (const history of [1000, 10_000]) {
       // db-await-in-loop: each scenario starts from an empty queue.
-      await db.delete(owedWork).where(
-        inArray(
-          owedWork.organizationId,
-          ORGANIZATIONS.map(({ id }) => id),
-        ),
-      );
+      await db.execute(sql`TRUNCATE owed_work`);
       // db-await-in-loop: each history size is seeded on its own before its run is measured.
       await seed(db, history);
-      // db-await-in-loop: the emptied rows and stale statistics must not count.
+      // db-await-in-loop: each scenario gets current statistics before its run.
       await db.execute(sql`VACUUM ANALYZE owed_work`);
       // db-await-in-loop: one measured run per independently seeded history size.
       measurements.push({
@@ -176,5 +172,12 @@ export const measureOwedWorkRunHistory = async (
       });
     }
   }
+  // The jobs measured after this one share the database, and their access
+  // checks would read past these organizations and matters.
+  await db.execute(sql`TRUNCATE owed_work`);
+  await deleteOrganizationsForTest(
+    db,
+    ORGANIZATIONS.map(({ id }) => id),
+  );
   return measurements;
 };
