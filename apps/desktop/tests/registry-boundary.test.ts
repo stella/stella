@@ -12,6 +12,7 @@ type Capability = {
 };
 
 const registryCommands = async () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
   const manifest = await readFile(
     path.join(NATIVE_ROOT, "src/command_manifest.rs"),
     "utf-8",
@@ -57,6 +58,7 @@ describe("unified registry search boundary", () => {
   });
 
   test("every exposed registry command checks its calling window before side effects", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const source = await readFile(
       path.join(NATIVE_ROOT, "src/registry.rs"),
       "utf-8",
@@ -75,6 +77,7 @@ describe("unified registry search boundary", () => {
   });
 
   test("registry UI receives typed queries without clipboard reads or direct network access", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a render shows only the calls of the path it took, not that no other path reads the clipboard
     const source = await readFile(
       path.join(DESKTOP_ROOT, "src/registry/RegistrySearch.tsx"),
       "utf-8",
