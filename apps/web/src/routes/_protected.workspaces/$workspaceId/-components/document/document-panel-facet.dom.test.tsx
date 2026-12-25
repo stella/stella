@@ -13,6 +13,7 @@ const {
   createRoute,
   createRouter,
   RouterProvider,
+  useRouterState,
 } = await import("@tanstack/react-router");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
@@ -57,31 +58,31 @@ afterAll(async () => {
 
 /** The document's page and another one, opened at `href`. */
 const openPage = async (href: string) => {
+  const history = createMemoryHistory({ initialEntries: [href] });
+  const DocumentPage = () => {
+    const asked = useRouterState({
+      select: ({ location }) =>
+        new URLSearchParams(location.searchStr).get("panel"),
+    });
+    return (
+      <DocumentPanelFacet
+        fieldId={FIELD_ID}
+        onShown={() => history.replace(DOCUMENT)}
+        panel={asked === "versions" ? asked : undefined}
+      />
+    );
+  };
   const rootRoute = createRootRoute();
   const documentRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: DOCUMENT,
-    validateSearch: ({ panel }): { panel?: "versions" | undefined } =>
-      panel === "versions" ? { panel } : {},
-    component: () => {
-      const navigate = documentRoute.useNavigate();
-      return (
-        <DocumentPanelFacet
-          fieldId={FIELD_ID}
-          onShown={() => {
-            void navigate({ replace: true, search: {} });
-          }}
-          panel={documentRoute.useSearch({ select: (s) => s.panel })}
-        />
-      );
-    },
+    component: DocumentPage,
   });
   const otherRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/other",
     component: () => null,
   });
-  const history = createMemoryHistory({ initialEntries: [href] });
   const router = createRouter({
     history,
     isServer: false,
