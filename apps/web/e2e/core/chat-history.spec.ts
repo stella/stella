@@ -118,9 +118,14 @@ test(
       await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);
     }
     const choose = async (title: string, action: string) => {
-      await chatsOn(page)
-        .filter({ hasText: title })
-        .click({ ...ready, button: "right" });
+      const row = page
+        .getByRole("main")
+        .getByRole("listitem")
+        .filter({ has: page.getByText(title, { exact: true }) });
+      await row.hover(ready);
+      await row
+        .getByRole("button", { name: "Actions", exact: true })
+        .click(ready);
       await page
         .getByRole("menuitem", { name: action, exact: true })
         .click(ready);

@@ -172,7 +172,7 @@ export const accessArea = {
     ],
     [tags.notifications]: [
       "read-notification",
-      "navigation",
+      "matter-list",
       "notifications",
       "read-all-notifications",
       "notifications",
@@ -180,7 +180,7 @@ export const accessArea = {
       "navigation",
       "notifications",
       "set-notification-channel",
-      "navigation",
+      "matter-list",
       "notifications",
     ],
     [tags.ownAccount]: [
