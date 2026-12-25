@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { Temporal } from "@stll/time";
 
 import { apiGet, apiPost } from "../helpers/api";
+import { e2eEnv } from "../helpers/env";
 import { readFiledMessage } from "../helpers/filed-mail";
 import { deliverMail, mailMessage } from "../helpers/mail";
 import { startMailDns } from "../helpers/mail-dns";
@@ -154,7 +155,7 @@ test(
 
     // The colleague sees in the list what is left, and the email as theirs.
     const context = await newWatchedContext(browser, {
-      baseURL: testInfo.project.use.baseURL,
+      baseURL: e2eEnv.webOrigin,
       storageState: await colleague.api.storageState(),
     });
     const stopWatching = watchColleague(context);

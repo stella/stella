@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { e2eEnv } from "../helpers/env";
 import { readEmailsTo } from "../helpers/mail-catcher";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
@@ -19,10 +20,14 @@ const LINK = /https?:\/\/[^\s/]+\/unsubscribe#[\w.-]+/u;
 test(
   "the link in a task email turns off those emails, signed out and after a lost reply, and nothing else",
   { tag: CORE_WORKFLOW.emailUnsubscribe },
-  async (
-    { browser, browserErrors, colleague, ownOrganization, page, request },
-    testInfo,
-  ) => {
+  async ({
+    browser,
+    browserErrors,
+    colleague,
+    ownOrganization,
+    page,
+    request,
+  }) => {
     const { user } = await readOrganizationSession(request);
     const thirdApi = await ownOrganization.addMember("reviewer");
     const third = await readOrganizationSession(thirdApi);
@@ -67,7 +72,7 @@ test(
 
     // The email is read on a device where nobody is signed in.
     const context = await newWatchedContext(browser, {
-      baseURL: testInfo.project.use.baseURL,
+      baseURL: e2eEnv.webOrigin,
       storageState: { cookies: [], origins: [] },
     });
     const stopWatching = watchColleague(context);
