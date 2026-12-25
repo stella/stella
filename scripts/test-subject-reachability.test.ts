@@ -795,6 +795,37 @@ describe("test subject reachability", () => {
     ]);
   });
 
+  test("credits a queue test with the worker it starts", async () => {
+    const { root } = fixture("");
+    const file =
+      "apps/api/src/tests/phone-deliveries/push-notifications.postgres.test.ts";
+    mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+    mkdirSync(path.join(root, "apps/api/src/lib/push"), { recursive: true });
+    writeFileSync(
+      path.join(root, "apps/api/src/lib/push/push-delivery-worker.ts"),
+      "export const initWorker = () => ({});",
+    );
+    const registration = `
+      import { initWorker } from "@/api/lib/push/push-delivery-worker";
+      import { testPhoneDelivery } from "@/api/tests/helpers/phone-delivery";
+      testPhoneDelivery("push-notifications", "sends", initWorker, async sentTo => {
+        await sentTo("token");
+      }, "STELLA_RUN_POSTGRES_TESTS");
+    `;
+    const found = async (source: string) => {
+      writeFileSync(path.join(root, file), source);
+      const findings = await analyzeTestSubjectReachability({
+        repoRoot: root,
+        files: [file],
+      });
+      return findings.length;
+    };
+    expect(await found(registration)).toBe(0);
+    expect(
+      await found(registration.replace('await sentTo("token");', "")),
+    ).toBe(1);
+  });
+
   test("follows a subject passed through an awaited registered test harness", async () => {
     const input = fixture(
       "import { reduceWidgetState } from './widget';\nconst registerCases = async (options: { run: () => string }) => { await Promise.resolve(); test('case', options.run); };\nawait registerCases({ run: () => reduceWidgetState() });\n",

@@ -595,23 +595,34 @@ const runtimeText = (
   return parts.join("\n");
 };
 
-// The write harness invokes its first argument. Root only that binding so a
-// fixture's own production imports cannot stand in for a missing handler.
+/** Where a file holds nothing but the registration of its one test. */
+const REGISTERED_TESTS =
+  /^apps\/api\/src\/tests\/(?:workflows|phone-deliveries|delayed-jobs)\//u;
+
+// The write harness invokes its first argument, and a queue harness the worker
+// it starts. Root only that binding so a fixture's own production imports
+// cannot stand in for a missing subject.
 const workflowSubject = async (file: string, source: ts.SourceFile) => {
+  if (!REGISTERED_TESTS.test(file)) {
+    return undefined;
+  }
+  const { QUEUE_WORKER_ARGUMENT, registeredQueueTest, registeredWorkflow } =
+    await import("./workflow-registration");
+  const argument = (at: number) => {
+    const registration = source.statements.find(ts.isExpressionStatement);
+    return registration && ts.isCallExpression(registration.expression)
+      ? registration.expression.arguments.at(at)
+      : undefined;
+  };
+  if ((registeredQueueTest(file, source.text)?.steps.length ?? 0) > 0) {
+    return argument(QUEUE_WORKER_ARGUMENT);
+  }
   const id =
     /^apps\/api\/src\/tests\/workflows\/([^/]+?)(?:\.postgres)?\.test\.ts$/u
       .exec(file)
       ?.at(1);
-  if (!id) {
-    return undefined;
-  }
-  const { registeredWorkflow } = await import("./workflow-registration");
-  if (!registeredWorkflow(id, file, source.text)) {
-    return undefined;
-  }
-  const registration = source.statements.find(ts.isExpressionStatement);
-  return registration && ts.isCallExpression(registration.expression)
-    ? registration.expression.arguments.at(0)
+  return id && registeredWorkflow(id, file, source.text)
+    ? argument(0)
     : undefined;
 };
 

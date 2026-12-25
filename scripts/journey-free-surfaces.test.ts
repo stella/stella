@@ -7,9 +7,11 @@ import {
   mayReach,
   registeredDelayedJob,
   registeredPhoneDelivery,
+  sendsToPhones,
   serverOnlyResources,
   uncalledWrites,
 } from "./journey-free-surfaces";
+import { queueTest } from "./workflow-registration";
 
 const row = (id: string, route: string) =>
   `| \`${id}\` | write | stella:documents_write | — | generic invoke | \`${route}\` |`;
@@ -74,6 +76,7 @@ test("a call reaches a route only with its method and as many segments", () => {
 
 const queue = "push-notifications";
 const worker = "@/api/lib/push/push-delivery-worker";
+const deliveryTest = queueTest("phone", queue);
 const delivery = `
   import { initPushDeliveryWorker } from "${worker}";
   import { testPhoneDelivery } from "@/api/tests/helpers/phone-delivery";
@@ -83,7 +86,7 @@ const delivery = `
     }, "STELLA_RUN_POSTGRES_TESTS");
 `;
 const registered = (source: string) =>
-  registeredPhoneDelivery({ file: "delivery.test.ts", source, queue, worker });
+  registeredPhoneDelivery(deliveryTest, source);
 
 test("a phone delivery names its queue, starts its worker and reads what the phone got", () => {
   expect(registered(delivery)).toBe(true);
@@ -95,10 +98,27 @@ test.each([
   ["a helper of its own", "@/api/tests/helpers/phone-delivery", "./own"],
   ["nothing read from the phone", "await sentTo(token)", "{ body: 1 }"],
   ["a second statement", "testPhoneDelivery(", "prepare(); testPhoneDelivery("],
+  ["another gate", '"STELLA_RUN_POSTGRES_TESTS"', '"STELLA_RUN_OTHER_TESTS"'],
+  ["a gate by another name", '"STELLA_RUN_POSTGRES_TESTS"', "GATE"],
+  ["a gate the runner cannot find", "STELLA_RUN", "\\x53TELLA_RUN"],
+  ["a look only sometimes", "const {", "if (now) return; const {"],
+  ["a look in a branch", "const { body } = await", "if (now) await"],
+  ["a look nobody starts", "const { body } =", "const look = async () =>"],
+  ["a look of its own", "const { body }", "const sentTo = own; const { body }"],
+  ["the type of the worker", "import { initPush", "import type { initPush"],
 ])("a phone delivery with %s closes no queue", (_, from, to) => {
   const changed = delivery.replaceAll(from, () => to);
   expect(changed).not.toBe(delivery);
   expect(registered(changed)).toBe(false);
+});
+
+test("a worker sends to phones once it takes the client itself", () => {
+  const client = "@/api/lib/push/apns-client";
+  const sends = (source: string) => sendsToPhones("worker.ts", source);
+  expect(sends(`import { createApnsClient } from "${client}";`)).toBe(true);
+  expect(sends(`import type { ApnsAlert } from "${client}";`)).toBe(false);
+  expect(sends(`import { type ApnsAlert } from "${client}";`)).toBe(false);
+  expect(sends(`// import { createApnsClient } from "${client}"`)).toBe(false);
 });
 
 const cleanupQueue = "style-set-package-cleanup";
@@ -121,13 +141,11 @@ const modules = (seconds: string) => (file: string) =>
        export const CLEANUP_DELAY_MS = LINK_SECONDS * 1000;`
     : `export const LINK_SECONDS = ${seconds};`;
 const delayed = (source: string, seconds = "15 * 60") =>
-  registeredDelayedJob({
-    file: "delayed.test.ts",
+  registeredDelayedJob(
+    queueTest("delayed", cleanupQueue),
     source,
-    queue: cleanupQueue,
-    worker: cleanupWorker,
-    load: modules(seconds),
-  });
+    modules(seconds),
+  );
 
 test("a late job is covered by a look before and after a wait no journey can take", () => {
   expect(delayed(delayedJob)).toBe(true);
@@ -140,6 +158,12 @@ test.each([
   ["no look after it", '"after"', '"before"'],
   ["another queue", `"${cleanupQueue}"`, '"document-naming"'],
   ["another worker", cleanupWorker, "@/api/lib/other-queue"],
+  ["another gate", "STELLA_RUN_POSTGRES_TESTS", "STELLA_RUN_OTHER_TESTS"],
+  [
+    "a look in a branch",
+    'await workerAt("after"',
+    'if (now) await workerAt("after"',
+  ],
   ["a wait of its own", 'CLEANUP_DELAY_MS, "STELLA', '900_000, "STELLA'],
 ])("a late job with %s closes no queue", (_, from, to) => {
   const changed = delayedJob.replaceAll(from, () => to);
