@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   DECISION_MODEL_PROVIDERS,
   ORGANIZATION_AI_PROVIDERS,
@@ -38,8 +40,16 @@ const providerEntry = (
           },
         ],
       };
-    default:
+    case "anthropic":
+    case "bedrock":
+    case "google":
+    case "mistral":
+    case "openai":
+    case "openrouter":
       return { provider, ...key, region: "global" };
+    default:
+      provider satisfies never;
+      return panic("Unhandled provider");
   }
 };
 
