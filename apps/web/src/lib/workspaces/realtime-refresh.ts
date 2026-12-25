@@ -1,7 +1,6 @@
 import { hashKey, matchQuery, notifyManager } from "@tanstack/react-query";
 import type {
   Mutation,
-  MutationCache,
   Query,
   QueryCacheNotifyEvent,
   QueryClient,
@@ -9,7 +8,10 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 
-import { isObservedSessionQueryOwner } from "@/lib/account/auth-query-owner";
+import {
+  captureSessionQueryOwner,
+  isObservedSessionQueryOwner,
+} from "@/lib/account/auth-query-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
@@ -19,7 +21,10 @@ import {
   isIdentityOwnedResourceQuery,
   isResourceQueryAwaitingAuthority,
 } from "@/lib/workspaces/resource-query-identity";
-import type { ResourceRefreshContext } from "@/lib/workspaces/resource-query-identity";
+import type {
+  ResourceQueryOwner,
+  ResourceRefreshContext,
+} from "@/lib/workspaces/resource-query-identity";
 
 export type RealtimeRefreshScheduler = {
   refresh: (
@@ -124,50 +129,115 @@ const createMissingOwnerReport = () => {
   };
 };
 
+/** A save under way, as it was when it was sent. */
+type SentSave = {
+  /**
+   * The queries it shows its outcome in. A pending save takes the options of
+   * its component's next render, which may be about another list.
+   */
+  targets: readonly QueryFilters[];
+  owner: ResourceQueryOwner;
+  /** The queries that were read without waiting for it any longer. */
+  passed: WeakSet<Query>;
+};
+
+type EndedSave = {
+  owner: ResourceQueryOwner;
+  /** The query may show something the server does not have. */
+  isUnconfirmed: boolean;
+};
+
 /**
  * Knows which queries show a save the server has not answered yet, and tells
- * when a save stops showing: answered, or taken out of the cache.
+ * of each when the save ends: answered, or taken out of the cache.
  */
 const followSaves = (
-  mutationCache: MutationCache,
-  onEnded: (showedIn: (query: Query) => boolean) => void,
+  queryClient: QueryClient,
+  onEnded: (query: Query, save: EndedSave) => void,
 ) => {
-  /**
-   * The queries each save shows its outcome in, as declared when it was sent:
-   * a pending save takes the options of its component's next render, which
-   * may be about another list.
-   */
-  const shownBy = new WeakMap<Mutation, readonly QueryFilters[]>();
-  const showsIn = (save: Mutation, query: Query) =>
-    shownBy.get(save)?.some((filters) => matchQuery(filters, query)) === true;
+  const mutationCache = queryClient.getMutationCache();
+  const queryCache = queryClient.getQueryCache();
+  const sent = new WeakMap<Mutation, SentSave>();
+  /** The queries whose value was last written here, not read. */
+  const writtenHere = new WeakSet<Query>();
+  const showsIn = ({ targets }: SentSave, query: Query) =>
+    targets.some((filters) => matchQuery(filters, query));
   const note = (save: Mutation) => {
     const targets = save.options.meta?.showsAhead;
-    if (targets !== undefined) {
-      shownBy.set(save, targets);
+    if (targets !== undefined && targets.length > 0) {
+      sent.set(save, {
+        targets,
+        owner: captureSessionQueryOwner(queryClient),
+        passed: new WeakSet(),
+      });
+    }
+  };
+  /** The saves under way that the query still shows. */
+  const shownIn = (query: Query) =>
+    mutationCache.getAll().flatMap((save) => {
+      const known =
+        save.state.status === "pending" ? sent.get(save) : undefined;
+      return known !== undefined &&
+        !known.passed.has(query) &&
+        showsIn(known, query)
+        ? [known]
+        : [];
+    });
+  const end = (save: Mutation) => {
+    const known = sent.get(save);
+    if (known === undefined) {
+      return;
+    }
+    sent.delete(save);
+    const isSaved = save.state.status === "success";
+    for (const query of queryCache.getAll()) {
+      if (showsIn(known, query)) {
+        onEnded(query, {
+          owner: known.owner,
+          isUnconfirmed:
+            known.passed.has(query) ||
+            // A read under way answers with what the server has after all.
+            (!isSaved &&
+              writtenHere.has(query) &&
+              query.state.fetchStatus !== "fetching"),
+        });
+      }
     }
   };
   for (const save of mutationCache.getAll()) {
     note(save);
   }
-  mutationCache.subscribe(({ type, mutation }) => {
-    if (mutation === undefined) {
+  queryCache.subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success") {
       return;
     }
+    if (event.action.manual === true) {
+      writtenHere.add(event.query);
+    } else {
+      writtenHere.delete(event.query);
+    }
+  });
+  mutationCache.subscribe(({ type, mutation }) => {
     if (type === "added") {
       note(mutation);
       return;
     }
-    if (type === "removed" || mutation.state.status !== "pending") {
-      onEnded((query) => showsIn(mutation, query));
+    if (
+      mutation !== undefined &&
+      (type === "removed" ||
+        (type === "updated" && mutation.state.status !== "pending"))
+    ) {
+      end(mutation);
     }
   });
   return {
-    isShownAhead: (query: Query) =>
-      mutationCache
-        .getAll()
-        .some(
-          (save) => save.state.status === "pending" && showsIn(save, query),
-        ),
+    isShownAhead: (query: Query) => shownIn(query).length > 0,
+    /** Stops waiting for the saves the query shows. */
+    pass: (query: Query) => {
+      for (const { passed } of shownIn(query)) {
+        passed.add(query);
+      }
+    },
   };
 };
 
@@ -249,13 +319,14 @@ export const createRealtimeRefreshScheduler = (
     refresh.cancelTimer?.();
     refresh.cancelTimer = undefined;
     const now = clock.now();
-    if (isShownAhead(query)) {
+    if (saves.isShownAhead(query)) {
       // The server would still answer with the value from before the save.
       refresh.heldUntil ??= now + SHOWN_AHEAD_LIMIT_MS;
       if (now < refresh.heldUntil) {
         advanceIn(query, refresh, refresh.heldUntil - now);
         return;
       }
+      saves.pass(query);
     } else {
       refresh.heldUntil = undefined;
     }
@@ -337,16 +408,21 @@ export const createRealtimeRefreshScheduler = (
       }
     }
   });
-  const { isShownAhead } = followSaves(
-    queryClient.getMutationCache(),
-    (showsIn) => {
-      for (const [query, refresh] of waiting) {
-        if (showsIn(query)) {
-          advance(query, refresh);
-        }
-      }
-    },
-  );
+  const saves = followSaves(queryClient, (query, { owner, isUnconfirmed }) => {
+    const refresh = waiting.get(query);
+    if (refresh !== undefined) {
+      advance(query, refresh);
+      return;
+    }
+    const context = { owner, match: "exact" as const, query };
+    if (
+      isUnconfirmed &&
+      isOwned(context) &&
+      canInvalidateResourceQuery(queryClient, query, context)
+    ) {
+      wait(query, { prepare: undefined, context });
+    }
+  });
   return {
     refresh: (queryKey, prepare, context = {}) => {
       notifyManager.batch(() => {
@@ -359,7 +435,6 @@ export const createRealtimeRefreshScheduler = (
       const reads = notifyManager.batch(() =>
         matching(queryKey, { ...context }).map(async (target) => {
           const { query } = target;
-          drop(query);
           // After a reconnect a save may still be on its way, and a read now
           // would answer with the value from before it.
           if (
@@ -368,11 +443,12 @@ export const createRealtimeRefreshScheduler = (
               query,
               target.context,
             ) ||
-            isShownAhead(query)
+            saves.isShownAhead(query)
           ) {
             wait(query, { prepare: undefined, context: target.context });
             return;
           }
+          drop(query);
           query.invalidate();
           if (canRefreshResourceQuery(queryClient, query, target.context)) {
             startedAt.set(query, clock.now());

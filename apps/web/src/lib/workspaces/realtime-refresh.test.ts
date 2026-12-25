@@ -697,8 +697,11 @@ const createUnansweredSave = async () => {
       harness.client.setQueryData(QUERY_KEY, 2);
     },
     mutationFn: async () => await answer.promise,
+    onError: () => {
+      harness.client.setQueryData(QUERY_KEY, 1);
+    },
   });
-  const saving = save.mutate();
+  const saving = Promise.allSettled([save.mutate()]);
   await settle();
   return { ...harness, answer, save, saving };
 };
@@ -778,5 +781,110 @@ test("a save keeps its own list when its component moves on to another", async (
   await harness.saving;
   await settle();
   expect(harness.requests).toHaveLength(2);
+  harness.close();
+});
+
+test("a save that fails after its list was read ends with the server's value", async () => {
+  const harness = await createUnansweredSave();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS);
+  harness.requests[1]?.resolve(3);
+  await settle();
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(3);
+
+  harness.answer.reject(new TypeError("refused"));
+  await harness.saving;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(3);
+  harness.requests[2]?.resolve(3);
+  await settle();
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(3);
+  harness.close();
+});
+
+test("a save that lands after its list was read is read as well", async () => {
+  const harness = await createUnansweredSave();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS);
+  // The server still had the value from before the save.
+  harness.requests[1]?.resolve(1);
+  await settle();
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(3);
+  harness.close();
+});
+
+test("a list already read past a save waits for it no more", async () => {
+  const harness = await createUnansweredSave();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS);
+  harness.requests[1]?.resolve(3);
+  await settle();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  harness.scheduler.refresh(QUERY_KEY);
+  await settle();
+  expect(harness.requests).toHaveLength(3);
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  harness.close();
+});
+
+test("a refused save is read once, and not again if its component read it", async () => {
+  const silent = await createUnansweredSave();
+  silent.answer.reject(new TypeError("refused"));
+  await silent.saving;
+  await settle();
+  expect(silent.requests).toHaveLength(2);
+  silent.close();
+
+  const harness = await createUnansweredSave();
+  harness.save.setOptions({
+    ...harness.save.options,
+    onSettled: async () => {
+      await harness.client.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
+  harness.answer.reject(new TypeError("refused"));
+  await settle();
+  harness.requests[1]?.resolve(1);
+  await harness.saving;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.close();
+});
+
+test("a save that is answered in time is not read for that alone", async () => {
+  const harness = await createUnansweredSave();
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(1);
+  harness.close();
+});
+
+test("one reconnect after another does not extend the wait", async () => {
+  const harness = await createUnansweredSave();
+  const reconnect = async () => {
+    detached(
+      harness.scheduler.invalidateImmediately(QUERY_KEY),
+      "realtime-refresh.test",
+    );
+    await settle();
+  };
+  await reconnect();
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS / 2);
+  await reconnect();
+  expect(harness.requests).toHaveLength(1);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS / 2);
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.answer.resolve(undefined);
+  await harness.saving;
   harness.close();
 });
