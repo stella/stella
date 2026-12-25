@@ -190,7 +190,7 @@ const searchIndexed = async ({ organizationId }: Member) =>
           and(
             eq(chatThreads.organizationId, organizationId),
             isNull(chatThreadSearchDocuments.threadId),
-            // A thread without a message is indexed by nothing.
+            // No turn indexes a thread these tests only seeded.
             exists(
               rootDb
                 .select({ id: chatMessages.id })

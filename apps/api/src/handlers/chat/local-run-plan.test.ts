@@ -1078,11 +1078,12 @@ describe("a thread's stored run target", () => {
           thread: chatCloudRunTarget(level),
         })
       ).unwrap();
-    for (const approvalModes of [
+    const offers: (DesktopRunnerApprovalMode[] | null)[] = [
       ["ask", "auto", "full_auto"],
       ["plan", "ask"],
       null,
-    ] satisfies (DesktopRunnerApprovalMode[] | null)[]) {
+    ];
+    for (const approvalModes of offers) {
       const found: AgentOnComputer = { type: "found", agent, approvalModes };
       for (const level of ["ask", "auto", "full_auto"] as const) {
         expect(placementOf(await placeAt(found, level)).runTarget).toEqual({

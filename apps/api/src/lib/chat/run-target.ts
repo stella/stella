@@ -180,9 +180,10 @@ export type { TurnPlacement };
 /**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a script) gets
- * the thread's computer rather than stella's models. A consult names its own participants and a send that asks for the agent
- * sandbox its place, neither of which is the thread's computer: both run on
- * stella's models, never above the thread's level.
+ * the thread's computer rather than stella's models. A consult names its own
+ * participants and a send that asks for the agent sandbox its place, neither of
+ * which is the thread's computer: both run on stella's models, never above the
+ * thread's level.
  *
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
