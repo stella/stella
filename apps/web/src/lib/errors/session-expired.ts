@@ -1,7 +1,6 @@
 import { stellaToast } from "@stll/ui/toast";
 
 import { getCoreTranslator } from "@/i18n/translator";
-import { readPageMember } from "@/lib/account/page-member";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
@@ -11,6 +10,15 @@ const SESSION_EXPIRED_TOAST_ID = "session-expired";
 
 export const closeSessionExpiredNotice = (): void => {
   stellaToast.close(SESSION_EXPIRED_TOAST_ID);
+};
+
+// Whether this page has read a member's session. A read that finds nobody
+// later leaves it: the page may still hold what that member typed. A visitor
+// who never signed in has no session to lose.
+let isSessionExpected = false;
+
+export const expectSession = (expected: boolean): void => {
+  isSessionExpected = expected;
 };
 
 const isSessionRejection = (error: unknown): boolean =>
@@ -31,7 +39,7 @@ const openSignIn = () => {
  */
 export const notifySessionExpired = (error: unknown): boolean => {
   if (
-    readPageMember() === null ||
+    !isSessionExpected ||
     !isSessionRejection(error) ||
     isAuthFlowPathname(window.location.pathname)
   ) {

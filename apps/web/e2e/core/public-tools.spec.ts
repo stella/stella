@@ -12,7 +12,7 @@ import { CORE_WORKFLOW } from "./workflows";
 const TOOL_SLUG = "contract-review-anthropic";
 const TOOL_PATH = `/knowledge/tools/${TOOL_SLUG}`;
 const TOOL_HEADING = "Contract Review";
-const OTHER_TOOL_HEADING = "Companies House";
+const OTHER_TOOL = /^JurisRank/u;
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -30,13 +30,11 @@ test(
     await page.goto("/knowledge/tools/catalogue", {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible(ready);
-    const tool = page.getByRole("link", {
-      name: new RegExp(TOOL_HEADING, "u"),
-    });
-    const otherTool = page.getByRole("link", {
-      name: new RegExp(OTHER_TOOL_HEADING, "u"),
-    });
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Tools", exact: true }),
+    ).toBeVisible(ready);
+    const tool = page.getByRole("link", { name: TOOL_HEADING, exact: true });
+    const otherTool = page.getByRole("link", { name: OTHER_TOOL });
     await expect(tool).toBeVisible(ready);
     await expect(otherTool).toBeVisible(ready);
 
@@ -48,7 +46,7 @@ test(
     await expect(async () => {
       await search.fill("");
       await search.fill(TOOL_HEADING);
-      await expect(otherTool).toHaveCount(0, {
+      await expect(otherTool, "the search leaves other tools out").toBeHidden({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
       });
     }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
@@ -82,7 +80,10 @@ test(
       async () => await request.get(`${e2eEnv.webOrigin}${TOOL_PATH}`),
     );
     const html = bytes.toString("utf-8");
-    expect(html).toContain("<main");
-    expect(html).toContain(TOOL_HEADING);
+    const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    // The name can stand in an element of its own inside the heading.
+    expect(main, "the tool stands in the page's main part").toMatch(
+      new RegExp(`<h1\\b[^>]*>(?:<[^>]+>)*${TOOL_HEADING}<`, "u"),
+    );
   },
 );

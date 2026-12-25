@@ -1954,11 +1954,6 @@
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/api/src/lib/workflow/straggler-catchup.db.test.ts": {
-    "count": 1,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/api/src/lib/workspace-deletion.integration.test.ts": {
     "count": 7,
     "owner": "api",

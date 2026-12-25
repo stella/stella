@@ -36,7 +36,7 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, fireEvent, render, screen } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { renderToString } = await import("react-dom/server");
 const { QueryClient, QueryClientProvider } =
@@ -45,6 +45,7 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { useClientAuthStatus } = await import("@/hooks/use-client-auth-status");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
 
@@ -78,6 +79,9 @@ const frames = {
   ),
 };
 
+/** Who the frame knows is visiting. */
+const Visitor = () => <output>{useClientAuthStatus().status}</output>;
+
 const createPages = async (path: string) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -88,9 +92,12 @@ const createPages = async (path: string) => {
   );
   const rootRoute = router.createRootRoute({
     component: () => (
-      <AppFrameHost frames={frames}>
-        <router.Outlet />
-      </AppFrameHost>
+      <>
+        <Visitor />
+        <AppFrameHost frames={frames}>
+          <router.Outlet />
+        </AppFrameHost>
+      </>
     ),
   });
   const knowledgeRoute = router.createRoute({
@@ -141,11 +148,21 @@ const createPages = async (path: string) => {
   };
 };
 
+const visitorIs = async (session: Session) => {
+  await waitFor(() => {
+    expect(screen.getByRole("status").textContent).toBe(
+      session === null ? "anonymous" : "authenticated",
+    );
+  });
+};
+
 const answerSession = async (session: Session) => {
+  expect(screen.getByRole("status").textContent).toBe("checking");
   await act(async () => {
     sessionAnswer.resolve(session);
     await sessionAnswer.promise;
   });
+  await visitorIs(session);
 };
 
 test("the server sends a published page in full and a member's as its loading view", async () => {

@@ -548,6 +548,7 @@ const TABLE_CLASSIFICATIONS = {
   userFiles: FORMAT_SCOPE_EXCLUSION,
   userProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   vatRates: FORMAT_SCOPE_EXCLUSION,
+  waitingExtractionStarts: FORMAT_SCOPE_EXCLUSION,
   workObligationEvents: FORMAT_SCOPE_EXCLUSION,
   workObligations: FORMAT_SCOPE_EXCLUSION,
   workspaceContacts: "included",

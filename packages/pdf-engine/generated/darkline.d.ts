@@ -111,6 +111,16 @@ export class StyledPage {
    */
   set invisible(value: Uint8Array | number[]);
   /**
+   * By character, the corners of its box in turn, from the top left. A slanted or turned
+   * letter fills less than the upright box around it in `glyphs`.
+   */
+  get quads(): Float32Array;
+  /**
+   * By character, the corners of its box in turn, from the top left. A slanted or turned
+   * letter fills less than the upright box around it in `glyphs`.
+   */
+  set quads(value: Float32Array | number[]);
+  /**
    * By character, the number of the glyph it belongs to, for `linesOf`.
    */
   get sources(): Uint32Array;
@@ -195,6 +205,7 @@ export interface InitOutput {
   readonly __wbg_get_styledpage_images: (a: number, b: number) => void;
   readonly __wbg_get_styledpage_ink: (a: number, b: number) => void;
   readonly __wbg_get_styledpage_invisible: (a: number, b: number) => void;
+  readonly __wbg_get_styledpage_quads: (a: number, b: number) => void;
   readonly __wbg_get_styledpage_sources: (a: number, b: number) => void;
   readonly __wbg_get_styledpage_text: (a: number, b: number) => void;
   readonly __wbg_get_styledpage_withheld: (a: number, b: number) => void;
@@ -253,6 +264,11 @@ export interface InitOutput {
   ) => void;
   readonly __wbg_set_styledpage_ink: (a: number, b: number, c: number) => void;
   readonly __wbg_set_styledpage_invisible: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_styledpage_quads: (
     a: number,
     b: number,
     c: number,

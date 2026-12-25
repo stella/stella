@@ -52,6 +52,9 @@ export type OwnershipEnforcement =
       // A call of this method on any receiver. The name alone is common, so
       // the rule applies only under the `within` path prefixes.
       readonly method: string;
+      // Narrows it to receivers whose last name this is, for a method name
+      // other objects under `within` have too.
+      readonly on?: string;
       readonly within: readonly string[];
       readonly allowed: readonly AllowedFile[];
     }

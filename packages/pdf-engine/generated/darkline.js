@@ -793,6 +793,24 @@ export class StyledPage {
     }
   }
   /**
+   * By character, the corners of its box in turn, from the top left. A slanted or turned
+   * letter fills less than the upright box around it in `glyphs`.
+   * @returns {Float32Array}
+   */
+  get quads() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_quads(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayF32FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
    * By character, the number of the glyph it belongs to, for `linesOf`.
    * @returns {Uint32Array}
    */
@@ -888,6 +906,16 @@ export class StyledPage {
     const ptr0 = passArray8ToWasm0(arg0, wasm.__wbindgen_export);
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_styledpage_invisible(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * By character, the corners of its box in turn, from the top left. A slanted or turned
+   * letter fills less than the upright box around it in `glyphs`.
+   * @param {Float32Array | number[]} arg0
+   */
+  set quads(arg0) {
+    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_quads(this.__wbg_ptr, ptr0, len0);
   }
   /**
    * By character, the number of the glyph it belongs to, for `linesOf`.

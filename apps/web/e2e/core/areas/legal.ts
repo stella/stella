@@ -79,7 +79,8 @@ export const legalArea = {
       pattern: /^POST \/v1\/law\/statutes\/search$/u,
     },
     "public-tool-page": {
-      pattern: /^GET \/knowledge\/tools\/(?<toolSlug>[^/]+)$/u,
+      // The list has an address beside the tools' own pages.
+      pattern: /^GET \/knowledge\/tools\/(?!catalogue$)(?<toolSlug>[^/]+)$/u,
     },
     "search-case-law": {
       pattern: /^POST \/v1\/case\/decisions\/search$/u,

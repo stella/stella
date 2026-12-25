@@ -20,7 +20,8 @@ extraction_runs.total              integer             default,not null  extract
 extraction_runs.completed          integer             default,not null  extraction-runs.ts:67
 extraction_runs.error_code         varchar             null              extraction-runs.ts:68
 extraction_runs.started_at         timestamptz         null              extraction-runs.ts:69
-extraction_runs.finished_at        timestamptz         null              extraction-runs.ts:70
-extraction_runs.created_at         timestamptz         default,not null  extraction-runs.ts:71
-extraction_runs.updated_at         timestamptz         default,not null  extraction-runs.ts:72
+extraction_runs.jobs_queued_at     timestamptz         null              extraction-runs.ts:71  When the last of the run's jobs was in the queue; null until then.
+extraction_runs.finished_at        timestamptz         null              extraction-runs.ts:72
+extraction_runs.created_at         timestamptz         default,not null  extraction-runs.ts:73
+extraction_runs.updated_at         timestamptz         default,not null  extraction-runs.ts:74
 ```

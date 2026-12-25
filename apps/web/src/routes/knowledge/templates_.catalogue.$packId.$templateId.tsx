@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { PageNotFound } from "@/components/route-components";
 import {
   catalogueTemplateOptions,
   catalogueTemplatesOptions,
@@ -87,6 +88,7 @@ export const Route = createFileRoute(
           : pageTitle("navigation.knowledge"),
       type: "article",
     }),
+  notFoundComponent: PageNotFound,
   component: CatalogueTemplatePage,
   pendingComponent: CatalogueTemplatePending,
 });
