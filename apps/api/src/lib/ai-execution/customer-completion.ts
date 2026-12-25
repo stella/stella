@@ -893,28 +893,27 @@ const generateCustomerTextOnce = async (
 /**
  * Whether a computer gap ends the computer's part in a shared request session.
  * Every gap type is decided here so a new gap cannot be forgotten:
- * - Access, policy, sign-in, limit, or connection failures stop the computer
- *   for the rest of the request (including `feature_off` when the member turns
- *   agents off mid-request).
- * - `lost` (including an unlinked computer) stops the computer because a
- *   `CompletionSession` binds a request to one chosen computer and never
- *   switches to a second one, so retrying that same computer would only fail.
- * - Per-call input/action gaps (`no_desktop_path`, `no_acting_member`,
- *   `not_text`), transient `busy`, and `invalid_answer` end only that call.
+ * - It does when the member turned agents off, or the computer refused, hit its
+ *   limit or stopped answering. `lost` counts too, also for an unlinked
+ *   computer: a `CompletionSession` keeps the one computer it chose, so asking
+ *   it again would only fail.
+ * - It does not when the gap may be this call's alone: its input or action, a
+ *   model or harness only it needs, a busy computer, or an answer that did not
+ *   fit the schema.
  */
 const GAP_STOPS_COMPUTER = {
   no_desktop_path: false,
   no_acting_member: false,
   not_text: false,
-  organization_off: true,
+  organization_off: false,
   feature_off: true,
-  policy_unreadable: true,
+  policy_unreadable: false,
   computers_unreadable: true,
   not_connected: true,
   busy: false,
-  needs_login: true,
+  needs_login: false,
   limited: true,
-  harness_unavailable: true,
+  harness_unavailable: false,
   went_away: true,
   not_reached: true,
   lost: true,

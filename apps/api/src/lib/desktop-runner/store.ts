@@ -171,8 +171,11 @@ const leaseUntil = (now: Date, leaseMs: number) =>
   new Date(now.getTime() + leaseMs);
 
 /** Every condition must hold; a run write is always bound to its socket. */
-const guarded = (...conditions: (SQL | undefined)[]): SQL =>
-  and(...conditions) ?? panic("A desktop runner write needs its conditions");
+const guarded = (...conditions: (SQL | undefined)[]): SQL => {
+  // `and` leaves out a missing condition, which would widen the write.
+  const all = conditions.includes(undefined) ? undefined : and(...conditions);
+  return all ?? panic("A desktop runner write needs its conditions");
+};
 
 /** Records the moment a run was accepted, keeping the first one. */
 const acceptedNow = (now: Date) =>
