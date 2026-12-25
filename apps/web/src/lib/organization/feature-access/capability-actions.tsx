@@ -36,6 +36,7 @@ import type {
   Capability,
 } from "./action-capabilities.logic";
 
+/** Whether the deployment reads scans now: a state of its workers. */
 const documentOcrAvailabilityOptions = (organizationId: string) =>
   resourceQueryOptions(
     queryOptions({
