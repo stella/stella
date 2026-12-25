@@ -33,7 +33,7 @@ describe("lookupRegistrationChanges", () => {
     ).text();
     stubFetch(fixture);
 
-    const changes = await lookup("407333996");
+    const changes = (await lookup("407333996")).unwrap();
 
     expect(changes.totalCount).toBe(1);
     expect(changes.notices[0]?.id).toBe("B2026000001");
@@ -43,22 +43,26 @@ describe("lookupRegistrationChanges", () => {
   test("returns an empty list when there is no notice", async () => {
     stubFetch(JSON.stringify({ total_count: 0, results: [] }));
 
-    expect(await lookup("407333996")).toEqual({ totalCount: 0, notices: [] });
+    expect((await lookup("407333996")).unwrap()).toEqual({
+      totalCount: 0,
+      notices: [],
+    });
   });
 
   test("reports an unavailable source", async () => {
     stubFetch("{}", 503);
 
-    expect(await rejectionOf(lookup("407333996"))).toMatchObject({
-      name: "BodaccAPIError",
-      httpStatus: 503,
+    expect(await lookup("407333996")).toMatchObject({
+      status: "error",
+      error: { name: "BodaccAPIError", httpStatus: 503 },
     });
   });
 
   test("rejects a bad SIREN", async () => {
-    expect(await rejectionOf(lookup("12345"))).toBeInstanceOf(
-      BodaccValidationError,
-    );
+    expect(await lookup("12345")).toMatchObject({
+      status: "error",
+      error: expect.any(BodaccValidationError),
+    });
   });
 });
 

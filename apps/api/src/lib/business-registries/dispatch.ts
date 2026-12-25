@@ -88,10 +88,6 @@ import {
   isLicenceNumberShape as isEruLicenceNumberShape,
 } from "@stll/business-registries/eru";
 import {
-  readRegistrationChanges,
-  type RegistrationChangesSection,
-} from "@stll/business-registries/fr";
-import {
   GcisAPIError,
   type GcisCompany,
   GcisRequestError,
@@ -141,11 +137,13 @@ import {
   lookupBySiren,
   lookupBySiret,
   normalizeSiren,
+  readRegistrationChanges,
   RechercheEntreprisesAPIError,
   type RechercheEntreprisesCompany,
   RechercheEntreprisesRequestError,
   type RechercheEntreprisesSearchResult,
   RechercheEntreprisesValidationError,
+  type RegistrationChangesSection,
   searchByName as searchRechercheEntreprisesByName,
 } from "@stll/business-registries/recherche-entreprises";
 import {

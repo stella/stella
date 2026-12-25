@@ -1,8 +1,8 @@
+import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import type { RegistryClientOptions } from "../shared/http.js";
 import { type BodaccNotice, lookupRegistrationChanges } from "./client.js";
-import { BodaccAPIError, BodaccRequestError } from "./errors.js";
 
 const SOURCE_URL = "https://www.bodacc.fr/";
 // The open dataset starts with the 2008 editions.
@@ -26,19 +26,11 @@ export const readRegistrationChanges = async (
     observedAt: Temporal.Now.instant().toString(),
     coverageFrom: PUBLICATION_START,
   };
-  try {
-    const changes = await lookupRegistrationChanges(siren, options);
-    return changes.notices.length === 0
-      ? { ...source, status: "no-covered-notices" }
-      : { ...source, status: "ok", ...changes };
-  } catch (error) {
-    options.signal?.throwIfAborted();
-    if (
-      error instanceof BodaccAPIError ||
-      error instanceof BodaccRequestError
-    ) {
-      return { ...source, status: "unavailable" };
-    }
-    throw error;
+  const changes = await lookupRegistrationChanges(siren, options);
+  if (Result.isError(changes)) {
+    return { ...source, status: "unavailable" };
   }
+  return changes.value.notices.length === 0
+    ? { ...source, status: "no-covered-notices" }
+    : { ...source, status: "ok", ...changes.value };
 };

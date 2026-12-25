@@ -215,7 +215,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
       "module:@stll/business-registries/companies-house",
       "module:@stll/business-registries/denue",
       "module:@stll/business-registries/edgar",
-      "module:@stll/business-registries/fr",
       "module:@stll/business-registries/gcis",
       "module:@stll/business-registries/krs",
       "module:@stll/business-registries/orsr",

@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import {
   normalizeSiren,
   validateSiren,
@@ -10,6 +12,7 @@ import {
 } from "../shared/http.js";
 import {
   BodaccAPIError,
+  BodaccError,
   BodaccRequestError,
   BodaccValidationError,
 } from "./errors.js";
@@ -66,21 +69,17 @@ const parseDescription = (value: unknown): string | null => {
   if (typeof value !== "string") {
     return null;
   }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return isRecord(parsed) ? textOrNull(parsed["descriptif"]) : null;
-  } catch {
-    return null;
-  }
+  const parsed = Result.try((): unknown => JSON.parse(value)).unwrapOr(null);
+  return isRecord(parsed) ? textOrNull(parsed["descriptif"]) : null;
 };
 
 export const lookupRegistrationChanges = async (
   siren: string,
   { signal, observer }: RegistryClientOptions,
-): Promise<BodaccChanges> => {
+): Promise<Result<BodaccChanges, BodaccError>> => {
   const normalized = normalizeSiren(siren);
   if (!validateSiren(normalized)) {
-    throw new BodaccValidationError(`Invalid SIREN: ${siren}`);
+    return Result.err(new BodaccValidationError(`Invalid SIREN: ${siren}`));
   }
   const params = new URLSearchParams({
     where: `registre="${normalized}" and familleavis="${MODIFICATION_FAMILY}"`,
@@ -88,51 +87,75 @@ export const lookupRegistrationChanges = async (
     limit: String(MAX_NOTICES),
   });
   const url = `${RECORDS_URL}?${params.toString()}`;
+  const toBodaccError = (cause: unknown): BodaccError =>
+    cause instanceof BodaccError
+      ? cause
+      : new BodaccRequestError(url, "BODACC request failed", { cause });
 
-  const response = await performRegistryRequest({
-    url,
-    observer,
-    init: { headers: { Accept: "application/json" } },
-    signal,
-    wrapRequestError: (cause) =>
-      new BodaccRequestError(url, "BODACC request failed", { cause }),
+  const requested = await Result.tryPromise({
+    try: async () =>
+      await performRegistryRequest({
+        url,
+        observer,
+        init: { headers: { Accept: "application/json" } },
+        signal,
+        wrapRequestError: toBodaccError,
+      }),
+    catch: toBodaccError,
   });
-
+  signal?.throwIfAborted();
+  if (Result.isError(requested)) {
+    return Result.err(requested.error);
+  }
+  const response = requested.value;
   if (!response.ok) {
-    throw new BodaccAPIError(`BODACC ${response.status}`, response.status);
+    return Result.err(
+      new BodaccAPIError(`BODACC ${response.status}`, response.status),
+    );
   }
 
-  const data = await readRegistryJson({
-    response,
-    signal,
-    isExpectedShape: isBodaccResponse,
-    wrapParseError: (cause) =>
-      new BodaccAPIError("BODACC sent unreadable JSON", response.status, {
-        cause,
+  const read = await Result.tryPromise({
+    try: async () =>
+      await readRegistryJson({
+        response,
+        signal,
+        isExpectedShape: isBodaccResponse,
+        wrapParseError: (cause) =>
+          new BodaccAPIError("BODACC sent unreadable JSON", response.status, {
+            cause,
+          }),
+        wrapShapeError: () =>
+          new BodaccAPIError(
+            "BODACC sent an unexpected shape",
+            response.status,
+          ),
       }),
-    wrapShapeError: () =>
-      new BodaccAPIError("BODACC sent an unexpected shape", response.status),
+    catch: toBodaccError,
   });
+  signal?.throwIfAborted();
+  if (Result.isError(read)) {
+    return Result.err(read.error);
+  }
+  const { total_count: totalCount, results } = read.value;
 
   // An answer that contradicts its own count or the requested filter proves
   // neither a match nor an absence.
   if (
-    data.results.length !== Math.min(data.total_count, MAX_NOTICES) ||
-    !data.results.every(
+    results.length !== Math.min(totalCount, MAX_NOTICES) ||
+    !results.every(
       (record) =>
         record.familleavis === MODIFICATION_FAMILY &&
         record.registre.some((entry) => normalizeSiren(entry) === normalized),
     )
   ) {
-    throw new BodaccAPIError(
-      "BODACC sent an inconsistent answer",
-      response.status,
+    return Result.err(
+      new BodaccAPIError("BODACC sent an inconsistent answer", response.status),
     );
   }
 
-  return {
-    totalCount: data.total_count,
-    notices: data.results.map((record) => ({
+  return Result.ok({
+    totalCount,
+    notices: results.map((record) => ({
       id: record.id,
       publishedAt: record.dateparution,
       noticeType: textOrNull(record.typeavis),
@@ -140,5 +163,5 @@ export const lookupRegistrationChanges = async (
       description: parseDescription(record.modificationsgenerales),
       url: textOrNull(record.url_complete),
     })),
-  };
+  });
 };
