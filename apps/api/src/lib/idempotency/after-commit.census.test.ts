@@ -307,6 +307,8 @@ const uncheckedStandIns = (sourceText: string): string[] => {
   const parsed = parseSource("stand-ins.ts", sourceText);
   const unchecked: string[] = [];
   const spies = new Map<string, Set<string>>();
+  /** Spies bound to a name before anything replaces the function. */
+  const unreplaced = new Map<string, Set<string>>();
   walk(parsed.program, (node, ancestors) => {
     if (node.type !== "CallExpression" || calleeName(node) !== "spyOn") {
       return;
@@ -317,7 +319,9 @@ const uncheckedStandIns = (sourceText: string): string[] => {
       return;
     }
     const { replacements, local } = spyChain(node, ancestors);
-    if (
+    if (replacements.length === 0 && local !== undefined) {
+      unreplaced.set(local, (unreplaced.get(local) ?? new Set()).add(name));
+    } else if (
       replacements.length === 0 ||
       replacements.some(({ checked }) => !checked(name))
     ) {
@@ -337,15 +341,20 @@ const uncheckedStandIns = (sourceText: string): string[] => {
     ) {
       return;
     }
-    const names = [
-      ...(spies.get(referencedName(node.callee.object) ?? "") ?? []),
-    ];
+    const local = referencedName(node.callee.object) ?? "";
+    const names = [...(spies.get(local) ?? [])];
     const { checked } = replacement(method, node.arguments.at(0));
     if (names.length > 0 && !names.some(checked)) {
       unchecked.push(...names);
     }
+    for (const name of names.filter(checked)) {
+      unreplaced.get(local)?.delete(name);
+    }
   });
-  return unchecked;
+  return [
+    ...unchecked,
+    ...[...unreplaced.values()].flatMap((names) => [...names]),
+  ];
 };
 
 const sourceFiles = (): string[] =>
@@ -504,6 +513,12 @@ export const enqueueLeaseRun = async () => {};`,
       ]);
       expect(uncheckedStandIns(`${spy}.${checked};`)).toEqual([]);
     }
+    const spied = `const enqueue = spyOn(queue, "enqueueLeaseRun");`;
+    expect(uncheckedStandIns(spied)).toEqual(["enqueueLeaseRun"]);
+    expect(uncheckedStandIns(`${spied} enqueue.${checked};`)).toEqual([]);
+    expect(
+      uncheckedStandIns(`${spied} enqueue.mockResolvedValue(1);`),
+    ).toContain("enqueueLeaseRun");
     const bound = `const enqueue = spyOn(queue, "enqueueLeaseRun").${checked};`;
     for (const later of [
       "mockResolvedValueOnce(undefined)",

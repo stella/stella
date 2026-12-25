@@ -5607,14 +5607,14 @@ jobs:
 
       - name: Check route network baseline
         continue-on-error: ${{ github.event_name == 'merge_group' }}
-        timeout-minutes: 14
+        timeout-minutes: 13
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.e2e-stack.outcome == 'success' && steps.network-budget.outcome == 'success' && matrix.shard == 'network-baseline') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/check-route-network-baseline.json
           E2E_EXECUTION_PROFILE: network-baseline
           E2E_EXPECT_DEV_ROUTES: "false"
           PLAYWRIGHT_BLOB_OUTPUT_NAME: report-network-baseline.zip
-        run: bash scripts/ci/guard-committed-side-effects.sh -- bash .github/actions/setup-playwright/run-in-image.sh bun --filter @stll/web test:e2e -- route-smoke.spec.ts
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e -- route-smoke.spec.ts
 
       # Playwright clears its report directory at the next invocation.
       - name: Upload network baseline blob report
@@ -5704,7 +5704,7 @@ jobs:
 
       - name: Check that jobs start after their writes commit
         timeout-minutes: 1
-        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' && matrix.shard != 'network-baseline' }}
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
         run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Upload server logs

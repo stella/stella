@@ -95,14 +95,17 @@ testPostgresWriteWorkflow(
         const storage = startFakeS3();
         const bucket = envBase.S3_BUCKET;
         // Observe the two cleanup handoffs without dispatching a background worker.
+        const accepted: Parameters<
+          typeof cleanup.enqueueStyleSetPackageCleanup
+        >[0][] = [];
         const enqueue = spyOn(
           cleanup,
           "enqueueStyleSetPackageCleanup",
         ).mockImplementation(
-          committedEnqueue(
-            "enqueueStyleSetPackageCleanup",
-            async () => await Promise.resolve(),
-          ),
+          committedEnqueue("enqueueStyleSetPackageCleanup", async (job) => {
+            accepted.push(job);
+            await Promise.resolve();
+          }),
         );
         const event = {
           action: AUDIT_ACTION.UPDATE,
@@ -144,7 +147,7 @@ testPostgresWriteWorkflow(
             row,
             original: s3Key === originalKey,
             count: storage.objects.size,
-            handoffs: enqueue.mock.calls.map(([job]) => ({
+            handoffs: accepted.map((job) => ({
               ...job,
               s3Key: job.s3Key === s3Key ? "current" : job.s3Key,
             })),

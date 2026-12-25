@@ -80,14 +80,17 @@ testPostgresWriteWorkflow(
             }),
           });
         const storage = startFakeS3();
+        const accepted: Parameters<
+          typeof cleanup.enqueueStyleSetPackageCleanup
+        >[0][] = [];
         const enqueue = spyOn(
           cleanup,
           "enqueueStyleSetPackageCleanup",
         ).mockImplementation(
-          committedEnqueue(
-            "enqueueStyleSetPackageCleanup",
-            async () => await Promise.resolve(),
-          ),
+          committedEnqueue("enqueueStyleSetPackageCleanup", async (job) => {
+            accepted.push(job);
+            await Promise.resolve();
+          }),
         );
         const event = {
           userId: actorUserId,
@@ -202,6 +205,12 @@ testPostgresWriteWorkflow(
               editor: { name, updatedAt: saved, fontSizePt: 17 },
             },
           });
+          // Every handoff the writes attempted came after their commit.
+          deepStrictEqual(
+            enqueue.mock.calls.map(([job]) => job),
+            accepted,
+          );
+          deepStrictEqual(accepted.length > 0, true);
           // A cleanup worker clearing the old package must not invalidate the receipt.
           const [cleaned] = await db
             .update(styleSets)
