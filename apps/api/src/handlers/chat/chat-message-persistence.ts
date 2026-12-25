@@ -148,7 +148,7 @@ type InsertMessagesProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-export type ChatDataScopeExpansion = {
+type ChatDataScopeExpansion = {
   newWorkspaceIds: readonly SafeId<"workspace">[];
 };
 
@@ -346,7 +346,7 @@ const applyChatDataScopeExpansionOnTx = async ({
 };
 
 /** The thread's names as a request read them, and what it adds. */
-export type ChatThreadNamesWrite = {
+type ChatThreadNamesWrite = {
   added: ChatThreadNamesAdded;
   read: ChatThreadNamesRead;
 };

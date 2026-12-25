@@ -1230,10 +1230,14 @@ if (!databaseUrl || !runPostgresTests) {
           matters,
         );
         // The next task's model may still write any ref this one was shown.
-        const names = await readChatThreadNames({
-          threadId: seeded.threadId,
-          tx: db,
-        });
+        // Row security shows a thread's names to its member alone, not to the
+        // connection that seeds the fixture.
+        const names = (
+          await staying.safeDb(
+            async (tx) =>
+              await readChatThreadNames({ threadId: seeded.threadId, tx }),
+          )
+        ).unwrap();
         expect(names.source).toBe("ledger");
         const boundMatters = names.refBindings.flatMap((binding) =>
           binding.kind === "matter" ? [binding.workspace.id] : [],
