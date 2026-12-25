@@ -1012,6 +1012,19 @@
   "session": {
     "expired": "Vaše prihlásenie vypršalo",
     "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "noOrganization": {
+      "description": "Váš text tu zostal. Ak ho potrebujete, skopírujte si ho, skôr než budete pokračovať.",
+      "title": "Na tejto stránke už nemôžete nič uložiť"
+    },
+    "otherOrganization": {
+      "continueIn": "Pokračovať v organizácii {organization}",
+      "stillShown": "Táto stránka stále patrí organizácii {organization}. Čo ste napísali, tu zostáva. Ak v nej chcete pokračovať, prepnite späť.",
+      "switchBack": "Prepnúť späť",
+      "switchBackFailed": "Prepnutie späť sa nepodarilo",
+      "title": "V tomto prehliadači je teraz otvorená iná organizácia",
+      "unsaved": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke.",
+      "unsavedUntilSwitchBack": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke. Ak to chcete uložiť, prepnite späť na organizáciu {organization} a uložte to znova."
+    },
     "rateLimitExceeded": "Príliš veľa pokusov. Skúste to znova neskôr.",
     "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
     "signIn": "Prihlásiť sa",
@@ -1024,7 +1037,8 @@
       "setUp": "Nastaviť dvojfaktorové overovanie",
       "setupRequiredDescription": "Táto organizácia vyžaduje dvojfaktorové overovanie. Ak chcete pokračovať, nastavte si overovaciu aplikáciu. Vašich ostatných organizácií sa to netýka.",
       "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie"
-    }
+    },
+    "unfinishedWork": "Ukladanie alebo nahrávanie na tejto stránke sa nedokončilo. Ak teraz odídete, môžete prísť o neuloženú prácu."
   },
   "success": {
     "aiConfigDeleted": "Konfigurácia AI odstránená",

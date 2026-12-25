@@ -1,10 +1,11 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { EDGE_REQUEST_LIMITS } from "@stll/api-contract/edge-request-limits";
 import { fileDeliveryLink } from "@stll/api-contract/storage-link";
 import { assertProperty, propertySeed } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
 import "@/api/tests/setup-env";
@@ -162,6 +163,202 @@ test("a token that was never issued, or is not a token, redeems nothing", async 
   expect((await readFileDeliveryGrant(unknown)).unwrap()).toBeNull();
   expect((await readFileDeliveryGrant(`${unknown}A`)).unwrap()).toBeNull();
   expect((await readFileDeliveryGrant("../secret")).unwrap()).toBeNull();
+});
+
+describe("issuing a link", () => {
+  const NOW = Date.parse("2026-12-02T09:00:00.000Z");
+  const at = (msFromNow: number) => new Date(NOW + msFromNow).toISOString();
+  const issueAtNow = async (url: string, expiresAt: string) =>
+    await issueFileDeliveryLink({
+      url,
+      expiresAt,
+      ownedFile: undefined,
+      now: NOW,
+    });
+
+  test("keeps the grant in the store for as long as the link lives", async () => {
+    const write = spyOn(grantStore(), "write");
+    try {
+      const url = "https://storage.example.test/object";
+      (await issueAtNow(url, at(90_000))).unwrap();
+      (
+        await issueAtNow(
+          `${url}?X-Amz-Date=20261202T090000Z&X-Amz-Expires=1`,
+          at(90_000),
+        )
+      ).unwrap();
+      expect(write.mock.calls.map((call) => call[2])).toEqual([90_000, 1000]);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  test.each([
+    ["that ended", "", -1],
+    ["that ends now", "", 0],
+    [
+      "whose storage URL ended",
+      "?X-Amz-Date=20261202T085900Z&X-Amz-Expires=60",
+      90_000,
+    ],
+  ])("refuses a time %s", async (_, query, msFromNow) => {
+    const write = spyOn(grantStore(), "write");
+    try {
+      const refusal = await rejectionOf(
+        issueAtNow(
+          `https://storage.example.test/object${query}`,
+          at(msFromNow),
+        ),
+      );
+      expect(refusal).toMatchObject({
+        message: "File delivery grants must expire in the future",
+      });
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  test.each(["0", "-60", "1.5", "soon"])(
+    "refuses a storage URL that expires after %p seconds",
+    async (seconds) => {
+      const refusal = await rejectionOf(
+        issueAtNow(
+          `https://storage.example.test/object?X-Amz-Date=20261202T090000Z&X-Amz-Expires=${seconds}`,
+          at(90_000),
+        ),
+      );
+      expect(refusal).toMatchObject({
+        message: "File delivery storage expiry must be a positive integer",
+      });
+    },
+  );
+
+  test.each(["X-Amz-Date=20261202T090000Z", "X-Amz-Expires=60"])(
+    "goes by the requested time when the storage URL states only %s",
+    async (query) => {
+      const link = await issueAtNow(
+        `https://storage.example.test/object?${query}`,
+        at(90_000),
+      );
+      expect(link.unwrap().expiresAt).toBe(at(90_000));
+    },
+  );
+
+  test.each([
+    "file:///etc/hosts",
+    "ftp://storage.example.test/object",
+    "data:text/plain,abc",
+    "s3://bucket/object",
+  ])("refuses to lead to %s", async (url) => {
+    expect(await rejectionOf(issueAtNow(url, FAR_EXPIRY))).toMatchObject({
+      message: "File delivery destinations must use HTTP or HTTPS",
+    });
+  });
+
+  test.each([
+    "http://storage.example.test/object",
+    "https://storage.example.test/object",
+  ])("leads to %s", async (url) => {
+    const link = (await issueAtNow(url, FAR_EXPIRY)).unwrap();
+    expect(await redeemFileDeliveryLink(tokenOf(link.downloadUrl))).toBe(url);
+  });
+
+  test("hands back a link of our own that describes no file", async () => {
+    const url = new URL("/v1/exports/example", apiBaseUrl()).href;
+    expect((await issueAtNow(url, FAR_EXPIRY)).unwrap()).toEqual({
+      downloadUrl: url,
+      expiresAt: FAR_EXPIRY,
+    });
+  });
+});
+
+test("a link of our own that describes a file gets a grant like any other", async () => {
+  const owner = { organizationId: "org", userId: "user" };
+  const url = new URL("/v1/exports/example", apiBaseUrl()).href;
+  const { downloadUrl } = (
+    await issueFileDeliveryLink({
+      url,
+      expiresAt: FAR_EXPIRY,
+      ownedFile: {
+        ...owner,
+        source: {
+          type: "temporary",
+          uploadId: "00000000-0000-4000-8000-000000000001",
+        },
+        fileName: "example.txt",
+        contentType: "text/plain",
+        sizeBytes: 3,
+        sha256: "0".repeat(64),
+      },
+    })
+  ).unwrap();
+  expect(await redeemFileDeliveryLink(tokenOf(downloadUrl))).toBe(url);
+  expect(
+    (await ownedDeliveryFileFromUrl(downloadUrl, owner)).unwrap(),
+  ).toMatchObject({ fileName: "example.txt" });
+});
+
+test("only our own delivery link names a stored file", async () => {
+  const owner = { organizationId: "org", userId: "user" };
+  const { downloadUrl } = (
+    await issueFileDeliveryLink({
+      url: "https://storage.example.test/object",
+      expiresAt: FAR_EXPIRY,
+      ownedFile: {
+        ...owner,
+        source: {
+          type: "temporary",
+          uploadId: "00000000-0000-4000-8000-000000000001",
+        },
+        fileName: "example.txt",
+        contentType: "text/plain",
+        sizeBytes: 0,
+        sha256: "0".repeat(64),
+      },
+    })
+  ).unwrap();
+  const fileOf = async (link: string) =>
+    (await ownedDeliveryFileFromUrl(link, owner)).unwrap();
+  expect(await fileOf(downloadUrl)).toMatchObject({
+    fileName: "example.txt",
+    sizeBytes: 0,
+  });
+
+  // The same live token, in the same place of the link.
+  const elsewhere = new URL(downloadUrl);
+  elsewhere.host = "files.example.test";
+  const anotherRoute = downloadUrl.replace("/delivery/", "/download/");
+  expect(anotherRoute).not.toBe(downloadUrl);
+  expect(await fileOf(elsewhere.href)).toBeNull();
+  expect(await fileOf(anotherRoute)).toBeNull();
+  expect(await fileOf("not a link")).toBeNull();
+});
+
+test("a store that is down is reported, not read as a link that ended", async () => {
+  const store = grantStore();
+  const down = new Error("connection refused");
+  const write = spyOn(store, "write").mockRejectedValue(down);
+  const read = spyOn(store, "read").mockRejectedValue(down);
+  try {
+    const issued = await issueFileDeliveryLink({
+      url: "https://storage.example.test/object",
+      expiresAt: FAR_EXPIRY,
+      ownedFile: undefined,
+    });
+    const found = await readFileDeliveryGrant(
+      "A".repeat(FILE_DELIVERY_GRANT_LENGTH),
+    );
+    for (const answer of [issued, found]) {
+      expect(answer.isErr() ? answer.error : null).toMatchObject({
+        _tag: "FileDeliveryGrantStoreUnavailable",
+        cause: down,
+      });
+    }
+  } finally {
+    write.mockRestore();
+    read.mockRestore();
+  }
 });
 
 test("the Valkey store fails a command when its connection is down", async () => {

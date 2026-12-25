@@ -1012,6 +1012,19 @@
   "session": {
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
+    "noOrganization": {
+      "description": "A szövege továbbra is itt van. Ha szüksége van rá, másolja ki, mielőtt folytatja.",
+      "title": "Ezen az oldalon már nem tud menteni"
+    },
+    "otherOrganization": {
+      "continueIn": "Folytatás itt: {organization}",
+      "stillShown": "Ez az oldal továbbra is a(z) {organization} szervezethez tartozik. A beírt tartalom itt marad. Ha ebben szeretne tovább dolgozni, váltson vissza.",
+      "switchBack": "Visszaváltás",
+      "switchBackFailed": "Nem sikerült visszaváltani",
+      "title": "Ebben a böngészőben most egy másik szervezet van megnyitva",
+      "unsaved": "A módosítást nem mentettük. A beírt tartalom ezen az oldalon marad.",
+      "unsavedUntilSwitchBack": "A módosítást nem mentettük. A beírt tartalom ezen az oldalon marad. A mentéshez váltson vissza a(z) {organization} szervezetre, majd mentsen újra."
+    },
     "rateLimitExceeded": "Túl sok próbálkozás. Kérjük, próbálja újra később.",
     "reauthenticationRequired": "A művelet folytatásához jelentkezzen be újra.",
     "signIn": "Bejelentkezés",
@@ -1024,7 +1037,8 @@
       "setUp": "Kétlépcsős hitelesítés beállítása",
       "setupRequiredDescription": "Ez a szervezet kétlépcsős hitelesítést ír elő. A folytatáshoz állítson be egy hitelesítő alkalmazást. A többi szervezetét ez nem érinti.",
       "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges"
-    }
+    },
+    "unfinishedWork": "A mentés vagy a feltöltés ezen az oldalon nem fejeződött be. Ha most kilép, elveszhet a nem mentett munkája."
   },
   "success": {
     "aiConfigDeleted": "AI-konfiguráció eltávolítva",

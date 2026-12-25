@@ -12,7 +12,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { act, cleanup, render } = await import("@testing-library/react");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { UploadUnloadGuard } = await import("./-upload-unload-guard");
 
 const renderGuard = async () => {

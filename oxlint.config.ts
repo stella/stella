@@ -34,6 +34,7 @@ import {
 } from "./scripts/design-lint-policy.ts";
 import type { LintConfig, LintScope } from "./scripts/lint-config.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import activeOrganizationOwnership from "./scripts/ownership/active-organization.ts";
 import gitObjectOwnership from "./scripts/ownership/git-objects.ts";
 import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
@@ -791,6 +792,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
+  ]),
+  fixtureRuleOverride("one-notice-per-write.fixture.ts", [
+    "one-notice-per-write/one-notice-per-write",
   ]),
   fixtureRuleOverride("no-stale-form-reset.fixture.tsx", [
     "no-stale-form-reset/no-stale-form-reset",
@@ -2461,6 +2465,7 @@ const config = {
     "./.oxlint-plugins/no-render-phase-update.ts",
     "./.oxlint-plugins/no-effect-state-write.ts",
     "./.oxlint-plugins/no-ref-callback-state-write.ts",
+    "./.oxlint-plugins/no-current-target-in-updater.ts",
     "./.oxlint-plugins/require-schema-form-options.ts",
     "./.oxlint-plugins/require-router-select.ts",
     "./.oxlint-plugins/require-loader-prefetch.ts",
@@ -2469,6 +2474,7 @@ const config = {
     "./.oxlint-plugins/require-matter-option-label.ts",
     "./.oxlint-plugins/no-raw-route-query-client.ts",
     "./.oxlint-plugins/no-discarded-toast-error.ts",
+    "./.oxlint-plugins/one-notice-per-write.ts",
     "./.oxlint-plugins/no-direct-error-toast.ts",
     "./.oxlint-plugins/no-rendered-error-translation.ts",
     "./.oxlint-plugins/require-valibot-message.ts",
@@ -2796,6 +2802,18 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // `currentTarget` is cleared before a queued state updater runs. Every
+      // React surface.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-current-target-in-updater.fixture.tsx",
+        ...PRODUCT_FRONTEND_FILES,
+        ...REACT_SURFACE_FILES_BEYOND_PRODUCT,
+      ],
+      rules: {
+        "no-current-target-in-updater/no-current-target-in-updater": "error",
       },
     },
     {
@@ -4595,6 +4613,14 @@ const config = {
       ],
       rules: {
         "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
+      // A write reports its failure once, where it is sent.
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "one-notice-per-write/one-notice-per-write": "error",
       },
     },
     {
@@ -8338,6 +8364,26 @@ const config = {
         "confine-owner/confine-owner": [
           "error",
           { entries: enforcedOwnershipEntries },
+        ],
+      },
+    },
+    {
+      // The rows above name app paths, so this fixture brings its own.
+      files: [".oxlint-plugins/__fixtures__/confine-owner-receiver.fixture.ts"],
+      rules: {
+        "confine-owner/confine-owner": [
+          "error",
+          {
+            entries: [
+              {
+                ...activeOrganizationOwnership,
+                enforcement: {
+                  ...activeOrganizationOwnership.enforcement,
+                  within: [".oxlint-plugins/__fixtures__/"],
+                },
+              },
+            ],
+          },
         ],
       },
     },

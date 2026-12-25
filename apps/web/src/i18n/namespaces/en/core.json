@@ -1012,6 +1012,19 @@
   "session": {
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "noOrganization": {
+      "description": "Your text is still here. If you need it, copy it before you continue.",
+      "title": "You can no longer save on this page"
+    },
+    "otherOrganization": {
+      "continueIn": "Continue in {organization}",
+      "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
+      "switchBack": "Switch back",
+      "switchBackFailed": "Could not switch back",
+      "title": "Another organization is now open in this browser",
+      "unsaved": "Your change was not saved. What you typed stays on this page.",
+      "unsavedUntilSwitchBack": "Your change was not saved. What you typed stays on this page. To save it, switch back to {organization} and save again."
+    },
     "rateLimitExceeded": "Too many attempts. Please try again later.",
     "reauthenticationRequired": "Sign in again to continue with this action.",
     "signIn": "Sign in",
@@ -1024,7 +1037,8 @@
       "setUp": "Set up two-factor authentication",
       "setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",
       "setupRequiredTitle": "Two-factor authentication required"
-    }
+    },
+    "unfinishedWork": "Saving or uploading on this page has not finished. If you leave now, you may lose unsaved work."
   },
   "success": {
     "aiConfigDeleted": "AI configuration removed",

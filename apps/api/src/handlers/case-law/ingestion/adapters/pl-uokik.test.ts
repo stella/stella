@@ -1785,6 +1785,74 @@ describe("replaying a stored envelope", () => {
     });
   });
 
+  test("sets a ruling aside when its page does not settle its text", async () => {
+    serveRegister(await registerWithRulings());
+    const { decisions } = await walkCrawl(null);
+    const ruling = rulingNamed(decisions, "Wyrok VI ACa 527_08.pdf");
+    const file =
+      ruling.sourceRawObjects?.["ruling-file"] ?? panic("ruling bytes missing");
+    const covered = new PdfFixture();
+    const page = covered.addPage();
+    page.drawText("WYROK", { x: 72, y: 700, size: 24 });
+    page.drawRectangle({ x: 70, y: 707, width: 120, height: 20, gray: 1 });
+    const { stored } = storedObjectsOf({
+      ...ruling,
+      sourceRawObjects: { "ruling-file": { ...file, bytes: covered.bytes() } },
+    });
+    testFetchState.set(asFetchMock(async () => panic("replay must not fetch")));
+    expect(await plUokikAdapter.reparseStoredRaw?.(stored)).toEqual({
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+      detail: "The drawing does not settle the text of page 1 (5 letters)",
+    });
+  });
+
+  test.each([
+    { register: "Decyzje Prezesa UOKiK", isListingOnly: undefined },
+    { register: "Inny rejestr", isListingOnly: true },
+  ])(
+    "leaves a stored decision of $register as it is when its file does not settle its text",
+    async ({ isListingOnly, register }) => {
+      const entry = entryOf(await capturedEntries(), WITH_RULINGS);
+      const detailHtml = (await pageOf(WITH_RULINGS)).replace(
+        "<title>Decyzje Prezesa UOKiK</title>",
+        () => `<title>${register}</title>`,
+      );
+      const files = parsePlUokikDetail(detailHtml)?.fields.find(
+        ({ label }) => label === "Decyzja",
+      )?.files;
+      const covered = new PdfFixture();
+      const page = covered.addPage();
+      page.drawText("WYROK", { x: 72, y: 700, size: 24 });
+      page.drawRectangle({ x: 70, y: 707, width: 120, height: 20, gray: 1 });
+      const decision = decisionOf(
+        await buildFrom(
+          entry,
+          detailHtml,
+          (files ?? panic("no file")).map(({ name }) => ({
+            name,
+            status: PL_UOKIK_FILE_STATUS.READ,
+            bytes: covered.bytes(),
+            contentType: "application/pdf",
+          })),
+        ),
+      );
+      expect(decision.fulltext).toBeUndefined();
+      expect(decision.isListingOnly).toBe(isListingOnly);
+      testFetchState.set(
+        asFetchMock(async () => panic("replay must not fetch")),
+      );
+      expect(
+        await plUokikAdapter.reparseStoredRaw?.(
+          storedObjectsOf(decision).stored,
+        ),
+      ).toMatchObject({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+      });
+    },
+  );
+
   test("rebuilds the decision the crawl built from its row and page", async () => {
     const entry = entryOf(await capturedEntries(), FILELESS);
     const decision = decisionOf(await buildFrom(entry, await pageOf(FILELESS)));

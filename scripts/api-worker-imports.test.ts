@@ -268,6 +268,7 @@ const packageLaunches = {
   "packages/scripts/src/model-catalog-benchmarks-gen.test.ts": 1,
   "packages/scripts/src/model-catalog-capabilities-gen.test.ts": 1,
   "packages/scripts/src/model-catalog-snapshot.test.ts": 1,
+  "packages/scripts/src/mutation/run.ts": 1,
   "packages/scripts/src/prepared-generated-sources.test.ts": 3,
   "packages/scripts/src/process-spawn.ts": 2,
   "packages/scripts/src/require-billing-cap-crossings.test.ts": 1,

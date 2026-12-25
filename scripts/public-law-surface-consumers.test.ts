@@ -45,6 +45,7 @@ const SURFACE_LITERAL = {
 const CONSUMERS = {
   // Decisions and IDs resolved by identity.
   "apps/api/src/handlers/legal-resolve/decision.ts": "identity",
+  "apps/api/src/mcp/legal-resolve-input.ts": "identity",
   // Decision and statute pages, and the API reads that serve them.
   "apps/api/src/handlers/case-law/decisions/lookup-by-identity.ts": "pages",
   "apps/api/src/handlers/case-law/public-routes.ts": "pages",

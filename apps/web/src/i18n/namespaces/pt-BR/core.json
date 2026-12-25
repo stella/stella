@@ -1012,6 +1012,19 @@
   "session": {
     "expired": "Sua sessão expirou",
     "expiredDescription": "Entre em uma nova aba. O que você digitou continua nesta página.",
+    "noOrganization": {
+      "description": "Seu texto ainda está aqui. Se precisar dele, copie-o antes de continuar.",
+      "title": "Você não pode mais salvar nesta página"
+    },
+    "otherOrganization": {
+      "continueIn": "Continuar em {organization}",
+      "stillShown": "Esta página ainda mostra a organização {organization}. O que você digitou continua aqui. Para continuar trabalhando nela, volte para essa organização.",
+      "switchBack": "Voltar para a organização",
+      "switchBackFailed": "Não foi possível voltar para a organização",
+      "title": "Outra organização está aberta agora neste navegador",
+      "unsaved": "Sua alteração não foi salva. O que você digitou continua nesta página.",
+      "unsavedUntilSwitchBack": "Sua alteração não foi salva. O que você digitou continua nesta página. Para salvar, volte para a organização {organization} e salve novamente."
+    },
     "rateLimitExceeded": "Muitas tentativas. Por favor, tente novamente mais tarde.",
     "reauthenticationRequired": "Entre novamente para continuar com esta ação.",
     "signIn": "Faça login",
@@ -1024,7 +1037,8 @@
       "setUp": "Configurar autenticação em dois fatores",
       "setupRequiredDescription": "Esta organização exige autenticação em dois fatores. Configure um aplicativo autenticador para continuar. Suas outras organizações não são afetadas.",
       "setupRequiredTitle": "Autenticação em dois fatores obrigatória"
-    }
+    },
+    "unfinishedWork": "O salvamento ou o envio nesta página não foi concluído. Se você sair agora, poderá perder trabalho não salvo."
   },
   "success": {
     "aiConfigDeleted": "Configuração de IA removida",

@@ -102,6 +102,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
+import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";
 import {
   sanitizeUrl,
   toMetadataUrl,
@@ -2368,16 +2369,27 @@ const reparseStoredRaw = async (
     };
   }
   const { result } = metadata;
-  const parsed = await parsePendingDocument(
-    {
-      caseNumber: result.caseNumber,
-      court: result.court,
-      ecli: result.ecli ?? null,
-      decisionDate: result.decisionDate ?? null,
-      decisionType: result.decisionType ?? null,
-    },
-    bytes,
+  const read = await courtPdfOutcome(
+    async () =>
+      await parsePendingDocument(
+        {
+          caseNumber: result.caseNumber,
+          court: result.court,
+          ecli: result.ecli ?? null,
+          decisionDate: result.decisionDate ?? null,
+          decisionType: result.decisionType ?? null,
+        },
+        bytes,
+      ),
   );
+  if (Result.isError(read)) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+      detail: read.error.message,
+    };
+  }
+  const parsed = read.value;
   if (parsed.isErr()) {
     return {
       type: "rejected",

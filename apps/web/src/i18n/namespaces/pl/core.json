@@ -1012,6 +1012,19 @@
   "session": {
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
+    "noOrganization": {
+      "description": "Twój tekst nadal tu jest. Jeśli go potrzebujesz, skopiuj go, zanim przejdziesz dalej.",
+      "title": "Na tej stronie nie możesz już nic zapisać"
+    },
+    "otherOrganization": {
+      "continueIn": "Kontynuuj w organizacji {organization}",
+      "stillShown": "Ta strona nadal należy do organizacji {organization}. Wpisana treść pozostaje tutaj. Aby dalej w niej pracować, przełącz się z powrotem.",
+      "switchBack": "Przełącz z powrotem",
+      "switchBackFailed": "Nie udało się przełączyć z powrotem",
+      "title": "W tej przeglądarce jest teraz otwarta inna organizacja",
+      "unsaved": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie.",
+      "unsavedUntilSwitchBack": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie. Aby ją zapisać, przełącz się z powrotem na organizację {organization} i zapisz ponownie."
+    },
     "rateLimitExceeded": "Zbyt wiele prób. Spróbuj ponownie później.",
     "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",
     "signIn": "Zaloguj się",
@@ -1024,7 +1037,8 @@
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
       "setupRequiredDescription": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Aby kontynuować, skonfiguruj aplikację uwierzytelniającą. Nie dotyczy to Twoich pozostałych organizacji.",
       "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe"
-    }
+    },
+    "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę."
   },
   "success": {
     "aiConfigDeleted": "Konfiguracja AI usunięta",
