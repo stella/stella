@@ -3,12 +3,14 @@ import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
 import { harnessSessionId } from "@stll/agent-engine";
+import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   chatLocalRunRequestsOf,
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_COMPUTER_EVENT } from "@stll/api-contract/chat-run-target";
 
+import { isChatTurnReleasedChunk } from "@/api/handlers/chat/local-run-chunks";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   adoptedSource,
@@ -248,5 +250,365 @@ describe("a local turn another task adopted", () => {
       answerOf(await uninterruptedRead(chunks)),
     );
     expect(computer.queued.interrupts).toBe(0);
+  });
+});
+
+/**
+ * Run a turn through `localSource`, request hand-over right after `trigger`
+ * is yielded, then adopt and finish reading. Returns the pre-release chunks
+ * (excluding the release marker), the adopted chunks, and the recorded
+ * `chatReadSeq` where the release stopped.
+ */
+const releaseOnChunkAndAdopt = async ({
+  chunks,
+  trigger,
+}: {
+  chunks: readonly StreamChunk[];
+  trigger: (chunk: StreamChunk) => boolean;
+}) => {
+  const computer = createComputer();
+  computer.events(chunks);
+  computer.finish();
+
+  const handOver = new AbortController();
+  const before: StreamChunk[] = [];
+  let sawRelease = false;
+  for await (const chunk of localSource(computer)(
+    new AbortController().signal,
+    handOver.signal,
+  )) {
+    if (isChatTurnReleasedChunk(chunk)) {
+      sawRelease = true;
+      continue;
+    }
+    before.push(chunk);
+    if (!handOver.signal.aborted && trigger(chunk)) {
+      handOver.abort();
+    }
+  }
+  const stoppedAt = computer.chatReadSeq();
+  const after = await readAll(
+    adoptedSource(computer)(new AbortController().signal),
+  );
+  return {
+    after,
+    before: before.map(timeless),
+    computer,
+    sawRelease,
+    stoppedAt,
+  };
+};
+
+describe("releaseGate waits for complete refs before releasing", () => {
+  const refCases = [
+    {
+      name: "inside a #stella-mat ref",
+      open: "See [M](#stella-mat:mat_1",
+      close: ") next.",
+      tail: " Done.",
+    },
+    {
+      name: "inside a partial #st marker",
+      open: "See [M](#st",
+      close: "ella-workspace-ref=mat_1) next.",
+      tail: " Done.",
+    },
+    {
+      name: "inside an open link title",
+      open: 'See [S](#stella-source-ref=src_1 "clause',
+      close: ' 4") next.',
+      tail: " Done.",
+    },
+    {
+      name: "right after C#",
+      open: "Use C#",
+      close: " for this.",
+      tail: " Done.",
+    },
+  ];
+
+  for (const { name, open, close, tail } of refCases) {
+    test(`waits when hand-over is requested ${name}`, async () => {
+      const chunks: StreamChunk[] = [
+        {
+          type: EventType.TEXT_MESSAGE_START,
+          messageId: "answer",
+          role: "assistant",
+          timestamp: 1,
+        },
+        {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "answer",
+          delta: open,
+          timestamp: 2,
+        },
+        {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "answer",
+          delta: close,
+          timestamp: 3,
+        },
+        {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "answer",
+          delta: tail,
+          timestamp: 4,
+        },
+        {
+          type: EventType.TEXT_MESSAGE_END,
+          messageId: "answer",
+          timestamp: 5,
+        },
+        {
+          type: EventType.RUN_FINISHED,
+          runId: "r1",
+          threadId: "desktop-thread",
+          timestamp: 6,
+        },
+      ];
+      const whole = await uninterruptedRead(chunks);
+      const result = await releaseOnChunkAndAdopt({
+        chunks,
+        trigger: (chunk) =>
+          chunk.type === EventType.TEXT_MESSAGE_CONTENT && chunk.delta === open,
+      });
+
+      expect(result.sawRelease).toBe(true);
+      // Stopped right after the completing delta (seq 3), before `tail` (seq 4).
+      expect(result.stoppedAt).toBe(3);
+      expect([...answerOf(result.before), ...answerOf(result.after)]).toEqual(
+        answerOf(whole),
+      );
+      expect(result.computer.queued.interrupts).toBe(0);
+    });
+  }
+
+  test("waits when hand-over is requested inside an incomplete ref in reasoning", async () => {
+    const chunks: StreamChunk[] = [
+      {
+        type: EventType.REASONING_MESSAGE_START,
+        messageId: "thought",
+        role: "reasoning",
+        timestamp: 1,
+      },
+      {
+        type: EventType.REASONING_MESSAGE_CONTENT,
+        messageId: "thought",
+        delta: "Checking [M](#stella-mat:mat_1",
+        timestamp: 2,
+      },
+      {
+        type: EventType.REASONING_MESSAGE_CONTENT,
+        messageId: "thought",
+        delta: ") now.",
+        timestamp: 3,
+      },
+      {
+        type: EventType.REASONING_MESSAGE_CONTENT,
+        messageId: "thought",
+        delta: " Moving on.",
+        timestamp: 4,
+      },
+      {
+        type: EventType.REASONING_MESSAGE_END,
+        messageId: "thought",
+        timestamp: 5,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "r1",
+        threadId: "desktop-thread",
+        timestamp: 6,
+      },
+    ];
+    const whole = await uninterruptedRead(chunks);
+    const result = await releaseOnChunkAndAdopt({
+      chunks,
+      trigger: (chunk) =>
+        chunk.type === EventType.REASONING_MESSAGE_CONTENT &&
+        chunk.delta.includes("#stella-mat:mat_1"),
+    });
+
+    expect(result.sawRelease).toBe(true);
+    expect(result.stoppedAt).toBe(3);
+    expect([...answerOf(result.before), ...answerOf(result.after)]).toEqual(
+      answerOf(whole),
+    );
+  });
+
+  test("TEXT_MESSAGE_END opens the gate after trailing '#' or incomplete ref", async () => {
+    const chunks: StreamChunk[] = [
+      {
+        type: EventType.TEXT_MESSAGE_START,
+        messageId: "answer",
+        role: "assistant",
+        timestamp: 1,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId: "answer",
+        delta: "Use C#",
+        timestamp: 2,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_END,
+        messageId: "answer",
+        timestamp: 3,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_START,
+        messageId: "answer-2",
+        role: "assistant",
+        timestamp: 4,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId: "answer-2",
+        delta: "Next part.",
+        timestamp: 5,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_END,
+        messageId: "answer-2",
+        timestamp: 6,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "r1",
+        threadId: "desktop-thread",
+        timestamp: 7,
+      },
+    ];
+    const whole = await uninterruptedRead(chunks);
+    const result = await releaseOnChunkAndAdopt({
+      chunks,
+      trigger: (chunk) =>
+        chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+        chunk.delta === "Use C#",
+    });
+
+    expect(result.sawRelease).toBe(true);
+    expect(result.stoppedAt).toBe(3);
+    expect([...answerOf(result.before), ...answerOf(result.after)]).toEqual(
+      answerOf(whole),
+    );
+  });
+
+  test("a tool call clears open text state and releases once its input ends", async () => {
+    const chunks: StreamChunk[] = [
+      {
+        type: EventType.TEXT_MESSAGE_START,
+        messageId: "answer",
+        role: "assistant",
+        timestamp: 1,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId: "answer",
+        delta: "Use C#",
+        timestamp: 2,
+      },
+      {
+        type: EventType.TOOL_CALL_START,
+        toolCallId: "call_1",
+        toolCallName: "command_execution",
+        timestamp: 3,
+      },
+      {
+        type: EventType.TOOL_CALL_ARGS,
+        toolCallId: "call_1",
+        delta: '{"command":"bun test"}',
+        timestamp: 4,
+      },
+      {
+        type: EventType.TOOL_CALL_END,
+        toolCallId: "call_1",
+        timestamp: 5,
+      },
+      {
+        type: EventType.TOOL_CALL_RESULT,
+        messageId: "result_1",
+        toolCallId: "call_1",
+        content: "ok",
+        timestamp: 6,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "r1",
+        threadId: "desktop-thread",
+        timestamp: 7,
+      },
+    ];
+    const whole = await uninterruptedRead(chunks);
+    const result = await releaseOnChunkAndAdopt({
+      chunks,
+      trigger: (chunk) =>
+        chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+        chunk.delta === "Use C#",
+    });
+
+    expect(result.sawRelease).toBe(true);
+    // Waited past TOOL_CALL_START (3) and TOOL_CALL_ARGS (4), released at TOOL_CALL_END (5).
+    expect(result.stoppedAt).toBe(5);
+    expect([...answerOf(result.before), ...answerOf(result.after)]).toEqual(
+      answerOf(whole),
+    );
+  });
+
+  test("a question interrupt opens the gate after an incomplete text tail", async () => {
+    const questionCall = {
+      id: "q_1",
+      name: CHAT_LOCAL_RUN_QUESTION_TOOL,
+      input: { questions: [] },
+    };
+    const chunks = await harnessChunks([
+      {
+        type: "session.started",
+        sessionId: harnessSessionId("session-gate-ask"),
+        continuation: { type: "fresh" },
+      },
+      { type: "text.delta", messageId: "answer", delta: "Use C#" },
+      {
+        type: "question.requested",
+        request: {
+          requestId: REQUEST_ID,
+          toolCall: questionCall,
+          questions: [
+            {
+              id: "law",
+              header: "Governing law",
+              prompt: "Which law governs the lease?",
+              options: [{ label: "Czech", description: "Czech Civil Code" }],
+              allowsFreeText: false,
+              multiSelect: false,
+              secret: false,
+            },
+          ],
+          answerWith: "response",
+        },
+      },
+      { type: "interaction.resolved", requestId: REQUEST_ID },
+      {
+        type: "tool.completed",
+        toolCall: questionCall,
+        result: { content: "Czech", status: "succeeded" },
+      },
+      { type: "text.completed", messageId: "answer", text: "Done." },
+      { type: "turn.completed", usage: null, boundary: null },
+    ]);
+    const whole = await uninterruptedRead(chunks);
+    const askSeq = chunks.findIndex(isAsk) + 1;
+    const result = await releaseOnChunkAndAdopt({
+      chunks,
+      trigger: (chunk) =>
+        chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+        chunk.delta === "Use C#",
+    });
+
+    expect(result.sawRelease).toBe(true);
+    expect(result.stoppedAt).toBe(askSeq);
+    expect([...answerOf(result.before), ...answerOf(result.after)]).toEqual(
+      answerOf(whole),
+    );
   });
 });

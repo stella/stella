@@ -940,7 +940,7 @@ describe("a check that loses its connection", () => {
       expect(await connectionRow()).toEqual({ status: "reconnect_required" });
       expect(
         events
-          .map(({ metadata }) => metadata?.["operation"])
+          .map(({ metadata }) => metadata?.operation)
           .filter((name) => name === "sharepoint_reconnect_required"),
       ).toHaveLength(1);
       expect(await linkRows()).toEqual([{ status, checkFailures: 1 }]);
@@ -1019,7 +1019,7 @@ describe("a token Graph refuses before it ends", () => {
     });
     expect(microsoft.renewals()).toBe(1);
     expect(await connectionRow()).toEqual({ status: "reconnect_required" });
-    expect(events.map(({ metadata }) => metadata?.["operation"])).toEqual([
+    expect(events.map(({ metadata }) => metadata?.operation)).toEqual([
       "sharepoint_reconnect_required",
     ]);
   });

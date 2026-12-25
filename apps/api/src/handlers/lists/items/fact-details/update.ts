@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import type { legalListFactDetails } from "@/api/db/schema";
@@ -17,7 +18,6 @@ import {
   occurredOnColumns,
   occurredOnSchema,
 } from "@/api/lib/lists/fact-details";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import {
   FACT_DETAIL_FIELDS,
   writeItemDetails,
@@ -137,7 +137,7 @@ const updateFactDetails = createSafeHandler(
             itemTypes: [LIST_ITEM_TYPE.FACT],
             fields: FACT_DETAIL_FIELDS,
             sent,
-            operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet,
+            operation: LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
           }),
       ),
     );

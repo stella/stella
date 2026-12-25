@@ -286,7 +286,7 @@ const storedModeChanges = async (entityId: SafeId<"entity">) =>
   ).map(({ metadata }) => [metadata?.["mode"], metadata?.["syncUserId"]]);
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 beforeEach(async () => {
   testState.setConfig("FEATURE_SHAREPOINT", true);
@@ -975,7 +975,7 @@ describe("pulling a document's file on request", () => {
       events
         .filter(
           ({ metadata }) =>
-            metadata?.["operation"] === "sharepoint_link_last_check_changed",
+            metadata?.operation === "sharepoint_link_last_check_changed",
         )
         .map(({ metadata }) => metadata?.["lastCheck"]);
     graph.refuseAll({ status: 503 });

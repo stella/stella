@@ -22,6 +22,7 @@ import {
   type StringLiteral,
 } from "../packages/scripts/src/syntax-tree";
 import { BASELINE_PATHS } from "./baseline-paths";
+import { guardEnforcesLine } from "./guard-rollouts.ts";
 import {
   generateMutationQueryCensus,
   type MutationQueryCensus,
@@ -45,6 +46,10 @@ const READER_HELPER = "resourceQueryOptions";
 const READER_HOOK_HELPER = "useResourceQuery";
 /** Readers no write refreshes: nothing saved is read, or reading costs. */
 const UNREFRESHED_READER_TYPES = new Set(["independent", "no-live-refresh"]);
+const SHOWS_AHEAD_GUARD = "save-shows-ahead";
+/** Hands on the `onMutate` and the `meta` of its caller, who declares them. */
+const MUTATION_FORWARDER =
+  "apps/web/src/lib/idempotency/use-idempotent-mutation.ts";
 const READER_PRIMITIVES = new Set(["queryOptions", "infiniteQueryOptions"]);
 const READER_EXECUTORS = new Set([
   ...READER_PRIMITIVES,
@@ -135,6 +140,9 @@ type Finding = {
   file: string;
   reason: string;
   disposition: "legacy" | "invalid-declaration";
+  /** The guard whose rollout decides whether the finding counts, by the lines
+   *  it is about; without one it always counts. */
+  rollout?: { guard: string; lines: readonly number[] };
 };
 type ImportMap = Map<string, { module: string; imported: string }>;
 /** A function value: what a binding or an export can name and a call runs. */
@@ -2684,6 +2692,143 @@ const invalidReaderHelperFindings = (
   return findings;
 };
 
+const CACHE_WRITERS = new Set(["setQueryData", "setQueriesData"]);
+
+type CacheWriteArgs = {
+  module: ModuleIndex;
+  node: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+  seen: Set<string>;
+};
+
+/** Whether the code writes to the query cache, itself or in a function it
+ *  calls by name. */
+const writesCache = ({
+  module,
+  node,
+  modules,
+  seen,
+}: CacheWriteArgs): boolean => {
+  const called = node.type === "CallExpression" ? calleeOf(node) : node;
+  if (
+    node.type === "CallExpression" &&
+    isPropertyAccess(called) &&
+    CACHE_WRITERS.has(accessName(called))
+  ) {
+    return true;
+  }
+  if (called.type === "Identifier") {
+    const target = factoryFunction({
+      module,
+      expression: called,
+      reference: node,
+      modules,
+      seen: new Set(),
+    });
+    const key = target && functionKey(target.module, target.functionLike);
+    if (target !== undefined && key !== undefined && !seen.has(key)) {
+      seen.add(key);
+      const body = functionBody(target.functionLike);
+      if (
+        body !== undefined &&
+        writesCache({ module: target.module, node: body, modules, seen })
+      ) {
+        return true;
+      }
+    }
+  }
+  let found = false;
+  forEachChild(node, (child) => {
+    found ||= writesCache({ module, node: child, modules, seen });
+  });
+  return found;
+};
+
+type ShowsAheadArgs = {
+  module: ModuleIndex;
+  options: Node;
+  onMutate: Node;
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+/** Every line the nodes stand on. */
+const linesOf = (module: ModuleIndex, nodes: readonly Node[]): number[] =>
+  nodes.flatMap((node) => {
+    const first = module.locate(node.start).line;
+    const last = module.locate(node.end).line;
+    return Array.from(
+      { length: last - first + 1 },
+      (_, offset) => first + offset,
+    );
+  });
+
+const showsAheadError = ({
+  module,
+  options,
+  onMutate,
+  modules,
+}: ShowsAheadArgs): string | undefined => {
+  const meta = objectProperty(options, "meta");
+  const declared = meta && objectProperty(meta, "showsAhead");
+  const targets = declared && arrayElements(unwrap(declared));
+  if (targets === undefined) {
+    return "A save with an onMutate names the reads that step writes ahead, as a list in place: meta: { showsAhead: [{ queryKey }] }, or [] when it writes nothing to the query cache.";
+  }
+  return targets.length === 0 &&
+    writesCache({ module, node: onMutate, modules, seen: new Set() })
+    ? "This save writes to the query cache in onMutate, so its meta.showsAhead cannot be empty."
+    : undefined;
+};
+
+/**
+ * A live refresh waits for the saves its query shows ahead, and knows them
+ * only by what they declare, so every `onMutate` has to say. An empty list is
+ * checked against the writes in that step and in the functions it calls by
+ * name. Not seen: a write behind an object's method, a destructured or handed
+ * over writer, a default or namespace import, and an `onMutate` that a spread
+ * brings in. `meta` is read in place, so a spread or a shared one is reported.
+ */
+const showsAheadFindings = (
+  modules: ReadonlyMap<string, ModuleIndex>,
+): Finding[] => {
+  const findings: Finding[] = [];
+  for (const module of modules.values()) {
+    if (module.file === MUTATION_FORWARDER) {
+      continue;
+    }
+    const visit = (node: Node) => {
+      const properties =
+        node.type === "ObjectExpression" ? node.properties : [];
+      const member = properties.find((item) => memberName(item) === "onMutate");
+      const reason =
+        member &&
+        showsAheadError({ module, options: node, onMutate: member, modules });
+      if (reason !== undefined) {
+        const { line, column } = module.locate(node.start);
+        findings.push({
+          id: `${module.file}:onMutate:${String(line)}:${String(column)}:shows-ahead`,
+          file: module.file,
+          reason,
+          disposition: "invalid-declaration",
+          rollout: {
+            guard: SHOWS_AHEAD_GUARD,
+            lines: linesOf(
+              module,
+              properties.filter((item) => {
+                const name = memberName(item);
+                return name === "onMutate" || name === "meta";
+              }),
+            ),
+          },
+        });
+      }
+      forEachChild(node, visit);
+    };
+    visit(module.source);
+  }
+  return findings;
+};
+
 const collectReaderFindings = (
   readerStates: readonly ReaderState[],
 ): Finding[] => {
@@ -2779,6 +2924,7 @@ export const inspectMutationQueryInvalidation = (
     findings,
     invalidReaderHelperFindings(indexed, names, contractNames),
   );
+  pushEach(findings, showsAheadFindings(indexed));
   return findings.toSorted((left, right) => compareCodeUnit(left.id, right.id));
 };
 
@@ -2972,6 +3118,24 @@ export const checkBaseline = ({
   };
 };
 
+type RolledOutArgs = {
+  findings: readonly Finding[];
+  enforces?: typeof guardEnforcesLine;
+};
+
+/** The findings that count while a guard's rollout covers changed lines only. */
+export const rolledOutFindings = ({
+  findings,
+  enforces = guardEnforcesLine,
+}: RolledOutArgs): Finding[] =>
+  findings.filter(
+    ({ file, rollout }) =>
+      rollout === undefined ||
+      rollout.lines.some((line) =>
+        enforces({ guard: rollout.guard, file, line }),
+      ),
+  );
+
 const main = () => {
   const census = generateMutationQueryCensus(ROOT);
   const sources = census.scope.files.map((file) => ({
@@ -2990,7 +3154,9 @@ const main = () => {
       });
     }
   }
-  const observed = inspectMutationQueryInvalidation(census, sources);
+  const observed = rolledOutFindings({
+    findings: inspectMutationQueryInvalidation(census, sources),
+  });
   const baselinePath = path.join(ROOT, BASELINE);
   const baseline = v.parse(
     baselineSchema,

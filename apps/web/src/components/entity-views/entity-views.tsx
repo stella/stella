@@ -195,6 +195,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       savedIds.current.set(view.id, result.id);
       return result;
     },
+    meta: { showsAhead: [] },
     onMutate: (view) => {
       const sequence = ++latestSave.current;
       setDraft(view);

@@ -8,6 +8,7 @@
   "GET /v1/contacts/sanctions/matches",
   "GET /v1/desktop/billing-drafts/settings",
   "GET /v1/desktop/pin-sync",
+  "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/hidden-text",
   "GET /v1/law/:country/citations/resolve",
   "GET /v1/mcp/oauth/cli-client-metadata.json",
   "GET /v1/mcp/oauth/mobile-client-metadata.json",

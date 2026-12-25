@@ -939,7 +939,7 @@ mechanics, and similar), not gaps in coverage.
 | chat_thread_ui | 55 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 30 |
+| document_processing | 31 |
 | health_infra | 2 |
 | hosted_billing | 7 |
 | human_confirmation | 5 |

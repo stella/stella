@@ -7,6 +7,8 @@ import type {
   PgQueryResultHKT,
 } from "drizzle-orm/pg-core";
 
+import type { LegalListItemOperation } from "@stll/api-contract/audit-log";
+
 import type {
   AUDIT_ACTIVITY_CATEGORIES,
   SearchHistoryKind,
@@ -26,7 +28,9 @@ import {
 import type {
   ChatAuditChanges,
   ChatAuditResourceType,
-  NonChatAuditResourceType,
+  GeneralAuditResourceType,
+  ListItemAuditResourceType,
+  UnnamedOperationAuditResourceType,
 } from "../audit-log-details";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "../audit-log.constants";
 import type {
@@ -39,7 +43,10 @@ type MaybePromise<T> = T | Promise<T>;
 
 export { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "../audit-log.constants";
 export type { AuditAction, AuditResourceType } from "../audit-log.constants";
-export type { NonChatAuditResourceType } from "../audit-log-details";
+export type {
+  GeneralAuditResourceType,
+  UnnamedOperationAuditResourceType,
+} from "../audit-log-details";
 
 export const ORGANIZATION_AUDIT_LOG_RESOURCE_ID = "organization-logs";
 /** The directory itself, for events about the whole contact set (exports). */
@@ -143,16 +150,24 @@ type ChatAuditEvent = {
   };
 }[ChatAuditResourceType];
 
+/** The history of a list item names each change by its operation. */
+type LegalListItemAuditEvent = Omit<AuditEventFields, "metadata"> & {
+  resourceType: ListItemAuditResourceType;
+  metadata: AuditMetadata & { operation: LegalListItemOperation };
+  changes?: FieldDiffs | null;
+};
+
 export type AuditEvent =
   | ChatAuditEvent
+  | LegalListItemAuditEvent
   | (AuditEventFields & {
-      resourceType: NonChatAuditResourceType;
+      resourceType: GeneralAuditResourceType;
       changes?: FieldDiffs | null;
     })
   // Any resource without a change payload, for helpers that take the
   // resource type as a parameter.
   | (AuditEventFields & {
-      resourceType: AuditResourceType;
+      resourceType: UnnamedOperationAuditResourceType;
       changes?: null;
     });
 

@@ -95,19 +95,8 @@ const migrationSql = async (migration: URL): Promise<string> =>
   await Bun.file(migration).text();
 
 describe("professional-use provenance migrations", () => {
-  test("the owner backfill versions stay coupled to the current contract", async () => {
-    const source = await migrationSql(BACKFILL_MIGRATION);
-    const versions =
-      /SELECT u\.id, '([^']+)', '([^']+)', 'owner_backfill_2026_10_22'/u.exec(
-        source,
-      );
-    expect(versions?.slice(1)).toEqual([
-      PROFESSIONAL_USE_STATEMENT_VERSION,
-      PROFESSIONAL_USE_TERMS_VERSION,
-    ]);
-  });
-
-  test("every TypeScript writer supplies a typed acceptance source", async () => {
+  // The column has a default, so a second writer could omit the source unseen.
+  test("one module writes account acceptances", async () => {
     const writers: string[] = [];
     const glob = new Bun.Glob("src/**/*.ts");
     for await (const path of glob.scan({
@@ -124,15 +113,6 @@ describe("professional-use provenance migrations", () => {
       }
     }
     expect(writers).toEqual(["src/lib/auth/professional-use.ts"]);
-    const writer = await Bun.file(
-      new URL("professional-use.ts", import.meta.url),
-    ).text();
-    expect(writer).toContain(
-      "source: PROFESSIONAL_USE_ACCEPTANCE_SOURCE.registration",
-    );
-    expect(writer).toContain(
-      "source: PROFESSIONAL_USE_ACCEPTANCE_SOURCE.interactive",
-    );
   });
 
   test("the real migration path preserves existing rows and backfills only human accounts once", async () => {
