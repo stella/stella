@@ -5,12 +5,12 @@ import type * as React from "react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
+import { dialogViewportRef } from "../lib/notice-room";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import {
   DIALOG_MOTION,
   MODAL_BACKDROP_CLASS_NAME,
 } from "../lib/overlay-motion-dialog";
-import { requireDialogName } from "../lib/require-dialog-name";
 import {
   SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
   SAFE_AREA_INLINE_CLASS_NAME,
@@ -75,13 +75,15 @@ const SheetViewport = ({
 }) => (
   <SheetPrimitive.Viewport
     className={cn(
-      "fixed inset-0",
+      "fixed inset-0 pt-[var(--stella-notice-room,0px)]",
       OVERLAY_LAYER_CLASS_NAMES.default,
-      side === "block-end" && "grid grid-rows-[1fr_auto] pt-12",
+      side === "block-end" &&
+        "grid grid-rows-[1fr_auto] pt-[max(--spacing(12),var(--stella-notice-room,0px))]",
       side === "block-start" && "grid grid-rows-[auto_1fr] pb-12",
       side === "inline-start" && "flex justify-start",
       side === "inline-end" && "flex justify-end",
-      variant === "inset" && "sm:p-4",
+      variant === "inset" &&
+        "sm:p-4 sm:pt-[max(--spacing(4),var(--stella-notice-room,0px))]",
     )}
     data-slot="sheet-viewport"
     {...props}
@@ -108,7 +110,7 @@ const SheetPopup = ({
   }) => (
   <SheetPortal>
     <SheetBackdrop />
-    <SheetViewport ref={requireDialogName} side={side} variant={variant}>
+    <SheetViewport ref={dialogViewportRef} side={side} variant={variant}>
       <SheetPrimitive.Popup
         className={cn(
           "bg-popover text-popover-foreground relative flex max-h-full min-h-0 w-full min-w-0 flex-col shadow-lg/5 transition-[opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",

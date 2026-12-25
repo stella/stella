@@ -5,6 +5,11 @@ import type * as React from "react";
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
 import {
+  dialogViewportRef,
+  NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
+  NOTICE_ROOM_CENTERED_CLASS_NAME,
+} from "../lib/notice-room";
+import {
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
@@ -12,7 +17,6 @@ import {
   DIALOG_MOTION,
   MODAL_BACKDROP_CLASS_NAME,
 } from "../lib/overlay-motion-dialog";
-import { requireDialogName } from "../lib/require-dialog-name";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
@@ -63,7 +67,8 @@ const AlertDialogViewport = ({
 }: AlertDialogPrimitive.Viewport.Props & { layer?: OverlayLayer }) => (
   <AlertDialogPrimitive.Viewport
     className={cn(
-      "fixed inset-0 grid grid-rows-[1fr_auto_3fr] justify-items-center",
+      "fixed inset-0 grid justify-items-center",
+      NOTICE_ROOM_CENTERED_CLASS_NAME,
       SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME,
       OVERLAY_LAYER_CLASS_NAMES[layer],
       className,
@@ -85,12 +90,9 @@ const AlertDialogPopup = ({
   <AlertDialogPortal>
     <AlertDialogBackdrop layer={layer} />
     <AlertDialogViewport
-      className={cn(
-        bottomStickOnMobile &&
-          "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
-      )}
+      className={cn(bottomStickOnMobile && NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME)}
       layer={layer}
-      ref={requireDialogName}
+      ref={dialogViewportRef}
     >
       <AlertDialogPrimitive.Popup
         className={cn(
