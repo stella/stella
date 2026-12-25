@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
@@ -20,6 +21,9 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useCalendarCreateTask } =
@@ -55,6 +59,11 @@ const createClient = () => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org", userId: "user" }).queryKey,
+    aiAvailableResponse(),
+  );
+  client.setQueryData(roleOptions.queryKey, "member");
   return client;
 };
 const Providers = ({
