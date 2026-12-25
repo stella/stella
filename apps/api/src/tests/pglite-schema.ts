@@ -3036,7 +3036,7 @@ export const installPgliteCaseLawMarkedRowRules = async (
     db,
     migrationPath: nodePath.join(
       DRIZZLE_DIR,
-      "20261225083521_case_law_marked_row_rules",
+      "20261225151518_case_law_marked_row_rules",
       "migration.sql",
     ),
   });
