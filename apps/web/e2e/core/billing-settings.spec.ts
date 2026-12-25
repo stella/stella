@@ -113,6 +113,9 @@ test(
     await page
       .getByRole("button", { name: "Add VAT rate", exact: true })
       .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Add VAT rate", exact: true })
+      .click(ready);
     const rate = page.getByRole("dialog", { name: "Add VAT rate" });
     await rate.getByRole("textbox", { name: "Rate code" }).fill("standard");
     await rate
