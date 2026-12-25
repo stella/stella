@@ -45,6 +45,7 @@ const tags = {
   houseTemplates: "@core-house-templates",
   fileNewDocuments: "@core-file-new-documents",
   companyText: "@core-company-text",
+  knowledgeStart: "@core-knowledge-start",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -67,6 +68,7 @@ const approved = ["send", "entity", "download", "versions"] as const;
 export const documentsArea = {
   tags,
   covers: {
+    [tags.knowledgeStart]: { screens: ["/knowledge"] },
     [tags.companyText]: {
       screens: ["/knowledge/company-formats/$registry/$companyId"],
     },
@@ -93,6 +95,7 @@ export const documentsArea = {
     },
   },
   required: {
+    [tags.knowledgeStart]: ["create-clause", "navigation", "clause"],
     // The reply to the first save is lost on purpose; the repeated one counts.
     [tags.companyText]: [
       "save-company-text",
