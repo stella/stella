@@ -65,6 +65,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The template catalogue is content of its own.
+          submodules: true
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
@@ -96,6 +98,7 @@ jobs:
         env:
           VITE_BETA_FEATURES_ENABLED: "true"
           VITE_FEATURE_INBOX: "true"
+          VITE_PUBLIC_KNOWLEDGE_ENABLED: "true"
           VITE_PUBLIC_LAW_ENABLED: "true"
           VITE_PUBLIC_TOOLS_ENABLED: "true"
           VITE_WORKFLOWS_ENABLED: "true"
