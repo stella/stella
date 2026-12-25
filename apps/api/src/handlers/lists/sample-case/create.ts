@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import {
   ENTITY_PRIORITY,
   LIST_ITEM_TYPE,
@@ -69,7 +70,6 @@ import {
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
 import { LIMITS } from "@/api/lib/limits";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { ensureFileProperty } from "@/api/lib/properties/ensure-file-property";
@@ -457,7 +457,7 @@ const insertSample = async ({
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
       resourceId: fact.entityId,
       metadata: {
-        operation: "sample_case_fact_created",
+        operation: LEGAL_LIST_ITEM_OPERATION.sampleFactCreated,
         kind: "task",
         listItemType: LIST_ITEM_TYPE.FACT,
         listId,
@@ -468,7 +468,7 @@ const insertSample = async ({
       resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
       resourceId: fact.entityId,
       metadata: {
-        operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet,
+        operation: LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
         listId,
         factDetails: fact.details,
       },

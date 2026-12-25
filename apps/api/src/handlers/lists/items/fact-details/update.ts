@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import {
@@ -25,7 +26,6 @@ import {
   FACT_DETAIL_LIMITS,
   FACT_SCORING,
 } from "@/api/lib/lists/fact-details";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -243,7 +243,7 @@ const updateFactDetails = createSafeHandler(
           resourceId: itemEntityId,
           changes,
           metadata: {
-            operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet,
+            operation: LEGAL_LIST_ITEM_OPERATION.factDetailsSet,
             listId,
           },
         });

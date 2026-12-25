@@ -73,6 +73,7 @@ import {
   legalListSourcesOptions,
 } from "@/lib/workspaces/queries/legal-lists";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
+import { ListItemActivityLabel } from "@/routes/_protected.workspaces/$workspaceId/-components/list-item-activity-label";
 import { ListSourceAction } from "@/routes/_protected.workspaces/$workspaceId/-components/list-source-action";
 import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
 
@@ -892,7 +893,7 @@ const ItemSourcesPanel = ({
                       key={event.id}
                     >
                       <p>
-                        <ActivityLabel
+                        <ListItemActivityLabel
                           action={event.action}
                           operation={event.operation}
                         />
@@ -924,44 +925,6 @@ const ItemSourcesPanel = ({
       </ScrollArea>
     </aside>
   );
-};
-
-const ActivityLabel = ({
-  operation,
-  action,
-}: {
-  operation: string | null;
-  action: string;
-}) => {
-  const t = useTranslations();
-  if (operation === "source_added") {
-    return `${t("workspaces.overview.activity.actorActions.added")} · ${t("common.document")}`;
-  }
-  if (operation === "source_verified") {
-    return `${t("workspaces.overview.activity.actorActions.reviewed")} · ${t("common.document")}`;
-  }
-  if (operation === "review_recorded") {
-    return t("workspaces.overview.activity.actorActions.reviewed");
-  }
-  if (operation === "generation_candidate_accepted") {
-    return t("workspaces.overview.activity.actorActions.created");
-  }
-  switch (action) {
-    case "create":
-      return t("workspaces.overview.activity.actorActions.created");
-    case "update":
-      return t("workspaces.overview.activity.actorActions.updated");
-    case "delete":
-      return t("workspaces.overview.activity.actorActions.deleted");
-    case "execute":
-      return t("workspaces.overview.activity.actorActions.executed");
-    case "review":
-      return t("workspaces.overview.activity.actorActions.reviewed");
-    case "cancel":
-      return t("workspaces.overview.activity.actorActions.cancelled");
-    default:
-      return t("common.history");
-  }
 };
 
 const ListItemTypeLabel = ({ value }: { value: ListItemType }) => {
