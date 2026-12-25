@@ -110,7 +110,7 @@ test(
         body: { fieldMode: "full" },
       });
       const contract =
-        items.find((item) => item.name.startsWith(name)) ??
+        items.find((item) => item.name?.startsWith(name)) ??
         panic("The contract left the matter");
       return columns.map((propertyId) => {
         const content = contract.fields.find(
@@ -176,7 +176,10 @@ test(
     await save.click(ready);
     await closeNotice(
       page,
-      page.getByRole("heading", { name: /^Network error\./u }),
+      page.getByRole("heading", {
+        name: "Failed to save template",
+        exact: true,
+      }),
       ready,
     );
     await save.click(ready);
@@ -228,8 +231,10 @@ test(
         request,
         `/views/${other.id}`,
       )
-    ).filter(({ name }) => name === PRESET);
-    expect(copies.map(({ layout }) => layout)).toEqual([
+    ).flatMap((view) =>
+      "layout" in view && view.name === PRESET ? [view.layout] : [],
+    );
+    expect(copies).toEqual([
       expect.objectContaining({
         type: "kanban",
         groupByPropertyId: idOf(STAGE.name),

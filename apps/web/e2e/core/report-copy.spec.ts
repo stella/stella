@@ -43,6 +43,8 @@ test(
         sorts: [],
         hiddenProperties: [],
         calculations: [],
+        columnOrder: [],
+        columnPinning: [],
       },
     });
     const dialog = page.getByRole("dialog", {
@@ -137,12 +139,17 @@ test(
       .getByRole("button", { name: "Open report", exact: true })
       .click(ready);
     const report = page.getByTestId("folio-editor");
-    for (const name of CONTRACTS) {
-      await expect(
-        report.getByText(name).first(),
-        "the report names every contract of the view",
-      ).toBeVisible(ready);
-    }
+    const expectContracts = async () => {
+      for (const name of CONTRACTS) {
+        await expect(
+          report.getByText(name).first(),
+          "the report names every contract of the view",
+        ).toBeVisible(ready);
+      }
+    };
+    await expectContracts();
+    await page.reload({ waitUntil: "commit" });
+    await expectContracts();
 
     const { items } = await apiGet<
       ApiOk<"v1/workspaces/:workspaceId/reports", "get">
