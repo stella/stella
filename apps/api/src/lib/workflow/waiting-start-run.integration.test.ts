@@ -39,6 +39,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import { MAX_WAITING_START_ATTEMPTS } from "@/api/lib/extraction-runs/waiting-starts";
 import { LIMITS } from "@/api/lib/limits";
 import * as rootScopedDb from "@/api/lib/root-scoped-db";
 import {
@@ -298,7 +299,8 @@ const waitingStarts = async () =>
       attempts: waitingExtractionStarts.attempts,
       id: waitingExtractionStarts.id,
     })
-    .from(waitingExtractionStarts);
+    .from(waitingExtractionStarts)
+    .orderBy(waitingExtractionStarts.createdAt);
 
 /** Answers the id its run will have. */
 const keepStart = async (entityIds: SafeId<"entity">[]) => {
@@ -321,8 +323,7 @@ const keepStart = async (entityIds: SafeId<"entity">[]) => {
       },
     }),
   });
-  const [kept] = await waitingStarts();
-  return kept?.id ?? panic("The start was not kept");
+  return (await waitingStarts()).at(-1)?.id ?? panic("The start was not kept");
 };
 
 const startWaiting = async () =>
@@ -335,6 +336,12 @@ const startWaitingNow = async () => {
     .set({ nextAttemptAt: sql`now()` })
     .where(eq(waitingExtractionStarts.workspaceId, ids.wsA1));
   await startWaiting();
+};
+
+const useUpTries = async () => {
+  await testDb
+    .update(waitingExtractionStarts)
+    .set({ attempts: MAX_WAITING_START_ATTEMPTS });
 };
 
 const holderOfMatter = async () =>
@@ -661,6 +668,80 @@ describe("a start kept behind a run", () => {
 
     expect(await waitingStarts()).toEqual([]);
     expect(await holderOfMatter()).toBe(other);
+  });
+
+  test("that is given up frees the matter its own run holds", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first, second] = queued.values();
+      await work(first ?? panic("No job was queued"));
+      await useUpTries();
+
+      await startWaitingNow();
+
+      expect(await waitingStarts()).toEqual([]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "failed" }),
+      ]);
+      expect(await holderOfMatter()).toBeNull();
+      await work(second ?? panic("No second job was queued"));
+      expect(asked, "the ended run asks no model any more").toHaveLength(1);
+    });
+  });
+
+  test("that is given up leaves the matter to the run that holds it", async () => {
+    const other = createSafeId<"extractionRun">();
+    await rootRunStateStore.getRootWorkflowRunStateStore().tryClaim({
+      requestId: other,
+      runLockTtlSec: 60,
+      workspaceId: matter.workspaceId,
+    });
+    await keepStart([ids.entityA1]);
+    await useUpTries();
+
+    await startWaitingNow();
+
+    expect(await waitingStarts()).toEqual([]);
+    expect(await holderOfMatter()).toBe(other);
+  });
+
+  test("that is given up while a document is read leaves the next run alone", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const givenUp = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first] = queued.values();
+      queued = new Map();
+      const next = await keepStart(documents.slice(0, 1));
+      duringModelCall = async () => {
+        duringModelCall = async () => undefined;
+        await testDb
+          .update(waitingExtractionStarts)
+          .set({ attempts: MAX_WAITING_START_ATTEMPTS })
+          .where(eq(waitingExtractionStarts.id, givenUp));
+        queueJobs();
+        await startWaitingNow();
+        await startWaitingNow();
+        expect(await holderOfMatter()).toBe(next);
+      };
+
+      await work(first ?? panic("No job was queued"));
+
+      expect(await holderOfMatter(), "the next run goes on").toBe(next);
+      const [nextJob] = queued.values();
+      await work(nextJob ?? panic("The next run has no job"));
+      expect(await holderOfMatter()).toBeNull();
+      const runs = await runsOfMatter();
+      expect(runs).toHaveLength(2);
+      expect(runs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: givenUp, status: "failed" }),
+          expect.objectContaining({ id: next, status: "completed" }),
+        ]),
+      );
+    });
   });
 
   test("whose missing documents were deleted ends with what it has done", async () => {
