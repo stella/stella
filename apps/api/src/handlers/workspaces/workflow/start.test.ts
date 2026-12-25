@@ -1,13 +1,29 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
+import * as memberAuthority from "@/api/lib/db/member-authority";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { WORKFLOW_START_STATUSES } from "@/api/lib/workflow-queue";
-import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
-import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
+import type {
+  startWorkflow,
+  WorkflowStartStatus,
+} from "@/api/lib/workflow-queue";
+import {
+  authorizeExtractionStart,
+  extractionStartIdentity,
+} from "@/api/lib/workflow/extraction-start-authority";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -16,15 +32,16 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { createWorkflowStart } from "./start";
 
-const startWorkflowMock = mock();
+const startWorkflowMock = mock<typeof startWorkflow>();
 
-const mayChangeMatterMock = mock();
+const letMatterBeChanged = (allowed: boolean) =>
+  spyOn(
+    memberAuthority,
+    "hasCurrentActiveWorkspaceMemberPermission",
+  ).mockResolvedValue(allowed);
 
 const workflowStart = createWorkflowStart({
-  authorizeExtractionStart: async (options) =>
-    await authorizeExtractionStart(options, {
-      mayChangeMatter: mayChangeMatterMock,
-    }),
+  authorizeExtractionStart,
   startWorkflow: startWorkflowMock,
 });
 
@@ -101,9 +118,12 @@ const startWorkspaceWorkflow = async (orgAIConfig: OrgAIConfig = pdfServed) =>
   );
 
 describe("workflow start handler", () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
   beforeEach(() => {
-    mayChangeMatterMock.mockReset();
-    mayChangeMatterMock.mockResolvedValue(true);
+    letMatterBeChanged(true);
     startWorkflowMock.mockReset();
     startWorkflowMock.mockResolvedValue({ status: "started" });
   });
@@ -112,13 +132,16 @@ describe("workflow start handler", () => {
     const result = await startWorkspaceWorkflow();
 
     expect(result).toEqual({ status: "started" });
-    expect(startWorkflowMock).toHaveBeenCalledWith({
-      authority: expect.objectContaining({
-        workspaceId,
-        organizationId,
-        userId,
-        serviceTier: "standard",
-      }),
+    const { authority, ...started } =
+      startWorkflowMock.mock.calls.at(0)?.at(0) ??
+      panic("No workflow was started");
+    expect(extractionStartIdentity(authority)).toEqual({
+      workspaceId,
+      organizationId,
+      userId,
+      serviceTier: "standard",
+    });
+    expect(started).toEqual({
       scopedDb,
       entityIds: [entityId],
       entityIdsOrder: [entityId],
@@ -139,7 +162,7 @@ describe("workflow start handler", () => {
   });
 
   test("a person who may not change the matter starts nothing", async () => {
-    mayChangeMatterMock.mockResolvedValue(false);
+    letMatterBeChanged(false);
 
     const result = await startWorkspaceWorkflow();
 

@@ -419,6 +419,32 @@ describe("accepted extraction kickoff", () => {
   });
 });
 
+describe("startWorkflow without a granted authority", () => {
+  test("takes nothing and claims nothing", async () => {
+    const lookAlikes: unknown[] = [
+      { ...authority },
+      Object.create(authority),
+      {
+        organizationId: ORGANIZATION_ID,
+        serviceTier: "standard",
+        userId: USER_ID,
+        workspaceId: WORKSPACE_ID,
+      },
+    ];
+    for (const lookAlike of lookAlikes) {
+      const refusal = await startWorkflow({
+        authority: asTestRaw<typeof authority>(lookAlike),
+        scopedDb: scopedDbDouble(async () => await Promise.resolve([])),
+        runStateStore,
+        extractionRunStore: asTestRaw<ExtractionRunStartStore>({}),
+      }).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(Error);
+      expect(String(refusal)).toContain("needs its granted authority");
+    }
+    expect(tryClaimMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("startWorkflow while another run holds the matter", () => {
   type KeptStart = Parameters<
     ExtractionRunStartStore["waitingStarts"]["keep"]
@@ -487,13 +513,13 @@ describe("startWorkflow while another run holds the matter", () => {
   });
 
   test("it is kept in the order the person chose", async () => {
-    const [first] = entityIds;
+    const first = entityIds.at(0) ?? panic("No document");
     const second = toSafeId<"entity">("01931f4a-0000-7000-8000-000000000106");
     const elsewhere = toSafeId<"entity">(
       "01931f4a-0000-7000-8000-000000000107",
     );
     const { kept } = await startWhileBusy({
-      entityIds: [first ?? panic("No document"), second],
+      entityIds: [first, second],
       entityIdsOrder: [elsewhere, second],
     });
     expect(kept.at(0)?.entityIds).toEqual([second, first]);

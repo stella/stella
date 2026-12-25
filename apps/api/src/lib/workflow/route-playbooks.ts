@@ -25,6 +25,7 @@ import type { PlaybookVersionForPin } from "@/api/lib/document-review/resolve-pl
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+import { extractionStartIdentity } from "@/api/lib/workflow/extraction-start-authority";
 import type { ExtractionStartAuthority } from "@/api/lib/workflow/extraction-start-authority";
 import type { DocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
 import { resolveDocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
@@ -275,7 +276,8 @@ export const routeClassifiedDocuments = async ({
   startWorkflow,
   classifier,
 }: RouteClassifiedDocumentsArgs): Promise<void> => {
-  const { organizationId, userId, workspaceId } = authority;
+  const { organizationId, userId, workspaceId } =
+    extractionStartIdentity(authority);
   const materializedPropertyIds = await scopedDb(async (tx) => {
     // Push the trigger predicate into the query for this path: only
     // `onClassified` playbooks route, so filtering in SQL avoids fetching the

@@ -2,10 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  MAX_WAITING_STARTS_PER_MATTER,
-  WAITING_START_ABANDONED_ERROR_CODE,
-} from "@/api/lib/extraction-runs/waiting-starts";
+import { WAITING_START_ABANDONED_ERROR_CODE } from "@/api/lib/extraction-runs/waiting-starts";
 import type {
   WaitingStart,
   WaitingStartStore,
@@ -68,14 +65,11 @@ const giveUp = async (
   return settlement;
 };
 
-/** `stop`: a run holds the matter now, or nothing waits for it. */
-const tryNextStart = async (
-  args: RunWaitingStartsArgs,
-): Promise<"next" | "stop"> => {
+const tryOldestStart = async (args: RunWaitingStartsArgs): Promise<void> => {
   const { organizationId, waitingStarts, workspaceId } = args;
   const taken = await waitingStarts.take({ organizationId, workspaceId });
   if (taken.type === "none") {
-    return "stop";
+    return;
   }
   const waiting = taken.start;
   if (taken.type === "last-try-used") {
@@ -93,7 +87,7 @@ const tryNextStart = async (
         { sink: WAITING_START_ABANDONED, ctx: { workspaceId } },
       );
     }
-    return "next";
+    return;
   }
   const requester = args.requesterOf(waiting);
   const authorized = await authorizeExtractionStart({
@@ -113,24 +107,24 @@ const tryNextStart = async (
     } else {
       await giveUp(args, waiting, reason);
     }
-    return "next";
+    return;
   }
   const status = await args.start(waiting, requester, authorized.value);
   switch (status) {
     case "started":
       await waitingStarts.settle(waiting, { type: "started" });
-      return "stop";
+      return;
     case "already-running":
     case "refused":
     case "waiting-list-full":
       await waitingStarts.postpone(waiting);
-      return "stop";
+      return;
     case "skipped":
       await waitingStarts.settle(waiting, { type: "nothing-to-do" });
-      return "next";
+      return;
     case "failed":
       await waitingStarts.retryLater(waiting);
-      return "next";
+      return;
     default:
       status satisfies never;
       return panic("Unknown workflow start status");
@@ -138,26 +132,20 @@ const tryNextStart = async (
 };
 
 /**
- * Start what was asked for while a run held the matter, as it was asked: the
- * same documents, columns, tier and requester. A caller answered
- * `already-running` counts on this (see `playbookRunStartOutcome`).
+ * Start the longest waiting of what was asked for while a run held the matter,
+ * as it was asked: the same documents, columns, tier and requester. A caller
+ * answered `already-running` counts on this (see `playbookRunStartOutcome`).
  *
- * A matter holds one run at a time, so this starts one and leaves the rest
- * waiting for that run's end. A start its requester may no longer make, or
- * whose tries are used up, becomes a failed run with the reason.
+ * One try each time: a matter holds one run, whose end calls this again. After
+ * a start that led to no run the reconciler takes the next one, within a
+ * minute. A start its requester may no longer make, or whose tries are used
+ * up, becomes a failed run with the reason.
  */
 export const runWaitingStarts = async (
   args: RunWaitingStartsArgs,
 ): Promise<void> => {
   const tried = await Result.tryPromise({
-    try: async () => {
-      for (let tries = 0; tries < MAX_WAITING_STARTS_PER_MATTER; tries += 1) {
-        // db-await-in-loop: a start is taken only once the one before it is settled; a matter keeps at most 20
-        if ((await tryNextStart(args)) === "stop") {
-          return;
-        }
-      }
-    },
+    try: async () => await tryOldestStart(args),
     catch: (cause) => cause,
   });
   if (Result.isError(tried)) {
