@@ -33,7 +33,7 @@ export const splitFrontmatter = (raw: string): SplitBody => {
   return { frontmatter: lf.slice(0, cut), content: lf.slice(cut) };
 };
 
-/** Stored markdown → what the editor opens: frontmatter stripped. */
+/** Stored markdown → what the editor opens and a page shows: no frontmatter. */
 export const toEditorMarkdown = (raw: string): string =>
   splitFrontmatter(raw).content;
 
