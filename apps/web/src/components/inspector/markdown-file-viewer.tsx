@@ -52,6 +52,8 @@ export const MarkdownFileViewer = ({
     <div className="contents" data-print-root="">
       <MarkdownHybridEditor
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
+        // The text is unsaved from the first keystroke.
+        changeEmission="immediate"
         label={t("markdownEditor.rawLabel")}
         onOpenLink={openIsolatedWindow}
         key={tabId}

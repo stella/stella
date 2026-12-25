@@ -12,7 +12,8 @@ const DECISION_HREF = "/law/cze/cases/ns/27-cdo-59-2022";
 
 GlobalRegistrator.register({ url: `http://localhost:3000${DECISION_HREF}` });
 
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render } =
+  await import("@testing-library/react");
 const {
   createMemoryHistory,
   createRootRoute,
@@ -32,6 +33,8 @@ const {
 } = await import("@/components/inspector/inspector-storage-keys");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { keepMarkdownDraft } =
+  await import("@/components/inspector/markdown-drafts");
 const { SidebarProvider } = await import("@/components/sidebar");
 const { decisionChatKey } =
   await import("@/features/chat/legal-document-chat-key");
@@ -49,6 +52,8 @@ const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { readPersistedState, writePersistedState } =
   await import("@/lib/persisted-state/registry");
 const { toSafeId } = await import("@/lib/safe-id");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { PublicLawInspector } =
   await import("@/routes/law/-components/public-law-inspector");
 
@@ -225,5 +230,49 @@ describe("a member returning to a decision on the public law surface", () => {
     // member left it.
     expect(tabs.map((tab) => tab.id)).toContain(DETAILS_TAB.id);
     expect(minimized).toBe(true);
+  });
+
+  test("asks before a file tab with unsaved text closes behind a folded pane", async () => {
+    const matterId = toSafeId<"workspace">("matter");
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity } },
+    });
+    client.setQueryData(workspacesNavigationOptions(inspectorScope).queryKey, {
+      workspaces: [
+        {
+          client: null,
+          clientId: null,
+          color: null,
+          defaultViewId: null,
+          id: matterId,
+          lastActivityAt: new Date("2026-10-11T12:00:00.000Z"),
+          name: "Review",
+          reference: "M-1",
+          status: "active",
+        },
+      ],
+      features: { timeBilling: false },
+    });
+    const view = renderMemberInspector(client);
+    act(() => {
+      const store = useInspectorTabsStore.getState();
+      store.openFile({
+        id: "field",
+        entityId: "entity",
+        workspaceId: matterId,
+        label: "notes.md",
+        fileName: "notes.md",
+        mimeType: "text/markdown",
+        pdfFileId: null,
+      });
+      store.setMinimized(true);
+      keepMarkdownDraft("field", "Typed");
+      store.closeTab("field");
+    });
+    expect(useInspectorTabsStore.getState().tabs).toHaveLength(1);
+    fireEvent.click(
+      await view.findByRole("button", { name: en.common.confirm }),
+    );
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 });
