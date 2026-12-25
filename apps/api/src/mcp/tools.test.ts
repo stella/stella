@@ -7850,12 +7850,19 @@ describe("OpenAI-compatible MCP tools", () => {
       readVersionBlocksMock.mockResolvedValue(structureOf(blocks));
     });
 
-    const call = async (
-      toolName: McpCallToolName,
-      args: Record<string, unknown>,
+    const call = async <
+      const TName extends McpCallToolName,
+      const TArgs extends object,
+    >(
+      toolName: TName,
+      args: McpToolCall<TName, TArgs>["args"],
     ) =>
       parseToolPayload(
-        await handleMcpToolCall({ args, context: createContext(), toolName }),
+        await handleMcpToolCall<TName, TArgs>({
+          args,
+          context: createContext(),
+          toolName,
+        }),
       );
 
     test("read_statute marks each place in the window that holds it and counts the rest", async () => {

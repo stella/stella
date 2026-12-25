@@ -269,6 +269,22 @@ export const sanitizeResult = (
   input: RawIngestionResult,
   metadataUrlSchema?: unknown,
 ): Result<IngestionResult, StoredCorpusValidationError> => {
+  // Only a statute's text marks a place where words are missing: not every
+  // view of a decision reads the mark, so a decision that carries one is
+  // refused whole rather than stored for a view that cannot show it. Asked
+  // first, as the hyphen reader below takes no mark.
+  if (
+    isPreparedDocumentAst(input.documentAst) &&
+    holdsTextGap(input.documentAst)
+  ) {
+    return Result.err(
+      new StoredCorpusValidationError({
+        message: "A decision's document marks missing text",
+        code: STORED_CORPUS_VALIDATION_CODE,
+        paths: ["$.blocks"],
+      }),
+    );
+  }
   const result = normalizeWordHyphensInDecision(input);
   const strip = (value: string | undefined): string | undefined =>
     value ? stripDangerousChars(value) : undefined;
@@ -305,18 +321,6 @@ export const sanitizeResult = (
   }
   const preparedAst = preparedAstResult.value;
   const readableAst = preparedAst.ast;
-  // Only a statute's text marks a place where words are missing: not every
-  // view of a decision reads the mark, so a decision that carries one is
-  // refused whole rather than stored for a view that cannot show it.
-  if (isPreparedDocumentAst(readableAst) && holdsTextGap(readableAst)) {
-    return Result.err(
-      new StoredCorpusValidationError({
-        message: "A decision's document marks missing text",
-        code: STORED_CORPUS_VALIDATION_CODE,
-        paths: ["$.blocks"],
-      }),
-    );
-  }
   // Anchors are made stable here, at the one boundary every write and every
   // replay comparison reads through, so a stored row and a reparse of it are
   // compared in the same anchors and a replay reaches a fixed point.
