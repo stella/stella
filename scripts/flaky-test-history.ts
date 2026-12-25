@@ -876,6 +876,9 @@ const flakeReportFileSchema = v.object({
     v.object({
       file: v.string(),
       runs: v.number(),
+      // Reports from before this field judged every run. Once they have left
+      // the history window it can be required.
+      judgedRuns: v.optional(v.number()),
       failedTests: v.record(v.string(), v.number()),
     }),
   ),
@@ -1273,7 +1276,18 @@ export const collectEvidence = async ({
         );
         return report === undefined
           ? []
-          : [{ ...source, results: report.results }];
+          : [
+              {
+                ...source,
+                results: report.results.map(
+                  ({ file, runs, judgedRuns = runs, failedTests }) => ({
+                    file,
+                    runs: judgedRuns,
+                    failedTests,
+                  }),
+                ),
+              },
+            ];
       }),
       quarantineReports: quarantineReports.map(({ dir, ...source }) => ({
         ...source,

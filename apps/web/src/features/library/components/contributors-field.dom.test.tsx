@@ -103,3 +103,19 @@ test("a whole name splits only when the person says so", () => {
   fireEvent.click(screen.getByRole("button", { name: texts.split }));
   expect(heldPeople(view)).toEqual([JANA]);
 });
+
+test("a row's actions name the person only once there is one", () => {
+  show([JANA]);
+  fireEvent.click(screen.getByRole("button", { name: texts.addPerson }));
+  for (const action of [
+    texts.reorder,
+    texts.nameActions,
+    messages.common.remove,
+  ]) {
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"))
+      .filter((label) => label?.startsWith(action));
+    expect(labels).toEqual([`${action}: Jana Smyšlená`, action]);
+  }
+});

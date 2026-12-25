@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { setChatConsult } from "@/features/chat/chat-consult-store";
 import {
@@ -213,7 +214,7 @@ test("answering a card on a page opened while its turn waited shows the next car
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: storedMessages,
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {
@@ -312,7 +313,10 @@ const openTwoCards = async (
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: { getRunTarget: () => targets.picked },
+    context: {
+      getRunTarget: () =>
+        targets.picked ?? targets.stored ?? CHAT_CLOUD_RUN_TARGET,
+    },
     approvalCeiling: {
       read: () => targets.ceiling,
       subscribe: () => () => undefined,

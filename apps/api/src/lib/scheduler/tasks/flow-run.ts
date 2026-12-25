@@ -17,6 +17,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import { scheduledFlowRunId } from "@/api/lib/scheduler/flow-schedule-identity";
 import { removeOrphanedFlowSchedule } from "@/api/lib/scheduler/flow-schedule-transaction";
 import { SchedulerTaskDeclined } from "@/api/lib/scheduler/types";
 import type {
@@ -161,6 +162,7 @@ export const createScheduledFlowTask =
         organizationId,
         workspaceId,
         createdByUserId: definition.createdByUserId,
+        runId: scheduledFlowRunId(definitionId, dueAt),
         triggerSource: { type: "schedule" },
         inputEntityIds: [],
         logContext: { definitionId, workspaceId, trigger: "schedule" },

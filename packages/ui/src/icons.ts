@@ -215,6 +215,7 @@ export {
   CommandIcon,
   CompassIcon,
   CopyPlusIcon,
+  CornerDownLeftIcon,
   CpuIcon,
   CropIcon,
   DatabaseIcon,

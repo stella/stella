@@ -13,6 +13,7 @@ import type {
 } from "@stll/api-contract/library-contributors";
 import { organizationStyleChoices } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { Heading } from "@stll/ui/heading";
 import { TextMark } from "@stll/ui/text-mark";
 
 import { useCopyControl } from "@/components/copy-control";
@@ -335,9 +336,9 @@ const StyleSetting = ({ country }: { country: string }) => {
   const [stored, setStored] = useState<ReleasedCitationStyleId | null>(null);
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">
+      <Heading level={2} variant="section">
         {t("settings.organization.citationStyle.title")}
-      </h2>
+      </Heading>
       <OrganizationCitationStyleCardFrame>
         <CitationStyleSelect
           {...organizationStyleChoices({
