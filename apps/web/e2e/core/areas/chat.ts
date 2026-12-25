@@ -35,6 +35,7 @@ const tags = {
   workflowRun: "@core-workflow-run",
   chatHistory: "@core-chat-history",
   skillNotes: "@core-skill-notes",
+  skillFiles: "@core-skill-files",
 } as const;
 
 /**
@@ -81,6 +82,12 @@ export const chatArea = {
     [tags.memory]: { screens: ["/settings/account/memory"] },
     [tags.aiSettings]: { screens: ["/settings/organization/anonymization"] },
     [tags.skillProposal]: { screens: ["/knowledge/tools/skills/$skillId"] },
+    [tags.skillFiles]: {
+      screens: [
+        "/knowledge/tools/skills/new",
+        "/knowledge/tools/skills/$skillId/changes",
+      ],
+    },
     [tags.clauseToTemplate]: {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
     },
@@ -203,6 +210,25 @@ export const chatArea = {
       "navigation",
       "skill-proposals",
     ],
+    [tags.skillFiles]: [
+      "start-skill",
+      "publish-skill",
+      "update-skill",
+      "skill",
+      "add-skill-file",
+      "rename-skill-file",
+      "navigation",
+      "change-skill-files",
+      "skill",
+      "navigation",
+      "publish-skill",
+      "skill",
+      "remove-skill-file",
+      "skill",
+      "discard-skill-draft",
+      "navigation",
+      "skill",
+    ],
     [tags.templateFill]: [
       "fill-template",
       "tree",
@@ -320,6 +346,36 @@ export const chatArea = {
     "review-skill-proposal": {
       pattern:
         /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/[^/]+\/review$/u,
+      domain: "skills",
+    },
+    "start-skill": {
+      pattern: /^POST \/v1\/skills\/from-blueprint$/u,
+      domain: "skills",
+      creates: {
+        target: "skillId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/skills/from-blueprint", "post">,
+        ),
+      },
+    },
+    "add-skill-file": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/resources$/u,
+      domain: "skills",
+    },
+    "rename-skill-file": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/resources\/rename$/u,
+      domain: "skills",
+    },
+    "change-skill-files": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/resources\/changes$/u,
+      domain: "skills",
+    },
+    "remove-skill-file": {
+      pattern: /^DELETE \/v1\/skills\/(?<skillId>[^/]+)\/resources$/u,
+      domain: "skills",
+    },
+    "discard-skill-draft": {
+      pattern: /^DELETE \/v1\/skills\/(?<skillId>[^/]+)\/draft$/u,
       domain: "skills",
     },
     "note-skill": {
