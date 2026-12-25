@@ -10,6 +10,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
 
@@ -42,8 +43,17 @@ const {
 const { nextChatThreadTick } = await import("@/features/chat/queries");
 const { CHAT_SEND_KEPT, CHAT_SEND_SENT, useChatEditor } =
   await import("@/components/chat-editor-provider");
+const { getLiveEditor } = await import("@/components/live-editor");
 const { toSafeId } = await import("@/lib/safe-id");
-const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { getChatThreadKey, toChatThreadId } =
+  await import("@/lib/chat-thread-ref");
+const { appendMentionToDraftDoc, useChatDraftStore } =
+  await import("@/lib/chat-draft-store");
+const { buildChatRequestMessage } =
+  await import("@/features/chat/lib/build-chat-request-message");
+const { createChatComposerSchemaExtensions } =
+  await import("@/components/chat-composer-schema");
+const { generateHTML } = await import("@tiptap/core");
 const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { createRecordedState } = await import("@/testing/recorded-state");
@@ -53,6 +63,7 @@ afterEach(async () => {
   await act(async () => cleanup());
   routeRequest = undefined;
   __resetChatRequestStateForTests();
+  useChatDraftStore.setState({ draftsByThreadKey: {} });
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -104,6 +115,8 @@ const stored = (
  */
 type Server = {
   allowed: boolean;
+  /** Settles before a send is answered. */
+  answers: Promise<undefined>;
   stored: StoredMessage[];
   revision: number;
   posted: Record<string, unknown>[];
@@ -114,6 +127,7 @@ type Server = {
 const serve = (history: StoredMessage[]) => {
   const state: Server = {
     allowed: false,
+    answers: Promise.resolve(undefined),
     stored: history,
     revision: history.length === 0 ? 0 : 1,
     posted: [],
@@ -187,6 +201,7 @@ const serve = (history: StoredMessage[]) => {
       const posted = Object.fromEntries(Object.entries(body));
       state.posted.push(posted);
       state.revision += 1;
+      await state.answers;
       if (!state.allowed) {
         return Response.json(
           {
@@ -327,6 +342,156 @@ test("the first message of a new chat, refused before it is stored, goes back in
   });
   expect(server.posted.map(intentOf)).toEqual([undefined, undefined]);
   expect(shownIds()).toEqual([REFUSED_ID, ANSWER_ID]);
+  expect(server.unexpected).toEqual([]);
+});
+
+const FILE_BYTES = new Uint8Array([0, 37, 80, 68, 70, 200, 255]);
+const PASTED = "The tenant pays the deposit within ten days.";
+const TYPED_MEANWHILE = "And the deposits?";
+const MATTER_MENTION = {
+  category: "workspace",
+  color: null,
+  kind: "workspace",
+  label: "Harbour lease",
+  mimeType: null,
+  resource: {
+    type: "workspace",
+    id: toSafeId<"workspace">("00000000-0000-7000-8000-0000000000e1"),
+  },
+} as const satisfies ChatMentionOption;
+
+/** A draft with words, a reference, a pasted text and a file, as sent. */
+const messageWithEverything = async () => {
+  const doc = appendMentionToDraftDoc(
+    {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: `${REFUSED_TEXT} ` }],
+        },
+      ],
+    },
+    MATTER_MENTION,
+  );
+  const message = await buildChatRequestMessage({
+    html: generateHTML(
+      doc,
+      createChatComposerSchemaExtensions({
+        onChip: () => undefined,
+        onCredential: () => undefined,
+      }),
+    ),
+    files: [
+      { type: "pasted_text", id: "pasted-1", text: PASTED },
+      {
+        type: "file",
+        file: new File([FILE_BYTES], "lease.pdf", { type: "application/pdf" }),
+        filename: "lease.pdf",
+        id: "file-1",
+        mimeType: "application/pdf",
+      },
+    ],
+  });
+  return message.unwrap("The draft makes a message");
+};
+
+/** What the person finds in the composer, file contents included. */
+const heldBy = async (controller: ChatEditorController) => {
+  const { attachments } = controller;
+  const editor =
+    getLiveEditor(controller.editor) ?? panic("The composer is not live");
+  const files = attachments.filter((item) => item.type === "file");
+  return {
+    files: await Promise.all(
+      files.map(async ({ file, filename, mimeType }) => ({
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        filename,
+        mimeType,
+      })),
+    ),
+    mentions: JSON.stringify(editor.getJSON()).includes(MATTER_MENTION.label),
+    pasted: attachments.flatMap((item) =>
+      item.type === "pasted_text" ? [item.text] : [],
+    ),
+    text: editor.getText(),
+  };
+};
+
+const EVERYTHING = {
+  files: [
+    { bytes: FILE_BYTES, filename: "lease.pdf", mimeType: "application/pdf" },
+  ],
+  mentions: true,
+  pasted: [PASTED],
+};
+
+test("a refused first message comes back whole, ahead of what was typed meanwhile", async () => {
+  const server = serve([]);
+  const answer = Promise.withResolvers<undefined>();
+  server.answers = answer.promise;
+  const composer = createRecordedState<ChatEditorController>("The composer");
+  await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    renderComposer: () => <Composer onController={composer.record} />,
+    threadId: THREAD_ID,
+    routeHandoff: await messageWithEverything(),
+  });
+  const typing = await composer.read(({ editor }) => getLiveEditor(editor));
+  act(() => {
+    typing.commands.setContent(`<p>${TYPED_MEANWHILE}</p>`);
+  });
+
+  const controller = await composer.after(
+    async () => await act(async () => answer.resolve(undefined)),
+    (current) =>
+      current.editor?.getText().includes(REFUSED_TEXT) === true
+        ? current
+        : undefined,
+  );
+  const held = await heldBy(controller);
+  expect(held).toMatchObject(EVERYTHING);
+  expect(held.text.indexOf(REFUSED_TEXT)).toBeLessThan(
+    held.text.indexOf(TYPED_MEANWHILE),
+  );
+  expect(server.stored).toEqual([]);
+  expect(server.unexpected).toEqual([]);
+});
+
+test("a first message refused after the person left the chat waits in its composer", async () => {
+  const server = serve([]);
+  const answer = Promise.withResolvers<undefined>();
+  server.answers = answer.promise;
+  const left = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    renderComposer: () => <Composer onController={() => undefined} />,
+    threadId: THREAD_ID,
+    routeHandoff: await messageWithEverything(),
+  });
+  act(() => left.view.unmount());
+  await act(async () => answer.resolve(undefined));
+  const threadKey = getChatThreadKey({
+    scope: "global",
+    threadId: toChatThreadId(THREAD_ID),
+  });
+  await waitFor(() => {
+    if (useChatDraftStore.getState().getDraft(threadKey) === null) {
+      panic("The refused message is not kept as the chat's draft");
+    }
+  });
+
+  const composer = createRecordedState<ChatEditorController>("The composer");
+  await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    renderComposer: () => <Composer onController={composer.record} />,
+    threadId: THREAD_ID,
+  });
+  const controller = await composer.read((current) =>
+    current.editor?.getText().includes(REFUSED_TEXT) === true
+      ? current
+      : undefined,
+  );
+  expect(await heldBy(controller)).toMatchObject(EVERYTHING);
   expect(server.unexpected).toEqual([]);
 });
 

@@ -266,6 +266,11 @@ export const ChatThreadPage = ({
   const [contextMatterIds, setContextMatterIds] = useKeyedState<
     string[] | null
   >(threadKey, null);
+  // This visit's setter, so a late refusal never sets another thread's
+  // matters; a choice made here meanwhile stands.
+  const takeReturnedMatters = (matterIds: readonly string[]) => {
+    setContextMatterIds((chosen) => chosen ?? [...matterIds]);
+  };
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
@@ -415,6 +420,7 @@ export const ChatThreadPage = ({
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
     getContextMatterIds,
+    onContextMattersReturned: takeReturnedMatters,
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "auto-open",

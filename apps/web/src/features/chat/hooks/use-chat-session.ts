@@ -298,6 +298,13 @@ type UseChatSessionOptions = {
     (() => DocxEditRepresentation | undefined) | undefined;
   getEditApplyMode?: (() => ChatEditApplyMode) | undefined;
   getContextMatterIds?: (() => readonly string[]) | undefined;
+  /**
+   * Hears the matters a new chat's refused first message was sent with: the
+   * server stored no chat to read them from. A surface that keeps its matters
+   * itself leaves it out.
+   */
+  onContextMattersReturned?:
+    ((matterIds: readonly string[]) => void) | undefined;
   getSendMode?: (() => ChatSendMode) | undefined;
   /** Cursor for the first older page, seeded from the thread fetch. */
   initialOlderCursor: string | null;
@@ -528,6 +535,7 @@ export const useChatSession = ({
   conversationId,
   getDocxEditRepresentation,
   getContextMatterIds,
+  onContextMattersReturned,
   getEditApplyMode,
   getSendMode,
   initialOlderCursor,
@@ -1121,17 +1129,6 @@ export const useChatSession = ({
     [readThreadSend],
   );
 
-  /** Put a message the server did not take back into the composer. Falls
-   *  back to a notice when this surface shows no composer of the thread. */
-  const restoreIntoComposer = useCallback(
-    (message: ChatUserMessageInput): boolean =>
-      draftManager?.restoreMessageDraftIntoThread(
-        threadRef,
-        composerDraftOfParts(messagePartsOf(message)),
-      ) ?? false,
-    [draftManager, threadRef],
-  );
-
   const notifySendRefused = useCallback(
     (refused: Error, undelivered?: ChatUndelivered) =>
       notifyChatNotSent({
@@ -1145,7 +1142,8 @@ export const useChatSession = ({
   // A new chat's first message was sent before the page existed (the landing
   // page, `/new`, Ask AI); this page takes it from the runtime. Refused before
   // the server stored it, it goes back into this chat's composer, like any
-  // send the server refused.
+  // send the server refused, or waits as the chat's draft when the member
+  // left the page meanwhile.
   useExternalSyncEffect(() => {
     const handoff = chat.takeRouteHandoff();
     if (handoff === null) {
@@ -1158,11 +1156,21 @@ export const useChatSession = ({
           return;
         }
         notifySendRefused(settled.error, settled.undelivered);
-        restoreIntoComposer(handoff.message);
+        onContextMattersReturned?.(handoff.contextMatterIds);
+        draftManager?.returnMessageToThread(
+          threadRef,
+          composerDraftOfParts(messagePartsOf(handoff.message)),
+        );
       })(),
       "use-chat-session.settle-route-handoff",
     );
-  }, [chat, notifySendRefused, restoreIntoComposer]);
+  }, [
+    chat,
+    draftManager,
+    notifySendRefused,
+    onContextMattersReturned,
+    threadRef,
+  ]);
 
   /**
    * Queue `message` at the end of the chat's queue, as it would be sent now
