@@ -30,7 +30,8 @@ import {
   provisionKey,
 } from "@/api/lib/agent-skills/law-change-key";
 import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
-import { runSkillLawProposal } from "@/api/lib/agent-skills/law-proposals";
+import { runDueSkillLawPublication } from "@/api/lib/agent-skills/law-proposals";
+import { ringDueLawSuggestions } from "@/api/lib/agent-skills/law-suggestion-queue";
 import { lawSuggestionsRun } from "@/api/lib/agent-skills/law-suggestions";
 import {
   lockSkillCitation,
@@ -373,10 +374,10 @@ export const runSkillLawWatch: SchedulerTask = async ({
   // audit: skip — queue observations are recorded by the signal event owner
   logger.info("scheduler.skill_law_watch", result);
   signal.throwIfAborted();
-  const outcome = await runSkillLawProposal({
-    db,
-    signal,
-    now: dueAt.claimedAtDate(),
-  });
-  logger.info("scheduler.skill_law_proposal", { outcome });
+  const now = dueAt.claimedAtDate();
+  const outcome = await runDueSkillLawPublication({ db, now });
+  logger.info("scheduler.skill_law_publication", { outcome });
+  signal.throwIfAborted();
+  const rung = await ringDueLawSuggestions({ db, now });
+  logger.info("scheduler.skill_law_drafts_rung", { rung });
 };

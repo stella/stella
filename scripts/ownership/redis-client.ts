@@ -56,6 +56,11 @@ export default {
           "Queue transport. The shared facade owns lazy producer connections; BullMQ owns the key layout under its own prefix.",
       },
       {
+        path: "apps/api/src/lib/agent-skills/law-suggestion-queue.ts",
+        reason:
+          "Queue transport: worker owns its dedicated blocking connection.",
+      },
+      {
         path: "apps/api/src/lib/document-understanding/description-worker.ts",
         reason:
           "Queue transport: worker owns its dedicated blocking connection.",

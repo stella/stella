@@ -10,6 +10,7 @@ import {
   agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
+  aiExecutionRecords,
   auditLogs,
   desktopRunnerRuns,
   featureEnrolments,
@@ -44,6 +45,7 @@ import {
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
+  answeredInCloud,
   LAW_REVISION,
   seedCitingSkill,
   takeLawSuggestions,
@@ -51,7 +53,7 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import { runSkillLawProposal } from "./law-proposals";
+import { runDueSkillLawPublication, runSkillLawDraft } from "./law-proposals";
 import {
   lawSuggestionsUsedToday,
   MAX_LAW_SUGGESTION_CALLS_PER_DAY,
@@ -101,7 +103,7 @@ const worker = (fixture: Fixture, failing = false) => {
   return {
     calls,
     run: async (db: GatedTestDb, signalId: SafeId<"signal">, at: string) =>
-      await runSkillLawProposal({
+      await runSkillLawDraft({
         db,
         legislationDb: fixture.legislationDb,
         signalId,
@@ -112,7 +114,7 @@ const worker = (fixture: Fixture, failing = false) => {
           if (failing) {
             throw new TypeError("Completion unavailable");
           }
-          return await Promise.resolve(LAW_REVISION);
+          return await Promise.resolve(answeredInCloud(LAW_REVISION));
         },
       }),
   };
@@ -278,7 +280,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             }),
           ).toMatchObject({ type: "computer" });
           expect(
-            await runSkillLawProposal({
+            await runSkillLawDraft({
               db,
               legislationDb: fixture.legislationDb,
               signalId,
@@ -292,6 +294,34 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               .from(desktopRunnerRuns)
               .where(eq(desktopRunnerRuns.organizationId, organizationId)),
           ).toEqual([]);
+          // The proposal says where it was written, and why there.
+          expect(
+            await db
+              .select({
+                target: aiExecutionRecords.target,
+                actionKind: aiExecutionRecords.actionKind,
+                fallbackReason: aiExecutionRecords.fallbackReason,
+                proposalId: aiExecutionRecords.agentSkillProposalId,
+                signalId: agentSkillProposals.lawSignalId,
+              })
+              .from(aiExecutionRecords)
+              .innerJoin(
+                agentSkillProposals,
+                eq(
+                  agentSkillProposals.id,
+                  aiExecutionRecords.agentSkillProposalId,
+                ),
+              )
+              .where(eq(aiExecutionRecords.organizationId, organizationId)),
+          ).toEqual([
+            {
+              target: "cloud",
+              actionKind: "skills.suggest-improvements",
+              fallbackReason: "no_acting_member",
+              proposalId: expect.any(String),
+              signalId,
+            },
+          ]);
           expect(sent).toHaveLength(1);
           const [request = panic("Missing request")] = sent;
           expect(request.userId).toBeNull();
@@ -536,10 +566,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           key: false,
           since: null,
         });
-        expect(await run(db, signalId, NEXT_DAY)).toBe("idle");
-        expect(await run(db, signalId, "2098-12-31T23:00:00Z")).toBe(
-          "published",
-        );
+        const publish = async (at: string) =>
+          await runDueSkillLawPublication({
+            db,
+            legislationDb: fixture.legislationDb,
+            signalId,
+            now: new Date(at),
+          });
+        expect(await publish(NEXT_DAY)).toBe("idle");
+        expect(await publish("2098-12-31T23:00:00Z")).toBe("published");
         const [skill] = await db
           .select({ body: agentSkills.body })
           .from(agentSkills)

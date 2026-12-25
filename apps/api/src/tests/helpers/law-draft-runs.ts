@@ -1,0 +1,176 @@
+import { panic } from "better-result";
+import { asc, eq } from "drizzle-orm";
+
+import {
+  agentSkillCitations,
+  agentSkillLawCallDays,
+  agentSkillLawJobs,
+  agentSkillProposals,
+} from "@/api/db/schema";
+import { runSkillLawDraft } from "@/api/lib/agent-skills/law-proposals";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type GatedTestDb,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
+import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
+import {
+  answeredInCloud,
+  LAW_REVISION,
+  seedCitingSkill,
+  takeLawSuggestions,
+} from "@/api/tests/helpers/law-suggestions";
+
+/** When a draft runs unless the test says otherwise. */
+export const DRAFT_START = "2098-02-01T06:00:00Z";
+
+type Fixture = Awaited<ReturnType<typeof seedCitingSkill>>;
+type Client = Parameters<
+  Parameters<typeof withGatedTestClients>[1]
+>[0]["openClient"];
+
+/** An organization with suggestions on and `changes` signals waiting. */
+export const seedWaiting = async (db: GatedTestDb, changes: number) => {
+  const fixture = await seedCitingSkill(db);
+  await takeLawSuggestions(db, fixture.organizationId);
+  for (let days = 1; days <= changes; days += 1) {
+    // db-await-in-loop: every stored wording is a change of its own
+    await fixture.history.publish({
+      text: `(1) Odvolání se podává do dnů: ${"I".repeat(days)}.`,
+    });
+    // db-await-in-loop: the watch reads the wording current at the time
+    await fixture.watch();
+  }
+  return fixture;
+};
+
+export const withWaiting = async (
+  run: (options: {
+    db: GatedTestDb;
+    openClient: Client;
+    fixture: Fixture;
+    signalId: SafeId<"signal">;
+  }) => Promise<void>,
+) =>
+  await withGatedTestClients(
+    process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+    async ({ openClient }) => {
+      const { db } = openClient();
+      const fixture = await seedWaiting(db, 1);
+      try {
+        const [signalId = panic("Missing signal")] = await fixture.signalIds();
+        await run({ db, openClient, fixture, signalId });
+      } finally {
+        await fixture.cleanup();
+      }
+    },
+  );
+
+type DraftOptions = {
+  fixture: Fixture;
+  signalId: SafeId<"signal">;
+  at?: string;
+  /** What happens while the model answers. */
+  meanwhile?: () => Promise<void>;
+};
+
+export const draft = async (
+  db: GatedTestDb,
+  { fixture, signalId, at = DRAFT_START, meanwhile }: DraftOptions,
+) =>
+  await runSkillLawDraft({
+    db,
+    legislationDb: fixture.legislationDb,
+    signalId,
+    now: new Date(at),
+    generate: async ({ beforeEachDispatch }) => {
+      await runDispatchCheck(beforeEachDispatch);
+      await meanwhile?.();
+      return answeredInCloud(LAW_REVISION);
+    },
+  });
+
+export const proposalsOf = async (
+  db: GatedTestDb,
+  signalId: SafeId<"signal">,
+) =>
+  await db
+    .select()
+    .from(agentSkillProposals)
+    .where(eq(agentSkillProposals.lawSignalId, signalId))
+    .orderBy(asc(agentSkillProposals.id));
+
+/** Model calls counted against the organization's day. */
+export const startedCalls = async (
+  db: GatedTestDb,
+  { organizationId }: Fixture,
+) =>
+  (
+    await db
+      .select({ startedCalls: agentSkillLawCallDays.startedCalls })
+      .from(agentSkillLawCallDays)
+      .where(eq(agentSkillLawCallDays.organizationId, organizationId))
+  ).at(0)?.startedCalls ?? 0;
+
+export const jobOf = async (db: GatedTestDb, signalId: SafeId<"signal">) =>
+  (
+    await db
+      .select({
+        attempts: agentSkillLawJobs.attempts,
+        proposalId: agentSkillLawJobs.proposalId,
+      })
+      .from(agentSkillLawJobs)
+      .where(eq(agentSkillLawJobs.signalId, signalId))
+  ).at(0);
+
+/** Stores a proposal for the signal as a writer other than its draft would. */
+export const storeProposal = async (
+  db: GatedTestDb,
+  {
+    fixture: { organizationId, skillId },
+    signalId,
+    createdAt,
+  }: {
+    fixture: Fixture;
+    signalId: SafeId<"signal">;
+    createdAt?: Date | undefined;
+  },
+) => {
+  const [citation = panic("Missing citation")] = await db
+    .select({
+      revisionId: agentSkillCitations.revisionId,
+      country: agentSkillCitations.country,
+    })
+    .from(agentSkillCitations)
+    .where(eq(agentSkillCitations.skillId, skillId))
+    .limit(1);
+  await db.insert(agentSkillProposals).values({
+    organizationId,
+    skillId,
+    baseRevisionId: citation.revisionId,
+    body: "Stored earlier",
+    status: "proposed",
+    lawSignalId: signalId,
+    lawCountry: citation.country,
+    ...(createdAt === undefined ? {} : { createdAt }),
+  });
+};
+
+/** Puts a finished draft's job back, as the watch first stored it. */
+export const restoreJob = async (
+  db: GatedTestDb,
+  {
+    fixture: { organizationId, skillId },
+    signalId,
+  }: { fixture: Fixture; signalId: SafeId<"signal"> },
+) => {
+  const [citation = panic("Missing citation")] = await db
+    .select({ id: agentSkillCitations.id })
+    .from(agentSkillCitations)
+    .where(eq(agentSkillCitations.skillId, skillId))
+    .limit(1);
+  await db
+    .insert(agentSkillLawJobs)
+    .values({ organizationId, skillId, signalId, citationId: citation.id })
+    .onConflictDoNothing({ target: agentSkillLawJobs.signalId });
+};

@@ -28,6 +28,7 @@ export const BULLMQ_QUEUE_HOSTS = {
   "recording-transcriptions": "api",
   "report-exports": "api",
   "skill-blind-tests": "api",
+  "skill-law-suggestions": "api",
   "style-set-package-cleanup": "api",
   "timer-activity-updates": "api",
   "uploaded-mail-correspondence": "api",

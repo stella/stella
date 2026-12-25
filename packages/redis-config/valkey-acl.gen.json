@@ -25,6 +25,7 @@
       "bull:recording-transcriptions:*",
       "bull:report-exports:*",
       "bull:skill-blind-tests:*",
+      "bull:skill-law-suggestions:*",
       "bull:style-set-package-cleanup:*",
       "bull:timer-activity-updates:*",
       "bull:uploaded-mail-correspondence:*",

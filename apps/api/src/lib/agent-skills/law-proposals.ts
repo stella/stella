@@ -1,4 +1,13 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 
 import { SIGNAL_KIND } from "@stll/api-contract/signals";
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
@@ -25,12 +34,13 @@ import {
 import {
   dropUnwantedDrafts,
   lawWatchAuditBindings,
-  startableJob,
+  startableDraft,
   startLawSuggestionCall,
 } from "@/api/lib/agent-skills/law-suggestions";
 import { memberSkillEditAccess } from "@/api/lib/agent-skills/member-edit-access";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -60,11 +70,14 @@ type Job = typeof jobs.$inferSelect;
 type Options = {
   db: SchedulerDb;
   now: Date;
-  signal?: AbortSignal;
   legislationDb?: LegislationReadDb;
-  generate?: GenerateLawRevision;
-  signalId?: SafeId<"signal">;
 };
+type DraftOptions = Options & {
+  signalId: SafeId<"signal">;
+  signal?: AbortSignal | undefined;
+  generate?: GenerateLawRevision;
+};
+type PublicationOptions = Options & { signalId?: SafeId<"signal"> };
 
 const skillPredicate = (job: Job) =>
   and(
@@ -96,35 +109,26 @@ const moveLease = async (
   return lease;
 };
 
-/** Lease one item. A crash or a failed model call leaves a bounded retry delay,
- * and a late worker cannot commit after another worker has reclaimed it. */
-const claim = async ({ db, now, signalId }: Options) =>
-  await withAggregateTransaction(db, async (tx) => {
-    await dropUnwantedDrafts(tx);
-    const [candidate] = await tx
-      .select()
-      .from(jobs)
-      .where(
-        and(
-          sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
-          signalId === undefined ? undefined : eq(jobs.signalId, signalId),
-          startableJob(tx, now),
-        ),
-      )
-      .orderBy(asc(jobs.runAt), asc(jobs.signalId))
-      .limit(1);
-    if (!candidate) {
-      return undefined;
-    }
-    const delayMinutes = Math.min(
-      360,
-      5 * 2 ** Math.min(candidate.attempts, 7),
-    );
-    return await moveLease(tx, candidate, {
-      attempts: candidate.attempts + 1,
-      runAt: new Date(now.getTime() + delayMinutes * 60_000),
-    });
+/** Leases the oldest job `work` admits. A crash or a failed model call leaves a
+ * bounded retry delay, and a late worker cannot commit after another worker
+ * has reclaimed the job. The first delay outlasts a draft: its model call,
+ * repeats included, ends at a deadline well below it. */
+const claim = async (tx: Transaction, work: SQL | undefined, now: Date) => {
+  const [candidate] = await tx
+    .select()
+    .from(jobs)
+    .where(work)
+    .orderBy(asc(jobs.runAt), asc(jobs.signalId))
+    .limit(1);
+  if (!candidate) {
+    return undefined;
+  }
+  const delayMinutes = Math.min(360, 5 * 2 ** Math.min(candidate.attempts, 7));
+  return await moveLease(tx, candidate, {
+    attempts: candidate.attempts + 1,
+    runAt: new Date(now.getTime() + delayMinutes * 60_000),
   });
+};
 
 const retire = async (tx: Transaction, job: Job) => {
   // audit: skip - completion drops only the worker's own lease.
@@ -174,7 +178,7 @@ const mayEdit = async (
 
 const activate = async (
   job: Job,
-  { db, now, legislationDb = legislationPublicReadDb }: Options,
+  { db, now, legislationDb = legislationPublicReadDb }: PublicationOptions,
 ) => {
   if (job.proposalId === null) {
     return "ineligible";
@@ -287,17 +291,27 @@ const draftAuthor = async (
   return (await mayEdit(job, id)) ? id : null;
 };
 
-const draft = async (
-  job: Job,
-  {
-    db,
-    legislationDb = legislationPublicReadDb,
-    signal,
-    generate,
-    now,
-  }: Options,
+/** Whether the signal already led to a proposal, whichever way it was stored. */
+const alreadyProposed = async (
+  db: Pick<SchedulerDb | Transaction, "select">,
+  { organizationId, skillId, signalId }: Job,
 ) => {
-  const { organizationId, skillId, signalId } = job;
+  const stored = await db
+    .select({ id: proposals.id })
+    .from(proposals)
+    .where(
+      and(
+        eq(proposals.organizationId, organizationId),
+        eq(proposals.skillId, skillId),
+        eq(proposals.lawSignalId, signalId),
+      ),
+    )
+    .limit(1);
+  return stored.length > 0;
+};
+
+/** The skill, its citation and the change in the law a draft starts from. */
+const draftSource = async (db: Options["db"], job: Job) => {
   const [source] = await db
     .select({
       body: skills.body,
@@ -317,12 +331,27 @@ const draft = async (
     .innerJoin(
       signals,
       and(
-        eq(signals.id, signalId),
+        eq(signals.id, job.signalId),
         eq(signals.organizationId, skills.organizationId),
       ),
     )
     .where(skillPredicate(job))
     .limit(1);
+  return source;
+};
+
+const draft = async (
+  job: Job,
+  {
+    db,
+    legislationDb = legislationPublicReadDb,
+    signal,
+    generate,
+    now,
+  }: DraftOptions,
+) => {
+  const { organizationId, skillId, signalId } = job;
+  const source = await draftSource(db, job);
   const finish = async () =>
     await withAggregateTransaction(db, async (tx) => await retire(tx, job));
   if (
@@ -333,6 +362,10 @@ const draft = async (
   ) {
     await finish();
     return "inactive";
+  }
+  if (await alreadyProposed(db, job)) {
+    await finish();
+    return "already_proposed";
   }
   const { citation, body, evidence } = source;
   // The applied document identifies the source shared by all versions of this work.
@@ -422,6 +455,10 @@ const draft = async (
     if (!(await retire(tx, job))) {
       return "lost";
     }
+    // Retiring the job holds its row, so no other worker saves beside this one.
+    if (await alreadyProposed(tx, job)) {
+      return "already_proposed";
+    }
     const timing = {
       publishAt: evidence.inForce,
       lawCountry: citation.country,
@@ -438,10 +475,19 @@ const draft = async (
         lawSignalId: signalId,
         ...timing,
       })
+      // No target: the unique index of a signal's proposal is built after the
+      // rollout, and naming it would refuse every insert until then.
+      .onConflictDoNothing()
       .returning({ id: proposals.id });
     if (!proposal) {
-      return tx.rollback();
+      return "already_proposed";
     }
+    // The proposal keeps where it was written.
+    await recordAIExecution(tx, {
+      organizationId,
+      subject: { type: "skill_proposal", id: proposal.id, workspaceId: null },
+      record: result.value.execution,
+    });
     await tx
       .update(signals)
       .set({
@@ -477,14 +523,26 @@ const draft = async (
   });
 };
 
-export const runSkillLawProposal = async (options: Options) => {
-  const job = await claim(options);
+/**
+ * Drafts the proposal of one signal when its job is due and may start. A ring
+ * that comes twice, or too late, finds nothing to do.
+ */
+export const runSkillLawDraft = async (options: DraftOptions) => {
+  const { db, now, signalId } = options;
+  const job = await withAggregateTransaction(db, async (tx) => {
+    await dropUnwantedDrafts(tx);
+    return await claim(
+      tx,
+      and(eq(jobs.signalId, signalId), startableDraft(tx, now)),
+      now,
+    );
+  });
   if (!job) {
     return "idle";
   }
-  if (job.proposalId === null && job.attempts > MAX_DRAFT_ATTEMPTS) {
+  if (job.attempts > MAX_DRAFT_ATTEMPTS) {
     const removed = await withAggregateTransaction(
-      options.db,
+      db,
       async (tx) => await retire(tx, job),
     );
     if (removed) {
@@ -494,7 +552,26 @@ export const runSkillLawProposal = async (options: Options) => {
     }
     return "exhausted";
   }
-  return job.proposalId === null
-    ? await draft(job, options)
-    : await activate(job, options);
+  return await draft(job, options);
+};
+
+/** Publishes the oldest accepted change whose day has come. */
+export const runDueSkillLawPublication = async (
+  options: PublicationOptions,
+) => {
+  const { db, now, signalId } = options;
+  const job = await withAggregateTransaction(
+    db,
+    async (tx) =>
+      await claim(
+        tx,
+        and(
+          isNotNull(jobs.proposalId),
+          sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
+          signalId === undefined ? undefined : eq(jobs.signalId, signalId),
+        ),
+        now,
+      ),
+  );
+  return job === undefined ? "idle" : await activate(job, options);
 };

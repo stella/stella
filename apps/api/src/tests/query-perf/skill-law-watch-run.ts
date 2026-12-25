@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 
+import { ringDueLawSuggestions } from "@/api/lib/agent-skills/law-suggestion-queue";
 import {
   watchSkillLawChanges,
   WORK_PAGE,
@@ -35,11 +36,16 @@ export const measureSkillLawWatchHistory = async (
       openClient,
       label: "skill law change queue",
       now: new Date("2026-12-17T10:00:00Z"),
-      task: async ({ db: measured }) => {
+      task: async ({ db: measured, dueAt }) => {
         const result = await watchSkillLawChanges(measured);
         if (result.acknowledged !== WORK_PAGE || result.inserted !== 0) {
           panic("Expected one full page of uncited work changes", result);
         }
+        await ringDueLawSuggestions({
+          db: measured,
+          now: dueAt.claimedAtDate(),
+          ring: async () => await Promise.resolve(),
+        });
       },
     });
     measurements.push({ history, ...run });

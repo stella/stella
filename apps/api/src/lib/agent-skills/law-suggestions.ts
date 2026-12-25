@@ -150,14 +150,13 @@ export const dropUnwantedDrafts = async (tx: Transaction) => {
 };
 
 /**
- * Jobs that may start now: every accepted change, and the drafts of an
- * organization that may still start a call today. The others stay as they
- * are, their tries included.
+ * Drafts that are due and may start now: those of an organization that may
+ * still start a call today. The others stay as they are, their tries included.
  */
-export const startableJob = (db: Reader, now: Date) =>
-  // sql-perf-allow: small table agent_skill_law_jobs, one row per waiting draft or scheduled change, claimed in the order of index agent_skill_law_jobs_due_idx
-  or(
-    isNotNull(jobs.proposalId),
+export const startableDraft = (db: Reader, now: Date) =>
+  and(
+    isNull(jobs.proposalId),
+    sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
     exists(
       db
         .select({ organizationId: settings.organizationId })
