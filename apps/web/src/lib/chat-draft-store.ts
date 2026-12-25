@@ -22,8 +22,20 @@ export type ChatDraftState = {
 };
 
 type ChatDraftStore = {
+  /** The composer clears its draft before a send it may get back, so the
+   *  draft's matters stay; `dropDraftMatters` ends them. */
   clearDraft: (threadKey: string) => void;
   draftsByThreadKey: Record<string, ChatDraftState>;
+  /** The matters a new chat's first message was sent with, kept until the
+   *  server takes a message or the member empties the draft: no stored chat
+   *  has them yet. */
+  draftMattersByThreadKey: Record<string, readonly string[]>;
+  /** Keeps the matters unless the draft already has some: a choice made
+   *  since stands. */
+  holdDraftMatters: (threadKey: string, matterIds: readonly string[]) => void;
+  /** The member's new choice, for a draft that has matters. */
+  changeDraftMatters: (threadKey: string, matterIds: readonly string[]) => void;
+  dropDraftMatters: (threadKey: string) => void;
   /** What the app put into a composer by itself. */
   filledTextByThreadKey: Record<string, string>;
   /** Writes a draft the person has not typed; it replaces what was unsent. */
@@ -259,14 +271,55 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     }),
   insertMention: (threadKey, mention) =>
     get().insertInlineContent(threadKey, mentionContent(mention)),
-  setDraft: (threadKey, draft) =>
+  setDraft: (threadKey, draft) => {
     set((state) => ({
       draftsByThreadKey: {
         ...state.draftsByThreadKey,
         [threadKey]: draft,
       },
-    })),
+    }));
+    if (isDraftEmpty(draft)) {
+      get().dropDraftMatters(threadKey);
+    }
+  },
+  draftMattersByThreadKey: {},
+  holdDraftMatters: (threadKey, matterIds) =>
+    set((state) =>
+      ownEntry(state.draftMattersByThreadKey, threadKey) === undefined
+        ? {
+            draftMattersByThreadKey: {
+              ...state.draftMattersByThreadKey,
+              [threadKey]: matterIds,
+            },
+          }
+        : state,
+    ),
+  changeDraftMatters: (threadKey, matterIds) =>
+    set((state) =>
+      ownEntry(state.draftMattersByThreadKey, threadKey) === undefined
+        ? state
+        : {
+            draftMattersByThreadKey: {
+              ...state.draftMattersByThreadKey,
+              [threadKey]: matterIds,
+            },
+          },
+    ),
+  dropDraftMatters: (threadKey) =>
+    set((state) => {
+      if (ownEntry(state.draftMattersByThreadKey, threadKey) === undefined) {
+        return state;
+      }
+      const { [threadKey]: _dropped, ...draftMattersByThreadKey } =
+        state.draftMattersByThreadKey;
+      return { draftMattersByThreadKey };
+    }),
 }));
+
+export const readDraftMatters = (
+  threadKey: string,
+): readonly string[] | undefined =>
+  ownEntry(useChatDraftStore.getState().draftMattersByThreadKey, threadKey);
 
 export const isEmptyChatDraftDoc = (doc: JSONContent): boolean => {
   if (doc.type !== "doc") {

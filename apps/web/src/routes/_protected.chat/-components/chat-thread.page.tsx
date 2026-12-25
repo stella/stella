@@ -130,6 +130,7 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
+import { readDraftMatters, useChatDraftStore } from "@/lib/chat-draft-store";
 import {
   type ChatThreadRef,
   createChatThreadId,
@@ -263,13 +264,19 @@ export const ChatThreadPage = ({
   // The transport pulls the latest value via getContextMatterIds on every
   // send, and the server persists the new set on receipt — so we don't need
   // a dedicated PATCH round-trip just to widen scope.
+  // A refused first message left waiting as the draft brings its matters.
   const [contextMatterIds, setContextMatterIds] = useKeyedState<
-    string[] | null
-  >(threadKey, null);
+    readonly string[] | null
+  >(threadKey, () => readDraftMatters(threadKey) ?? null);
   // This visit's setter, so a late refusal never sets another thread's
   // matters; a choice made here meanwhile stands.
   const takeReturnedMatters = (matterIds: readonly string[]) => {
-    setContextMatterIds((chosen) => chosen ?? [...matterIds]);
+    setContextMatterIds((chosen) => chosen ?? matterIds);
+  };
+  const chooseContextMatters = (matterIds: readonly string[]) => {
+    const chosen = resolveChatContextMatterIds(threadRef, matterIds);
+    setContextMatterIds(chosen);
+    useChatDraftStore.getState().changeDraftMatters(threadKey, chosen);
   };
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -777,7 +784,11 @@ export const ChatThreadPage = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, destination);
+      const outcome = await sendMessage(message.value, destination);
+      if (outcome.kind === "sent") {
+        useChatDraftStore.getState().dropDraftMatters(threadKey);
+      }
+      return outcome;
     },
   );
   const handleSend = useLatestCallback(
@@ -1140,14 +1151,7 @@ export const ChatThreadPage = ({
                               )}
                               <ChatMatterPicker
                                 matterIds={selectedContextMatterIds}
-                                onChange={(matterIds) =>
-                                  setContextMatterIds(
-                                    resolveChatContextMatterIds(
-                                      threadRef,
-                                      matterIds,
-                                    ),
-                                  )
-                                }
+                                onChange={chooseContextMatters}
                               />
                             </>
                           }

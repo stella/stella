@@ -14,6 +14,7 @@ import {
   createEmptyChatDraftDoc,
   hasTypedChatDraft,
   nextDraftForEditorUpdate,
+  readDraftMatters,
   shouldApplyStoredDraftToEditor,
   useChatDraftStore,
 } from "@/lib/chat-draft-store";
@@ -39,6 +40,7 @@ const mention: ChatMentionOption = {
 
 afterEach(() => {
   useChatDraftStore.setState({
+    draftMattersByThreadKey: {},
     draftsByThreadKey: {},
     filledTextByThreadKey: {},
   });
@@ -324,6 +326,40 @@ describe("useChatDraftStore", () => {
         },
       ],
     });
+  });
+});
+
+describe("a draft's matters", () => {
+  const store = () => useChatDraftStore.getState();
+  const waitingDraft = () => {
+    store().holdDraftMatters("thread", ["matter-1"]);
+    store().setDraft(
+      "thread",
+      createChatDraftState({ doc: docWithText("Check clause 4") }),
+    );
+  };
+
+  test("a choice made since stands when the same matters come back", () => {
+    waitingDraft();
+    store().changeDraftMatters("thread", ["matter-2"]);
+    store().holdDraftMatters("thread", ["matter-1"]);
+
+    expect(readDraftMatters("thread")).toEqual(["matter-2"]);
+  });
+
+  test("a send that may still be refused keeps them", () => {
+    waitingDraft();
+    store().clearDraft("thread");
+
+    expect(readDraftMatters("thread")).toEqual(["matter-1"]);
+  });
+
+  test("emptying the draft lets them go, and a later choice adds none", () => {
+    waitingDraft();
+    store().setDraft("thread", createChatDraftState());
+    store().changeDraftMatters("thread", ["matter-2"]);
+
+    expect(readDraftMatters("thread")).toBeUndefined();
   });
 });
 

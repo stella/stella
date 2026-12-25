@@ -229,10 +229,12 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api, chatConnectorReceipt } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
 import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
 } from "@/lib/chat-edit-mode";
+import { chatThreadRoute, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import {
   APIError,
@@ -300,8 +302,9 @@ type UseChatSessionOptions = {
   getContextMatterIds?: (() => readonly string[]) | undefined;
   /**
    * Hears the matters a new chat's refused first message was sent with: the
-   * server stored no chat to read them from. A surface that keeps its matters
-   * itself leaves it out.
+   * server stored no chat to read them from. They also wait with the chat's
+   * draft (`readDraftMatters`) for a page opened later. A surface that keeps
+   * its matters itself leaves it out.
    */
   onContextMattersReturned?:
     ((matterIds: readonly string[]) => void) | undefined;
@@ -1130,9 +1133,10 @@ export const useChatSession = ({
   );
 
   const notifySendRefused = useCallback(
-    (refused: Error, undelivered?: ChatUndelivered) =>
+    (refused: Error, undelivered?: ChatUndelivered, openChat?: () => void) =>
       notifyChatNotSent({
         error: refused,
+        openChat,
         refusalAction: sendRefusalAction,
         undelivered,
       }),
@@ -1149,14 +1153,43 @@ export const useChatSession = ({
     if (handoff === null) {
       return;
     }
+    const threadKey = getChatThreadKey(threadRef);
+    const { dropDraftMatters, holdDraftMatters } = useChatDraftStore.getState();
+    // Held from the start: the member may leave before the server answers.
+    if (onContextMattersReturned !== undefined) {
+      holdDraftMatters(threadKey, handoff.contextMatterIds);
+    }
     detached(
       (async () => {
         const settled = await settleRouteHandoff(chat, handoff);
         if (settled.type === "sent") {
+          dropDraftMatters(threadKey);
           return;
         }
-        notifySendRefused(settled.error, settled.undelivered);
-        onContextMattersReturned?.(handoff.contextMatterIds);
+        notifySendRefused(
+          settled.error,
+          settled.undelivered,
+          draftManager?.hasLiveComposer(threadRef) === false
+            ? () =>
+                detached(
+                  router.navigate(
+                    chatThreadRoute({
+                      threadId: threadRef.threadId,
+                      workspaceId:
+                        threadRef.scope === "workspace"
+                          ? threadRef.workspaceId
+                          : undefined,
+                    }),
+                  ),
+                  "use-chat-session.open-refused-chat",
+                )
+            : undefined,
+        );
+        if (onContextMattersReturned !== undefined) {
+          // Again: a draft emptied meanwhile let them go.
+          holdDraftMatters(threadKey, handoff.contextMatterIds);
+          onContextMattersReturned(handoff.contextMatterIds);
+        }
         draftManager?.returnMessageToThread(
           threadRef,
           composerDraftOfParts(messagePartsOf(handoff.message)),
@@ -1169,6 +1202,7 @@ export const useChatSession = ({
     draftManager,
     notifySendRefused,
     onContextMattersReturned,
+    router,
     threadRef,
   ]);
 

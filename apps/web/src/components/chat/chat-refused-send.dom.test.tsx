@@ -63,7 +63,10 @@ afterEach(async () => {
   await act(async () => cleanup());
   routeRequest = undefined;
   __resetChatRequestStateForTests();
-  useChatDraftStore.setState({ draftsByThreadKey: {} });
+  useChatDraftStore.setState({
+    draftMattersByThreadKey: {},
+    draftsByThreadKey: {},
+  });
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
