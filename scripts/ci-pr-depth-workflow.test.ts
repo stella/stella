@@ -15,6 +15,7 @@ import * as v from "valibot";
 import { CANCEL_JOBS } from "./ci-cancellation-contract";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { prDepthJobs, prHeavyJobs, QUICK_GATED_CLAUSE } from "./ci-pr-jobs";
+import { OUTCOME_SCRIPT } from "./ci-result-inputs";
 import { evaluate } from "./github-expression";
 
 const readWorkflow = (name: string) =>
@@ -548,6 +549,8 @@ test("the patch-id step leaves reuse off for an empty net change", () => {
       path.join(directory, ".github/workflows/ci.yml"),
       "name: CI\n",
     );
+    mkdirSync(path.join(directory, "scripts/ci"), { recursive: true });
+    writeFileSync(path.join(directory, OUTCOME_SCRIPT), "exit 0\n");
     writeFileSync(path.join(directory, "file"), "base\n");
     command(directory, "git", "add", ".");
     command(directory, "git", "commit", "-qm", "base");
