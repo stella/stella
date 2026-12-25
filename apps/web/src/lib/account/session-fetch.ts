@@ -178,13 +178,24 @@ const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 type Outgoing = {
   input: Parameters<SendRequest>[0];
   request: FetchWithTimeoutInit;
+  sentAs: "read" | "write";
   /** The member the request names; none without the cookie or a claim. */
   sender: PageMember | null;
+};
+
+const sentAsOf = (
+  input: Outgoing["input"],
+  init: FetchWithTimeoutInit,
+): Outgoing["sentAs"] => {
+  const method =
+    init.method ?? (input instanceof Request ? input.method : "GET");
+  return SAFE_METHODS.has(method.toUpperCase()) ? "read" : "write";
 };
 
 const outgoing = (
   input: Outgoing["input"],
   init: FetchWithTimeoutInit,
+  sentAs = sentAsOf(input, init),
 ): Outgoing => {
   const request = {
     credentials: "include" as const,
@@ -193,7 +204,7 @@ const outgoing = (
   };
   const page = request.credentials === "omit" ? null : readPageMember();
   if (page === null) {
-    return { input, request, sender: null };
+    return { input, request, sentAs, sender: null };
   }
   const headers = new Headers(
     request.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -201,13 +212,7 @@ const outgoing = (
   for (const [name, value] of Object.entries(pageMemberHeaders(page))) {
     headers.set(name, value);
   }
-  return { input, request: { ...request, headers }, sender: page };
-};
-
-const isWrite = ({ input, request }: Outgoing): boolean => {
-  const method =
-    request.method ?? (input instanceof Request ? input.method : "GET");
-  return !SAFE_METHODS.has(method.toUpperCase());
+  return { input, request: { ...request, headers }, sentAs, sender: page };
 };
 
 /**
@@ -216,7 +221,7 @@ const isWrite = ({ input, request }: Outgoing): boolean => {
  */
 const pageRefusalOf = (
   { headers }: Response,
-  sentAs: "read" | "write",
+  sentAs: Outgoing["sentAs"],
 ): "read" | "write" | null => {
   const refused = headers.get(SESSION_REFUSED_HEADER);
   if (refused === SESSION_REFUSED_FOR_PAGE) {
@@ -252,7 +257,7 @@ const sendAsMember = async ({
   /** Whether the page's organization is open again. The page hears of a
    *  refusal before the caller does. */
   const isPageReopened = async (response: Response): Promise<boolean> => {
-    const refused = pageRefusalOf(response, isWrite(out) ? "write" : "read");
+    const refused = pageRefusalOf(response, out.sentAs);
     if (refused === null) {
       return false;
     }
@@ -307,7 +312,7 @@ const sendCounted =
   (send: SendRequest): SendRequest =>
   async (input, init) => {
     const out = outgoing(input, init);
-    if (!isWrite(out)) {
+    if (out.sentAs === "read") {
       return await sendForMember(send, out);
     }
     return await duringPageWork(
@@ -318,6 +323,14 @@ const sendCounted =
   };
 
 export const sessionFetch = sendCounted(fetchWithTimeout);
+
+/**
+ * {@link sessionFetch} for a file the server prepares, whatever its method: a
+ * POST may name what goes into it, and still stores nothing. Whoever reads the
+ * file counts it as a download.
+ */
+export const sessionDownloadFetch: SendRequest = async (input, init) =>
+  await sendForMember(fetchWithTimeout, outgoing(input, init, "read"));
 
 /** {@link sessionFetch} for a request that may replace the session. */
 export const sessionChangeFetch = sendCounted(sendSessionChange);
