@@ -66,7 +66,6 @@ import { api, apiClient } from "@/lib/api";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 const RATE_LIMITED_STATUS = 429;
@@ -179,18 +178,16 @@ const FeedbackReport = ({
     steps: v.pipe(v.string(), v.trim(), v.maxLength(FEEDBACK_LIMITS.steps)),
   });
 
-  const submitIntent = useIdempotentSubmit();
   const submit = useMutation({
     mutationFn: async (report: v.InferOutput<typeof schema>) =>
-      await submitIntent.run({
-        operation: `feedback.create:${channel}`,
+      await submitFeedbackReport({
+        channel,
         body: buildFeedbackRequestBody({
           clientVersion: __APP_VERSION__,
           errorReference,
           report,
           route,
         }),
-        send: async (body) => await submitFeedbackReport({ channel, body }),
       }),
     onSuccess: (_response, report) => {
       analytics.captureFeedbackReportSubmitted({
