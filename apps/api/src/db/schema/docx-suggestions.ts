@@ -166,6 +166,10 @@ export const docxSuggestions = p.pgTable(
       table,
       new Map([
         [table.entityId, { target: "entities", kind: "owned-content" }],
+        [
+          table.editSessionId,
+          { kind: "owned-by-parent", parent: desktopEditSessions },
+        ],
       ]),
     ),
     // Deleting an account clears who decided, and a decided row can name the
