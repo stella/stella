@@ -23,6 +23,12 @@ test("rejects a hand-drawn dotted underline", async () => {
     'const h = <span style={{ textDecorationStyle: "dotted" }} />;',
     'const i = <span style={{ textDecoration: "underline dotted" }} />;',
     "const css = `.term { text-decoration: underline dotted; }`;",
+    'const j = <span className="[text-decoration:underline_dotted]" />;',
+    'const k = <span className="hover:![text-decoration-style:dotted]" />;',
+    'const l = <span className="hover:decoration-dotted!" />;',
+    "const upper = `.term { TEXT-DECORATION: UNDERLINE DOTTED; }`;",
+    'const m = <span style={{ textDecorationStyle: open ? "solid" : "dotted" }} />;',
+    `const n = <span style={{ textDecoration: \`underline dotted \${color}\` }} />;`,
   ];
   expect(await reported(lines)).toEqual(lines.map((_, index) => index + 1));
 });
@@ -37,6 +43,10 @@ test("accepts the owner, marks on text, links and dotted borders", async () => {
       'const e = "A dotted underline says more is here";',
       'const f = { line: "underline", style: "dotted" };',
       'const g = <span className="decoration-wavy" />;',
+      'const h = <span className="[text-decoration:underline] border-dotted" />;',
+      "const i = `.term { text-decoration: underline; border: 1px dotted; }`;",
+      'const j = <span style={{ textDecorationStyle: kind === "dotted" ? "wavy" : "solid" }} />;',
+      'const k = <span style={{ borderStyle: "dotted" }} />;',
     ]),
   ).toEqual([]);
 });

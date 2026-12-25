@@ -19,32 +19,44 @@
 import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
-import {
-  classBaseName,
-  classTokens,
-  filenameForContext,
-  getPropertyName,
-} from "./utils.ts";
+import { filenameForContext, getPropertyName } from "./utils.ts";
 
 const RULE_NAME = "dotted-detail-owner";
 
-const DOTTED_UTILITY =
-  /^!?(?:decoration-dotted|\[text-decoration(?:-style)?:[^\]]*\bdotted\b[^\]]*\])!?$/u;
-const DOTTED_DECLARATION = /text-decoration(?:-style)?\s*:[^;{}]*\bdotted\b/iu;
+/** One spelling for all: lower case, with Tailwind's `!` and the `_` it reads
+ *  as a space both written as spaces. */
+const normalised = (value: string): string =>
+  value.toLowerCase().replaceAll(/[!_]/gu, " ");
+
+// The utility under any variant, or the declaration behind it, in brackets or
+// in CSS text.
+const DOTTED_UNDERLINE =
+  /(?:^|[\s:])decoration-dotted(?:\s|$)|text-decoration(?:-style)?\s*:[^;{}\]]*\bdotted\b/u;
+
 const DECORATION_PROPERTIES: ReadonlySet<string> = new Set([
   "textDecoration",
   "textDecorationStyle",
 ]);
 
-const isDottedClass = (token: string): boolean =>
-  DOTTED_UTILITY.test(classBaseName(token)) ||
-  DOTTED_UTILITY.test(token.slice(token.lastIndexOf(":[") + 1));
+// Nodes a style value passes through on its way to its property. A comparison
+// is not one, so its operands stay values.
+const CARRIERS: ReadonlySet<string> = new Set([
+  "ConditionalExpression",
+  "LogicalExpression",
+  "ParenthesizedExpression",
+  "TemplateLiteral",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+]);
 
 const isDecorationValue = (node: ESTree.Node): boolean => {
-  const { parent } = node;
+  let ancestor = node.parent;
+  while (ancestor !== null && CARRIERS.has(ancestor.type)) {
+    ancestor = ancestor.parent;
+  }
   return (
-    parent?.type === "Property" &&
-    DECORATION_PROPERTIES.has(getPropertyName(parent.key) ?? "")
+    ancestor?.type === "Property" &&
+    DECORATION_PROPERTIES.has(getPropertyName(ancestor.key) ?? "")
   );
 };
 
@@ -65,14 +77,10 @@ export default {
       },
       createOnce(context) {
         const check = (node: ESTree.Node, value: string) => {
-          // Cheap refusal first: almost no string names it.
-          if (!value.includes("dotted")) {
-            return;
-          }
+          const text = normalised(value);
           if (
-            !classTokens(value).some(isDottedClass) &&
-            !DOTTED_DECLARATION.test(value) &&
-            !(/\bdotted\b/u.test(value) && isDecorationValue(node))
+            !DOTTED_UNDERLINE.test(text) &&
+            !(/\bdotted\b/u.test(text) && isDecorationValue(node))
           ) {
             return;
           }
