@@ -144,16 +144,26 @@ agent_skill_citations.snapshot_hash    varchar             null                 
 agent_skill_citations.snapshot_text    text                null                 skills.ts:560
 ```
 
-## agent_skill_law_jobs · `agentSkillLawJobs` · skills.ts:596 · rls
+## agent_skill_law_call_days · `agentSkillLawCallDays` · skills.ts:598 · rls
+
+The latest UTC day an organization's law suggestions started model calls on, and how many.
+
+```text
+agent_skill_law_call_days.organization_id  safeOrganizationId  pk,fk,not null  skills.ts:601
+agent_skill_law_call_days.day              date                not null        skills.ts:604
+agent_skill_law_call_days.started_calls    integer             not null        skills.ts:605
+```
+
+## agent_skill_law_jobs · `agentSkillLawJobs` · skills.ts:622 · rls
 
 A signal waits for its draft, then only dated proposals need a wake-up.
 
 ```text
-agent_skill_law_jobs.signal_id        safeUuid            pk,fk,not null    skills.ts:599
-agent_skill_law_jobs.organization_id  safeOrganizationId  fk,not null       skills.ts:600
-agent_skill_law_jobs.skill_id         safeUuid            fk,not null       skills.ts:601
-agent_skill_law_jobs.citation_id      uuid                not null          skills.ts:602
-agent_skill_law_jobs.proposal_id      safeUuid            fk,null           skills.ts:603
-agent_skill_law_jobs.run_at           timestamptz         default,not null  skills.ts:607
-agent_skill_law_jobs.attempts         integer             default,not null  skills.ts:608
+agent_skill_law_jobs.signal_id        safeUuid            pk,fk,not null    skills.ts:625
+agent_skill_law_jobs.organization_id  safeOrganizationId  fk,not null       skills.ts:626
+agent_skill_law_jobs.skill_id         safeUuid            fk,not null       skills.ts:627
+agent_skill_law_jobs.citation_id      uuid                not null          skills.ts:628
+agent_skill_law_jobs.proposal_id      safeUuid            fk,null           skills.ts:629
+agent_skill_law_jobs.run_at           timestamptz         default,not null  skills.ts:633
+agent_skill_law_jobs.attempts         integer             default,not null  skills.ts:634
 ```

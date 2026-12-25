@@ -27,7 +27,10 @@ import {
   createRootMembershipSafeDb,
   createRootMembershipScopedDb,
 } from "@/api/lib/root-scoped-db";
-import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import {
+  type DispatchCheck,
+  generateTanStackObjectForTask,
+} from "@/api/lib/tanstack-ai-generate";
 
 const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
@@ -54,6 +57,9 @@ type Member = {
   signal?: AbortSignal | undefined;
 };
 
+/** Counts one model call before it starts; false when none may start now. */
+type StartCall = () => Promise<boolean>;
+
 type ModelInput = Member & { prompt: string; system: string };
 export type GenerateLawRevision = (input: ModelInput) => Promise<unknown>;
 
@@ -61,6 +67,7 @@ type DraftOptions = Member & {
   body: string;
   passages: readonly string[];
   evidence: Evidence;
+  startCall: StartCall;
 };
 
 type Draft = {
@@ -73,6 +80,7 @@ class SkillLawDraftError extends TaggedError("SkillLawDraftError")<{
   message: string;
   reason:
     | "stale_passage"
+    | "held"
     | "generation_failed"
     | "invalid_output"
     | "unchanged"
@@ -91,13 +99,26 @@ const refused = (reason: SkillLawDraftError["reason"]) =>
     }),
   );
 
-const generateRevision = async ({
-  organizationId,
-  userId,
-  signal,
-  prompt,
-  system,
-}: ModelInput) => {
+/**
+ * The draft's own start counted the first model request. Every further one
+ * (a repeat, a repair, a fallback) is a call of its own and stops the draft
+ * when none may start.
+ */
+export const countRepeatedCalls = (startCall: StartCall): DispatchCheck => {
+  let counted = true;
+  return async () => {
+    if (counted) {
+      counted = false;
+      return Result.ok();
+    }
+    return (await startCall()) ? Result.ok() : refused("held");
+  };
+};
+
+const generateRevision = async (
+  { organizationId, userId, signal, prompt, system }: ModelInput,
+  startCall: StartCall,
+) => {
   const member = { organizationId, userId };
   const db = createRootMembershipScopedDb(member);
   const settings = await db(async (tx) => await loadOrgAISettings(tx, member));
@@ -106,6 +127,10 @@ const generateRevision = async ({
   }
   const { orgAIConfig, managedAIResidency, promptCachingEnabled } =
     settings.value;
+  // The key can be removed after the draft started; nothing else runs it.
+  if (orgAIConfig === null) {
+    return refused("generation_failed");
+  }
   const safeDb = createRootMembershipSafeDb(member);
   // A new proposal is a distinct action. No interactive chat paid for this run.
   const admitted = await createModelActionAdmitter({
@@ -156,6 +181,7 @@ const generateRevision = async ({
               outputSchema: lawRevisionSchema,
               deadlineMs: GENERATION_TIMEOUT_MS,
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+              beforeEachDispatch: countRepeatedCalls(startCall),
               abortSignal:
                 signal === undefined ? lease : AbortSignal.any([signal, lease]),
             },
@@ -240,7 +266,15 @@ const citationKeys = (mentions: ReturnType<typeof locateLawCitations>) =>
   );
 
 export const draftSkillLawProposal = async (
-  { body, passages, evidence, signal, organizationId, userId }: DraftOptions,
+  {
+    body,
+    passages,
+    evidence,
+    signal,
+    organizationId,
+    userId,
+    startCall,
+  }: DraftOptions,
   generate?: GenerateLawRevision,
 ): Promise<Result<Draft, SkillLawDraftError>> => {
   if (signal?.aborted) {
@@ -265,9 +299,12 @@ export const draftSkillLawProposal = async (
       lines: targets.map((index) => lines.at(index)?.replace(/\r$/u, "")),
     }),
   };
+  if (!(await startCall())) {
+    return refused("held");
+  }
   const response = await Result.tryPromise(async () =>
     generate === undefined
-      ? await generateRevision(input)
+      ? await generateRevision(input, startCall)
       : Result.ok({ object: await generate(input), execution: null }),
   );
   if (signal?.aborted) {

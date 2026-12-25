@@ -1054,6 +1054,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/law-suggestions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/local-runs": {
     type: "non-replay",
     reason: "current-state",

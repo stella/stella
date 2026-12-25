@@ -945,6 +945,11 @@
       "knowhowGroupNameTaken": "Un groupe porte déjà ce nom.",
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
+      "lawSuggestions": {
+        "description": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation, au plus 5 fois par jour. Rien ne change tant que personne n’a approuvé la suggestion. La clé d’IA propre à votre organisation est utilisée.",
+        "title": "Suggestions en cas de changement de la loi",
+        "unavailable": "Ajoutez d’abord la clé d’IA propre à votre organisation."
+      },
       "localRuns": {
         "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
         "title": "Autorisations de la conversation",

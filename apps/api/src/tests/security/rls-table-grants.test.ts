@@ -306,6 +306,7 @@ const POST_BOOTSTRAP_COLUMN_SELECT_TABLES = new Map([
 // deliberately grant stella nothing, so the grant requirement does not
 // apply. Their migration must REVOKE ALL from stella instead.
 const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
+  "agent_skill_law_call_days",
   "agent_skill_law_jobs",
   "organization_creation_requests",
   // Sign-in locations and review state: auth data read and written only by

@@ -945,6 +945,11 @@
       "knowhowGroupNameTaken": "Skupina s týmto názvom už existuje.",
       "knowhowGroups": "Skupiny na zdieľanie know-how",
       "knowhowGroupsEmpty": "Zatiaľ tu nie sú žiadne skupiny.",
+      "lawSuggestions": {
+        "description": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie, najviac päťkrát denne. Nič sa nezmení, kým návrh niekto neschváli. Využíva sa na to vlastný AI kľúč vašej organizácie.",
+        "title": "Návrhy pri zmene zákona",
+        "unavailable": "Najprv pridajte vlastný AI kľúč vašej organizácie."
+      },
       "localRuns": {
         "description": "Najviac, čo smie chat urobiť bez pýtania: programovací agent, ktorý spúšťa chat v počítači člena, a kroky v prehliadači člena. Nižší limit platí od ďalšej správy každého člena; beh, ktorý už prebieha, si svoje oprávnenia ponechá.",
         "title": "Oprávnenia chatu",

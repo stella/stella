@@ -42,6 +42,12 @@ type AIConfigResult = {
    * (`available`). Only an available model can be turned on.
    */
   verificationDecisionModel: { enabled: boolean; available: boolean };
+  /**
+   * Whether skills get suggested wording when a cited provision changes
+   * (`enabled`), and whether they can: only with the organization's own AI
+   * key (`available`).
+   */
+  lawSuggestions: { enabled: boolean; available: boolean };
 } & ReturnType<typeof resolveAIConfigDefaults> &
   (
     | { configured: false }
@@ -88,6 +94,7 @@ const readAIConfig = createSafeRootHandler(
             aiConfigEncrypted: true,
             aiConfigIv: true,
             verificationDecisionModelEnabled: true,
+            lawSuggestionsEnabledAt: true,
           },
         }),
       ),
@@ -98,6 +105,8 @@ const readAIConfig = createSafeRootHandler(
     const instanceProvisioned = hasTanStackInstanceProvider();
     const decisionInstanceProvisioned = hasInstanceDecisionModel("customer");
     const verificationEnabled = row?.verificationDecisionModelEnabled ?? false;
+    const lawSuggestionsEnabled =
+      row !== undefined && row.lawSuggestionsEnabledAt !== null;
 
     let result: AIConfigResult = {
       ...resolveAIConfigDefaults([]),
@@ -108,6 +117,7 @@ const readAIConfig = createSafeRootHandler(
         enabled: verificationEnabled,
         available: hasCustomerDecisionModel(null),
       },
+      lawSuggestions: { enabled: lawSuggestionsEnabled, available: false },
     };
 
     if (ciphertext || iv) {
@@ -143,6 +153,7 @@ const readAIConfig = createSafeRootHandler(
           enabled: verificationEnabled,
           available: hasCustomerDecisionModel(aiConfig),
         },
+        lawSuggestions: { enabled: lawSuggestionsEnabled, available: true },
       };
     }
 

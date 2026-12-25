@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 
 import {
+  countRepeatedCalls,
   draftSkillLawProposal,
   type GenerateLawRevision,
 } from "./law-proposal-draft";
@@ -24,6 +28,7 @@ const input = {
     inForce: "2099-01-01",
     transitional: null,
   },
+  startCall: async () => await Promise.resolve(true),
 };
 
 const answer =
@@ -152,6 +157,35 @@ describe("proposals prompted by a change in the law", () => {
       answer({ replacements: [revised], summary }),
     );
     expect(overflow).toMatchObject({ error: { reason: "invalid_output" } });
+  });
+
+  test("a draft that may not start a call never reaches generation", async () => {
+    let calls = 0;
+    const held = await draftSkillLawProposal(
+      { ...input, startCall: async () => await Promise.resolve(false) },
+      async () => {
+        calls += 1;
+        return await Promise.resolve({ replacements: [revised], summary });
+      },
+    );
+    expect(held).toMatchObject({ error: { reason: "held" } });
+    expect(calls).toBe(0);
+  });
+
+  test("a model request after the first counts as a call and stops at the limit", async () => {
+    let left = 2;
+    const check = countRepeatedCalls(async () => {
+      left -= 1;
+      return await Promise.resolve(left >= 0);
+    });
+    await runDispatchCheck(check);
+    expect(left).toBe(2);
+    await runDispatchCheck(check);
+    await runDispatchCheck(check);
+    expect(left).toBe(0);
+    expect(await rejectionOf(runDispatchCheck(check))).toMatchObject({
+      message: "The caller refused a model request before it was sent",
+    });
   });
 
   test("unchanged, failed and cancelled runs produce separate outcomes", async () => {

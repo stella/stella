@@ -1,0 +1,75 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
+
+import { stellaToast } from "@stll/ui/toast";
+
+import { usePermissions } from "@/hooks/use-permissions";
+import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { LAW_SUGGESTIONS_COPY } from "@/routes/_protected.settings/organization/-components/organization/available-setting-card.pending";
+
+import { AvailableSettingControl } from "./available-setting-card";
+
+type LawSuggestionsCardProps = {
+  setting: OrganizationAIConfig["lawSuggestions"];
+};
+
+/**
+ * Whether skills get suggested wording when a provision they cite changes.
+ * Saved as soon as it is flipped. It can be turned on only with the
+ * organization's own AI key; one that was on stays switchable off after the
+ * key is gone.
+ */
+export const LawSuggestionsCard = ({ setting }: LawSuggestionsCardProps) => {
+  const t = useTranslations();
+  const canEdit = usePermissions({ organizationSettings: ["update"] });
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    // Saves reach the server in the order they were flipped.
+    scope: { id: "settings:law-suggestions" },
+    // A committed save refreshes the AI configuration read through the
+    // contract, so the switch shows what was stored.
+    mutationFn: resourceMutation({
+      mutation: "updateLawSuggestions",
+      queryClient,
+      scope: { type: "organization" },
+      // The organization's AI policy is an administrator's click, never an
+      // agent's, so this write has no capability.
+      mutationFn: async (enabled: boolean) =>
+        await invokeAppOnlyWrite(
+          "organization-settings.law-suggestions.update",
+          async () =>
+            unwrapApiResponse(
+              await api["organization-settings"]["law-suggestions"].post({
+                enabled,
+              }),
+            ),
+        ),
+    }),
+    onSuccess: () => {
+      stellaToast.add({
+        title: t("common.saved"),
+        type: "success",
+      });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"), {
+        description: userErrorFromThrown(error, t("common.somethingWentWrong")),
+      });
+    },
+  });
+  return (
+    <AvailableSettingControl
+      copy={LAW_SUGGESTIONS_COPY}
+      setting={setting}
+      canEdit={canEdit}
+      pending={mutation.isPending}
+      onChange={(enabled) => mutation.mutate(enabled)}
+    />
+  );
+};

@@ -22,6 +22,11 @@ import {
   publicationInstant,
   publicationTiming,
 } from "@/api/lib/agent-skills/law-publication-date";
+import {
+  dropUnwantedDrafts,
+  startableJob,
+  startLawSuggestionCall,
+} from "@/api/lib/agent-skills/law-suggestions";
 import { memberSkillEditAccess } from "@/api/lib/agent-skills/member-edit-access";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
@@ -95,6 +100,7 @@ const claimed = (job: Job) =>
  * and a late worker cannot commit after another worker has reclaimed it. */
 const claim = async ({ db, now, signalId }: Options) =>
   await withAggregateTransaction(db, async (tx) => {
+    await dropUnwantedDrafts(tx);
     const [candidate] = await tx
       .select()
       .from(jobs)
@@ -102,6 +108,7 @@ const claim = async ({ db, now, signalId }: Options) =>
         and(
           sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
           signalId === undefined ? undefined : eq(jobs.signalId, signalId),
+          startableJob(tx, now),
         ),
       )
       .orderBy(asc(jobs.runAt), asc(jobs.signalId))
@@ -138,6 +145,25 @@ const retire = async (tx: Transaction, job: Job) => {
     .returning({ id: jobs.signalId });
   return removed !== undefined;
 };
+
+/** No model call started, so the try is given back and the job waits again. */
+const giveBack = async (job: Job, { db, now }: Pick<Options, "db" | "now">) => {
+  await withAggregateTransaction(db, async (tx) => {
+    // audit: skip - a lease is internal coordination.
+    await tx
+      .update(jobs)
+      .set({ attempts: job.attempts - 1, runAt: now })
+      .where(claimed(job));
+  });
+};
+
+const callStarter =
+  ({ organizationId }: Job, { db, now }: Pick<Options, "db" | "now">) =>
+  async () =>
+    await withAggregateTransaction(
+      db,
+      async (tx) => await startLawSuggestionCall(tx, { organizationId, now }),
+    );
 
 /** Use live membership and the same binding reach as interactive review. */
 const mayEdit = async (
@@ -363,10 +389,14 @@ const draft = async (
       evidence,
       passages: passages.map((row) => row.passage),
       signal,
+      startCall: callStarter(job, { db, now }),
     },
     generate,
   );
   if (result.isErr()) {
+    if (result.error.reason === "held") {
+      await giveBack(job, { db, now });
+    }
     if (
       result.error.reason === "unchanged" ||
       result.error.reason === "stale_passage"
