@@ -86,7 +86,7 @@ export const legalArea = {
   writes: {
     "analyse-decision": {
       pattern: /^GET \/v1\/case\/decisions\/(?<decisionId>[^/]+)\/analysis$/u,
-      domain: "case-law.analysis",
+      domain: "case-law",
     },
     "record-history": {
       pattern: /^POST \/v1\/search-history$/u,
