@@ -27,6 +27,14 @@ type ChatWebSearchToggleProps = {
   size?: "icon-sm" | "icon-xs" | undefined;
 };
 
+const carriesWebSearch = (
+  data: unknown,
+): data is { webSearchEnabled: unknown } =>
+  data !== undefined &&
+  data !== null &&
+  typeof data === "object" &&
+  "webSearchEnabled" in data;
+
 /**
  * Turns the thread's web search on or off: remembers the choice for new
  * chats and flips the thread optimistically until the server confirms. The
@@ -48,7 +56,15 @@ export const useSetChatWebSearch = (
     predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
   };
   const { mutate } = useMutation({
-    meta: { showsAhead: [filters] },
+    meta: {
+      showsAhead: [
+        {
+          predicate: (query) =>
+            matchesChatThread(query.queryKey, threadRef) &&
+            carriesWebSearch(query.state.data),
+        },
+      ],
+    },
     scope: {
       id: `chat-web-search-toggle:${threadRef.scope}:${threadRef.threadId}`,
     },
@@ -72,12 +88,7 @@ export const useSetChatWebSearch = (
       await queryClient.cancelQueries(filters);
       const previous = queryClient.getQueriesData(filters);
       queryClient.setQueriesData(filters, (old) =>
-        old !== undefined &&
-        old !== null &&
-        typeof old === "object" &&
-        "webSearchEnabled" in old
-          ? { ...old, webSearchEnabled: nextEnabled }
-          : old,
+        carriesWebSearch(old) ? { ...old, webSearchEnabled: nextEnabled } : old,
       );
       return { previous };
     },
