@@ -25,6 +25,7 @@ const tags = {
   dataBoxes: "@core-data-boxes",
   firmTools: "@core-firm-tools",
   twoFactorRequired: "@core-two-factor-required",
+  companySignIn: "@core-company-sign-in",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -33,6 +34,11 @@ const listedDataBoxes = v.object({ boxIds: v.array(v.string()) });
 const signInRule = v.object({
   requirement: v.literal("required"),
   memberCounts: v.object({ not_set_up: v.literal(0) }),
+});
+
+const connectedSignIn = v.object({
+  domains: v.tuple([v.object({ status: v.literal("verified") })]),
+  providers: v.tuple([v.object({ providerId: identifier })]),
 });
 
 const listedOrganizations = v.array(v.object({ id: v.string() }));
@@ -62,6 +68,9 @@ export const accessArea = {
     },
     [tags.twoFactorRequired]: {
       screens: ["/admin/two-factor", "/settings/organization/two-factor"],
+    },
+    [tags.companySignIn]: {
+      screens: ["/admin/sso", "/settings/organization/sso"],
     },
     [tags.dataExportDelete]: {
       screens: ["/settings/organization/general"],
@@ -180,6 +189,13 @@ export const accessArea = {
       "verify-authenticator",
       "navigation",
       "two-factor-rule",
+    ],
+    // The save's first reply is lost; the second press is the one seen.
+    [tags.companySignIn]: [
+      "add-sign-in-domain",
+      "save-sign-in-connection",
+      "navigation",
+      "sign-in-setup",
     ],
     [tags.dataExportDelete]: [
       "export-own-data",
@@ -366,6 +382,14 @@ export const accessArea = {
       pattern: /^PUT \/v1\/organization-settings\/two-factor\/policy$/u,
       domain: "organization-settings",
     },
+    "add-sign-in-domain": {
+      pattern: /^POST \/v1\/organization-settings\/sso\/domains$/u,
+      domain: "organization-settings",
+    },
+    "save-sign-in-connection": {
+      pattern: /^POST \/v1\/organization-settings\/sso\/providers\/saml$/u,
+      domain: "organization-settings",
+    },
     "enable-two-factor": {
       pattern: /^POST \/api\/auth\/two-factor\/enable$/u,
       domain: null,
@@ -492,6 +516,11 @@ export const accessArea = {
     "two-factor-rule": {
       pattern: /^GET \/v1\/organization-settings\/two-factor$/u,
       accepts: ({ value }) => v.is(signInRule, value),
+    },
+    // Counts only with a proven domain and the connection saved for it.
+    "sign-in-setup": {
+      pattern: /^GET \/v1\/organization-settings\/sso$/u,
+      accepts: ({ value }) => v.is(connectedSignIn, value),
     },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
