@@ -1,0 +1,5 @@
+{
+  "add-foreign-key": "The new chat_file_documents table is empty, so there are no rows to validate. SHARE ROW EXCLUSIVE locks on user_files, workspaces and entities last until commit. A 1s lock_timeout limits each wait and a 5s statement_timeout bounds each statement.",
+  "row-level-security": "Row security is enabled and forced on the new chat_file_documents table before the first write, with a 1s lock_timeout.",
+  "create-policy": "The policies change only catalog entries for the new, empty chat_file_documents table. The migration sets a 1s lock_timeout."
+}

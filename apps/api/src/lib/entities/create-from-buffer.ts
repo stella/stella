@@ -108,6 +108,11 @@ type CreateEntityFromBufferInput = {
         sourceFieldId: SafeId<"field">;
         sourceWorkspaceId: SafeId<"workspace">;
       }
+    | {
+        /** A file of a chat, saved to a matter by someone who can read it. */
+        type: "chat_file";
+        sourceFileId: SafeId<"userFile">;
+      }
     | undefined;
   /** Required: a delayed member action rechecks its authority before any lock. */
   authority: BufferWriteAuthority;

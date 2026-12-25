@@ -686,6 +686,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
+  // Saving the file again answers with the document it already has.
+  "POST /v1/chat/threads/:threadId/files/:fileId/document": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/chat/threads/:threadId/fork": {
     type: "non-replay",
     reason: "stream",

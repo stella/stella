@@ -12189,7 +12189,7 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/files/part-save-rate-limit.test.ts": {
+    "src/lib/rate-limit/file-save-rate-limit.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
       "source": {

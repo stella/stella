@@ -51,6 +51,8 @@ const WRITERS = new Set([
  */
 const EXPECTED_SITES: Record<string, string> = {
   "src/handlers/chat/browser-downloads/file-download.ts:create:0": "encryption",
+  "src/handlers/chat/file-documents/save-to-matter.ts:createEntityFromBufferOnce:0":
+    "encryption",
   "src/handlers/chat/tools/auto-apply-suggest-changes-tools.ts:createVersion:0":
     "serverBuiltFileEncryption()",
   "src/handlers/chat/tools/create-workspace-document-tools.ts:createEntity:0":

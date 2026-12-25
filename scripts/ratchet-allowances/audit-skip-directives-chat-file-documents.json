@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "The link only remembers which document a chat's file was saved as. Creating the document records its own audit event with the chat file it came from, in the same transaction; linking a document that is already there changes neither the file nor the document."
+}

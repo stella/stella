@@ -210,3 +210,4 @@ export * from "./schema/case-law-withdrawal-status";
 export * from "./schema/dictation-vocabulary";
 export * from "./schema/organization-groups";
 export * from "./schema/waiting-extraction-starts";
+export * from "./schema/chat-file-documents";
