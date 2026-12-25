@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, getColumns, isNull, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -76,8 +76,6 @@ const OWED_WORK_PAYLOADS = {
       clientSecretEncrypted: v.nullable(encryptedSchema),
       clientSecretIv: v.nullable(encryptedSchema),
     }),
-    /** Set once the person or the connector is gone: the row is removed then, tried or not. */
-    keepUntil: v.optional(v.string()),
   }),
   task_assigned: v.strictObject({
     /** Tells one write's news from the next one about the same assignment. */
@@ -397,12 +395,12 @@ export const limitTokenRevocations = async (
       eq(owedWork.kind, "mcp_token_revocation"),
       revocationsLeft(left),
       // The first limit stands when more is removed later.
-      sql`${owedWork.payload} ->> 'keepUntil' IS NULL`,
+      isNull(owedWork.keepUntil),
     ),
     {
       type: "set",
       values: {
-        payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int))`,
+        keepUntil: sql`now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int)`,
       },
     },
   );
@@ -441,14 +439,9 @@ export const takeTokenRevocations = async (
 const removeExpired = async (
   db: Pick<SchedulerDb, "delete" | "update">,
 ): Promise<number> => {
-  const expired = await settleRows(
-    db,
-    and(
-      eq(owedWork.kind, "mcp_token_revocation"),
-      sql`(${owedWork.payload} ->> 'keepUntil')::timestamptz <= now()`,
-    ),
-    { type: "remove" },
-  );
+  const expired = await settleRows(db, lte(owedWork.keepUntil, sql`now()`), {
+    type: "remove",
+  });
   for (const { kind } of expired) {
     observeFailure(
       new OwedWorkAbandonedError({ message: "The row's time was up" }),
@@ -460,25 +453,31 @@ const removeExpired = async (
 
 /**
  * The due rows one run takes, in turns: every organization's longest waiting
- * row before any organization's second. The walk visits each organization that
- * owes work, one index probe each, and reads at most `limit` rows of it.
+ * row before any organization's second. Nothing due ends it at the earliest
+ * row. Otherwise the walk visits each organization that owes work, one index
+ * probe each for its earliest row, and reads at most `limit` rows of those with
+ * something due. Due rows alone, in time order, would not do: finding the other
+ * organizations would mean reading through one organization's whole backlog.
  */
 const dueInTurns = (limit: number) => sql`(
-  WITH RECURSIVE owing (organization_id) AS (
+  WITH RECURSIVE owing (organization_id, earliest) AS (
     (
-      SELECT o.organization_id
+      SELECT o.organization_id, o.run_at
       FROM ${owedWork} o
-      ORDER BY o.organization_id
+      WHERE (
+        SELECT first.run_at FROM ${owedWork} first ORDER BY first.run_at LIMIT 1
+      ) <= now()
+      ORDER BY o.organization_id, o.run_at
       LIMIT 1
     )
     UNION ALL
-    SELECT following.organization_id
+    SELECT following.organization_id, following.run_at
     FROM owing
     CROSS JOIN LATERAL (
-      SELECT o.organization_id
+      SELECT o.organization_id, o.run_at
       FROM ${owedWork} o
       WHERE o.organization_id > owing.organization_id
-      ORDER BY o.organization_id
+      ORDER BY o.organization_id, o.run_at
       LIMIT 1
     ) following
   )
@@ -497,6 +496,7 @@ const dueInTurns = (limit: number) => sql`(
       LIMIT ${limit}
     ) oldest
   ) ranked
+  WHERE owing.earliest <= now()
   ORDER BY ranked.place, ranked.run_at, ranked.kind, ranked.source_id
   LIMIT ${limit}
 ) turn`;

@@ -319,7 +319,7 @@ if (!databaseUrl || !enabled) {
               sourceId: owedWork.sourceId,
               hours: sql<
                 number | null
-              >`round(extract(epoch FROM (${owedWork.payload} ->> 'keepUntil')::timestamptz - now()) / 3600)::int`,
+              >`round(extract(epoch FROM ${owedWork.keepUntil} - now()) / 3600)::int`,
             })
             .from(owedWork)
             .orderBy(asc(owedWork.sourceId)),

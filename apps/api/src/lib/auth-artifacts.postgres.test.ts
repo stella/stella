@@ -470,7 +470,8 @@ if (!databaseUrl || !enabled) {
                 kind: "mcp_token_revocation",
                 sourceId: row.id,
                 organizationId,
-                payload: { userId, keepUntil: expect.any(String) },
+                payload: { userId },
+                keepUntil: expect.any(Date),
               })),
           );
           expect(after.revocations).toHaveLength(1);

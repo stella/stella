@@ -895,7 +895,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: RUN_OWED_WORK_TASK,
-    reads: "unmeasured",
+    reads: { budget: "scheduled.owedWork.run" },
   },
   {
     description: "End chat turns whose owner stopped renewing its lease",
