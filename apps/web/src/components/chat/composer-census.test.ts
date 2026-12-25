@@ -100,8 +100,8 @@ const runOnPatterns = {
   pinnedToCloud: /\bpinnedToCloud\(/gu,
 };
 const runOnDeclines = {
-  // File editing needs the page's review queue. Decision and statute readers
-  // use the same overlay but can also choose a computer.
+  // PDFs, other files and drafts. A saved Word document, a decision and a
+  // statute use the same overlay and can also choose a computer.
   "components/ai-suggestions/file-chat-overlay.tsx": { cloudOnly: 1 },
   // Ask AI from search has no composer to choose in.
   "components/search-dialog.tsx": { newThreadByServer: 1 },

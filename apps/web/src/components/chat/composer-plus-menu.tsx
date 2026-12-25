@@ -342,6 +342,7 @@ export const ComposerPlusMenu = ({
             <ComposerEditModeSubmenu
               onChange={editMode.onChange}
               optionId={editMode.optionId}
+              options={editMode.options}
             />
           )}
           {skills && (

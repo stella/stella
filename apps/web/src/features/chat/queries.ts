@@ -1081,6 +1081,7 @@ export const chatContextCapabilityFingerprint = (
     getSendMode: context?.getSendMode,
     getUserContext: context?.getUserContext,
     getDocxSuggestionSurface: context?.getDocxSuggestionSurface,
+    onLocalRunDocumentCall: context?.onLocalRunDocumentCall,
   } satisfies {
     [Key in ChatContextCapabilityKey]-?: ChatThreadOptionsContext[Key];
   };
