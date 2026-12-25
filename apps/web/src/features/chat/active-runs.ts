@@ -65,6 +65,7 @@ export const activeChatRunsOptions = ({
       queryFn: async ({ signal }) => await fetchActiveChatRuns(signal),
     }),
     {
+      // Not refreshed by workspace: only the chats of a matter being deleted are left out by it.
       resources: [RESOURCE_TYPE.CHAT_THREAD],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },

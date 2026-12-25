@@ -84,8 +84,14 @@ export const groupedChatThreadsOptions = ({
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     }),
     {
-      resources: [RESOURCE_TYPE.CHAT_THREAD],
-      scope: { type: "organization", organizationId: activeOrganizationId },
+      // Each chat shows the matters it draws on.
+      // Not refreshed by entity: every change of a document would load the chats again; its name follows with the next change of a chat.
+      resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.WORKSPACE],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId,
+      },
     },
   );
 };

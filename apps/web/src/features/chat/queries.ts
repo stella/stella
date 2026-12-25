@@ -865,8 +865,14 @@ export const fileChatThreadOptions = ({
       },
     }),
     {
+      // Not refreshed by mcp_connector: the tools the member approved follow their own read.
       resources: [RESOURCE_TYPE.CHAT_THREAD],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      // Whether the chat may search the web is the organization's choice.
+      organizationReads: {
+        organizationId: activeOrganizationId,
+        resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
+      },
     },
   );
 
@@ -965,6 +971,7 @@ export const templateChatThreadOptions = ({
       queryFn: async ({ signal }) => await fetchTemplateChatThread(key, signal),
     }),
     {
+      // Not refreshed by template: a chat takes the template's name when it begins.
       resources: [RESOURCE_TYPE.CHAT_THREAD],
       scope: {
         type: "organization",
@@ -1587,6 +1594,10 @@ export const chatThreadTitleOptions = ({
       : {
           resources: [RESOURCE_TYPE.CHAT_THREAD],
           scope: { type: "workspace", workspaceId: key.workspaceId },
+          organizationReads: {
+            organizationId: activeOrganizationId,
+            resources: [RESOURCE_TYPE.CHAT_THREAD],
+          },
         },
   );
 

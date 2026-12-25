@@ -4,7 +4,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
 import { BidiText } from "@stll/ui/bidi-text";
 import { CommandItem, CommandSeparator } from "@stll/ui/command";
@@ -29,7 +28,6 @@ import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** How long typing settles before the switcher asks the server again. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -58,26 +56,14 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
   const [search, setSearch] = useState("");
   const commitSearch = useDebouncedCallback(setSearch, SEARCH_DEBOUNCE_MS);
   const threadsView = queryView(
-    useInfiniteQuery(
-      resourceQueryOptions(
-        {
-          ...groupedChatThreadsOptions({
-            activeOrganizationId,
-            search: toSearchQuery(search),
-            userId,
-          }),
-          enabled: open,
-        },
-        {
-          resources: [RESOURCE_TYPE.CHAT_THREAD],
-          scope: {
-            type: "organization",
-            organizationId: activeOrganizationId,
-            userId,
-          },
-        },
-      ),
-    ),
+    useInfiniteQuery({
+      ...groupedChatThreadsOptions({
+        activeOrganizationId,
+        search: toSearchQuery(search),
+        userId,
+      }),
+      enabled: open,
+    }),
   );
   useQueryViewError(threadsView, "ChatSwitcher:query");
   // The sidebar's matter list, for each matter chat's colour.

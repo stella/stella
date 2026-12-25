@@ -47,7 +47,7 @@ export const chatToolGrantsOptions = ({
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.MCP_CONNECTOR],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );

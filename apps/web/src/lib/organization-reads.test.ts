@@ -13,12 +13,16 @@ import {
   questionColumnsOptions,
 } from "@/features/case-law/research/queries";
 import { browserSiteGrantsOptions } from "@/features/chat/browser-control/browser-site-grants";
+import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
   chatDraftMetaOptions,
   chatThreadOptions,
   chatThreadRecapOptions,
   chatThreadSuggestedPromptsOptions,
+  chatThreadTitleOptions,
   decisionChatThreadOptions,
+  fileChatThreadOptions,
   templateChatThreadOptions,
 } from "@/features/chat/queries";
 import { ssoSettingsOptions } from "@/features/sso/sso-queries";
@@ -53,6 +57,7 @@ import {
   WORKSPACE_REALTIME_QUERY_ACTION,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
+import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 import type { ResourceQueryMeta } from "@/lib/workspaces/resource-query-options";
 import { connectedAppsOptions } from "@/routes/_protected.settings/-queries/connections";
 import { memoryMattersOptions } from "@/routes/_protected.settings/-queries/memory-matters";
@@ -237,6 +242,39 @@ const READS = [
       key: { decisionId: toSafeId<"caseLawDecision">(ITEM), userId },
     }),
     [RESOURCE_TYPE.CHAT_THREAD],
+  ],
+  [
+    "the title of a chat in a matter",
+    chatThreadTitleOptions({
+      ...chat,
+      key: { threadId, workspaceId: ITEM },
+      persistedThread: undefined,
+    }),
+    [RESOURCE_TYPE.CHAT_THREAD],
+  ],
+  [
+    "the chat about a document",
+    fileChatThreadOptions({
+      ...chat,
+      key: { entityId: ITEM, fieldId: ITEM, userId, workspaceId: ITEM },
+      hasDocxEditSurface: false,
+    }),
+    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
+  ],
+  [
+    "the list of chats",
+    groupedChatThreadsOptions({ ...chat, userId }),
+    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.WORKSPACE],
+  ],
+  [
+    "the tools a chat may use without asking",
+    chatToolGrantsOptions({ ...chat, threadId, userId }),
+    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.MCP_CONNECTOR],
+  ],
+  [
+    "a matter's members",
+    workspaceMembersOptions({ workspaceId: ITEM, organizationId }),
+    [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
   ],
   [
     "the websites a chat may use",

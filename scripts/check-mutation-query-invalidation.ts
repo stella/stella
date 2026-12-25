@@ -78,6 +78,7 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set([
   "apps/api/src/lib/audit-log.ts",
   "apps/api/src/lib/auth.ts",
   "apps/api/src/lib/db/aggregate-lock.ts",
+  "apps/api/src/lib/db/aggregate-lock/invoice-transition-source.ts",
   "apps/api/src/lib/email/security-email-log.ts",
   "apps/api/src/lib/endpoints.ts",
   "apps/api/src/lib/synthetic-principal/session-authority.ts",
@@ -96,6 +97,13 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set([
   // which the module joins under aliases of its own.
   "apps/api/src/lib/library/last-editor.ts#editor",
   "apps/api/src/lib/library/last-editor.ts#editorMember",
+  // The files an open chat's messages attached, by the statement that also
+  // finds the matters and documents of a list of chats; those are left out.
+  "apps/api/src/handlers/chat/threads/list-context.ts#readChatThreadAttachedFiles",
+  // What a change of the law means for the skills an answer used, shown under
+  // the answer. Each signal, skill and proposal of the organization would
+  // load every open chat again; it is read with the chat.
+  "apps/api/src/handlers/chat/skill-law-notices.ts#loadSkillLawNotices",
 ]);
 /** Read people to decide what somebody may see, or to name them, in a form
  *  the check cannot tell from a list of people. Other tables they read count. */
@@ -121,10 +129,10 @@ const NAMES_TAKEN: readonly NamesTaken[] = [
     from: "apps/api/src/handlers/chat/tools/chat-tools.ts#getChatTools",
   },
 ];
-/** A file is served while its version is not deleted. Of a version these
- *  reads use no more than that, and its reference for a stamped download; a
- *  deletion is announced for the document. */
 const READ_AS = new Map([
+  // A file is served while its version is not deleted. Of a version these
+  // reads use no more than that, and its reference for a stamped download; a
+  // deletion is announced for the document.
   [
     "apps/api/src/lib/files/live-version-field.ts",
     new Map([["entityVersions", "entities"]]),
@@ -133,6 +141,20 @@ const READ_AS = new Map([
   // manage the skill. A deleted skill is announced for the signals; a change of
   // its managers shows with the next read. Nothing of the skill is shown.
   ["apps/api/src/lib/signals/read.ts", new Map([["agentSkills", "signals"]])],
+  // A file attached to a message, or kept with a step, is stored with it and
+  // stays as it was: afterwards only its extracted text is filled in.
+  [
+    "apps/api/src/handlers/chat/message-page.ts",
+    new Map([["userFiles", "chatMessages"]]),
+  ],
+  [
+    "apps/api/src/handlers/chat/threads/list-context.ts",
+    new Map([["userFiles", "chatMessages"]]),
+  ],
+  [
+    "apps/api/src/lib/desktop-runner/step-contents.ts",
+    new Map([["userFiles", "chatLocalRunStepContents"]]),
+  ],
 ]);
 /** Loaded on a developer's machine only, where nobody else saves. */
 const LOCAL_DEVELOPMENT_ROUTE = / \/dev\//u;

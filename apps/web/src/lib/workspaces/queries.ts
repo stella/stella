@@ -343,6 +343,10 @@ export const workspaceActivityOptions = ({
         RESOURCE_TYPE.CHAT_THREAD,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      organizationReads: {
+        organizationId: activeOrganizationId,
+        resources: [RESOURCE_TYPE.CHAT_THREAD],
+      },
     },
   );
 
