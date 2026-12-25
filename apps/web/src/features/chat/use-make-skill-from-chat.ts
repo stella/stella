@@ -90,7 +90,7 @@ export const useSaveDraftedSkill = () => {
         await submit.run({
           operation: "skills.save-draft",
           body: { draft, approvedNames: [] },
-          send: saveSkillDraft,
+          send: async (input, replay) => await saveSkillDraft(input, replay),
         }),
     }),
     onSuccess: (
