@@ -191,7 +191,10 @@ describe("GeneratedFilesCard", () => {
 
   test("saves a file whose title has no ending under its format's", async () => {
     using downloads = observeDownloads();
-    await using stored = serveStoredFile(() => new Response("%PDF-1.7"));
+    await using stored = serveStoredFile({
+      body: "%PDF-1.7",
+      contentType: PDF_MIME_TYPE,
+    });
     globalThis.fetch = Object.assign(stored.answer, {
       preconnect: originalFetch.preconnect,
     });
