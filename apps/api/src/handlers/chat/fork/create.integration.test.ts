@@ -1,7 +1,16 @@
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
 import { SKILL_FROM_CHAT_REFUSAL_CODE } from "@stll/api-contract/agent-skills";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
@@ -68,6 +77,7 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as sseModule from "@/api/lib/sse";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
@@ -637,6 +647,33 @@ test("forking at the head copies the whole thread", async () => {
     "Only ask",
     "Only answer",
   ]);
+});
+
+test("a copied chat reaches the other tabs of the person who copied it alone", async () => {
+  const source = await seedThread({ texts: ["Only ask", "Only answer"] });
+  const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(newThreadId);
+  const context = forkContext({
+    newThreadId,
+    threadId: source.threadId,
+    upToMessageId: messageAt(source, -1),
+  });
+  const broadcastToUser = spyOn(
+    sseModule,
+    "broadcastToUser",
+  ).mockImplementation(() => undefined);
+  try {
+    await expectForked(forkThread.handler(context));
+    expect(broadcastToUser.mock.calls).toEqual([
+      [
+        context.user.id,
+        context.session.activeOrganizationId,
+        chatThreadsChangedRealtimeEvent(),
+      ],
+    ]);
+  } finally {
+    broadcastToUser.mockRestore();
+  }
 });
 
 test("forking at a user message is rejected before anything is copied", async () => {

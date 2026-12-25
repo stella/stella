@@ -1,6 +1,6 @@
 {
   "changeChatThreadShares missing chat_thread": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "forkChatThread missing chat_thread": "Personal: a set event would refresh every colleague's tab, not only the caller's other ones.",
+  "forkChatThread missing chat_thread": "Per-person chat lists: the caller's own devices learn of it from the chat-threads.changed user event.",
   "leaveChatThread missing chat_thread": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
   "changeChatLimitReminder missing chat_thread": "Personal: a set event would refresh every colleague's tab, not only the caller's other ones.",
   "openInvoiceLinkFile silent POST /public/invoice-links/download": "A public page writes it with a link token, whose handlers declare no realtime update.",
