@@ -38,23 +38,26 @@ const isActionableServerError = ({ code }: APIError): boolean =>
   code === "ai_config_provider_unavailable" ||
   (typeof code === "string" && CONNECTOR_GATEWAY_CODES.has(code));
 
+const refusalMessage = (error: APIError): string | null => {
+  if (isActionAdmissionCode(error.code)) {
+    return error.message;
+  }
+  if (!isDisplayableAPIError(error)) {
+    return null;
+  }
+  return error.status < SERVER_ERROR_THRESHOLD || isActionableServerError(error)
+    ? error.message
+    : null;
+};
+
 /**
  * Which text the user sees for an API error. A server error keeps the
  * caller's own fallback: its message describes the server, not the action.
  * The exceptions are typed failures whose message says what to do: an AI
  * failure (retry, fix the provider key) and a connector's failed sign-in setup.
  */
-const displayedMessage = (error: APIError, fallback: string): string => {
-  if (isActionAdmissionCode(error.code)) {
-    return error.message;
-  }
-  if (!isDisplayableAPIError(error)) {
-    return fallback;
-  }
-  return error.status < SERVER_ERROR_THRESHOLD || isActionableServerError(error)
-    ? error.message
-    : fallback;
-};
+const displayedMessage = (error: APIError, fallback: string): string =>
+  refusalMessage(error) ?? fallback;
 
 export const userErrorMessage = (
   error: ToAPIErrorProps,
@@ -83,6 +86,19 @@ const unwrapThrown = (error: unknown): unknown => {
 export const connectionFailureMessage = (thrown: unknown): string | null => {
   const error = unwrapThrown(thrown);
   return isUnconfirmedWriteError(error) ? error.message : null;
+};
+
+/**
+ * The localized message for a refusal the API returned on purpose (a known
+ * 4xx refusal, an action-admission refusal, or an actionable AI/connector
+ * failure), or `null` for transport, server, or unexpected errors.
+ */
+export const apiRefusalMessage = (thrown: unknown): string | null => {
+  const error = unwrapThrown(thrown);
+  if (!APIError.is(error) || error.transportKind !== undefined) {
+    return null;
+  }
+  return refusalMessage(error);
 };
 
 export const userErrorFromThrown = (

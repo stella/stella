@@ -1,8 +1,8 @@
 import { useContext, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { StreamdownContext } from "streamdown";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -49,6 +49,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { apiRefusalMessage } from "@/lib/errors/user-safe";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ChatTableChartProps = MarkdownTableProps & {
@@ -98,6 +99,7 @@ type Presentation =
   | { status: "table" }
   | { status: "loading" }
   | { status: "unavailable" }
+  | { status: "refused"; message: string }
   | { status: "chart"; plan: TableChartPlan; ranOn: AIRanOnAcrossCalls };
 
 type TableChartKind = TableChartPlan["kind"];
@@ -181,6 +183,11 @@ const ChartableAnswerTable = ({
       );
     });
     if (Result.isError(result)) {
+      const refusal = apiRefusalMessage(result.error);
+      if (refusal !== null) {
+        settle({ status: "refused", message: refusal });
+        return;
+      }
       getAnalytics().captureError(result.error, {
         fingerprintKey: "ChartableTable:showChart",
         scope: { type: "handler", handlerId: "chat.table-chart.show-chart" },
@@ -230,6 +237,33 @@ const ChartableAnswerTable = ({
   const axis = chart?.columns.find(
     ({ role }) => role === "x" || role === "label",
   );
+  let notice: ReactNode = null;
+  switch (presentation.status) {
+    case "unavailable":
+      notice = (
+        <p
+          className="text-muted-foreground border-b px-3 py-2 text-sm"
+          role="status"
+        >
+          {t("chat.tableChart.unavailable")}
+        </p>
+      );
+      break;
+    case "refused":
+      notice = (
+        <p className="text-destructive border-b px-3 py-2 text-sm" role="alert">
+          {presentation.message}
+        </p>
+      );
+      break;
+    case "table":
+    case "loading":
+    case "chart":
+      break;
+    default:
+      presentation satisfies never;
+      panic(`Unhandled table chart presentation: ${String(presentation)}`);
+  }
 
   return (
     <AnswerTable
@@ -282,16 +316,7 @@ const ChartableAnswerTable = ({
           )}
         </>
       }
-      notice={
-        presentation.status === "unavailable" ? (
-          <p
-            className="text-muted-foreground border-b px-3 py-2 text-sm"
-            role="status"
-          >
-            {t("chat.tableChart.unavailable")}
-          </p>
-        ) : null
-      }
+      notice={notice}
       view={
         chart ? (
           <div className="p-3">

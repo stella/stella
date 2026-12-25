@@ -23,6 +23,7 @@ import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
+import { apiRefusalMessage } from "@/lib/errors/user-safe";
 import { schemaFormOptions } from "@/lib/schema";
 
 import { acceptAnswerEdit, requestAnswerEdit } from "./answer-edit-api";
@@ -104,6 +105,11 @@ export const AnswerEditPanel = ({
     }
     if (Result.isOk(result)) {
       setState({ status: "proposal", proposal: result.value });
+      return;
+    }
+    const refusal = apiRefusalMessage(result.error);
+    if (refusal !== null) {
+      setState({ status: "instruction", error: refusal });
       return;
     }
     getAnalytics().captureError(result.error, {

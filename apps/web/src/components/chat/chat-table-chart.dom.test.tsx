@@ -1,8 +1,9 @@
 import type { ComponentProps } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import type { TableChartResponse } from "@stll/api-contract/table-chart";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -27,6 +28,8 @@ const { messageComponents } =
   await import("@/components/ai-elements/message-response-components");
 const { getWorkspaceReconnectQueryActions } =
   await import("@/lib/workspace-realtime");
+const { getAnalytics } = await import("@/lib/analytics/provider");
+const { toAPIError } = await import("@/lib/errors/api");
 const { applyResourceQueryActions } =
   await import("@/testing/resource-query-actions.test-fixtures");
 
@@ -215,43 +218,95 @@ test("a table without a numeric column offers no chart", () => {
 });
 
 test("an unavailable decision keeps the table and is reused for the session", async () => {
-  let calls = 0;
-  const view = mount(async () => {
-    calls += 1;
-    return { status: "unavailable" };
-  });
-  fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
-  await waitFor(() =>
-    expect(view.getByRole("status").textContent).toBe(
-      english.chat.tableChart.unavailable,
-    ),
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
   );
-  expect(view.getByRole("table")).toBeDefined();
-  expect(view.queryByRole("img")).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
-  await waitFor(() => expect(view.getByRole("status")).toBeDefined());
-  expect(calls).toBe(1);
+  try {
+    let calls = 0;
+    const view = mount(async () => {
+      calls += 1;
+      return { status: "unavailable" };
+    });
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await waitFor(() =>
+      expect(view.getByRole("status").textContent).toBe(
+        english.chat.tableChart.unavailable,
+      ),
+    );
+    expect(view.getByRole("table")).toBeDefined();
+    expect(view.queryByRole("img")).toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await waitFor(() => expect(view.getByRole("status")).toBeDefined());
+    expect(calls).toBe(1);
+  } finally {
+    capture.mockRestore();
+  }
 });
 
-test("a failed chart request can be retried and recover", async () => {
-  let calls = 0;
-  const view = mount(async () => {
-    calls += 1;
-    if (calls === 1) {
-      throw new TypeError("Synthetic chart failure");
-    }
-    return ready;
-  });
-  fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
-  await waitFor(() =>
-    expect(view.getByRole("status").textContent).toBe(
-      english.chat.tableChart.unavailable,
-    ),
+test("a computer refusal shows its localized reason without reporting an error and can be retried", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
   );
-  expect(view.getByRole("table")).toBeDefined();
-  fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
-  await view.findByRole("img", { name: "Hours" });
-  expect(calls).toBe(2);
+  try {
+    let calls = 0;
+    const view = mount(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw toAPIError({
+          status: 409,
+          value: {
+            code: AI_FAILURE_CODES.local_runner_no_computer,
+            message: "No computer is connected",
+          },
+        });
+      }
+      return ready;
+    });
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await waitFor(() =>
+      expect(view.getByRole("alert").textContent).toBe(
+        english.chat.localRun.refusalNoComputer,
+      ),
+    );
+    expect(view.getByRole("table")).toBeDefined();
+    expect(view.queryByRole("status")).toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await view.findByRole("img", { name: "Hours" });
+    expect(calls).toBe(2);
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+test("a failed chart request reports the error, shows unavailable, and can recover", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  try {
+    let calls = 0;
+    const view = mount(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new TypeError("Synthetic chart failure");
+      }
+      return ready;
+    });
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await waitFor(() =>
+      expect(view.getByRole("status").textContent).toBe(
+        english.chat.tableChart.unavailable,
+      ),
+    );
+    expect(view.getByRole("table")).toBeDefined();
+    expect(capture).toHaveBeenCalledTimes(1);
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await view.findByRole("img", { name: "Hours" });
+    expect(calls).toBe(2);
+  } finally {
+    capture.mockRestore();
+  }
 });
 
 test("the chart summary lists tied highest and lowest rows only once", async () => {
