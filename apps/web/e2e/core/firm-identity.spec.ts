@@ -333,10 +333,13 @@ test(
       waitUntil: "commit",
     });
     await page
-      .getByRole("textbox", { name: "Resource type", exact: true })
+      .getByRole("button", { name: "More filters", exact: true })
+      .click(ready);
+    await page
+      .getByRole("textbox", { name: "Item type", exact: true })
       .fill("organization settings", ready);
     const entry = (text: string) =>
-      page.getByRole("row").filter({ hasText: text });
+      page.getByRole("listitem").getByRole("button").filter({ hasText: text });
     await expect(
       entry(`Slug: ${oldHandle} → ${newHandle}`),
       "the activity log keeps the old and the new handle",

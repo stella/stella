@@ -31,6 +31,8 @@ type LoadingSurface = CommonSurface &
     | {
         type: "filter";
         apiPath: string;
+        /** The closed fold the filter waits in. */
+        fold: (messages: typeof en | typeof cs) => string;
         filter: (messages: typeof en | typeof cs) => string;
       }
   );
@@ -79,14 +81,15 @@ const SURFACES = [
     type: "filter",
     path: "/settings/organization/audit-logs",
     apiPath: "/v1/audit-logs",
-    busy: "tbody[aria-busy=true]",
+    busy: "[data-slot=audit-log-entries][aria-busy=true]",
+    fold: (messages) => messages.settings.organization.auditLogsMoreFilters,
     filter: (messages) =>
       messages.settings.organization.auditLogsResourceTypePlaceholder,
     landmarks: {
       heading: "h1",
-      filters: "[data-slot=settings-panel] .grid.items-end",
-      table: "table",
-      firstRow: "tbody tr",
+      filters: "[data-slot=audit-log-filters]",
+      entries: "[data-slot=audit-log-entries]",
+      firstRow: "[data-slot=audit-log-entries] ul > li",
     },
   },
 ] as const satisfies readonly LoadingSurface[];
@@ -347,6 +350,14 @@ export const measureLoadingGeometry = async ({
                       exact: true,
                     })
                   : page.getByPlaceholder(surface.filter(messages));
+              if (surface.type === "filter") {
+                await page
+                  .getByRole("button", {
+                    name: surface.fold(messages),
+                    exact: true,
+                  })
+                  .click();
+              }
               await expect(next).toBeEnabled();
               const isDataRequest = (url: URL) =>
                 url.pathname === surface.apiPath;

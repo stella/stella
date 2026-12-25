@@ -1,15 +1,24 @@
 import { useState } from "react";
+import type { ReactElement } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { AUDIT_PERFORMER_FILTER } from "@stll/api-contract/audit-log";
+import {
+  AUDIT_ACTION,
+  AUDIT_CHANGES_STATUS,
+  AUDIT_PERFORMER_FILTER,
+} from "@stll/api-contract/audit-log";
 import type { AuditAction, AuditResource } from "@stll/api-contract/audit-log";
 import { Button } from "@stll/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon } from "@stll/ui/icons";
+import { ChevronDownIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import {
@@ -19,16 +28,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import { TableCell, TableRow } from "@stll/ui/table";
+import { SettingsPanel } from "@stll/ui/settings";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { MatterRef } from "@/components/matter-ref";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import Tooltip from "@/components/tooltip";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -41,10 +49,12 @@ import { queryView, routeRowsPhase } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { downloadFile } from "@/lib/utils";
+import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 import {
   ALL_PERFORMERS,
   AUDIT_LOG_PAGE_LIMIT,
   DEFAULT_PERFORMER_FILTER,
+  groupAuditLogDays,
   resolveAuditResourceTypeFilter,
   toPerformerChoice,
 } from "@/routes/_protected.settings/-organization.audit-logs.logic";
@@ -53,6 +63,7 @@ import {
   AuditChangeDetails,
   AuditChangeSummary,
 } from "@/routes/_protected.settings/organization/-components/audit-change-details";
+import { auditChangeRows } from "@/routes/_protected.settings/organization/-components/audit-change-details.logic";
 import {
   AUDIT_ACTION_PROJECTIONS,
   AUDIT_RESOURCE_PROJECTIONS,
@@ -68,13 +79,11 @@ import {
 } from "@/routes/_protected.settings/organization/-queries/audit-logs";
 
 import {
-  AUDIT_LOG_COLUMNS,
+  AuditLogDay,
   AuditLogFiltersLayout,
   AuditLogShell,
-  AuditLogSkeletonRows,
+  AuditLogSkeletonDay,
 } from "./-organization.audit-logs.pending";
-
-const AUDIT_LOG_COLUMN_COUNT = AUDIT_LOG_COLUMNS.length;
 
 function AuditPersonFilter({
   value,
@@ -105,7 +114,7 @@ function AuditPersonFilter({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Label className="text-xs" htmlFor="audit-person-filter">
+      <Label variant="muted" htmlFor="audit-person-filter">
         {t("common.anonymizationLabels.person")}
       </Label>
       <MemberCombobox
@@ -121,7 +130,7 @@ function AuditPersonFilter({
             personOptions.find((option) => option.userId === userId) ?? null,
           )
         }
-        placeholder={t("settings.organization.auditLogsPersonPlaceholder")}
+        placeholder={t("settings.organization.auditLogsAnyone")}
         selectedFallback={value}
         value={value?.userId ?? null}
       />
@@ -161,7 +170,7 @@ function AuditPerformerSelect({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Label className="text-xs" htmlFor="performer-select">
+      <Label variant="muted" htmlFor="performer-select">
         {t("settings.organization.auditLogsPerformer")}
       </Label>
       <Select
@@ -182,6 +191,173 @@ function AuditPerformerSelect({
         </SelectPopup>
       </Select>
     </div>
+  );
+}
+
+/** The actions the log can be narrowed to, in the order the list shows them. */
+const AUDIT_ACTION_CHOICES = [
+  {
+    value: AUDIT_ACTION.CREATE,
+    label: "settings.organization.auditLogsActionCreate",
+  },
+  {
+    value: AUDIT_ACTION.UPDATE,
+    label: "settings.organization.auditLogsActionUpdate",
+  },
+  {
+    value: AUDIT_ACTION.DELETE,
+    label: "settings.organization.auditLogsActionDelete",
+  },
+  {
+    value: AUDIT_ACTION.DOWNLOAD,
+    label: "settings.organization.auditLogsActionDownload",
+  },
+  {
+    value: AUDIT_ACTION.EXECUTE,
+    label: "settings.organization.auditLogsActionExecute",
+  },
+  { value: AUDIT_ACTION.ACCESS, label: "common.access" },
+] as const;
+
+function AuditActionSelect({
+  value,
+  onValueChange,
+}: {
+  value: AuditAction | null;
+  onValueChange: (action: AuditAction | null) => void;
+}) {
+  const t = useTranslations();
+  const choices = [
+    { value: "all", label: t("settings.organization.auditLogsAllActions") },
+    ...AUDIT_ACTION_CHOICES.map((choice) => ({
+      value: choice.value,
+      label: t(choice.label),
+    })),
+  ];
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label variant="muted" htmlFor="action-select">
+        {t("common.action")}
+      </Label>
+      <Select
+        id="action-select"
+        items={choices}
+        value={value ?? "all"}
+        onValueChange={(val) =>
+          onValueChange(val !== null && isAuditAction(val) ? val : null)
+        }
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {choices.map((choice) => (
+            <SelectItem key={choice.value} value={choice.value}>
+              {choice.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+}
+
+type AuditRareFiltersProps = {
+  action: AuditAction | null;
+  onActionChange: (action: AuditAction | null) => void;
+  onResourceTypeChange: (resourceType: string) => void;
+  resourceType: string;
+};
+
+/** The filters few visits need; closed, the fold names the ones in force. */
+function AuditRareFilters({
+  action,
+  onActionChange,
+  onResourceTypeChange,
+  resourceType,
+}: AuditRareFiltersProps) {
+  const t = useTranslations();
+  const format = useFormatter();
+  const actionLabel = AUDIT_ACTION_CHOICES.find(
+    ({ value }) => value === action,
+  )?.label;
+  const typedResource = resourceType.trim();
+  const inForce = [
+    ...(actionLabel === undefined ? [] : [t(actionLabel)]),
+    ...(typedResource === "" ? [] : [typedResource]),
+  ];
+  return (
+    <SettingsFold
+      label={t("settings.organization.auditLogsMoreFilters")}
+      status={format.list(inForce)}
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <AuditActionSelect onValueChange={onActionChange} value={action} />
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label variant="muted" htmlFor="resourceType-input">
+            {t("settings.organization.auditLogsResourceType")}
+          </Label>
+          <Input
+            id="resourceType-input"
+            placeholder={t(
+              "settings.organization.auditLogsResourceTypePlaceholder",
+            )}
+            value={resourceType}
+            onChange={(event) => onResourceTypeChange(event.target.value)}
+          />
+        </div>
+      </div>
+    </SettingsFold>
+  );
+}
+
+type AuditLogPagingProps = {
+  busy: boolean;
+  hasNext: boolean;
+  hasPrevious: boolean;
+  onNext: () => void;
+  onPrevious: () => void;
+};
+
+/** The steps between pages; a log that fits on one page has none. */
+function AuditLogPaging({
+  busy,
+  hasNext,
+  hasPrevious,
+  onNext,
+  onPrevious,
+}: AuditLogPagingProps) {
+  const t = useTranslations();
+  if (!hasNext && !hasPrevious) {
+    return null;
+  }
+  return (
+    <SettingsPanel>
+      <div className="flex items-center justify-between">
+        <Button
+          disabled={!hasPrevious || busy}
+          disabledReason={
+            busy ? t("common.loading") : t("common.firstPageReached")
+          }
+          onClick={onPrevious}
+          size="sm"
+          variant="outline"
+        >
+          {t("common.previous")}
+        </Button>
+        <Button
+          disabled={!hasNext || busy}
+          disabledReason={
+            busy ? t("common.loading") : t("common.lastPageReached")
+          }
+          onClick={onNext}
+          size="sm"
+          variant="outline"
+        >
+          {t("common.next")}
+        </Button>
+      </div>
+    </SettingsPanel>
   );
 }
 
@@ -260,19 +436,19 @@ export function AuditLogsPage() {
       });
   const pagingDisabled = !matchesNothing && (isFetching || isPlaceholderData);
 
-  let tableRows: AuditTableRows;
+  let entries: AuditLogEntriesState;
   if (matchesNothing) {
-    tableRows = { type: "rows", items: [] };
+    entries = { type: "rows", items: [] };
   } else {
     switch (status) {
       case "pending":
-        tableRows = { type: "pending", previousPageEmpty: false };
+        entries = { type: "pending", previousPageEmpty: false };
         break;
       case "error":
-        tableRows = { type: "error", error: queryError, retry: refetch };
+        entries = { type: "error", error: queryError, retry: refetch };
         break;
       case "success":
-        tableRows =
+        entries =
           phase === "skeleton"
             ? { type: "pending", previousPageEmpty: true }
             : { type: "rows", items: data.items };
@@ -366,15 +542,50 @@ export function AuditLogsPage() {
     );
   };
 
+  const clearFilters = () => {
+    setFilterAction(null);
+    setFilterResourceType("");
+    setFilterPerson(null);
+    setFilterPerformer(DEFAULT_PERFORMER_FILTER);
+    setFilterFrom(null);
+    setFilterTo(null);
+    setCursors([]);
+  };
+  // The log opens on people, so that choice alone narrows nothing.
+  const isNarrowed =
+    filterAction !== null ||
+    filterResourceType.trim() !== "" ||
+    filterPerson !== null ||
+    filterPerformer === AUDIT_PERFORMER_FILTER.automations ||
+    filterFrom !== null ||
+    filterTo !== null;
+
   return (
     <AuditLogShell
+      entries={
+        <AuditLogEntries
+          empty={
+            <CollectionEmpty
+              filters={{ active: isNarrowed, onClear: clearFilters }}
+              layout="list"
+              noRecords={t(
+                filterPerformer === ALL_PERFORMERS
+                  ? "settings.organization.auditLogsEmpty"
+                  : "settings.organization.auditLogsEmptyPeople",
+              )}
+              search={null}
+            />
+          }
+          state={entries}
+        />
+      }
       exportAction={
         <Button
           disabled={exporting || matchesNothing}
           disabledReason={
             exporting
               ? t("settings.organization.auditLogsExporting")
-              : t("settings.organization.auditLogsEmpty")
+              : t("workspaces.views.noFilterResults")
           }
           loading={exporting}
           onClick={handleExportClick}
@@ -386,117 +597,52 @@ export function AuditLogsPage() {
         </Button>
       }
       filters={
-        <AuditLogFiltersLayout>
-          <AuditPersonFilter
-            entries={page?.items}
-            onValueChange={(person) =>
-              handleFilterChange(setFilterPerson, person)
-            }
-            value={filterPerson}
-          />
-
-          <AuditPerformerSelect
-            onValueChange={(choice) =>
-              handleFilterChange(setFilterPerformer, choice)
-            }
-            value={filterPerformer}
-          />
-
-          <div className="flex min-w-0 flex-col gap-2">
-            <Label className="text-xs" htmlFor="action-select">
-              {t("common.action")}
-            </Label>
-            <Select
-              id="action-select"
-              value={filterAction ?? "all"}
-              onValueChange={(val) =>
-                handleFilterChange(
-                  setFilterAction,
-                  val !== null && isAuditAction(val) ? val : null,
-                )
+        <>
+          <AuditLogFiltersLayout>
+            <AuditPersonFilter
+              entries={page?.items}
+              onValueChange={(person) =>
+                handleFilterChange(setFilterPerson, person)
               }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue
-                  placeholder={t("settings.organization.auditLogsAllActions")}
-                />
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="all">
-                  {t("settings.organization.auditLogsAllActions")}
-                </SelectItem>
-                <SelectItem value="create">
-                  {t("settings.organization.auditLogsActionCreate")}
-                </SelectItem>
-                <SelectItem value="update">
-                  {t("settings.organization.auditLogsActionUpdate")}
-                </SelectItem>
-                <SelectItem value="delete">
-                  {t("settings.organization.auditLogsActionDelete")}
-                </SelectItem>
-                <SelectItem value="download">
-                  {t("settings.organization.auditLogsActionDownload")}
-                </SelectItem>
-                <SelectItem value="execute">
-                  {t("settings.organization.auditLogsActionExecute")}
-                </SelectItem>
-                <SelectItem value="access">{t("common.access")}</SelectItem>
-              </SelectPopup>
-            </Select>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-2">
-            <Label className="text-xs" htmlFor="resourceType-input">
-              {t("settings.organization.auditLogsResourceType")}
-            </Label>
-            <Input
-              id="resourceType-input"
-              placeholder={t(
-                "settings.organization.auditLogsResourceTypePlaceholder",
-              )}
-              value={filterResourceType}
-              onChange={(e) =>
-                handleFilterChange(setFilterResourceType, e.target.value)
-              }
+              value={filterPerson}
             />
-          </div>
-
-          <DateRangeFilter
-            className="md:col-span-2"
-            orientation="horizontal"
-            from={filterFrom}
-            to={filterTo}
-            onFromChange={(date) => handleFilterChange(setFilterFrom, date)}
-            onToChange={(date) => handleFilterChange(setFilterTo, date)}
+            <AuditPerformerSelect
+              onValueChange={(choice) =>
+                handleFilterChange(setFilterPerformer, choice)
+              }
+              value={filterPerformer}
+            />
+            <DateRangeFilter
+              className="col-span-2"
+              orientation="horizontal"
+              from={filterFrom}
+              to={filterTo}
+              onFromChange={(date) => handleFilterChange(setFilterFrom, date)}
+              onToChange={(date) => handleFilterChange(setFilterTo, date)}
+            />
+          </AuditLogFiltersLayout>
+          <AuditRareFilters
+            action={filterAction}
+            onActionChange={(action) =>
+              handleFilterChange(setFilterAction, action)
+            }
+            onResourceTypeChange={(resourceType) =>
+              handleFilterChange(setFilterResourceType, resourceType)
+            }
+            resourceType={filterResourceType}
           />
-        </AuditLogFiltersLayout>
+        </>
       }
-      next={
-        <Button
-          disabled={!page?.nextCursor || pagingDisabled}
-          disabledReason={
-            pagingDisabled ? t("common.loading") : t("common.lastPageReached")
-          }
-          onClick={handleNextPage}
-          variant="outline"
-        >
-          {t("common.next")}
-        </Button>
+      paging={
+        <AuditLogPaging
+          busy={pagingDisabled}
+          hasNext={Boolean(page?.nextCursor)}
+          hasPrevious={cursors.length > 0}
+          onNext={handleNextPage}
+          onPrevious={handlePrevPage}
+        />
       }
       phase={phase}
-      previous={
-        <Button
-          disabled={cursors.length === 0 || pagingDisabled}
-          disabledReason={
-            pagingDisabled ? t("common.loading") : t("common.firstPageReached")
-          }
-          onClick={handlePrevPage}
-          variant="outline"
-        >
-          {t("common.previous")}
-        </Button>
-      }
-      rows={<AuditLogsTableBody state={tableRows} />}
     />
   );
 }
@@ -504,212 +650,145 @@ export function AuditLogsPage() {
 type AuditLogPage = Awaited<ReturnType<typeof fetchAuditLogs>>;
 type AuditLogItem = AuditLogPage["items"][number];
 
-type AuditTableRows =
+type AuditLogEntriesState =
   | { type: "pending"; previousPageEmpty: boolean }
   | Extract<QueryView<AuditLogPage, Error>, { type: "error" }>
   | { type: "rows"; items: readonly AuditLogItem[] };
 
-function AuditLogsTableBody({ state }: { state: AuditTableRows }) {
-  const t = useTranslations();
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+function AuditLogEntries({
+  empty,
+  state,
+}: {
+  /** What stands in place of the entries when there are none. */
+  empty: ReactElement;
+  state: AuditLogEntriesState;
+}) {
+  const format = useFormatter();
 
   switch (state.type) {
     case "pending":
       return (
-        <AuditLogSkeletonRows previousPageEmpty={state.previousPageEmpty} />
+        <AuditLogSkeletonDay rows={state.previousPageEmpty ? 1 : undefined} />
       );
     case "error":
       return (
-        <TableRow>
-          <TableCell
-            align="center"
-            className="text-destructive h-24 font-medium"
-            colSpan={AUDIT_LOG_COLUMN_COUNT}
-          >
-            <QueryViewFeedback view={state} />
-          </TableCell>
-        </TableRow>
+        <SettingsPanel>
+          <QueryViewFeedback view={state} />
+        </SettingsPanel>
       );
-    case "rows": {
+    case "rows":
       if (state.items.length === 0) {
-        return (
-          <TableRow>
-            <TableCell
-              align="center"
-              className="h-24"
-              tone="muted"
-              colSpan={AUDIT_LOG_COLUMN_COUNT}
-            >
-              {t("settings.organization.auditLogsEmpty")}
-            </TableCell>
-          </TableRow>
-        );
+        return empty;
       }
-      const toggle = (id: string) =>
-        setExpanded((current) => {
-          const next = new Set(current);
-          if (!next.delete(id)) {
-            next.add(id);
-          }
-          return next;
-        });
-      return state.items.map((log) => (
-        <AuditLogRow
-          isExpanded={expanded.has(log.id)}
-          key={log.id}
-          log={log}
-          onToggle={() => toggle(log.id)}
-        />
+      return groupAuditLogDays(state.items, ({ createdAt }) =>
+        format.dateTime(new Date(createdAt).getTime(), { dateStyle: "full" }),
+      ).map(({ day, entries }) => (
+        <AuditLogDay date={day} key={day}>
+          {entries.map((log) => (
+            <AuditLogRow key={log.id} log={log} />
+          ))}
+        </AuditLogDay>
       ));
-    }
     default:
       state satisfies never;
-      return panic("Unknown audit log table state");
+      return panic("Unknown audit log entries state");
   }
 }
 
-function AuditLogRow({
-  log,
-  isExpanded,
-  onToggle,
-}: {
-  log: AuditLogItem;
-  isExpanded: boolean;
-  onToggle: () => void;
-}) {
+/** Whether the row says what changed: an entry without changes does not. */
+const showsChanges = ({
+  changes,
+  changesStatus,
+}: Pick<AuditLogItem, "changes" | "changesStatus">) =>
+  changesStatus !== AUDIT_CHANGES_STATUS.visible ||
+  auditChangeRows(changes).length > 0;
+
+export function AuditLogRow({ log }: { log: AuditLogItem }) {
   const t = useTranslations();
   const format = useFormatter();
-  const detailsId = `audit-log-details-${log.id}`;
   const isAutomation = log.performerType === "service";
 
-  const cells = {
-    expand: {
-      content: (
-        <Button
-          aria-controls={isExpanded ? detailsId : undefined}
-          aria-expanded={isExpanded}
-          aria-label={
-            isExpanded ? t("common.hideDetails") : t("common.showDetails")
-          }
-          onClick={onToggle}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <DirectionalIcon
-            className={cn(
-              "text-muted-foreground transition-transform",
-              isExpanded && "rotate-90",
-            )}
-            flip={!isExpanded}
-            icon={ChevronRightIcon}
-          />
-        </Button>
-      ),
-    },
-    time: {
-      align: "start",
-      className: "text-xs leading-(--text-xs--line-height) whitespace-nowrap",
-      numeric: true,
-      tone: "muted",
-      content: (
-        <Tooltip content={formatFullTimestamp(log.createdAt)} render={<span />}>
-          {format.dateTime(new Date(log.createdAt).getTime(), {
-            year: "numeric",
-            month: "numeric",
-            day: "numeric",
-            hour: "numeric",
-            minute: "numeric",
-            second: "numeric",
-          })}
-        </Tooltip>
-      ),
-    },
-    actor: {
-      className: "max-w-48 text-xs leading-(--text-xs--line-height)",
-      content: (
-        <>
-          <TruncatedText className="wrap-anywhere" lines={2}>
-            <bdi>{log.actor}</bdi>
-          </TruncatedText>
-          {isAutomation ? (
-            <span className="text-muted-foreground block">
-              {t("workspaces.overview.activity.filters.automation")}
-            </span>
-          ) : null}
-        </>
-      ),
-    },
-    action: {
-      className: "text-xs leading-(--text-xs--line-height) font-medium",
-      content: (
-        <AuditActionSentence action={log.action} resource={log.resource} />
-      ),
-    },
-    resource: {
-      // Capped like the actor: a matter's name is laid out on one line and
-      // truncates here instead of widening the column past a phone's screen.
-      className: "max-w-48 text-xs leading-(--text-xs--line-height)",
-      content: (
-        <AuditResourceLabel action={log.action} resource={log.resource} />
-      ),
-    },
-    changes: {
-      className: "max-w-0 text-xs leading-(--text-xs--line-height)",
-      content: (
-        <AuditChangeSummary
-          changes={log.changes}
-          changesStatus={log.changesStatus}
-        />
-      ),
-    },
-  } as const;
-
   return (
-    <>
-      <TableRow>
-        {AUDIT_LOG_COLUMNS.map(({ id }) => {
-          const cell = cells[id];
-          return (
-            <TableCell
-              align={"align" in cell ? cell.align : undefined}
-              className={cn("className" in cell && cell.className)}
-              key={id}
-              numeric={"numeric" in cell ? cell.numeric : undefined}
-              tone={"tone" in cell ? cell.tone : undefined}
-            >
-              {cell.content}
-            </TableCell>
-          );
-        })}
-      </TableRow>
-      {isExpanded ? (
-        <TableRow id={detailsId}>
-          <TableCell
-            className="bg-muted/30 text-xs leading-(--text-xs--line-height) whitespace-normal"
-            colSpan={AUDIT_LOG_COLUMN_COUNT}
-          >
-            <div className="flex flex-col gap-3 py-1 ps-10">
-              <DetailsGrid>
-                <DetailsItem
-                  label={t("settings.organization.auditLogsResourceId")}
-                >
-                  <bdi className="font-mono">{log.resourceId}</bdi>
-                </DetailsItem>
-                <DetailsItem
-                  label={t("settings.organization.auditLogsActorId")}
-                >
-                  <bdi className="font-mono">{log.userId}</bdi>
-                </DetailsItem>
-              </DetailsGrid>
-              <AuditChangeDetails
-                changes={log.changes}
-                changesStatus={log.changesStatus}
-              />
-            </div>
-          </TableCell>
-        </TableRow>
-      ) : null}
-    </>
+    <li className="min-w-0">
+      <Collapsible>
+        <CollapsibleTrigger
+          render={
+            <Button
+              className="group/entry block w-full"
+              focusRing="inside"
+              variant="plain"
+            />
+          }
+        >
+          <span className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-foreground text-sm font-medium wrap-anywhere">
+                <AuditActionSentence
+                  action={log.action}
+                  resource={log.resource}
+                />
+              </span>
+              <span className="text-muted-foreground flex min-w-0 flex-wrap gap-x-2 text-xs">
+                <span className="wrap-anywhere">
+                  <bdi>{log.actor}</bdi>
+                </span>
+                {isAutomation && (
+                  <span>
+                    {t("workspaces.overview.activity.filters.automation")}
+                  </span>
+                )}
+                {showsChanges(log) && (
+                  <span className="min-w-0">
+                    <AuditChangeSummary
+                      changes={log.changes}
+                      changesStatus={log.changesStatus}
+                    />
+                  </span>
+                )}
+              </span>
+            </span>
+            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+              {format.dateTime(new Date(log.createdAt).getTime(), {
+                timeStyle: "short",
+              })}
+            </span>
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="text-muted-foreground size-4 shrink-0 transition-transform group-data-panel-open/entry:rotate-180 motion-reduce:transition-none"
+            />
+          </span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-3 px-4 pt-2 pb-4 text-xs">
+            <DetailsGrid variant="list">
+              <DetailsItem label={t("settings.organization.auditLogsTime")}>
+                {formatFullTimestamp(log.createdAt)}
+              </DetailsItem>
+              <DetailsItem
+                label={t("settings.organization.auditLogsResourceType")}
+              >
+                <AuditResourceLabel
+                  action={log.action}
+                  resource={log.resource}
+                />
+              </DetailsItem>
+              <DetailsItem
+                label={t("settings.organization.auditLogsResourceId")}
+              >
+                <bdi className="font-mono wrap-anywhere">{log.resourceId}</bdi>
+              </DetailsItem>
+              <DetailsItem label={t("settings.organization.auditLogsActorId")}>
+                <bdi className="font-mono wrap-anywhere">{log.userId}</bdi>
+              </DetailsItem>
+            </DetailsGrid>
+            <AuditChangeDetails
+              changes={log.changes}
+              changesStatus={log.changesStatus}
+            />
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </li>
   );
 }
 
@@ -744,7 +823,6 @@ export function AuditResourceLabel({
   action: string;
   resource: AuditLogResource;
 }) {
-  const t = useTranslations();
   const label = useAuditResourceLabel(action, resource);
   const content =
     resource.available &&
@@ -763,22 +841,11 @@ export function AuditResourceLabel({
   return (
     <div className="min-w-0">
       {content}
-      <div className="text-muted-foreground font-mono">
-        {resource.kind === "unknown" ? <bdi>{resource.rawKind} · </bdi> : null}
-        <span className="sr-only">
-          {t("settings.organization.auditLogsResourceIdentifier", {
-            id: resource.id,
-          })}
-        </span>
-        {/* CSS truncation keeps the full id selectable for copying. */}
-        <TruncatedText
-          aria-hidden="true"
-          className="inline-block max-w-[120px] align-bottom"
-          render={<bdi />}
-        >
-          {resource.id}
-        </TruncatedText>
-      </div>
+      {resource.kind === "unknown" && (
+        <bdi className="text-muted-foreground font-mono">
+          {resource.rawKind}
+        </bdi>
+      )}
     </div>
   );
 }

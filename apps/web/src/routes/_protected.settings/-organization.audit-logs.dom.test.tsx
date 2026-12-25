@@ -1,50 +1,101 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { AUDIT_RESOURCE_TYPE } from "@stll/api-contract/audit-log";
+import {
+  AUDIT_CHANGES_STATUS,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
 import type { AuditResource } from "@stll/api-contract/audit-log";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { toSafeId } from "@/lib/safe-id";
+import type { fetchAuditLogs } from "@/routes/_protected.settings/organization/-queries/audit-logs";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { resolveAuditResourceTypeFilter } =
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { groupAuditLogDays, resolveAuditResourceTypeFilter } =
   await import("./-organization.audit-logs.logic");
-const { AuditActionSentence, AuditResourceLabel } =
+const { AuditActionSentence, AuditLogRow, AuditResourceLabel } =
   await import("./-organization.audit-logs.page");
 
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());
 
-test("the truncated resource id exposes its full labelled value", () => {
-  const resource = {
+type AuditLogItem = Awaited<ReturnType<typeof fetchAuditLogs>>["items"][number];
+
+const slugChange = {
+  id: toSafeId<"auditLog">("0198c000-0000-7000-8000-000000000001"),
+  userId: toSafeId<"user">("user_1234567890"),
+  actor: "Dana Example",
+  performerType: "user",
+  action: "update",
+  resourceType: "retired_record_kind",
+  resourceId: "resource_1234567890",
+  changes: { slug: { old: "before", new: "after" } },
+  changesStatus: AUDIT_CHANGES_STATUS.visible,
+  resource: {
     kind: "unknown",
     rawKind: "retired_record_kind",
     id: "resource_1234567890",
     name: null,
     available: false,
-  } as const satisfies AuditResource;
-  const view = render(
-    <IntlProvider locale="en" messages={messages}>
-      <AuditResourceLabel action="update" resource={resource} />
+  },
+  createdAt: "2026-11-04T09:30:00.000Z",
+} as const satisfies AuditLogItem;
+
+const renderRow = (log: AuditLogItem) =>
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <ul>
+          <AuditLogRow log={log} />
+        </ul>
+      </FormattingProvider>
     </IntlProvider>,
   );
 
-  const accessibleId = view.getByText("Resource ID: resource_1234567890");
-  expect(accessibleId.classList.contains("sr-only")).toBe(true);
-  // Sighted users see the id truncated by CSS, so selecting and copying it
-  // yields the complete value; the shared truncated text shows it in a
-  // tooltip when it overflows.
-  const visibleId = view.getByText("resource_1234567890");
-  expect(visibleId.getAttribute("aria-hidden")).toBe("true");
-  expect(visibleId.dataset["slot"]).toBe("truncated-text");
-  expect(visibleId.textContent).toBe("resource_1234567890");
-  expect(view.getByText(/^retired_record_kind/u)).not.toBeNull();
-  expect(
-    view.getByText(messages.settings.organization.auditLogsUnknownResource),
-  ).not.toBeNull();
+test("a closed row says who changed what, and when", () => {
+  const view = renderRow(slugChange);
+
+  const row = view.getByRole("button", { expanded: false });
+  expect(row.textContent).toContain("Dana Example");
+  expect(row.textContent).toContain("before → after");
+  expect(row.textContent).toContain("9:30");
+  expect(row.textContent).not.toContain("resource_1234567890");
+});
+
+test("an opened row gives the complete ids and the recorded kind", () => {
+  const view = renderRow(slugChange);
+
+  fireEvent.click(view.getByRole("button", { expanded: false }));
+
+  const detail = (label: string) =>
+    view.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+  const labels = messages.settings.organization;
+  expect(detail(labels.auditLogsResourceId)).toBe("resource_1234567890");
+  expect(detail(labels.auditLogsActorId)).toBe("user_1234567890");
+  expect(view.getByText("retired_record_kind")).not.toBeNull();
+  expect(view.getByText(labels.auditLogsUnknownResource)).not.toBeNull();
+});
+
+test("an entry without changes shows no empty change", () => {
+  const view = renderRow({ ...slugChange, changes: null });
+
+  expect(view.getByRole("button").textContent).not.toContain("→");
+  expect(view.queryByText("-")).toBeNull();
+});
+
+test("the days keep the log's order and every entry", () => {
+  const second = { id: 2, day: "Tuesday" };
+  const third = { id: 3, day: "Tuesday" };
+  const first = { id: 1, day: "Monday" };
+  expect(groupAuditLogDays([third, second, first], ({ day }) => day)).toEqual([
+    { day: "Tuesday", entries: [third, second] },
+    { day: "Monday", entries: [first] },
+  ]);
 });
 
 test("an action the log does not recognise stays visible", () => {

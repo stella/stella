@@ -68,3 +68,15 @@ export const resolveAuditResourceTypeFilter = (
   }
   return { type: "unmatched" };
 };
+
+type AuditLogDay<Entry> = { day: string; entries: readonly Entry[] };
+
+/** The entries under the days they fell on, in the order the log lists them. */
+export const groupAuditLogDays = <Entry>(
+  entries: readonly Entry[],
+  dayOf: (entry: Entry) => string,
+): readonly AuditLogDay<Entry>[] =>
+  [...Map.groupBy(entries, dayOf)].map(([day, dayEntries]) => ({
+    day,
+    entries: dayEntries,
+  }));
