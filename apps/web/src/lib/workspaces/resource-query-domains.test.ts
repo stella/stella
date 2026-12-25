@@ -1,6 +1,7 @@
 import {
   hashKey,
   type InferDataFromTag,
+  InfiniteQueryObserver,
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
@@ -386,3 +387,71 @@ test("the Inbox badge counts a signal announced while it is open", async () => {
     fetchSpy.mockRestore();
   }
 });
+
+test.each([
+  { scope: { type: "organization" } },
+  { scope: { type: "matter", matterId: "workspace-one" } },
+] as const)(
+  "the open $scope.type rows are read again when a signal is announced",
+  async ({ scope }) => {
+    const client = createClient();
+    let reads = 0;
+    const settled = deferred();
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          reads += 1;
+          return Response.json({
+            items: [],
+            nextCursor: null,
+            total: reads,
+          });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const rows = entityViewRowsOptions({
+      organizationId: ORGANIZATION,
+      userId: USER,
+      scope,
+      layout: {
+        version: 1,
+        type: "table",
+        filters: [],
+        sorts: [],
+        hiddenProperties: [],
+        calculations: [],
+        columnOrder: [],
+        columnPinning: [],
+      },
+      inboxView: SIGNAL_VIEW.OPEN,
+    });
+    try {
+      await client.infiniteQuery(rows);
+      expect(reads).toBe(1);
+      unsubscribes.push(
+        new InfiniteQueryObserver(client, rows).subscribe(({ isFetching }) => {
+          if (reads === 2 && !isFetching) {
+            settled.resolve();
+          }
+        }),
+      );
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        organizationResourceQueryActions({
+          queryClient: client,
+          organizationId: ORGANIZATION,
+          resources: [RESOURCE_TYPE.SIGNAL],
+          owner: captureSessionQueryOwner(client),
+        }).map((action) => ({
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          ...action,
+        })),
+      );
+      await settled.promise;
+      expect(reads).toBe(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  },
+);
