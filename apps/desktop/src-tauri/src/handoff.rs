@@ -1172,8 +1172,7 @@ mod tests {
     }
     // 429 and a proxy 401 (no server refusal body) stay retryable.
     assert_eq!(
-      Failure::from_response(None, reqwest::StatusCode::TOO_MANY_REQUESTS)
-        .action_key(),
+      Failure::from_response(None, reqwest::StatusCode::TOO_MANY_REQUESTS).action_key(),
       Some("dialog.handoffRetry")
     );
     assert_eq!(

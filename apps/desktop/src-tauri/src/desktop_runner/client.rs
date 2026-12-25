@@ -452,22 +452,21 @@ impl Runner {
             status,
             body,
             retry_after,
-          } => match crate::server_answer::classify_bytes(
-            status,
-            &HeaderMap::new(),
-            &body,
-          ) {
-            crate::server_answer::ServerAnswer::CredentialRefused => {
-              Ended::CredentialRevoked
+          } => {
+            match crate::server_answer::classify_bytes(status, &HeaderMap::new(), &body)
+            {
+              crate::server_answer::ServerAnswer::CredentialRefused => {
+                Ended::CredentialRevoked
+              }
+              crate::server_answer::ServerAnswer::Forbidden => Ended::Refused,
+              crate::server_answer::ServerAnswer::RateLimited { .. }
+              | crate::server_answer::ServerAnswer::Retryable { .. }
+              | crate::server_answer::ServerAnswer::DeviceProofRefused
+              | crate::server_answer::ServerAnswer::Rejected { .. } => {
+                retry_after.map_or(Ended::Failed, Ended::RetryAfter)
+              }
             }
-            crate::server_answer::ServerAnswer::Forbidden => Ended::Refused,
-            crate::server_answer::ServerAnswer::RateLimited { .. }
-            | crate::server_answer::ServerAnswer::Retryable { .. }
-            | crate::server_answer::ServerAnswer::DeviceProofRefused
-            | crate::server_answer::ServerAnswer::Rejected { .. } => {
-              retry_after.map_or(Ended::Failed, Ended::RetryAfter)
-            }
-          },
+          }
           UpgradeError::Request(_) | UpgradeError::Unaccepted => Ended::Failed,
         };
       }

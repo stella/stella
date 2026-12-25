@@ -144,11 +144,9 @@ fn read_answer(
     }
     crate::server_answer::ServerAnswer::DeviceProofRefused
     | crate::server_answer::ServerAnswer::Forbidden
-    | crate::server_answer::ServerAnswer::Rejected { .. } => {
-      Err(FetchFailure::unanswered(format!(
-        "feature access request was answered {status}"
-      )))
-    }
+    | crate::server_answer::ServerAnswer::Rejected { .. } => Err(
+      FetchFailure::unanswered(format!("feature access request was answered {status}")),
+    ),
   }
 }
 
@@ -519,7 +517,8 @@ mod tests {
     let expires_at = chrono::Utc::now() + chrono::Duration::hours(1);
     let mut said = None;
     for (status, body) in answers {
-      let read = read_answer(*status, &reqwest::header::HeaderMap::new(), body.as_bytes());
+      let read =
+        read_answer(*status, &reqwest::header::HeaderMap::new(), body.as_bytes());
       let (read, observation) = outcome(read, "account".into(), expires_at);
       let (Outcome::Decided(decision)
       | Outcome::Unknown {
