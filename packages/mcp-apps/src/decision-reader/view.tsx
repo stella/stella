@@ -20,7 +20,10 @@ import {
   useReaderMessages,
 } from "@stll/decision-reader/reader-adapters";
 import { ReaderDisclosure } from "@stll/decision-reader/reader-disclosure";
+import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { readableTextGapKind } from "@stll/legal-ast/inline";
+import { paragraphFromPreview } from "@stll/legal-ast/statute-list";
 import { Button, ButtonTextRun } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon } from "@stll/ui/icons";
@@ -238,20 +241,23 @@ const McpProvisionPreview = ({
       {preview.blocks.map((block) => (
         <Fragment key={block.id}>
           <PrintedWordingDateLine date={dates.get(block.id)} />
-          <BlockRenderer
-            block={{
-              type: "paragraph",
-              id: block.id,
-              anchorId: block.anchorId,
-              plainText: block.text,
-              inlines: [{ type: "text", text: block.text }],
-            }}
-            activeMatchIndex={-1}
-            rangesByPieceId={{}}
-            statuteAnchors={statuteAnchors}
-            variant="statute"
-            anchorPresentation="embedded"
-          />
+          {/* The page's publisher is the decision's, not the statute's. */}
+          <SourceLinkPolicyProvider urls={[]}>
+            <BlockRenderer
+              block={paragraphFromPreview({
+                ...block,
+                gaps: block.gaps?.map((gap) => ({
+                  ...gap,
+                  kind: readableTextGapKind(gap.kind),
+                })),
+              })}
+              activeMatchIndex={-1}
+              rangesByPieceId={{}}
+              statuteAnchors={statuteAnchors}
+              variant="statute"
+              anchorPresentation="embedded"
+            />
+          </SourceLinkPolicyProvider>
         </Fragment>
       ))}
     </aside>

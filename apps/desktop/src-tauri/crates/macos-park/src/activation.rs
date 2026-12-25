@@ -76,6 +76,22 @@ pub(crate) fn activate_with_key_window(
   // "When you send a makeKey() message to an NSWindow object, you ensure that
   // it's the key window when the app is active" (activate(ignoringOtherApps:)).
   ns_window.makeKeyAndOrderFront(None);
+  activate(application)
+}
+
+/// Requests activation for a dialog of the system's own, which opens without
+/// one and would not take the member's keys.
+#[allow(
+  dead_code,
+  reason = "used by the desktop app; panel_lifecycle compiles activation.rs directly"
+)]
+pub fn activate_for_dialog() -> ActivationRequest {
+  MainThreadMarker::new().map_or(ActivationRequest::NotOnMainThread, |main_thread| {
+    activate(&NSApplication::sharedApplication(main_thread))
+  })
+}
+
+fn activate(application: &NSApplication) -> ActivationRequest {
   if application.isActive() {
     return ActivationRequest::AlreadyActive;
   }

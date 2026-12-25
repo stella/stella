@@ -33,7 +33,7 @@ import {
 } from "@/api/lib/ai-execution/member-ai-access";
 import { authorizeHandlerUsageLane } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
+import { chatOnComputerRefusal } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 import { validateTanStackDevModelOverride } from "@/api/lib/tanstack-ai-models";
@@ -45,27 +45,42 @@ export type ChatCloudModels = AIWorkSettings;
 const BUDGETED = Symbol("chat-side-models");
 
 /**
- * stella's models for the work beside a turn that is not answered by them: a
- * summary of its history, its thread's title. Without them that work is
- * skipped for the reason, and the turn goes on. Only this module builds the
- * available ones, once a budget admitted them (`admitChatSideModels`, or the
- * cloud turn's own lane), so work beside a turn that skips the budget does
- * not compile.
+ * stella's models for the work beside a cloud turn: the mark that queues its
+ * thread's summary, the thread's title. Only this module builds them, once
+ * the turn's own lane admitted them, so work beside a turn that skips the
+ * budget does not compile.
  */
-export type ChatSideModels =
-  | {
-      type: "available";
-      models: ChatCloudModels;
-      /** The thread's own selection; undefined takes the chat default. */
-      modelId: string | undefined;
-      readonly [BUDGETED]: true;
-    }
-  | {
-      type: "unavailable";
-      reason: HandlerError;
-      /** Beside the reason: whether the member may start AI work at all. */
-      orgAIConfigStatus: OrgAIConfigStatus;
-    };
+export type CloudSideModels = {
+  type: "available";
+  models: ChatCloudModels;
+  /** The thread's own selection; undefined takes the chat default. */
+  modelId: string | undefined;
+  readonly [BUDGETED]: true;
+};
+
+/**
+ * No model of stella's works beside a turn that runs on the member's
+ * computer: that work runs on their computer too, or not at all. So such a
+ * turn's history is not summarized; it starts from the newest messages that
+ * fit, and a session the harness resumes keeps its own history.
+ */
+type ComputerSideModels = {
+  type: "unavailable";
+  reason: HandlerError;
+  /** Beside the reason: whether the member may start AI work at all. */
+  orgAIConfigStatus: OrgAIConfigStatus;
+};
+
+export const computerSideModels = (
+  orgAIConfigStatus: OrgAIConfigStatus,
+): ComputerSideModels => ({
+  type: "unavailable",
+  reason: chatOnComputerRefusal(),
+  orgAIConfigStatus,
+});
+
+/** What the work beside a turn runs on. */
+export type ChatSideModels = CloudSideModels | ComputerSideModels;
 
 /** A turn a harness on the member's computer answers. */
 type ComputerTurn = { type: "computer" };
@@ -91,13 +106,12 @@ export type CloudTurnPlace = CloudTurnModel & {
 
 /**
  * Where a turn is answered, decided before anything about it is stored. Only
- * a cloud turn holds models to answer it with, so what a turn on a computer
- * runs through cannot ask for one.
+ * a cloud turn holds models, to answer it and for the work beside it, so
+ * neither can ask for one when the turn runs on a computer.
  */
-export type ChatTurnPlace = {
-  /** What the work beside the turn runs on, wherever it is answered. */
-  sideModels: ChatSideModels;
-} & (ComputerTurn | LocalConsultTurn | (CloudTurnPlace & StellaTurn));
+export type ChatTurnPlace =
+  | ((ComputerTurn | LocalConsultTurn) & { sideModels: ComputerSideModels })
+  | (CloudTurnPlace & StellaTurn & { sideModels: CloudSideModels });
 
 /** The models the organization's settings allow a chat, or why they do not. */
 const admitChatCloudModels = (
@@ -115,10 +129,7 @@ const admitChatCloudModels = (
     : Result.err(cloud.refusal);
 };
 
-/** The work beside a turn that stella's models do. */
-type ChatSideWork = "compaction-mark" | "history-summary" | "thread-title";
-
-/** Record that work beside a turn was skipped because no model may do it. */
+/** Record that work beside a turn was skipped because no runner could do it. */
 export const recordSkippedSideWork = ({
   reason,
   threadId,
@@ -126,7 +137,7 @@ export const recordSkippedSideWork = ({
 }: {
   reason: HandlerError;
   threadId: SafeId<"chatThread">;
-  work: ChatSideWork;
+  work: "thread-title";
 }): void => {
   logger.info("chat.side_work.skipped", {
     "chat.side_work": work,
@@ -138,24 +149,19 @@ export const recordSkippedSideWork = ({
 type AdmitBudgetOptions = {
   models: ChatCloudModels;
   organizationId: SafeId<"organization">;
-  /** Whether the work may settle against the member's own budget lane. */
-  routesLane: boolean;
   safeDb: SafeDb;
   userId: SafeId<"user">;
 };
 
-/** The budget lane chat work on stella's models settles against. */
+/** The budget lane a cloud turn and the work beside it settle against. */
 const admitChatBudget = async ({
   models: { orgAIConfig },
   organizationId,
-  routesLane,
   safeDb,
   userId,
 }: AdmitBudgetOptions): Promise<Result<UsageLaneDecision, HandlerError>> => {
   const authorized = await authorizeHandlerUsageLane({
-    metering: routesLane
-      ? { actionType: "chat", laneRouting: true }
-      : { actionType: "chat" },
+    metering: { actionType: "chat", laneRouting: true },
     organizationId,
     orgAIConfig,
     workspaceId: null,
@@ -175,43 +181,6 @@ type ChatMember = Pick<
   AdmitBudgetOptions,
   "organizationId" | "safeDb" | "userId"
 >;
-
-type AdmitChatSideModelsOptions = ChatMember & {
-  settings: Readonly<OrgSettingsForAuth>;
-  thread: ChatThreadModelSelection;
-};
-
-/**
- * stella's models for the work beside a turn they do not answer: what the
- * organization's settings allow, on the budget it shares.
- */
-export const admitChatSideModels = async ({
-  settings,
-  thread,
-  ...member
-}: AdmitChatSideModelsOptions): Promise<ChatSideModels> => {
-  const { orgAIConfigStatus } = settings;
-  const admitted = admitChatCloudModels(settings);
-  if (Result.isError(admitted)) {
-    return { type: "unavailable", reason: admitted.error, orgAIConfigStatus };
-  }
-  const models = admitted.value;
-  const lane = await admitChatBudget({ models, routesLane: false, ...member });
-  if (Result.isError(lane)) {
-    return { type: "unavailable", reason: lane.error, orgAIConfigStatus };
-  }
-  return {
-    type: "available",
-    models,
-    modelId: resolveEffectiveChatModelSelection({
-      devModelId: undefined,
-      threadChatModel: thread.chatModel,
-      threadReasoningEffort: thread.chatReasoningEffort,
-      orgAIConfig: models.orgAIConfig,
-    }).modelId,
-    [BUDGETED]: true,
-  };
-};
 
 type DecideChatTurnPlaceOptions = ChatMember & {
   consult: ChatConsultRequest | undefined;
@@ -267,8 +236,8 @@ type PlaceToAnswer =
  * Decide where the turn is answered, then hold it to what that place needs.
  * Every place needs a member the organization admits to AI work. A cloud turn
  * also needs a model the organization may use, and a budget for it. A turn on
- * a computer spends neither: missing or unreadable AI settings leave it
- * without the work stella's models do beside it, never without an answer.
+ * a computer spends neither, so missing or unreadable AI settings never leave
+ * it without an answer.
  */
 export const decideChatTurnPlace = async ({
   consult,
@@ -312,7 +281,7 @@ export const decideChatTurnPlace = async ({
     case "local_consult":
       return Result.ok({
         ...place.value,
-        sideModels: await admitChatSideModels({ settings, thread, ...member }),
+        sideModels: computerSideModels(settings.orgAIConfigStatus),
       });
     case "cloud":
       return await decideCloudTurnPlace({
@@ -351,11 +320,7 @@ const decideCloudTurnPlace = async ({
       return Result.err(override.error);
     }
   }
-  const usageLane = await admitChatBudget({
-    models,
-    routesLane: true,
-    ...member,
-  });
+  const usageLane = await admitChatBudget({ models, ...member });
   if (Result.isError(usageLane)) {
     return Result.err(usageLane.error);
   }

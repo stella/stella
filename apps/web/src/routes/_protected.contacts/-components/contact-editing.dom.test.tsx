@@ -70,7 +70,7 @@ const { Route: contactRoute } =
 const { Input } = await import("@stll/ui/input");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { organizationKeys } = await import("@/lib/organization/queries");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");

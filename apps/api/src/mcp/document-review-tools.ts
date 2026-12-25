@@ -222,6 +222,7 @@ export const handleReadDocumentReviewTool: TypedMcpToolHandler<
         workspaceId,
         workerDocumentId: documentId,
         runId: brandPersistedDocumentReviewRunId(parsed.output.run_id),
+        userId: context.userId,
       }),
     );
   });

@@ -29,7 +29,6 @@ import { Button } from "@stll/ui/button";
 import { CheckCircle2Icon, EyeIcon, PenLineIcon, XIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
-import type { ReviewOutOfDateReason } from "@stll/ui/review-out-of-date-notice";
 import {
   Select as StSelect,
   SelectItem as StSelectItem,
@@ -104,6 +103,8 @@ import {
   useDocxSessionFinish,
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
+import { useDraftHistory } from "./use-draft-history";
+import { activeDraft } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
@@ -157,9 +158,6 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   ) => void;
   sharepoint: SharepointPublishSync;
 };
-
-const activeEditSessionId = (state: EditSessionState) =>
-  state.status === "editing" ? state.sessionId : null;
 
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
@@ -354,29 +352,35 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
+  const historyProps = useDraftHistory(evidence.plugins, state, editorRef);
+
   useExternalSyncEffect(() => {
     onUnlockedChange?.(isUnlocked);
   }, [isUnlocked, onUnlockedChange]);
 
-  useActiveDocxRegistration({
-    editorRef,
-    entityId,
-    fieldId,
-    isUnlocked,
-    requestEditMode,
-  });
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
   const autosave = useDocxCheckpointAutosave({
+    draft: activeDraft(state),
     editorRef,
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
     record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
-    sessionId: activeEditSessionId(state),
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
+  });
+
+  // The final snapshot is taken while the draft closes, so nothing may change
+  // the document then, the inspector included.
+  const canEdit = isUnlocked && !autosave.isClosing;
+  useActiveDocxRegistration({
+    editorRef,
+    entityId,
+    fieldId,
+    canEdit,
+    requestEditMode,
   });
 
   const { handleFinalize } = useDocxSessionFinish({
@@ -396,7 +400,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
   });
 
-  useDocxSessionEvents(state, handleFinalize);
+  useDocxSessionEvents(editSession, handleFinalize);
   useDocxBrowserEditorActions({
     hostActionsRef: props.hostActionsRef,
     actionsKey,
@@ -452,8 +456,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   if (previewFile === null || editorBuffer === undefined) {
     return loadingFallback;
   }
-
-  const canEdit = isUnlocked && !autosave.isClosing;
 
   return (
     <div
@@ -512,7 +514,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           }}
           onError={noteEditorError}
           {...view.editorProps}
-          plugins={evidence.plugins}
+          {...historyProps}
           derivedFields={evidence.derivedFields}
           showToolbar={showActionBar || opening.showsEditTools}
           toolbarExtra={toolbarExtra}
@@ -1117,7 +1119,7 @@ const DocxEditorNotices = ({
   <>
     {editSession.status === "released" && (
       <EditSessionReleasedNotice
-        hasUnsavedChanges={editSession.hasUnsavedChanges}
+        reasons={releasedReasons(editSession)}
         onReopen={onReopen}
       />
     )}
@@ -1129,37 +1131,53 @@ const DocxEditorNotices = ({
   </>
 );
 
+const releasedReasons = (
+  state: Extract<EditSessionState, { status: "released" }>,
+): readonly (keyof typeof RELEASED_REASON_LABELS)[] => {
+  switch (state.reason) {
+    case "takenOver":
+      return state.hasUnsavedChanges
+        ? ["released", "unsavedChanges"]
+        : ["released"];
+    case "ended":
+      return ["notApplied"];
+    default:
+      state satisfies never;
+      return panic("Unhandled release reason");
+  }
+};
+
+const RELEASED_REASON_LABELS = {
+  released: "folio.editSessionReleased",
+  unsavedChanges: "folio.editSessionReleasedUnsaved",
+  // What showed the person that the session was over.
+  notApplied: "docxReview.notApplied",
+} as const;
+
 type EditSessionReleasedNoticeProps = {
-  hasUnsavedChanges: boolean;
+  reasons: ReturnType<typeof releasedReasons>;
   onReopen: () => void;
 };
 
 /**
- * The session moved to another tab, window or device. Losing the lock is not a
- * failure the user has to clear: the document stays open read-only, so this
- * states what happened and offers the way back.
+ * The session is over, or moved to another tab, window or device. Losing the
+ * lock is not a failure the user has to clear: the document stays open
+ * read-only, so this states what happened and offers the way back.
  */
 const EditSessionReleasedNotice = ({
-  hasUnsavedChanges,
+  reasons,
   onReopen,
 }: EditSessionReleasedNoticeProps) => {
   const t = useTranslations();
-  const reasons: ReviewOutOfDateReason[] = [
-    { id: "released", label: t("folio.editSessionReleased") },
-  ];
-  if (hasUnsavedChanges) {
-    reasons.push({
-      id: "unsavedChanges",
-      label: t("folio.editSessionReleasedUnsaved"),
-    });
-  }
-
   return (
     <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
       <ReviewOutOfDateNotice
         actionLabel={t("folio.editSessionReopen")}
         onAction={onReopen}
-        reasons={reasons}
+        reasons={reasons.map((id) => ({
+          id,
+          label: t(RELEASED_REASON_LABELS[id]),
+        }))}
         tone="muted"
       />
     </div>

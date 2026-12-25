@@ -27,12 +27,13 @@ const { organizationSettingsOptions } =
 const { skillDetailOptions } = await import("@/lib/knowledge/queries");
 const { fileMetadataOptions } = await import("@/lib/files/file-metadata-query");
 const {
-  groupedChatThreadsOptions,
   chatThreadOptions,
   chatThreadTitleOptions,
   mergeGroupedChatThreadPages,
   nextChatThreadTick,
 } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ContactBreadcrumb } = await import("./contact-breadcrumb");
 const { WorkspaceBreadcrumb } = await import("./workspace-breadcrumb");

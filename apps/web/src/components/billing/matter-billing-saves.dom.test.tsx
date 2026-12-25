@@ -33,7 +33,7 @@ const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { rateTablesOptions, resolvedRateOptions } =

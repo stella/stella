@@ -13,7 +13,6 @@ import { createTestState } from "@stll/test-state";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { env } from "@/api/env";
-import tableChart from "@/api/handlers/chat/table-chart";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -634,31 +633,6 @@ describe("createSafeRootHandler member AI access", () => {
     Result.err<T, SafeDbError>(
       new DatabaseError({ message: "the ledger should not be read" }),
     );
-
-  test("applies chart member AI access before model dispatch", async () => {
-    let bodyRan = false;
-    const endpoint = createSafeRootHandler(
-      { ...tableChart.config, contract: "patch" },
-      async function* () {
-        bodyRan = true;
-        return Result.ok({ ok: true });
-      },
-    );
-    const result = await endpoint.handler(
-      createContext(endpoint, unreadableLedger, {
-        orgAIConfig: createOrgAIConfig(),
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
-      }),
-    );
-    expect(bodyRan).toBe(false);
-    if (!("code" in result)) {
-      throw new Error("Expected an AI access response");
-    }
-    expect(result.code).toBe(403);
-    expect(result.response).toMatchObject({
-      code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
-    });
-  });
 
   test("refuses an AI handler for a member without a seat assignment, own key included", async () => {
     testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);

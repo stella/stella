@@ -18,11 +18,11 @@ import { ChatSwitcher } from "@/components/breadcrumbs/chat-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ChatTitleRename } from "@/features/chat/components/chat-title-rename";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useHeldChatRead } from "@/features/chat/hooks/use-held-chat-read";
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
-  groupedChatThreadsOptions,
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";

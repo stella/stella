@@ -31,12 +31,12 @@ import {
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
-} from "@/lib/organization/settings-queries";
-import { queryView } from "@/lib/query-view.logic";
-import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
+} from "@/queries/organization-settings";
 import {
   MatterNumberingCardFrame,
   MatterNumberingCardPending,

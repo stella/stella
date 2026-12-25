@@ -983,6 +983,14 @@ export const LIMITS = {
   /** Governing wording entries one provision read carries beside its text. */
   legislationGoverningTextMax: 32,
   /**
+   * Places with missing words one read names; it counts all of them. An act
+   * may print hundreds of figures, and a reader needs their number and the
+   * nearest ones rather than the whole list.
+   */
+  legislationTextGapPlacesMax: 12,
+  /** Gaps outside a provision's own text that one of its wordings carries. */
+  legislationOtherTextGapsMax: 1000,
+  /**
    * Headings a provision read names to place the provision in its act. Codes
    * nest part, title, chapter, division and subdivision above a section, so
    * a deeper path keeps the outermost heading and the nearest ones.

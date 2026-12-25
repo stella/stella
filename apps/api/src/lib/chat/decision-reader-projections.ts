@@ -162,6 +162,17 @@ const previewHeading = v.strictObject({
   level: v.number(),
   text: v.string(),
 });
+// Not a list of the known kinds: the view reads one it lacks as a gap too.
+const previewGaps = v.optional(
+  v.array(
+    v.strictObject({
+      kind: v.string(),
+      file: v.optional(v.string()),
+      page: v.optional(v.number()),
+      at: v.number(),
+    }),
+  ),
+);
 export const provisionPreviewOutput = v.strictObject({
   url: v.nullable(v.string()),
   /** The statute's country, whose publisher grammar its anchors are in. */
@@ -174,9 +185,18 @@ export const provisionPreviewOutput = v.strictObject({
   wordingOnDay: v.optional(provisionWordingOnDaySchema),
   headings: v.array(previewHeading),
   heading: v.nullable(
-    v.strictObject({ id: v.string(), ...previewHeading.entries }),
+    v.strictObject({
+      id: v.string(),
+      ...previewHeading.entries,
+      gaps: previewGaps,
+    }),
   ),
   blocks: v.array(
-    v.strictObject({ id: v.string(), anchorId: v.string(), text: v.string() }),
+    v.strictObject({
+      id: v.string(),
+      anchorId: v.string(),
+      text: v.string(),
+      gaps: previewGaps,
+    }),
   ),
 });

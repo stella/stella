@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result, TaggedError } from "better-result";
 
 import { updateUserResource } from "@/lib/account/update-user";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { SHORTCUT_GROUPS } from "@/lib/hotkeys";
 import type { ShortcutGroup, ShortcutId } from "@/lib/hotkeys";

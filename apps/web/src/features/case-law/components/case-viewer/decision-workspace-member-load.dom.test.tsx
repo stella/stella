@@ -86,8 +86,8 @@ const { useLegalDocumentChatThreads } =
   await import("@/features/chat/legal-document-chat-threads");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { professionalUseOptions, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =

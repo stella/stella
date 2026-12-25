@@ -1417,12 +1417,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/agent-auth.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/agent-skills/access.ts",
-    "fingerprint": "63f7d8169fdeb868caa4b582e5f54c6c35be98b0bfe0ca7c02eae8b5674eab37",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/agent-skills/access.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/agent-skills/content-hash.ts",
     "fingerprint": "b2d38628d5502c60dc8a4e8f1f907983354c073f775be9645d7c1c58914c476a",
     "count": 1,
@@ -2606,12 +2600,6 @@
     "fingerprint": "d44902e3c7c8dacf7cac784dd371fcb53f28674ab92555568fcca321d9437397",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/infosoud.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts",
-    "fingerprint": "b52188334fb6574e1a3cfd3bdb68b88df2e1d322d623074c482078140cd4055e",
-    "count": 1,
-    "reason": "for update in apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",

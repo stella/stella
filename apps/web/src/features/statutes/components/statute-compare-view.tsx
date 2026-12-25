@@ -28,6 +28,7 @@ import type {
 } from "@stll/legal-ast/statute-compare";
 import { compareText, markSide } from "@stll/legal-ast/statute-diff-marks";
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
+import { blockText, textWithGapEllipsis } from "@stll/legal-ast/text-gap";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
@@ -70,6 +71,7 @@ import {
   actCompareSide,
   comparisonAfterPick,
   locateCompareRows,
+  noChangesMessageKey,
   pairCompareSides,
   provisionCompareSide,
   provisionWordingSide,
@@ -480,7 +482,7 @@ const ProvisionComparison = ({
         heading === undefined
           ? t("statutes.compareTitle")
           : t("statutes.compareProvisionTitle", {
-              provision: heading.plainText,
+              provision: textWithGapEllipsis(blockText(heading)),
             })
       }
     >
@@ -769,7 +771,7 @@ const TwoSidedComparison = ({
   const groups = visibleCompareGroups(groupCompareRows(compared.value), show);
 
   if (groups.length === 0) {
-    return <CompareMessage>{t("statutes.compareNoChanges")}</CompareMessage>;
+    return <CompareMessage>{t(noChangesMessageKey(sides))}</CompareMessage>;
   }
 
   return (

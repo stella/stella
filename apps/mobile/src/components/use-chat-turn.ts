@@ -141,18 +141,21 @@ type ShowFailure = (
 ) => ServerSendRefusal;
 
 type ShowFailureOptions = {
+  changed: ReturnType<typeof useChanged>;
   onSettled: () => Promise<boolean>;
   setSendError: (refusal: SendRefusal) => void;
 };
 
 const showFailureOf =
-  ({ onSettled, setSendError }: ShowFailureOptions): ShowFailure =>
+  ({ changed, onSettled, setSendError }: ShowFailureOptions): ShowFailure =>
   (failure, withFiles) => {
     const refusal = sendRefusal(failure, withFiles);
     setSendError(refusal);
-    // What may have arrived is looked for in the thread, which is read again.
+    // What may have arrived is looked for in both the thread and its queue,
+    // which are read again so a message already queued settles in the ledger.
     if (failure.undelivered !== "not_sent") {
       void onSettled();
+      changed("chatQueues");
     }
     return refusal;
   };
@@ -215,6 +218,7 @@ export const useChatTurn = ({
   threadId: string;
 }) => {
   const { end } = useSession();
+  const changed = useChanged();
   // What every request about this thread names.
   const thread = { matterId, source, threadId };
   const turn = useLiveTurn(activeTurnId, activeTurnSteering);
@@ -228,7 +232,7 @@ export const useChatTurn = ({
   const streams = turnStreams({ onSettled, signedOut, thread, turn });
   const { accept, rejoin, start } = streams;
 
-  const showFailure = showFailureOf({ onSettled, setSendError });
+  const showFailure = showFailureOf({ changed, onSettled, setSendError });
 
   const { enqueue, queue } = useTurnQueue({
     anonymized,

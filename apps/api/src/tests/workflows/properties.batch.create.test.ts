@@ -1,0 +1,52 @@
+import * as v from "valibot";
+
+import addColumns from "@/api/handlers/properties/batch/create";
+import { matterColumns } from "@/api/tests/helpers/matter-column-workflow";
+import {
+  expectRefusals,
+  FORBIDDEN,
+  rlsActors,
+} from "@/api/tests/helpers/rls-actors";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
+
+testRlsWriteWorkflow(
+  addColumns,
+  "two columns sent together are both added in their order, once even when they are sent twice, and one that cannot be added keeps the other out",
+  async (verify, fixture) => {
+    const actors = await rlsActors(fixture);
+    const { people, request, ids } = actors;
+    const columns = await matterColumns(actors);
+    const input = (by: keyof typeof people, readsFrom = ids.propertyA1) =>
+      request(addColumns, {
+        by,
+        matter: ids.wsA1,
+        method: "PUT",
+        route: "/v1/properties/:workspaceId/batch",
+        params: { workspaceId: ids.wsA1 },
+        body: v.parse(addColumns.config.body, {
+          items: [columns.wanted.typed, columns.wanted.extracted(readsFrom)],
+        }),
+      });
+    await expectRefusals(addColumns, columns.read, [
+      { input: input("intern"), refusal: FORBIDDEN },
+    ]);
+    await verify({
+      read: columns.read,
+      before: columns.before,
+      refused: input("lawyer", ids.propertyB1),
+      refusal: {
+        code: 422,
+        response: { message: "Dependency property not found" },
+      },
+      retry: () => input("lawyer"),
+      replay: "stored-response",
+      seededIds: columns.seededIds,
+      createdPair: {
+        list: "ids",
+        beside: {},
+        state: (typed, extracted) =>
+          columns.added(columns.typed(typed), columns.extracted(extracted)),
+      },
+    });
+  },
+);

@@ -438,6 +438,7 @@
       "sent": "Current version saved to SharePoint or OneDrive.",
       "status": {
         "accessLost": "The Microsoft account that keeps this document up to date can no longer open the file.",
+        "checkMissed": "The last check could not read the file, so this document may be out of date. stella will try again.",
         "inSync": "In sync",
         "nobody": "Not checked",
         "notInSharepoint": "The current version is not in SharePoint or OneDrive yet.",

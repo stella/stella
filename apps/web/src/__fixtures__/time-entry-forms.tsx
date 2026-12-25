@@ -13,14 +13,11 @@ import * as v from "valibot";
 
 import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 
-import { groupedChatThreadsOptions } from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
-import {
-  activeMemberOptions,
-  roleOptions,
-  sessionOptions,
-} from "@/lib/auth-queries";
+import { activeMemberOptions, roleOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { toSafeId } from "@/lib/safe-id";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -34,9 +31,7 @@ export const TIME_ENTRY_MATTER = {
   reference: "M-1",
 };
 
-export const draftTimeEntry = (
-  overrides: Partial<TimeEntry> = {},
-): TimeEntry => ({
+export const draftTimeEntry = (overrides: Partial<TimeEntry> = {}): TimeEntry => ({
   activityCode: null,
   billable: true,
   billedMinutes: 30,
@@ -136,10 +131,7 @@ export const serveTimeEntries = ({
     }
     entries[index] = {
       ...current,
-      billable:
-        typeof body["billable"] === "boolean"
-          ? body["billable"]
-          : current.billable,
+      billable: typeof body["billable"] === "boolean" ? body["billable"] : current.billable,
       durationMinutes:
         typeof body["durationMinutes"] === "number"
           ? body["durationMinutes"]

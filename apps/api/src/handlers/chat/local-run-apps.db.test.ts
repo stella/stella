@@ -260,6 +260,7 @@ const readTurn = async ({
     resume: undefined,
     abortSignal: new AbortController().signal,
     handOverSignal: new AbortController().signal,
+    historyTrimmed: false,
   })) {
     read.push(chunk);
   }

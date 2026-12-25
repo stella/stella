@@ -7,6 +7,7 @@ import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import {
   agentLog,
+  answers,
   chooseRunOn,
   composer,
   expectRunOn,
@@ -83,7 +84,7 @@ test(
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await expectTurnsFinished(page, 1);
-    await expect(transcript(page)).toContainText(ANSWER);
+    await expect(answers(page, ANSWER)).toBeVisible();
 
     const thread = new URL(page.url()).pathname;
     await proveLocalRun({

@@ -113,7 +113,7 @@ const TOOL_AVAILABILITY = {
   docxEditMode: CHAT_EDIT_APPLY_MODE.manual,
   templateAuthoring: false,
   documentReview: true,
-  webResearch: false,
+  webResearch: "none",
   folioAgentDocTools: false,
   subagents: false,
   library: false,

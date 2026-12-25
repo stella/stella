@@ -31,6 +31,7 @@ const expectedRefusal = ({ code, response, fault }: Refusal) => {
 };
 
 const receiptHeader = "Idempotency-Key";
+const AUTH_PROVIDER_ID = /^[a-z0-9]{32}$/iu;
 
 const prepareReceipt = (
   input: unknown,
@@ -73,6 +74,10 @@ export const verifyStoredResponse = async (
 type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
+/** A creation answers a repeat from its HTTP receipt or, where it finds what
+ *  the first request created, with that same record. */
+type CreationReplay = "stored-response" | "same-record";
+
 type CreatedResponse = {
   /** The key of the created ID, or of its row for `readStoredRows`. */
   idKey: string;
@@ -80,6 +85,8 @@ type CreatedResponse = {
    *  names a record nested deeper. */
   idIn?: string | readonly string[];
   expected: (id: string) => unknown;
+  /** The auth provider mints an organization's ID, which is no UUID. */
+  idFormat?: "auth-provider";
   /** The answer holds whole rows: their generated columns, by response key. */
   readStoredRows?: (
     id: string,
@@ -99,6 +106,15 @@ type CreatedResponse = {
   ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
 };
 
+/** Two records one write creates, named by two keys of the answer or by a list
+ *  of their IDs beside other values. */
+type CreatedPair = {
+  state: (first: string, second: string) => unknown;
+} & (
+  | { keys: readonly [string, string]; list?: never; beside?: never }
+  | { list: string; beside: Record<string, unknown>; keys?: never }
+);
+
 type Scenario<Input> = {
   read: () => Promise<unknown>;
   before: unknown;
@@ -107,21 +123,30 @@ type Scenario<Input> = {
   /** What the refusal tells the person to do, done before the second attempt. */
   recover?: () => Promise<void>;
 } & (
-  | (Attempt<Input> & {
-      success: unknown;
-      delivery?: never;
-      uploadSlot?: never;
-      after: unknown;
-      created?: never;
-      createdResponse?: never;
-      createdPair?: never;
-      seededIds?: never;
-    })
+  | (Attempt<Input> &
+      (
+        | { success: unknown; storedSuccess?: never }
+        | {
+            /** Reads the answer back once written, for one that carries times
+             *  the database stamped. `after` still states what was saved. */
+            storedSuccess: () => Promise<unknown>;
+            success?: never;
+          }
+      ) & {
+        delivery?: never;
+        uploadSlot?: never;
+        after: unknown;
+        created?: never;
+        createdResponse?: never;
+        createdPair?: never;
+        seededIds?: never;
+      })
   | {
       delivery: StoredDelivery;
       retry: Input;
       replay?: never;
       success?: never;
+      storedSuccess?: never;
       after: unknown;
       created?: never;
       createdResponse?: never;
@@ -136,26 +161,25 @@ type Scenario<Input> = {
       replay?: never;
       delivery?: never;
       success?: never;
+      storedSuccess?: never;
       after: unknown;
       created?: never;
       createdResponse?: never;
       createdPair?: never;
       seededIds?: never;
     }
-  | (Attempt<Input, "stored-response"> & {
+  | (Attempt<Input, CreationReplay> & {
       delivery?: never;
       uploadSlot?: never;
       created?: never;
       createdResponse?: never;
-      createdPair: {
-        keys: readonly [string, string];
-        state: (first: string, second: string) => unknown;
-      };
+      createdPair: CreatedPair;
       seededIds: readonly string[];
       success?: never;
+      storedSuccess?: never;
       after?: never;
     })
-  | (Attempt<Input, "stored-response"> & {
+  | (Attempt<Input, CreationReplay> & {
       delivery?: never;
       uploadSlot?: never;
       createdPair?: never;
@@ -163,9 +187,18 @@ type Scenario<Input> = {
       createdResponse?: CreatedResponse;
       seededIds: readonly string[];
       success?: never;
+      storedSuccess?: never;
       after?: never;
     })
 );
+/** The two created IDs, by the key or the place in the list that names them. */
+const createdPairIn = (value: unknown, list: string): unknown => {
+  const ids = isRecord(value) ? value[list] : undefined;
+  return Array.isArray(ids) && ids.length === 2
+    ? Object.fromEntries(ids.entries())
+    : undefined;
+};
+
 /** The created ID an answer names, or the one of the row it holds. */
 const createdIdIn = (
   value: unknown,
@@ -368,12 +401,19 @@ const observeAttempt = async <Input>(
 // cannot substitute a successful response for an actual call to the handler.
 export const verifyWrite = async <Input>(
   subject: Subject<Input> & {
-    config?: Pick<HandlerConfig, "effect" | "idempotency">;
+    config?: Pick<HandlerConfig, "effect" | "idempotency"> & {
+      accountScope?: unknown;
+    };
   },
   setup: Setup<Input>,
 ) => {
   const run = subject.handler.bind(subject);
-  const receipts = subject.config?.idempotency?.type === "replay";
+  // An account-level handler has no organization to keep the shared receipt in.
+  const ownReceipts =
+    subject.config?.idempotency?.type === "replay" &&
+    subject.config.accountScope !== undefined;
+  const receipts =
+    subject.config?.idempotency?.type === "replay" && !ownReceipts;
   let started = 0;
   let completed = 0;
   await setup(
@@ -386,6 +426,7 @@ export const verifyWrite = async <Input>(
       retry,
       replay,
       success,
+      storedSuccess,
       delivery,
       uploadSlot,
       after,
@@ -402,14 +443,26 @@ export const verifyWrite = async <Input>(
           "receipt-enabled handler requires stored-response replay",
         );
       }
+      ok(
+        !ownReceipts || replay === "same-record",
+        "a handler with its own receipts requires same-record replay",
+      );
       // Snapshot the creation oracle with a probe ID before the handler can
       // mutate its inputs. Database timestamps are checked separately by ID.
       const probe = "<generated-id>";
       const secondProbe = "<second-generated-id>";
-      const idKey = createdPair?.keys[0] ?? createdResponse?.idKey ?? "id";
-      const secondKey = createdPair?.keys[1];
+      const pairKeys = createdPair && (createdPair.keys ?? ["0", "1"]);
+      const idKey = pairKeys?.[0] ?? createdResponse?.idKey ?? "id";
+      const secondKey = pairKeys?.[1];
+      const recordOf = (value: unknown) =>
+        createdPair?.list === undefined
+          ? createdRecordOf(value, createdResponse)
+          : createdPairIn(value, createdPair.list);
       const inRow = createdResponse?.readStoredRows !== undefined;
       const responseFor = (id: string, second: string) => {
+        if (createdPair?.list !== undefined) {
+          return { ...createdPair.beside, [createdPair.list]: [id, second] };
+        }
         if (secondKey !== undefined) {
           return { [idKey]: id, [secondKey]: second };
         }
@@ -483,13 +536,21 @@ export const verifyWrite = async <Input>(
       const result = unwrapStatus(await run(first));
       if (created || createdPair) {
         const { value } = result;
-        const record = createdRecordOf(value, createdResponse);
+        const record = recordOf(value);
         ok(
           isRecord(record) && Object.hasOwn(record, idKey),
           "missing generated ID",
         );
         const id = createdIdIn(record, { idKey, inRow });
-        ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
+        ok(
+          typeof id === "string" &&
+            (createdResponse?.idFormat === "auth-provider"
+              ? AUTH_PROVIDER_ID.test(id)
+              : isUuid(id)),
+          createdResponse?.idFormat === "auth-provider"
+            ? "expected an ID the auth provider minted"
+            : "expected a generated UUID",
+        );
         ok(
           result.code === undefined ||
             (result.code >= 200 && result.code < 300),
@@ -500,10 +561,7 @@ export const verifyWrite = async <Input>(
           expected.response,
           "creation response oracle changed",
         );
-        const expectedRecord = createdRecordOf(
-          expected.response,
-          createdResponse,
-        );
+        const expectedRecord = recordOf(expected.response);
         ok(
           createdIdIn(expectedRecord, { idKey, inRow }) === probe,
           "expected response must include the returned ID",
@@ -554,7 +612,7 @@ export const verifyWrite = async <Input>(
           "creation must change observable state",
         );
         expected.after = structuredClone(saved);
-        if (replay === "stored-response") {
+        if (replay !== undefined) {
           expected.success = {
             code: result.code,
             value: response,
@@ -564,6 +622,11 @@ export const verifyWrite = async <Input>(
         deepStrictEqual(result.code, undefined);
         await verifyAddress(result.value);
       } else {
+        if (storedSuccess) {
+          const value = await storedSuccess();
+          ok(isRecord(value), "expected a stored answer");
+          expected.success = structuredClone(unwrapStatus(value));
+        }
         deepStrictEqual(result, expected.success);
       }
       deepStrictEqual(
@@ -590,7 +653,7 @@ export const verifyWrite = async <Input>(
         } else {
           deepStrictEqual(
             unwrapStatus(answer),
-            expected.replay === "same-success"
+            typeof expected.replay === "string"
               ? expected.success
               : expected.replay,
             "unexpected replay response",

@@ -47,7 +47,7 @@ export const MonthLockPicker = ({
   const effectiveYear =
     yearValue !== null && yearValue >= 1 ? yearValue : previousMonth.year;
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex items-center gap-2">
       <Select
         {...popup}
         disabled={disabled}
@@ -69,7 +69,7 @@ export const MonthLockPicker = ({
       >
         <SelectTrigger
           id={id}
-          className="min-h-11"
+          className="w-36"
           aria-describedby={describedBy}
           aria-label={t("workspaces.views.calendar.month")}
         >
@@ -105,7 +105,7 @@ export const MonthLockPicker = ({
       </Select>
       <NumberInput
         aria-label={t("workspaces.views.calendar.year")}
-        className="min-h-11 w-28"
+        className="w-28"
         disabled={disabled}
         // A year reads without a thousands separator.
         format={{ useGrouping: false }}

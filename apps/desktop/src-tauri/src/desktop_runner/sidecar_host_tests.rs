@@ -18,14 +18,21 @@ use serde_json::{Value, json};
 
 use super::harness::{HarnessHost, HarnessReports};
 use super::journal::SharedJournal;
+use super::lifecycle::{self, Agents, Computer, Phase, StartedRunner};
+use super::lifecycle_tests::on;
+use super::quit::QUIT_LIMIT;
 use super::sidecar_host::{
   HarnessCredentials, HostSettings, InstallSettled, InstalledHarness, LinkedFolderLook,
-  LinkedFolderLooks, LocalHarnesses, SidecarHarnessHost, linked_folder_within,
-  skill_folders_within,
+  LinkedFolderLooks, LocalHarnesses, SidecarHarnessHost, held_for,
+  linked_folder_within, skill_folders_within,
 };
-use super::tests::{Connection, Gateway, Setup};
-use crate::harness_sidecar::tests::{Fixture, NEVER_COOLED};
-use crate::harness_sidecar::{HarnessLaunchSettings, HarnessSidecar, SkillFolderRef};
+use super::state::RunnerState;
+use super::tests::{ACCOUNT, Connection, Gateway, Setup};
+use crate::feature_gate::AgentAccess;
+use crate::harness_sidecar::tests::{Fixture, NEVER_COOLED, is_running};
+use crate::harness_sidecar::{
+  HarnessLaunchSettings, HarnessSidecar, Shutdown, SkillFolderRef,
+};
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
   ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, RunApproval,
@@ -45,6 +52,7 @@ const INPUT_ID: &str = "0192f3a0-6b1c-7d2e-8f30-0000000000c3";
 const MODELS: &[&str] = &[
   "gpt-test",
   "wait",
+  "background-wait",
   "interruptible",
   "approve",
   "ask",
@@ -344,6 +352,10 @@ impl Place {
     settled();
   }
 
+  fn holders(&self) -> PathBuf {
+    self.fixture.holders()
+  }
+
   fn workspaces(&self) -> PathBuf {
     self.fixture.root.join("runs")
   }
@@ -531,7 +543,10 @@ fn stop_holders(place: &Place) {
       let settings = place
         .fixture
         .settings_for("1.4.0", place.fixture.stand_in());
-      HarnessSidecar::spawn(settings).shutdown().await;
+      assert_eq!(
+        HarnessSidecar::spawn(settings).shutdown().await,
+        Shutdown::Ended
+      );
     });
 }
 
@@ -1450,7 +1465,7 @@ fn a_burst_during_a_runner_outage_is_journaled_whole_and_resent() {
   assert_eq!(cancels, 1);
 }
 
-/// The first app: start a run and see its first event journaled, then quit
+/// The first app: start a run and see its first event journaled, then go
 /// (the runtime and every task on it end, as when the process exits). The
 /// journal stays in `journal_dir`.
 fn first_app(
@@ -1653,4 +1668,313 @@ fn a_restore_asked_again_by_a_new_socket_while_it_runs_ends_restored_on_that_soc
   let asked = place.received("folder.restore");
   assert_eq!(asked.len(), 2);
   assert_eq!(asked[0]["requestId"], asked[1]["requestId"]);
+}
+
+/// The computer of one app, on a real host, runner and holder, for the owner
+/// under test. Its member's account decision is the test's to change.
+struct Desk {
+  host: SidecarHarnessHost,
+  setup: Mutex<Setup>,
+  gateway: Arc<Gateway>,
+  holder_root: PathBuf,
+  access: Mutex<AgentAccess>,
+  state: Mutex<Option<tokio::sync::watch::Receiver<RunnerState>>>,
+}
+
+impl Computer for Arc<Desk> {
+  fn access(&self) -> AgentAccess {
+    self.access.lock().unwrap().clone()
+  }
+
+  fn left_for(&self) -> Option<String> {
+    held_for(&self.holder_root)
+  }
+
+  fn start(&self, account: &str) -> StartedRunner {
+    self.host.open();
+    let started = {
+      let mut setup = self.setup.lock().unwrap();
+      account.clone_into(&mut setup.account);
+      setup.start(&self.gateway)
+    };
+    *self.state.lock().unwrap() = Some(started.state);
+    StartedRunner {
+      stop: started.stop,
+      task: started.task,
+    }
+  }
+
+  fn end(&self) -> BoxFuture<'_, Shutdown> {
+    Box::pin(self.host.end())
+  }
+
+  fn telling(&self) -> bool {
+    let journal = Arc::clone(&self.setup.lock().unwrap().journal);
+    let state = self.state.lock().unwrap();
+    state
+      .as_ref()
+      .is_some_and(|state| lifecycle::telling(&state.borrow(), &journal))
+  }
+
+  fn decided(&self, _on: bool) {}
+}
+
+/// An app whose agents follow [`Desk::access`].
+struct App {
+  desk: Arc<Desk>,
+  gateway: Arc<Gateway>,
+  agents: Arc<Agents>,
+  owner: tokio::task::JoinHandle<()>,
+}
+
+impl App {
+  async fn open(place: &Place) -> Self {
+    let host = place.host(None, Duration::from_secs(3600));
+    let mut setup = setup(&host);
+    let own = std::mem::replace(&mut setup.journal_dir, journal_dir(place));
+    let _unused = std::fs::remove_dir_all(own);
+    let gateway = Arc::new(Gateway::bind().await);
+    let desk = Arc::new(Desk {
+      host,
+      setup: Mutex::new(setup),
+      gateway: Arc::clone(&gateway),
+      holder_root: place.holders(),
+      access: Mutex::new(AgentAccess::NotKnown),
+      state: Mutex::new(None),
+    });
+    let agents = Arc::new(Agents::default());
+    let orders = agents.orders.subscribe();
+    let owned = (Arc::clone(&desk), Arc::clone(&agents));
+    let owner = tokio::spawn(async move {
+      lifecycle::follow(&owned.0, orders, &owned.1.phase).await;
+    });
+    Self {
+      desk,
+      gateway,
+      agents,
+      owner,
+    }
+  }
+
+  fn decide(&self, access: AgentAccess) {
+    *self.desk.access.lock().unwrap() = access;
+    self.agents.decided();
+  }
+
+  async fn shows(&self, wanted: Phase) {
+    let mut phases = self.agents.phase.subscribe();
+    let shown = tokio::time::timeout(WAIT, phases.wait_for(|phase| *phase == wanted));
+    assert!(matches!(shown.await, Ok(Ok(_))), "timed out: {wanted:?}");
+  }
+
+  /// Turn the agents on for [`ACCOUNT`] and start a run that never ends by
+  /// itself.
+  async fn at_work(&self, place: &Place, id: &str, model: &str) -> Connection {
+    self.decide(on(ACCOUNT));
+    let mut connection = connect(&self.gateway, &[], "ready").await;
+    connection.send(run_start(id, model)).await;
+    until_type(&mut connection, "run.event").await;
+    until("the holder was acked for the event", || {
+      place.acks(id) == vec![1]
+    })
+    .await;
+    connection
+  }
+
+  /// The app goes as it does for an update or in a crash: the journal stays
+  /// for the next app, and so does what is at work.
+  async fn go(self, place: &Place) {
+    let Self { desk, owner, .. } = self;
+    owner.abort();
+    until("the runner stopped", || {
+      let state = desk.state.lock().unwrap();
+      state
+        .as_ref()
+        .is_none_or(|state| *state.borrow() == RunnerState::Off)
+    })
+    .await;
+    desk.setup.lock().unwrap().journal_dir = place.fixture.root.join("no-journal");
+  }
+}
+
+/// The next message of type `kind`; reports and background counts arrive in
+/// between whenever they change.
+async fn until_type(connection: &mut Connection, kind: &str) -> Value {
+  loop {
+    let message = connection.receive().await;
+    if message["type"] == kind {
+      return message;
+    }
+    assert_ne!(
+      message["type"], "run.rejected",
+      "unexpected run.rejected while waiting for {kind}: {message}"
+    );
+  }
+}
+
+/// An app that left a run at work when it went; the holder that runs it.
+fn gone_app(place: &Place, id: &str) -> rustix::process::Pid {
+  run(async {
+    let app = App::open(place).await;
+    app.at_work(place, id, "wait").await;
+    app.go(place).await;
+  });
+  place.fixture.last_process().unwrap()
+}
+
+#[test]
+fn agents_turned_off_end_every_run_and_the_api_hears_how_before_the_socket_closes() {
+  let place = Place::new();
+  run(async {
+    let app = App::open(&place).await;
+    let mut processes = Vec::new();
+    // Off, and on again for the same account: a holder of its own each time.
+    for model in ["wait", "background-wait"] {
+      let id = run_id();
+      let mut connection = app.at_work(&place, &id, model).await;
+      let holder = place.fixture.last_process().unwrap();
+      assert!(!processes.contains(&holder), "a new start is a new holder");
+      assert_eq!(held_for(&place.holders()).as_deref(), Some(ACCOUNT));
+
+      app.decide(AgentAccess::Off);
+      let finished = until_type(&mut connection, "run.finished").await;
+      assert_eq!(
+        (finished["runId"].as_str(), finished["outcome"].as_str()),
+        (Some(id.as_str()), Some("cancelled"))
+      );
+      // The runner waits for this before it goes.
+      connection
+        .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+        .await;
+      connection.closed().await;
+      app.shows(Phase::Off).await;
+      until("the holder exited", || !is_running(holder)).await;
+      assert_eq!(held_for(&place.holders()), None);
+      processes.push(holder);
+    }
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn an_app_that_starts_with_the_agents_off_ends_what_an_earlier_one_left() {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    let app = App::open(&place).await;
+    // Until the decision is read, nothing says the agents are off.
+    app.decide(AgentAccess::NotKnown);
+    place.fixture.until_released("1.4.0").await;
+    assert!(is_running(holder), "the app before left the run at work");
+    assert!(place.received("shutdown").is_empty());
+
+    app.decide(AgentAccess::Off);
+    until("the earlier app's holder exited", || !is_running(holder)).await;
+    assert_eq!(place.fixture.starts(), 1, "nothing was started to end it");
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn a_member_who_quits_with_an_agent_at_work_leaves_none_behind() {
+  let place = Place::new();
+  run(async {
+    let app = App::open(&place).await;
+    let id = run_id();
+    let mut connection = app.at_work(&place, &id, "wait").await;
+    let holder = place.fixture.last_process().unwrap();
+    assert_eq!(app.desk.setup.lock().unwrap().journal.at_work(), 1);
+
+    let told = async {
+      let finished = until_type(&mut connection, "run.finished").await;
+      assert_eq!(finished["outcome"], "cancelled");
+      connection
+        .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+        .await;
+      connection.closed().await;
+    };
+    let (ended, ()) = tokio::join!(app.agents.end_to_quit(QUIT_LIMIT), told);
+    assert_eq!(ended, Shutdown::Ended);
+    until("the holder exited", || !is_running(holder)).await;
+    assert_eq!(held_for(&place.holders()), None);
+    app.go(&place).await;
+  });
+}
+
+/// "Restart the computer" is what stella says when it cannot end an agent, so
+/// no app start after one may bring the agent back.
+#[test]
+fn after_the_computer_restarted_an_app_brings_no_ended_agent_back() {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    // Every process is gone; what the holder and the app wrote is still there.
+    rustix::process::kill_process(holder, rustix::process::Signal::KILL).unwrap();
+    until("the holder is gone", || !is_running(holder)).await;
+    assert_eq!(held_for(&place.holders()).as_deref(), Some(ACCOUNT));
+
+    let app = App::open(&place).await;
+    app.decide(AgentAccess::Off);
+    until("the owner found nothing left", || {
+      held_for(&place.holders()).is_none()
+    })
+    .await;
+    app.shows(Phase::Off).await;
+    assert_eq!(
+      place.fixture.starts(),
+      1,
+      "an app that is off starts nothing"
+    );
+
+    // Turned on later, it takes new runs and does not repeat the old one.
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    let hello = connection.hello().await;
+    assert_eq!(hello["activeRuns"][0]["runId"], id.as_str());
+    connection.welcome(&[(id.as_str(), 1)]).await;
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(finished["outcome"], "failed");
+    assert_eq!(place.received("run.start").len(), 1, "the run started once");
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn another_account_starts_only_once_the_first_ones_agents_ended() {
+  let place = Place::new();
+  let id = run_id();
+  let holder = gone_app(&place, &id);
+  run(async {
+    let app = App::open(&place).await;
+    // Linked again to the same account: the run goes on.
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    connection.hello().await;
+    connection.welcome(&[(id.as_str(), 1)]).await;
+    assert!(is_running(holder));
+
+    app.decide(on("another-account"));
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(finished["outcome"], "cancelled");
+    connection
+      .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+      .await;
+    connection.closed().await;
+    let mut connection = app.gateway.accept().await;
+    until("the first account's holder exited", || !is_running(holder)).await;
+    // The other account's journal knows nothing of the first one's run.
+    assert_eq!(connection.hello().await["activeRuns"], json!([]));
+    assert_eq!(
+      held_for(&place.holders()).as_deref(),
+      Some("another-account")
+    );
+    app.decide(AgentAccess::Off);
+    until("the other account's holder ended too", || {
+      held_for(&place.holders()).is_none()
+    })
+    .await;
+    app.go(&place).await;
+  });
 }

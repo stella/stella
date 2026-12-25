@@ -35,7 +35,7 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { organizationSettingsOptions } =
-  await import("@/lib/organization/settings-queries");
+  await import("@/queries/organization-settings");
 const { citationCheckSettings } =
   await import("@/__fixtures__/citation-check-settings");
 const { timeEntriesKeys, timeEntrySummaryOptions } =
@@ -43,7 +43,8 @@ const { timeEntriesKeys, timeEntrySummaryOptions } =
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { weekOf } = await import("@/components/billing/work-week.logic");
@@ -1249,7 +1250,9 @@ describe("my week", () => {
     await act(async () => {
       fireEvent.change(
         within(dialog).getByLabelText(messages.billing.minutes),
-        { target: { value: "45" } },
+        {
+          target: { value: "45" },
+        },
       );
     });
     await act(async () => {
@@ -2039,7 +2042,9 @@ describe("missing effective rate", () => {
     await waitFor(() =>
       expect(
         calls.find(({ method }) => method === "PATCH")?.body,
-      ).toMatchObject({ billable: false }),
+      ).toMatchObject({
+        billable: false,
+      }),
     );
   });
 });

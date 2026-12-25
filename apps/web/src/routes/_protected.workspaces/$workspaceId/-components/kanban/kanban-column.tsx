@@ -44,7 +44,6 @@ import {
   ColumnCalculation,
 } from "@stll/workspace-ui/calculations";
 
-import { InlineEdit } from "@/components/inline-edit";
 import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
 import { KanbanCardsPending } from "@/components/workspaces/kanban/kanban-card.pending";
 import type { KanbanSelection } from "@/components/workspaces/kanban/kanban-selection";
@@ -60,6 +59,7 @@ import type { PropertyOptionColor } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
 import { toCalculationValue } from "@/lib/workspaces/calculations";
+import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import {
   KANBAN_COLUMN_BODY_CLASS,
   KANBAN_COLUMN_CLASS,
@@ -144,7 +144,6 @@ export const KanbanColumn = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
-  const [editValue, setEditValue] = useState(title);
 
   const cardVirtualizer = useVirtualizer({
     count: entities.length,
@@ -205,27 +204,6 @@ export const KanbanColumn = ({
     onDrop: (files) => onFileUpload?.(files),
   });
   const isFileDragOver = isDropTarget && !isInnerActive;
-
-  const startEditing = () => {
-    if (!onRenameColumn) {
-      return;
-    }
-    setEditValue(title);
-    setEditing(true);
-  };
-
-  const commitRename = () => {
-    setEditing(false);
-    const trimmed = editValue.trim();
-    if (trimmed && trimmed !== title) {
-      onRenameColumn?.(trimmed);
-    }
-  };
-
-  const cancelEditing = () => {
-    setEditing(false);
-    setEditValue(title);
-  };
 
   const handleColorSelect = (value: string) => {
     onChangeColor?.(value);
@@ -343,12 +321,9 @@ export const KanbanColumn = ({
         }
         title={
           <KanbanColumnTitle
-            editValue={editValue}
             editing={editing}
-            onCancel={cancelEditing}
-            onChange={setEditValue}
-            onCommit={commitRename}
-            onStartEditing={onRenameColumn ? startEditing : undefined}
+            onEditingChange={setEditing}
+            onRename={onRenameColumn}
             title={title}
           />
         }
@@ -557,12 +532,9 @@ export const KanbanColumnActions = ({
 type ColumnTitleProps = {
   title: string;
   editing: boolean;
-  editValue: string;
-  onChange: (value: string) => void;
-  onCommit: () => void;
-  onCancel: () => void;
+  onEditingChange: (editing: boolean) => void;
   /** Omitted when the column's name is not the reader's to change. */
-  onStartEditing?: (() => void) | undefined;
+  onRename?: ((name: string) => void) | undefined;
 };
 
 /**
@@ -574,27 +546,10 @@ type ColumnTitleProps = {
 export const KanbanColumnTitle = ({
   title,
   editing,
-  editValue,
-  onChange,
-  onCommit,
-  onCancel,
-  onStartEditing,
+  onEditingChange,
+  onRename,
 }: ColumnTitleProps) => {
-  const t = useTranslations();
-  if (editing) {
-    return (
-      <InlineEdit
-        inputAriaLabel={t("common.name")}
-        className="flex-1"
-        onCancel={onCancel}
-        onChange={onChange}
-        onCommit={onCommit}
-        value={editValue}
-      />
-    );
-  }
-
-  if (!onStartEditing) {
+  if (!onRename) {
     return (
       <TruncatedText className="text-sm font-medium whitespace-pre">
         {title}
@@ -602,10 +557,21 @@ export const KanbanColumnTitle = ({
     );
   }
 
+  if (editing) {
+    return (
+      <EntryNameEditor
+        className="flex-1"
+        name={title}
+        onClose={() => onEditingChange(false)}
+        onRename={onRename}
+      />
+    );
+  }
+
   return (
     <Button
       className="flex min-w-0 shrink overflow-hidden"
-      onClick={onStartEditing}
+      onClick={() => onEditingChange(true)}
       variant="plain"
     >
       <TruncatedText className="text-sm font-medium whitespace-pre">

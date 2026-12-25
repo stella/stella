@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Eksportuoti veiklos žurnalą",
     "auditArchiveRequestNew": "Eksportuoti veiklos žurnalą iš naujo",
     "auditArchiveWorking": "Ruošiamas veiklos žurnalo archyvas…",
-    "billingProfiles": "Atsiskaitymo profiliai",
     "deleteDescription": "Visam laikui ištrinkite šią organizaciją ir jos duomenis. Šio veiksmo negalima atšaukti.",
     "deleteOrganization": "Ištrinti organizaciją",
     "deleteRefusedSubscription": "Ši organizacija turi atsinaujinančią prenumeratą. Pirmiausia ją atšaukite skiltyje Planas ir naudojimas, tada ištrinkite organizaciją.",
@@ -39,6 +38,7 @@
     "organizationId": "Organizacijos ID",
     "organizationLeft": "Išėjote iš organizacijos.",
     "planAndUsage": "Planas ir naudojimas",
+    "timeAndBilling": "Laikas ir atsiskaitymai",
     "toolsDescription": "Įjunkite arba išjunkite integruotus įrankius visiems šios organizacijos nariams."
   },
   "appearance": {
@@ -1257,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Nustatykite laiko apvalinimą, redagavimo terminus ir mėnesių užrakinimą.",
-        "editWindow": "Redagavimo terminas (dienomis)",
-        "editWindowHelp": "Nulis leidžia redaguoti tik darbo atlikimo dieną.",
+        "editWindow": "Kiek dienų dar galima keisti įrašą",
+        "editWindowHelp": "Skaičiuojama nuo darbo atlikimo dienos. Jei 0, tik tą pačią dieną.",
         "invalidEditWindow": "Įveskite sveikąjį dienų skaičių, lygų nuliui arba didesnį.",
         "invalidLockedMonth": "Pasirinkite jau pasibaigusį mėnesį.",
         "invalidMinimumUnit": "Pasirinkite laiko vienetą, iš kurio 60 minučių dalijasi be liekanos.",
-        "lockedThrough": "Užrakinta iki",
-        "lockedThroughHelp": "Šio ir ankstesnių mėnesių įrašų redaguoti negalima.",
-        "minimumUnit": "Mažiausias laiko vienetas",
-        "minimumUnitHelp": "Laikas apmokestinamas šio minučių skaičiaus kartotiniais.",
+        "lockedThrough": "Uždaryti visus mėnesius iki (imtinai)",
+        "lockedThroughHelp": "Uždarytą mėnesį užregistruoto laiko niekas negali keisti.",
+        "minimumUnit": "Apvalinti laiką aukštyn iki",
+        "minimumUnitHelp": "Kiekvienas įrašas apmokestinamas tokios trukmės intervalais.",
         "narrativeRequired": "Reikalauti aprašo",
-        "title": "Laiko apskaitos taisyklės"
+        "narrativeRequiredHelp": "Įrašą galima išsaugoti tik aprašius atliktą darbą.",
+        "title": "Laiko apskaita"
       },
       "timeZone": {
         "description": "Užrakinti mėnesiai, sąskaitų datos ir terminuoti darbai vadovaujasi šios laiko juostos kalendorine diena. Kol jokia nepasirinkta, ji nustatoma pagal pagrindinę jurisdikciją: Europe/Prague Čekijai ir Slovakijai, kitais atvejais UTC.",

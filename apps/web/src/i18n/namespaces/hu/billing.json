@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
       "logNonBillable": "Rögzítés nem számlázhatóként",
-      "manageRateCards": "Díjszabások kezelése",
       "noRateCards": "Még nincsenek díjszabások",
       "noRateEntries": "Még nincsenek díjtételek",
       "noRateFound": "Nincs beállított díjszabás",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Az eladó számlái áfát számítanak fel. Kapcsolja ki olyan nyilvántartott személynél, akinek van áfaazonosítója, de nem áfaalany.",
       "vatPayerRequiresVatId": "Adja meg az áfaazonosítót, hogy áfaalanyként állíthasson ki számlát."
     },
-    "settingsTitle": "Számlázás",
     "split": {
       "addSplit": "Megosztás hozzáadása",
       "percentValue": "{value}%",
@@ -598,22 +596,38 @@
       "checkRate": "Ellenőrizze az óradíjat és a pénznemet."
     },
     "timeReport": {
-      "billableHours": "Számlázható órák",
-      "billableShare": "Számlázható arány",
-      "change": "Változás: {value}",
-      "changePoints": "Változás százalékpontban: {value}",
+      "billableShare": "{share} számlázható",
+      "buckets": {
+        "month": "Hónapok",
+        "week": "Hetek"
+      },
       "collapse": "{name} összecsukása",
-      "empty": "Rögzítsen időt a jelentés kitöltéséhez.",
+      "columns": "Idő megjelenítése",
+      "comparison": {
+        "custom": {
+          "less": "{duration} elmaradás a megelőző napokhoz képest",
+          "more": "{duration} többlet a megelőző napokhoz képest"
+        },
+        "week": {
+          "less": "{duration} elmaradás az előző héthez képest",
+          "more": "{duration} többlet az előző héthez képest"
+        }
+      },
+      "empty": "Ebben az időszakban senki sem rögzített időt.",
       "expand": "{name} kibontása",
+      "groupBy": "Idő csoportosítása",
       "internal": "Belső",
-      "pendingEntries": "Jóváhagyásra vár",
+      "notInvoiced": "még nincs kiszámlázva",
       "period": "Időszak",
-      "privacy": "Ez a jelentés csak a rögzített időbejegyzéseket használja. Az asztali tevékenység minden eszközön helyben marad.",
+      "privacy": "Csak a rögzített idő látható. Az asztali alkalmazás tevékenységi adatai mindenkinek a saját számítógépén maradnak.",
+      "recordedBy": "{count, plural, one {# személy rögzítette} other {# személy rögzítette}}",
+      "review": "{count, plural, one {# várakozó bejegyzés áttekintése} other {# várakozó bejegyzés áttekintése}}",
       "title": "Csapatmunkaidő-jelentés",
       "tooLargeToLoad": "A jelentés túl nagy a betöltéshez. Rövidítse le az időszakot, vagy jelenítsen meg heteket vagy hónapokat oszlopként.",
       "tooManyCells": "A jelentés túl nagy ahhoz, hogy itt megjelenjen. Rövidítse le az időszakot, jelenítsen meg heteket vagy hónapokat oszlopként, vagy exportálja CSV-be.",
       "total": "Összesen",
-      "unbilledValue": "Ki nem számlázott számlázható érték"
+      "waiting": "{count, plural, one {# bejegyzés vár jóváhagyásra} other {# bejegyzés vár jóváhagyásra}}",
+      "waitingForOthers": "{count, plural, one {# bejegyzés vár másvalaki jóváhagyására} other {# bejegyzés vár másvalaki jóváhagyására}}"
     },
     "timerActive": "Időmérő fut",
     "timesheets": "Munkaidő-nyilvántartás",
@@ -624,19 +638,21 @@
       "addSlovakia": "Szlovákiai kulcsok hozzáadása",
       "archiveConfirm": "Archiválja ezt az áfakulcsot? Új bizonylatokhoz többé nem lesz elérhető.",
       "code": "Áfakulcs kódja",
-      "current": "Jelenlegi áfakulcs",
-      "description": "Kezelje az áfakulcsokat és érvényességi időszakaikat.",
+      "description": "A számlákon használható áfakulcsok.",
       "edit": "Áfakulcs szerkesztése",
-      "empty": "Nincsenek áfakulcsok.",
-      "future": "Jövőbeli áfakulcs",
+      "empty": "Adja hozzá az országában szokásos áfakulcsokat, vagy vegyen fel sajátokat.",
       "invalidPeriod": "Válasszon érvényes dátumokat, ahol a záró dátum későbbi a kezdő dátumnál.",
       "invalidRate": "Adjon meg nem negatív százalékot legfeljebb két tizedesjeggyel.",
       "name": "Áfakulcs megnevezése",
-      "openEnded": "Nincs záró dátum",
       "overlap": "Az azonos áfakulcskódhoz tartozó érvényességi időszakok nem fedhetik egymást.",
-      "past": "Korábbi áfakulcs",
+      "period": {
+        "current": "Érvényes ettől: {from}",
+        "ending": "Érvényes ettől: {from}, már nem érvényes ettől: {to}",
+        "future": "Érvénybe lép: {from}",
+        "past": "Már nem érvényes ettől: {to}"
+      },
       "periodHelp": "A kezdő dátum az időszak része; a záró dátum már nem. Nyitott időszakhoz hagyja üresen a záró dátumot.",
-      "presetResult": "Hozzáadva: {added}; kihagyva: {skipped}.",
+      "presetResult": "{added, plural, one {# áfakulcs hozzáadva.} other {# áfakulcs hozzáadva.}} {skipped, plural, =0 {} one {# már szerepelt itt.} other {# már szerepelt itt.}}",
       "rate": "Áfa százalékban",
       "title": "Áfakulcsok",
       "validFrom": "Érvényes ettől",

@@ -1805,7 +1805,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
             subagents: false,
             templateAuthoring: false,
             documentReview: false,
-            webResearch: false,
+            webResearch: "none",
           },
         },
         userContext: undefined,

@@ -77,6 +77,7 @@ export const summarizeVersionDiff = async ({
       task: "short-text",
       orgAIConfig,
       orgAIConfigStatus,
+      storedChat: null,
       managedAIResidency,
       organizationId,
       admission,

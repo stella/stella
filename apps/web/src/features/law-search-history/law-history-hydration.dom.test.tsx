@@ -28,7 +28,11 @@ test("law recents hydrate the server placeholder when the browser already read t
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <LawRecent country="CZE" onSearch={() => undefined} />
+          <LawRecent
+            country="CZE"
+            onEdit={() => undefined}
+            onSearch={() => undefined}
+          />
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>

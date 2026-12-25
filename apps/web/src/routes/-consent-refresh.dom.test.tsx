@@ -17,7 +17,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { organizationListOptions } = await import("@/lib/organization/queries");
 const { Route } = await import("./consent");
 

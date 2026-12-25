@@ -6,6 +6,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import type { UsageEventLane } from "@/api/db/schema";
 import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
 import {
+  CHAT_HISTORY_FILE_WEIGHT,
   chatThreadNeedsCompaction,
   compactChatMessagesForModel,
   historyWithoutSummary,
@@ -17,10 +18,9 @@ import {
   readLatestChatCompaction,
 } from "@/api/handlers/chat/persistent-compaction";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import {
-  type ChatSideModels,
-  type ChatTurnPlace,
-  recordSkippedSideWork,
+import type {
+  ChatTurnPlace,
+  CloudSideModels,
 } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -219,12 +219,13 @@ type HistoryForResponseOptions = {
 /**
  * The history the response starts from.
  *
- * A harness and a consult's participants read the history as the send hands it
- * over, and an anonymized turn masks all of it, so these turns compact it
- * before the response starts. Every other turn brings it within budget at its
- * own model steps, the first included, inside the open response, where a
- * summary has the time it needs. A turn on a computer that no model of
- * stella's may summarize for keeps the newest history that fits.
+ * An agent sandbox and a consult's participants read the history as the send
+ * hands it over, and an anonymized turn masks all of it, so these cloud turns
+ * compact it before the response starts. Every other cloud turn brings it
+ * within budget at its own model steps, the first included, inside the open
+ * response, where a summary has the time it needs. A turn on a computer has
+ * no summary (`ComputerSideModels`): it is handed the newest messages that
+ * fit, which only a harness that starts a new session reads.
  */
 export const historyForResponse = async ({
   body,
@@ -249,28 +250,18 @@ export const historyForResponse = async ({
         : historyForStepCompaction(turn);
     }
     case "computer":
-    case "local_consult": {
-      const { sideModels } = place;
-      if (sideModels.type === "available") {
-        const { managedAIResidency, orgAIConfig } = sideModels.models;
-        return await compact({
-          ...input,
-          chatModelOverride: sideModels.modelId,
-          managedAIResidency,
-          orgAIConfig,
-          usageLane: "pool",
-        });
-      }
-      const history = historyWithoutSummary(input);
-      if (history.notice !== null) {
-        recordSkippedSideWork({
-          reason: sideModels.reason,
-          threadId: input.threadId,
-          work: "history-summary",
-        });
-      }
-      return history;
-    }
+      // Files live in the computer run's folder; messages carry only their path line.
+      return historyWithoutSummary({
+        ...input,
+        fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      });
+    case "local_consult":
+      // Local consult hydrates text files inline (`filesPlace: "in_messages"`)
+      // and passes binary files directly to completion models.
+      return historyWithoutSummary({
+        ...input,
+        fileWeight: CHAT_HISTORY_FILE_WEIGHT.inline,
+      });
     default:
       place satisfies never;
       return panic("Unhandled chat turn place");
@@ -284,7 +275,7 @@ type MarkChatCompactionDueProps = {
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   /** The models the thread's compaction would run on. */
-  sideModels: ChatSideModels;
+  sideModels: CloudSideModels;
   threadId: SafeId<"chatThread">;
 };
 
@@ -299,8 +290,8 @@ type MarkChatCompactionDueProps = {
  *
  * The mark is idempotent and re-derived on every send, which is what makes it
  * self-healing: if this update is lost, the next send over the trigger stamps
- * the thread again. A thread no model may summarize is not queued: the
- * summarizer would only fail on it until a send may mark it again.
+ * the thread again. A turn on a computer has no side models to pass, so its
+ * thread is never queued.
  */
 export const markChatCompactionDue = async ({
   messages,
@@ -310,16 +301,6 @@ export const markChatCompactionDue = async ({
   sideModels,
   threadId,
 }: MarkChatCompactionDueProps): Promise<void> => {
-  if (sideModels.type === "unavailable") {
-    if (chatThreadNeedsCompaction({ messages })) {
-      recordSkippedSideWork({
-        reason: sideModels.reason,
-        threadId,
-        work: "compaction-mark",
-      });
-    }
-    return;
-  }
   const { triggerTokens } = resolveChatCompactionBudget({
     chatModelOverride: sideModels.modelId,
     orgAIConfig: sideModels.models.orgAIConfig,

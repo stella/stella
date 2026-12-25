@@ -777,6 +777,19 @@ export const installPgliteAiMemoryActiveUserGuard = async (
   });
 };
 
+export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261225040811_wake_memory_extraction_on_cloud_return",
+      "migration.sql",
+    ),
+  });
+};
+
 const TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261004003000_tree_parent_cycle_guard",
@@ -2747,20 +2760,26 @@ export const installPgliteModelRunBudgets = async (
       "ALTER TABLE legal_list_verification_runs",
     ),
   );
-  const counter = readMigrationStatements(
-    nodePath.join(
-      DRIZZLE_DIR,
-      "20261112203235_model_run_caps_owner",
-      "migration.sql",
-    ),
-  ).filter((statement) => {
-    const source = executableSql(statement);
-    return (
-      source.startsWith("CREATE FUNCTION maintain_model_run_budget") ||
-      source.startsWith("REVOKE ALL ON FUNCTION maintain_model_run_budget") ||
-      source.startsWith("CREATE TRIGGER")
-    );
-  });
+  const counter = [
+    "20261112203235_model_run_caps_owner",
+    "20261225020000_model_run_unqueued_start",
+  ]
+    .flatMap((migration) =>
+      readMigrationStatements(
+        nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+      ),
+    )
+    .filter((statement) => {
+      const source = executableSql(statement);
+      return (
+        source.startsWith("CREATE FUNCTION maintain_model_run_budget") ||
+        source.startsWith(
+          "CREATE OR REPLACE FUNCTION maintain_model_run_budget",
+        ) ||
+        source.startsWith("REVOKE ALL ON FUNCTION maintain_model_run_budget") ||
+        source.startsWith("CREATE TRIGGER")
+      );
+    });
   for (const statement of [...runConstraints, ...counter]) {
     await db.execute(sql.raw(statement));
   }

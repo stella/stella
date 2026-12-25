@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Pierwsza tabela stawek w sprawie jest domyślna.",
       "hourlyRate": "Stawka godzinowa",
       "logNonBillable": "Zapisz jako niepodlegający rozliczeniu",
-      "manageRateCards": "Zarządzaj cennikami",
       "noRateCards": "Brak cenników",
       "noRateEntries": "Brak wpisów stawek",
       "noRateFound": "Brak skonfigurowanej stawki",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Faktury tego sprzedawcy naliczają VAT. Wyłącz dla osoby zarejestrowanej, która ma numer VAT, ale nie jest czynnym podatnikiem.",
       "vatPayerRequiresVatId": "Podaj numer VAT, aby wystawiać faktury jako czynny podatnik VAT."
     },
-    "settingsTitle": "Rozliczenia",
     "split": {
       "addSplit": "Dodaj podział",
       "percentValue": "{value}%",
@@ -598,22 +596,38 @@
       "checkRate": "Sprawdź stawkę godzinową i walutę."
     },
     "timeReport": {
-      "billableHours": "Godziny podlegające rozliczeniu",
-      "billableShare": "Udział godzin podlegających rozliczeniu",
-      "change": "Zmiana: {value}",
-      "changePoints": "Zmiana w punktach procentowych: {value}",
+      "billableShare": "{share} do rozliczenia",
+      "buckets": {
+        "month": "Miesiące",
+        "week": "Tygodnie"
+      },
       "collapse": "Zwiń {name}",
-      "empty": "Rejestruj czas, aby wypełnić ten raport.",
+      "columns": "Podział czasu",
+      "comparison": {
+        "custom": {
+          "less": "{duration} mniej niż w poprzednich dniach",
+          "more": "{duration} więcej niż w poprzednich dniach"
+        },
+        "week": {
+          "less": "{duration} mniej niż w poprzednim tygodniu",
+          "more": "{duration} więcej niż w poprzednim tygodniu"
+        }
+      },
+      "empty": "W tym okresie nikt nie zarejestrował czasu.",
       "expand": "Rozwiń {name}",
+      "groupBy": "Grupuj czas według",
       "internal": "Wewnętrzne",
-      "pendingEntries": "Oczekuje na zatwierdzenie",
+      "notInvoiced": "jeszcze niezafakturowane",
       "period": "Okres",
-      "privacy": "Ten raport obejmuje tylko zarejestrowane wpisy czasu. Aktywność na komputerze pozostaje na każdym urządzeniu.",
+      "privacy": "Widoczny jest tylko zarejestrowany czas. Aktywność z aplikacji komputerowej pozostaje na komputerze każdej osoby.",
+      "recordedBy": "{count, plural, one {zarejestrowała # osoba} few {zarejestrowały # osoby} many {zarejestrowało # osób} other {zarejestrowało # osoby}}",
+      "review": "{count, plural, one {Sprawdź # oczekujący wpis} few {Sprawdź # oczekujące wpisy} many {Sprawdź # oczekujących wpisów} other {Sprawdź # oczekującego wpisu}}",
       "title": "Raport czasu zespołu",
       "tooLargeToLoad": "Ten raport jest zbyt duży, aby go wczytać. Skróć zakres albo pokaż tygodnie lub miesiące jako kolumny.",
       "tooManyCells": "Ten raport jest zbyt duży, aby go tu wyświetlić. Skróć zakres, pokaż tygodnie lub miesiące jako kolumny albo wyeksportuj go do CSV.",
       "total": "Razem",
-      "unbilledValue": "Nierozliczona wartość godzin podlegających rozliczeniu"
+      "waiting": "{count, plural, one {# wpis czeka na zatwierdzenie} few {# wpisy czekają na zatwierdzenie} many {# wpisów czeka na zatwierdzenie} other {# wpisu czeka na zatwierdzenie}}",
+      "waitingForOthers": "{count, plural, one {# wpis czeka na zatwierdzenie przez inną osobę} few {# wpisy czekają na zatwierdzenie przez inną osobę} many {# wpisów czeka na zatwierdzenie przez inną osobę} other {# wpisu czeka na zatwierdzenie przez inną osobę}}"
     },
     "timerActive": "Timer uruchomiony",
     "timesheets": "Karta czasu pracy",
@@ -624,19 +638,21 @@
       "addSlovakia": "Dodaj stawki dla Słowacji",
       "archiveConfirm": "Zarchiwizować tę stawkę VAT? Nie będzie już dostępna dla nowych dokumentów.",
       "code": "Kod stawki",
-      "current": "Bieżąca stawka",
-      "description": "Zarządzaj stawkami i okresami ich obowiązywania.",
+      "description": "Stawki VAT, których możesz używać na fakturach.",
       "edit": "Edytuj stawkę VAT",
-      "empty": "Brak stawek VAT.",
-      "future": "Przyszła stawka",
+      "empty": "Dodaj stawki stosowane w Twoim kraju albo wpisz własne.",
       "invalidPeriod": "Wybierz prawidłowe daty z końcem późniejszym niż początek.",
       "invalidRate": "Wprowadź nieujemną wartość procentową z najwyżej dwoma miejscami po przecinku.",
       "name": "Etykieta stawki",
-      "openEnded": "Bez daty końcowej",
       "overlap": "Okresy obowiązywania tego samego kodu stawki nie mogą się nakładać.",
-      "past": "Poprzednia stawka",
+      "period": {
+        "current": "Obowiązuje od {from}",
+        "ending": "Obowiązuje od {from}, od {to} już nie",
+        "future": "Zacznie obowiązywać {from}",
+        "past": "Od {to} już nie obowiązuje"
+      },
       "periodHelp": "Data początkowa jest włączona; data końcowa jest wyłączona. Pozostaw datę końcową pustą, aby okres był otwarty.",
-      "presetResult": "Dodano: {added}; pominięto: {skipped}.",
+      "presetResult": "{added, plural, one {Dodano # stawkę.} few {Dodano # stawki.} many {Dodano # stawek.} other {Dodano # stawki.}} {skipped, plural, =0 {} one {# już tu była.} few {# już tu były.} many {# już tu było.} other {# już tu było.}}",
       "rate": "Procent VAT",
       "title": "Stawki VAT",
       "validFrom": "Obowiązuje od",

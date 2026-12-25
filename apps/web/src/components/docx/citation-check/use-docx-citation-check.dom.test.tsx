@@ -21,7 +21,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { memberSessionFor } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsOptions } =

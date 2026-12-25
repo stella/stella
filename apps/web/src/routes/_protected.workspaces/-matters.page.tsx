@@ -68,11 +68,7 @@ import {
 } from "@/routes/_protected.workspaces/-utils";
 import { useConfigStore } from "@/stores/config-store";
 
-import {
-  MATTERS_CONTENT_CLASS,
-  MattersContentPending,
-  MattersPageShell,
-} from "./-matters.pending";
+import { MATTERS_CONTENT_CLASS, MattersPageShell } from "./-matters.pending";
 
 const routeApi = getRouteApi("/_protected/workspaces/");
 
@@ -111,7 +107,7 @@ const MattersContent = ({
   const locale = useFormattingLocale();
   const queryClient = useQueryClient();
   const status = routeApi.useSearch({ select: (s) => s.status });
-  const { data, isFetching } = useSuspenseQuery(
+  const { data } = useSuspenseQuery(
     workspacesRouteOptions(activeOrganizationId, status),
   );
   const canCreateMatter = usePermissions({ workspace: ["create"] });
@@ -123,25 +119,16 @@ const MattersContent = ({
   const navigate = useNavigate();
   const focusClient = routeApi.useSearch({ select: (s) => s.focusClient });
 
-  const {
-    sortKey,
-    sortDesc,
-    groupBy,
-    collapsedGroups,
-    filters,
-    hiddenColumns,
-    viewMode,
-  } = useConfigStore(
-    useShallow((s) => ({
-      sortKey: s.matters.sortKey,
-      sortDesc: s.matters.sortDesc,
-      groupBy: s.matters.groupBy,
-      collapsedGroups: s.matters.collapsedGroups,
-      filters: s.matters.filters,
-      hiddenColumns: s.matters.hiddenColumns,
-      viewMode: s.matters.viewMode,
-    })),
-  );
+  const { sortKey, sortDesc, groupBy, collapsedGroups, filters } =
+    useConfigStore(
+      useShallow((s) => ({
+        sortKey: s.matters.sortKey,
+        sortDesc: s.matters.sortDesc,
+        groupBy: s.matters.groupBy,
+        collapsedGroups: s.matters.collapsedGroups,
+        filters: s.matters.filters,
+      })),
+    );
 
   const [search, setSearch] = useState("");
   const [focusIndex, setFocusIndex] = useState(-1);
@@ -329,15 +316,6 @@ const MattersContent = ({
                 displayed={displayed}
                 focusIndex={focusIndex}
                 groups={groups}
-              />
-            );
-          }
-          if (workspaces.length === 0 && isFetching) {
-            // A refetch over no matters: the layout's placeholders, as while
-            // the page first loaded, not an empty page.
-            return (
-              <MattersContentPending
-                config={{ groupBy, hiddenColumns, sortDesc, sortKey, viewMode }}
               />
             );
           }

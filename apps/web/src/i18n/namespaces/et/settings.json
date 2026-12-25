@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Ekspordi tegevuslogi",
     "auditArchiveRequestNew": "Ekspordi tegevuslogi uuesti",
     "auditArchiveWorking": "Tegevuslogi arhiivi ettevalmistamine…",
-    "billingProfiles": "Arveldusprofiilid",
     "deleteDescription": "Kustutage see organisatsioon ja selle andmed jäädavalt. Seda toimingut ei saa tagasi võtta.",
     "deleteOrganization": "Kustuta organisatsioon",
     "deleteRefusedSubscription": "Sellel organisatsioonil on uuenev tellimus. Tühistage see esmalt jaotises Pakett ja kasutus, seejärel kustutage organisatsioon.",
@@ -39,6 +38,7 @@
     "organizationId": "Organisatsiooni ID",
     "organizationLeft": "Olete organisatsioonist lahkunud.",
     "planAndUsage": "Pakett ja kasutus",
+    "timeAndBilling": "Aeg ja arveldus",
     "toolsDescription": "Lubage või keelake sisseehitatud tööriistad kõigile selles organisatsioonis."
   },
   "appearance": {
@@ -1257,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Määrake aja ümardamine, muutmise tähtajad ja kuude lukustamine.",
-        "editWindow": "Muutmise tähtaeg (päevades)",
-        "editWindowHelp": "Null lubab muudatusi ainult töö tegemise kuupäeval.",
+        "editWindow": "Mitu päeva saab kannet veel muuta",
+        "editWindowHelp": "Arvestatakse töö tegemise päevast. Kui väärtus on 0, siis ainult samal päeval.",
         "invalidEditWindow": "Sisestage päevade arv täisarvuna, null või rohkem.",
         "invalidLockedMonth": "Valige juba lõppenud kuu.",
         "invalidMinimumUnit": "Valige ajaühik, mis jagab 60 minutit jäägita.",
-        "lockedThrough": "Lukustatud kuni",
-        "lockedThroughHelp": "Selle kuu ja varasemate kuude kandeid ei saa muuta.",
-        "minimumUnit": "Väikseim ajaühik",
-        "minimumUnitHelp": "Aega arveldatakse selle minutite arvu kordsetena.",
-        "narrativeRequired": "Nõua selgitust",
-        "title": "Ajaarvestuse reeglid"
+        "lockedThrough": "Sulge kõik kuud kuni (kaasa arvatud)",
+        "lockedThroughHelp": "Suletud kuusse kirja pandud aega ei saa keegi muuta.",
+        "minimumUnit": "Ümarda aeg üles ühikuni",
+        "minimumUnitHelp": "Iga kanne arveldatakse selle pikkusega ühikute kaupa.",
+        "narrativeRequired": "Nõua kirjeldust",
+        "narrativeRequiredHelp": "Kande salvestamiseks tuleb kirjutada, mida tehti.",
+        "title": "Ajaarvestus"
       },
       "timeZone": {
         "description": "Lukustatud kuud, arvete kuupäevad ja tähtajaline töö järgivad selle ajavööndi kalendripäeva. Kuni ühtegi pole valitud, määrab selle peamine jurisdiktsioon: Tšehhi ja Slovakkia puhul Europe/Prague, muidu UTC.",

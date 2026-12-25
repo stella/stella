@@ -111,6 +111,8 @@ type NextSessionTokenInput = {
   userId: string;
   sessionToken: string;
   contentSha256Hex: string;
+  /** What the request said its bytes contain, exactly as sent. */
+  suggestions?: string | undefined;
 };
 
 /**
@@ -125,6 +127,7 @@ export const nextDesktopEditSessionToken = ({
   userId,
   sessionToken,
   contentSha256Hex,
+  suggestions,
 }: NextSessionTokenInput): string => {
   requireSessionCredentialIssuer("desktopEdit", { userId });
   const hmac = createHmac(
@@ -137,6 +140,7 @@ export const nextDesktopEditSessionToken = ({
     userId,
     sessionToken,
     contentSha256Hex,
+    ...(suggestions === undefined ? [] : [suggestions]),
   ]) {
     const bytes = Buffer.from(part, "utf-8");
     const length = Buffer.alloc(4);
@@ -162,7 +166,11 @@ export const matchCheckpointToken = (
   {
     sessionToken,
     contentSha256Hex,
-  }: Pick<NextSessionTokenInput, "sessionToken" | "contentSha256Hex">,
+    suggestions,
+  }: Pick<
+    NextSessionTokenInput,
+    "sessionToken" | "contentSha256Hex" | "suggestions"
+  >,
 ):
   | { type: "current" }
   | { type: "replay"; rotatedSessionToken: string }
@@ -183,6 +191,7 @@ export const matchCheckpointToken = (
     userId: session.createdBy,
     sessionToken,
     contentSha256Hex,
+    suggestions,
   });
   return sameSessionTokenHash(
     session.sessionTokenHash,
@@ -304,7 +313,10 @@ export const authorizeDesktopEditCheckpointReplay = async (
 type SessionAuthority = { sessionId: SafeId<"desktopEditSession"> } & (
   | { type: "client"; tokenHash: string }
   | { type: "expiry"; tokenHash: string; cutoff: Date }
-  | { type: "replay"; sessionToken: string; contentSha256Hex: string }
+  | ({ type: "replay" } & Pick<
+      NextSessionTokenInput,
+      "sessionToken" | "contentSha256Hex" | "suggestions"
+    >)
 );
 
 const holdsSessionToken = (

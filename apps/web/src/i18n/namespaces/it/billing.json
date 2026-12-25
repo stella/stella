@@ -475,7 +475,6 @@
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
       "logNonBillable": "Registra come non fatturabile",
-      "manageRateCards": "Gestisci listini tariffe",
       "noRateCards": "Ancora nessun listino tariffe",
       "noRateEntries": "Ancora nessuna voce tariffaria",
       "noRateFound": "Nessuna tariffa configurata",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Le fatture di questo emittente applicano l’IVA. Disattiva per un soggetto registrato che ha una partita IVA ma non è soggetto passivo IVA.",
       "vatPayerRequiresVatId": "Inserisci la partita IVA per emettere fatture come soggetto passivo IVA."
     },
-    "settingsTitle": "Fatturazione",
     "split": {
       "addSplit": "Aggiungi suddivisione",
       "percentValue": "{value}%",
@@ -598,22 +596,38 @@
       "checkRate": "Controlla la tariffa oraria e la valuta."
     },
     "timeReport": {
-      "billableHours": "Ore fatturabili",
-      "billableShare": "Quota fatturabile",
-      "change": "Variazione: {value}",
-      "changePoints": "Variazione in punti percentuali: {value}",
+      "billableShare": "{share} fatturabile",
+      "buckets": {
+        "month": "Mesi",
+        "week": "Settimane"
+      },
       "collapse": "Comprimi {name}",
-      "empty": "Registra del tempo per popolare questo report.",
+      "columns": "Mostra il tempo per",
+      "comparison": {
+        "custom": {
+          "less": "{duration} in meno rispetto ai giorni precedenti",
+          "more": "{duration} in più rispetto ai giorni precedenti"
+        },
+        "week": {
+          "less": "{duration} in meno rispetto alla settimana precedente",
+          "more": "{duration} in più rispetto alla settimana precedente"
+        }
+      },
+      "empty": "Nessuno ha registrato tempo in questo periodo.",
       "expand": "Espandi {name}",
+      "groupBy": "Raggruppa il tempo per",
       "internal": "Interno",
-      "pendingEntries": "In attesa di approvazione",
+      "notInvoiced": "non ancora fatturato",
       "period": "Periodo",
-      "privacy": "Questo report usa solo le registrazioni del tempo salvate. L’attività sul desktop resta su ciascun dispositivo.",
+      "privacy": "Viene mostrato solo il tempo registrato. L’attività dell’app desktop resta sul computer di ciascuna persona.",
+      "recordedBy": "{count, plural, one {registrato da # persona} many {registrato da # persone} other {registrato da # persone}}",
+      "review": "{count, plural, one {Controlla # registrazione in attesa} many {Controlla # registrazioni in attesa} other {Controlla # registrazioni in attesa}}",
       "title": "Report del tempo del team",
       "tooLargeToLoad": "Questo report è troppo grande per essere caricato. Riduci l’intervallo o mostra settimane o mesi come colonne.",
       "tooManyCells": "Questo report è troppo grande per essere mostrato qui. Riduci l’intervallo o mostra settimane o mesi come colonne, oppure esportalo in CSV.",
       "total": "Totale",
-      "unbilledValue": "Valore fatturabile non fatturato"
+      "waiting": "{count, plural, one {# registrazione attende l’approvazione} many {# registrazioni attendono l’approvazione} other {# registrazioni attendono l’approvazione}}",
+      "waitingForOthers": "{count, plural, one {# registrazione attende l’approvazione di un’altra persona} many {# registrazioni attendono l’approvazione di un’altra persona} other {# registrazioni attendono l’approvazione di un’altra persona}}"
     },
     "timerActive": "Timer in corso",
     "timesheets": "Timesheet",
@@ -624,19 +638,21 @@
       "addSlovakia": "Aggiungi aliquote per la Slovacchia",
       "archiveConfirm": "Archiviare questa aliquota IVA? Non sarà più disponibile per i nuovi documenti.",
       "code": "Codice aliquota",
-      "current": "Aliquota corrente",
-      "description": "Gestisci le aliquote e i relativi periodi di validità.",
+      "description": "Le aliquote IVA che puoi applicare in fattura.",
       "edit": "Modifica aliquota IVA",
-      "empty": "Nessuna aliquota IVA.",
-      "future": "Aliquota futura",
+      "empty": "Aggiungi le aliquote in uso nel tuo Paese o inserisci le tue.",
       "invalidPeriod": "Scegli date valide, con la fine successiva all’inizio.",
       "invalidRate": "Inserisci una percentuale non negativa con al massimo due cifre decimali.",
       "name": "Etichetta aliquota",
-      "openEnded": "Nessuna data di fine",
       "overlap": "I periodi di validità dello stesso codice aliquota non possono sovrapporsi.",
-      "past": "Aliquota passata",
+      "period": {
+        "current": "In vigore dal giorno {from}",
+        "ending": "In vigore dal giorno {from}, non più dal giorno {to}",
+        "future": "Entra in vigore il giorno {from}",
+        "past": "Non più in vigore dal giorno {to}"
+      },
       "periodHelp": "La data di inizio è inclusa; la data di fine è esclusa. Lascia vuota la data di fine per un periodo aperto.",
-      "presetResult": "Aggiunte: {added}; saltate: {skipped}.",
+      "presetResult": "{added, plural, one {# aliquota aggiunta.} many {# aliquote aggiunte.} other {# aliquote aggiunte.}} {skipped, plural, =0 {} one {# era già presente.} many {# erano già presenti.} other {# erano già presenti.}}",
       "rate": "Percentuale IVA",
       "title": "Aliquote IVA",
       "validFrom": "Valida dal",

@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Accetta modifica",
       "acceptFinding": "Accetta rilievo",
+      "acceptedInDraft": "Accettato in una bozza, non ancora completata",
+      "acceptedInOthersDraft": "Accettato nella bozza di un’altra persona, non ancora completata",
       "addNote": "Aggiungi commento per la controparte",
       "addNotePlaceholder": "Ciò che la controparte deve vedere",
       "addNoteSubmit": "Aggiungi commento",
@@ -729,6 +731,7 @@
       "checks": "Verifiche:",
       "commentFailed": "Non è stato possibile aggiungere il commento",
       "completePositionIssues": "Inserisci una questione per ogni posizione selezionata.",
+      "continueDraft": "Continua a modificare",
       "decidedCount": "{count, number} decise",
       "decision": "Decisione",
       "decisionFailed": "Non è stato possibile registrare la tua decisione",

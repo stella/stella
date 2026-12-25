@@ -255,6 +255,21 @@ describe("skill proposal review", () => {
     });
   });
 
+  test("a member who may read the skill but not manage it cannot decide a proposal", async () => {
+    const proposed = await seedProposal("proposed");
+    const before = await readState(proposed);
+
+    for (const decision of ["accepted", "rejected", "scheduled"] as const) {
+      const refused = await review(proposed, decision, otherMember());
+
+      expect(handlerFailure(refused)).toMatchObject({
+        code: 403,
+        message: "Forbidden",
+      });
+    }
+    expect(await readState(proposed)).toEqual(before);
+  });
+
   test("an author who manages the skill may still reject their own proposal", async () => {
     const proposed = await seedProposal("proposed", ids.userAdmin);
 

@@ -475,7 +475,6 @@
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
       "logNonBillable": "Log as non-billable",
-      "manageRateCards": "Manage rate cards",
       "noRateCards": "No rate cards yet",
       "noRateEntries": "No rate entries yet",
       "noRateFound": "No rate configured",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Invoices from this seller charge VAT. Turn off for a registered person who has a VAT ID but is not a VAT payer.",
       "vatPayerRequiresVatId": "Enter the VAT ID to issue invoices as a VAT payer."
     },
-    "settingsTitle": "Billing",
     "split": {
       "addSplit": "Add split",
       "percentValue": "{value}%",
@@ -598,22 +596,38 @@
       "checkRate": "Check the hourly rate and currency."
     },
     "timeReport": {
-      "billableHours": "Billable hours",
-      "billableShare": "Billable share",
-      "change": "Change: {value}",
-      "changePoints": "Change in percentage points: {value}",
+      "billableShare": "{share} billable",
+      "buckets": {
+        "month": "Months",
+        "week": "Weeks"
+      },
       "collapse": "Collapse {name}",
-      "empty": "Record time to fill this report.",
+      "columns": "Show time by",
+      "comparison": {
+        "custom": {
+          "less": "{duration} less than in the days before",
+          "more": "{duration} more than in the days before"
+        },
+        "week": {
+          "less": "{duration} less than the week before",
+          "more": "{duration} more than the week before"
+        }
+      },
+      "empty": "Nobody has recorded time in this period.",
       "expand": "Expand {name}",
+      "groupBy": "Group time by",
       "internal": "Internal",
-      "pendingEntries": "Awaiting approval",
+      "notInvoiced": "not invoiced yet",
       "period": "Period",
-      "privacy": "This report uses recorded time entries only. Desktop activity stays on each device.",
+      "privacy": "Only recorded time is shown. Activity from the desktop app stays on each person's computer.",
+      "recordedBy": "{count, plural, one {recorded by # person} other {recorded by # people}}",
+      "review": "{count, plural, one {Review # waiting entry} other {Review # waiting entries}}",
       "title": "Team time report",
       "tooLargeToLoad": "This report is too large to load. Shorten the range or show weeks or months as columns.",
       "tooManyCells": "This report is too large to show here. Shorten the range or show weeks or months as columns, or export it as CSV.",
       "total": "Total",
-      "unbilledValue": "Unbilled billable value"
+      "waiting": "{count, plural, one {# entry waits for approval} other {# entries wait for approval}}",
+      "waitingForOthers": "{count, plural, one {# entry waits for someone else's approval} other {# entries wait for someone else's approval}}"
     },
     "timerActive": "Timer running",
     "timesheets": "Timesheets",
@@ -624,19 +638,21 @@
       "addSlovakia": "Add rates for Slovakia",
       "archiveConfirm": "Archive this VAT rate? It will no longer be available for new documents.",
       "code": "Rate code",
-      "current": "Current rate",
-      "description": "Manage rates and their validity periods.",
+      "description": "The VAT rates you can put on an invoice.",
       "edit": "Edit VAT rate",
-      "empty": "No VAT rates.",
-      "future": "Upcoming rate",
+      "empty": "Add the usual rates for your country, or write your own.",
       "invalidPeriod": "Choose valid dates with the end after the start.",
       "invalidRate": "Enter a non-negative percentage with at most two decimal places.",
       "name": "Rate label",
-      "openEnded": "No end date",
       "overlap": "Validity periods for the same rate code cannot overlap.",
-      "past": "Past rate",
+      "period": {
+        "current": "In use since {from}",
+        "ending": "In use from {from}, no longer from {to}",
+        "future": "Starts on {from}",
+        "past": "Not used since {to}"
+      },
       "periodHelp": "The start date is included; the end date is excluded. Leave the end date blank for an open period.",
-      "presetResult": "Added {added}; skipped {skipped}.",
+      "presetResult": "{added, plural, one {# rate added.} other {# rates added.}} {skipped, plural, =0 {} one {# was already here.} other {# were already here.}}",
       "rate": "VAT percentage",
       "title": "VAT rates",
       "validFrom": "Valid since",

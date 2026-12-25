@@ -299,7 +299,9 @@ export const REQUEST_RETRY_AFTER_MAX_MS = 120_000;
 export const BACKGROUND_RETRY_AFTER_MAX_MS = 60 * 60 * 1000;
 
 /** One request's failure, which leaves the call's other requests as they are. */
-type GraphRequestError = HandlerError<400 | 403 | 404 | 409 | 413 | 429 | 502>;
+export type GraphRequestError = HandlerError<
+  400 | 403 | 404 | 409 | 413 | 429 | 502
+>;
 
 export type SharepointGraphError = GraphAccessRefused | GraphRequestError;
 

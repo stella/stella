@@ -170,6 +170,7 @@ export const createSuggestThreadTitle = ({
         metering: ownedActionMetering({
           metering: { actionType: "chat", modelTask: "short-text" },
           ...orgAISettings,
+          storedChat: messageWindow.sendMode,
         }),
         organizationId: session.activeOrganizationId,
         orgAIConfig: orgAISettings.orgAIConfig,
@@ -243,6 +244,7 @@ export const createSuggestThreadTitle = ({
                           admission: modelAdmission,
                           orgAIConfig: checked.orgAIConfig,
                           orgAIConfigStatus: checked.orgAIConfigStatus,
+                          storedChat: checked.messageWindow.sendMode,
                           managedAIResidency: checked.managedAIResidency,
                           prompt: buildThreadTitlePrompt(titleMessages),
                           task: "short-text",

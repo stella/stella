@@ -19,7 +19,8 @@ const { AuthenticatedUserProvider } =
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { BlueprintGallerySheet } = await import("./blueprint-gallery-sheet");
 
 const user = {

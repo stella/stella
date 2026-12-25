@@ -10,7 +10,7 @@ import {
 import type { SessionChange } from "@/lib/account/session-signal";
 import { releaseUserStorage } from "@/lib/account/user-scoped-storage";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { rootKeys } from "@/lib/auth-queries";
+import { rootKeys } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 

@@ -45,8 +45,10 @@ type LawHomeShellProps = {
   /** The entry box under the greeting. */
   entry: ReactNode;
   topCourts: LawHomeColumn;
-  signals: LawHomeColumn;
-  /** The recent searches column, a whole section: it owns its controls. */
+  /** Null where nothing in the law has moved: the others take its width. */
+  signals: LawHomeColumn | null;
+  /** The recent searches column, a whole section: it owns its controls. Null
+   *  before the first search: the others take its width. */
   recent: ReactNode;
 };
 
@@ -77,7 +79,9 @@ export const LawHomeShell = ({
     <LandingSection heading={topCourts.heading}>
       {topCourts.rows}
     </LandingSection>
-    <LandingSection heading={signals.heading}>{signals.rows}</LandingSection>
+    {signals === null ? null : (
+      <LandingSection heading={signals.heading}>{signals.rows}</LandingSection>
+    )}
     {recent}
   </LandingLayout>
 );

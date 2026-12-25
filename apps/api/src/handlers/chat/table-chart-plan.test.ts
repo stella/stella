@@ -4,13 +4,14 @@ import * as v from "valibot";
 
 import {
   TABLE_CHART_LIMITS,
-  tableChartRequestSchema,
+  tableChartTableSchema,
 } from "@stll/api-contract/table-chart";
 
 import { planTableChart } from "@/api/handlers/chat/table-chart-plan";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
+import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { refusedByCloud } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
@@ -91,6 +92,7 @@ const planned = async (options: Parameters<typeof planTableChart>[0]) =>
 const plan = async (decide: TableChartDecisionCaller) =>
   await planned({
     completion: cloudOnlyCompletionDeps(),
+    storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
     table,
     decide,
     decisionOptions: {
@@ -173,6 +175,7 @@ describe("table chart decisions", () => {
     expect(
       await planned({
         completion: cloudOnlyCompletionDeps(),
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
         decisionOptions: {
@@ -188,6 +191,7 @@ describe("table chart decisions", () => {
     let calls = 0;
     const result = await planned({
       completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table: {
         headers: ["Situace", "Následek"],
         rows: [
@@ -227,6 +231,7 @@ describe("table chart decisions", () => {
     );
     const result = await planTableChart({
       completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table,
       decide: async () => await Promise.resolve(Result.err(refusal)),
       decisionOptions: {
@@ -244,6 +249,7 @@ describe("table chart decisions", () => {
     const controller = new AbortController();
     const result = await planned({
       completion: cloudOnlyCompletionDeps(),
+      storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table,
       decisionOptions: {
         orgAIConfig: null,
@@ -276,15 +282,16 @@ describe("table chart decisions", () => {
           index === 0 ? "1" : cell.repeat(80),
         );
         const candidate = { headers, rows: [...rows, row] };
-        if (!v.safeParse(tableChartRequestSchema, candidate).success) {
+        if (!v.safeParse(tableChartTableSchema, candidate).success) {
           break;
         }
         rows.push(row);
       }
-      const bounded = v.parse(tableChartRequestSchema, { headers, rows });
+      const bounded = v.parse(tableChartTableSchema, { headers, rows });
       let decided = false;
       await planned({
         completion: cloudOnlyCompletionDeps(),
+        storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
         table: bounded,
         decisionOptions: {
           orgAIConfig: null,

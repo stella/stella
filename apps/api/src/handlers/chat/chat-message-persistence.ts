@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -108,9 +108,10 @@ import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbel
 import {
   expandThreadDataScopeOnTx,
   reviseThreadDataScopeOnTx,
+  type ThreadDataScopeRevision,
 } from "@/api/lib/chat/data-scope";
-import type { ThreadDataScopeRevision } from "@/api/lib/chat/data-scope";
 import { joinChatRefContexts } from "@/api/lib/chat/ref-token";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import { lockedChatThreadContextModeOnTx } from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesAdded,
@@ -1588,7 +1589,10 @@ type AcceptedMessageClaim = ChatTurnWrites & {
 /** How accepting a message ended under the thread lock. */
 type AcceptedMessageClaimOutcome = Result<
   AcceptedMessageClaim,
-  HandlerError<404 | 409> | ChatCommandReplayedError | SafeDbError
+  | HandlerError<404 | 409>
+  | ChatCommandReplayedError
+  | ServerStartedTurnPlaceChangedError
+  | SafeDbError
 >;
 
 const CHAT_TURN_REFUSAL_MESSAGE = {
@@ -1626,6 +1630,14 @@ const MEMBER_MESSAGE_REFUSAL = {
   { code: string; message: string }
 >;
 
+/**
+ * Lock-time acceptance found that the thread moved to a different run target
+ * since a server-started turn was prepared.
+ */
+export class ServerStartedTurnPlaceChangedError extends TaggedError(
+  "ServerStartedTurnPlaceChangedError",
+)<{ readonly message: string }> {}
+
 /** What a server-started turn names is no longer the server's to send. */
 const serverStartedTurnNotDue = (): HandlerError<409> =>
   new HandlerError({
@@ -1633,6 +1645,71 @@ const serverStartedTurnNotDue = (): HandlerError<409> =>
     code: CHAT_QUEUE_ERROR_CODE.notDue,
     message: "The turn the server would start is no longer due",
   });
+
+type ServerStartedTurnPlaceCheck = "same-place" | "moved" | "thread-gone";
+
+/**
+ * A server-started turn that took its place from the thread must still match
+ * where the thread runs under the lock: if the member moved it since
+ * preparation, leave the message queued and let the drain try again.
+ */
+const checkServerStartedTurnPlaceOnTx = async ({
+  source,
+  threadId,
+  tx,
+}: {
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<ServerStartedTurnPlaceCheck> => {
+  if (source.type === "member") {
+    return "same-place";
+  }
+  const lockedThread = await tx.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+  });
+  if (lockedThread === undefined) {
+    return "thread-gone";
+  }
+  return source.placement.matchesThread(chatRunTargetOf(lockedThread))
+    ? "same-place"
+    : "moved";
+};
+
+const requireServerStartedTurnPlaceOnTx = async ({
+  source,
+  threadId,
+  tx,
+}: {
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<
+  Result<void, HandlerError<404> | ServerStartedTurnPlaceChangedError>
+> => {
+  const placeCheck = await checkServerStartedTurnPlaceOnTx({
+    source,
+    threadId,
+    tx,
+  });
+  switch (placeCheck) {
+    case "same-place":
+      return Result.ok();
+    case "thread-gone":
+      return Result.err(chatThreadNotFound());
+    case "moved":
+      return Result.err(
+        new ServerStartedTurnPlaceChangedError({
+          message:
+            "The chat moved to a different place before the turn was accepted",
+        }),
+      );
+    default:
+      placeCheck satisfies never;
+      return panic("Unhandled server-started turn place check");
+  }
+};
 
 /**
  * A member's own turn releases the thread's held queue: it is the member's
@@ -1646,11 +1723,13 @@ const takeTurnSourceOnTx = async ({
   source,
   threadId,
   tx,
+  userMessageId,
 }: {
   placement: ChatMemberMessagePlacement;
   source: ChatTurnSource;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
+  userMessageId: SafeId<"chatMessage">;
 }): Promise<
   "taken" | "not-due" | Exclude<MemberMessageAdmission, "admitted">
 > => {
@@ -1660,7 +1739,11 @@ const takeTurnSourceOnTx = async ({
         await releaseChatQueueOnTx({ threadId, tx });
         return "taken";
       }
-      const admission = await admitMemberMessageOnTx({ threadId, tx });
+      const admission = await admitMemberMessageOnTx({
+        messageId: userMessageId,
+        threadId,
+        tx,
+      });
       return admission === "admitted" ? "taken" : admission;
     }
     case "queue":
@@ -1679,6 +1762,57 @@ const takeTurnSourceOnTx = async ({
     default:
       source satisfies never;
       return panic("Unhandled chat turn source");
+  }
+};
+
+const claimTurnSourceOnTx = async ({
+  command,
+  placement,
+  source,
+  threadId,
+  tx,
+  userMessageId,
+}: {
+  command: ChatCommand | undefined;
+  placement: ChatMemberMessagePlacement;
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userMessageId: SafeId<"chatMessage">;
+}): Promise<Result<void, HandlerError<409> | ChatCommandReplayedError>> => {
+  const taken = await takeTurnSourceOnTx({
+    placement,
+    source,
+    threadId,
+    tx,
+    userMessageId,
+  });
+  if (taken !== "taken" && command !== undefined) {
+    const replayed = await chatCommandReceiptOutcomeOnTx({
+      command,
+      threadId,
+      tx,
+    });
+    if (replayed !== undefined) {
+      return Result.err(replayed);
+    }
+  }
+  switch (taken) {
+    case "taken":
+      return Result.ok();
+    case "not-due":
+      return Result.err(serverStartedTurnNotDue());
+    case "turn-awaiting-member":
+    case "queued-ahead":
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          ...MEMBER_MESSAGE_REFUSAL[taken],
+        }),
+      );
+    default:
+      taken satisfies never;
+      return panic("Unhandled turn source");
   }
 };
 
@@ -1704,7 +1838,10 @@ export const persistAcceptedMessageWithClaim = async ({
 }: PersistAcceptedMessageWithClaimProps): Promise<
   Result<
     AcceptedMessageClaim,
-    HandlerError | ChatCommandReplayedError | SafeDbError
+    | HandlerError
+    | ChatCommandReplayedError
+    | ServerStartedTurnPlaceChangedError
+    | SafeDbError
   >
 > => {
   const result = await withChatRunPings(
@@ -1789,34 +1926,24 @@ export const persistAcceptedMessageWithClaim = async ({
             (await receipted()) ?? refuseTurn("history-changed"),
           );
         }
-        const taken = await takeTurnSourceOnTx({
-          placement: placement.type,
+        const place = await requireServerStartedTurnPlaceOnTx({
           source: turnAcceptance.source,
           threadId: turnAcceptance.threadId,
           tx,
         });
-        if (taken !== "taken") {
-          const replayed = await receipted();
-          if (replayed !== undefined) {
-            return Result.err(replayed);
-          }
+        if (Result.isError(place)) {
+          return place;
         }
-        switch (taken) {
-          case "taken":
-            break;
-          case "not-due":
-            return Result.err(serverStartedTurnNotDue());
-          case "turn-awaiting-member":
-          case "queued-ahead":
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                ...MEMBER_MESSAGE_REFUSAL[taken],
-              }),
-            );
-          default:
-            taken satisfies never;
-            return panic("Unhandled turn source");
+        const taken = await claimTurnSourceOnTx({
+          command,
+          placement: placement.type,
+          source: turnAcceptance.source,
+          threadId: turnAcceptance.threadId,
+          tx,
+          userMessageId: turnAcceptance.userMessageId,
+        });
+        if (Result.isError(taken)) {
+          return taken;
         }
         const { recordAuditEvent, threadId, userId, workspaceId } =
           persistenceProps;

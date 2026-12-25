@@ -179,6 +179,7 @@ const pendingDocxSuggestionRow = (
     appliedMode: null,
     createdAt: server.createdAt,
     origin: suggestion.origin,
+    draftHolder: null,
   };
 };
 

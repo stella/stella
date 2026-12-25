@@ -45,7 +45,7 @@ Object.assign(document, {
 const React = await import("react");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider, useTranslations } = await import("use-intl");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
@@ -102,6 +102,8 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
+const { hasMarkdownDraft, keepMarkdownDraft, markdownDraft } =
+  await import("./markdown-drafts");
 const { useMarkdownFileDraft } = await import("./use-markdown-file-draft");
 const { MarkdownFileViewer, MarkdownDraftActions } =
   await import("./markdown-file-viewer");
@@ -125,7 +127,6 @@ const fileTab: FileTab = {
 };
 
 const Panel = ({ tab }: { tab: FileTab }) => {
-  const [hidden, setHidden] = React.useState(false);
   const t = useTranslations();
   const draft = useMarkdownFileDraft({
     tab,
@@ -135,12 +136,7 @@ const Panel = ({ tab }: { tab: FileTab }) => {
   const rename = useRenameEntity();
   return (
     <>
-      {!hidden && (
-        <MarkdownFileViewer draft={draft} readOnly={false} tabId={tab.id} />
-      )}
-      <button type="button" onClick={() => setHidden(!hidden)}>
-        {t("common.close")}
-      </button>
+      <MarkdownFileViewer draft={draft} readOnly={false} tabId={tab.id} />
       <MarkdownDraftActions draft={draft} />
       <button
         type="button"
@@ -158,11 +154,20 @@ const Panel = ({ tab }: { tab: FileTab }) => {
   );
 };
 const Inspector = () => {
+  const t = useTranslations();
+  const [hidden, setHidden] = React.useState(false);
   const tab = useInspectorTabsStore((state) => state.tabs.at(0));
   if (tab?.type !== "pdf") {
     throw new TypeError("Expected a file tab");
   }
-  return <Panel key={tab.renderId ?? tab.id} tab={tab} />;
+  return (
+    <>
+      <button type="button" onClick={() => setHidden(!hidden)}>
+        {t("common.close")}
+      </button>
+      {!hidden && <Panel key={tab.renderId ?? tab.id} tab={tab} />}
+    </>
+  );
 };
 
 const mount = async () => {
@@ -585,7 +590,7 @@ test("editor resets are fixed points for source and pending notifications", asyn
   );
 });
 
-test("a hidden and reopened viewer shows and saves the unsaved draft", async () => {
+test("a closed and reopened panel shows and saves the unsaved draft", async () => {
   const view = await mount();
   edit(view.container, "Draft B");
   await advance(400);
@@ -599,4 +604,54 @@ test("a hidden and reopened viewer shows and saves the unsaved draft", async () 
   await startTransport();
   restoreRealTimersWithPendingRequest();
   expect(await requests.at(0)?.file.text()).toBe("Draft B");
+});
+
+test("a panel mounted again during the upload cannot save a second time", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(
+    view.getByRole("button", { name: "Save" }).getAttribute("aria-disabled"),
+  ).toBe("true");
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await advance(1);
+  await advance(1);
+  await advance(1);
+  expect(requests).toHaveLength(1);
+  restoreRealTimersWithPendingRequest();
+  await publish(view.client);
+  expect(hasMarkdownDraft("field")).toBe(false);
+});
+
+test("text typed during the upload stays unsaved over the new version", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  act(() => keepMarkdownDraft("field", "Draft C"));
+  restoreRealTimersWithPendingRequest();
+  await publish(view.client);
+  expect(hasMarkdownDraft("field")).toBe(false);
+  expect(markdownDraft("next-field")).toBe("Draft C");
+});
+
+test("a save without a connection is sent at once instead of waiting", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  onlineManager.setOnline(false);
+  try {
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await startTransport();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  restoreRealTimersWithPendingRequest();
 });

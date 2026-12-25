@@ -30,7 +30,6 @@ import {
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { adoptChatLocalRun } from "@/api/handlers/chat/local-run-plan";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
-import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
 import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   produceChatTurn,
@@ -38,7 +37,7 @@ import {
 } from "@/api/handlers/chat/stream-chat";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
-import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
+import { computerSideModels } from "@/api/handlers/chat/turn-place";
 import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
@@ -110,28 +109,24 @@ type ChatTurnAdoptionDependencies = {
 
 /** The steps a completed turn's follow-ups take, as the send path takes them. */
 type AdoptedTurnFollowUpSteps = {
-  markCompactionDue: typeof markChatCompactionDue;
   generateTitle: typeof generateThreadTitle;
 };
 
 const ADOPTED_TURN_FOLLOW_UP_STEPS = {
-  markCompactionDue: markChatCompactionDue,
   generateTitle: generateThreadTitle,
 } as const satisfies AdoptedTurnFollowUpSteps;
 
 /**
  * What a completed turn runs once settled, for a turn a task adopted, as the
  * send that started it would have (`runCompletedTurnFollowUps`), from the
- * turn's rows instead of that send's request: compaction marked due when the
- * thread's window crosses its trigger, and a title for a thread this turn
- * opened. Neither touches the settled turn; an anonymized turn runs neither.
+ * turn's rows instead of that send's request: a title for a thread this turn
+ * opened. It does not touch the settled turn; an anonymized turn runs none.
  */
 const runAdoptedTurnFollowUps = async ({
   caller,
   context,
-  followUps: { messagesAfterAssistantPersist, resolvedResponseMessage },
+  followUps: { resolvedResponseMessage },
   flushSearchRepairs,
-  modelTier,
   run,
   steps,
 }: {
@@ -139,7 +134,6 @@ const runAdoptedTurnFollowUps = async ({
   context: StreamedTurnSettlementContext;
   followUps: CompletedTurnFollowUps;
   flushSearchRepairs: ChatTurnAdoptionDependencies["flushSearchRepairs"];
-  modelTier: Parameters<typeof markChatCompactionDue>[0]["modelTier"];
   run: ChatTurnRun;
   steps: AdoptedTurnFollowUpSteps;
 }): Promise<void> => {
@@ -151,8 +145,6 @@ const runAdoptedTurnFollowUps = async ({
     (
       await tx
         .select({
-          chatModel: chatThreads.chatModel,
-          chatReasoningEffort: chatThreads.chatReasoningEffort,
           titleSource: chatThreads.titleSource,
         })
         .from(chatThreads)
@@ -168,28 +160,9 @@ const runAdoptedTurnFollowUps = async ({
     return;
   }
   const thread = read.value;
-  // A thread deleted since the turn settled needs neither.
+  // A thread deleted since the turn settled needs none.
   if (thread === undefined) {
     return;
-  }
-  // The turn's answer is stored: settings that name no model, or a budget
-  // that is spent, leave out only what stella's models would have done.
-  const sideModels = await admitChatSideModels({
-    organizationId: caller.session.activeOrganizationId,
-    safeDb: caller.safeDb,
-    settings: await caller.getOrgAISettings(),
-    thread,
-    userId,
-  });
-  if (messagesAfterAssistantPersist !== null) {
-    await steps.markCompactionDue({
-      messages: messagesAfterAssistantPersist,
-      modelTier,
-      organizationId: caller.session.activeOrganizationId,
-      safeDb: caller.safeDb,
-      sideModels,
-      threadId,
-    });
   }
   // The send that opened the thread titles it once its first turn
   // completes; the first turn is the only member's message so far.
@@ -202,6 +175,8 @@ const runAdoptedTurnFollowUps = async ({
   ) {
     return;
   }
+  // An adopted turn reads on a run on the member's computer.
+  const { orgAIConfigStatus } = await caller.getOrgAISettings();
   const title = async () =>
     await steps.generateTitle({
       flushSearchRepairs,
@@ -211,7 +186,7 @@ const runAdoptedTurnFollowUps = async ({
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
       organizationStateDb: caller.scopedDb,
-      sideModels,
+      sideModels: computerSideModels(orgAIConfigStatus),
       threadId,
       threadWorkspaceId: workspaceId,
       userId,
@@ -558,6 +533,7 @@ const adoptChatTurn = async ({
       resume: undefined,
       abortSignal: run.control.abortController.signal,
       handOverSignal: run.control.handOverSignal,
+      historyTrimmed: false,
     }),
     run,
     safeDb: caller.safeDb,
@@ -608,7 +584,6 @@ const adoptChatTurn = async ({
             context,
             followUps,
             flushSearchRepairs: dependencies.flushSearchRepairs,
-            modelTier: admission.modelAdmission.modelTier,
             run,
             steps: dependencies.followUps ?? ADOPTED_TURN_FOLLOW_UP_STEPS,
           }),

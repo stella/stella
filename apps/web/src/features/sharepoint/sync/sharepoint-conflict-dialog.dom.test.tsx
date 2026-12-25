@@ -5,6 +5,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_DESTINATION,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
   SHAREPOINT_SYNC_CONFLICT_DECISION,
@@ -604,6 +605,7 @@ const mountEditorNotice = (status: string) => {
             seenAt: "2026-12-01T09:00:00Z",
             observedAt: "2026-12-07T09:00:00Z",
             failureCode: null,
+            lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
           },
         });
       }

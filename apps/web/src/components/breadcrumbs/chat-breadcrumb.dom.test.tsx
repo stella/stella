@@ -21,12 +21,10 @@ const { AuthenticatedUserProvider } =
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { Breadcrumb, BreadcrumbList } = await import("@stll/ui/breadcrumb");
-const {
-  chatThreadOptions,
-  chatThreadTitleOptions,
-  groupedChatThreadsOptions,
-  nextChatThreadTick,
-} = await import("@/features/chat/queries");
+const { chatThreadOptions, chatThreadTitleOptions, nextChatThreadTick } =
+  await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ChatBreadcrumb } = await import("./chat-breadcrumb");
 

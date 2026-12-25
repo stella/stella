@@ -57,8 +57,8 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { refreshAuthQueries, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { refreshAuthQueries } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");

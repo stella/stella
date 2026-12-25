@@ -22,7 +22,8 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { workspacesNavigationOptions } =
@@ -214,7 +215,9 @@ const settle = async () => {
 const neverAnswers = () => {
   globalThis.fetch = Object.assign(
     async () => await Promise.withResolvers<Response>().promise,
-    { preconnect: () => undefined },
+    {
+      preconnect: () => undefined,
+    },
   );
 };
 
@@ -323,7 +326,10 @@ describe("time billing access follows the caller's server decision", () => {
     });
     queryClient.setQueryData(
       workspacesNavigationOptions(otherCaller).queryKey,
-      { workspaces: [], features: { timeBilling: true } },
+      {
+        workspaces: [],
+        features: { timeBilling: true },
+      },
     );
 
     expect(await isTimeBillingPreviewEnabled(queryClient, CALLER)).toBe(false);

@@ -141,6 +141,7 @@ export const createImprovePrompt = (
                 admission: configuredModelAdmission({ modelAdmission }),
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

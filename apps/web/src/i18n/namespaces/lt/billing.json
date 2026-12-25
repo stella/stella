@@ -475,7 +475,6 @@
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
       "logNonBillable": "Registruoti kaip neapmokestinamą",
-      "manageRateCards": "Tvarkyti įkainių sąrašus",
       "noRateCards": "Įkainių sąrašų dar nėra",
       "noRateEntries": "Įkainių įrašų dar nėra",
       "noRateFound": "Įkainis nesukonfigūruotas",
@@ -566,7 +565,6 @@
       "vatPayerHelp": "Šio pardavėjo sąskaitose taikomas PVM. Išjunkite registruotam asmeniui, kuris turi PVM mokėtojo kodą, bet nėra PVM mokėtojas.",
       "vatPayerRequiresVatId": "Įveskite PVM mokėtojo kodą, kad galėtumėte išrašyti sąskaitas kaip PVM mokėtojas."
     },
-    "settingsTitle": "Atsiskaitymas",
     "split": {
       "addSplit": "Pridėti padalijimą",
       "percentValue": "{value}%",
@@ -598,22 +596,38 @@
       "checkRate": "Patikrinkite valandinį įkainį ir valiutą."
     },
     "timeReport": {
-      "billableHours": "Apmokestinamos valandos",
-      "billableShare": "Apmokestinamo laiko dalis",
-      "change": "Pokytis: {value}",
-      "changePoints": "Pokytis procentiniais punktais: {value}",
+      "billableShare": "{share} apmokestinama",
+      "buckets": {
+        "month": "Mėnesiai",
+        "week": "Savaitės"
+      },
       "collapse": "Sutraukti {name}",
-      "empty": "Registruokite laiką, kad ši ataskaita būtų užpildyta.",
+      "columns": "Laiko rodinys",
+      "comparison": {
+        "custom": {
+          "less": "{duration} mažiau nei ankstesnėmis dienomis",
+          "more": "{duration} daugiau nei ankstesnėmis dienomis"
+        },
+        "week": {
+          "less": "{duration} mažiau nei ankstesnę savaitę",
+          "more": "{duration} daugiau nei ankstesnę savaitę"
+        }
+      },
+      "empty": "Šiuo laikotarpiu niekas neregistravo laiko.",
       "expand": "Išskleisti {name}",
+      "groupBy": "Grupuoti laiką pagal",
       "internal": "Vidinis",
-      "pendingEntries": "Laukia patvirtinimo",
+      "notInvoiced": "dar neįtraukta į sąskaitą",
       "period": "Laikotarpis",
-      "privacy": "Šioje ataskaitoje naudojami tik užregistruoti laiko įrašai. Kompiuterio veikla lieka kiekviename įrenginyje.",
+      "privacy": "Rodomas tik užregistruotas laikas. Kompiuterio programos veikla lieka kiekvieno žmogaus kompiuteryje.",
+      "recordedBy": "{count, plural, one {užregistravo # žmogus} few {užregistravo # žmonės} many {užregistravo # žmogaus} other {užregistravo # žmonių}}",
+      "review": "{count, plural, one {Peržiūrėti # laukiantį įrašą} few {Peržiūrėti # laukiančius įrašus} many {Peržiūrėti # laukiančio įrašo} other {Peržiūrėti # laukiančių įrašų}}",
       "title": "Komandos darbo laiko ataskaita",
       "tooLargeToLoad": "Ši ataskaita per didelė, kad būtų įkelta. Sutrumpinkite laikotarpį arba stulpeliuose rodykite savaites ar mėnesius.",
       "tooManyCells": "Ši ataskaita per didelė, kad būtų rodoma čia. Sutrumpinkite laikotarpį, stulpeliuose rodykite savaites arba mėnesius arba eksportuokite ją į CSV.",
       "total": "Iš viso",
-      "unbilledValue": "Neišrašyta apmokėtina suma"
+      "waiting": "{count, plural, one {# įrašas laukia patvirtinimo} few {# įrašai laukia patvirtinimo} many {# įrašo laukia patvirtinimo} other {# įrašų laukia patvirtinimo}}",
+      "waitingForOthers": "{count, plural, one {# įrašas laukia kito asmens patvirtinimo} few {# įrašai laukia kito asmens patvirtinimo} many {# įrašo laukia kito asmens patvirtinimo} other {# įrašų laukia kito asmens patvirtinimo}}"
     },
     "timerActive": "Laikmatis veikia",
     "timesheets": "Darbo laiko apskaita",
@@ -624,19 +638,21 @@
       "addSlovakia": "Pridėti Slovakijos tarifus",
       "archiveConfirm": "Archyvuoti šį PVM tarifą? Jis nebebus prieinamas naujiems dokumentams.",
       "code": "Tarifo kodas",
-      "current": "Dabartinis tarifas",
-      "description": "Tvarkykite tarifus ir jų galiojimo laikotarpius.",
+      "description": "PVM tarifai, kuriuos galite naudoti sąskaitose.",
       "edit": "Redaguoti PVM tarifą",
-      "empty": "PVM tarifų nėra.",
-      "future": "Būsimas tarifas",
+      "empty": "Pridėkite įprastus savo šalies tarifus arba įveskite savus.",
       "invalidPeriod": "Pasirinkite galiojančias datas, kurių pabaiga yra vėlesnė už pradžią.",
       "invalidRate": "Įveskite neneigiamą procentinę reikšmę su ne daugiau kaip dviem skaitmenimis po kablelio.",
       "name": "Tarifo pavadinimas",
-      "openEnded": "Be pabaigos datos",
       "overlap": "To paties tarifo kodo galiojimo laikotarpiai negali persidengti.",
-      "past": "Ankstesnis tarifas",
+      "period": {
+        "current": "Galioja nuo {from}",
+        "ending": "Galioja nuo {from}, nuo {to} nebegalioja",
+        "future": "Įsigalios {from}",
+        "past": "Nebegalioja nuo {to}"
+      },
       "periodHelp": "Pradžios data įtraukiama; pabaigos data neįtraukiama. Atviram laikotarpiui palikite pabaigos datą tuščią.",
-      "presetResult": "Pridėta: {added}; praleista: {skipped}.",
+      "presetResult": "{added, plural, one {Pridėtas # tarifas.} few {Pridėti # tarifai.} many {Pridėta # tarifo.} other {Pridėta # tarifų.}} {skipped, plural, =0 {} one {# čia jau buvo.} few {# čia jau buvo.} many {# čia jau buvo.} other {# čia jau buvo.}}",
       "rate": "PVM procentas",
       "title": "PVM tarifai",
       "validFrom": "Galioja nuo",

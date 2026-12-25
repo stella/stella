@@ -251,7 +251,7 @@ type WebResearchToolsRegisteredProps = {
  * both from one predicate is what prevents the prompt from naming a
  * tool the model was never handed.
  */
-export const areWebResearchToolsRegistered = ({
+const areWebResearchToolsRegistered = ({
   webSearchEnabled,
   webSearchProviders,
   disabledNativeToolSlugs,

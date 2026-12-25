@@ -4,6 +4,7 @@ import {
   afterEach,
   describe,
   expect,
+  type Mock,
   mock,
   setDefaultTimeout,
   spyOn,
@@ -568,31 +569,37 @@ const earlierMessages = ({ userId }: Member, threadId: SafeId<"chatThread">) =>
     }),
   }));
 
+/** Resolves once the thread's title was left out, as the computer takes none. */
+const titleSkipped = async (
+  info: Mock<typeof logger.info>,
+  threadId: SafeId<"chatThread">,
+) =>
+  await waitForExternalState({
+    description: "the title was skipped with its reason",
+    timeoutMs: 30_000,
+    read: async () =>
+      await Promise.resolve(
+        info.mock.calls.find(
+          ([event, fields]) =>
+            event === "chat.side_work.skipped" &&
+            fields?.["chat.side_work"] === "thread-title" &&
+            fields["threadId"] === threadId &&
+            fields["error.code"] ===
+              AI_FAILURE_CODES.local_runner_harness_unavailable,
+        ),
+      ),
+  });
+
 /**
  * Opens a thread on the member's computer and asks on over a history too long
- * to keep whole. Both turns are answered; the title, the summary and the
- * summarizer's queue are left out, each for the `refusal` that keeps stella's
- * models from them.
+ * to keep whole. Both turns are answered; the history is not summarized, its
+ * thread is not queued for it, and the title is left out: the computer takes
+ * no completion.
  */
-const askOverLongHistory = async (member: Member, refusal: string) => {
+const askOverLongHistory = async (member: Member) => {
   const computer = await connectComputer(member);
   const info = spyOn(logger, "info");
   const threadId = createSafeId<"chatThread">();
-  const skipped = async (work: string) =>
-    await waitForExternalState({
-      description: `the ${work} was skipped for ${refusal}`,
-      timeoutMs: 30_000,
-      read: async () =>
-        await Promise.resolve(
-          info.mock.calls.find(
-            ([event, fields]) =>
-              event === "chat.side_work.skipped" &&
-              fields?.["chat.side_work"] === work &&
-              fields["threadId"] === threadId &&
-              fields["error.code"] === refusal,
-          ),
-        ),
-    });
   await Promise.all([
     computer.answerNextRun("The lease ends on 30 April 2027."),
     sendAnswered(member, {
@@ -601,7 +608,7 @@ const askOverLongHistory = async (member: Member, refusal: string) => {
       runTarget: CODEX,
     }),
   ]);
-  await skipped("thread-title");
+  await titleSkipped(info, threadId);
   const earlier = earlierMessages(member, threadId);
   await rootDb.insert(chatMessages).values(earlier);
 
@@ -613,8 +620,6 @@ const askOverLongHistory = async (member: Member, refusal: string) => {
       runTarget: CODEX,
     }),
   ]);
-  await skipped("history-summary");
-  await skipped("compaction-mark");
 
   const prompt = JSON.stringify(asked);
   expect(prompt).toContain("Who repairs the roof?");
@@ -664,21 +669,8 @@ describe.skipIf(!runPostgresTests)(
         { role: "assistant", text: "The lease ends on 30 April 2027." },
       ];
       expect(transcript(await reload(member, threadId))).toEqual(answered);
-      // The title is stella's models' work: left out, and said why.
-      await waitForExternalState({
-        description: "the title was skipped with its reason",
-        timeoutMs: 30_000,
-        read: async () =>
-          await Promise.resolve(
-            info.mock.calls.find(
-              ([event, fields]) =>
-                event === "chat.side_work.skipped" &&
-                fields?.["chat.side_work"] === "thread-title" &&
-                fields["threadId"] === threadId &&
-                fields["error.code"] === NO_MODEL_REFUSAL.code,
-            ),
-          ),
-      });
+      // The title runs on the computer too, which takes no completion.
+      await titleSkipped(info, threadId);
 
       const beforeCloud = await storedRows(member);
       expect(beforeCloud).toMatchObject({
@@ -856,22 +848,27 @@ describe.skipIf(!runPostgresTests)(
 
     test("is answered on what fits of a long history without a key", async () => {
       const member = await signInMember();
-      await askOverLongHistory(member, NO_MODEL_REFUSAL.code);
+      await askOverLongHistory(member);
     });
 
-    test("is answered without stella's models once the organization spent its budget for them", async () => {
-      const member = await signInMember();
-      testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
-      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
-      cleanUps.push(await spendManagedBudget(member));
-      const cloud = installWatchedCloudModels(testState);
-      try {
-        await askOverLongHistory(member, "usage_limit_exceeded");
-        expect(cloud.called).toEqual([]);
-      } finally {
-        cloud.restore();
-      }
-    });
+    test.each([{ budget: "left" }, { budget: "spent" }])(
+      "asks none of stella's models beside it, though the organization has them (budget $budget)",
+      async ({ budget }) => {
+        const member = await signInMember();
+        testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+        if (budget === "spent") {
+          testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+          cleanUps.push(await spendManagedBudget(member));
+        }
+        const cloud = installWatchedCloudModels(testState);
+        try {
+          await askOverLongHistory(member);
+          expect(cloud.called).toEqual([]);
+        } finally {
+          cloud.restore();
+        }
+      },
+    );
 
     test.each([{ settings: "readable" }, { settings: "unreadable" }])(
       "is refused wherever it would run, and stored nowhere, for a member without a seat ($settings settings)",

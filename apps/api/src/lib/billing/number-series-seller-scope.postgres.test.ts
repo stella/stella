@@ -100,6 +100,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       const contextFor = (database: GatedTestDb) => ({
         safeDb: createSafeDb(markRlsDatabase(database), [], orgId, userId),
+        scopedDb: createScopedDb(markRlsDatabase(database), [], orgId, userId),
         session: { activeOrganizationId: orgId },
         user: { id: userId, email: `${userId}@example.test` },
         memberRole: sessionMemberRole("owner"),

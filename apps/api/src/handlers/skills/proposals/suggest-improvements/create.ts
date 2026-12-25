@@ -256,6 +256,7 @@ export const createSuggestSkillImprovements = (
               serviceTier: "flex",
               orgAIConfig: orgAISettings.orgAIConfig,
               orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
+              storedChat: null,
               managedAIResidency: orgAISettings.managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: [],

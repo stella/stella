@@ -2,13 +2,32 @@ import { convertMessagesToModelMessages, EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
+import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { readFailureBrand } from "@stll/errors";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
+import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
+import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
+import {
+  attachedFileLine,
+  localRunFilePath,
+} from "@/api/handlers/chat/local-run-prompt";
+import { historyForResponse } from "@/api/handlers/chat/send-message-compaction";
+import {
+  type ChatTurnPlace,
+  computerSideModels,
+} from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { attachmentText } from "@/api/handlers/chat/upload-files";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   compactionBudgetForRun,
@@ -23,11 +42,13 @@ import {
   resolveCompactionTriggerTokens,
   resolvePreserveTokensForTrigger,
 } from "@/api/lib/chat/compaction-tokens";
+import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   SKILL_SUMMARY_SECRET,
@@ -36,12 +57,15 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
+  CHAT_HISTORY_FILE_WEIGHT,
   chatThreadNeedsCompaction,
   compactChatMessages,
   compactChatMessagesForModel,
   compactModelMessages,
   compactModelMessagesForModel,
   computeThreadContextUsage,
+  estimateComputerAttachmentTokens,
+  historyWithoutSummary,
   isModelCompactionSummaryMessage,
   MODEL_COMPACTION_CHECKPOINT_NOTE,
   omitSummarizedAttachments,
@@ -1673,5 +1697,377 @@ describe("chatThreadNeedsCompaction", () => {
         triggerTokens: DEFAULT_TRIGGER_TOKENS,
       }),
     ).toBe(false);
+  });
+});
+
+describe("historyWithoutSummary", () => {
+  test("keeps all messages for the largest run attachment count when files live in the run folder", () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < MAX_RUN_ATTACHMENTS + 4; index += 1) {
+      const filename = `exhibit-${index}.pdf`;
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [
+            { type: "text", content: `Review ${filename}` },
+            createChatAttachmentPart({
+              filename,
+              mimeType: "application/pdf",
+              url: `https://files.example/${index}`,
+            }),
+          ],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${filename}.`,
+        }),
+      );
+    }
+
+    const computer = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+    expect(computer.notice).toBeNull();
+    expect(computer.messages).toHaveLength(messages.length);
+
+    // Inline weighting still trims the same conversation at the 64k trigger.
+    const inline = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.inline,
+      messages,
+    });
+    expect(inline.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(inline.messages.length).toBeLessThan(messages.length);
+  });
+
+  test("trims long text on a computer turn from a user message with the trimmed notice", () => {
+    const bigText = "x".repeat(40_000);
+    const messages: ChatMessage[] = Array.from({ length: 10 }, (_, index) => [
+      textMessage({ id: `u_${index}`, role: "user", text: bigText }),
+      textMessage({ id: `a_${index}`, role: "assistant", text: bigText }),
+    ]).flat();
+
+    const trimmed = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+
+    expect(trimmed.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(trimmed.messages.length).toBeLessThan(messages.length);
+    expect(trimmed.messages.at(0)?.role).toBe("user");
+    expect(trimmed.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
+  });
+
+  test("trims a computer chat with 20 Word files and reports the trimmed notice", () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const filename = `brief-${index}.docx`;
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [
+            { type: "text", content: `Review ${filename}` },
+            createChatAttachmentPart({
+              filename,
+              mimeType: DOCX_MIME_TYPE,
+              url: `https://files.example/${index}`,
+            }),
+          ],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${filename}.`,
+        }),
+      );
+    }
+
+    const trimmed = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+
+    expect(trimmed.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(trimmed.messages.length).toBeLessThan(messages.length);
+    expect(trimmed.messages.at(0)?.role).toBe("user");
+    expect(trimmed.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
+  });
+
+  test("historyForResponse picks the file weight per turn place", async () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const filename = `exhibit-${index}.pdf`;
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [
+            { type: "text", content: `Review ${filename}` },
+            createChatAttachmentPart({
+              filename,
+              mimeType: "application/pdf",
+              url: `https://files.example/${index}`,
+            }),
+          ],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${filename}.`,
+        }),
+      );
+    }
+
+    let compactCalls = 0;
+    const compact: Parameters<typeof historyForResponse>[0]["compact"] = async (
+      props,
+    ) => {
+      compactCalls += 1;
+      return { messages: props.messages, notice: null };
+    };
+    const orgId = toSafeId<"organization">("org_test");
+    const input: Parameters<typeof historyForResponse>[0]["input"] = {
+      abortSignal: new AbortController().signal,
+      admission: testModelAdmission(orgId),
+      boundary: { type: "raw" },
+      messages,
+      organizationId: orgId,
+      safeDb: asTestRaw<SafeDb>({}),
+      tenantWorkspaceIds: [],
+      threadId: toSafeId<"chatThread">("thread_test"),
+      userId: toSafeId<"user">("user_test"),
+      workspaceId: null,
+    };
+
+    const computer = await historyForResponse({
+      body: {},
+      compact,
+      input,
+      place: {
+        type: "computer",
+        sideModels: computerSideModels(ORG_AI_CONFIG_STATUS.ok),
+      },
+    });
+    expect(computer.notice).toBeNull();
+    expect(computer.messages).toHaveLength(messages.length);
+    expect(compactCalls).toBe(0);
+
+    const localConsult = await historyForResponse({
+      body: {},
+      compact,
+      input,
+      place: {
+        type: "local_consult",
+        consult: {
+          workers: [
+            {
+              kind: "local",
+              harness: "claude-code",
+              modelId: "claude-sonnet-4-6",
+            },
+          ],
+        },
+        sideModels: computerSideModels(ORG_AI_CONFIG_STATUS.ok),
+      },
+    });
+    expect(localConsult.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(localConsult.messages.length).toBeLessThan(messages.length);
+    expect(compactCalls).toBe(0);
+
+    const cloudSide = cloudSideModelsOf({
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      managedAIResidency: "eu",
+      promptCachingEnabled: false,
+      desktopAIActions: "off",
+    });
+    const cloudPlace: ChatTurnPlace = {
+      type: "cloud",
+      modelId: undefined,
+      models: cloudSide.models,
+      reasoningEffort: undefined,
+      sandbox: null,
+      sideModels: cloudSide,
+      usageLane: "allowance",
+    };
+    const cloudAgent = await historyForResponse({
+      body: { runMode: CHAT_RUN_MODE.agent },
+      compact,
+      input,
+      place: cloudPlace,
+    });
+    expect(cloudAgent.notice).toBeNull();
+    expect(compactCalls).toBe(1);
+
+    const cloudChat = await historyForResponse({
+      body: {},
+      compact,
+      input,
+      place: cloudPlace,
+    });
+    expect(cloudChat.notice).toBeNull();
+    expect(cloudChat.messages).toHaveLength(messages.length);
+    expect(compactCalls).toBe(1);
+  });
+
+  test("a part without a type on a computer turn counts as a file with text", () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const untypedPart = {
+        type: "document" as const,
+        source: {
+          type: "url" as const,
+          value: `userfile://00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        },
+        metadata: { filename: `exhibit-${index}` },
+      };
+      expect(estimateComputerAttachmentTokens(untypedPart)).toBeGreaterThan(
+        FILE_PART_ESTIMATED_TOKENS,
+      );
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [{ type: "text", content: `Review ${index}` }, untypedPart],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${index}.`,
+        }),
+      );
+    }
+
+    const trimmed = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+    expect(trimmed.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(trimmed.messages.length).toBeLessThan(messages.length);
+  });
+
+  test("chat.history-without-summary.folder-path-fits", () => {
+    const fileTypeArb = fc.constantFrom(
+      { ext: "pdf", mimeType: "application/pdf" },
+      { ext: "png", mimeType: "image/png" },
+      { ext: "txt", mimeType: "text/plain" },
+      { ext: "md", mimeType: "text/markdown" },
+      { ext: "docx", mimeType: DOCX_MIME_TYPE },
+    );
+    const namePieceArb = fc.constantFrom(
+      "smlouva",
+      "Příloha",
+      'článek "1"',
+      "nájemní-byt",
+      "Žluťoučký_kůň",
+      "Übersicht '2026'",
+      "long-exhibit-segment-0123456789",
+    );
+    const latinSample =
+      'Smlouva o dílo č. 42/2026: "Příliš žluťoučký kůň úpěl ďábelské ódy" - Übersicht & résumé. ';
+    const fileArb = fc.record({
+      pieces: fc.array(namePieceArb, { minLength: 1, maxLength: 10 }),
+      fileType: fileTypeArb,
+      extractedLength: fc.integer({
+        min: 0,
+        max: LIMITS.chatContextFileMaxChars,
+      }),
+    });
+    const turnArb = fc.record({
+      files: fc.array(fileArb, { minLength: 0, maxLength: 3 }),
+      userText: fc.string({ minLength: 1, maxLength: 160 }),
+      assistantText: fc.string({ minLength: 1, maxLength: 160 }),
+    });
+
+    assertProperty(
+      "chat.history-without-summary.folder-path-fits",
+      fc.property(
+        fc.array(turnArb, { minLength: 1, maxLength: 16 }),
+        fc.integer({ min: 200, max: 32_000 }),
+        (turns, triggerTokens) => {
+          const messages: ChatMessage[] = [];
+          let expectedTokens = 0;
+
+          for (const [turnIndex, turn] of turns.entries()) {
+            const fileParts = turn.files.map((fileSpec, fileIndex) => {
+              const fileName = `${fileSpec.pieces.join(" ")}.${fileSpec.fileType.ext}`;
+              const fileId = `00000000-0000-4000-8000-${String(turnIndex * 10 + fileIndex).padStart(12, "0")}`;
+              const part = createChatAttachmentPart({
+                filename: fileName,
+                mimeType: fileSpec.fileType.mimeType,
+                url: `userfile://${fileId}`,
+              });
+              const estimated = estimateComputerAttachmentTokens(part);
+              const file = { fileName, id: fileId };
+              // Covers Latin script with diacritics up to chatContextFileMaxChars
+              // (not 3-byte-per-char scripts).
+              const content = latinSample
+                .repeat(
+                  Math.ceil(fileSpec.extractedLength / latinSample.length) + 1,
+                )
+                .slice(0, fileSpec.extractedLength);
+              const inlined = localRunInlinesAttachmentText({
+                fileName,
+                mimeType: fileSpec.fileType.mimeType,
+              })
+                ? estimateTextTokens(attachmentText({ fileName, content }))
+                : 0;
+              const hydratedCopied =
+                estimateTextTokens(
+                  attachedFileLine({
+                    copiedPath: localRunFilePath(file),
+                    file,
+                  }),
+                ) + inlined;
+              const hydratedUncopied =
+                estimateTextTokens(
+                  attachedFileLine({ copiedPath: undefined, file }),
+                ) + inlined;
+              expect(estimated).toBeGreaterThanOrEqual(hydratedCopied);
+              expect(estimated).toBeGreaterThanOrEqual(hydratedUncopied);
+              return part;
+            });
+            const userMsg: ChatMessage = {
+              id: `u_${turnIndex}`,
+              role: "user",
+              parts: [{ type: "text", content: turn.userText }, ...fileParts],
+            };
+            const assistantMsg = textMessage({
+              id: `a_${turnIndex}`,
+              role: "assistant",
+              text: turn.assistantText,
+            });
+            messages.push(userMsg, assistantMsg);
+
+            expectedTokens +=
+              MESSAGE_OVERHEAD_TOKENS +
+              estimateTextTokens(turn.userText) +
+              fileParts.reduce(
+                (sum, part) => sum + estimateComputerAttachmentTokens(part),
+                0,
+              );
+            expectedTokens +=
+              MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(turn.assistantText);
+          }
+
+          const result = historyWithoutSummary({
+            fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+            messages,
+            triggerTokens,
+          });
+
+          if (expectedTokens <= triggerTokens) {
+            expect(result.notice).toBeNull();
+            expect(result.messages).toEqual(messages);
+          } else {
+            expect(result.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
+            expect(result.messages.at(0)?.role).toBe("user");
+          }
+        },
+      ),
+    );
   });
 });

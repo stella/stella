@@ -34,6 +34,14 @@ export const tResolveDocxSuggestionBody = v.union([
   v.object({
     status: v.literal("accepted"),
     appliedMode: tDocxSuggestionApplyMode,
+    editSessionId: v.optional(
+      v.pipe(
+        resourceIdSchema("desktopEditSession"),
+        v.description(
+          "The caller's open edit session the change was applied in. The acceptance then stays pending until that edit is finished with the change in it. Without it, the acceptance is recorded at once.",
+        ),
+      ),
+    ),
   }),
   v.object({ status: v.literal("rejected") }),
 ]);
