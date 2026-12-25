@@ -60,6 +60,7 @@ import type { PagingState } from "@/components/retry-button";
 import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useAppReturn, useChatPlace } from "@/components/use-chat-place";
 import { useChatTurn } from "@/components/use-chat-turn";
 import type { LiveTurn } from "@/components/use-chat-turn";
 import { useMarkChatReadWhileOpen } from "@/components/use-mark-chat-read";
@@ -417,6 +418,24 @@ const opensAsNewChat = ({
   cursor === null &&
   seat.type === "owner";
 
+/**
+ * The stored messages shown beside the live turn. A turn that resumes a paused
+ * message adds to it, so the stored message stays; any other live turn stands
+ * in for its stored copy, and for the failed answer it replaces, an edit for
+ * every message from the edited one.
+ */
+const shownBeside = (
+  entries: readonly ChatEntry[],
+  live: LiveTurn | null,
+): readonly ChatEntry[] =>
+  shownBeforeEdit(entries, live?.truncates).filter(
+    (entry) =>
+      entry.id === live?.continues ||
+      (entry.id !== live?.answer.messageId &&
+        entry.id !== live?.question?.id &&
+        entry.id !== live?.replaces),
+  );
+
 const ThreadMessages = ({
   firstPage,
   matterId,
@@ -495,16 +514,9 @@ const ThreadMessages = ({
     source,
     threadId,
   });
-  // A turn that resumes a paused message adds to it, so the stored message
-  // stays; any other live turn stands in for its stored copy, and for the
-  // failed answer it replaces, an edit for every message from the edited one.
-  const shown = shownBeforeEdit(entries, live?.truncates).filter(
-    (entry) =>
-      entry.id === live?.continues ||
-      (entry.id !== live?.answer.messageId &&
-        entry.id !== live?.question?.id &&
-        entry.id !== live?.replaces),
-  );
+  const shown = shownBeside(entries, live);
+  const isNew = opensAsNewChat({ cursor, live, seat, shown });
+  useAppReturn(isNew ? messages.readStartAnew : null);
   // Only the thread's latest answer is answered again, and only while no
   // turn runs.
   const retryFor = (entry: ChatEntry) =>
@@ -525,12 +537,6 @@ const ThreadMessages = ({
     />
   );
 
-  /**
-   * Answers what the paused turn waits for. When the server does not take
-   * the answer, the thread is read again: a turn answered elsewhere no
-   * longer waits for this one, and the run that answer started is followed;
-   * a turn still waiting keeps its card, which says the answer failed.
-   */
   /**
    * Reads the thread again and shows it as stored; `null` when it could not
    * be read (a lost sign-in ends the session).
@@ -563,7 +569,10 @@ const ThreadMessages = ({
     void showStoredThread();
   });
 
-  /** The server did not take an answer to `asked`: the thread says why. */
+  /**
+   * The server did not take an answer to `asked`: a turn answered elsewhere is
+   * followed, and one still waiting keeps its card, which says it failed.
+   */
   const answerRefused = (
     asked: Exclude<PendingInput, { type: "elsewhere" }>,
   ) => {
@@ -647,7 +656,7 @@ const ThreadMessages = ({
     turn,
   });
 
-  if (opensAsNewChat({ cursor, live, seat, shown })) {
+  if (isNew) {
     return <EmptyThreadLanding place={place} turn={turn} />;
   }
 
@@ -789,7 +798,6 @@ const ThreadBottom = ({
   onSend: ReturnType<typeof sendRoutingOf>["send"];
   onSteer: ReturnType<typeof sendRoutingOf>["steer"];
   onSentByServer: () => void;
-  /** Said to the owner only: the computer is not a co-worker's own. */
   place: ChatPlace;
   queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
   /** What the box asks for while a message answers a question. */
@@ -853,7 +861,7 @@ const ThreadBottom = ({
           thread={queueThreadOf({ busy: turn.busy, steerOffered, waiting })}
           threadId={threadId}
         />
-        {seat.type === "owner" ? <ChatRunsOn place={place} /> : null}
+        <ChatRunsOn place={place} seat={seat.type} />
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
@@ -901,7 +909,10 @@ const useLoadedMessages = ({
   const [entries, setEntries] = useState(firstPage.entries);
   const [cursor, setCursor] = useState(firstPage.olderCursor);
   const [older, setOlder] = useState<PagingState>("idle");
-  const [place, setPlace] = useState(firstPage.place);
+  const { place, readAgain, readAnew, setPlace } = useChatPlace({
+    first: firstPage.place,
+    readStart: async () => await readStart({ end, matterId, source, threadId }),
+  });
 
   const hearStored = (page: Pick<ChatMessagesPage, "shown">) => {
     commands.stored(page.shown);
@@ -951,23 +962,14 @@ const useLoadedMessages = ({
     setOlder("failed");
   };
 
-  /** Reads where the chat runs once more, when that was not read. */
-  const readStartAgain = () => {
-    if (place.type !== "read") {
-      setPlace({
-        type: "reading",
-        start: readStart({ end, matterId, source, threadId }),
-      });
-    }
-  };
-
   return {
     cursor,
     entries,
     loadOlder,
     older,
     place,
-    readStartAgain,
+    readStartAgain: readAgain,
+    readStartAnew: readAnew,
     setEntries,
     showLatest,
   };
@@ -1241,7 +1243,7 @@ const EmptyThreadLanding = ({
           </Text>
         </View>
         <View>
-          <ChatRunsOn place={place} />
+          <ChatRunsOn place={place} seat="owner" />
           <ChatComposer
             busy={turn.busy}
             canStop={turn.canStop}

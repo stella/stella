@@ -19,9 +19,15 @@ const THREAD_ID = "00000000-0000-7000-8000-0000000000a1";
 
 // The device's own modules, which only a phone has. The hook, the stream
 // reader and the providers above it are the app's.
-const subscription = { remove: () => undefined };
+const appStateListeners = new Set<(state: string) => void>();
 void mock.module("react-native", () => ({
-  AppState: { addEventListener: () => subscription, currentState: "active" },
+  AppState: {
+    addEventListener: (_type: string, listener: (state: string) => void) => {
+      appStateListeners.add(listener);
+      return { remove: () => appStateListeners.delete(listener) };
+    },
+    currentState: "active",
+  },
   Platform: { OS: "ios" },
 }));
 void mock.module("expo", () => ({ requireOptionalNativeModule: () => null }));
@@ -88,7 +94,13 @@ const { act, Suspense } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { SessionProvider } = await import("@/connection/session-provider");
 const { ChangesProvider } = await import("@/components/changes");
+const { ChatRunsOn } = await import("@/components/chat-runs-on");
+const { useAppReturn, useChatPlace } =
+  await import("@/components/use-chat-place");
 const { useChatTurn } = await import("@/components/use-chat-turn");
+const { readChatThread } = await import("@/state/chat-messages");
+const { IntlProvider } = await import("use-intl");
+const { default: messages } = await import("@/i18n/langs/en.json");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -139,8 +151,12 @@ const CLOUD: ReadChatPlace = {
   source: "chat",
 };
 
-/** The hook on a thread shown in `place`, one draft sent from it, and all heard. */
-const sendFrom = async (place: ChatPlace) => {
+/** The hook on a thread shown in `first`, and all heard. */
+const open = async (
+  first: ChatPlace,
+  readStart: () => Promise<ReadChatPlace | null> = async () =>
+    await Promise.resolve(null),
+) => {
   const heard: { refused: unknown[]; reads: number } = {
     refused: [],
     reads: 0,
@@ -155,6 +171,8 @@ const sendFrom = async (place: ChatPlace) => {
   }: {
     show: (turn: ReturnType<typeof useChatTurn>) => void;
   }) => {
+    const { place, readAnew } = useChatPlace({ first, readStart });
+    useAppReturn(readAnew);
     const turn = useChatTurn({
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -172,19 +190,22 @@ const sendFrom = async (place: ChatPlace) => {
       threadId: THREAD_ID,
     });
     show(turn);
-    return null;
+    return <ChatRunsOn place={place} seat="owner" />;
   };
-  const root = createRoot(document.createElement("div"));
+  const container = document.createElement("div");
+  const root = createRoot(container);
   await act(async () => {
     root.render(
       <Suspense>
         <SessionProvider>
           <ChangesProvider>
-            <Turn
-              show={(shown) => {
-                seen.turn = shown;
-              }}
-            />
+            <IntlProvider locale="en" messages={messages} timeZone="UTC">
+              <Turn
+                show={(shown) => {
+                  seen.turn = shown;
+                }}
+              />
+            </IntlProvider>
           </ChangesProvider>
         </SessionProvider>
       </Suspense>,
@@ -195,16 +216,39 @@ const sendFrom = async (place: ChatPlace) => {
       root.unmount();
     });
   };
-  await act(async () => {
-    seen.turn?.send(
-      { files: [], text: "Review the lease" },
-      (refusal) => {
-        heard.refused.push(refusal);
-      },
-      "as-thread",
-    );
-  });
-  return heard;
+  const acts = async (
+    does: (turn: ReturnType<typeof useChatTurn>) => unknown,
+  ) => {
+    await act(async () => {
+      if (seen.turn === null) {
+        throw new TypeError("The thread is not shown");
+      }
+      does(seen.turn);
+    });
+  };
+  return {
+    caption: () => container.textContent,
+    does: acts,
+    heard,
+    send: async () => {
+      await acts((turn) =>
+        turn.send(
+          { files: [], text: "Review the lease" },
+          (refusal) => {
+            heard.refused.push(refusal);
+          },
+          "as-thread",
+        ),
+      );
+    },
+  };
+};
+
+/** One draft sent from a thread shown in `place`, and all heard. */
+const sendFrom = async (place: ChatPlace) => {
+  const thread = await open(place);
+  await thread.send();
+  return thread.heard;
 };
 
 test("leaving a thread whose start is still read hands the draft back and sends nothing", async () => {
@@ -232,4 +276,143 @@ test("a message refused because its chat runs elsewhere by now names the place s
   });
   expect(heard.refused).toEqual(["failed"]);
   expect(heard.reads).toBe(1);
+});
+
+const CODEX: ReadChatPlace["runTarget"] = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
+/** The place of a thread as a server that names no source says it. */
+const placeFromOldServer = async (page: object) => {
+  const read = await readChatThread({
+    fetch: async () =>
+      Response.json({
+        messages: [],
+        olderCursor: null,
+        activeTurnId: null,
+        usedAnonymization: false,
+        access: { type: "owner", sharing: "private" },
+        authorship: { type: "owner" },
+        ...page,
+      }),
+    matterId: undefined,
+    source: testSource(),
+    threadId: THREAD_ID,
+  });
+  return read.unwrap().place;
+};
+
+type Turn = ReturnType<typeof useChatTurn>;
+const ANSWERED = "00000000-0000-7000-8000-0000000000b1";
+const ASKED = "00000000-0000-7000-8000-0000000000b2";
+const TURNS_ON_OLD_SERVERS: {
+  asks: (turn: Turn) => unknown;
+  caption: string;
+  page: object;
+  what: string;
+}[] = [
+  {
+    asks: (turn) =>
+      turn.send(
+        { files: [], text: "Review the lease" },
+        () => undefined,
+        "as-thread",
+      ),
+    caption: "Runs on: Cloud",
+    page: {},
+    what: "a new chat",
+  },
+  {
+    asks: (turn) =>
+      turn.send(
+        { files: [], text: "And the annex" },
+        () => undefined,
+        "as-thread",
+      ),
+    caption: "Runs on: Your computer, Codex",
+    page: { runTarget: CODEX },
+    what: "a follow-up",
+  },
+  {
+    asks: (turn) =>
+      turn.regenerate({ answerId: ANSWERED, messageId: ASKED, parts: [] }),
+    caption: "Runs on: Your computer, Codex",
+    page: { runTarget: CODEX },
+    what: "an answer again",
+  },
+  {
+    asks: (turn) =>
+      turn.edit(
+        {
+          parts: [{ type: "text", content: "Review the annex" }],
+          question: {
+            id: ASKED,
+            role: "user",
+            createdAt: "2026-12-01T10:00:00.000Z",
+            text: "Review the annex",
+            blocks: [],
+            files: [],
+            drafts: [],
+            contextNotice: null,
+          },
+        },
+        { onAccepted: () => undefined, onRefused: () => undefined },
+      ),
+    caption: "Runs on: Cloud",
+    page: { runTarget: { kind: "cloud", approvals: "ask" } },
+    what: "an edit",
+  },
+];
+test.each(TURNS_ON_OLD_SERVERS)(
+  "$what on a server that takes no place shows where it runs and names none",
+  async ({ asks, caption, page }) => {
+    answerSend = () => new Response(null, { status: 500 });
+    const thread = await open(await placeFromOldServer(page));
+    expect(thread.caption()).toBe(caption);
+    await thread.does(asks);
+    expect(sent).toHaveLength(1);
+    const body = JSON.stringify(sent.at(0));
+    expect(body).not.toContain("shownPlace");
+    expect(body).not.toContain("runTarget");
+  },
+);
+
+test("a new chat left open reads its start again on return, and its first message goes where it then shows", async () => {
+  answerSend = () => new Response(null, { status: 500 });
+  const thread = await open(
+    { type: "read", runTarget: CODEX, source: "last_choice" },
+    async () =>
+      await Promise.resolve({
+        type: "read",
+        runTarget: CLOUD.runTarget,
+        source: "available",
+      }),
+  );
+  const appIs = async (state: string) => {
+    await act(async () => {
+      for (const listener of appStateListeners) {
+        listener(state);
+      }
+    });
+  };
+  // Covered for a moment only, by a system sheet for one.
+  await appIs("inactive");
+  await appIs("active");
+  expect(thread.caption()).toBe("Runs on: Your computer, Codex");
+
+  await appIs("background");
+  await appIs("active");
+  expect(thread.caption()).toBe("Runs on: Cloud");
+  await thread.send();
+  expect(sent).toHaveLength(1);
+  expect(sent.at(0)).toMatchObject({
+    forwardedProps: {
+      runTarget: CLOUD.runTarget,
+      shownPlace: { kind: "cloud" },
+    },
+  });
 });

@@ -19,6 +19,7 @@ import {
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
@@ -60,10 +61,11 @@ import { storedTurnFailure } from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
 import { pendingInputOf } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
-import type {
-  ChatPlace,
-  ReadChatPlace,
-  UnreadChatPlace,
+import {
+  type ChatPlace,
+  PLACE_NOT_TAKEN,
+  type ReadChatPlace,
+  type UnreadChatPlace,
 } from "@/state/chat-place";
 import {
   chatThreadAccessSchema,
@@ -466,6 +468,18 @@ const placeOf = ({
   v.InferOutput<typeof messagesPageSchema>,
   "runTarget" | "runTargetSource"
 >): ReadChatPlace | UnreadChatPlace => {
+  // Servers up to the release before `runTargetSource`, self-hosted ones
+  // among them, name no source and run a message where the thread runs, the
+  // cloud when it names no place. Remove once no supported server predates it.
+  if (runTargetSource === undefined) {
+    const stored = v.safeParse(
+      v.optional(chatRunTargetSchema, CHAT_CLOUD_RUN_TARGET),
+      runTarget,
+    );
+    return stored.success
+      ? { type: "read", runTarget: stored.output, source: PLACE_NOT_TAKEN }
+      : { type: "unread" };
+  }
   const target = v.safeParse(chatRunTargetSchema, runTarget);
   const source = v.safeParse(chatRunTargetSourceSchema, runTargetSource);
   return target.success && source.success

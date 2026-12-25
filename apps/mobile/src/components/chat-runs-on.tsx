@@ -6,21 +6,28 @@ import { useFormatter, useTranslations } from "use-intl";
 import { AGENT_HARNESS_NAMES } from "@stll/api-contract/ai-execution";
 import type { ChatCloudStart } from "@stll/api-contract/chat-local-run-state";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import type { ChatThreadSeat } from "@stll/api-contract/chat-thread-seat";
 import { Text } from "@stll/ui/text";
 
 import { RESET_TIME_FORMAT } from "@/components/limit-reset-format";
 import type { ChatPlace, ReadChatPlace } from "@/state/chat-place";
+
+type ChatRunsOnProps = {
+  place: ChatPlace;
+  /** Who writes: a co-worker's turns run in the cloud alone. */
+  seat: Exclude<ChatThreadSeat["type"], "view">;
+};
 
 /**
  * Says above the message box where the chat runs: on stella's models, or on
  * the person's own computer and which agent there. A start still being read,
  * or not read, never reads as either, and the box never waits for one.
  */
-export const ChatRunsOn = ({ place }: { place: ChatPlace }) => {
+export const ChatRunsOn = ({ place, seat }: ChatRunsOnProps) => {
   const t = useTranslations("chat.runOn");
   switch (place.type) {
     case "read":
-      return <ReadRunsOn place={place} />;
+      return <ReadRunsOn place={place} seat={seat} />;
     case "unread":
       return <Caption>{t("checkFailed")}</Caption>;
     case "reading":
@@ -28,7 +35,7 @@ export const ChatRunsOn = ({ place }: { place: ChatPlace }) => {
         <Suspense
           fallback={<Caption>{t("chipLabel", { place: "…" })}</Caption>}
         >
-          <StartRunsOn start={place.start} />
+          <StartRunsOn seat={seat} start={place.start} />
         </Suspense>
       );
     default:
@@ -44,17 +51,25 @@ const Caption = ({ children }: { children: string }) => (
 );
 
 const StartRunsOn = ({
+  seat,
   start,
-}: Pick<Extract<ChatPlace, { type: "reading" }>, "start">) => (
-  <ChatRunsOn place={use(start) ?? { type: "unread" }} />
+}: Pick<ChatRunsOnProps, "seat"> &
+  Pick<Extract<ChatPlace, { type: "reading" }>, "start">) => (
+  <ChatRunsOn place={use(start) ?? { type: "unread" }} seat={seat} />
 );
 
 const ReadRunsOn = ({
   place: { passedOver, runTarget },
-}: {
+  seat,
+}: Pick<ChatRunsOnProps, "seat"> & {
   place: ReadChatPlace;
 }) => {
   const t = useTranslations("chat.runOn");
+  if (seat === "cowork" && runTarget.kind === CHAT_RUN_TARGET_KIND.local) {
+    // The owner's computer: the server runs no turn of a co-worked chat
+    // there, and its refusal says what to do.
+    return null;
+  }
   return (
     <>
       <Caption>

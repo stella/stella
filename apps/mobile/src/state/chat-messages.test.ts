@@ -57,6 +57,32 @@ const sourceFor = (fetch: Fetch) => {
 
 const CREATED_AT = "2026-10-20T10:00:00.000Z";
 
+const CODEX = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+} as const;
+
+/** The place of a thread whose page says `place` of it. */
+const placeFrom = async (place: object) => {
+  const fetch: Fetch = async () =>
+    Response.json({
+      messages: [],
+      olderCursor: null,
+      ...OWN_THREAD,
+      ...place,
+    });
+  const page = await readChatThread({
+    fetch,
+    matterId: undefined,
+    source: sourceFor(fetch),
+    threadId: "t1",
+  });
+  return page.unwrap().place;
+};
+
 describe("what a thread shows of a stored message", () => {
   test("joins its text parts and sums up the steps before them by their titles", () => {
     expect(
@@ -636,40 +662,39 @@ describe("reading a thread", () => {
   });
 
   test("says where the next message runs, and whether the thread stores it", async () => {
-    const read = async (place: object) => {
-      const fetch: Fetch = async () =>
-        Response.json({
-          messages: [],
-          olderCursor: null,
-          ...OWN_THREAD,
-          ...place,
-        });
-      const page = await readChatThread({
-        fetch,
-        matterId: undefined,
-        source: sourceFor(fetch),
-        threadId: "t1",
-      });
-      return page.unwrap().place;
-    };
-    const runTarget = {
-      kind: "local",
-      harness: "codex",
-      model: "gpt-5-codex",
-      approvals: "ask",
-      reasoningEffort: null,
-    } as const;
-    expect(await read({ runTarget, runTargetSource: "available" })).toEqual({
+    expect(
+      await placeFrom({ runTarget: CODEX, runTargetSource: "available" }),
+    ).toEqual({
       type: "read",
-      runTarget,
+      runTarget: CODEX,
       source: "available",
     });
     // A place this build cannot read is not shown as another one.
     expect(
-      await read({
-        runTarget: { ...runTarget, harness: "new-agent" },
+      await placeFrom({
+        runTarget: { ...CODEX, harness: "new-agent" },
         runTargetSource: "available",
       }),
+    ).toEqual({ type: "unread" });
+    expect(
+      await placeFrom({ runTarget: CODEX, runTargetSource: "new_source" }),
+    ).toEqual({
+      type: "unread",
+    });
+  });
+
+  test("a server that names no source runs the message where its thread runs", async () => {
+    const notTaken = { type: "read", source: "not_taken" } as const;
+    expect(await placeFrom({})).toEqual({
+      ...notTaken,
+      runTarget: { kind: "cloud", approvals: "ask" },
+    });
+    expect(await placeFrom({ runTarget: CODEX })).toEqual({
+      ...notTaken,
+      runTarget: CODEX,
+    });
+    expect(
+      await placeFrom({ runTarget: { ...CODEX, harness: "new-agent" } }),
     ).toEqual({ type: "unread" });
   });
 

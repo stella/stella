@@ -94,6 +94,16 @@ test("a message to a thread with a place of its own says which was shown, and mo
   ]);
 });
 
+test("a message to a server that takes no place names none, and is not held", async () => {
+  const { sent, unread } = await sendingTo({
+    type: "read",
+    runTarget: CODEX,
+    source: "not_taken",
+  });
+  expect(sent).toEqual([{ runTarget: undefined, shownPlace: undefined }]);
+  expect(unread).toBe(0);
+});
+
 test("a message whose place is not read, in time or at all, is not sent", async () => {
   const late = await sendingTo(
     {

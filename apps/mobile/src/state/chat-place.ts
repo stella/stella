@@ -13,12 +13,18 @@ import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { ApiRequestError } from "./api-request";
 import type { RequestFailure } from "./chat-commands";
 
+/**
+ * The source of a place read from a server that takes none with a message
+ * (`placeOf`): it runs every message of the thread there.
+ */
+export const PLACE_NOT_TAKEN = "not_taken";
+
 /** Where a thread's next message runs, as the server's read of it says. */
 export type ReadChatPlace = {
   readonly type: "read";
   readonly runTarget: ChatRunTarget;
   /** Whether the thread stores that, or the server would start it there. */
-  readonly source: ChatRunTargetSource;
+  readonly source: ChatRunTargetSource | typeof PLACE_NOT_TAKEN;
   /**
    * Why a new chat starts in the cloud although the member last chose their
    * computer; null when the computer reports nothing amiss.
@@ -65,16 +71,29 @@ const aborted = async (signal: AbortSignal): Promise<null> =>
 
 /** What a message says of the place shown above the box. */
 export type MessagePlace = {
-  /** Undefined for a thread that has a place of its own. */
+  /** Undefined for a thread that has a place of its own, or takes none. */
   readonly runTarget: ChatRunTarget | undefined;
-  /** The server refuses the message when the thread runs elsewhere by now. */
-  readonly shownPlace: ChatRunPlace;
+  /**
+   * The server refuses the message when the thread runs elsewhere by now;
+   * undefined for one that takes no place.
+   */
+  readonly shownPlace: ChatRunPlace | undefined;
 };
 
-const messagePlace = ({ runTarget, source }: ReadChatPlace): MessagePlace => ({
-  runTarget: source === CHAT_RUN_TARGET_SOURCE.chat ? undefined : runTarget,
-  shownPlace: chatRunPlaceOf(runTarget),
-});
+const messagePlace = ({ runTarget, source }: ReadChatPlace): MessagePlace => {
+  switch (source) {
+    case PLACE_NOT_TAKEN:
+      return { runTarget: undefined, shownPlace: undefined };
+    case CHAT_RUN_TARGET_SOURCE.chat:
+      return { runTarget: undefined, shownPlace: chatRunPlaceOf(runTarget) };
+    case CHAT_RUN_TARGET_SOURCE.lastChoice:
+    case CHAT_RUN_TARGET_SOURCE.available:
+      return { runTarget, shownPlace: chatRunPlaceOf(runTarget) };
+    default:
+      source satisfies never;
+      return panic("Unknown source of a chat's place");
+  }
+};
 
 type SendToPlaceOptions = {
   readonly place: ChatPlace;

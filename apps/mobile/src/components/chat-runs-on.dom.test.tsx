@@ -49,7 +49,10 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const captionOf = async (place: ChatPlace) => {
+const captionOf = async (
+  place: ChatPlace,
+  seat: "cowork" | "owner" = "owner",
+) => {
   await unmount();
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -61,7 +64,7 @@ const captionOf = async (place: ChatPlace) => {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <ChatRunsOn place={place} />
+        <ChatRunsOn place={place} seat={seat} />
       </IntlProvider>,
     );
   });
@@ -71,6 +74,17 @@ const captionOf = async (place: ChatPlace) => {
 test("a chat names the place it runs in, the cloud too", async () => {
   expect(await captionOf(on(CHAT_CLOUD_RUN_TARGET))).toBe("Runs on: Cloud");
   expect(await captionOf(on(CODEX))).toBe("Runs on: Your computer, Codex");
+});
+
+test("a co-worker is told that their turns run in the cloud, and of no computer: it is the owner's", async () => {
+  const inCloud = on(CHAT_CLOUD_RUN_TARGET);
+  const reading: ChatPlace = {
+    type: "reading",
+    start: Promise.resolve(inCloud),
+  };
+  expect(await captionOf(inCloud, "cowork")).toBe("Runs on: Cloud");
+  expect(await captionOf(reading, "cowork")).toBe("Runs on: Cloud");
+  expect(await captionOf(on(CODEX), "cowork")).toBe("");
 });
 
 test("a place being read, or not read, never reads as the cloud", async () => {
