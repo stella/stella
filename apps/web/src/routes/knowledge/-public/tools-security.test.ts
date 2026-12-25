@@ -21,7 +21,6 @@ const SSR_ENTRY_MODULES = [
   "apps/web/src/routes/knowledge/tools_.catalogue.tsx",
   "apps/web/src/routes/knowledge/-public/tools-catalogue.page.tsx",
   "apps/web/src/routes/knowledge/-public/tool-entry.page.tsx",
-  "apps/web/src/routes/knowledge/-public/public-tool-detail.tsx",
   "apps/web/src/routes/knowledge/-public/tool-contribute.page.tsx",
   "apps/web/src/lib/public-tools-data.ts",
   "apps/web/src/lib/public-tools-github-content.ts",
@@ -217,13 +216,13 @@ describe("public tools security invariants", () => {
     const { visited, violations } = walkSsrGraph(entries);
 
     // Guard against a silent no-op: the walker must actually traverse
-    // beyond the entry modules, into the pages that offer the install button.
-    for (const page of [
-      "routes/tools/-detail.page.tsx",
-      "routes/knowledge/-public/public-tool-detail.tsx",
-    ]) {
-      expect(visited).toContain(nodePath.resolve(webSrc, page));
-    }
+    // beyond the entry modules, into the page that offers the install button.
+    expect(visited).toContain(
+      nodePath.resolve(
+        webSrc,
+        "routes/knowledge/-public/public-tool-detail.tsx",
+      ),
+    );
 
     // Reported as readable "module -> specifier" strings so a regression
     // names the exact static import chain that reached a forbidden module.
