@@ -5,11 +5,7 @@ import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
-import {
-  CHAT_QUEUE_HOLD_REASON,
-  CHAT_QUEUE_SEND_REFUSAL,
-  QUEUED_MESSAGE_FILES_ON_REMOVE,
-} from "@stll/api-contract/chat-queue";
+import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
 import type { QueuedMessageRights } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
@@ -26,6 +22,7 @@ import { needsConsent } from "@/state/api-request";
 import type { ApiError, Load } from "@/state/api-request";
 import {
   type ChatQueue,
+  chatQueueHoldNotice,
   type ChatQueueItem,
   holdChatQueue,
   moveQueuedChatMessage,
@@ -132,12 +129,6 @@ const steerableRead = async (
   });
   return text === null ? null : { revision: whole.value.revision, text };
 };
-
-const holdNoticeKeyOf = (hold: NonNullable<ChatQueue["hold"]>) =>
-  hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
-  hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
-    ? ("held.computer_away_expired" as const)
-    : (`held.${hold.reason}` as const);
 
 const LoadedQueue = ({
   commands,
@@ -372,7 +363,15 @@ const LoadedQueue = ({
           className="flex-1"
           variant="caption"
         >
-          {hold === null ? t("notice") : t(holdNoticeKeyOf(hold))}
+          {hold === null
+            ? t("notice")
+            : t(
+                chatQueueHoldNotice({
+                  hold,
+                  items: queue.items,
+                  maySend: (senderUserId) => rightsOf(senderUserId).sendNow,
+                }),
+              )}
         </Text>
         <Button
           onPress={() => {
@@ -396,7 +395,11 @@ const LoadedQueue = ({
           item={item}
           items={queue.items}
           key={item.id}
-          notice={queuedMessageNotice(item, hold)}
+          notice={queuedMessageNotice({
+            hold,
+            item,
+            maySend: rightsOf(item.senderUserId).sendNow,
+          })}
           on={{ edit, move, remove, sendNow }}
           rights={rightsOf(item.senderUserId)}
           sender={senderOf?.(item.senderUserId)}

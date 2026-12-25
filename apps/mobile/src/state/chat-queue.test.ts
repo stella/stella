@@ -17,6 +17,7 @@ import {
 } from "@/connection/session";
 import { ApiRequestError } from "@/state/api-request";
 import {
+  chatQueueHoldNotice,
   queueChatMessage,
   queuedMessageNotice,
   queuedMessageText,
@@ -385,41 +386,75 @@ describe("removing a queued message", () => {
   });
 });
 
-describe("what a queued message says of itself", () => {
+describe("what the queue says of messages that do not go", () => {
   const EXPIRED = "computer_away_expired";
-  const expired = { id: "m-1", refusalCode: EXPIRED };
-  const allExpired = {
-    reason: "send-refused",
-    queuedMessageId: "m-1",
-    refusalCode: EXPIRED,
+  const expired = { id: "m-1", refusalCode: EXPIRED, senderUserId: "u-1" };
+  const waiting = { id: "m-2", refusalCode: null, senderUserId: "u-1" };
+  const refusedAs = (refusalCode: string) =>
+    ({
+      reason: "send-refused",
+      queuedMessageId: "m-1",
+      refusalCode,
+    }) as const;
+  const computerAway = {
+    reason: "computer-away",
+    queuedMessageId: null,
+    refusalCode: null,
   } as const;
+  const isViewer = (senderUserId: string) => senderUserId === "u-1";
 
   test("names the reason on the expired message alone while others still go", () => {
-    for (const hold of [
-      null,
-      {
-        reason: "computer-away",
-        queuedMessageId: null,
-        refusalCode: null,
-      } as const,
-    ]) {
-      expect(queuedMessageNotice(expired, hold)).toBe("notSentComputerAway");
+    for (const hold of [null, computerAway]) {
+      expect(queuedMessageNotice({ hold, item: expired, maySend: true })).toBe(
+        "notSentComputerAway",
+      );
       expect(
-        queuedMessageNotice({ id: "m-2", refusalCode: null }, hold),
+        queuedMessageNotice({ hold, item: waiting, maySend: true }),
       ).toBeNull();
+      // Whoever cannot send it is not told to.
+      expect(queuedMessageNotice({ hold, item: expired, maySend: false })).toBe(
+        "notSent",
+      );
     }
   });
 
   test("marks every expired message under the queue's own notice", () => {
-    expect(queuedMessageNotice(expired, allExpired)).toBe("notSent");
-    expect(queuedMessageNotice({ ...expired, id: "m-2" }, allExpired)).toBe(
-      "notSent",
-    );
+    const hold = refusedAs(EXPIRED);
+    for (const id of ["m-1", "m-2"]) {
+      expect(
+        queuedMessageNotice({ hold, item: { ...expired, id }, maySend: true }),
+      ).toBe("notSent");
+    }
   });
 
   test("marks the message a hold names when the server says nothing of each", () => {
-    expect(queuedMessageNotice({ id: "m-1" }, allExpired)).toBe("notSent");
-    expect(queuedMessageNotice({ id: "m-2" }, allExpired)).toBeNull();
+    const hold = refusedAs(EXPIRED);
+    expect(
+      queuedMessageNotice({ hold, item: { id: "m-1" }, maySend: true }),
+    ).toBe("notSent");
+    expect(
+      queuedMessageNotice({ hold, item: { id: "m-2" }, maySend: true }),
+    ).toBeNull();
+  });
+
+  test("speaks of the member's computer and of the first message only where that is so", () => {
+    const noticeOf = (
+      hold: Parameters<typeof chatQueueHoldNotice>[0]["hold"],
+      items: Parameters<typeof chatQueueHoldNotice>[0]["items"],
+    ) => chatQueueHoldNotice({ hold, items, maySend: isViewer });
+    expect(noticeOf(refusedAs(EXPIRED), [expired])).toBe(
+      "held.computer_away_expired",
+    );
+    expect(
+      noticeOf(refusedAs(EXPIRED), [{ ...expired, senderUserId: "u-2" }]),
+    ).toBe("held.member");
+    expect(noticeOf(refusedAs("send_refused"), [expired, waiting])).toBe(
+      "held.send-refused",
+    );
+    expect(noticeOf(refusedAs("send_refused"), [waiting, expired])).toBe(
+      "held.member",
+    );
+    expect(noticeOf(computerAway, [waiting])).toBe("held.computer-away");
   });
 });
 

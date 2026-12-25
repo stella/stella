@@ -2590,6 +2590,14 @@ const QueuedUserMessages = ({
   // Send now over a turn that waits on the member ends what it waits on:
   // the member confirms it first.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const rightsOf = (senderUserId: string) =>
+    viewer === undefined
+      ? { sendNow: true, edit: true, move: true, remove: true }
+      : queuedMessageRights({
+          seat: viewer.seat,
+          senderUserId,
+          viewerUserId: viewer.userId,
+        });
   const sendNow = (id: string) => {
     if (actions.sendNow(id) === "confirm") {
       setConfirming(id);
@@ -2634,7 +2642,13 @@ const QueuedUserMessages = ({
         <p className="min-w-0 flex-1" role="status">
           {hold === null
             ? t("chat.queuedNotice")
-            : t(chatQueueHoldNoticeKey(hold))}
+            : t(
+                chatQueueHoldNoticeKey({
+                  hold,
+                  items,
+                  maySend: (senderUserId) => rightsOf(senderUserId).sendNow,
+                }),
+              )}
         </p>
         <Button
           className="shrink-0"
@@ -2655,17 +2669,14 @@ const QueuedUserMessages = ({
           id: queued.id,
           items,
         });
-        const notice = queuedMessageNoticeKey(queued, hold);
         // In a shared chat each waiting message shows who queued it, and
         // only what the API lets this member do with it is offered.
-        const rights =
-          viewer === undefined
-            ? { sendNow: true, edit: true, move: true, remove: true }
-            : queuedMessageRights({
-                seat: viewer.seat,
-                senderUserId: queued.senderUserId,
-                viewerUserId: viewer.userId,
-              });
+        const rights = rightsOf(queued.senderUserId);
+        const notice = queuedMessageNoticeKey({
+          hold,
+          item: queued,
+          maySend: rights.sendNow,
+        });
         const sender =
           viewer === undefined ? null : viewer.senderOf(queued.senderUserId);
         const itemActions: EntityAction[] = [
