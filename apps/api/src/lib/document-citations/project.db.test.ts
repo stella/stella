@@ -527,7 +527,7 @@ test.each([
       ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
       syncActivity: async (_workspaceId, tx) => {
         const [row] = executedRows(
-          await tx.execute(
+          await tx?.execute(
             sql`SELECT current_setting('lock_timeout') AS setting`,
           ),
         );
