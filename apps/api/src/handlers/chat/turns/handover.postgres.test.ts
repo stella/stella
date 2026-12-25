@@ -1301,11 +1301,15 @@ if (!databaseUrl || !runPostgresTests) {
         status: "failed",
       });
       expect(await readThreadMatters(threadId)).toEqual([]);
-      // The refused release left none of the run's text in the thread.
+      // The refused release left none of the run's text in the thread: only the
+      // question, and the empty answer that says the turn failed.
       const messagesAfterRefusal = await readableMessages(staying, threadId);
-      expect(messagesAfterRefusal.map(({ id }) => id)).toEqual([
-        seeded.userMessage.id,
-      ]);
+      expect(messagesAfterRefusal).toHaveLength(2);
+      expect(
+        messagesAfterRefusal.find(({ id }) => id !== seeded.userMessage.id),
+      ).toMatchObject({
+        content: { data: [], metadata: { turnOutcome: { type: "failed" } } },
+      });
       expect(JSON.stringify(messagesAfterRefusal)).toContain(QUESTION);
       expect(JSON.stringify(messagesAfterRefusal)).not.toContain(
         "Running the tests.",
