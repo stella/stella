@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-board-preset",
+    "file": "apps/api/src/handlers/fields/kanban-placement/update.ts",
+    "search": "            body.fields.map(\n              async (field) =>",
+    "replace": "            body.fields.slice(0, 1).map(\n              async (field) =>",
+    "expect": "the moved contract stands beside the signed one"
+  }
+]
