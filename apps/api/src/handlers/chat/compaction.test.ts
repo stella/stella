@@ -1913,6 +1913,42 @@ describe("historyWithoutSummary", () => {
     expect(compactCalls).toBe(1);
   });
 
+  test("a part without a type on a computer turn counts as a file with text", () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const untypedPart = {
+        type: "document" as const,
+        source: {
+          type: "url" as const,
+          value: `userfile://00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        },
+        metadata: { filename: `exhibit-${index}` },
+      };
+      expect(estimateComputerAttachmentTokens(untypedPart)).toBeGreaterThan(
+        FILE_PART_ESTIMATED_TOKENS,
+      );
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [{ type: "text", content: `Review ${index}` }, untypedPart],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${index}.`,
+        }),
+      );
+    }
+
+    const trimmed = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+    expect(trimmed.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(trimmed.messages.length).toBeLessThan(messages.length);
+  });
+
   test("chat.history-without-summary.folder-path-fits", () => {
     const fileTypeArb = fc.constantFrom(
       { ext: "pdf", mimeType: "application/pdf" },
@@ -1921,8 +1957,19 @@ describe("historyWithoutSummary", () => {
       { ext: "md", mimeType: "text/markdown" },
       { ext: "docx", mimeType: DOCX_MIME_TYPE },
     );
+    const namePieceArb = fc.constantFrom(
+      "smlouva",
+      "Příloha",
+      'článek "1"',
+      "nájemní-byt",
+      "Žluťoučký_kůň",
+      "Übersicht '2026'",
+      "long-exhibit-segment-0123456789",
+    );
+    const latinSample =
+      'Smlouva o dílo č. 42/2026: "Příliš žluťoučký kůň úpěl ďábelské ódy" - Übersicht & résumé. ';
     const fileArb = fc.record({
-      stem: fc.stringMatching(/^[a-z0-9_-]{1,24}$/u),
+      pieces: fc.array(namePieceArb, { minLength: 1, maxLength: 10 }),
       fileType: fileTypeArb,
       extractedLength: fc.integer({
         min: 0,
@@ -1946,7 +1993,7 @@ describe("historyWithoutSummary", () => {
 
           for (const [turnIndex, turn] of turns.entries()) {
             const fileParts = turn.files.map((fileSpec, fileIndex) => {
-              const fileName = `${fileSpec.stem}.${fileSpec.fileType.ext}`;
+              const fileName = `${fileSpec.pieces.join(" ")}.${fileSpec.fileType.ext}`;
               const fileId = `00000000-0000-4000-8000-${String(turnIndex * 10 + fileIndex).padStart(12, "0")}`;
               const part = createChatAttachmentPart({
                 filename: fileName,
@@ -1955,16 +2002,18 @@ describe("historyWithoutSummary", () => {
               });
               const estimated = estimateComputerAttachmentTokens(part);
               const file = { fileName, id: fileId };
+              // Covers Latin script with diacritics up to chatContextFileMaxChars
+              // (not 3-byte-per-char scripts).
+              const content = latinSample
+                .repeat(
+                  Math.ceil(fileSpec.extractedLength / latinSample.length) + 1,
+                )
+                .slice(0, fileSpec.extractedLength);
               const inlined = localRunInlinesAttachmentText({
                 fileName,
                 mimeType: fileSpec.fileType.mimeType,
               })
-                ? estimateTextTokens(
-                    attachmentText({
-                      fileName,
-                      content: "a".repeat(fileSpec.extractedLength),
-                    }),
-                  )
+                ? estimateTextTokens(attachmentText({ fileName, content }))
                 : 0;
               const hydratedCopied =
                 estimateTextTokens(

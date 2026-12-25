@@ -34,6 +34,12 @@ export const isPlainTextChatFileMimeType = (mimeType: string): boolean => {
   return source !== undefined && source !== "native";
 };
 
+/** Whether a chat attachment is a native binary file (PDF or image) whose text is not inlined. */
+export const isNativeChatFile = (file: {
+  fileName: string | undefined;
+  mimeType: string;
+}): boolean => chatFileSource(chatUploadMimeType(file)) === "native";
+
 /**
  * Whether `hydrateMessages` inlines extracted text for an attached file on a
  * computer turn (in addition to its folder path line). PDFs and images stay a

@@ -6,7 +6,7 @@ import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
-import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
+import { isNativeChatFile } from "@/api/handlers/chat/attachment-validation";
 import {
   getChatAttachmentFilename,
   getChatAttachmentMimeType,
@@ -52,9 +52,7 @@ import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
 import { createSkillSummaryProjection } from "@/api/lib/chat/skill-summary-projection";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { quotedPromptName } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 // Compaction serves an interactive turn; a stalled summary falls back to the
@@ -1064,15 +1062,15 @@ const getProviderVisibleMessages = (
 };
 
 const PLACEHOLDER_ATTACHMENT_ID = "00000000-0000-0000-0000-000000000000";
-const MAX_INLINED_ATTACHMENT_TEXT_TOKENS = estimateTextTokens(
-  "x".repeat(LIMITS.chatContextFileMaxChars),
-);
 
 /**
  * Estimates what a computer turn hands the run for an attached file: the
  * longer of the copied/uncopied folder path lines from `attachedFileLine`,
- * plus the worst-case inlined text (`LIMITS.chatContextFileMaxChars`) when
- * `hydrateMessages` also inlines that file type.
+ * plus `FILE_PART_ESTIMATED_TOKENS` (the same per-file estimate used
+ * elsewhere) unless the message part itself says it is a native PDF or image.
+ * A missing or unknown type counts as a file with text because
+ * `hydrateMessages` decides from the stored `user_files` row and may still
+ * inline extracted text.
  */
 export const estimateComputerAttachmentTokens = (
   part: ChatAttachmentPart,
@@ -1089,13 +1087,10 @@ export const estimateComputerAttachmentTokens = (
     estimateTextTokens(attachedFileLine({ copiedPath: undefined, file })),
   );
   const mimeType = getChatAttachmentMimeType(part);
-  if (!localRunInlinesAttachmentText({ fileName, mimeType })) {
+  if (isNativeChatFile({ fileName, mimeType })) {
     return lineTokens;
   }
-  const headerTokens = estimateTextTokens(
-    `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: fileName })}:\n\n`,
-  );
-  return lineTokens + headerTokens + MAX_INLINED_ATTACHMENT_TEXT_TOKENS;
+  return lineTokens + FILE_PART_ESTIMATED_TOKENS;
 };
 
 const estimatePartTokens = (
