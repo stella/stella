@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { StoredChoiceState } from "@/components/chat/chat-model-options-menu";
+import type {
+  ChatRunOn,
+  StoredChoiceState,
+} from "@/components/chat/chat-model-options-menu";
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -99,6 +102,21 @@ const AZURE_DEPLOYMENT = {
   reasoningEfforts: null,
 } as const;
 
+type RunOnOptions = {
+  offers: "choice" | "cloud_only";
+  select: (target: ChatRunTarget) => void;
+  target: ChatRunTarget | null;
+};
+
+const runOnOf = ({ offers, select, target }: RunOnOptions): ChatRunOn => {
+  if (offers === "cloud_only") {
+    return { type: "cloud_only" };
+  }
+  return target === null
+    ? { type: "unread", select }
+    : { type: "choice", selected: target, startedInCloud: null, select };
+};
+
 const renderChips = (
   /** `null`: where the chat runs is not read. */
   initial: ChatRunTarget | null,
@@ -109,10 +127,13 @@ const renderChips = (
   ],
   {
     disabled = false,
+    offers = "choice",
     state = { type: "ready" },
   }: {
     /** The chat is not ready for a pick yet. */
     disabled?: boolean;
+    /** `cloud_only`: a chat about a file only stella's models can work on. */
+    offers?: "choice" | "cloud_only";
     state?: StoredChoiceState;
   } = {},
 ) => {
@@ -159,15 +180,7 @@ const renderChips = (
           selectedModel: null,
           selectedReasoningEffort: null,
           selectModel: () => undefined,
-          runTarget:
-            target === null
-              ? { type: "unread", select }
-              : {
-                  type: "choice",
-                  selected: target,
-                  startedInCloud: null,
-                  select,
-                },
+          runTarget: runOnOf({ offers, select, target }),
         }}
       />
     );
@@ -247,6 +260,20 @@ test("a chip that cannot be used yet stays focusable, says why and opens nothing
   });
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+test.each([
+  ["the computer", LOCAL_TARGET],
+  ["a place that is not read", null],
+])(
+  "a chat that only stella's models can work on says Cloud and offers no choice, whatever the member's place is: %s",
+  async (_name, target) => {
+    renderChips(target, READINESS, [CLOUD_MODEL], { offers: "cloud_only" });
+    expect(await screen.findByText(CLOUD_PLACE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: CLOUD_PLACE })).toBeNull();
+    expect(screen.queryByText(/Your computer/u)).toBeNull();
+    expect(screen.queryByText(messages.chat.runOn.checkFailed)).toBeNull();
+  },
+);
 
 test("the model chip names the reasoning effort once one is chosen", async () => {
   renderChips({ ...LOCAL_TARGET, reasoningEffort: "high" });

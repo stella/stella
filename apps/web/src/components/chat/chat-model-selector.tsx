@@ -144,7 +144,9 @@ const ComposerRunOnChip = ({
   disabled,
   models,
 }: Required<ChatModelSelectorProps>) =>
-  models.runTarget.type !== "cloud_only" && (
+  models.runTarget.type === "cloud_only" ? (
+    <CloudOnlyPlace activeOrganizationId={models.activeOrganizationId} />
+  ) : (
     <ChatRunOnChip
       activeOrganizationId={models.activeOrganizationId}
       disabled={disabled}
@@ -157,6 +159,42 @@ const ComposerRunOnChip = ({
       }
     />
   );
+
+/**
+ * Where a chat that offers no choice runs, for a member who can choose in
+ * others: said, since their last choice may be their computer.
+ */
+const CloudOnlyPlace = ({
+  activeOrganizationId,
+}: {
+  activeOrganizationId: string;
+}) => {
+  const t = useTranslations();
+  const runnersView = queryView(
+    useQuery(localRunnersOptions(activeOrganizationId)),
+  );
+  // A failed read proves nothing about the member's computers, and where this
+  // chat runs is certain either way.
+  if (
+    runnersView.type !== "error" &&
+    (runnersView.type !== "items" || runnersView.items.status !== "enabled")
+  ) {
+    return null;
+  }
+  const place = t("chat.runOn.cloud");
+  return (
+    <span
+      className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs"
+      data-composer-chip="run-on"
+    >
+      <CloudIcon aria-hidden="true" className="size-3.5" />
+      <span className="sr-only">{t("chat.runOn.chipLabel", { place })}</span>
+      <span aria-hidden="true" className="@max-xl/composer-status:hidden">
+        {place}
+      </span>
+    </span>
+  );
+};
 
 type ChatRunOnChipProps = {
   activeOrganizationId: string;
