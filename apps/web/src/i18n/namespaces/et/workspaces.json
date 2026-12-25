@@ -553,6 +553,9 @@
       "reviewer": "Ülevaataja"
     },
     "assignees": "Kaasosalised",
+    "commentDeleteFailed": "Kommentaari ei kustutatud. Proovige uuesti.",
+    "commentSaveFailed": "Kommentaari ei salvestatud. Teie tekst on alles. Proovige uuesti.",
+    "commentsLoadFailed": "Kommentaare ei laaditud.",
     "completeWork": "Lõpeta töö",
     "deadlines": "Tähtajad",
     "delegationReason": "Muudatuse põhjus",
@@ -569,6 +572,7 @@
     "noActivity": "Tegevusi veel pole",
     "noAssignees": "Kaasosalisi pole",
     "noLinks": "Seotud üksusi pole",
+    "noPersonByName": "Sellise nimega inimest ei ole",
     "noSubtasks": "Alamülesanded puuduvad",
     "noTasksAssigned": "Teile pole ülesandeid määratud",
     "noWorkInQueue": "Selles järjekorras pole tööd",
@@ -577,6 +581,7 @@
     "overdue": "Tähtaeg ületatud",
     "overdueDueDate": "<status>Tähtaeg ületatud</status> · {date}",
     "owner": "Tegeleb",
+    "peopleLoadFailed": "Inimeste loendit ei laaditud.",
     "priority": "Prioriteet",
     "priorityValues": {
       "high": "Kõrge",

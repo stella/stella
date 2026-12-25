@@ -553,6 +553,9 @@
       "reviewer": "Peržiūrėtojas"
     },
     "assignees": "Bendradarbiai",
+    "commentDeleteFailed": "Komentaras neištrintas. Bandykite dar kartą.",
+    "commentSaveFailed": "Komentaras neišsaugotas. Jūsų tekstas liko čia. Bandykite dar kartą.",
+    "commentsLoadFailed": "Komentarai neįkelti.",
     "completeWork": "Užbaigti darbą",
     "deadlines": "Terminai",
     "delegationReason": "Pakeitimo priežastis",
@@ -569,6 +572,7 @@
     "noActivity": "Veiklos dar nėra",
     "noAssignees": "Nėra bendradarbių",
     "noLinks": "Nėra susietų elementų",
+    "noPersonByName": "Nėra nieko tokiu vardu",
     "noSubtasks": "Nėra použduočių",
     "noTasksAssigned": "Jums nėra priskirtų užduočių",
     "noWorkInQueue": "Šioje eilėje darbų nėra",
@@ -577,6 +581,7 @@
     "overdue": "Vėluojama",
     "overdueDueDate": "<status>Terminas praleistas</status> · {date}",
     "owner": "Vykdo",
+    "peopleLoadFailed": "Žmonių sąrašas neįkeltas.",
     "priority": "Prioritetas",
     "priorityValues": {
       "high": "Aukštas",

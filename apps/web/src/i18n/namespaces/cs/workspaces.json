@@ -553,6 +553,9 @@
       "reviewer": "Revident"
     },
     "assignees": "Spolupracovníci",
+    "commentDeleteFailed": "Komentář se nesmazal. Zkuste to znovu.",
+    "commentSaveFailed": "Komentář se neuložil. Text tu zůstal, zkuste to znovu.",
+    "commentsLoadFailed": "Komentáře se nenačetly.",
     "completeWork": "Dokončit práci",
     "deadlines": "Lhůty",
     "delegationReason": "Důvod změny",
@@ -569,6 +572,7 @@
     "noActivity": "Zatím žádná aktivita",
     "noAssignees": "Žádní spolupracovníci",
     "noLinks": "Žádné propojené položky",
+    "noPersonByName": "Nikdo takového jména",
     "noSubtasks": "Žádné podúkoly",
     "noTasksAssigned": "Nemáte přiřazené žádné úkoly",
     "noWorkInQueue": "V této frontě není žádná práce",
@@ -577,6 +581,7 @@
     "overdue": "Po termínu",
     "overdueDueDate": "<status>Po termínu</status> · {date}",
     "owner": "Řeší",
+    "peopleLoadFailed": "Seznam lidí se nenačetl.",
     "priority": "Priorita",
     "priorityValues": {
       "high": "Vysoká",

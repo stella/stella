@@ -553,6 +553,9 @@
       "reviewer": "Reviewer"
     },
     "assignees": "Collaborators",
+    "commentDeleteFailed": "The comment was not deleted. Try again.",
+    "commentSaveFailed": "The comment was not saved. Your text is still here. Try again.",
+    "commentsLoadFailed": "Comments didn't load.",
     "completeWork": "Complete work",
     "deadlines": "Deadlines",
     "delegationReason": "Reason for change",
@@ -569,6 +572,7 @@
     "noActivity": "No activity yet",
     "noAssignees": "No collaborators",
     "noLinks": "No linked items",
+    "noPersonByName": "No one by that name",
     "noSubtasks": "No subtasks",
     "noTasksAssigned": "No tasks assigned to you",
     "noWorkInQueue": "No work in this queue",
@@ -577,6 +581,7 @@
     "overdue": "Overdue",
     "overdueDueDate": "<status>Overdue</status> · {date}",
     "owner": "Handled by",
+    "peopleLoadFailed": "The list of people didn't load.",
     "priority": "Priority",
     "priorityValues": {
       "high": "High",

@@ -5,7 +5,7 @@ import { Temporal } from "temporal-polyfill/full";
 import { BidiText } from "../components/bidi-text";
 import { Button } from "../components/button";
 import { TruncatedText } from "../components/truncated-text";
-import { CheckIcon, RotateCcwIcon, Trash2Icon } from "../icons";
+import { CheckIcon, PencilIcon, RotateCcwIcon, Trash2Icon } from "../icons";
 import { cn } from "../lib/utils";
 import { ReviewAuthorAvatar } from "./review-author-avatar";
 
@@ -19,6 +19,8 @@ type CommentActions = {
   onToggleResolved?: (() => void) | undefined;
   resolveLabel?: string | undefined;
   reopenLabel?: string | undefined;
+  onEdit?: (() => void) | undefined;
+  editLabel?: string | undefined;
   canDelete?: boolean | undefined;
   onDelete?: (() => void) | undefined;
   deleteLabel?: string | undefined;
@@ -54,6 +56,8 @@ export const ReviewCommentCard = ({
   onToggleResolved,
   resolveLabel,
   reopenLabel,
+  onEdit,
+  editLabel,
   canDelete = false,
   onDelete,
   deleteLabel,
@@ -109,6 +113,8 @@ export const ReviewCommentCard = ({
         onToggleResolved,
         resolveLabel,
         reopenLabel,
+        onEdit,
+        editLabel,
         canDelete,
         onDelete,
         deleteLabel,
@@ -203,6 +209,8 @@ export const ReviewCommentActions = ({
   onToggleResolved,
   resolveLabel,
   reopenLabel,
+  onEdit,
+  editLabel,
   canDelete,
   onDelete,
   deleteLabel,
@@ -216,6 +224,16 @@ export const ReviewCommentActions = ({
         variant="ghost"
       >
         {resolved ? <RotateCcwIcon /> : <CheckIcon />}
+      </Button>
+    )}
+    {onEdit === undefined ? null : (
+      <Button
+        aria-label={editLabel}
+        onClick={onEdit}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <PencilIcon />
       </Button>
     )}
     {canDelete && onDelete !== undefined ? (

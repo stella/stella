@@ -553,6 +553,9 @@
       "reviewer": "Recenzent"
     },
     "assignees": "Współpracownicy",
+    "commentDeleteFailed": "Komentarz nie został usunięty. Spróbuj ponownie.",
+    "commentSaveFailed": "Komentarz nie został zapisany. Tekst nadal tu jest. Spróbuj ponownie.",
+    "commentsLoadFailed": "Nie wczytano komentarzy.",
     "completeWork": "Ukończ pracę",
     "deadlines": "Terminy",
     "delegationReason": "Powód zmiany",
@@ -569,6 +572,7 @@
     "noActivity": "Brak aktywności",
     "noAssignees": "Brak współpracowników",
     "noLinks": "Brak powiązanych elementów",
+    "noPersonByName": "Nie ma nikogo o tym imieniu i nazwisku",
     "noSubtasks": "Brak podzadań",
     "noTasksAssigned": "Nie masz przypisanych zadań",
     "noWorkInQueue": "Brak pracy w tej kolejce",
@@ -577,6 +581,7 @@
     "overdue": "Po terminie",
     "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
+    "peopleLoadFailed": "Nie wczytano listy osób.",
     "priority": "Priorytet",
     "priorityValues": {
       "high": "Wysoki",

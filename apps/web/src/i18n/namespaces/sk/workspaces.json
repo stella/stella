@@ -553,6 +553,9 @@
       "reviewer": "Revident"
     },
     "assignees": "Spolupracovníci",
+    "commentDeleteFailed": "Komentár sa neodstránil. Skúste to znova.",
+    "commentSaveFailed": "Komentár sa neuložil. Text tu zostal, skúste to znova.",
+    "commentsLoadFailed": "Komentáre sa nenačítali.",
     "completeWork": "Dokončiť prácu",
     "deadlines": "Lehoty",
     "delegationReason": "Dôvod zmeny",
@@ -569,6 +572,7 @@
     "noActivity": "Zatiaľ žiadna aktivita",
     "noAssignees": "Žiadni spolupracovníci",
     "noLinks": "Žiadne prepojené položky",
+    "noPersonByName": "Nikto s takým menom",
     "noSubtasks": "Žiadne podúlohy",
     "noTasksAssigned": "Nemáte priradené žiadne úlohy",
     "noWorkInQueue": "V tomto rade nie je žiadna práca",
@@ -577,6 +581,7 @@
     "overdue": "Po termíne",
     "overdueDueDate": "<status>Po termíne</status> · {date}",
     "owner": "Rieši",
+    "peopleLoadFailed": "Zoznam ľudí sa nenačítal.",
     "priority": "Priorita",
     "priorityValues": {
       "high": "Vysoká",

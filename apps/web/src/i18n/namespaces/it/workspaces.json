@@ -553,6 +553,9 @@
       "reviewer": "Revisore"
     },
     "assignees": "Collaboratori",
+    "commentDeleteFailed": "Il commento non è stato eliminato. Riprova.",
+    "commentSaveFailed": "Il commento non è stato salvato. Il testo è ancora qui. Riprova.",
+    "commentsLoadFailed": "I commenti non sono stati caricati.",
     "completeWork": "Completa il lavoro",
     "deadlines": "Scadenze",
     "delegationReason": "Motivo della modifica",
@@ -569,6 +572,7 @@
     "noActivity": "Nessuna attività",
     "noAssignees": "Nessun collaboratore",
     "noLinks": "Nessun elemento collegato",
+    "noPersonByName": "Nessuno con questo nome",
     "noSubtasks": "Nessuna sotto-attività",
     "noTasksAssigned": "Nessuna attività assegnata a te",
     "noWorkInQueue": "Nessun lavoro in questa coda",
@@ -577,6 +581,7 @@
     "overdue": "Scaduta",
     "overdueDueDate": "<status>Scaduta</status> · {date}",
     "owner": "Gestito da",
+    "peopleLoadFailed": "L'elenco delle persone non è stato caricato.",
     "priority": "Priorità",
     "priorityValues": {
       "high": "Alta",

@@ -553,6 +553,9 @@
       "reviewer": "المراجِع"
     },
     "assignees": "المتعاونون",
+    "commentDeleteFailed": "لم يتم حذف التعليق. حاول مرة أخرى.",
+    "commentSaveFailed": "لم يتم حفظ التعليق. لا يزال نصك هنا. حاول مرة أخرى.",
+    "commentsLoadFailed": "لم يتم تحميل التعليقات.",
     "completeWork": "إكمال العمل",
     "deadlines": "المواعيد النهائية",
     "delegationReason": "سبب التغيير",
@@ -569,6 +572,7 @@
     "noActivity": "لا يوجد نشاط بعد",
     "noAssignees": "لا يوجد متعاونون",
     "noLinks": "لا توجد عناصر مرتبطة",
+    "noPersonByName": "لا يوجد أحد بهذا الاسم",
     "noSubtasks": "لا توجد مهام فرعية",
     "noTasksAssigned": "لا توجد مهام مُكلَّفة إليك",
     "noWorkInQueue": "لا يوجد عمل في هذه القائمة",
@@ -577,6 +581,7 @@
     "overdue": "متأخرة",
     "overdueDueDate": "<status>فات الموعد</status> · {date}",
     "owner": "يتولى المهمة",
+    "peopleLoadFailed": "لم يتم تحميل قائمة الأشخاص.",
     "priority": "الأولوية",
     "priorityValues": {
       "high": "عالية",

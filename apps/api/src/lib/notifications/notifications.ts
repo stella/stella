@@ -61,11 +61,12 @@ type TotalEntityRefMap<
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
-  // document; each opens on its own surface.
+  // document, one on a task at the task; each opens on its own surface.
   [NOTIFICATION_KIND.MENTION]: {
     entityType:
       | typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT
-      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY;
+      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
+      | typeof NOTIFICATION_ENTITY_TYPE.TASK;
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
   };

@@ -18,7 +18,7 @@ CREATE TABLE "comments" (
 ALTER TABLE "comments" ADD CONSTRAINT "comments_author_id_user_id_fkey" FOREIGN KEY ("author_id") REFERENCES "user"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_entity_fk" FOREIGN KEY ("entity_id","workspace_id") REFERENCES "entities"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_workspace_fk" FOREIGN KEY ("workspace_id") REFERENCES "workspaces"("id") ON DELETE CASCADE;--> statement-breakpoint
-CREATE INDEX "comments_entity_created_idx" ON "comments" ("workspace_id","entity_id","created_at","id");--> statement-breakpoint
+CREATE INDEX "comments_entity_id_idx" ON "comments" ("workspace_id","entity_id","id");--> statement-breakpoint
 CREATE INDEX "comments_author_idx" ON "comments" ("author_id");--> statement-breakpoint
 ALTER TABLE "comments" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "comments" TO stella;--> statement-breakpoint

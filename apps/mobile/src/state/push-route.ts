@@ -42,7 +42,11 @@ export const routeForPush = (data: unknown): Href => {
   if (workspaceId === null || workspaceId === undefined) {
     return "/";
   }
-  if (entityType === "entity" && entityId !== null && entityId !== undefined) {
+  if (
+    (entityType === "entity" || entityType === "task") &&
+    entityId !== null &&
+    entityId !== undefined
+  ) {
     return {
       pathname: "/matter/[workspaceId]/[entityId]",
       params: { entityId, workspaceId },

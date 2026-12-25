@@ -62,8 +62,8 @@ export const comments = p.pgTable(
       })
       .onDelete("cascade"),
     p
-      .index("comments_entity_created_idx")
-      .on(table.workspaceId, table.entityId, table.createdAt, table.id),
+      .index("comments_entity_id_idx")
+      .on(table.workspaceId, table.entityId, table.id),
     p.index("comments_author_idx").on(table.authorId),
     p.unique("comments_id_ws_unq").on(table.id, table.workspaceId),
     ...wsPolicies({

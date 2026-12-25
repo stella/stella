@@ -4025,6 +4025,34 @@
   },
   {
     "access": "write",
+    "command": ["capability", "tasks", "comments-create"],
+    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list.",
+    "name": "capability:tasks.comments.create",
+    "title": "tasks.comments.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "tasks", "comments-delete"],
+    "description": "Permanently delete one of the user's own comments on a task. Anyone else's comment is not found, and a task under legal hold is refused.",
+    "name": "capability:tasks.comments.delete",
+    "title": "tasks.comments.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "tasks", "comments-list"],
+    "description": "List a task's comments, oldest first, each with its author, whether it is the user's own, and the people it names with the range of each @name in the body. Pass nextCursor back as cursor for the next page.",
+    "name": "capability:tasks.comments.list",
+    "title": "tasks.comments.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "tasks", "comments-update"],
+    "description": "Rewrite one of the user's own comments on a task: its body and the people it names, both replaced whole. Only people it did not name before are told. Anyone else's comment is not found, and a task under legal hold is refused.",
+    "name": "capability:tasks.comments.update",
+    "title": "tasks.comments.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "tasks", "create"],
     "description": "Create a task in the current matter: name plus optional parent, status, priority, due date, assignees, calendar fields for an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, attendees, recurrence), list placement with, for a fact or an event, the date it happened on, and, where the deployment enables governed work, its owner and target and deadline dates. Change one afterwards with tasks.update.",
     "name": "capability:tasks.create",
@@ -4071,6 +4099,13 @@
     "description": "List tasks across every matter you can open, or in one with matterId, soonest due date first and undated tasks last. By default only your own open tasks: assignee 'any' lists everyone's and 'unassigned' those nobody has, openOnly=false keeps done and cancelled ones, and dateTo keeps tasks due on or before that day (with openOnly, the overdue ones). Each item names its matter (id, name, reference). Paginate with limit and cursor.",
     "name": "capability:tasks.list",
     "title": "tasks.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "tasks", "people-list"],
+    "description": "List the people a task comment in this matter can name: everyone who can open the matter, each with user id, name, email and image, ordered by name. An external collaborator gets only the matter's assigned members.",
+    "name": "capability:tasks.people.list",
+    "title": "tasks.people.list"
   },
   {
     "access": "write",

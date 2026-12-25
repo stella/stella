@@ -553,6 +553,9 @@
       "reviewer": "Ellenőr"
     },
     "assignees": "Közreműködők",
+    "commentDeleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",
+    "commentSaveFailed": "A megjegyzés mentése nem sikerült. A szöveg megmaradt. Próbálja újra.",
+    "commentsLoadFailed": "A megjegyzések nem töltődtek be.",
     "completeWork": "Munka befejezése",
     "deadlines": "Határidők",
     "delegationReason": "A módosítás oka",
@@ -569,6 +572,7 @@
     "noActivity": "Még nincs tevékenység",
     "noAssignees": "Nincsenek közreműködők",
     "noLinks": "Nincsenek kapcsolt elemek",
+    "noPersonByName": "Nincs ilyen nevű személy",
     "noSubtasks": "Nincsenek alfeladatok",
     "noTasksAssigned": "Nincsenek hozzárendelt feladatok",
     "noWorkInQueue": "Nincs munka ebben a sorban",
@@ -577,6 +581,7 @@
     "overdue": "Lejárt",
     "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
+    "peopleLoadFailed": "A személyek listája nem töltődött be.",
     "priority": "Prioritás",
     "priorityValues": {
       "high": "Magas",

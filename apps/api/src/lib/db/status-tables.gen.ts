@@ -437,6 +437,8 @@ export const ENUM_COLUMNS = {
     "interruption_reason",
   ],
   citation_style_user_choices: ["style"],
+  comment_mentions: ["entity_feature_gate"],
+  comments: ["entity_feature_gate"],
   conflict_checks: ["decision", "outcome"],
   contact_relationships: ["relationship_type"],
   contact_search_documents: ["contact_type"],

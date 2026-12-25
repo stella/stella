@@ -657,6 +657,7 @@
       "clauseDirectivesInvalid": "Una clausola collegata contiene direttive non valide. Correggi la clausola prima di compilare il modello.",
       "clauseDirectivesInvalidDetails": "La clausola {clauseName} nello slot {slotName} contiene direttive non valide. Apri l’editor delle clausole, correggi i paragrafi indicati e compila di nuovo il modello.",
       "clauseDirectivesOverrideInvalidDetails": "La sovrascrittura della clausola {clauseName} nello slot {slotName} contiene direttive non valide. Correggi la sovrascrittura di questa compilazione prima di compilare di nuovo.",
+      "commentMentionNoAccess": "Una delle persone menzionate non può aprire questa pratica. Rimuovi il suo nome o concedile l’accesso, poi riprova.",
       "correspondenceSourceChanged": "Questa corrispondenza è cambiata nel frattempo. Ricarica la pagina e riprova.",
       "deeplKeyRejected": "La chiave DeepL salvata è stata rifiutata. Sostituiscila nelle impostazioni dell’organizzazione.",
       "deeplQuotaExceeded": "La quota di caratteri DeepL di questa organizzazione è esaurita.",

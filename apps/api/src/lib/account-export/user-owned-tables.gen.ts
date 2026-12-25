@@ -43,6 +43,8 @@ export const USER_OWNED_TABLE_NAMES = [
   "citation_style_user_choices",
   "clauses",
   "clipboard_pin_envelopes",
+  "comment_mentions",
+  "comments",
   "conflict_checks",
   "contact_extraction_uploads",
   "contact_import_requests",

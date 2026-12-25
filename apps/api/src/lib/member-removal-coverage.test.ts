@@ -566,6 +566,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_generation_runs.requested_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "comment_mentions.user_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "comments.author_id":
+    "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_comments.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_reviews.reviewer_id":

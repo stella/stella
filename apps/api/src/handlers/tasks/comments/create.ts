@@ -1,0 +1,111 @@
+import { Result } from "better-result";
+import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
+
+import { resultTx } from "@/api/db/safe-db";
+import { comments, entities } from "@/api/db/schema";
+import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  commentContentEntries,
+  notifyMentioned,
+  writeCommentMentions,
+} from "@/api/lib/comments/mentions";
+import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+const createTaskComment = createSafeHandler(
+  {
+    effect: "write",
+    contract: "patch",
+    idempotency: { type: "replay" },
+    description:
+      "Comment on a task, for everyone who can open its matter. The body is " +
+      "plain text; each entry of mentions names a person by user id and the " +
+      "range of their written @name in the body (UTF-16 offsets), and tells " +
+      "them. Pick people from tasks.people.list.",
+    permissions: { comment: ["create"] },
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    realtime: taskRealtimeUpdates,
+    mcp: {
+      type: "capability",
+      reason: "workspace_schema",
+      consumesServices: false,
+    },
+    params: workspaceParams({ taskId: resourceIdSchema("entity") }),
+    body: v.strictObject(commentContentEntries),
+  },
+  async function* ({
+    body,
+    params: { taskId },
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+    workspaceId,
+  }) {
+    const organizationId = session.activeOrganizationId;
+    const written = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        const tasks = await tx
+          .select({ id: entities.id })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.id, taskId),
+              eq(entities.workspaceId, workspaceId),
+              eq(entities.kind, "task"),
+            ),
+          )
+          .limit(1);
+        if (tasks.length === 0) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "task_not_found",
+              message: "Task not found",
+            }),
+          );
+        }
+        const id = createSafeId<"comment">();
+        await tx.insert(comments).values({
+          id,
+          authorId: user.id,
+          body: body.body,
+          entityId: taskId,
+          workspaceId,
+        });
+        const mentioned = await writeCommentMentions({
+          ...body,
+          actorUserId: user.id,
+          commentId: id,
+          organizationId,
+          tx,
+          workspaceId,
+        });
+        if (Result.isError(mentioned)) {
+          return Result.err(mentioned.error);
+        }
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+          resourceId: taskId,
+          metadata: { kind: "task", change: "comment-added", commentId: id },
+        });
+        return Result.ok({ id, mentioned: mentioned.value });
+      }),
+    );
+    notifyMentioned({
+      ...written.mentioned,
+      commentId: written.id,
+      organizationId,
+      taskId,
+      workspaceId,
+    });
+    return Result.ok({ id: written.id });
+  },
+);
+
+export default createTaskComment;

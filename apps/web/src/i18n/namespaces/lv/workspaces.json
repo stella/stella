@@ -553,6 +553,9 @@
       "reviewer": "Pārskatītājs"
     },
     "assignees": "Līdzstrādnieki",
+    "commentDeleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",
+    "commentSaveFailed": "Komentārs netika saglabāts. Jūsu teksts joprojām ir šeit. Mēģiniet vēlreiz.",
+    "commentsLoadFailed": "Komentāri netika ielādēti.",
     "completeWork": "Pabeigt darbu",
     "deadlines": "Termiņi",
     "delegationReason": "Izmaiņu iemesls",
@@ -569,6 +572,7 @@
     "noActivity": "Aktivitāšu vēl nav",
     "noAssignees": "Nav līdzstrādnieku",
     "noLinks": "Nav saistīto vienumu",
+    "noPersonByName": "Neviena ar šādu vārdu",
     "noSubtasks": "Nav apakšuzdevumu",
     "noTasksAssigned": "Jums nav piešķirtu uzdevumu",
     "noWorkInQueue": "Šajā rindā nav darba",
@@ -577,6 +581,7 @@
     "overdue": "Nokavēts",
     "overdueDueDate": "<status>Termiņš nokavēts</status> · {date}",
     "owner": "Veic",
+    "peopleLoadFailed": "Personu saraksts netika ielādēts.",
     "priority": "Prioritāte",
     "priorityValues": {
       "high": "Augsta",

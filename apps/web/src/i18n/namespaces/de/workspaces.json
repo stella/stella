@@ -553,6 +553,9 @@
       "reviewer": "Prüfer"
     },
     "assignees": "Mitwirkende",
+    "commentDeleteFailed": "Der Kommentar wurde nicht gelöscht. Versuchen Sie es erneut.",
+    "commentSaveFailed": "Der Kommentar wurde nicht gespeichert. Ihr Text ist noch da. Versuchen Sie es erneut.",
+    "commentsLoadFailed": "Die Kommentare wurden nicht geladen.",
     "completeWork": "Arbeit abschließen",
     "deadlines": "Fristen",
     "delegationReason": "Grund für die Änderung",
@@ -569,6 +572,7 @@
     "noActivity": "Noch keine Aktivität",
     "noAssignees": "Keine Mitwirkenden",
     "noLinks": "Keine verknüpften Elemente",
+    "noPersonByName": "Niemand mit diesem Namen",
     "noSubtasks": "Keine Unteraufgaben",
     "noTasksAssigned": "Keine Aufgaben zugewiesen",
     "noWorkInQueue": "Keine Arbeit in dieser Warteschlange",
@@ -577,6 +581,7 @@
     "overdue": "Überfällig",
     "overdueDueDate": "<status>Überfällig</status> · {date}",
     "owner": "Bearbeitet von",
+    "peopleLoadFailed": "Die Personenliste wurde nicht geladen.",
     "priority": "Priorität",
     "priorityValues": {
       "high": "Hoch",

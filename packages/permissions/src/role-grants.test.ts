@@ -120,6 +120,8 @@ const LOWEST_ROLE_WITH = {
   },
   savedSearch: { create: "intern", update: "intern", delete: "intern" },
   integration: { create: "intern", update: "intern", delete: "intern" },
+  // Everyone who can open a task may answer on it.
+  comment: { create: "external", update: "external", delete: "external" },
   // Private traces of the caller's own reading and speech: no role is refused.
   searchHistory: { read: "external", create: "external", delete: "external" },
   dictationLearnedFix: {
