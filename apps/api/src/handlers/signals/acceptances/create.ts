@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import type { UnhandledException } from "better-result";
 import type * as v from "valibot";
 
 import {
@@ -7,6 +8,7 @@ import {
   SUGGESTION_KIND,
 } from "@stll/api-contract/signals";
 import type { SignalKind, SignalSuggestion } from "@stll/api-contract/signals";
+import type { WorkspaceStatus } from "@stll/api-contract/workspace-status";
 
 import { resultTx } from "@/api/db/safe-db";
 import type {
@@ -94,7 +96,9 @@ const targetMatterOf = (
 };
 
 type CheckTargetMatterOptions = {
-  getWorkspaceAccess: (workspaceId: SafeId<"workspace">) => Promise<unknown>;
+  getWorkspaceAccess: (
+    workspaceId: SafeId<"workspace">,
+  ) => Promise<{ status: WorkspaceStatus } | null>;
   suggestion: SignalSuggestion;
   body: AcceptBody;
 };
@@ -104,7 +108,9 @@ const checkTargetMatter = async ({
   getWorkspaceAccess,
   suggestion,
   body,
-}: CheckTargetMatterOptions) => {
+}: CheckTargetMatterOptions): Promise<
+  Result<undefined, HandlerError<404> | UnhandledException>
+> => {
   const workspaceId = targetMatterOf(suggestion, body);
   if (workspaceId === null) {
     return Result.ok(undefined);
@@ -115,7 +121,7 @@ const checkTargetMatter = async ({
   if (access.isErr()) {
     return Result.err(access.error);
   }
-  return access.value
+  return access.value !== null
     ? Result.ok(undefined)
     : Result.err(
         new HandlerError({
