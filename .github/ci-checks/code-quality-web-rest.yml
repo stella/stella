@@ -96,6 +96,7 @@ checks:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Runs in a job without reusable static check receipts."
     run: |
+      bun run check:read-bindings
       bun run check:aggregate-locks
       bun run check:aggregate-mutations
       bun run check:write-contracts

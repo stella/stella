@@ -1,5 +1,6 @@
 import { panic } from "better-result";
-import { readFileSync, writeFileSync } from "node:fs";
+import { getTableName, getViewName, is, Table, View } from "drizzle-orm";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { visitorKeys } from "oxc-parser";
 import * as v from "valibot";
@@ -24,6 +25,10 @@ import {
 import { BASELINE_PATHS } from "./baseline-paths";
 import { guardEnforcesLine } from "./guard-rollouts.ts";
 import {
+  createHandlerTableReads,
+  type SchemaTables,
+} from "./handler-table-reads.ts";
+import {
   generateMutationQueryCensus,
   installedQueryLibrary,
   type MutationQueryCensus,
@@ -33,6 +38,12 @@ import {
   RESOURCE_MUTATION_WRITES,
   revisionTree,
 } from "./mutation-query-census.ts";
+import {
+  NOT_REFRESHED,
+  readBindingProblems,
+  type ReadDeclaration,
+  routeKey,
+} from "./read-resource-binding.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE = BASELINE_PATHS.mutationQueryInvalidation;
@@ -50,6 +61,22 @@ const READER_HOOK_HELPER = "useResourceQuery";
 /** Readers no write refreshes: nothing saved is read, or reading costs. */
 const UNREFRESHED_READER_TYPES = new Set(["independent", "no-live-refresh"]);
 const SHOWS_AHEAD_GUARD = "save-shows-ahead";
+const READ_BINDING_GUARD = "read-resource-binding";
+/** Compares reads with their handlers alone: that loads the API's schema. */
+const READ_BINDINGS_FLAG = "--read-bindings";
+/** Modules a handler passes through that decide who may call it, open its
+ *  transaction or record the call: what they read is no part of the answer. */
+const PASSED_THROUGH: ReadonlySet<string> = new Set([
+  "apps/api/src/db/root.ts",
+  "apps/api/src/db/scoped.ts",
+  "apps/api/src/lib/api-handlers.ts",
+  "apps/api/src/lib/audit-log.ts",
+  "apps/api/src/lib/auth.ts",
+  "apps/api/src/lib/db/aggregate-lock.ts",
+  "apps/api/src/lib/email/security-email-log.ts",
+  "apps/api/src/lib/endpoints.ts",
+  "apps/api/src/lib/synthetic-principal/session-authority.ts",
+]);
 /** Hands on the `onMutate` and the `meta` of its caller, who declares them. */
 const MUTATION_FORWARDER =
   "apps/web/src/lib/idempotency/use-idempotent-mutation.ts";
@@ -3522,6 +3549,222 @@ const collectReaderFindings = (
   return findings;
 };
 
+/** The resource types a list names, by their name in `RESOURCE_TYPE`. */
+const listedResources = (options: Node | undefined): string[] => {
+  const list = options && objectProperty(options, "resources");
+  return (list ? (arrayElements(unwrap(list)) ?? []) : []).flatMap(
+    (element) => {
+      const value = element && unwrap(element);
+      return value && isPropertyAccess(value) ? [accessName(value)] : [];
+    },
+  );
+};
+
+/**
+ * The resource types a declaration names on every branch; undefined when a
+ * save leaves the read in place on purpose (`no-live-refresh`).
+ */
+const namedResources = (config: Node): Set<string> | undefined => {
+  const value = unwrap(config);
+  if (value.type === "ConditionalExpression") {
+    const branches = [value.consequent, value.alternate].map((branch) =>
+      namedResources(bare(branch)),
+    );
+    const [first, second] = branches;
+    return first && second ? first.intersection(second) : (first ?? second);
+  }
+  const type = objectProperty(config, "type");
+  const kind = type && unwrap(type);
+  if (isStringLiteral(kind)) {
+    return kind.value === "independent" ? new Set() : undefined;
+  }
+  return new Set([
+    ...listedResources(config),
+    ...listedResources(objectProperty(config, "organizationReads")),
+  ]);
+};
+
+type PlacedReadDeclaration = ReadDeclaration & { lines: number[] };
+
+/** Every declared read of the web app with the routes its reader calls. */
+export const readDeclarations = (
+  census: MutationQueryCensus,
+  sources: readonly Source[],
+): PlacedReadDeclaration[] => {
+  const readers = Map.groupBy(census.readers, ({ file }) => file);
+  return sources.flatMap((source) => {
+    const entries = readers.get(source.file);
+    if (entries === undefined) {
+      return [];
+    }
+    const module = indexSource(source);
+    const calls = entries.flatMap((entry) => {
+      const call = findCall(module, entry);
+      return call ? [{ entry, call }] : [];
+    });
+    const declarations: PlacedReadDeclaration[] = [];
+    const visit = (node: Node) => {
+      forEachChild(node, visit);
+      if (!isCallNode(node)) {
+        return;
+      }
+      let config: Node | undefined;
+      if (canonicalCall(module, node, READER_HELPER)) {
+        config = argumentsOf(node).at(1);
+      } else if (canonicalCall(module, node, READER_HOOK_HELPER)) {
+        const options = argumentsOf(node).at(0);
+        const shape =
+          options &&
+          mutationOptionsShape({
+            module,
+            expression: options,
+            reference: node,
+          });
+        config = shape?.properties.find(
+          ([key]) => key === "resourceReads",
+        )?.[1];
+      }
+      const reads = config && resolveUnchangedLocal(module, config, node);
+      const resources = reads && namedResources(reads);
+      if (reads === undefined || resources === undefined) {
+        return;
+      }
+      const inside = calls.filter(({ call }) => isWithin(call, node));
+      // `queryOptions(resourceQueryOptions({ … }, reads))`: the reader around it.
+      const around = calls
+        .filter(({ call }) => call !== node && isWithin(node, call))
+        .toSorted(
+          (left, right) =>
+            left.call.end -
+            left.call.start -
+            (right.call.end - right.call.start),
+        )
+        .slice(0, 1);
+      const routes = (inside.length > 0 ? inside : around).flatMap(
+        ({ entry }) =>
+          entry.routes.map(({ method, route }) => routeKey(method, route)),
+      );
+      const text = module.text.slice(node.start, node.end);
+      declarations.push({
+        file: source.file,
+        name: enclosingFunctionName(node) ?? "a reader",
+        resources: new Set([...resources].map((name) => name.toLowerCase())),
+        routes: [...new Set(routes)],
+        gaps: new Map(
+          [...text.matchAll(NOT_REFRESHED)].map(([, resource, reason]) => [
+            resource ?? "",
+            reason ?? "",
+          ]),
+        ),
+        lines: linesOf(module, [reads]),
+      });
+    };
+    visit(module.source);
+    return declarations;
+  });
+};
+
+const schemaTables = async (): Promise<SchemaTables> => {
+  await import("../apps/api/src/tests/setup-env");
+  const modules: Record<string, unknown>[] = [
+    await import("../apps/api/src/db/schema"),
+    await import("../apps/api/src/db/auth-schema"),
+    await import("../apps/api/src/db/agent-auth-schema"),
+  ];
+  const { databaseRelations } =
+    await import("../apps/api/src/db/database-relations");
+  const names = new Map<string, string>();
+  for (const [name, value] of modules.flatMap(Object.entries)) {
+    if (is(value, Table)) {
+      names.set(name, getTableName(value));
+    } else if (is(value, View)) {
+      names.set(name, getViewName(value));
+    }
+  }
+  return {
+    names,
+    relations: new Map(
+      Object.entries(databaseRelations).map(([table, { relations }]) => [
+        table,
+        new Map(
+          Object.entries(relations).map(([relation, { targetTableName }]) => [
+            relation,
+            targetTableName,
+          ]),
+        ),
+      ]),
+    ),
+  };
+};
+
+/** Reads whose declaration lacks what the handlers of their routes read. */
+const readBindingFindings = async (
+  declarations: readonly PlacedReadDeclaration[],
+): Promise<Finding[]> => {
+  const schema = await schemaTables();
+  const { TABLE_RESOURCES } = await import("./table-resources");
+  const texts = new Map<string, string | undefined>();
+  const walker = createHandlerTableReads({
+    source: (file) => {
+      if (!texts.has(file)) {
+        const absolute = path.join(ROOT, file);
+        texts.set(
+          file,
+          existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined,
+        );
+      }
+      return texts.get(file);
+    },
+    schema,
+    passedThrough: PASSED_THROUGH,
+  });
+  const handlers = new Map(
+    walker
+      .routeHandlers()
+      .map((handler) => [routeKey(handler.method, handler.path), handler]),
+  );
+  return declarations.flatMap((declaration) =>
+    readBindingProblems({
+      declaration,
+      handlers,
+      readsOf: walker.readsOf,
+      tables: TABLE_RESOURCES,
+    }).map(({ key, message }) => ({
+      id: `${declaration.file}#${declaration.name}:${key}`,
+      file: declaration.file,
+      reason: `${declaration.name} ${message}.`,
+      disposition: "invalid-declaration",
+      rollout: { guard: READ_BINDING_GUARD, lines: declaration.lines },
+    })),
+  );
+};
+
+/**
+ * Prints every read that lacks a resource type its handler's tables are
+ * announced as. Reported, not refused, until the first findings are settled.
+ */
+const reportReadBindings = async (
+  census: MutationQueryCensus,
+  sources: readonly Source[],
+) => {
+  const declarations = readDeclarations(census, sources);
+  const unrouted = declarations.filter(({ routes }) => routes.length === 0);
+  const findings = await readBindingFindings(declarations);
+  const lines = [
+    `Reads compared with their handlers: ${String(declarations.length - unrouted.length)} of ${String(declarations.length)}.`,
+    `=== read bindings: ${String(findings.length)} findings, not enforced yet ===`,
+    ...findings.map(({ file, reason }) => `${file}: ${reason}`),
+    `=== read bindings: ${String(unrouted.length)} reads without a known route ===`,
+    ...unrouted.map(({ file, name }) => `${file}: ${name}`),
+    "=== read bindings: end ===",
+  ];
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  process.stdout.write(`${lines.join("\n")}\n`, () => {
+    resolve(undefined);
+  });
+  await promise;
+};
+
 /** Returns exact legacy IDs and malformed helper uses; additions are never silently accepted. */
 
 export const inspectMutationQueryInvalidation = (
@@ -3816,6 +4059,11 @@ const main = async () => {
         text: readFileSync(path.join(ROOT, file), "utf-8"),
       });
     }
+  }
+  if (process.argv.includes(READ_BINDINGS_FLAG)) {
+    await reportReadBindings(census, sources);
+    // The schema modules open clients that keep the event loop alive.
+    process.exit(0);
   }
   const observed = rolledOutFindings({
     findings: inspectMutationQueryInvalidation(census, sources),

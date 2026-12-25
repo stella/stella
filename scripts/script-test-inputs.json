@@ -495,6 +495,7 @@
     "scripts/ratchet-derived-totals.test.ts": ["**"],
     "scripts/ratchet-improvements.test.ts": ["**"],
     "scripts/ratchet-scan.test.ts": ["**"],
+    "scripts/read-resource-binding.test.ts": [],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
     "scripts/refresh-pr-decision.test.sh": ["**"],
     "scripts/refresh-upstream-pins.test.ts": [
