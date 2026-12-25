@@ -57,6 +57,7 @@ const createOwner = (client: FakeSsmClient, failures: unknown[]) =>
   });
 
 test("the server awaits initial grants before exposing requests", async () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- importing server.ts starts the server
   const server = await Bun.file(new URL("server.ts", import.meta.url)).text();
   expect(server).toMatch(
     /await startFeatureAccessGrantsRefresh\(\);[\s\S]*?\n {2}const server = Bun\.serve\(/u,
@@ -64,6 +65,7 @@ test("the server awaits initial grants before exposing requests", async () => {
 });
 
 test("the server closes its grants refresh with background workers", async () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- importing server.ts starts the server
   const server = await Bun.file(new URL("server.ts", import.meta.url)).text();
   expect(server).toMatch(
     /const stopFeatureAccessGrantsRefresh =\s*await startFeatureAccessGrantsRefresh\(\);/u,

@@ -130,6 +130,7 @@ const findDirectSecretComparisons = (
 
 describe("verify value comparison", () => {
   test("the reader compares verify values only through timingSafeEqual", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a comparison that stops early returns the same answer, so only the text shows it
     const source = await Bun.file(path.join(API_ROOT, READER)).text();
     expect(source).toContain(
       "timingSafeEqual(presentedDigest, hashSha256Bytes(secret))",

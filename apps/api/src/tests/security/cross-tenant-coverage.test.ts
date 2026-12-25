@@ -254,6 +254,7 @@ const domainHandlerImports = (source: string, domain: string): string[] =>
     .filter((modulePath): modulePath is string => modulePath !== undefined);
 
 const mountedHandlers = (domain: string): string[] => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the handler files each domain mounts; the table holds no file names at run time
   const source = readFileSync(
     path.join(handlersDir, domain, "routes.ts"),
     "utf-8",
