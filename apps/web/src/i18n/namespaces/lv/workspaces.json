@@ -343,7 +343,6 @@
         "assignedOnly": "To var atvērt tikai šai lietai piešķirtie cilvēki."
       },
       "description": "Visi, kas var atvērt šo lietu, varēs lasīt šeit esošos failus, arī tie, kuriem SharePoint neļauj tos atvērt.",
-      "more": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "readers": "Izņemot jūs:",
       "title": "Kas varēs lasīt šos failus?"
     },
@@ -562,6 +561,7 @@
     "hardDeadlineOverdue": "Saistošais termiņš nokavēts",
     "linkEntity": "Saistīt vienumu",
     "linkedEntities": "Saistītie vienumi",
+    "markDone": "Atzīmēt kā pabeigtu",
     "myTasksTitle": "Mani uzdevumi",
     "myWorkTitle": "Mans darbs",
     "newDeadline": "Jauns termiņš",
@@ -1100,6 +1100,7 @@
         "title": "Kam vēlaties sekot līdzi?"
       }
     },
+    "matterActions": "Lietas darbības",
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",
     "members": {
@@ -1176,9 +1177,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Veicējs",
-          "dateTime": "Datums un laiks",
-          "provenance": "Izcelsme"
+          "actor": "Veicējs"
         },
         "loading": "Ielādē…",
         "provenance": {
@@ -1232,13 +1231,12 @@
       "askAboutMatter": "Jautāt par lietu",
       "matterDetails": "Lietas detaļas",
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
-      "nextDeadline": "Nākamais termiņš",
+      "noRecentDocuments": "Pēdējā laikā nav mainīts neviens dokuments",
       "noUpcomingTasks": "Nav gaidāmu uzdevumu",
-      "openTasks": "Atvērta agenda",
       "recentActivity": "Pēdējā aktivitāte",
+      "runningWorkflows": "{count, plural, zero {# aktīvu darbplūsmu} one {# aktīva darbplūsma} other {# aktīvas darbplūsmas}}",
       "timeAndTeam": "Laiks un komanda",
       "timeThisWeek": "Laiks šonedēļ",
-      "totalDocuments": "Dokumenti kopā",
       "totalItems": "Vienumi",
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"

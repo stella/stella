@@ -125,6 +125,7 @@ import { readDocumentUnderstandingRecords } from "@/api/lib/document-understandi
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import { extractTextForPreview } from "@/api/lib/docx/extract-text";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -2432,9 +2433,14 @@ describe("an action a member waits for, answered from text", () => {
   const open = async (
     deps: (safeDb: SafeDb) => CustomerObjectDeps,
     actionKind: (typeof TEXT_KINDS)[number],
+    budget = createRequestBudget({
+      workMs: REQUEST_ANSWER_MS,
+      signal: new AbortController().signal,
+    }),
   ) =>
     (
       await openMemberAction({
+        budget,
         actionKind,
         task: "short-text",
         organizationId: ids.orgA,
@@ -2866,7 +2872,15 @@ describe("an action a member waits for, answered from text", () => {
         },
       };
     };
-    const action = await open(timed, "templates.prefill");
+    const action = await open(
+      timed,
+      "templates.prefill",
+      createRequestBudget({
+        workMs: REQUEST_ANSWER_MS,
+        signal: new AbortController().signal,
+        clock: { now: () => now, expiry: () => new AbortController().signal },
+      }),
+    );
     now = 20_000;
     const answered = await action.generateObject(question("templates.prefill"));
     expect(answered.isOk()).toBe(true);
@@ -2878,6 +2892,140 @@ describe("an action a member waits for, answered from text", () => {
     });
     expect(cloud.dispatches).toBe(1);
     await setPolicy("preferred");
+  });
+});
+
+describe("a power of attorney the member uploaded, within the request's time", () => {
+  const extract = async (
+    deps: (safeDb: SafeDb) => CustomerObjectDeps,
+    caller: AbortSignal = new AbortController().signal,
+  ) => {
+    const uploadId = await seedPowerOfAttorney();
+    const run = driveHandler({
+      actionKind: "contacts.extract-power-of-attorney",
+      handler: createExtractProcuracao(deps),
+      input: {
+        body: { uploadId },
+        request: new Request("https://api.example.test/action", {
+          signal: caller,
+        }),
+      },
+      read: () => "read",
+    });
+    const [settled] = await Promise.allSettled([run]);
+    const uploads = await testDb
+      .select({
+        status: contactExtractionUploads.status,
+        claimToken: contactExtractionUploads.claimToken,
+      })
+      .from(contactExtractionUploads)
+      .where(eq(contactExtractionUploads.id, uploadId));
+    return { settled, upload: uploads.at(0) };
+  };
+
+  const AVAILABLE = {
+    status: "pending",
+    claimToken: null,
+  } as const satisfies Pick<
+    typeof contactExtractionUploads.$inferSelect,
+    "status" | "claimToken"
+  >;
+
+  /** The cloud answers, and `onAnswer` runs just before its answer arrives. */
+  const cloudAnswering = async (onAnswer: () => void) => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await setPolicy("off");
+    const { deps } = proofDeps(createLocalRunBell(), createComputerBell());
+    return (safeDb: SafeDb): ProofDeps => {
+      const base = deps(safeDb);
+      return {
+        ...base,
+        generateObject: async (options) => {
+          onAnswer();
+          return await base.generateObject(options);
+        },
+      };
+    };
+  };
+
+  test("a computer still at work when the time is up gives the upload back, with its own reason", async () => {
+    testState.setConfig("USE_MOCK_AI", false);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
+    await setPolicy("preferred");
+    const binding = await connectComputer();
+    // The request and the computer spend the same time.
+    let now = 0;
+    const requestTime = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const { cloud, deps } = proofDeps(
+        createLocalRunBell(),
+        createComputerBell(),
+      );
+      const { settled, upload } = await extract((safeDb) => {
+        const base = deps(safeDb);
+        return {
+          ...base,
+          now: () => now,
+          control: {
+            ...base.control,
+            startCompletionRun: async (run) => {
+              const started = await base.control.startCompletionRun(run);
+              now = REQUEST_ANSWER_MS;
+              return started;
+            },
+          },
+        };
+      });
+      expect(settled).toMatchObject({
+        status: "rejected",
+        reason: {
+          code: AI_FAILURE_CODES.deadline_exceeded,
+          text: expect.stringContaining("on your computer"),
+        },
+      });
+      expect(upload).toEqual(AVAILABLE);
+      expect(cloud.dispatches).toBe(0);
+    } finally {
+      requestTime.mockRestore();
+      await dropRuns(await runsOn(binding.desktopId));
+      await disconnect(binding.desktopId);
+    }
+  });
+
+  test("a caller who left before the answer gets the upload back", async () => {
+    const caller = new AbortController();
+    const { settled, upload } = await extract(
+      await cloudAnswering(() => {
+        caller.abort();
+      }),
+      caller.signal,
+    );
+    expect(settled).toMatchObject({
+      status: "rejected",
+      reason: { code: "service_unavailable" },
+    });
+    expect(upload).toEqual(AVAILABLE);
+    await setPolicy("preferred");
+  });
+
+  test("an answer that took nearly all the time is kept", async () => {
+    let elapsedMs = 0;
+    const requestTime = spyOn(performance, "now").mockImplementation(
+      () => elapsedMs,
+    );
+    try {
+      const { settled, upload } = await extract(
+        await cloudAnswering(() => {
+          elapsedMs = REQUEST_ANSWER_MS - 1000;
+        }),
+      );
+      expect(settled.status).toBe("fulfilled");
+      expect(upload).toEqual({ status: "used", claimToken: null });
+    } finally {
+      requestTime.mockRestore();
+      await setPolicy("preferred");
+    }
   });
 });
 

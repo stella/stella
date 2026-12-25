@@ -17,6 +17,10 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw, readTestJson } from "@/api/tests/helpers/test-tool-set";
+import {
+  createScopedDbMock,
+  createSelectQueryMock,
+} from "@/api/tests/scoped-db-mock";
 
 // Every route that takes a template DOCX from the caller scans it before
 // anything parses or stores it. The context's database handles panic when
@@ -76,16 +80,21 @@ const expectHandlerRejection = (result: unknown): void => {
 
 describe("template uploads are scanned", () => {
   test("create refuses a DOCX the scan rejects", async () => {
+    // Only the sender's membership is read before the file.
+    const membership = createScopedDbMock({
+      select: () => createSelectQueryMock([{ id: "member" }]),
+    });
     const result = await createTemplate.handler(
       createTestHandlerContext<Parameters<typeof createTemplate.handler>[0]>({
         audit: NO_AUDIT,
         safeDb: NO_DB,
-        scopedDb: NO_DB,
+        scopedDb: membership.scopedDb,
         body: { file: await makeAttachedTemplateDocx(), name: "Linked" },
       }),
     );
 
     expectHandlerRejection(result);
+    expect(membership.getCallCount()).toBe(1);
   });
 
   test("saving a template document refuses a DOCX the scan rejects", async () => {

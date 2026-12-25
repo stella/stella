@@ -11,6 +11,7 @@ import {
   MATTER_TILE_LIGHT_GROUND,
   MATTER_TILE_LIGHT_GROUND_PERCENT,
   type MatterIconContract,
+  matterSoftStep,
   matterTileBackground,
   matterTileLetter,
 } from "./matter-icon.shared";
@@ -44,6 +45,7 @@ export const MatterIcon = (props: MatterIconProps) => {
       ground: MATTER_TILE_DARK_GROUND,
       groundPercent: MATTER_TILE_DARK_GROUND_PERCENT,
     });
+    const soft = matterSoftStep(swatch);
     return (
       <svg
         aria-hidden="true"
@@ -56,7 +58,11 @@ export const MatterIcon = (props: MatterIconProps) => {
         viewBox="0 0 24 24"
       >
         <rect
-          fill={`light-dark(${lightBackground}, ${darkBackground})`}
+          fill={
+            soft === null
+              ? `light-dark(${lightBackground}, ${darkBackground})`
+              : `var(${soft})`
+          }
           height={24}
           rx={5}
           width={24}

@@ -343,7 +343,6 @@
         "assignedOnly": "Nur die dieser Akte zugewiesenen Personen können sie öffnen."
       },
       "description": "Alle, die diese Akte öffnen können, werden die Dateien hier lesen können, auch Personen, denen SharePoint das Öffnen nicht erlaubt.",
-      "more": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
       "readers": "Außer Ihnen:",
       "title": "Wer kann diese Dateien lesen?"
     },
@@ -562,6 +561,7 @@
     "hardDeadlineOverdue": "Verbindliche Frist überschritten",
     "linkEntity": "Element verknüpfen",
     "linkedEntities": "Verknüpfte Elemente",
+    "markDone": "Als erledigt markieren",
     "myTasksTitle": "Meine Aufgaben",
     "myWorkTitle": "Meine Arbeit",
     "newDeadline": "Neue Frist",
@@ -1100,6 +1100,7 @@
         "title": "Was möchten Sie im Blick behalten?"
       }
     },
+    "matterActions": "Aktionen für die Akte",
     "matterInfo": "Akteninformationen",
     "mattersCount": "{count, plural, one {# Akte} other {# Akten}}",
     "members": {
@@ -1176,9 +1177,7 @@
           "team": "Aktenteam"
         },
         "list": {
-          "actor": "Akteur",
-          "dateTime": "Datum und Uhrzeit",
-          "provenance": "Ursprung"
+          "actor": "Akteur"
         },
         "loading": "Wird geladen…",
         "provenance": {
@@ -1232,13 +1231,12 @@
       "askAboutMatter": "Frage zur Akte stellen",
       "matterDetails": "Aktendetails",
       "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
-      "nextDeadline": "Nächste Frist",
+      "noRecentDocuments": "Zuletzt wurde kein Dokument geändert",
       "noUpcomingTasks": "Keine anstehenden Aufgaben",
-      "openTasks": "Offene Agenda",
       "recentActivity": "Letzte Aktivität",
+      "runningWorkflows": "{count, plural, one {# Workflow läuft} other {# Workflows laufen}}",
       "timeAndTeam": "Zeit & Team",
       "timeThisWeek": "Zeit diese Woche",
-      "totalDocuments": "Dokumente gesamt",
       "totalItems": "Einträge",
       "totalThisWeek": "Gesamt diese Woche",
       "upcomingTasks": "Anstehende Agenda"

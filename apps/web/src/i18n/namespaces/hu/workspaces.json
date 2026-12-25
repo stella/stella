@@ -343,7 +343,6 @@
         "assignedOnly": "Csak az ügyhöz hozzárendelt személyek nyithatják meg."
       },
       "description": "Mindenki, aki meg tudja nyitni ezt az ügyet, olvashatja majd az itteni fájlokat, azok is, akiknek a SharePoint nem engedi megnyitni őket.",
-      "more": "és {count, plural, one {még # személy} other {még # személy}}",
       "readers": "Önön kívül:",
       "title": "Ki olvashatja majd ezeket a fájlokat?"
     },
@@ -562,6 +561,7 @@
     "hardDeadlineOverdue": "Kötelező határidő lejárt",
     "linkEntity": "Elem kapcsolása",
     "linkedEntities": "Kapcsolt elemek",
+    "markDone": "Megjelölés készként",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
     "newDeadline": "Új határidő",
@@ -1100,6 +1100,7 @@
         "title": "Mit szeretne nyomon követni?"
       }
     },
+    "matterActions": "Ügy műveletei",
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",
     "members": {
@@ -1176,9 +1177,7 @@
           "team": "Csapat"
         },
         "list": {
-          "actor": "Szereplő",
-          "dateTime": "Dátum és idő",
-          "provenance": "Eredet"
+          "actor": "Szereplő"
         },
         "loading": "Betöltés…",
         "provenance": {
@@ -1232,13 +1231,12 @@
       "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
-      "nextDeadline": "Következő határidő",
+      "noRecentDocuments": "Mostanában nem változott dokumentum",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
-      "openTasks": "Nyitott agenda",
       "recentActivity": "Legutóbbi tevékenység",
+      "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",
       "timeThisWeek": "Idő ezen a héten",
-      "totalDocuments": "Összes dokumentum",
       "totalItems": "Elemek",
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"

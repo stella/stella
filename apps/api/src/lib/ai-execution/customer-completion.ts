@@ -50,6 +50,7 @@ import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -84,7 +85,7 @@ const COMPLETION_ANSWER_MS = 90_000;
  * gets out. It also bounds a computer with no cloud model behind it for a
  * caller that set no deadline.
  */
-export const REQUEST_ANSWER_MS = 55_000;
+export const REQUEST_ANSWER_MS = REQUEST_WORK_LIMIT_MS;
 
 const MIN_DESKTOP_REMAINING_MS = 2000;
 const CANCEL_BUDGET_MS = 250;

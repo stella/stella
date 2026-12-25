@@ -43,10 +43,10 @@ export type TextMarkTone =
   | "destructive"
   | "muted"
   | "option-yellow"
-  | "option-green"
+  | "option-teal"
   | "option-sky"
   | "option-violet"
-  | "option-red"
+  | "option-fuchsia"
   | "option-purple";
 
 /**
@@ -77,10 +77,10 @@ export const TEXT_MARK_TONE_COLOR = {
   destructive: "var(--destructive)",
   muted: "var(--muted-foreground)",
   "option-yellow": "var(--option-yellow)",
-  "option-green": "var(--option-green)",
+  "option-teal": "var(--option-teal)",
   "option-sky": "var(--option-sky)",
   "option-violet": "var(--option-violet)",
-  "option-red": "var(--option-red)",
+  "option-fuchsia": "var(--option-fuchsia)",
   "option-purple": "var(--option-purple)",
 } as const satisfies Record<TextMarkTone, string>;
 
@@ -215,10 +215,10 @@ const TONE_CLASS = {
   destructive: "[--text-mark:var(--destructive)]",
   muted: "[--text-mark:var(--muted-foreground)]",
   "option-yellow": "[--text-mark:var(--option-yellow)]",
-  "option-green": "[--text-mark:var(--option-green)]",
+  "option-teal": "[--text-mark:var(--option-teal)]",
   "option-sky": "[--text-mark:var(--option-sky)]",
   "option-violet": "[--text-mark:var(--option-violet)]",
-  "option-red": "[--text-mark:var(--option-red)]",
+  "option-fuchsia": "[--text-mark:var(--option-fuchsia)]",
   "option-purple": "[--text-mark:var(--option-purple)]",
 } as const satisfies Record<TextMarkTone, string>;
 

@@ -93,10 +93,12 @@ export const fetchAndPrepareFiles = async (
   resolvedFiles: ResolvedFile[],
   organizationId: SafeId<"organization">,
   workspaceId: SafeId<"workspace">,
+  signal?: AbortSignal,
 ): Promise<PreparedInputFile[]> =>
   await Promise.all(
     resolvedFiles.map(async (meta, index): Promise<PreparedInputFile> => {
       const simplifiedName = `F${index}`;
+      const reading = signal === undefined ? {} : { signal };
 
       // DOCX without a converted PDF: parse to folio blocks and let
       // the AI cite block IDs directly. Falling through to the PDF
@@ -111,7 +113,11 @@ export const fetchAndPrepareFiles = async (
           mimeType: DOCX_MIME_TYPE,
         });
         const reviewer = await openScannedDocxReviewer(
-          await readStoredFile({ key: fileKey, mimeType: DOCX_MIME_TYPE }),
+          await readStoredFile({
+            key: fileKey,
+            mimeType: DOCX_MIME_TYPE,
+            ...reading,
+          }),
         );
         const blocks = reviewer.getContent();
         return {
@@ -132,8 +138,12 @@ export const fetchAndPrepareFiles = async (
         });
         // `canPrepareExtractedTextFile` admits Office documents alone.
         const extracted = await extractOfficeDocumentTextResult(
-          await readStoredFile({ key: fileKey, mimeType: meta.mimeType }),
-          {},
+          await readStoredFile({
+            key: fileKey,
+            mimeType: meta.mimeType,
+            ...reading,
+          }),
+          reading,
         );
         if (Result.isError(extracted)) {
           throw new WorkflowIntegrationError({
@@ -162,6 +172,7 @@ export const fetchAndPrepareFiles = async (
       const fileBuffer = await readS3BytesBounded({
         key: fileKey,
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+        ...reading,
       });
       const modelPdf = await ModelPdf.read(fileBuffer);
       if (modelPdf.isErr()) {

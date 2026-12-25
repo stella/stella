@@ -1,9 +1,11 @@
-import { panic, Result } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
+import type { InferErr } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   matterAccessLostError,
@@ -25,7 +27,7 @@ import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-receipt";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
@@ -129,7 +131,7 @@ const filledOrRefusal = (
 };
 
 type RecordFillIntoMatterOptions = {
-  scopedDb: ScopedDb;
+  tx: Transaction;
   templateId: SafeId<"template">;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -141,34 +143,58 @@ type RecordFillIntoMatterOptions = {
 };
 
 const recordFillIntoMatter = async ({
-  scopedDb,
+  tx,
   ...fill
-}: RecordFillIntoMatterOptions) =>
-  await Result.tryPromise({
-    try: async () =>
-      await scopedDb(async (tx) => {
-        await recordTemplateFill({ ...fill, tx, format: "docx" });
-        // The stored document names the operation: a replay of this
-        // bookkeeping counts it once.
-        await recordLibraryUses({
-          tx,
-          organizationId: fill.organizationId,
-          userId: fill.userId,
-          uses: [
-            {
-              item: { kind: "template", id: fill.templateId },
-              operationKey: libraryUseOperationKey("entity", fill.entityId),
-            },
-          ],
-        });
-      }),
-    catch: (cause) =>
-      new HandlerError({
-        status: 500,
-        message: "Template fill audit failed",
-        cause,
-      }),
+}: RecordFillIntoMatterOptions) => {
+  await recordTemplateFill({ ...fill, tx, format: "docx" });
+  await recordLibraryUses({
+    tx,
+    organizationId: fill.organizationId,
+    userId: fill.userId,
+    uses: [
+      {
+        item: { kind: "template", id: fill.templateId },
+        operationKey: libraryUseOperationKey("entity", fill.entityId),
+      },
+    ],
   });
+};
+
+type StoringError = InferErr<
+  Awaited<ReturnType<typeof createEntityWithReceipt<unknown>>>
+>;
+
+/** Why the filled document was not stored, as the route answers it. */
+const refusalOfStoring = (error: StoringError): HandlerError => {
+  if (HandlerError.is(error)) {
+    return error;
+  }
+  if (!UnhandledException.is(error)) {
+    return DocumentWriteRefusedError.is(error)
+      ? documentWriteRefusalHandlerError(error)
+      : new HandlerError({
+          status: 400,
+          code: "validation_error",
+          message: error.message,
+        });
+  }
+  const lost = lostDocumentAuthority(error);
+  switch (lost) {
+    case "matter":
+      return matterAccessLostError();
+    case "role":
+      return memberRoleInsufficientError();
+    case null:
+      return new HandlerError({
+        status: 500,
+        message: "Failed to store the filled document",
+        cause: error.cause,
+      });
+    default:
+      lost satisfies never;
+      return panic("Unknown loss of a member's authority");
+  }
+};
 
 /** What the caller learns about where the document differs from the ask. */
 const reportOfFill = (filled: FilledDocx, diagnostics: FillDiagnostics) => {
@@ -205,6 +231,7 @@ const reportOfFill = (filled: FilledDocx, diagnostics: FillDiagnostics) => {
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay", commit: "handler" },
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -247,6 +274,7 @@ export const createFillTemplateToWorkspace = (
       getOrgAISettings,
       recordAuditEvent,
       request,
+      requestReceipt,
     } = snapshotOperationInput(context);
     const organizationId = session.activeOrganizationId;
     const { templateId } = params;
@@ -348,84 +376,48 @@ export const createFillTemplateToWorkspace = (
       filled.fileName,
     );
 
-    const created = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await createEntityFromBuffer({
-            authority: filledDocumentAuthority({
-              organizationId,
-              userId: user.id,
-              workspaceId,
-              writes: "create",
-            }),
-            scopedDb,
-            organizationId,
-            workspaceId,
-            userId: user.id,
-            recordAuditEvent,
-            buffer: filled.file.bytes,
-            fileName,
-            mimeType: DOCX_MIME_TYPE,
-            encryption: serverBuiltFileEncryption(),
-            parentId,
-          }),
-        catch: (cause) => {
-          const lost = lostDocumentAuthority(cause);
-          switch (lost) {
-            case "matter":
-              return matterAccessLostError();
-            case "role":
-              return memberRoleInsufficientError();
-            case null:
-              return new HandlerError({
-                status: 500,
-                message: "Failed to store the filled document",
-                cause,
-              });
-            default:
-              lost satisfies never;
-              return panic("Unknown loss of a member's authority");
-          }
-        },
-      }),
-    );
-
-    if (Result.isError(created)) {
-      return Result.err(
-        DocumentWriteRefusedError.is(created.error)
-          ? documentWriteRefusalHandlerError(created.error)
-          : new HandlerError({
-              status: 400,
-              code: "validation_error",
-              message: created.error.message,
-            }),
-      );
-    }
-
-    const entityId = created.value.entityId;
-
     const diagnostics = fillDiagnosticsOf(filled);
 
-    yield* Result.await(
-      recordFillIntoMatter({
-        scopedDb,
-        templateId,
+    const created = await createEntityWithReceipt({
+      authority: filledDocumentAuthority({
         organizationId,
         userId: user.id,
         workspaceId,
-        entityId,
-        diagnostics,
-        recordAuditEvent,
+        writes: "create",
       }),
-    );
-
-    return Result.ok({
-      entityId,
-      fieldId: created.value.fieldId,
-      fileName: created.value.fileName,
-      ...reportOfFill(filled, diagnostics),
-      ranOn: ranOn(),
+      scopedDb,
+      organizationId,
+      workspaceId,
+      userId: user.id,
+      recordAuditEvent,
+      buffer: filled.file.bytes,
+      fileName,
+      mimeType: DOCX_MIME_TYPE,
+      encryption: serverBuiltFileEncryption(),
+      parentId,
+      requestReceipt,
+      record: async (tx, { entityId }) => {
+        await recordFillIntoMatter({
+          tx,
+          templateId,
+          organizationId,
+          userId: user.id,
+          workspaceId,
+          entityId,
+          diagnostics,
+          recordAuditEvent,
+        });
+      },
+      answer: (document) => ({
+        entityId: document.entityId,
+        fieldId: document.fieldId,
+        fileName: document.fileName,
+        ...reportOfFill(filled, diagnostics),
+        ranOn: ranOn(),
+      }),
     });
+
+    return created.mapError(refusalOfStoring);
   });
 
 export default createFillTemplateToWorkspace();

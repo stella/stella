@@ -87,6 +87,10 @@
       "types": "./src/document-ast.ts",
       "import": "./src/document-ast.ts"
     },
+    "./document-window-budget": {
+      "types": "./src/document-window-budget.ts",
+      "import": "./src/document-window-budget.ts"
+    },
     "./document-window": {
       "types": "./src/document-window.ts",
       "import": "./src/document-window.ts"
