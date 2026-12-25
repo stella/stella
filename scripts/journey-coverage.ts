@@ -28,7 +28,11 @@ import {
   readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
 import { BASELINE_PATHS } from "./baseline-paths";
-import { writeCapabilities } from "./capability-document";
+import {
+  capabilityRoutes,
+  resourceOf,
+  writeCapabilities,
+} from "./capability-document";
 import { DAY_MS } from "./flaky-test-quarantine";
 import {
   isArea,
@@ -48,27 +52,13 @@ export const QUEUES = "apps/api/src/bullmq-queue-hosts.ts";
 const GAPS = BASELINE_PATHS.journeyGaps;
 export const MAX_EXCEPTION_DAYS = 30;
 
-const resourceOf = (capability: string) =>
-  capability.split(".").slice(0, -1).join(".");
-
 /** Each documented write route, as `METHOD /path`, with the resource it saves. */
-export const writeRoutes = (markdown: string) => {
-  const writes = new Set(writeCapabilities(markdown));
-  const routes = new Map<string, string>();
-  for (const line of markdown.split("\n")) {
-    const id = /^\| `([^`]+)` \|/u.exec(line)?.at(1);
-    if (id === undefined || !writes.has(id)) {
-      continue;
-    }
-    const cell = line.split("|").at(-2) ?? "";
-    for (const [, route] of cell.matchAll(/`([A-Z]+ \/[^`]+)`/gu)) {
-      if (route !== undefined) {
-        routes.set(route, resourceOf(id));
-      }
-    }
-  }
-  return routes;
-};
+export const writeRoutes = (markdown: string) =>
+  new Map(
+    [...capabilityRoutes(markdown)].flatMap(([id, routes]) =>
+      routes.map((route) => [route, resourceOf(id)] as const),
+    ),
+  );
 
 const parameterCount = (route: string) => route.split("/:").length - 1;
 
@@ -275,7 +265,7 @@ const currentState = () => {
       })),
       kinds: WRITE_KINDS,
       routes: writeRoutes(catalog),
-    }).union(new Set(journeyFreeSurfaces())),
+    }).union(new Set(journeyFreeSurfaces(catalog))),
     gaps: readGaps(),
     exceptions: readJourneyExceptions(),
   };

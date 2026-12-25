@@ -605,7 +605,7 @@ const workflowSubject = async (file: string, source: ts.SourceFile) => {
   if (!id) {
     return undefined;
   }
-  const { registeredWorkflow } = await import("./workflow-evidence");
+  const { registeredWorkflow } = await import("./workflow-registration");
   if (!registeredWorkflow(id, file, source.text)) {
     return undefined;
   }
