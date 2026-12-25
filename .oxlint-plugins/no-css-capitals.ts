@@ -115,6 +115,40 @@ const stringUse = (node: ESTree.Node): StringUse => {
   return "unknown";
 };
 
+/** Whether the string is a chunk of a template that has expressions: emptied,
+ *  it still leaves a class string behind. */
+const besideExpression = (node: ESTree.Node): boolean =>
+  node.type === "TemplateElement" &&
+  node.parent.type === "TemplateLiteral" &&
+  node.parent.expressions.length > 0;
+
+/**
+ * Whether the fix leaves alone the words written right against an expression.
+ * They are half of a class made at run time (`${variant}uppercase`), so taking
+ * them away would join the expression to the next class.
+ */
+const keepsGluedClasses = (
+  node: ESTree.Node,
+  value: string,
+  replacement: string,
+): boolean => {
+  if (
+    node.type !== "TemplateElement" ||
+    node.parent.type !== "TemplateLiteral"
+  ) {
+    return true;
+  }
+  const { quasis } = node.parent;
+  const opening = /^\S*/u;
+  const closing = /\S*$/u;
+  return (
+    (node === quasis.at(0) ||
+      opening.exec(value)?.[0] === opening.exec(replacement)?.[0]) &&
+    (node === quasis.at(-1) ||
+      closing.exec(value)?.[0] === closing.exec(replacement)?.[0])
+  );
+};
+
 export default {
   meta: { name: RULE_NAME },
   rules: {
@@ -172,7 +206,9 @@ export default {
               // An escape or a character reference makes the source differ
               // from the value; an emptied class has to go with its attribute
               // or argument. Both are left to a person.
-              return source.includes(value) && replacement.trim() !== ""
+              return source.includes(value) &&
+                (replacement.trim() !== "" || besideExpression(node)) &&
+                keepsGluedClasses(node, value, replacement)
                 ? fixer.replaceText(
                     node,
                     source.replace(value, () => replacement),
