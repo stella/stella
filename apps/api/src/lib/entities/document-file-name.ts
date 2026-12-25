@@ -21,14 +21,20 @@ import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { extensionOf } from "@/api/lib/uploads/document-naming/document-naming.logic";
 
-/** The extension a file counts with: its name's, else its format's. */
-const fileExtensionOf = ({
-  fileName,
-  mimeType,
-}: {
-  fileName: string;
-  mimeType: string;
-}): string => extensionOf(fileName) || documentFormatExtension(mimeType);
+const DIGIT_ENDING = /^\.\p{N}+$/u;
+
+type StoredFile = { fileName: string; mimeType: string };
+
+/**
+ * The extension a file counts with: its name's, else its format's. An ending
+ * of digits alone ("scan v1.2") belongs to the name.
+ */
+export const fileExtensionOf = ({ fileName, mimeType }: StoredFile): string => {
+  const named = extensionOf(fileName);
+  return named === "" || DIGIT_ENDING.test(named)
+    ? documentFormatExtension(mimeType)
+    : named;
+};
 
 const isExtensionOfFormat = (
   extension: string,

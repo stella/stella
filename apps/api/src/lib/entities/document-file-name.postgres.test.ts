@@ -312,6 +312,17 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       file: { fileName: "scan", mimeType: PDF_MIME_TYPE },
       stored: { name: "Lease", fileName: "Lease.pdf" },
     },
+    // An ending of digits alone belongs to the name.
+    {
+      name: "Lease.docx",
+      file: { fileName: "scan v1.2", mimeType: PDF_MIME_TYPE },
+      stored: { name: "Lease.pdf", fileName: "Lease.pdf" },
+    },
+    {
+      name: "Lease.docx",
+      file: { fileName: "scan v1.2", mimeType: "application/octet-stream" },
+      stored: { name: "Lease.docx", fileName: "Lease.docx" },
+    },
     // Many formats are stored as a ZIP, so the type alone names none.
     {
       name: "Lease.docx",

@@ -8,11 +8,29 @@ import { assertProperty } from "@stll/property-testing";
 import {
   documentFileName,
   documentNameForFile,
+  fileExtensionOf,
 } from "@/api/lib/entities/document-file-name";
 import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
 import { extensionOf } from "@/api/lib/uploads/document-naming/document-naming.logic";
 
 const API_SRC = path.resolve(import.meta.dir, "../..");
+
+describe("fileExtensionOf", () => {
+  test.each([
+    ["scan.PDF", "application/pdf", ".PDF"],
+    ["scan", "application/pdf", ".pdf"],
+    ["scan v1.2", "application/pdf", ".pdf"],
+    ["Budget.2027", "application/pdf", ".pdf"],
+    ["scan v1.2", "application/octet-stream", ""],
+    ["bundle", "application/zip", ""],
+    // Any other ending of its own comes first, known or not.
+    ["app.log", "text/plain", ".log"],
+    ["Site.dwg", "application/octet-stream", ".dwg"],
+    ["backup.7z", "application/octet-stream", ".7z"],
+  ])("%s stored as %s counts as %p", (fileName, mimeType, extension) => {
+    expect(fileExtensionOf({ fileName, mimeType })).toBe(extension);
+  });
+});
 
 describe("documentFileName", () => {
   test.each([
@@ -84,22 +102,35 @@ describe("documentNameForFile", () => {
   );
 
   test("document-name-settles-in-one-step", () => {
-    const extension = fc.constantFrom(
+    const stem = fc.string({ minLength: 1, maxLength: 40 });
+    const ending = fc.constantFrom(
       ...RECOGNISED_DOCUMENT_FORMATS.flatMap(({ extensions }) => extensions),
       ".dwg",
+      ".2",
+      ".2027",
       "",
     );
+    const mimeType = fc.constantFrom(
+      ...RECOGNISED_DOCUMENT_FORMATS.flatMap(({ mimeTypes }) => mimeTypes),
+      "application/octet-stream",
+    );
+    const file = fc.record({ stem, ending, mimeType }).map((parts) => ({
+      fileName: `${parts.stem}${parts.ending}`,
+      mimeType: parts.mimeType,
+    }));
     assertProperty(
       "document-name-settles-in-one-step",
       fc.property(
-        fc.string({ minLength: 1, maxLength: 40 }),
-        extension,
-        extension,
-        extension,
-        (stem, named, previousExtension, next) => {
+        stem,
+        ending,
+        file,
+        file,
+        (nameStem, named, previousFile, nextFile) => {
+          const next = fileExtensionOf(nextFile);
+          expect(next).not.toMatch(/^\.\d+$/u);
           const once = documentNameForFile({
-            name: `${stem}${named}`,
-            previousExtension,
+            name: `${nameStem}${named}`,
+            previousExtension: fileExtensionOf(previousFile),
             extension: next,
           });
           expect(
