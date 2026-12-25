@@ -1,6 +1,7 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
 import { apiGet } from "../helpers/api";
+import { readChatHistory } from "../helpers/chat-history";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -119,9 +120,10 @@ test(
       transcript.locator("p").filter({ hasText: "No matching memory active." }),
     ).toBeVisible(ready);
 
-    const secondHistory = await apiGet<
-      ApiOk<"v1/chat/threads/:threadId/messages", "get">
-    >(request, `/chat/threads/${secondThreadId}/messages`);
+    const secondHistory = await readChatHistory(
+      request,
+      `/chat/${secondThreadId}`,
+    );
     const secondReply = secondHistory.messages
       .filter(({ role }) => role === "assistant")
       .flatMap(({ parts }) =>

@@ -1,6 +1,7 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
 import { apiGet } from "../helpers/api";
+import { readChatHistory } from "../helpers/chat-history";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -81,9 +82,7 @@ test(
     await page.reload({ waitUntil: "commit" });
     await expect(transcript.getByText(VERIFIED_REPLY)).toBeVisible(ready);
 
-    const history = await apiGet<
-      ApiOk<"v1/chat/threads/:threadId/messages", "get">
-    >(request, `/chat/threads/${threadId}/messages`);
+    const history = await readChatHistory(request, `/chat/${threadId}`);
     const textOf = (author: "assistant" | "user") =>
       history.messages
         .filter(({ role }) => role === author)

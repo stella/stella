@@ -65,6 +65,19 @@ const openedScreens = (tag: WorkflowTag) =>
 
 /** Opening a decision writes the analysis it answers with, so it is both. */
 const READ_THAT_WRITES = "analyse-decision";
+// A chat page opens before the server has stored its chat; the helper asks
+// again until it has. A refused read goes through `apiAnswer` instead.
+test("journeys read a chat's messages through the chat history helper", () => {
+  const core = nodePath.join(import.meta.dirname, "../core");
+  const direct = readdirSync(core)
+    .filter((file) => file.endsWith(".spec.ts"))
+    .filter((file) =>
+      readFileSync(nodePath.join(core, file), "utf-8").includes(
+        '"v1/chat/threads/:threadId/messages"',
+      ),
+    );
+  expect(direct).toEqual([]);
+});
 
 test("no area replaces a name, a tag or a request that another area registers", () => {
   const areas: Record<string, WorkflowArea> = {
