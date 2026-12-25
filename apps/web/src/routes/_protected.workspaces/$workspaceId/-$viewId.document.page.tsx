@@ -725,39 +725,42 @@ function RouteComponentInner({
             <PdfSignRequiredDialog flow={editorPdfSignFlow} />
           )}
           {filePropertyId && activeMimeType !== undefined && (
-            <InspectorFileOpenLifecycle
-              entityId={entityId}
-              // In the swapped arrangement the inspector is where the document is
-              // read, so the tab opens on its preview rather than its metadata; in
-              // the margin arrangement it is where the findings are.
-              facet={inspectorFacet}
-              fieldId={fieldId}
-              fileLabel={activeFileLabel}
-              // No `pane` here: the arrangement decides which slot reads the
-              // document, never which document is open, and keying on it
-              // reopened the inspector tab (a fresh `renderId`) on every swap.
-              key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
-              mimeType={activeMimeType}
-              pdfFileId={activePdfFileId}
-              propertyId={filePropertyId}
-              workspaceId={workspaceId}
-            />
+            <>
+              <InspectorFileOpenLifecycle
+                entityId={entityId}
+                // In the swapped arrangement the inspector is where the document is
+                // read, so the tab opens on its preview rather than its metadata; in
+                // the margin arrangement it is where the findings are.
+                facet={inspectorFacet}
+                fieldId={fieldId}
+                fileLabel={activeFileLabel}
+                // No `pane` here: the arrangement decides which slot reads the
+                // document, never which document is open, and keying on it
+                // reopened the inspector tab (a fresh `renderId`) on every swap.
+                key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
+                mimeType={activeMimeType}
+                pdfFileId={activePdfFileId}
+                propertyId={filePropertyId}
+                workspaceId={workspaceId}
+              />
+              {/* After the file is registered, which picks a panel of its own. */}
+              <DocumentPanelFacet
+                fieldId={fieldId}
+                onShown={() => {
+                  detached(
+                    navigate({
+                      // The page stays, and with it whatever is open on it.
+                      ignoreBlocker: true,
+                      replace: true,
+                      search: (prev) => ({ ...prev, panel: undefined }),
+                    }),
+                    "document.navigate",
+                  );
+                }}
+                panel={panel}
+              />
+            </>
           )}
-          <DocumentPanelFacet
-            fieldId={fieldId}
-            onShown={() => {
-              detached(
-                navigate({
-                  // The page stays, and with it whatever is open on it.
-                  ignoreBlocker: true,
-                  replace: true,
-                  search: (prev) => ({ ...prev, panel: undefined }),
-                }),
-                "document.navigate",
-              );
-            }}
-            panel={panel}
-          />
           <Dialog
             onOpenChange={setDocxLatestVersionDialogOpen}
             open={docxLatestVersionDialogOpen}
