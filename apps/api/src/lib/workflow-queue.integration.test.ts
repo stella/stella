@@ -33,7 +33,6 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
@@ -50,6 +49,10 @@ import type { ExecutionLevel } from "@/api/lib/workflow/get-execution-plan";
 import { WORKFLOW_QUEUE_CLASSES } from "@/api/lib/workflow/queue-topology";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
 import * as waitingStarts from "@/api/lib/workflow/run-waiting-starts";
+import {
+  extractionOrgSettings,
+  testExtractionStartAuthority,
+} from "@/api/tests/helpers/extraction-start-authority";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
@@ -166,20 +169,7 @@ beforeEach(() => {
   waitingSpy.mockImplementation(async (args) => {
     const run = runActualWaitingStarts({
       ...args,
-      aiSettingsOf: async () =>
-        await Promise.resolve({
-          orgAIConfig: {
-            providers: [{ provider: "openai", apiKey: "test-openai-org-key" }],
-            overrideModels: {
-              pdf: { provider: "openai", modelId: "gpt-5.4" },
-            },
-            decision: null,
-          },
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-          promptCachingEnabled: null,
-          managedAIResidency: null,
-          desktopAIActions: null,
-        }),
+      aiSettingsOf: async () => await Promise.resolve(extractionOrgSettings),
       requesterOf: ({ id, organizationId, userId, workspaceId }) =>
         createRootRunActor(
           { organizationId, workspaceId, userId, runId: id },
@@ -626,16 +616,18 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
     generateSpy.mockImplementation(async ({ batch }) => {
       expect(
         await startWorkflow({
-          organizationId: ids.orgA,
-          workspaceId: ids.wsA1,
-          userId: ids.userA2,
+          authority: await testExtractionStartAuthority({
+            organizationId: ids.orgA,
+            serviceTier: askedTier,
+            userId: ids.userA2,
+            workspaceId: ids.wsA1,
+          }),
           scopedDb: actor.inputDb,
           extractionRunStore: extractionRuns,
           runStateStore: asTestRaw<
             NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
           >({ tryClaim: async () => await Promise.resolve(false) }),
           entityIds: [ids.entityA1],
-          serviceTier: askedTier,
         }),
       ).toEqual({ status: "already-running" });
       expect(successors).toEqual([]);

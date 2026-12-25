@@ -40,7 +40,7 @@ const RUNNING_LOCK_SCAN_COUNT = "200";
 // if no time passed between claiming and releasing, and this path runs after a
 // Valkey failure — long enough for the lock's TTL to lapse and a replacement
 // run to claim the workspace, whose claim the DEL would then drop.
-const RELEASE_CLAIM_SCRIPT = `
+export const RELEASE_CLAIM_SCRIPT = `
 local current = redis.call("GET", KEYS[1])
 if current == ARGV[1] then
   return redis.call("DEL", KEYS[1])
@@ -193,6 +193,23 @@ const parseOptionalStringReply = (reply: unknown): string | null => {
 
 const isUnknownArray = (value: unknown): value is readonly unknown[] =>
   Array.isArray(value);
+
+const stringSetSchema = v.array(v.string());
+
+/** RESP3 answers a set as a `Set`, RESP2 as an array. */
+const parseStringSetReply = (reply: unknown): ReadonlySet<string> => {
+  const members = v.safeParse(
+    stringSetSchema,
+    reply instanceof Set ? [...reply] : reply,
+  );
+  if (members.success) {
+    return new Set(members.output);
+  }
+  throw new WorkflowRunStateReplyError({
+    message: "Redis SMEMBERS returned a non-set workflow value",
+    reply,
+  });
+};
 
 export const parseWorkflowFinalizationManifest = ({
   expectedRequestId,
@@ -428,24 +445,39 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     ): Promise<string | null> =>
       await getOptionalString(workspaceId, "running"),
 
+    /** The documents the current run has done. */
+    readCompletedEntityIds: async (
+      workspaceId: SafeId<"workspace">,
+    ): Promise<ReadonlySet<string>> =>
+      parseStringSetReply(
+        await redis.send("SMEMBERS", [
+          workflowKey(workspaceId, "completed-entities"),
+        ]),
+      ),
+
+    /** `continued`: the run goes on, so what it has done stays recorded. */
     initializeCompletion: async ({
+      continued = false,
       manifest,
       runLockTtlSec,
       targetCount,
       workspaceId,
     }: {
+      continued?: boolean;
       manifest: WorkflowFinalizationManifest;
       runLockTtlSec: number;
       targetCount: number;
       workspaceId: SafeId<"workspace">;
     }): Promise<void> => {
-      await resetCompletionState({
-        redis,
-        completedEntitiesKey: workflowKey(workspaceId, "completed-entities"),
-        transitionalCompletedKey: workflowKey(workspaceId, "completed"),
-        setModeKey: workflowKey(workspaceId, "set-mode"),
-        runStateTtlSec: runLockTtlSec,
-      });
+      if (!continued) {
+        await resetCompletionState({
+          redis,
+          completedEntitiesKey: workflowKey(workspaceId, "completed-entities"),
+          transitionalCompletedKey: workflowKey(workspaceId, "completed"),
+          setModeKey: workflowKey(workspaceId, "set-mode"),
+          runStateTtlSec: runLockTtlSec,
+        });
+      }
       await redis.send(
         "DEL",
         TRANSITIONAL_FINALIZATION_FIELDS.map((field) =>

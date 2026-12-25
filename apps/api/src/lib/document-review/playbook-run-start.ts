@@ -13,6 +13,8 @@
  * success for a review whose columns nothing will ever grade.
  */
 
+import { classifyFailure } from "@stll/errors";
+
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
 import { waitingListFullError } from "@/api/lib/workflow/workflow-start-disposition";
@@ -63,5 +65,12 @@ export const playbookRunStartError = (
   }
   return status === "waiting-list-full"
     ? waitingListFullError()
-    : new HandlerError({ status: 500, message: "Failed to start the review." });
+    : classifyFailure(
+        new HandlerError({
+          status: 500,
+          message: "Failed to start the review.",
+        }),
+        // The queue has reported the cause under its own name.
+        "tagged_failure",
+      );
 };

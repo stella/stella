@@ -113,14 +113,16 @@ describe("workflow start handler", () => {
 
     expect(result).toEqual({ status: "started" });
     expect(startWorkflowMock).toHaveBeenCalledWith({
-      workspaceId,
-      organizationId,
-      userId,
+      authority: expect.objectContaining({
+        workspaceId,
+        organizationId,
+        userId,
+        serviceTier: "standard",
+      }),
       scopedDb,
       entityIds: [entityId],
       entityIdsOrder: [entityId],
       propertyIds: [propertyId],
-      serviceTier: "standard",
       extractionRunStore: requestExtractionRunStore,
       recordAuditEvent: expect.any(Function),
     });

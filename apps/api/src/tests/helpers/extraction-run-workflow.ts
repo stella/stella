@@ -10,6 +10,7 @@ import {
   extractionRuns,
   properties,
   propertyDependencies,
+  workspaceMembers,
 } from "@/api/db/schema";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import * as runStateStore from "@/api/lib/workflow/root-run-state-store";
@@ -78,6 +79,11 @@ export const withExtraction = async (
     started: unknown;
   }) => Promise<void>,
 ) => {
+  // A start asks the stored assignment, not the matters the request names.
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: people.lawyer.userId })
+    .onConflictDoNothing();
   const column = createSafeId<"property">();
   const besideId = createSafeId<"entity">();
   const versionId = createSafeId<"entityVersion">();

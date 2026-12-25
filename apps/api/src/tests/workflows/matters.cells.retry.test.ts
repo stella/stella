@@ -57,7 +57,8 @@ testRlsWriteWorkflow(
             refusal: {
               code: 409,
               response: {
-                message: "A workflow is already running in this workspace",
+                code: "workflow_already_running",
+                message: "A workflow is already running in this matter",
               },
             },
           },

@@ -29,6 +29,7 @@ import type { ExtractionRunStartStore } from "@/api/lib/extraction-runs/store";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { runQueuedKickoff } from "@/api/lib/rate-limit/queued-action-admission";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { testExtractionStartAuthority } from "@/api/tests/helpers/extraction-start-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   scopedDbDouble,
@@ -80,6 +81,12 @@ const ORGANIZATION_ID = toSafeId<"organization">(
 );
 const USER_ID = toSafeId<"user">("01931f4a-0000-7000-8000-000000000103");
 
+const authority = await testExtractionStartAuthority({
+  organizationId: ORGANIZATION_ID,
+  userId: USER_ID,
+  workspaceId: WORKSPACE_ID,
+});
+
 const unusedRunStore = asTestRaw<
   Parameters<typeof startWorkflow>[0]["extractionRunStore"]
 >({
@@ -91,9 +98,7 @@ const unusedRunStore = asTestRaw<
 
 const startAfterFailedClaimWrite = async () =>
   await startWorkflow({
-    workspaceId: WORKSPACE_ID,
-    organizationId: ORGANIZATION_ID,
-    userId: USER_ID,
+    authority,
     scopedDb: scopedDbDouble(async () => {
       throw new Error("the plan must not be read after a failed claim");
     }),
@@ -177,9 +182,7 @@ describe("startWorkflow when its run cannot be recorded", () => {
 
   test("dispatches nothing and releases only its own claim", async () => {
     const result = await startWorkflow({
-      workspaceId: WORKSPACE_ID,
-      organizationId: ORGANIZATION_ID,
-      userId: USER_ID,
+      authority,
       scopedDb: scopedDbDouble(readPlan),
       runStateStore: claimingStore,
       extractionRunStore: refusingRunStore,
@@ -202,25 +205,35 @@ describe("startWorkflow when its run cannot be recorded", () => {
 });
 
 describe("startWorkflow for a run that exists already", () => {
+  const RUN_ID = toSafeId<"extractionRun">(
+    "01931f4a-0000-7000-8000-000000000108",
+  );
+
   test.each([
-    ["begun", "started"],
-    ["not-begun", "failed"],
+    ["begun", "new", "started", 1, 0],
+    ["not-begun", "new", "failed", 1, 0],
+    // Its record went with the hold: a new run follows, this one ends.
+    ["part-queued", "new", "failed", 1, 1],
+    // Its own jobs hold the matter, so nothing is released.
+    ["begun", "held", "started", 0, 0],
   ] as const)(
-    "one that is %s is never planned again: %s",
-    async (phase, answer) => {
+    "one that is %s, on a %s claim, is never planned again: %s",
+    async (phase, claim, answer, releases, failures) => {
       const released: string[] = [];
+      const failed: string[] = [];
       const readPlan = mock(() => {
         throw new Error("a run that exists must not be planned again");
       });
       const { status } = await startWorkflow({
-        workspaceId: WORKSPACE_ID,
-        organizationId: ORGANIZATION_ID,
-        userId: USER_ID,
+        authority,
         scopedDb: scopedDbDouble(readPlan),
+        runId: RUN_ID,
+        whenBusy: "refuse",
         runStateStore: asTestRaw<
           NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
         >({
-          tryClaim: async () => await Promise.resolve(true),
+          tryClaim: async () => await Promise.resolve(claim === "new"),
+          getRunningValue: async () => await Promise.resolve(RUN_ID),
           setRequestId: async () => await Promise.resolve(true),
           releaseClaim: async ({ requestId }: { requestId: string }) => {
             released.push(requestId);
@@ -229,11 +242,16 @@ describe("startWorkflow for a run that exists already", () => {
         }),
         extractionRunStore: asTestRaw<ExtractionRunStartStore>({
           create: async () => await Promise.resolve(phase),
+          fail: async ({ id }: { id: string }) => {
+            failed.push(id);
+            await Promise.resolve();
+          },
         }),
       });
       expect(status).toBe(answer);
       expect(readPlan).not.toHaveBeenCalled();
-      expect(released).toHaveLength(1);
+      expect(released).toHaveLength(releases);
+      expect(failed).toHaveLength(failures);
     },
   );
 });
@@ -362,9 +380,7 @@ describe("accepted extraction kickoff", () => {
       });
       const start = async () =>
         await startWorkflow({
-          workspaceId: WORKSPACE_ID,
-          organizationId: ORGANIZATION_ID,
-          userId: USER_ID,
+          authority,
           entityIds: [entityId],
           scopedDb,
           runStateStore: claimingStore,
@@ -373,6 +389,9 @@ describe("accepted extraction kickoff", () => {
             start: async () => undefined,
             skip: async () => undefined,
             fail: async () => undefined,
+            waitingStarts: {
+              keep: async () => await Promise.resolve("kept"),
+            },
           },
           kickoff,
           queue,
@@ -406,22 +425,24 @@ describe("startWorkflow while another run holds the matter", () => {
   >[0];
 
   const startWhileBusy = async (
-    asked: Pick<
+    {
+      serviceTier = "standard",
+      ...asked
+    }: Pick<
       Parameters<typeof startWorkflow>[0],
-      | "entityIds"
-      | "entityIdsOrder"
-      | "propertyIds"
-      | "serviceTier"
-      | "whenBusy"
-    >,
+      "entityIds" | "entityIdsOrder" | "propertyIds" | "whenBusy"
+    > & { serviceTier?: "standard" | "flex" },
     keep: () => Promise<"kept" | "full"> = async () =>
       await Promise.resolve("kept"),
   ) => {
     const kept: Omit<KeptStart, "recordAuditEvent">[] = [];
     const { status } = await startWorkflow({
-      workspaceId: WORKSPACE_ID,
-      organizationId: ORGANIZATION_ID,
-      userId: USER_ID,
+      authority: await testExtractionStartAuthority({
+        organizationId: ORGANIZATION_ID,
+        serviceTier,
+        userId: USER_ID,
+        workspaceId: WORKSPACE_ID,
+      }),
       scopedDb: scopedDbDouble(async () => {
         throw new Error("a refused start plans nothing");
       }),

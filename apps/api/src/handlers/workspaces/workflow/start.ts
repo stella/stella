@@ -94,16 +94,13 @@ export const createWorkflowStart = (
         Result.tryPromise({
           try: async () =>
             await dependencies.startWorkflow({
-              workspaceId,
-              organizationId: session.activeOrganizationId,
-              userId: user.id,
+              authority: authorized.value,
               scopedDb,
               ...(body.entityIds && { entityIds: body.entityIds }),
               ...(body.entityIdsOrder && {
                 entityIdsOrder: body.entityIdsOrder,
               }),
               ...(body.propertyIds && { propertyIds: body.propertyIds }),
-              ...(body.serviceTier && { serviceTier: body.serviceTier }),
               extractionRunStore: requestExtractionRunStore,
               recordAuditEvent,
             }),
