@@ -70,8 +70,53 @@ describe("readRegistrationChanges", () => {
   const notice = {
     id: "B2026000001",
     dateparution: "2026-12-01",
+    familleavis: "modification",
     registre: ["407333996", "407 333 996"],
   };
+
+  test("asks for the newest modification notices of one SIREN", async () => {
+    const urls: URL[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: URL | Request | string) => {
+        urls.push(new URL(input instanceof Request ? input.url : input));
+        return Response.json({ total_count: 0, results: [] });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+
+    await readRegistrationChanges("407 333 996", { observer: "unobserved" });
+
+    expect(
+      urls.map(({ searchParams }) => Object.fromEntries(searchParams)),
+    ).toEqual([
+      {
+        where: 'registre="407333996" and familleavis="modification"',
+        order_by: "dateparution desc",
+        limit: "100",
+      },
+    ]);
+  });
+
+  test("rethrows a cancellation that arrives with a failed answer", async () => {
+    const controller = new AbortController();
+    const reason = new DOMException("Cancelled", "AbortError");
+    globalThis.fetch = Object.assign(
+      async () => {
+        controller.abort(reason);
+        return new Response(null, { status: 503 });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+
+    expect(
+      await rejectionOf(
+        readRegistrationChanges("407333996", {
+          observer: "unobserved",
+          signal: controller.signal,
+        }),
+      ),
+    ).toBe(reason);
+  });
 
   test.each([
     { name: "a match", total_count: 1, results: [notice], status: "ok" },
@@ -91,6 +136,12 @@ describe("readRegistrationChanges", () => {
       name: "a count without its notices",
       total_count: 1,
       results: [],
+      status: "unavailable",
+    },
+    {
+      name: "a notice of another family",
+      total_count: 1,
+      results: [{ ...notice, familleavis: "creation" }],
       status: "unavailable",
     },
     {

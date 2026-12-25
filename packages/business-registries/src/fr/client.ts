@@ -17,11 +17,13 @@ import {
 const RECORDS_URL =
   "https://bodacc-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/annonces-commerciales/records";
 const MAX_NOTICES = 100;
+const MODIFICATION_FAMILY = "modification";
 
 type BodaccRecord = {
   id: string;
   dateparution: string;
   registre: string[];
+  familleavis: string;
   typeavis?: unknown;
   tribunal?: unknown;
   url_complete?: unknown;
@@ -46,6 +48,7 @@ const isBodaccRecord = (value: unknown): boolean =>
   isRecord(value) &&
   typeof value["id"] === "string" &&
   typeof value["dateparution"] === "string" &&
+  typeof value["familleavis"] === "string" &&
   Array.isArray(value["registre"]) &&
   value["registre"].every((entry) => typeof entry === "string");
 
@@ -80,7 +83,7 @@ export const lookupRegistrationChanges = async (
     throw new BodaccValidationError(`Invalid SIREN: ${siren}`);
   }
   const params = new URLSearchParams({
-    where: `registre="${normalized}" and familleavis="modification"`,
+    where: `registre="${normalized}" and familleavis="${MODIFICATION_FAMILY}"`,
     order_by: "dateparution desc",
     limit: String(MAX_NOTICES),
   });
@@ -111,12 +114,14 @@ export const lookupRegistrationChanges = async (
       new BodaccAPIError("BODACC sent an unexpected shape", response.status),
   });
 
-  // An answer that contradicts its own count or the requested SIREN proves
+  // An answer that contradicts its own count or the requested filter proves
   // neither a match nor an absence.
   if (
     data.results.length !== Math.min(data.total_count, MAX_NOTICES) ||
-    !data.results.every((record) =>
-      record.registre.some((entry) => normalizeSiren(entry) === normalized),
+    !data.results.every(
+      (record) =>
+        record.familleavis === MODIFICATION_FAMILY &&
+        record.registre.some((entry) => normalizeSiren(entry) === normalized),
     )
   ) {
     throw new BodaccAPIError(

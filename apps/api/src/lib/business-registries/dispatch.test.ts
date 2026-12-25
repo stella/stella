@@ -405,6 +405,7 @@ describe("French lookup detail", () => {
                     {
                       id: "B2026000001",
                       dateparution: "2026-12-01",
+                      familleavis: "modification",
                       registre: [SIREN],
                     },
                   ],

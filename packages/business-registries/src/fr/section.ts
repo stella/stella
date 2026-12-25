@@ -32,6 +32,7 @@ export const readRegistrationChanges = async (
       ? { ...source, status: "no-covered-notices" }
       : { ...source, status: "ok", ...changes };
   } catch (error) {
+    options.signal?.throwIfAborted();
     if (
       error instanceof BodaccAPIError ||
       error instanceof BodaccRequestError
