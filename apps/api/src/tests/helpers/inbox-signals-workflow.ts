@@ -127,7 +127,9 @@ export const inboxSignals = async ({
       events: new Set(),
     },
     /** The answer to a lawyer who moved the signal to `state`. */
-    answer: <const T>(state: T) => ({
+    answer: (
+      state: Partial<Record<keyof typeof untouched, string | null>>,
+    ) => ({
       ...signal,
       workspaceName: "WS A1",
       workspaceColor: null,

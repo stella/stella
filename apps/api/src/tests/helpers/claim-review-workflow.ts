@@ -23,7 +23,10 @@ import {
 import * as model from "@/api/lib/tanstack-ai-generate";
 import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { matterList } from "@/api/tests/helpers/list-item-workflow";
+import {
+  matterList,
+  type ModelAccess,
+} from "@/api/tests/helpers/list-item-workflow";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { type rlsActors, shownBy } from "@/api/tests/helpers/rls-actors";
@@ -137,7 +140,7 @@ export const verifiedClaims = async (actors: Actors) => {
     type: "fact",
     state: "contradicted",
     score: 10,
-    refs: [{ factEntityId: list.item.id, rel: "contradicts" }],
+    refs: [{ factEntityId: list.item.id, rel: "conflicts" }],
   });
   const setAside = await store(3, "The rent was fair", {
     type: "opinion",
@@ -219,13 +222,7 @@ export const verifiedClaims = async (actors: Actors) => {
  */
 export const withGrader = async (
   { people, ids, testDb }: Actors,
-  use: (grader: {
-    fields: {
-      getOrgAISettings: ReturnType<typeof createTestOrgAISettingsGetter>;
-      modelAdmission: ReturnType<typeof testModelAdmission>;
-    };
-    asked: () => number;
-  }) => Promise<void>,
+  use: (grader: { fields: ModelAccess; asked: () => number }) => Promise<void>,
 ) => {
   // The grading asks whether the person is still on the matter, and their
   // invitation needs a confirmed address.

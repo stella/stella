@@ -9,7 +9,10 @@ import propose from "@/api/handlers/workspaces/deadlines/create";
 import listDeadlines from "@/api/handlers/workspaces/deadlines/list";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
-import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import {
+  type FeatureId,
+  MATTER_DEADLINES_FEATURE_ID,
+} from "@/api/lib/feature-access/registry";
 import { computeMatterDeadline } from "@/api/lib/workspaces/deadlines/compute";
 import {
   expectRefusals,
@@ -26,7 +29,7 @@ testRlsWriteWorkflow(
   async (verify, fixture) => {
     const { people, request, eventsAbout, ids, testDb } =
       await rlsActors(fixture);
-    const features = [MATTER_DEADLINES_FEATURE_ID];
+    const features: readonly FeatureId[] = [MATTER_DEADLINES_FEATURE_ID];
     const appeal = {
       label: "Odvolání",
       jurisdiction: "CZ" as const,
@@ -36,7 +39,7 @@ testRlsWriteWorkflow(
     const input = (
       by: keyof typeof people,
       quote = "text a1",
-      granted: readonly (typeof features)[number][] = features,
+      granted = features,
     ) => {
       const matter = by === "stranger" ? ids.wsB1 : ids.wsA1;
       return request(propose, {

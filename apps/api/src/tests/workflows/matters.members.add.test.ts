@@ -23,7 +23,7 @@ testRlsWriteWorkflow(
     const colleague = ids.userAdmin;
     const input = (
       by: keyof typeof people,
-      userId: (typeof people)[typeof by]["userId"] | typeof colleague,
+      userId: (typeof people)[typeof by]["userId"],
     ) =>
       request(addMember, {
         by,

@@ -29,7 +29,7 @@ testRlsWriteWorkflow(
     ]);
     const [accepted, open, declined] = candidates;
     if (!accepted || !open || !declined) {
-      return panic("The run lacks a candidate");
+      panic("The run lacks a candidate");
     }
     await testDb
       .update(legalListGenerationCandidates)

@@ -7,6 +7,7 @@ import {
   DD_REPORT_KEY,
   getBuiltinReportTemplate,
   initBuiltinReportTemplates,
+  isCloneableBuiltin,
 } from "@/api/handlers/reports/builtin-templates";
 import cloneReport from "@/api/handlers/reports/builtins/clone";
 import listReports from "@/api/handlers/reports/templates/list";
@@ -27,8 +28,10 @@ testRlsWriteWorkflow(
     const actors = await rlsActors(fixture);
     const { people, request, eventsAbout, ids, testDb } = actors;
     await initBuiltinReportTemplates();
-    const builtin =
-      getBuiltinReportTemplate(DD_REPORT_KEY) ?? panic("Missing report");
+    const builtin = getBuiltinReportTemplate(DD_REPORT_KEY);
+    if (!builtin || !isCloneableBuiltin(builtin)) {
+      panic("Missing report");
+    }
     const store = startFakeS3();
     try {
       const input = (by: keyof typeof people, key = DD_REPORT_KEY) =>

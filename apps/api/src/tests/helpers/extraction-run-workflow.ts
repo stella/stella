@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 import { spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   cellMetadata,
@@ -24,6 +25,13 @@ type Actors = Awaited<ReturnType<typeof rlsActors>>;
 type RunStateStore = ReturnType<
   typeof runStateStore.getRootWorkflowRunStateStore
 >;
+
+const queuedDocument = v.object({
+  workspaceId: v.string(),
+  userId: v.string(),
+  entityId: v.string(),
+  forcePropertyIds: v.array(v.string()),
+});
 
 /** Which matters have a run, held in memory in place of the shared store. */
 const heldRunStates = () => {
@@ -121,14 +129,7 @@ export const withExtraction = async (
   ).mockReturnValue(store);
   const queue = spyOn(Queue.prototype, "addBulk").mockImplementation(
     async (jobs) => {
-      queued.push(
-        ...jobs.map(({ data }) => ({
-          workspaceId: data.workspaceId,
-          userId: data.userId,
-          entityId: data.entityId,
-          forcePropertyIds: data.forcePropertyIds,
-        })),
-      );
+      queued.push(...jobs.map((job) => v.parse(queuedDocument, job.data)));
       return await Promise.resolve([]);
     },
   );

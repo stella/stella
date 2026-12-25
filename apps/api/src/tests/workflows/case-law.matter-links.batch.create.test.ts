@@ -56,7 +56,7 @@ testRlsWriteWorkflow(
         links: new Set(Array.from(held, ({ id: _id, ...rest }) => rest)),
         events: Array.from(events, ({ resourceId, ...event }) => ({
           ...event,
-          isHeld: Array.from(held, ({ id }) => id).includes(resourceId),
+          isHeld: Array.from(held).some(({ id }) => id === resourceId),
         })),
       };
     };

@@ -22,10 +22,18 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
+import type { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import type { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { type rlsActors, shownBy } from "@/api/tests/helpers/rls-actors";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
 type Person = keyof Actors["people"];
+
+/** What a request that asks a model brings along; the others name neither. */
+export type ModelAccess = {
+  getOrgAISettings: ReturnType<typeof createTestOrgAISettingsGetter>;
+  modelAdmission: ReturnType<typeof testModelAdmission>;
+};
 
 const shownItems = v.object({
   items: v.array(
@@ -198,10 +206,7 @@ export const matterList = async ({ people, request, ids, testDb }: Actors) => {
       params?: Record<string, string>;
       body?: unknown;
       query?: Record<string, string>;
-    } & Pick<
-      Parameters<typeof request>[1],
-      "getOrgAISettings" | "modelAdmission"
-    >,
+    } & Partial<ModelAccess>,
   ) => {
     const matter = by === "stranger" ? ids.wsB1 : ids.wsA1;
     return request(subject, {

@@ -15,6 +15,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import * as publicLaw from "@/api/lib/public-law-read-db";
 import type { rlsActors } from "@/api/tests/helpers/rls-actors";
 import { shownBy } from "@/api/tests/helpers/rls-actors";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
 
@@ -102,8 +103,8 @@ export const servePublicStatutes = (testDb: Actors["testDb"]) => {
   const reads = spyOn(publicLaw, "publicLawReadDb").mockImplementation(
     async (read) =>
       open === undefined
-        ? await transaction(async (tx) => await read(tx))
-        : await read(open),
+        ? await transaction(async (tx) => await read(testTransaction(tx)))
+        : await read(testTransaction(open)),
   );
   return {
     [Symbol.dispose]: () => {

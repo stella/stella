@@ -9,6 +9,7 @@ import {
   requireNoHold,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import type { rlsActors } from "@/api/tests/helpers/rls-actors";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
 
@@ -34,7 +35,12 @@ export const legalHoldActors = ({
   const scopedDb = createScopedDb(testDb, [ids.wsA1], organizationId, userId);
   const held = async (target: HoldTarget) => {
     const answer = await scopedDb(
-      async (tx) => await requireNoHold({ tx, organizationId, target }),
+      async (tx) =>
+        await requireNoHold({
+          tx: testTransaction(tx),
+          organizationId,
+          target,
+        }),
     );
     return answer.isErr();
   };

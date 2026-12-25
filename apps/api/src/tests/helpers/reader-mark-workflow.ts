@@ -11,6 +11,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { seedLibraryBook } from "@/api/tests/helpers/library-book";
 import type { rlsActors } from "@/api/tests/helpers/rls-actors";
 import { shownBy } from "@/api/tests/helpers/rls-actors";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 
 type Actors = Awaited<ReturnType<typeof rlsActors>>;
 type Reader = "lawyer" | "owner";
@@ -129,7 +130,9 @@ export const bookMarks = async (actors: Actors) => {
     await seedLibraryBook({
       organizationId,
       userId,
-      scopedDb: createScopedDb(testDb, [], organizationId, userId),
+      scopedDb: driverScopedDb(
+        createScopedDb(testDb, [], organizationId, userId),
+      ),
       title,
       revisions: [sections],
     });

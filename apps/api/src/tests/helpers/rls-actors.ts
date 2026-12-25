@@ -77,7 +77,7 @@ export const shownBy = async <
   input: Input,
 ) => {
   const { code, value } = await answerOf(await reader.handler(input));
-  ok(code === undefined || code < 300, `the reader answered ${code}`);
+  ok(code === undefined || code < 300, `the reader answered ${String(code)}`);
   return v.parse(schema, value);
 };
 
@@ -91,7 +91,7 @@ export const expectNoChange = async <Input>(
   const answer = await answerOf(await subject.handler(input));
   ok(
     answer.code === undefined || answer.code < 300,
-    `the repeated request answered ${answer.code}`,
+    `the repeated request answered ${String(answer.code)}`,
   );
   deepStrictEqual(answer.value, value);
   deepStrictEqual(await read(), before, "a repeated request changed state");

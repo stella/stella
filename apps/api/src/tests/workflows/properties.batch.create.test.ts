@@ -43,6 +43,7 @@ testRlsWriteWorkflow(
       seededIds: columns.seededIds,
       createdPair: {
         list: "ids",
+        beside: {},
         state: (typed, extracted) =>
           columns.added(columns.typed(typed), columns.extracted(extracted)),
       },
