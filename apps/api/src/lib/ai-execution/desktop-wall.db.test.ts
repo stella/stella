@@ -149,6 +149,7 @@ import {
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import {
   COMPUTER_HARNESS_VERSION,
   type ComputerBehaviour,
@@ -2561,23 +2562,25 @@ describe("an action a member waits for, answered from text", () => {
     const queue = spyOn(
       documentProcessingEnqueue,
       "enqueueDocumentDescriptionRun",
-    ).mockImplementation(async (runId) => {
-      worked.push(
-        processDocumentDescriptionRun({
-          database: asTestRaw<RootDatabase>(testDb),
-          runId,
-          executeDescription: async (options) =>
-            await executeDescriptionRun({
-              ...options,
-              dependencies: descriptionDependencies(
-                deps,
-                new AbortController().signal,
-              ),
-            }),
-        }),
-      );
-      await Promise.resolve();
-    });
+    ).mockImplementation(
+      committedEnqueue("enqueueDocumentDescriptionRun", async (runId) => {
+        worked.push(
+          processDocumentDescriptionRun({
+            database: asTestRaw<RootDatabase>(testDb),
+            runId,
+            executeDescription: async (options) =>
+              await executeDescriptionRun({
+                ...options,
+                dependencies: descriptionDependencies(
+                  deps,
+                  new AbortController().signal,
+                ),
+              }),
+          }),
+        );
+        await Promise.resolve();
+      }),
+    );
     try {
       const run = await afterStopping(
         computer,
