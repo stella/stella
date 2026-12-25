@@ -81,7 +81,7 @@ const runBusy = async (
 export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const t = useTranslations();
   const label = t("knowledge.agentSkills.fileInstruction", { name: file.path });
-  const { ensureAIAvailable } = useAIKeyGate();
+  const { ensureAIAvailable } = useAIKeyGate("skills.rewrite-resource");
   const user = useAuthenticatedUser();
   const { skillId, path, state } = file;
   const detailOptions = skillDetailOptions(

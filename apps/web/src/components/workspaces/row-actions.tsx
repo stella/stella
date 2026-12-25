@@ -149,7 +149,6 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { getExtension } from "@/lib/files/file-extension";
 import { fetchOcrExport } from "@/lib/files/ocr-export";
 import type { OcrExportFormat } from "@/lib/files/ocr-export";
-import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -1417,7 +1416,10 @@ export const SelectionChatButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "chat.send" }}
+      surface="control"
+    >
       {(capabilityProps) => (
         <Button
           size="sm"
@@ -1706,7 +1708,7 @@ const RowFolderMenuActions = ({
 
 /** A file action stella desktop runs, with the desktop status it depends on. */
 type RowDesktopAction = {
-  capability: Capability;
+  capability: "desktop";
   label: ReactNode;
   onSelect: () => void;
   onSetUp: (step: DesktopSetupStep) => void;
@@ -1819,7 +1821,9 @@ export const RowFeatureMenuActions = ({
         </MenuItem>
       )}
       {onChatAbout !== undefined && (
-        <CapabilityAction action={{ capability: "ai" }}>
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "chat.send" }}
+        >
           {(capabilityProps) => (
             <MenuItem onClick={onChatAbout} {...capabilityProps}>
               <MessageSquareIcon />

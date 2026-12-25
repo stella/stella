@@ -283,9 +283,9 @@ const TranslationSession = (
     );
   }
   const canUseDeepL = availability?.configured === true;
-  const actionCapabilities = useActionCapabilities(
-    isDocx ? "translation" : "deepl",
-  );
+  const actionCapabilities = useActionCapabilities({
+    capability: isDocx ? "translation" : "deepl",
+  });
   const translationCapability =
     actionCapabilities.capabilities[isDocx ? "translation" : "deepl"];
   const canUseAI = actionCapabilities.capabilities.ai.type === "available";

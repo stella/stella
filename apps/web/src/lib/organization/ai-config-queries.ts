@@ -123,10 +123,14 @@ const readAIAvailability = ({
   computerActionKinds,
 });
 
+/** A computer connects or signs in within seconds, so "nothing runs" is short-lived. */
+const NOTHING_RUNS_STALE_TIME_MS = 15_000;
+
 /**
  * AI availability for any org member, regardless of admin
- * permissions on the full AI config. Returns just the booleans
- * needed by the gate; ai-config is admin-only.
+ * permissions on the full AI config; ai-config is admin-only. An AI action
+ * asks `CapabilityAction`, `useAIActionAvailability` or `useAIKeyGate`, which
+ * know what runs its kind: `available` alone speaks of cloud models only.
  */
 export const aiAvailabilityOptions = ({
   organizationId,
@@ -144,7 +148,10 @@ export const aiAvailabilityOptions = ({
 
         return readAIAvailability(unwrapApiResponse(response));
       },
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      staleTime: ({ state: { data } }) =>
+        data === undefined || data.available || data.computer.status === "ready"
+          ? ROUTE_QUERY_STALE_TIME_MS
+          : NOTHING_RUNS_STALE_TIME_MS,
     }),
     {
       resources: [RESOURCE_TYPE.ORGANIZATION],

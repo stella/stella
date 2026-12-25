@@ -4540,7 +4540,10 @@ const ReviewCardActions = ({
         {!readOnly && (
           <FindingFlagMenu flags={item.flags} onSetFlags={onSetFlags} />
         )}
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: "chat.send" }}
+          surface="control"
+        >
           {(capabilityProps) => (
             <Button
               className="text-muted-foreground hover:text-foreground ms-auto h-7 px-2"

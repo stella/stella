@@ -64,6 +64,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { snoozeUntil } from "@/lib/inbox/inbox.logic";
 import { inboxKeys } from "@/lib/inbox/queries";
 import type { InboxSignal } from "@/lib/inbox/queries";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -92,6 +93,11 @@ type RunSignalOptions = {
   successMessage: string | null;
   invalidateMyWork?: boolean;
 };
+
+const ASK_ACTION = {
+  capability: "ai",
+  actionKind: "chat.send",
+} as const satisfies ActionDescriptor;
 
 export const SignalCard = ({
   signal,
@@ -259,7 +265,7 @@ export const SignalCard = ({
         ))}
       <span className="flex-1" />
       {canChat && (
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction action={ASK_ACTION} surface="control">
           {(capabilityProps) => (
             <Button
               onClick={askAboutThis}
@@ -524,7 +530,7 @@ const SuggestionButton = ({
       );
     case SUGGESTION_KIND.OPEN_CHAT:
       return (
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
+        <CapabilityAction action={ASK_ACTION} surface="control">
           {(capabilityProps) => (
             <Button
               disabled={disabled}

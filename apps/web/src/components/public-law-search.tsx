@@ -141,7 +141,11 @@ export const PublicLawRefine = ({
 
   return (
     <CapabilityAction
-      action={{ capability: user === null ? null : "ai" }}
+      action={
+        user === null
+          ? { capability: null }
+          : { capability: "ai", actionKind: "case-law.search-refine" }
+      }
       surface="control"
     >
       {(capabilityProps) => (
@@ -208,7 +212,11 @@ export const PublicLawAskInChat = ({
 
   return (
     <CapabilityAction
-      action={{ capability: user === null ? null : "ai" }}
+      action={
+        user === null
+          ? { capability: null }
+          : { capability: "ai", actionKind: "chat.send" }
+      }
       surface="control"
     >
       {(capabilityProps) => (
