@@ -7,7 +7,10 @@ import {
 import type { QueryFunctionContext } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
-import { createRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
+import {
+  createRealtimeRefreshScheduler,
+  LIVE_REFRESH_INTERVAL_MS,
+} from "@/lib/workspaces/realtime-refresh";
 
 const QUERY_KEY = ["realtime-refresh-test"] as const;
 
@@ -31,7 +34,28 @@ const settle = async () => {
   });
 };
 
+/** A clock that moves only when the test moves it. */
+const createClock = () => {
+  let time = 0;
+  let timers: { at: number; callback: () => void }[] = [];
+  return {
+    now: () => time,
+    schedule: (callback: () => void, delayMs: number) => {
+      timers.push({ at: time + delayMs, callback });
+    },
+    advance: (ms: number) => {
+      time += ms;
+      const due = timers.filter(({ at }) => at <= time);
+      timers = timers.filter(({ at }) => at > time);
+      for (const timer of due) {
+        timer.callback();
+      }
+    },
+  };
+};
+
 const createHarness = () => {
+  const clock = createClock();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -52,7 +76,8 @@ const createHarness = () => {
   return {
     client,
     requests,
-    scheduler: createRealtimeRefreshScheduler(client),
+    clock,
+    scheduler: createRealtimeRefreshScheduler(client, clock),
     aborts: () => aborts,
     close: () => {
       unsubscribe();
@@ -81,7 +106,7 @@ test("fifty realtime events queue one refresh without aborting the tree fetch", 
   harness.close();
 });
 
-test("an event during the trailing fetch queues one more refresh", async () => {
+test("an event during the trailing fetch queues one more refresh after the interval", async () => {
   const harness = createHarness();
   harness.scheduler.refresh(QUERY_KEY);
   harness.requests[0]?.resolve(1);
@@ -91,10 +116,41 @@ test("an event during the trailing fetch queues one more refresh", async () => {
   harness.scheduler.refresh(QUERY_KEY);
   harness.requests[1]?.resolve(2);
   await settle();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS - 1);
+  expect(harness.requests).toHaveLength(2);
+  harness.clock.advance(1);
   expect(harness.requests).toHaveLength(3);
   harness.requests[2]?.resolve(3);
   await settle();
   expect(harness.aborts()).toBe(0);
+  harness.close();
+});
+
+test("two hundred events over twenty seconds refresh once per interval, the last one included", async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(0);
+  await settle();
+  const eventGapMs = 100;
+  for (let event = 1; event <= 200; event += 1) {
+    harness.scheduler.refresh(QUERY_KEY);
+    harness.requests.at(-1)?.resolve(event);
+    await settle();
+    harness.clock.advance(eventGapMs);
+  }
+  const before = harness.requests.length;
+  expect(before - 1).toBeLessThanOrEqual(
+    (200 * eventGapMs) / LIVE_REFRESH_INTERVAL_MS + 1,
+  );
+
+  harness.requests.at(-1)?.resolve(200);
+  await settle();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  expect(harness.requests).toHaveLength(before + 1);
+  harness.requests.at(-1)?.resolve(201);
+  await settle();
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  expect(harness.requests).toHaveLength(before + 1);
   harness.close();
 });
 

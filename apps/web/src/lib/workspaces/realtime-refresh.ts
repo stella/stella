@@ -37,6 +37,64 @@ type PendingRefresh = {
 };
 
 /**
+ * A burst of live events (an import, an extraction) reads a query again at
+ * most this often. The first event refreshes at once and the last always does.
+ */
+export const LIVE_REFRESH_INTERVAL_MS = 1000;
+
+type RefreshClock = {
+  now: () => number;
+  schedule: (callback: () => void, delayMs: number) => void;
+};
+
+const browserClock: RefreshClock = {
+  now: () => performance.now(),
+  schedule: (callback, delayMs) => {
+    setTimeout(callback, delayMs);
+  },
+};
+
+type RefreshTarget = Pick<PendingRefresh, "queryKey" | "context">;
+
+/** When each key was last refreshed, and which of them a timer waits for. */
+const createRefreshIntervals = (clock: RefreshClock) => {
+  const startedAt = new WeakMap<object, Map<string, number>>();
+  const waking = new WeakMap<object, Set<string>>();
+  return {
+    start: ({ queryKey, context }: RefreshTarget) => {
+      const identity = resourceRefreshIdentity(context);
+      const started = startedAt.get(identity) ?? new Map<string, number>();
+      startedAt.set(identity, started.set(hashKey(queryKey), clock.now()));
+    },
+    /** Whether the key's interval still runs; `wake` follows once it is over. */
+    holds: (
+      { queryKey, context }: RefreshTarget,
+      wake: (identity: object, key: string) => void,
+    ) => {
+      const identity = resourceRefreshIdentity(context);
+      const key = hashKey(queryKey);
+      const started = startedAt.get(identity)?.get(key);
+      if (started === undefined) {
+        return false;
+      }
+      const left = started + LIVE_REFRESH_INTERVAL_MS - clock.now();
+      if (left <= 0) {
+        return false;
+      }
+      const keys = waking.get(identity) ?? new Set<string>();
+      if (!keys.has(key)) {
+        waking.set(identity, keys.add(key));
+        clock.schedule(() => {
+          keys.delete(key);
+          wake(identity, key);
+        }, left);
+      }
+      return true;
+    },
+  };
+};
+
+/**
  * A query that belongs to a person or an organization is refreshed only by
  * its own identity, for the owner who asked (`canInvalidateResourceQuery`).
  * A key alone names it without that identity, so every such query the key
@@ -89,8 +147,10 @@ const createMissingOwnerReport = () => {
 /** Single-flight refreshes retain the subscription and Query that queued them. */
 export const createRealtimeRefreshScheduler = (
   queryClient: QueryClient,
+  clock: RefreshClock = browserClock,
 ): RealtimeRefreshScheduler => {
   const pending = new Map<object, Map<string, PendingRefresh>>();
+  const intervals = createRefreshIntervals(clock);
   const queryCache = queryClient.getQueryCache();
   const isCurrent = ({ context }: PendingRefresh) =>
     (context.owner === undefined ||
@@ -191,6 +251,7 @@ export const createRealtimeRefreshScheduler = (
     if (!isCurrent(refresh)) {
       return;
     }
+    intervals.start(refresh);
     if (
       queryCache
         .findAll({
@@ -205,6 +266,31 @@ export const createRealtimeRefreshScheduler = (
     }
     detached(invalidate(refresh, false), "realtime-refresh.invalidate");
   };
+  const releasePending = (identity: object, key: string) => {
+    const refresh = pending.get(identity)?.get(key);
+    if (refresh !== undefined) {
+      release(refresh);
+    }
+  };
+  /** Starts a retained refresh unless something still holds it back. */
+  const release = (refresh: PendingRefresh) => {
+    const current = isCurrent(refresh);
+    if (current && (awaitsAuthority(refresh) || isFetching(refresh))) {
+      return;
+    }
+    if (current && intervals.holds(refresh, releasePending)) {
+      return;
+    }
+    const identity = resourceRefreshIdentity(refresh.context);
+    const entries = pending.get(identity);
+    entries?.delete(hashKey(refresh.queryKey));
+    if (entries?.size === 0) {
+      pending.delete(identity);
+    }
+    if (current) {
+      startRefresh(refresh);
+    }
+  };
   // A retained refresh waits for its own queries to settle or for the session
   // that owns them to be confirmed; no other cache event can release it.
   const sessionHash = hashKey(sessionOptions.queryKey);
@@ -216,22 +302,11 @@ export const createRealtimeRefreshScheduler = (
     query === context.query ||
     matchQuery({ queryKey, exact: context.match === "exact" }, query);
   queryCache.subscribe((event) => {
-    for (const [identity, entries] of pending) {
-      for (const [key, refresh] of entries) {
-        if (!mayRelease(refresh, event)) {
-          continue;
+    for (const entries of pending.values()) {
+      for (const refresh of entries.values()) {
+        if (mayRelease(refresh, event)) {
+          release(refresh);
         }
-        if (!isCurrent(refresh)) {
-          entries.delete(key);
-        } else if (awaitsAuthority(refresh)) {
-          continue;
-        } else if (!isFetching(refresh)) {
-          entries.delete(key);
-          startRefresh(refresh);
-        }
-      }
-      if (entries.size === 0) {
-        pending.delete(identity);
       }
     }
   });
@@ -248,6 +323,12 @@ export const createRealtimeRefreshScheduler = (
     }
     if (isFetching(refresh)) {
       retain(refresh);
+      return;
+    }
+    if (intervals.holds(refresh, releasePending)) {
+      // Stale at once, so a screen opened meanwhile does not show it.
+      retain(refresh);
+      detached(markStale(refresh), "realtime-refresh.mark-stale");
       return;
     }
     startRefresh(refresh);
