@@ -88,7 +88,7 @@ test.each([
       await screen.findByRole("button", { name: messages.common.save }),
     );
     await waitFor(() => expect(settled).toEqual(["row"]));
-    expect(failures.map(isPanic)).toEqual(passedOn);
+    expect(failures.map(isPanic)).toEqual([...passedOn]);
     expect(toasts).not.toHaveBeenCalled();
   } finally {
     toasts.mockRestore();
