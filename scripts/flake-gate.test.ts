@@ -25,13 +25,14 @@ import {
   BUDGET_MS,
   executeGate,
   failureAnnotation,
+  firstSeedOf,
   gateBudgetMs,
   JOB_REPEAT_WINDOW_MS,
   MAX_REPEATED_TEST_FILES,
   planRepeats,
+  reachedTargets,
   readChangeSizes,
   renderReport,
-  REPEATED_IN_PROCESS_SEED,
   REPEATS,
   type Report,
   reportExitCode,
@@ -40,6 +41,7 @@ import {
   selectTargets,
   type Target,
   trialCommand,
+  trialKinds,
 } from "./flake-gate";
 import {
   decodePlanFileList,
@@ -124,6 +126,7 @@ const write = (root: string, file: string, source: string) => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   writeFileSync(path.join(root, file), source);
 };
+const shuffledTrial = (seed: number) => ({ kind: "shuffled", seed }) as const;
 const targetFor = (root: string, file = "fixture.test.ts") =>
   ({
     file,
@@ -275,14 +278,14 @@ test("the real API manifest selects unit, embedded and Postgres files through th
         : "scripts/run-tests.ts",
       `./${relative}`,
     ]);
-    const argv = trialCommand(target, 37).slice(2);
+    const argv = trialCommand(target, shuffledTrial(37)).slice(2);
     expect(partitionRunnerArguments(argv)).toEqual({
       patterns: [`./${relative}`],
       bunArguments: ["--rerun-each=1", "--randomize", "--seed=37"],
     });
-    expect(trialCommand(target, REPEATED_IN_PROCESS_SEED)).toContain(
-      "--rerun-each=2",
-    );
+    expect(
+      trialCommand(target, { kind: "repeated-in-process", seed: 1 }),
+    ).toContain("--rerun-each=2");
     const discovered = [relative, "src/unchanged.test.ts"];
     if (isPostgres) {
       expect(
@@ -366,11 +369,27 @@ test("the web entry retains file scoping and its DOM isolation with seeded trial
       "scripts/run-tests.ts",
       "./src/selected.dom.test.tsx",
     ]);
-    expect(trialCommand(target, REPEATED_IN_PROCESS_SEED)).toContain(
-      "--rerun-each=1",
+    expect(trialKinds(target, { hasLoad: true })).toEqual([
+      "shuffled",
+      "late-react-work",
+      "under-load",
+      "shuffled",
+      "shuffled",
+    ]);
+    const late = planTestRuns({
+      argv: trialCommand(target, { kind: "late-react-work", seed: 43 }).slice(
+        2,
+      ),
+      pathKind: () => "file",
+      testFilesIn: () => {
+        throw new TypeError("A selected file must not expand directories");
+      },
+    });
+    expect(late.runs.at(0)?.args).toContainEqual(
+      expect.stringMatching(/^--preload=\/.*late-react-work-preload\.ts$/u),
     );
     const plan = planTestRuns({
-      argv: trialCommand(target, 43).slice(2),
+      argv: trialCommand(target, shuffledTrial(43)).slice(2),
       pathKind: () => "file",
       testFilesIn: () => {
         throw new TypeError("A selected file must not expand directories");
@@ -406,7 +425,7 @@ test.each(["api", "web"] as const)(
       );
       const target = { ...targetFor(root), runner };
       expect(
-        await runOnce({ target, seed: 11, timeoutMs: 10_000 }),
+        await runOnce({ target, trial: shuffledTrial(11), timeoutMs: 10_000 }),
       ).toMatchObject({
         passed: true,
         ranTests: true,
@@ -415,7 +434,7 @@ test.each(["api", "web"] as const)(
       expect(
         await runOnce({
           target: { ...target, command: [process.execPath, "empty.ts"] },
-          seed: 11,
+          trial: shuffledTrial(11),
           timeoutMs: 10_000,
         }),
       ).toMatchObject({ passed: false, status: 0, ranTests: false });
@@ -431,7 +450,11 @@ test("a Bun file whose every test is skipped on this runner is not gated", async
       'import {test} from "bun:test"; test.skipIf(true)("needs a browser", () => {});',
     );
     expect(
-      await runOnce({ target: targetFor(root), seed: 11, timeoutMs: 10_000 }),
+      await runOnce({
+        target: targetFor(root),
+        trial: shuffledTrial(11),
+        timeoutMs: 10_000,
+      }),
     ).toEqual({
       type: "no-tests",
       reason: "not gated (every test is skipped on this runner)",
@@ -442,7 +465,11 @@ test("a Bun file whose every test is skipped on this runner is not gated", async
       'import {test} from "bun:test"; test.skipIf(true)("needs a browser", () => {}); test("runs", () => {});',
     );
     expect(
-      await runOnce({ target: targetFor(root), seed: 11, timeoutMs: 10_000 }),
+      await runOnce({
+        target: targetFor(root),
+        trial: shuffledTrial(11),
+        timeoutMs: 10_000,
+      }),
     ).toMatchObject({
       type: "executed",
       passed: true,
@@ -461,7 +488,7 @@ test("a failed Bun trial exposes its captured failure without changing its verdi
     const diagnostics: string[] = [];
     const outcome = await runOnce({
       target: targetFor(root),
-      seed: 11,
+      trial: shuffledTrial(11),
       timeoutMs: 10_000,
       onFailureOutput: (output) => {
         diagnostics.push(output);
@@ -487,7 +514,7 @@ test("the gate reports bounded output only for the first failed trial of each fi
     reportFailureOutput: (output) => {
       diagnostics.push(output);
     },
-    run: async ({ seed, onFailureOutput }) => {
+    run: async ({ trial: { seed }, onFailureOutput }) => {
       elapsed += 1;
       if (seed > 1) {
         onFailureOutput?.(`${"x".repeat(32_768)}failure seed ${seed}`);
@@ -610,12 +637,12 @@ test("mixed runtime packages select their Bun-only command", async () => {
       "test",
       "./unit.test.ts",
     ]);
-    expect(await runOnce({ target, seed: 1, timeoutMs: 10_000 })).toMatchObject(
-      {
-        type: "executed",
-        passed: true,
-      },
-    );
+    expect(
+      await runOnce({ target, trial: shuffledTrial(1), timeoutMs: 10_000 }),
+    ).toMatchObject({
+      type: "executed",
+      passed: true,
+    });
   });
 });
 
@@ -644,12 +671,12 @@ test("selected files replace package directory filters and exclude failing sibli
     if (!target) {
       throw new TypeError("Expected selected target");
     }
-    expect(await runOnce({ target, seed: 1, timeoutMs: 10_000 })).toMatchObject(
-      {
-        type: "executed",
-        passed: true,
-      },
-    );
+    expect(
+      await runOnce({ target, trial: shuffledTrial(1), timeoutMs: 10_000 }),
+    ).toMatchObject({
+      type: "executed",
+      passed: true,
+    });
   });
 });
 
@@ -767,13 +794,13 @@ test("selected package commands retain their configured preload and shuffled run
     if (!target) {
       throw new TypeError("Expected selected fixture");
     }
-    expect(await runOnce({ target, seed: 7, timeoutMs: 10_000 })).toMatchObject(
-      {
-        passed: true,
-        ranTests: true,
-        status: 0,
-      },
-    );
+    expect(
+      await runOnce({ target, trial: shuffledTrial(7), timeoutMs: 10_000 }),
+    ).toMatchObject({
+      passed: true,
+      ranTests: true,
+      status: 0,
+    });
   });
 });
 
@@ -842,7 +869,12 @@ test.each([
       printed.push(output);
     },
     // The first run takes 100 ms; its repeat never ends by itself.
-    run: async ({ seed, timeoutMs, onDeadline, onFailureOutput }) => {
+    run: async ({
+      trial: { seed },
+      timeoutMs,
+      onDeadline,
+      onFailureOutput,
+    }) => {
       if (seed === 1) {
         elapsed += 100;
         return await Promise.resolve({
@@ -970,12 +1002,12 @@ test("a Bun trial reports the names of the tests that failed in it", async () =>
     if (!target) {
       throw new TypeError("Expected selected fixture");
     }
-    expect(await runOnce({ target, seed: 3, timeoutMs: 10_000 })).toMatchObject(
-      {
-        passed: false,
-        failedTests: ["math > adds"],
-      },
-    );
+    expect(
+      await runOnce({ target, trial: shuffledTrial(3), timeoutMs: 10_000 }),
+    ).toMatchObject({
+      passed: false,
+      failedTests: ["math > adds"],
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -1052,7 +1084,7 @@ test("five shuffled iterations name the failing iteration", async () => {
   const report = await executeGate({
     targets: [targetFor("/fixture")],
     skipped: [],
-    run: async ({ seed }) => ({
+    run: async ({ trial: { seed } }) => ({
       type: "executed",
       passed: seed !== 3,
       status: seed === 3 ? 1 : 0,
@@ -1102,7 +1134,7 @@ test("requires preparation", () => { expect(prepared).toBe(3); });
     expect(
       await runOnce({
         target: targetFor(root, "empty.test.ts"),
-        seed: 1,
+        trial: shuffledTrial(1),
         timeoutMs: 10_000,
       }),
     ).toMatchObject({ type: "executed", passed: false });
@@ -1270,7 +1302,7 @@ test("an exhausted subprocess deadline terminates a hanging test", async () => {
     );
     const result = await runOnce({
       target: targetFor(root, "hang.test.ts"),
-      seed: 1,
+      trial: shuffledTrial(1),
       timeoutMs: 50,
     });
     expect(result).toMatchObject({ type: "executed", passed: false });
@@ -1317,7 +1349,7 @@ test("pending", async () => await new Promise(() => {}));
     let deadlines = 0;
     const result = await runOnce({
       target,
-      seed: 1,
+      trial: shuffledTrial(1),
       timeoutMs: 500,
       onDeadline: () => {
         deadlines += 1;
@@ -1648,6 +1680,165 @@ test("a failing trial that names tests without details still names them", async 
   const markdown = renderReport(report);
   expect(markdown).toContain("math > adds");
   expect(markdown).not.toContain("named no test");
+});
+
+const REPOSITORY = path.resolve(import.meta.dir, "..");
+
+test("a test that reads an effect's record without waiting fails when React's work runs late", async () => {
+  // Inside the package, so that the fixtures resolve its React.
+  const cache = path.join(REPOSITORY, "packages/property-testing/.cache");
+  mkdirSync(cache, { recursive: true });
+  const directory = mkdtempSync(path.join(cache, "flake-gate-"));
+  // The page shows "ready" before its effect has recorded anything.
+  const source = (read: string) => `import { expect, test } from "bun:test";
+import { registerDomEnvironment } from "../../src/dom-environment";
+registerDomEnvironment();
+const { createElement, useEffect } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const turn = async () => await new Promise((resolve) => { setTimeout(resolve, 0); });
+test("records", async () => {
+  const seen: string[] = [];
+  const Page = () => {
+    useEffect(() => { seen.push("ready"); }, []);
+    return createElement("p", null, "ready");
+  };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  root.render(createElement(Page));
+  while (container.textContent !== "ready") { await turn(); }
+  ${read}
+  expect(seen).toEqual(["ready"]);
+  root.unmount();
+});
+`;
+  try {
+    writeFileSync(path.join(directory, "early.dom.test.ts"), source(""));
+    writeFileSync(
+      path.join(directory, "waiting.dom.test.ts"),
+      source("while (seen.length === 0) { await turn(); }"),
+    );
+    const late = async (file: string) =>
+      await runOnce({
+        target: targetFor(directory, file),
+        trial: { kind: "late-react-work", seed: 1 },
+        timeoutMs: 20_000,
+      });
+    expect(await late("early.dom.test.ts")).toMatchObject({
+      passed: false,
+      failedTests: ["records"],
+    });
+    expect(await late("waiting.dom.test.ts")).toMatchObject({ passed: true });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("load runs in one trial of each file, and only where the gate may use the machine", () => {
+  const files = ["a.test.ts", "b.dom.test.tsx"];
+  for (const file of files) {
+    const busy = (hasLoad: boolean) =>
+      trialKinds({ file, runner: "bun" }, { hasLoad }).filter(
+        (kind) => kind === "under-load",
+      );
+    expect(busy(false)).toEqual([]);
+    expect(busy(true)).toHaveLength(1);
+    expect(trialKinds({ file, runner: "bun" }, { hasLoad: true })).toHaveLength(
+      REPEATS,
+    );
+  }
+});
+
+test.each([
+  {
+    name: "a time limit in a file the change touches fails",
+    detail: "^ this test timed out after 5000ms.",
+    isTouched: true,
+    exitCode: 1,
+  },
+  {
+    name: "a time limit in a file reached through a helper is reported",
+    detail: "^ this test timed out after 5000ms.",
+    isTouched: false,
+    exitCode: 0,
+  },
+  {
+    name: "a wrong value in a file reached through a helper fails",
+    detail: "Expected: 2",
+    isTouched: false,
+    exitCode: 1,
+  },
+])("under load $name", async ({ detail, isTouched, exitCode }) => {
+  const report = await executeGate({
+    targets: [targetFor("/fixture", "a.test.ts")],
+    skipped: [],
+    hasLoad: true,
+    enforcesLimitsUnderLoad: () => isTouched,
+    reportFailureOutput: () => undefined,
+    run: async ({ trial: { kind } }) => {
+      const passed = kind !== "under-load";
+      return await Promise.resolve({
+        type: "executed",
+        passed,
+        status: passed ? 0 : 1,
+        ranTests: true,
+        failedTests: passed ? [] : ["waits"],
+        failureDetails: passed ? [] : [{ name: "waits", detail }],
+      });
+    },
+  });
+  expect(reportExitCode(report, true)).toBe(exitCode);
+  expect(renderReport(report)).toContain(
+    exitCode === 1
+      ? "was a run on a busy machine, seed"
+      : "waits ran out of time under load (reported only",
+  );
+});
+
+test("the seeds of a run follow from its commit", () => {
+  const commit = "0b487b868198be45d53b40de847615baad32ed53";
+  expect(firstSeedOf(commit)).toBe(0x0_b4_87_b8);
+  expect(() => firstSeedOf("HEAD")).toThrow("Not a commit");
+});
+
+test("a changed helper brings in the unchanged tests that import it, also through another helper", async () => {
+  await withFixture((root) => {
+    write(root, "scripts/testing/clock.ts", "export const now = 1;\n");
+    write(root, "scripts/testing/room.ts", 'export { now } from "./clock";\n');
+    write(root, "scripts/direct.test.ts", 'import "./testing/clock";\n');
+    write(root, "scripts/through.test.ts", 'import "./testing/room";\n');
+    write(root, "scripts/changed.test.ts", 'import "./testing/clock";\n');
+    write(root, "scripts/mentions.test.ts", 'export const name = "clock";\n');
+    for (const args of [
+      ["init", "--quiet"],
+      ["add", "."],
+    ]) {
+      expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0);
+    }
+    const reached = (room: number, changed: readonly string[]) =>
+      reachedTargets({ root, changed, hasDb: false, room, seed: 7 });
+    const changed = ["scripts/testing/clock.ts", "scripts/changed.test.ts"];
+    const all = reached(10, changed);
+    expect(
+      Object.fromEntries(
+        all.targets.map(({ file, reachedBy }) => [file, reachedBy]),
+      ),
+    ).toEqual({
+      "scripts/direct.test.ts": "scripts/testing/clock.ts",
+      "scripts/through.test.ts": "scripts/testing/clock.ts",
+    });
+    expect(all.skipped).toEqual([]);
+    const one = reached(1, changed);
+    expect(one.targets).toHaveLength(1);
+    expect(one.skipped).toEqual([
+      {
+        file: "scripts/testing/clock.ts",
+        reason:
+          "changed helper: repeated 1 of the 2 unchanged test files that import it",
+      },
+    ]);
+    // Product code is not a test helper.
+    expect(reached(10, ["scripts/changed.test.ts"]).targets).toEqual([]);
+  });
 });
 
 test("the gate spends its cap, or only what the job has left before its deadline", () => {

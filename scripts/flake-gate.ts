@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -24,7 +24,12 @@ import apiManifest from "../apps/api/package.json" with { type: "json" };
 import { API_TEST_FILES_ENCODED_ENV } from "../apps/api/scripts/test-file-shards";
 import { selectTestPaths } from "../apps/api/scripts/test-path-filters";
 import { API_TEST_TIMEOUT_MS } from "../apps/api/src/tests/test-timeouts";
-import { analyzeModule, selectApiTestImpact } from "./api-test-impact";
+import {
+  allApiTests,
+  analyzeModule,
+  selectApiTestImpact,
+} from "./api-test-impact";
+import { testsReachedByHelpers } from "./changed-test-helpers";
 import { testFailures } from "./ci-failure-digest";
 import { parseBunTestScript } from "./flake-gate-command";
 import {
@@ -32,6 +37,7 @@ import {
   type FlakeCleanup,
   type FlakeProcessOutcome,
   runFlakeProcess,
+  startCpuLoad,
 } from "./flake-gate-process";
 import {
   createRustTestListing,
@@ -40,6 +46,7 @@ import {
   type RustTarget,
   selectRustTargets,
 } from "./flake-gate-rust";
+import { guardEnforcesFile } from "./guard-rollouts";
 import {
   encodePlanFileList,
   encodePostgresTestSelection,
@@ -63,6 +70,8 @@ export const BUDGET_MS = 5 * 60 * 1000;
  * is inconclusive.
  */
 const HANG_FACTOR = 3;
+/** Every core also runs a busy process then, so a trial takes about twice as long. */
+const HANG_FACTOR_UNDER_LOAD = 2 * HANG_FACTOR;
 /** Digits only: an epoch-millisecond instant handed over by the CI job. */
 const EPOCH_MS = /^\d{1,16}$/u;
 /**
@@ -103,6 +112,8 @@ class FlakeGateError extends TaggedError("FlakeGateError")<{
 
 type TrialTarget = {
   file: string;
+  /** The changed helper that brought in a file the change does not touch. */
+  reachedBy?: string | undefined;
   cwd: string;
   env: Record<string, string>;
 };
@@ -359,6 +370,15 @@ export type Measurement = {
   runs: number;
   failures: number;
   failedIterations: number[];
+  /** The failed iterations as trials, so that each can be run again. */
+  failedTrials?: (Trial & { iteration: number })[];
+  /** How many runs say how long the file takes. */
+  timedRuns?: number;
+  /** Tests of a file this change did not touch that only ran out of time under
+   *  load: reported, not failed, while the guard's first week lasts. */
+  limitsUnderLoad?: string[];
+  /** The changed helper that brought in a file this change did not touch. */
+  reachedBy?: string;
   // Trials each Bun test failed in, by full test name: a test that failed in
   // some trials and passed in others is a same-head flake for the quarantine
   // history (scripts/flaky-test-history.ts).
@@ -384,6 +404,9 @@ export type Report = {
   elapsedMs: number;
   /** The budget this run had; absent means the default cap. */
   budgetMs?: number;
+  /** The seed of each file's first run; the next runs count up from it. */
+  firstSeed?: number;
+  hasLoad?: boolean;
 };
 const NEVER_REPEATED_IN_PROCESS = "never run twice in one process";
 /** A changed Bun file the gate did not run missed the in-process check too. */
@@ -397,11 +420,22 @@ const markdown = (value: string) =>
     .replaceAll(/\r?\n/gu, " ")
     .replaceAll("`", "\\`");
 const coverage = (measurement: Measurement) => {
-  const { file, runs, planned, failedIterations, durationMs, inconclusive } =
-    measurement;
+  const {
+    file,
+    runs,
+    timedRuns = runs,
+    planned,
+    failedIterations,
+    durationMs,
+    inconclusive,
+    reachedBy,
+  } = measurement;
   const notes: string[] = [];
   if (failedIterations.length > 0) {
     notes.push(`failed iterations ${failedIterations.join(", ")}`);
+  }
+  if (reachedBy !== undefined) {
+    notes.push(`imports the changed ${reachedBy}`);
   }
   if (inconclusive !== undefined) {
     // Rounded down, so it never reads as the factor that would have failed.
@@ -418,7 +452,7 @@ const coverage = (measurement: Measurement) => {
   if (isDomTestFile(file)) {
     notes.push(`${NEVER_REPEATED_IN_PROCESS} (DOM file)`);
   }
-  if (runs < 2 && !file.endsWith(".rs")) {
+  if (timedRuns < 2 && !file.endsWith(".rs")) {
     notes.push("time limits not checked (one run)");
   }
   const near = nearLimit(measurement).length;
@@ -437,11 +471,18 @@ const slowTestMessage = (file: string, { name, ms, limitMs }: SlowTest) => {
 const nearLimit = ({ slowTests = [] }: Measurement) =>
   slowTests.filter(({ limitMs }) => limitMs !== undefined);
 
+const TRIAL_NAMES = {
+  "repeated-in-process": "two passes in one process",
+  shuffled: "a shuffled run",
+  "late-react-work": "a run with React's work late",
+  "under-load": "a run on a busy machine",
+} as const satisfies Record<TrialKind, string>;
+
 export const renderReport = (report: Report) =>
   [
     "## Changed-test flake gate (report only by default)",
     "",
-    `Target: ${REPEATS} runs (Bun: seeded shuffle, the first run twice in one process except DOM files; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
+    `Target: ${REPEATS} runs (Bun: seeded shuffle from ${String(report.firstSeed ?? 1)}, the first run twice in one process, or for DOM files one run with React's work late; one run ${report.hasLoad === true ? "on a busy machine" : "under load only on GitHub"}; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
     "Failures include persistent failures and runner errors; they require investigation before being called flakes.",
     `A repeat the budget ends fails as a hang from ${HANG_FACTOR} times its file's first run; ended sooner it is inconclusive.`,
     report.cleanup.note,
@@ -472,6 +513,18 @@ export const renderReport = (report: Report) =>
               `- \`${markdown(file)}\`: a trial failed with exit status ${String(unnamedFailureStatus)} and named no test; rerun the file to see its output`,
             ];
       },
+    ),
+    ...report.results.flatMap(({ file, failedTrials = [] }) =>
+      failedTrials.map(
+        ({ iteration, kind, seed }) =>
+          `- \`${markdown(file)}\`: iteration ${iteration} was ${TRIAL_NAMES[kind]}, seed ${seed}`,
+      ),
+    ),
+    ...report.results.flatMap(({ file, limitsUnderLoad = [] }) =>
+      limitsUnderLoad.map(
+        (name) =>
+          `- \`${markdown(file)}\` › ${markdown(name)} ran out of time under load (reported only: this change does not touch the file)`,
+      ),
     ),
     ...report.results.flatMap(({ file, slowTests = [] }) =>
       slowTests.map((test) => `- ${markdown(slowTestMessage(file, test))}`),
@@ -506,7 +559,7 @@ export const failureAnnotation = ({
 
 type RunOptions = {
   target: Target;
-  seed: number;
+  trial: Trial;
   timeoutMs: number;
   onFailureOutput?: ((output: string) => void) | undefined;
   /** The trial was ended at its deadline; it did not exit by itself. */
@@ -528,25 +581,83 @@ export type RunOutcome =
 type BunTarget = Extract<Target, { runner: "bun" | "api" | "web" }>;
 
 /**
- * This trial runs the file twice in one process. A test that leaves shared
- * state behind passes alone and fails the second time. It is every file's
- * first trial, so a tight budget drops shuffles and never this check; its
- * second half needs no further setup. DOM files take no part: they set up
- * their document once per process and remove it at the end.
+ * What a trial changes about the run. A test that passes all of them does not
+ * depend on the order of its file, on what it left behind, on how soon React
+ * runs an effect, or on a machine with nothing else to do.
  */
-export const REPEATED_IN_PROCESS_SEED = 1;
+export type TrialKind =
+  /**
+   * The file twice in one process: a test that leaves shared state behind
+   * passes alone and fails the second time.
+   */
+  | "repeated-in-process"
+  | "shuffled"
+  /** React's scheduled work runs late (`delayReactWork`). */
+  | "late-react-work"
+  /** Every core also runs a busy process. */
+  | "under-load";
 
 const isDomTestFile = (file: string) => /\.dom\.test\.tsx?$/u.test(file);
 
-const runsPerProcess = ({ file }: BunTarget, seed: number) =>
-  seed === REPEATED_IN_PROCESS_SEED && !isDomTestFile(file) ? 2 : 1;
+/**
+ * The trials of a file in the order they run, so that a tight budget drops the
+ * plain shuffles first. DOM files set up their document once per process and
+ * remove it at the end, so they are never repeated in one. Load is for a
+ * machine nobody else works on.
+ */
+export const trialKinds = (
+  { file, runner }: Pick<Target, "file" | "runner">,
+  { hasLoad }: { hasLoad: boolean },
+): readonly TrialKind[] => {
+  const kinds: TrialKind[] = [];
+  if (runner === "rust") {
+    kinds.push("shuffled");
+  } else if (isDomTestFile(file)) {
+    kinds.push("shuffled", "late-react-work");
+  } else {
+    kinds.push("repeated-in-process", "shuffled");
+  }
+  if (hasLoad) {
+    kinds.push("under-load");
+  }
+  while (kinds.length < REPEATS) {
+    kinds.push("shuffled");
+  }
+  return kinds;
+};
 
-export const trialCommand = (target: BunTarget, seed: number) => [
+/** The rollout that says which files a time limit under load may fail. */
+const LIMITS_UNDER_LOAD = "limits-under-load";
+
+const LATE_REACT_WORK_PRELOAD = path.join(
+  root,
+  "packages/property-testing/src/late-react-work-preload.ts",
+);
+
+type Trial = { kind: TrialKind; seed: number };
+
+export const trialCommand = (target: BunTarget, { kind, seed }: Trial) => [
   ...target.command,
-  `--rerun-each=${runsPerProcess(target, seed)}`,
+  ...(kind === "late-react-work"
+    ? [`--preload=${LATE_REACT_WORK_PRELOAD}`]
+    : []),
+  `--rerun-each=${kind === "repeated-in-process" ? 2 : 1}`,
   "--randomize",
   `--seed=${seed}`,
 ];
+
+/** A trial that changes how fast the file runs says nothing about its limits. */
+const isTimed = (kind: TrialKind) =>
+  kind === "repeated-in-process" || kind === "shuffled";
+
+/** A failure that only says that something took too long. */
+const TIME_LIMIT_FAILURE = /timed out after \d+ ?ms/iu;
+
+/** Seeds any 32-bit runner takes; the same commit draws the same ones. */
+export const firstSeedOf = (commit: string): number =>
+  /^[\da-f]{7,}$/u.test(commit)
+    ? Number.parseInt(commit.slice(0, 7), 16)
+    : panic(`Not a commit: ${commit}`);
 
 type ExecutionOutcomeOptions = {
   runner: Target["runner"];
@@ -586,6 +697,7 @@ const executionOutcome = ({
       failureDetails = failures.map(({ name, detail }) => ({
         name,
         detail:
+          detail.find((line) => TIME_LIMIT_FAILURE.test(line)) ??
           detail.find((line) => /\berror\b|Expected|Received/u.test(line)) ??
           detail.at(0) ??
           "",
@@ -639,6 +751,19 @@ const recordFailure = (
   };
 };
 
+type ExecutedOutcome = Extract<RunOutcome, { type: "executed" }>;
+
+/** Whether every failed test of the run failed for taking too long. */
+const onlyRanOutOfTime = (outcome: RunOutcome): outcome is ExecutedOutcome =>
+  outcome.type === "executed" &&
+  !outcome.passed &&
+  outcome.failedTests.length > 0 &&
+  outcome.failedTests.every((failed) =>
+    outcome.failureDetails?.some(
+      ({ name, detail }) => name === failed && TIME_LIMIT_FAILURE.test(detail),
+    ),
+  );
+
 /** Bun's summary of a clean run that skipped tests and ran none. */
 const skipsEveryBunTest = (outcome: FlakeProcessOutcome) => {
   if (outcome.type === "timeout" || outcome.status !== 0) {
@@ -654,9 +779,24 @@ const skipsEveryBunTest = (outcome: FlakeProcessOutcome) => {
   );
 };
 
-export const runOnce = async ({
+export const runOnce = async (options: RunOptions): Promise<RunOutcome> => {
+  if (options.trial.kind !== "under-load") {
+    return await runTrial(options);
+  }
+  const load = startCpuLoad({
+    processes: availableParallelism(),
+    limitMs: options.timeoutMs,
+  });
+  try {
+    return await runTrial(options);
+  } finally {
+    await load.stop();
+  }
+};
+
+const runTrial = async ({
   target,
-  seed,
+  trial,
   timeoutMs,
   onFailureOutput,
   onDeadline,
@@ -676,7 +816,7 @@ export const runOnce = async ({
       try {
         outcome = await runFlakeProcess({
           command: [
-            ...trialCommand(target, seed),
+            ...trialCommand(target, trial),
             "--reporter=junit",
             `--reporter-outfile=${reportPath}`,
           ],
@@ -850,50 +990,25 @@ const checkTimeLimits = async ({
   }
 };
 
-type ExecuteOptions = {
-  targets: readonly Target[];
-  skipped: Skipped[];
-  /** Without it no test is held to its limit. */
-  readSource?: ReadTestSource;
-  run?: typeof runOnce;
-  now?: () => number;
-  budgetMs?: number;
-  reportFailureOutput?: ((output: string) => void) | undefined;
+const FAILURE_OUTPUT_LIMIT = 16_384;
+
+type AttemptOptions = {
+  run: typeof runOnce;
+  report: Report;
+  reportFailureOutput: (output: string) => void;
 };
-export const executeGate = async ({
-  targets,
-  skipped,
-  readSource,
-  run = runOnce,
-  now = () => performance.now(),
-  budgetMs = BUDGET_MS,
-  reportFailureOutput = (output) => {
-    process.stderr.write(output);
-  },
-}: ExecuteOptions): Promise<Report> => {
-  const start = now();
-  const report: Report = {
-    cleanup: cleanupCapability(),
-    results: [],
-    skipped: [...skipped],
-    errors: [],
-    elapsedMs: 0,
-    budgetMs,
-  };
-  const measured: Measured[] = [];
-  const times = new Map<string, (readonly TestTime[] | undefined)[]>();
-  const recordTimes = (file: string, outcome: RunOutcome) => {
-    if (outcome.type !== "executed" || !outcome.passed) {
-      return;
-    }
-    times.set(file, [...(times.get(file) ?? []), outcome.passedTests]);
-  };
+
+/**
+ * Runs trials and keeps a failed one's output. The caller prints it, once it
+ * has judged the trial: a repeat the budget ended early did not fail.
+ */
+const createAttempt = ({
+  run,
+  report,
+  reportFailureOutput,
+}: AttemptOptions) => {
   const reportedFailures = new Set<string>();
-  const failureOutputLimit = 16_384;
-  const remaining = () => Math.max(0, budgetMs - (now() - start));
-  // The caller prints a failed trial's output, once it has judged the trial: a
-  // repeat the budget ended early did not fail.
-  const attempt = async (
+  return async (
     options: RunOptions,
   ): Promise<{ outcome: RunOutcome; printFailure: () => void }> => {
     const failed: { output: string | null } = { output: null };
@@ -903,7 +1018,7 @@ export const executeGate = async ({
       }
       reportedFailures.add(options.target.file);
       reportFailureOutput(
-        `Flake trial failed: ${options.target.file}, seed ${options.seed}\n${failed.output.slice(-failureOutputLimit)}\n`,
+        `Flake trial failed: ${options.target.file}, ${TRIAL_NAMES[options.trial.kind]}, seed ${options.trial.seed}\n${failed.output.slice(-FAILURE_OUTPUT_LIMIT)}\n`,
       );
     };
     const outcome = await Result.tryPromise(async () =>
@@ -929,6 +1044,92 @@ export const executeGate = async ({
       printFailure,
     };
   };
+};
+
+/** Counts one repeat that is not left out as inconclusive or only reported. */
+const recordRepeat = (
+  result: Measurement,
+  trial: Trial & { iteration: number },
+  outcome: RunOutcome,
+) => {
+  result.runs += 1;
+  result.timedRuns = (result.timedRuns ?? 0) + Number(isTimed(trial.kind));
+  if (outcome.type === "no-tests" || !outcome.passed) {
+    result.failures += 1;
+    result.failedIterations.push(trial.iteration);
+    result.failedTrials = [...(result.failedTrials ?? []), trial];
+  }
+  if (outcome.type === "no-tests") {
+    return;
+  }
+  recordFailure(result, outcome);
+  result.failedTests = {
+    ...result.failedTests,
+    ...Object.fromEntries(
+      outcome.failedTests.map((name) => [
+        name,
+        (result.failedTests[name] ?? 0) + 1,
+      ]),
+    ),
+  };
+};
+
+type ExecuteOptions = {
+  targets: readonly Target[];
+  skipped: Skipped[];
+  /** Without it no test is held to its limit. */
+  readSource?: ReadTestSource;
+  run?: typeof runOnce;
+  now?: () => number;
+  budgetMs?: number;
+  firstSeed?: number;
+  /** Whether this machine may be kept busy for one trial of each file. */
+  hasLoad?: boolean;
+  /** Whether a test of the file may fail for running out of time under load. */
+  enforcesLimitsUnderLoad?: (file: string) => boolean;
+  reportFailureOutput?: ((output: string) => void) | undefined;
+};
+export const executeGate = async ({
+  targets,
+  skipped,
+  readSource,
+  run = runOnce,
+  now = () => performance.now(),
+  budgetMs = BUDGET_MS,
+  firstSeed = 1,
+  hasLoad = false,
+  enforcesLimitsUnderLoad = () => true,
+  reportFailureOutput = (output) => {
+    process.stderr.write(output);
+  },
+}: ExecuteOptions): Promise<Report> => {
+  const start = now();
+  const report: Report = {
+    cleanup: cleanupCapability(),
+    results: [],
+    skipped: [...skipped],
+    errors: [],
+    elapsedMs: 0,
+    budgetMs,
+    firstSeed,
+    hasLoad,
+  };
+  const measured: Measured[] = [];
+  const times = new Map<string, (readonly TestTime[] | undefined)[]>();
+  const trialOf = (target: Target, iteration: number): Trial => ({
+    kind:
+      trialKinds(target, { hasLoad }).at(iteration - 1) ??
+      panic(`No trial ${iteration}: ${target.file}`),
+    seed: firstSeed + iteration - 1,
+  });
+  const recordTimes = (file: string, { kind }: Trial, outcome: RunOutcome) => {
+    if (outcome.type !== "executed" || !outcome.passed || !isTimed(kind)) {
+      return;
+    }
+    times.set(file, [...(times.get(file) ?? []), outcome.passedTests]);
+  };
+  const remaining = () => Math.max(0, budgetMs - (now() - start));
+  const attempt = createAttempt({ run, report, reportFailureOutput });
   for (const target of targets) {
     if (remaining() <= 0) {
       report.skipped.push({
@@ -939,9 +1140,10 @@ export const executeGate = async ({
     }
     const before = now();
     const ended = { atDeadline: false };
+    const trial = trialOf(target, 1);
     const { outcome, printFailure } = await attempt({
       target,
-      seed: 1,
+      trial,
       timeoutMs: remaining(),
       onDeadline: () => {
         ended.atDeadline = true;
@@ -970,6 +1172,11 @@ export const executeGate = async ({
       runs: 1,
       failures: Number(!outcome.passed),
       failedIterations: outcome.passed ? [] : [1],
+      failedTrials: outcome.passed ? [] : [{ iteration: 1, ...trial }],
+      timedRuns: Number(isTimed(trial.kind)),
+      ...(target.reachedBy === undefined
+        ? {}
+        : { reachedBy: target.reachedBy }),
       failedTests: Object.fromEntries(
         outcome.failedTests.map((name) => [name, 1]),
       ),
@@ -977,7 +1184,7 @@ export const executeGate = async ({
       planned: 1,
     };
     recordFailure(first, outcome);
-    recordTimes(target.file, outcome);
+    recordTimes(target.file, trial, outcome);
     report.results.push(first);
   }
   const plan = planRepeats(measured, remaining());
@@ -1002,33 +1209,33 @@ export const executeGate = async ({
     ) {
       const timeoutMs = remaining();
       const ended = { atDeadline: false };
+      const trial = trialOf(target, index + 1);
       const { outcome, printFailure } = await attempt({
         target,
-        seed: index + 1,
+        trial,
         timeoutMs,
         onDeadline: () => {
           ended.atDeadline = true;
         },
       });
-      if (ended.atDeadline && timeoutMs < HANG_FACTOR * result.durationMs) {
+      const hangFactor =
+        trial.kind === "under-load" ? HANG_FACTOR_UNDER_LOAD : HANG_FACTOR;
+      if (ended.atDeadline && timeoutMs < hangFactor * result.durationMs) {
         result.inconclusive = { iteration: index + 1, ranMs: timeoutMs };
         break;
       }
+      if (
+        trial.kind === "under-load" &&
+        onlyRanOutOfTime(outcome) &&
+        !enforcesLimitsUnderLoad(result.file)
+      ) {
+        result.runs += 1;
+        result.limitsUnderLoad = [...outcome.failedTests];
+        continue;
+      }
       printFailure();
-      result.runs += 1;
-      if (outcome.type === "no-tests" || !outcome.passed) {
-        result.failures += 1;
-        result.failedIterations.push(index + 1);
-      }
-      if (outcome.type === "executed") {
-        recordFailure(result, outcome);
-        recordTimes(result.file, outcome);
-      }
-      for (const name of outcome.type === "executed"
-        ? outcome.failedTests
-        : []) {
-        result.failedTests[name] = (result.failedTests[name] ?? 0) + 1;
-      }
+      recordRepeat(result, { iteration: index + 1, ...trial }, outcome);
+      recordTimes(result.file, trial, outcome);
     }
   }
   if (readSource !== undefined) {
@@ -1076,6 +1283,69 @@ export const readChangeSizes = async (
     added: new Set(added.split("\0").filter(Boolean)),
     lines: parseGitChangedLines(await diff("--numstat")),
   };
+};
+
+type ReachedTargetsOptions = {
+  root: string;
+  changed: readonly string[];
+  hasDb: boolean;
+  /** How many files still fit beside the changed ones. */
+  room: number;
+  seed: number;
+};
+
+/**
+ * Unchanged test files that import a changed helper, to repeat beside the
+ * changed ones. Which of them get the room depends on the seed, so that a
+ * helper with many importers does not meet the same few every time.
+ */
+export const reachedTargets = ({
+  root: repo,
+  changed,
+  hasDb,
+  room,
+  seed,
+}: ReachedTargetsOptions): { targets: Target[]; skipped: Skipped[] } => {
+  if (room <= 0) {
+    return { targets: [], skipped: [] };
+  }
+  const reached = testsReachedByHelpers({ root: repo, changed });
+  const order = [...reached.keys()].toSorted((left, right) =>
+    Bun.hash.wyhash(left, BigInt(seed)) < Bun.hash.wyhash(right, BigInt(seed))
+      ? -1
+      : 1,
+  );
+  const targets: Target[] = [];
+  for (const file of order) {
+    if (targets.length === room) {
+      break;
+    }
+    const selection = selectTargets({
+      root: repo,
+      changed: [file],
+      hasDb,
+      apiImpact: allApiTests,
+    });
+    pushEach(
+      targets,
+      selection.targets.map((target) => ({
+        ...target,
+        reachedBy: reached.get(file),
+      })),
+    );
+  }
+  const importers = Map.groupBy(order, (file) => reached.get(file));
+  const skipped: Skipped[] = [];
+  for (const [helper, files] of importers) {
+    const repeated = targets.filter(({ reachedBy }) => reachedBy === helper);
+    if (helper !== undefined && repeated.length < files.length) {
+      skipped.push({
+        file: helper,
+        reason: `changed helper: repeated ${repeated.length} of the ${files.length} unchanged test files that import it`,
+      });
+    }
+  }
+  return { targets, skipped };
 };
 
 type RiskiestTargetsOptions = {
@@ -1172,15 +1442,33 @@ if (import.meta.main) {
         throw new FlakeGateError({ message: "Cannot read PR diff" });
       }
     }
-    const selection = selectTargets({
+    const hasDb = Boolean(process.env["DATABASE_URL"]);
+    const firstSeed = firstSeedOf(
+      (await gitOutput(root, ["rev-parse", "HEAD"])).trim(),
+    );
+    const selection = selectTargets({ root, changed, hasDb });
+    const touched =
+      selection.targets.length > MAX_REPEATED_TEST_FILES
+        ? riskiestTargets({ ...selection, sizes: await readChangeSizes(base) })
+        : selection;
+    const reached = reachedTargets({
       root,
       changed,
-      hasDb: Boolean(process.env["DATABASE_URL"]),
+      hasDb,
+      room: MAX_REPEATED_TEST_FILES - touched.targets.length,
+      seed: firstSeed,
     });
+    const changedLines = new Map(
+      changed.map((file) => [file, new Set<number>()]),
+    );
     return executeGate({
-      ...(selection.targets.length > MAX_REPEATED_TEST_FILES
-        ? riskiestTargets({ ...selection, sizes: await readChangeSizes(base) })
-        : selection),
+      targets: [...touched.targets, ...reached.targets],
+      skipped: [...touched.skipped, ...reached.skipped],
+      firstSeed,
+      // The runner of a pull request is this job's alone.
+      hasLoad: process.env["GITHUB_ACTIONS"] === "true",
+      enforcesLimitsUnderLoad: (file) =>
+        guardEnforcesFile({ guard: LIMITS_UNDER_LOAD, file, changedLines }),
       readSource: readChangedSource(base),
       budgetMs: gateBudgetMs(process.env["CI_T0"], Date.now()),
     });

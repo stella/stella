@@ -9,6 +9,7 @@ type ReactScheduler = {
   unstable_scheduleCallback: (
     priority: number,
     callback: () => void,
+    options?: { delay: number },
   ) => unknown;
 };
 
@@ -80,6 +81,23 @@ export const drainReactScheduler = async (): Promise<void> => {
     }
     previous = next;
   }
+};
+
+/** Longer than the turn Testing Library yields after a wait has ended. */
+const LATE_REACT_WORK_MS = 25;
+
+/**
+ * Lets React's scheduled work, effects among it, run a little later than React
+ * asks for. A page shows a state before its effects have run, and how long that
+ * lasts depends on the machine; a test that reads what an effect records
+ * without waiting for it passes only while it is short. React DOM takes the
+ * scheduler's function when it is first loaded, so this runs in a preload.
+ */
+export const delayReactWork = (): void => {
+  const scheduler = loadReactScheduler();
+  const schedule = scheduler.unstable_scheduleCallback;
+  scheduler.unstable_scheduleCallback = (priority, callback) =>
+    schedule(priority, callback, { delay: LATE_REACT_WORK_MS });
 };
 
 /**
