@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { randomUUID } from "node:crypto";
 
 import { Temporal } from "@stll/time";
 
@@ -16,6 +17,7 @@ import {
   setUpBilling,
 } from "../helpers/billing";
 import { test } from "../helpers/own-organization-test";
+import { expectUnknown } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -34,7 +36,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 test(
   "a draft invoice is corrected line by line and leaves the recorded time alone",
   { tag: CORE_WORKFLOW.draftInvoiceEdit },
-  async ({ page, request }) => {
+  async ({ colleague, page, request }) => {
     await setUpBilling(request);
     await createSeller(request);
     const client = await createBilledClient(request);
@@ -77,7 +79,6 @@ test(
       draft.lines.find((line) => line.description === description)?.id ??
       panic("The draft misses a line");
     const draftingLine = lineId(DRAFTING);
-    const reviewLine = lineId(REVIEW);
 
     await page.goto(`/workspaces/${matter.id}/invoices`, {
       waitUntil: "commit",
@@ -86,29 +87,17 @@ test(
     await listed.click(ready);
     await page.waitForURL(`**/invoices/${id}`, ready);
 
-    // Lines have no name of their own; the page keeps the invoice's order.
-    const editor = async (line: string) => {
-      const { lines } = await read();
-      return page
-        .locator("form")
-        .filter({
-          has: page.getByRole("textbox", { name: "Quantity", exact: true }),
-        })
-        .nth(lines.findIndex((candidate) => candidate.id === line));
-    };
-    const field = async (line: string, name: string) =>
-      (await editor(line)).getByRole("textbox", { name, exact: true });
+    // A line is named after the description it was saved with.
+    const editor = (line: string) =>
+      page.getByRole("form", { name: line, exact: true });
+    const field = (line: string, name: string) =>
+      editor(line).getByRole("textbox", { name, exact: true });
     const press = async (line: string, name: string) =>
-      await (
-        await editor(line)
-      )
+      await editor(line)
         .getByRole("button", { name, exact: true })
         .click(ready);
-    await expect(await field(draftingLine, "Description")).toHaveValue(
-      DRAFTING,
-      ready,
-    );
-    await expect(await field(reviewLine, "Description")).toHaveValue(REVIEW);
+    await expect(field(DRAFTING, "Description")).toHaveValue(DRAFTING, ready);
+    await expect(field(REVIEW, "Description")).toHaveValue(REVIEW);
 
     // The correction is saved, and only its reply is lost.
     const isLine = (url: URL) =>
@@ -123,16 +112,16 @@ test(
       expect(committed.ok()).toBe(true);
       await route.abort("connectionreset");
     });
-    await (await field(draftingLine, "Description")).fill(AGREED_DRAFTING);
-    await (await field(draftingLine, "Rate")).fill("4,000.00");
-    await press(draftingLine, "Save");
+    await field(DRAFTING, "Description").fill(AGREED_DRAFTING);
+    await field(DRAFTING, "Rate").fill("4,000.00");
+    await press(DRAFTING, "Save");
     await expect(
       page.getByText(
         /^Edited · recorded: Drafted the supply agreement, 1\.5 × \D*3,600\.00/u,
       ),
       "the saved line appears after the lost reply",
     ).toBeVisible(ready);
-    await expect(await field(draftingLine, "Description")).toHaveValue(
+    await expect(field(AGREED_DRAFTING, "Description")).toHaveValue(
       AGREED_DRAFTING,
     );
     await page.unroute(isLine);
@@ -149,17 +138,14 @@ test(
     expect(corrected.totalAmount).toBe(1_161_600);
 
     // The client keeps the usual rate, but two hours are billed.
-    await press(draftingLine, "Reset to recorded");
-    await expect(await field(draftingLine, "Description")).toHaveValue(
-      DRAFTING,
-      ready,
-    );
+    await press(AGREED_DRAFTING, "Reset to recorded");
+    await expect(field(DRAFTING, "Description")).toHaveValue(DRAFTING, ready);
     await expect(page.getByText(/^Edited · recorded:/u)).toHaveCount(0);
-    await (await field(draftingLine, "Quantity")).fill("2");
-    await press(draftingLine, "Save");
+    await field(DRAFTING, "Quantity").fill("2");
+    await press(DRAFTING, "Save");
     await expect(page.getByText(/^Edited · recorded:/u)).toBeVisible(ready);
 
-    await press(reviewLine, "Remove");
+    await press(REVIEW, "Remove");
     const confirmation = page.getByRole("alertdialog", {
       name: `Remove "${REVIEW}" from the invoice?`,
     });
@@ -193,11 +179,8 @@ test(
     await expectFinalDraft();
     await page.reload({ waitUntil: "commit" });
     await expect(page.getByText("8,712.00").first()).toBeVisible(ready);
-    await expect(await field(draftingLine, "Description")).toHaveValue(
-      DRAFTING,
-      ready,
-    );
-    await expectAmount(await field(draftingLine, "Quantity"), 200, ready);
+    await expect(field(DRAFTING, "Description")).toHaveValue(DRAFTING, ready);
+    await expectAmount(field(DRAFTING, "Quantity"), 200, ready);
     await expect(
       page.getByRole("textbox", { name: "Quantity", exact: true }),
     ).toHaveCount(1);
@@ -230,6 +213,20 @@ test(
     });
     await expect(page.getByText(REVIEW)).toBeVisible(ready);
     await expect(page.getByText(DRAFTING)).toHaveCount(0);
+    // A colleague outside the matter cannot issue its draft.
+    await expectUnknown({
+      api: colleague.api,
+      hidden: { matter: matter.id, invoice: id },
+      missing: { matter: randomUUID(), invoice: randomUUID() },
+      status: 404,
+      calls: ({ matter: matterId, invoice }) => [
+        {
+          method: "POST",
+          path: `/invoices/${matterId}/${invoice}/transition`,
+          data: { action: "finalize" },
+        },
+      ],
+    });
     await expectFinalDraft();
   },
 );
