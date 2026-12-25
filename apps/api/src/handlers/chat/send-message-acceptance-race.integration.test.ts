@@ -904,21 +904,16 @@ describe("queued message acceptance follows the chat's current place", () => {
         text: "Queued question",
         threadId,
       });
-      const refused = await harness.send({
-        ...baseCtx,
-        session: {
-          ...baseCtx.session,
-          serverStartedTurn: {
-            type: "queue",
-            queuedMessageId: queuedId,
-            revision: 0,
-            placement: placed.value,
-            onPlaceChanged: () => {
-              placeChangedCalls += 1;
-            },
-          },
+      baseCtx.session.serverStartedTurn = {
+        type: "queue",
+        queuedMessageId: queuedId,
+        revision: 0,
+        placement: placed.value,
+        onPlaceChanged: () => {
+          placeChangedCalls += 1;
         },
-      });
+      };
+      const refused = await harness.send(baseCtx);
       expect(placeChangedCalls).toBe(1);
       expect(refused).toMatchObject({
         status: "rejected",
