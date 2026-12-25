@@ -16,28 +16,17 @@ import { createFileKey } from "@/api/lib/files/utils";
 const VERSION_DIFF_STATS_SCOPES = ["text"] as const;
 
 /**
- * Nothing else counts the words of a version later, so a step that fails is
- * made again here. Every step can be repeated: the reads change nothing, and
- * the write stores the same count for the same two files.
+ * Nothing else counts the words of a version later, so a count that fails is
+ * made again here. It can be: the reads change nothing, and the write stores
+ * the same count for the same two files.
  */
-const STEP_RETRY = {
+const COUNT_RETRY = {
   retry: {
     times: 3,
     delayMs: 500,
     backoff: "exponential" as const,
     shouldRetry: (cause: unknown) => !isPanic(cause),
   },
-};
-
-const repeated = async <T>(step: () => Promise<T>): Promise<T> => {
-  const done = await Result.tryPromise(
-    { try: step, catch: (cause) => cause },
-    STEP_RETRY,
-  );
-  if (Result.isError(done)) {
-    throw done.error;
-  }
-  return done.value;
 };
 
 type VersionDiffStatsOptions = {
@@ -166,17 +155,10 @@ const readComparedFiles = async ({
   return { base: prevStored, revised: newStored };
 };
 
-/**
- * Compute word-level diff stats between a version and its
- * predecessor, then store the result on the version row.
- *
- * Runs detached after finalization; a failure that outlasts the repeats is
- * captured by the caller and does not block the user.
- */
-export const computeVersionDiffStats = async (
+const countVersionDiff = async (
   options: VersionDiffStatsOptions,
 ): Promise<void> => {
-  const compared = await repeated(async () => await readComparedFiles(options));
+  const compared = await readComparedFiles(options);
   if (compared === null) {
     return;
   }
@@ -184,24 +166,41 @@ export const computeVersionDiffStats = async (
   const diff = await compareScannedDocxVersions(
     compared.base,
     compared.revised,
-    { include: VERSION_DIFF_STATS_SCOPES },
+    {
+      include: VERSION_DIFF_STATS_SCOPES,
+    },
   );
   const { wordsAdded, wordsRemoved } = countVersionDiffWords(diff);
 
   const { scopedDb, workspaceId, entityId, versionId } = options;
-  await repeated(
-    async () =>
-      await scopedDb(
-        async (tx) =>
-          // audit: skip — derived diff stats cache, not a user-facing state
-          // change; runs detached after the audited version write
-          await updateEntityVersion({
-            tx,
-            workspaceId,
-            entityId,
-            versionId,
-            set: { diffWordsAdded: wordsAdded, diffWordsRemoved: wordsRemoved },
-          }),
-      ),
+  await scopedDb(
+    async (tx) =>
+      // audit: skip — derived diff stats cache, not a user-facing state
+      // change; runs detached after the audited version write
+      await updateEntityVersion({
+        tx,
+        workspaceId,
+        entityId,
+        versionId,
+        set: { diffWordsAdded: wordsAdded, diffWordsRemoved: wordsRemoved },
+      }),
   );
 };
+
+/**
+ * Compute word-level diff stats between a version and its
+ * predecessor, then store the result on the version row.
+ *
+ * Runs detached after finalization; the caller captures a failure that
+ * outlasts the repeats, which does not block the user.
+ */
+export const computeVersionDiffStats = async (
+  options: VersionDiffStatsOptions,
+): Promise<Result<void, unknown>> =>
+  await Result.tryPromise(
+    {
+      try: async () => await countVersionDiff(options),
+      catch: (cause) => cause,
+    },
+    COUNT_RETRY,
+  );

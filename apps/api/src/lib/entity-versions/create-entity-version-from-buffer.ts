@@ -528,30 +528,28 @@ export const createEntityVersionFromBuffer = async ({
       "create-entity-version-from-buffer.enqueue-image-thumbnail-or-mark-failed",
     );
   });
-  detached(
-    async () =>
-      dependencies
-        .computeVersionDiffStats({
+  // loss-ok: a version without a word count only lacks that line in the list
+  detached(async () => {
+    const counted = await dependencies.computeVersionDiffStats({
+      versionId: entityVersionId,
+      entityId,
+      scopedDb: dependencies.createRootScopedDb({
+        organizationId,
+        userId,
+        workspaceIds: [workspaceId],
+      }),
+      workspaceId,
+      organizationId,
+    });
+    if (Result.isError(counted)) {
+      captureError(
+        counted.error,
+        handlerErrorContext("entityVersionBuffer.computeVersionDiff", {
           versionId: entityVersionId,
-          entityId,
-          scopedDb: dependencies.createRootScopedDb({
-            organizationId,
-            userId,
-            workspaceIds: [workspaceId],
-          }),
-          workspaceId,
-          organizationId,
-        })
-        .catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityVersionBuffer.computeVersionDiff", {
-              versionId: entityVersionId,
-            }),
-          );
         }),
-    "create-entity-version-from-buffer.compute-version-diff-stats",
-  );
+      );
+    }
+  }, "create-entity-version-from-buffer.compute-version-diff-stats");
   broadcastWorkspaceResourceUpdated(
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: entityId }),

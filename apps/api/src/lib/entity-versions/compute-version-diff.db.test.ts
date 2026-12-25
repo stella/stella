@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -106,13 +107,14 @@ test("the count is stored although a file read and the write fail once", async (
   };
   try {
     expect(await storedCount()).toEqual({ added: null, removed: null });
-    await computeVersionDiffStats({
+    const counted = await computeVersionDiffStats({
       versionId,
       entityId: ids.entityA1,
       scopedDb: interrupted,
       workspaceId: ids.wsA1,
       organizationId: ids.orgA,
     });
+    expect(Result.isOk(counted)).toBe(true);
   } finally {
     readFile.mockRestore();
   }

@@ -388,29 +388,29 @@ const startPublicationFollowUps = async ({
       fieldId: publication.fieldId,
     }),
   });
-  detached(
-    async () =>
-      computeVersionDiffStats({
-        entityId: publication.entityId,
-        organizationId,
-        scopedDb: async (callback) => {
-          const result = await safeDb(callback);
-          return result.unwrap(
-            "Collaboration version diff reads stay inside the authorized workspace scope.",
-          );
-        },
-        versionId: publication.versionId,
-        workspaceId,
-      }).catch((error: unknown) => {
-        captureError(
-          error,
-          handlerErrorContext("publication.computeVersionDiff", {
-            versionId: publication.versionId,
-          }),
+  // loss-ok: a version without a word count only lacks that line in the list
+  detached(async () => {
+    const counted = await computeVersionDiffStats({
+      entityId: publication.entityId,
+      organizationId,
+      scopedDb: async (callback) => {
+        const result = await safeDb(callback);
+        return result.unwrap(
+          "Collaboration version diff reads stay inside the authorized workspace scope.",
         );
-      }),
-    "publish-folio-collab-version.compute-version-diff-stats",
-  );
+      },
+      versionId: publication.versionId,
+      workspaceId,
+    });
+    if (Result.isError(counted)) {
+      captureError(
+        counted.error,
+        handlerErrorContext("publication.computeVersionDiff", {
+          versionId: publication.versionId,
+        }),
+      );
+    }
+  }, "publish-folio-collab-version.compute-version-diff-stats");
 };
 
 const publicationRejection = (

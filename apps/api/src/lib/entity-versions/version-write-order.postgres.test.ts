@@ -5,7 +5,7 @@
  * without holding the version.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -268,7 +268,7 @@ describe.skipIf(!runPostgresTests)("version writes and the projection", () => {
                     entityVersionId: versionId,
                     workspaceId,
                     language: "CS",
-                  }),
+                  }).then(() => Result.ok()),
             ]);
             await waitForBlockedPid(setup.sql, {
               waitingPid: notingPid,
@@ -280,7 +280,7 @@ describe.skipIf(!runPostgresTests)("version writes and the projection", () => {
               { status: "fulfilled", value: "persisted" },
             ]);
             expect(await noted).toEqual([
-              { status: "fulfilled", value: undefined },
+              { status: "fulfilled", value: Result.ok() },
             ]);
             expect(refused).toEqual([]);
             expect(

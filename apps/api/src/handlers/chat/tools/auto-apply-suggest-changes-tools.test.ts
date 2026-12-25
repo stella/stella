@@ -70,7 +70,7 @@ beforeEach(() => {
 const processExtractionMock = mock(async () => {});
 const enqueueImageThumbnailOrMarkFailedMock = mock(async () => {});
 const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => {});
-const computeVersionDiffStatsMock = mock(async () => {});
+const computeVersionDiffStatsMock = mock(async () => Result.ok(undefined));
 const broadcastMock = mock(() => {});
 const requestNativeExtractionRunMock = mock(async () => null);
 const flushEntitySearchRepairsMock = mock(async () => ({
