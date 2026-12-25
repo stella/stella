@@ -223,39 +223,14 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ),
         ).toBe(0);
 
-        const refusals = [
-          {
-            answer: await setDate({
-              itemEntityId: task,
-              occurredOn: day,
-              description: "not stored",
-            }),
-            code: 422,
-          },
-          {
-            answer: await setDate(
-              { itemEntityId: undated, occurredOn: day },
-              other,
-            ),
-            code: 404,
-          },
-        ];
-        expect(refusals.map(({ answer }) => unwrapStatus(answer).code)).toEqual(
-          refusals.map(({ code }) => code),
+        // A task's refusal is in the lists.items.update workflow.
+        const elsewhere = await setDate(
+          { itemEntityId: undated, occurredOn: day },
+          other,
         );
+        expect(unwrapStatus(elsewhere).code).toBe(404);
         expect(audited.length).toBe(recorded);
-        const kept = (await read()).filter(({ id }) =>
-          [task, undated].includes(id),
-        );
-        expect(
-          kept.map(({ description, factDetails }) => ({
-            description,
-            factDetails,
-          })),
-        ).toEqual([
-          { description: null, factDetails: null },
-          { description: null, factDetails: null },
-        ]);
+        expect(await shown(undated)).toBeNull();
         expect(matter.workspaceId).not.toBe(other.workspaceId);
       });
     }, 120_000); // timeout: creates and edits items against real PostgreSQL
