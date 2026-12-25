@@ -234,7 +234,11 @@ const listDocxSuggestions = createSafeHandler(
         severity: item.severity,
         area: item.area,
         status: item.status,
-        appliedMode: item.appliedMode,
+        // An acceptance still counts for nothing while no draft holds its text.
+        appliedMode:
+          item.status === "pending" && item.draftHolder === null
+            ? null
+            : item.appliedMode,
         createdAt: item.createdAt,
         draftHolder: item.draftHolder,
         origin: suggestionOrigin(item.originReviewFindingId),
