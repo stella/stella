@@ -252,6 +252,7 @@
     "showVersionList": "Show version history",
     "uploadDate": "Upload date",
     "uploadNewVersion": "Upload new version",
+    "uploadedAs": "Uploaded as {name}",
     "uploadedBy": "Uploaded by",
     "versionHistory": "Version history",
     "viewVersionHistory": "Show details & history",

@@ -252,6 +252,7 @@
     "showVersionList": "Pokaż historię wersji",
     "uploadDate": "Data przesłania",
     "uploadNewVersion": "Prześlij nową wersję",
+    "uploadedAs": "Przesłano jako {name}",
     "uploadedBy": "Przesłane przez",
     "versionHistory": "Historia wersji",
     "viewVersionHistory": "Pokaż szczegóły i historię",

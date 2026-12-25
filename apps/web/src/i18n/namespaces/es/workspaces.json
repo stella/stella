@@ -252,6 +252,7 @@
     "showVersionList": "Mostrar historial de versiones",
     "uploadDate": "Fecha de subida",
     "uploadNewVersion": "Subir nueva versión",
+    "uploadedAs": "Subido como {name}",
     "uploadedBy": "Subido por",
     "versionHistory": "Historial de versiones",
     "viewVersionHistory": "Mostrar detalles e historial",

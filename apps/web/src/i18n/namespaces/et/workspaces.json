@@ -252,6 +252,7 @@
     "showVersionList": "Näita versiooniajalugu",
     "uploadDate": "Üleslaadimise kuupäev",
     "uploadNewVersion": "Laadi üles uus versioon",
+    "uploadedAs": "Üles laaditud nimega {name}",
     "uploadedBy": "Üles laadinud",
     "versionHistory": "Versiooniajalugu",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",

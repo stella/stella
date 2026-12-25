@@ -176,10 +176,12 @@ const fileField = ({
   id,
   propertyId,
   fileName,
+  uploadedFileName,
 }: {
   id: string;
   propertyId: SafeId<"property">;
   fileName: string;
+  uploadedFileName?: string;
 }): WritableEntityVersionSnapshot["fields"][number] => ({
   id: toSafeId<"field">(fixtureId(id)),
   propertyId,
@@ -195,8 +197,21 @@ const fileField = ({
     encrypted: false,
     sha256Hex: "a".repeat(64),
     pdfFileId: null,
+    ...(uploadedFileName !== undefined && { uploadedFileName }),
   },
 });
+
+const uploadedNames = async (entityId: SafeId<"entity">) => {
+  const rows = await testDb
+    .select({ content: fields.content })
+    .from(fields)
+    .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
+    .where(eq(entityVersions.entityId, entityId))
+    .orderBy(entityVersions.versionNumber);
+  return rows.map(({ content }) =>
+    content.type === "file" ? content.uploadedFileName : undefined,
+  );
+};
 
 /**
  * A three-entity subtree in copy order. `lastVersions: []` is the mid-loop
@@ -571,6 +586,7 @@ const seededSnapshot = ({
             id: `field_${id}`,
             propertyId,
             fileName: `Share purchase agreement v${String(versionNumber)}.docx`,
+            uploadedFileName: `Upload ${String(versionNumber)}.docx`,
           }),
         ],
       }),
@@ -734,6 +750,12 @@ test("a move carries every version with its frozen stamp and verification code",
     ),
   ).toBe(3);
 
+  expect(await uploadedNames(movedEntityId)).toEqual([
+    "Upload 1.docx",
+    "Upload 2.docx",
+    "Upload 3.docx",
+  ]);
+
   // A code printed in a downloaded file still resolves, now to the document
   // in its new matter.
   const secondCode = document.versions.at(1)?.verificationCode ?? "";
@@ -829,6 +851,10 @@ test("a copy mints new codes and leaves the source's codes in place", async () =
   expect(copiedVersion?.verificationCode).not.toBe(
     sourceCurrent.verificationCode,
   );
+
+  expect(await uploadedNames(outcome.value.entityId)).toEqual([
+    "Upload 3.docx",
+  ]);
 
   // The original is untouched: its printed references still name it.
   expect(
