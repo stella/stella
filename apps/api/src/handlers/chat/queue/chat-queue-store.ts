@@ -167,15 +167,18 @@ export const readChatQueueOnTx = async ({
 export type EnqueueOutcome =
   | { type: "queued"; item: ChatQueueItem }
   | { type: "already-queued"; item: ChatQueueItem }
+  | { type: "not-sender" }
   | { type: "full" }
   | { type: "sender-full" }
   | { type: "sent" };
 
 /**
  * Queue `send` at the end of the thread's queue under `id`, with the chat
- * files its enqueue stored (`uploadedFileIds`). Idempotent on `id`: a
- * message already queued answers as already queued (keeping the files it was
- * queued with), one already sent as sent. The caller holds the thread lock.
+ * files its enqueue stored (`uploadedFileIds`). Idempotent on `id` for the
+ * member who queued it: a message already queued by the same sender answers as
+ * already queued (keeping the files it was queued with), one already queued by
+ * another member answers as `not-sender`, and one already sent as sent. The
+ * caller holds the thread lock.
  */
 export const enqueueChatMessageOnTx = async ({
   id,
@@ -206,7 +209,9 @@ export const enqueueChatMessageOnTx = async ({
       .limit(1)
   ).at(0);
   if (existing !== undefined) {
-    return { type: "already-queued", item: itemOfRow(existing) };
+    return existing.userId === senderUserId
+      ? { type: "already-queued", item: itemOfRow(existing) }
+      : { type: "not-sender" };
   }
   if (await wasSentOnTx({ id, threadId, tx })) {
     return { type: "sent" };

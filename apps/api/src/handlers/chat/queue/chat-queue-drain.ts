@@ -83,7 +83,9 @@ export type ChatQueueDrainDependencies = {
 /** What one attempt to send a thread's next queued message did. */
 export type ChatQueueSendOutcome =
   | { type: "started" }
-  | { type: "not-due"; ringAgain?: true }
+  | { type: "not-due" }
+  | { type: "head-changed" }
+  | { type: "place-changed" }
   | { type: "held"; reason: string }
   | { type: "retry-later" };
 
@@ -337,7 +339,7 @@ const sendNextQueuedChatMessage = async ({
     case "not-due":
       return { type: "not-due" };
     case "head-changed":
-      return { type: "not-due", ringAgain: true };
+      return { type: "head-changed" };
     case "ready":
       break;
     default:
@@ -424,6 +426,9 @@ const sendNextQueuedChatMessage = async ({
       refusalCode: CHAT_QUEUE_SEND_REFUSAL.refused,
     });
   }
+  const placeObservation: { outcome: "unchanged" | "changed" } = {
+    outcome: "unchanged",
+  };
   const context = {
     request,
     server: null,
@@ -444,6 +449,9 @@ const sendNextQueuedChatMessage = async ({
         queuedMessageId: head.id,
         revision: head.revision,
         placement: placed.value,
+        onPlaceChanged: () => {
+          placeObservation.outcome = "changed";
+        },
       },
     },
   } satisfies SendContext;
@@ -454,6 +462,9 @@ const sendNextQueuedChatMessage = async ({
     // log, and pages join it like any turn they did not start.
     await delivered.body?.cancel();
     return { type: "started" };
+  }
+  if (placeObservation.outcome === "changed") {
+    return { type: "place-changed" };
   }
   const refusal = queueDispositionOfRefusal(answer);
   switch (refusal.type) {
@@ -502,7 +513,11 @@ export const createChatQueueDrainer = (
       });
       return;
     }
-    if (sent.value.type === "not-due" && sent.value.ringAgain === true) {
+    if (
+      !dependencies.signal.aborted &&
+      (sent.value.type === "head-changed" ||
+        sent.value.type === "place-changed")
+    ) {
       ringChatQueue(threadId);
     }
   };
@@ -511,6 +526,9 @@ export const createChatQueueDrainer = (
       items: threads,
       limit: SWEEP_CONCURRENCY,
       operation: async (threadId) => {
+        if (dependencies.signal.aborted) {
+          return 0;
+        }
         await drain(threadId);
         return 1;
       },

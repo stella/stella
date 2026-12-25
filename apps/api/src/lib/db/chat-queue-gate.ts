@@ -273,19 +273,25 @@ export type MemberMessageAdmission =
 
 /**
  * Admit a member's new message, releasing a held queue in the same statement
- * when it is admitted. The caller holds the thread lock and has refused a
- * running turn; a refusal changes nothing.
+ * when it is admitted. When a message with the same id already waits in this
+ * thread's queue, the send is refused as `queued-ahead` and any hold stays
+ * untouched, so the waiting copy and its files remain in the queue. The
+ * caller holds the thread lock and has refused a running turn; a refusal
+ * changes nothing.
  */
 export const admitMemberMessageOnTx = async ({
+  messageId,
   threadId,
   tx,
 }: {
+  messageId: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<MemberMessageAdmission> => {
-  // One statement on the send path: the waiting turn is read once, the hold
-  // is released only when no turn waits, and a queue the statement did not
-  // release was not held.
+  // One statement on the send path: the waiting turn and any queued message
+  // with this id are read once, the hold is released only when neither waits,
+  // and a queue the statement did not release was either not held or already
+  // holds this message id.
   // audit: skip — releasing a hold changes no stored content; the message it admits is audited in this transaction
   const row = executedRows(
     await tx.execute(sql`
@@ -295,14 +301,22 @@ export const admitMemberMessageOnTx = async ({
           WHERE ${chatTurns.threadId} = ${threadId}
             AND ${chatTurns.status} = 'awaiting-user'
         ) AS yes
+      ), same_id AS (
+        SELECT EXISTS (
+          SELECT 1 FROM ${chatQueuedMessages}
+          WHERE ${chatQueuedMessages.threadId} = ${threadId}
+            AND ${chatQueuedMessages.id} = ${messageId}
+        ) AS yes
       ), released AS (
         DELETE FROM ${chatQueueHolds}
         WHERE ${chatQueueHolds.threadId} = ${threadId}
           AND NOT (SELECT yes FROM awaiting)
+          AND NOT (SELECT yes FROM same_id)
         RETURNING ${chatQueueHolds.threadId}
       )
       SELECT
         (SELECT yes FROM awaiting) AS awaiting,
+        (SELECT yes FROM same_id) AS same_id,
         EXISTS (SELECT 1 FROM released) AS released,
         EXISTS (
           SELECT 1 FROM ${chatQueuedMessages}
@@ -315,6 +329,9 @@ export const admitMemberMessageOnTx = async ({
   }
   if (row["awaiting"] === true) {
     return "turn-awaiting-member";
+  }
+  if (row["same_id"] === true) {
+    return "queued-ahead";
   }
   return row["queued"] === true && row["released"] !== true
     ? "queued-ahead"

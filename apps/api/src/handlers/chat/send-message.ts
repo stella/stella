@@ -92,6 +92,7 @@ import {
   persistInterruptedChatTurn,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
+  ServerStartedTurnPlaceChangedError,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type {
   FlushChatSearchRepairs,
@@ -1968,7 +1969,7 @@ const acceptIncomingTurn = async ({
         }
       }
     } else {
-      const acceptance = persistAcceptedMessageWithClaim({
+      const accepted = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
         deleteMessageIds: deleteMessageIdsBeforeLatest,
         dataScopeRevision: replacesHistory ? dataScopeRevision : undefined,
@@ -1982,9 +1983,24 @@ const acceptIncomingTurn = async ({
         turnAcceptance,
         command,
       });
-      ({ execution: turnExecution, superseded } = yield* Result.await(
-        namingRefusedMatters(acceptance),
-      ));
+      if (Result.isError(accepted)) {
+        if (ServerStartedTurnPlaceChangedError.is(accepted.error)) {
+          if (source.type !== "member") {
+            source.onPlaceChanged?.();
+          }
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: CHAT_QUEUE_ERROR_CODE.notDue,
+              message: accepted.error.message,
+            }),
+          );
+        }
+        return await namingRefusedMatters(
+          Promise.resolve(Result.err(accepted.error)),
+        );
+      }
+      ({ execution: turnExecution, superseded } = accepted.value);
     }
     if (
       turnAcceptance !== undefined &&
