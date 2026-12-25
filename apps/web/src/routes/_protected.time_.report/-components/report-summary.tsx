@@ -51,6 +51,13 @@ export const ReportSummary = ({
       ? current.recordedMinutes - previous.recordedMinutes
       : 0;
   const { more, less } = COMPARISON_LABELS[period];
+  // The button names the viewer's own entries; without it the line names all.
+  const waiting = leadsToApprovals(period)
+    ? {
+        count: current.pendingWithOthers,
+        label: REPORT_LABELS.waitingForOthers,
+      }
+    : { count: current.pendingEntries, label: REPORT_LABELS.waiting };
   // Null for a viewer who may not see amounts.
   const money = current.unbilledValues?.filter(({ value }) => value > 0);
   return (
@@ -71,11 +78,9 @@ export const ReportSummary = ({
                 : t(change > 0 ? more : less, {
                     duration: formatMinutes(Math.abs(change)),
                   }),
-              current.pendingWithOthers === 0
+              waiting.count === 0
                 ? null
-                : t(REPORT_LABELS.waiting, {
-                    count: current.pendingWithOthers,
-                  }),
+                : t(waiting.label, { count: waiting.count }),
             ]}
           />
           {money?.map(({ currency, value }) => (

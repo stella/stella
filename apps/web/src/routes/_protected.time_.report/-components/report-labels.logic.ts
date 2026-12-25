@@ -39,6 +39,7 @@ export const REPORT_LABELS = {
   notInvoiced: "billing.timeReport.notInvoiced",
   review: "billing.timeReport.review",
   waiting: "billing.timeReport.waiting",
+  waitingForOthers: "billing.timeReport.waitingForOthers",
   privacy: "billing.timeReport.privacy",
   empty: "billing.timeReport.empty",
   tooManyCells: "billing.timeReport.tooManyCells",

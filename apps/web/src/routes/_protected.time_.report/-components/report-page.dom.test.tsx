@@ -298,6 +298,24 @@ test("offers no review of entries that wait for someone else", async () => {
   expect(text()).not.toContain("someone else's approval");
 });
 
+test("a month, which has no review button, names every waiting entry", async () => {
+  await mount(
+    "en",
+    {
+      ...data,
+      summary: {
+        ...data.summary,
+        reviewableEntries: 5,
+        current: { ...metrics, pendingEntries: 5, pendingWithOthers: 0 },
+      },
+    },
+    { ...WEEK, from: "2026-10-01", to: "2026-10-31", bucket: "week" },
+    { period: "month" },
+  );
+  expect(text()).toContain("5 entries wait for approval");
+  expect(screen.queryByRole("link", { name: /waiting/u })).toBeNull();
+});
+
 test("a finished month is compared with as many days before it", async () => {
   await mount(
     "en",

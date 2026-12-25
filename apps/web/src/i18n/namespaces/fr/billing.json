@@ -628,7 +628,8 @@
       "tooLargeToLoad": "Ce rapport est trop volumineux pour être chargé. Raccourcissez la période ou affichez les semaines ou les mois en colonnes.",
       "tooManyCells": "Ce rapport est trop volumineux pour être affiché ici. Raccourcissez la période, affichez les semaines ou les mois en colonnes, ou exportez-le en CSV.",
       "total": "Total général",
-      "waiting": "{count, plural, one {# saisie attend l’approbation d’une autre personne} many {# saisies attendent l’approbation d’une autre personne} other {# saisies attendent l’approbation d’une autre personne}}"
+      "waiting": "{count, plural, one {# saisie attend une approbation} many {# saisies attendent une approbation} other {# saisies attendent une approbation}}",
+      "waitingForOthers": "{count, plural, one {# saisie attend l’approbation d’une autre personne} many {# saisies attendent l’approbation d’une autre personne} other {# saisies attendent l’approbation d’une autre personne}}"
     },
     "timerActive": "Chronomètre en cours",
     "timesheets": "Feuilles de temps",

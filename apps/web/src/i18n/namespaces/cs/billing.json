@@ -628,7 +628,8 @@
       "tooLargeToLoad": "Přehled je příliš velký na načtení. Zkraťte období nebo zobrazte ve sloupcích týdny či měsíce.",
       "tooManyCells": "Přehled je příliš velký, aby se zde zobrazil. Zkraťte období, zobrazte ve sloupcích týdny nebo měsíce, nebo jej exportujte do CSV.",
       "total": "Celkem",
-      "waiting": "{count, plural, one {# záznam čeká na schválení někým jiným} few {# záznamy čekají na schválení někým jiným} many {# záznamu čeká na schválení někým jiným} other {# záznamů čeká na schválení někým jiným}}"
+      "waiting": "{count, plural, one {# záznam čeká na schválení} few {# záznamy čekají na schválení} many {# záznamu čeká na schválení} other {# záznamů čeká na schválení}}",
+      "waitingForOthers": "{count, plural, one {# záznam čeká na schválení někým jiným} few {# záznamy čekají na schválení někým jiným} many {# záznamu čeká na schválení někým jiným} other {# záznamů čeká na schválení někým jiným}}"
     },
     "timerActive": "Časovač běží",
     "timesheets": "Výkazy práce",

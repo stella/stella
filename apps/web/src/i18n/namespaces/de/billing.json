@@ -628,7 +628,8 @@
       "tooLargeToLoad": "Dieser Bericht ist zu groß zum Laden. Verkürzen Sie den Zeitraum oder zeigen Sie Wochen oder Monate als Spalten an.",
       "tooManyCells": "Dieser Bericht ist zu groß für diese Ansicht. Verkürzen Sie den Zeitraum, zeigen Sie Wochen oder Monate als Spalten an oder exportieren Sie ihn als CSV.",
       "total": "Gesamt",
-      "waiting": "{count, plural, one {# Eintrag wartet auf Freigabe durch andere} other {# Einträge warten auf Freigabe durch andere}}"
+      "waiting": "{count, plural, one {# Eintrag wartet auf Freigabe} other {# Einträge warten auf Freigabe}}",
+      "waitingForOthers": "{count, plural, one {# Eintrag wartet auf Freigabe durch andere} other {# Einträge warten auf Freigabe durch andere}}"
     },
     "timerActive": "Timer läuft",
     "timesheets": "Zeiterfassung",

@@ -628,7 +628,8 @@
       "tooLargeToLoad": "This report is too large to load. Shorten the range or show weeks or months as columns.",
       "tooManyCells": "This report is too large to show here. Shorten the range or show weeks or months as columns, or export it as CSV.",
       "total": "Total",
-      "waiting": "{count, plural, one {# entry waits for someone else's approval} other {# entries wait for someone else's approval}}"
+      "waiting": "{count, plural, one {# entry waits for approval} other {# entries wait for approval}}",
+      "waitingForOthers": "{count, plural, one {# entry waits for someone else's approval} other {# entries wait for someone else's approval}}"
     },
     "timerActive": "Timer running",
     "timesheets": "Timesheets",

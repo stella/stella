@@ -628,7 +628,8 @@
       "tooLargeToLoad": "See aruanne on laadimiseks liiga suur. Lühenda vahemikku või kuva veergudena nädalaid või kuid.",
       "tooManyCells": "See aruanne on siin kuvamiseks liiga suur. Lühenda vahemikku, kuva veergudena nädalaid või kuid või ekspordi see CSV-failina.",
       "total": "Kokku",
-      "waiting": "{count, plural, one {# kanne ootab kellegi teise kinnitust} other {# kannet ootab kellegi teise kinnitust}}"
+      "waiting": "{count, plural, one {# kanne ootab kinnitamist} other {# kannet ootab kinnitamist}}",
+      "waitingForOthers": "{count, plural, one {# kanne ootab kellegi teise kinnitust} other {# kannet ootab kellegi teise kinnitust}}"
     },
     "timerActive": "Taimer käib",
     "timesheets": "Tööajatabelid",
