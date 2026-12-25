@@ -16,6 +16,7 @@ const tags = {
   firmSetup: "@core-firm-setup",
   stylesApplied: "@core-styles-applied",
   matterParties: "@core-matter-parties",
+  factList: "@core-fact-list",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -28,6 +29,13 @@ const onlyTask = v.object({
 const showsOnlyTask = (value: unknown, taskId: string | undefined) => {
   const page = v.safeParse(onlyTask, value);
   return page.success && page.output.items[0].id === taskId;
+};
+
+const listedFacts = v.object({ items: v.array(v.object({ id: v.string() })) });
+
+const showsFact = (value: unknown, factId: string) => {
+  const page = v.safeParse(listedFacts, value);
+  return page.success && page.output.items.some(({ id }) => id === factId);
 };
 
 const listedMatters = v.object({
@@ -118,6 +126,20 @@ export const mattersArea = {
       "entity",
       "download",
     ],
+    // The replies to the first start and the first acceptance are lost on
+    // purpose; the later ones count.
+    [tags.factList]: [
+      "start-fact-extraction",
+      "navigation",
+      "fact-proposals",
+      "accept-fact",
+      "decline-fact",
+      "navigation",
+      "list-items",
+      "update-fact-details",
+      "navigation",
+      "list-items",
+    ],
     // The reply to the first request is lost on purpose; the repeated one
     // counts.
     [tags.matterParties]: [
@@ -139,9 +161,46 @@ export const mattersArea = {
     [tags.taskInbox]: { screens: ["/inbox"] },
     [tags.matterReport]: { queues: ["report-exports"] },
     [tags.firmSetup]: { screens: ["/settings/organization/billing"] },
+    [tags.factList]: { queues: ["legal-list-generation-runs"] },
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {
+    "start-fact-extraction": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/fact-extractions$/u,
+      domain: "lists",
+      creates: {
+        target: "runId",
+        id: responseId(
+          "runId" satisfies keyof ApiOk<
+            "v1/lists/:workspaceId/fact-extractions",
+            "post"
+          >,
+        ),
+      },
+    },
+    "accept-fact": {
+      pattern:
+        /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/generation-candidates\/accept$/u,
+      domain: "lists",
+      creates: {
+        target: "factId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/lists/:workspaceId/generation-candidates/accept",
+            "post"
+          >,
+        ),
+      },
+    },
+    "decline-fact": {
+      pattern:
+        /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/generation-candidates\/reject$/u,
+      domain: "lists",
+    },
+    "update-fact-details": {
+      pattern: /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)\/item-fact-details$/u,
+      domain: "lists",
+    },
     "add-party": {
       pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
       domain: "matters",
@@ -303,8 +362,16 @@ export const mattersArea = {
     "list-items": {
       pattern:
         /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items$/u,
-      accepts: ({ value, targets }) =>
-        showsOnlyTask(value, targets.get("taskId")) && targets.has("listId"),
+      accepts: ({ value, targets }) => {
+        const factId = targets.get("factId");
+        return factId === undefined
+          ? showsOnlyTask(value, targets.get("taskId")) && targets.has("listId")
+          : showsFact(value, factId);
+      },
+    },
+    "fact-proposals": {
+      pattern:
+        /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/[^/]+\/generations\/(?<runId>[^/]+)\/candidates$/u,
     },
     // Counts only when the matter the journey deleted is no longer listed.
     matters: {
