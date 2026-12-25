@@ -15,6 +15,7 @@ const tags = {
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
   agentApproval: "@core-agent-approval",
+  linkedPage: "@core-linked-page",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -40,6 +41,9 @@ export const accessArea = {
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
     [tags.agentApproval]: { screens: ["/agent-claim"] },
+    [tags.linkedPage]: {
+      screens: ["/auth/handoff", "/auth/reauth"],
+    },
   },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
@@ -121,6 +125,7 @@ export const accessArea = {
     // The first press's reply is lost; the second is the one seen. The agent's
     // own calls prove the access, and no page lists it.
     [tags.agentApproval]: ["approve-agent"],
+    [tags.linkedPage]: ["send", "share-chat", "chat-shares"],
   },
   writes: {
     activate: {
