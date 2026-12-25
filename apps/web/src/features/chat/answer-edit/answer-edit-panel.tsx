@@ -23,7 +23,7 @@ import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
-import { apiRefusalMessage } from "@/lib/errors/user-safe";
+import { classifyAPIFailureNotice } from "@/lib/errors/user-safe";
 import { schemaFormOptions } from "@/lib/schema";
 
 import { acceptAnswerEdit, requestAnswerEdit } from "./answer-edit-api";
@@ -107,21 +107,34 @@ export const AnswerEditPanel = ({
       setState({ status: "proposal", proposal: result.value });
       return;
     }
-    const refusal = apiRefusalMessage(result.error);
-    if (refusal !== null) {
-      setState({ status: "instruction", error: refusal });
-      return;
+    const failure = classifyAPIFailureNotice(result.error);
+    switch (failure.type) {
+      case "expected_refusal":
+        setState({ status: "instruction", error: failure.message });
+        return;
+      case "reported_failure":
+        getAnalytics().captureError(result.error, {
+          fingerprintKey: "AnswerEditPanel:failure",
+          scope: { type: "handler", handlerId: "AnswerEditPanel:failure" },
+        });
+        setState({ status: "instruction", error: failure.message });
+        return;
+      case "unexpected":
+        getAnalytics().captureError(result.error, {
+          fingerprintKey: "AnswerEditPanel:failure",
+          scope: { type: "handler", handlerId: "AnswerEditPanel:failure" },
+        });
+        if (APIError.is(result.error) && result.error.status === 409) {
+          setState({ status: "stale" });
+          await refreshAnswer();
+          return;
+        }
+        setState({ status: "instruction", error: t("chat.answerEdit.failed") });
+        return;
+      default:
+        failure satisfies never;
+        panic(`Unhandled answer edit failure notice: ${String(failure)}`);
     }
-    getAnalytics().captureError(result.error, {
-      fingerprintKey: "AnswerEditPanel:failure",
-      scope: { type: "handler", handlerId: "AnswerEditPanel:failure" },
-    });
-    if (APIError.is(result.error) && result.error.status === 409) {
-      setState({ status: "stale" });
-      await refreshAnswer();
-      return;
-    }
-    setState({ status: "instruction", error: t("chat.answerEdit.failed") });
   });
   const form = useForm(
     schemaFormOptions({

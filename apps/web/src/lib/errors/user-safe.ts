@@ -2,6 +2,7 @@ import { UnhandledException } from "better-result";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { isAIFailureCode } from "@stll/api-contract/ai-errors";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/errors/client";
 import { UploadFileSizeError } from "@/lib/files/upload-file-validation";
 
+const CLIENT_ERROR_THRESHOLD = 400;
 const SERVER_ERROR_THRESHOLD = 500;
 
 /**
@@ -88,17 +90,32 @@ export const connectionFailureMessage = (thrown: unknown): string | null => {
   return isUnconfirmedWriteError(error) ? error.message : null;
 };
 
+export type APIFailureNotice =
+  | { type: "expected_refusal"; message: string }
+  | { type: "reported_failure"; message: string }
+  | { type: "unexpected" };
+
 /**
- * The localized message for a refusal the API returned on purpose (a known
- * 4xx refusal, an action-admission refusal, or an actionable AI/connector
- * failure), or `null` for transport, server, or unexpected errors.
+ * Classifies a failure for an inline surface that shows a localized API
+ * message when one exists, while keeping telemetry on server failures (5xx)
+ * and client validation bugs (4xx `validation`).
  */
-export const apiRefusalMessage = (thrown: unknown): string | null => {
+export const classifyAPIFailureNotice = (thrown: unknown): APIFailureNotice => {
   const error = unwrapThrown(thrown);
   if (!APIError.is(error) || error.transportKind !== undefined) {
-    return null;
+    return { type: "unexpected" };
   }
-  return refusalMessage(error);
+  const message = refusalMessage(error);
+  if (message === null) {
+    return { type: "unexpected" };
+  }
+  const isExpectedClientRefusal =
+    error.status >= CLIENT_ERROR_THRESHOLD &&
+    error.status < SERVER_ERROR_THRESHOLD &&
+    error.code !== API_VALIDATION_ERROR_CODE;
+  return isExpectedClientRefusal
+    ? { type: "expected_refusal", message }
+    : { type: "reported_failure", message };
 };
 
 export const userErrorFromThrown = (

@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import type { TableChartResponse } from "@stll/api-contract/table-chart";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -275,6 +276,58 @@ test("a computer refusal shows its localized reason without reporting an error a
     fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
     await view.findByRole("img", { name: "Hours" });
     expect(calls).toBe(2);
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+test("a 5xx AI failure shows its localized message and still reports to analytics", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const view = mount(async () => {
+      throw toAPIError({
+        status: 503,
+        value: {
+          code: AI_FAILURE_CODES.provider_unavailable,
+          message: "Upstream unavailable",
+        },
+      });
+    });
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await waitFor(() =>
+      expect(view.getByRole("alert").textContent).toBe(
+        english.chat.sendErrorProviderUnavailable,
+      ),
+    );
+    expect(capture).toHaveBeenCalledTimes(1);
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+test("a validation refusal shows its localized message and still reports to analytics", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const view = mount(async () => {
+      throw toAPIError({
+        status: 400,
+        value: {
+          code: API_VALIDATION_ERROR_CODE,
+          message: "Invalid request",
+        },
+      });
+    });
+    fireEvent.click(view.getByRole("button", { name: "Show as chart" }));
+    await waitFor(() =>
+      expect(view.getByRole("alert").textContent).toBe(
+        english.errors.api.validation,
+      ),
+    );
+    expect(capture).toHaveBeenCalledTimes(1);
   } finally {
     capture.mockRestore();
   }

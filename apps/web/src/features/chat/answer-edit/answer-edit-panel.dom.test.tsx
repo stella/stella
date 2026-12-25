@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { createWebTestEnvironment } from "../../../../tests/environment.test-fixtures";
@@ -212,6 +213,90 @@ test("a 409 computer refusal shows its localized reason without marking the answ
     expect(refreshed).toBe(0);
     expect(capture).not.toHaveBeenCalled();
     expect(view.getByRole("textbox")).toBeTruthy();
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+test("a 5xx AI failure shows its localized message and still reports to analytics", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const view = render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <AnswerEditPanel
+          anchor={anchor}
+          threadId="thread-1"
+          disabled={false}
+          onCancel={() => undefined}
+          onAnswerEdited={async () => undefined}
+          request={async () =>
+            Result.err(
+              toAPIError({
+                status: 502,
+                value: {
+                  code: AI_FAILURE_CODES.local_runner_failed,
+                  message: "Runner failed",
+                },
+              }),
+            )
+          }
+        />
+      </IntlProvider>,
+    );
+    fireEvent.change(view.getByRole("textbox"), {
+      target: { value: "Make this clearer" },
+    });
+    fireEvent.keyDown(view.getByRole("textbox"), { key: "Enter" });
+    await waitFor(() =>
+      expect(view.getByRole("alert").textContent).toBe(
+        messages.chat.localRun.errorFailed,
+      ),
+    );
+    expect(capture).toHaveBeenCalledTimes(1);
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+test("a validation refusal shows its localized message and still reports to analytics", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const view = render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <AnswerEditPanel
+          anchor={anchor}
+          threadId="thread-1"
+          disabled={false}
+          onCancel={() => undefined}
+          onAnswerEdited={async () => undefined}
+          request={async () =>
+            Result.err(
+              toAPIError({
+                status: 400,
+                value: {
+                  code: API_VALIDATION_ERROR_CODE,
+                  message: "Invalid request",
+                },
+              }),
+            )
+          }
+        />
+      </IntlProvider>,
+    );
+    fireEvent.change(view.getByRole("textbox"), {
+      target: { value: "Make this clearer" },
+    });
+    fireEvent.keyDown(view.getByRole("textbox"), { key: "Enter" });
+    await waitFor(() =>
+      expect(view.getByRole("alert").textContent).toBe(
+        messages.errors.api.validation,
+      ),
+    );
+    expect(capture).toHaveBeenCalledTimes(1);
   } finally {
     capture.mockRestore();
   }

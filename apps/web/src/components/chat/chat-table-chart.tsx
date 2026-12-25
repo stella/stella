@@ -49,7 +49,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { apiRefusalMessage } from "@/lib/errors/user-safe";
+import { classifyAPIFailureNotice } from "@/lib/errors/user-safe";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ChatTableChartProps = MarkdownTableProps & {
@@ -183,17 +183,35 @@ const ChartableAnswerTable = ({
       );
     });
     if (Result.isError(result)) {
-      const refusal = apiRefusalMessage(result.error);
-      if (refusal !== null) {
-        settle({ status: "refused", message: refusal });
-        return;
+      const failure = classifyAPIFailureNotice(result.error);
+      switch (failure.type) {
+        case "expected_refusal":
+          settle({ status: "refused", message: failure.message });
+          return;
+        case "reported_failure":
+          getAnalytics().captureError(result.error, {
+            fingerprintKey: "ChartableTable:showChart",
+            scope: {
+              type: "handler",
+              handlerId: "chat.table-chart.show-chart",
+            },
+          });
+          settle({ status: "refused", message: failure.message });
+          return;
+        case "unexpected":
+          getAnalytics().captureError(result.error, {
+            fingerprintKey: "ChartableTable:showChart",
+            scope: {
+              type: "handler",
+              handlerId: "chat.table-chart.show-chart",
+            },
+          });
+          settle({ status: "unavailable" });
+          return;
+        default:
+          failure satisfies never;
+          panic(`Unhandled table chart failure notice: ${String(failure)}`);
       }
-      getAnalytics().captureError(result.error, {
-        fingerprintKey: "ChartableTable:showChart",
-        scope: { type: "handler", handlerId: "chat.table-chart.show-chart" },
-      });
-      settle({ status: "unavailable" });
-      return;
     }
     const response = result.value;
     switch (response.status) {
