@@ -17,9 +17,9 @@ export const startDocument = (href: string): void => {
 };
 
 /** {@link startDocument} for whoever has nothing left to do in this one. */
-export const openDocument = async (href: string): Promise<void> => {
+export const openDocument = async (href: string): Promise<never> => {
   startDocument(href);
-  await new Promise<never>(() => {
+  return await new Promise<never>(() => {
     // The next document replaces the page first.
   });
 };

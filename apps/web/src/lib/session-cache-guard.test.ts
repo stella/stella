@@ -172,7 +172,6 @@ const nextNavigation = async (
     queryClient,
     location: {
       pathname: location.pathname,
-      hash,
       publicHref: `${location.pathname}${hash === "" ? "" : `#${hash}`}`,
     },
   });

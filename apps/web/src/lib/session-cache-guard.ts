@@ -1,6 +1,5 @@
 import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
-import { redirect } from "@tanstack/react-router";
 
 import { publicKnowledgeKeys } from "@/features/knowledge/public/public-knowledge-keys";
 import {
@@ -458,7 +457,7 @@ export const requireFreshDocument = async ({
   location,
 }: {
   queryClient: QueryClient;
-  location: { pathname: string; hash: string; publicHref: string };
+  location: { pathname: string; publicHref: string };
 }) => {
   const reloadDocumentAt = documentLoaders.get(queryClient);
   if (
@@ -470,11 +469,7 @@ export const requireFreshDocument = async ({
   ) {
     return;
   }
-  if (location.hash === "") {
-    redirect({ href: location.publicHref, reloadDocument: true, throw: true });
-  }
-  // Assigning an address that differs only by its fragment scrolls instead of
-  // loading, so the page reloads at that address and nothing renders meanwhile.
+  // Nothing renders until the next document replaces the page.
   reloadDocumentAt(location.publicHref);
   await new Promise<never>(() => {
     // Settles never: the reload replaces the page first.

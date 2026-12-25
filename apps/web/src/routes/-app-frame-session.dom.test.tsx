@@ -221,8 +221,7 @@ const mount = async () => {
     beforeLoad: async ({ location }) => {
       await requireFreshDocument({
         queryClient,
-        // Named with a fragment, the address goes to `openDocument`.
-        location: { ...location, hash: "page" },
+        location,
       });
       if (!isAuthFlowPathname(location.pathname)) {
         await queryClient.query(sessionOptions);
