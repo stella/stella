@@ -274,7 +274,7 @@ test.each(REFRESH_ENTRIES)(
         scope: { type: "organization", organizationId: "other-organization" },
       },
     );
-    await client.prefetchQuery(otherFirm);
+    await client.query(otherFirm);
     expect(client.getQueryData(otherFirm.queryKey)).toBe(1);
 
     await run(client, captureSessionQueryOwner(client));
