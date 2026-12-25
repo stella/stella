@@ -859,6 +859,7 @@
         "neitherSideOption": "Nenhuma das partes",
         "next": "Ir para o próximo ponto",
         "notChecked": "{total, plural, one {Não foi possível verificar o ponto} many {Pontos que não puderam ser verificados: {count, number} de {total, number}} other {Pontos que não puderam ser verificados: {count, number} de {total, number}}}",
+        "otherPoints": "Outros pontos",
         "partiesFailed": "Não foi possível ler as partes no documento.",
         "place": "{at, number} de {total, number}",
         "playbookHint": "Os pontos que você sempre quer ver em um contrato",

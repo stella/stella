@@ -126,6 +126,27 @@ export const summarizeReviewVerdict = (
   };
 };
 
+type UnflaggedGroups = {
+  /** The document meets the standard. */
+  matching: ReviewResultItem[];
+  /** No pass and no gap: the standard is silent, or does not pertain. */
+  other: ReviewResultItem[];
+  /** The check could not answer. */
+  unjudged: ReviewResultItem[];
+};
+
+/** Points that need no answer, by what the check found. */
+export const groupUnflagged = (
+  items: readonly ReviewResultItem[],
+): UnflaggedGroups => ({
+  matching: items.filter(({ finding }) => finding.verdict === "compliant"),
+  other: items.filter(
+    ({ finding }) =>
+      finding.verdict !== null && finding.verdict !== "compliant",
+  ),
+  unjudged: items.filter(({ finding }) => finding.verdict === null),
+});
+
 /** How much a finding weighs on the reviewer, in the order the list reads. */
 const REVIEW_WEIGHT_ORDER = { serious: 0, smaller: 1, unflagged: 2 } as const;
 export type ReviewWeight = keyof typeof REVIEW_WEIGHT_ORDER;

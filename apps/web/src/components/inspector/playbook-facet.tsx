@@ -200,6 +200,7 @@ import {
   decisionLabel,
   firstSentence,
   groupByWeight,
+  groupUnflagged,
   isReviewDeviation,
   isUndecidedDeviation,
   nextOpenFinding,
@@ -1356,24 +1357,17 @@ const ReviewRunPanel = ({
     );
   }
 
-  // Writing the note into the draft is the reviewer's answer to the finding,
-  // so a write that lands also records the decision; nothing is recorded for
-  // one that did not.
-  const addCounterpartyNoteAndAccept = async (
+  const decideFinding = async (
     findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ): Promise<boolean> => {
-    const added = await onAddCounterpartyNote(blockId, note);
-    if (added) {
-      decide.mutate({
-        workspaceId,
-        findingId,
-        decision: REVIEW_DECISION.ACCEPTED,
-      });
-    }
-    return added;
-  };
+    decision: DocumentReviewDecision,
+  ): Promise<boolean> =>
+    Result.isOk(
+      // The mutation reports its own failure.
+      await Result.tryPromise(
+        async () =>
+          await decide.mutateAsync({ workspaceId, findingId, decision }),
+      ),
+    );
 
   const { run } = runDetail;
   const view = reviewRunView(run.status);
@@ -1417,16 +1411,8 @@ const ReviewRunPanel = ({
       history={history}
       negotiationBySourceId={negotiationLookup(playbookDetail)}
       onAcceptSuggestion={onAcceptSuggestion}
-      onAddCounterpartyNote={addCounterpartyNoteAndAccept}
-      onDecide={async (findingId, decision) =>
-        Result.isOk(
-          // The mutation reports its own failure.
-          await Result.tryPromise(
-            async () =>
-              await decide.mutateAsync({ workspaceId, findingId, decision }),
-          ),
-        )
-      }
+      onAddCounterpartyNote={onAddCounterpartyNote}
+      onDecide={decideFinding}
       // A flag is not a disposition, so the current decision rides along
       // unchanged; the endpoint treats restating it as the no-op it is.
       onSetFlags={(findingId, decision, flags) => {
@@ -1977,11 +1963,7 @@ type ResultsViewProps = {
   suggestions: readonly ReviewSuggestion[];
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
-  onAddCounterpartyNote: (
-    findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ) => Promise<boolean>;
+  onAddCounterpartyNote: (blockId: string, note: string) => Promise<boolean>;
   /** Whether the answer was saved; a refusal is reported by its owner. */
   onDecide: (
     findingId: DocumentReviewFindingRow["id"],
@@ -2226,6 +2208,7 @@ const ResultsView = ({
         onOpenReferenceCitation={onOpenReferenceCitation}
         onRejectSuggestion={onRejectSuggestion}
         onScrollToBlock={onScrollToBlock}
+        hasPlaybook={basis.playbookId !== null}
         perspective={basis.perspective}
         readOnly={readOnly}
         references={basis.references}
@@ -2860,6 +2843,8 @@ const REVIEW_WEIGHT_TONES = {
 } as const satisfies Record<ReviewWeight, StatusTone>;
 
 type ReviewResultListProps = {
+  /** Whether the run was measured against a playbook, or documents alone. */
+  hasPlaybook: boolean;
   entityId: string;
   items: readonly ReviewResultItem[];
   /** Every point of the run, answered or not. */
@@ -2889,11 +2874,7 @@ type ReviewResultListProps = {
   suggestions: readonly ReviewSuggestion[];
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
-  onAddCounterpartyNote: (
-    findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ) => Promise<boolean>;
+  onAddCounterpartyNote: (blockId: string, note: string) => Promise<boolean>;
   /** Whether the answer was saved; a refusal is reported by its owner. */
   onDecide: (
     findingId: DocumentReviewFindingRow["id"],
@@ -2905,6 +2886,7 @@ type ReviewResultListProps = {
 };
 
 const ReviewResultList = ({
+  hasPlaybook,
   entityId,
   items,
   positions,
@@ -3035,7 +3017,18 @@ const ReviewResultList = ({
         item={reading}
         negotiation={negotiationBySourceId.get(reading.positionId)}
         onAcceptSuggestion={onAcceptSuggestion}
-        onAddCounterpartyNote={onAddCounterpartyNote}
+        onAddCounterpartyNote={async (blockId, note) => {
+          const added = await onAddCounterpartyNote(blockId, note);
+          // Writing the note into the draft is the reviewer's answer to the
+          // finding, so only a note that landed answers it.
+          if (added) {
+            detached(
+              answerFinding(reading, REVIEW_DECISION.ACCEPTED),
+              "playbook-facet.answer-with-note",
+            );
+          }
+          return added;
+        }}
         onBack={closePoint}
         onDecide={(decision) =>
           detached(
@@ -3053,6 +3046,7 @@ const ReviewResultList = ({
         onRejectSuggestion={onRejectSuggestion}
         onScrollToBlock={onScrollToBlock}
         onSetFlags={onSetFlags}
+        hasPlaybook={hasPlaybook}
         passageTexts={passageTexts}
         perspective={perspective}
         readOnly={readOnly}
@@ -3094,8 +3088,7 @@ const ReviewResultList = ({
   const unflagged = groups
     .filter(({ weight }) => weight === "unflagged")
     .flatMap(({ items: unflaggedItems }) => unflaggedItems);
-  const unjudged = unflagged.filter(({ finding }) => finding.verdict === null);
-  const matching = unflagged.filter(({ finding }) => finding.verdict !== null);
+  const { matching, other, unjudged } = groupUnflagged(unflagged);
   const accepted = settled
     ? groups
         .filter(({ weight }) => weight !== "unflagged")
@@ -3171,6 +3164,16 @@ const ReviewResultList = ({
                   </ListGroupTitle>
                 </ListGroupHeader>
                 <List>{unjudged.map(row)}</List>
+              </ListGroup>
+            )}
+            {other.length > 0 && (
+              <ListGroup>
+                <ListGroupHeader>
+                  <ListGroupTitle>
+                    {t("inspector.review.start.otherPoints")}
+                  </ListGroupTitle>
+                </ListGroupHeader>
+                <List>{other.map(row)}</List>
               </ListGroup>
             )}
             {matching.length > 0 && (
@@ -3355,6 +3358,8 @@ const ReviewResultRow = ({
 };
 
 type ReviewFindingPageProps = {
+  /** Whether the run was measured against a playbook, or documents alone. */
+  hasPlaybook: boolean;
   item: ReviewResultItem;
   references: readonly ReferenceFile[];
   perspective: ReviewPerspective;
@@ -3370,11 +3375,7 @@ type ReviewFindingPageProps = {
   suggestion: ReviewSuggestion | undefined;
   onAcceptSuggestion: (suggestion: ReviewSuggestion) => void;
   onRejectSuggestion: (suggestion: ReviewSuggestion) => void;
-  onAddCounterpartyNote: (
-    findingId: DocumentReviewFindingRow["id"],
-    blockId: string,
-    note: string,
-  ) => Promise<boolean>;
+  onAddCounterpartyNote: (blockId: string, note: string) => Promise<boolean>;
   onDecide: (decision: DocumentReviewDecision) => void;
   onSetFlags: SetReviewFindingFlags;
   onBack: () => void;
@@ -3403,6 +3404,7 @@ const singleReferenceFieldId = (finding: ReviewFinding): string | null => {
  * a glyph — so nothing here is a chip stack.
  */
 const ReviewFindingPage = ({
+  hasPlaybook,
   item,
   references,
   perspective,
@@ -3431,6 +3433,9 @@ const ReviewFindingPage = ({
   const detailId = `review-result-${item.id}`;
   const { finding } = item;
   const standardPassages = standardPassagesFor(item, passageTexts.textById);
+  // Without a playbook every standard came from a document.
+  const quotesReference =
+    !hasPlaybook || findingReferencePassages(finding).length > 0;
   // The standard quotes a document this reader cannot open: say so, rather
   // than let the column read as a standard that quoted nothing.
   const standardEmptyLabel =
@@ -3458,7 +3463,7 @@ const ReviewFindingPage = ({
   // block to comment on, and the popover is not offered for one.
   const addCounterpartyNote = async (note: string): Promise<boolean> =>
     targetBlockId !== null &&
-    (await onAddCounterpartyNote(item.id, targetBlockId, note));
+    (await onAddCounterpartyNote(targetBlockId, note));
   const singleReferenceId = singleReferenceFieldId(finding);
   const singleReferenceName =
     singleReferenceId === null
@@ -3594,7 +3599,11 @@ const ReviewFindingPage = ({
             }
             standard={{
               emptyLabel: standardEmptyLabel,
-              label: t("inspector.review.standardColumn"),
+              label: t(
+                quotesReference
+                  ? "inspector.review.referenceDocument"
+                  : "inspector.review.standardColumn",
+              ),
               passages: standardPassages,
             }}
             standardLabel={standardLabel}

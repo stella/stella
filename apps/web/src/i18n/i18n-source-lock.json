@@ -4813,6 +4813,7 @@
   "inspector.review.start.neitherSideOption": "Neither side",
   "inspector.review.start.next": "Go to the next point",
   "inspector.review.start.notChecked": "{total, plural, one {The point could not be checked} other {{count, number} of {total, number} points could not be checked}}",
+  "inspector.review.start.otherPoints": "Other points",
   "inspector.review.start.partiesFailed": "The parties could not be read from the document.",
   "inspector.review.start.place": "{at, number} of {total, number}",
   "inspector.review.start.playbookHint": "The points you always want to see in a contract",

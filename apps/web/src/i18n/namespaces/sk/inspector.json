@@ -859,6 +859,7 @@
         "neitherSideOption": "Žiadna strana",
         "next": "Prejsť na ďalší bod",
         "notChecked": "{total, plural, one {Bod sa nepodarilo skontrolovať} few {Nepodarilo sa skontrolovať {count, number} z {total, number} bodov} many {Nepodarilo sa skontrolovať {count, number} z {total, number} bodu} other {Nepodarilo sa skontrolovať {count, number} z {total, number} bodov}}",
+        "otherPoints": "Ďalšie body",
         "partiesFailed": "Strany sa z dokumentu nepodarilo načítať.",
         "place": "{at, number} z {total, number}",
         "playbookHint": "Body, ktoré chcete mať v zmluve vždy",

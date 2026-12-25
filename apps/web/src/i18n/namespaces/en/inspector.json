@@ -859,6 +859,7 @@
         "neitherSideOption": "Neither side",
         "next": "Go to the next point",
         "notChecked": "{total, plural, one {The point could not be checked} other {{count, number} of {total, number} points could not be checked}}",
+        "otherPoints": "Other points",
         "partiesFailed": "The parties could not be read from the document.",
         "place": "{at, number} of {total, number}",
         "playbookHint": "The points you always want to see in a contract",

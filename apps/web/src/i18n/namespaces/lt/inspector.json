@@ -859,6 +859,7 @@
         "neitherSideOption": "Nė viena šalis",
         "next": "Eiti į kitą punktą",
         "notChecked": "{total, plural, =1 {Punkto patikrinti nepavyko} one {Nepavyko patikrinti {count, number} iš {total, number} punkto} few {Nepavyko patikrinti {count, number} iš {total, number} punktų} many {Nepavyko patikrinti {count, number} iš {total, number} punkto} other {Nepavyko patikrinti {count, number} iš {total, number} punktų}}",
+        "otherPoints": "Kiti punktai",
         "partiesFailed": "Nepavyko perskaityti šalių iš dokumento.",
         "place": "{at, number} iš {total, number}",
         "playbookHint": "Punktai, kuriuos visada norite matyti sutartyje",

@@ -859,6 +859,7 @@
         "neitherSideOption": "Neviena puse",
         "next": "Pāriet uz nākamo punktu",
         "notChecked": "{total, plural, =1 {Punktu neizdevās pārbaudīt} zero {Neizdevās pārbaudīt {count, number} no {total, number} punktiem} one {Neizdevās pārbaudīt {count, number} no {total, number} punkta} other {Neizdevās pārbaudīt {count, number} no {total, number} punktiem}}",
+        "otherPoints": "Citi punkti",
         "partiesFailed": "Puses no dokumenta neizdevās nolasīt.",
         "place": "{at, number} no {total, number}",
         "playbookHint": "Punkti, ko vienmēr vēlaties redzēt līgumā",

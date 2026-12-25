@@ -649,6 +649,8 @@ function RouteComponentInner({
       metadataLane: "expanded",
       facet: "playbook",
     });
+    // An open tab of this document stays behind another file until activated.
+    inspector.setActive(fieldId);
     inspector.setFileFacet(fieldId, "playbook", { pulse: true });
   };
   const useDocxBrowserEditor = shouldUseDocxBrowserEditor({

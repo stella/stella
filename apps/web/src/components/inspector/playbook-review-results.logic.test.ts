@@ -18,6 +18,7 @@ import {
   decisionLabel,
   firstSentence,
   groupByWeight,
+  groupUnflagged,
   isReviewDeviation,
   isUndecidedDeviation,
   nextOpenFinding,
@@ -201,6 +202,18 @@ describe("reading a review from its verdict", () => {
       matching: every.filter(({ verdict }) => verdict === "compliant").length,
       unjudged: every.filter(({ verdict }) => verdict === null).length,
     });
+  });
+
+  test("only a compliant point counts as a match, and none is dropped", () => {
+    const unflagged = items.filter((item) => !isReviewDeviation(item));
+    const { matching, other, unjudged } = groupUnflagged(unflagged);
+    expect(matching).toHaveLength(summarizeReviewVerdict(items).matching);
+    expect(new Set(other.map((item) => item.finding.verdict))).toEqual(
+      new Set(["additional", "not-applicable"]),
+    );
+    expect(new Set([...matching, ...other, ...unjudged])).toEqual(
+      new Set(unflagged),
+    );
   });
 
   test("the headings hold every finding, in the order it was given", () => {

@@ -859,6 +859,7 @@
         "neitherSideOption": "Keine Partei",
         "next": "Zum nächsten Punkt",
         "notChecked": "{total, plural, one {Der Punkt konnte nicht geprüft werden} other {{count, number} von {total, number} Punkten konnten nicht geprüft werden}}",
+        "otherPoints": "Weitere Punkte",
         "partiesFailed": "Die Parteien konnten nicht aus dem Dokument gelesen werden.",
         "place": "{at, number} von {total, number}",
         "playbookHint": "Die Punkte, die Sie in einem Vertrag immer sehen wollen",

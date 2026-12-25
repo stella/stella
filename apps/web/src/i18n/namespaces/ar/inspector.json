@@ -859,6 +859,7 @@
         "neitherSideOption": "لا أحد من الطرفين",
         "next": "الانتقال إلى النقطة التالية",
         "notChecked": "{total, plural, one {تعذّر فحص النقطة} zero {نقاط تعذّر فحصها: {count, number} من أصل {total, number}} two {نقاط تعذّر فحصها: {count, number} من أصل {total, number}} few {نقاط تعذّر فحصها: {count, number} من أصل {total, number}} many {نقاط تعذّر فحصها: {count, number} من أصل {total, number}} other {نقاط تعذّر فحصها: {count, number} من أصل {total, number}}}",
+        "otherPoints": "نقاط أخرى",
         "partiesFailed": "تعذّرت قراءة الأطراف من المستند.",
         "place": "{at, number} من {total, number}",
         "playbookHint": "النقاط التي تريد دائمًا أن تراها في العقد",

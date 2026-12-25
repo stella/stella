@@ -293,11 +293,20 @@ export const ReviewChecklistSkeleton = ({ rows }: { rows: number }) => {
 };
 
 /** A part of the basis line; pressing it changes it. */
-const ValueTrigger = ({ label, value }: { label: string; value: string }) => (
+const ValueTrigger = ({
+  autoFocus = false,
+  label,
+  value,
+}: {
+  autoFocus?: boolean;
+  label: string;
+  value: string;
+}) => (
   <MenuTrigger
     render={
       <Button
         aria-label={`${label}: ${value}`}
+        autoFocus={autoFocus}
         className="max-w-3/5 min-w-0 shrink"
         size="sm"
         variant="ghost"
@@ -331,16 +340,19 @@ const SideMenu = ({
   onChange: (perspective: ReviewPerspective) => void;
 }) => {
   const t = useTranslations();
-  const [typing, setTyping] = useState(false);
+  // Enter hands focus back to the trigger; leaving the field does not.
+  const [entry, setEntry] = useState<"closed" | "typing" | "confirmed">(
+    "closed",
+  );
   const [role, setRole] = useState("");
   const label = t("inspector.review.perspective.title");
-  if (typing) {
+  if (entry === "typing") {
     return (
       <Input
         aria-label={t("inspector.review.perspective.otherPlaceholder")}
         autoFocus
         className="my-1 w-full"
-        onBlur={() => setTyping(false)}
+        onBlur={() => setEntry("closed")}
         onChange={(event) => {
           const next = customPerspectiveInput(event.target.value);
           setRole(next.rawRole);
@@ -348,7 +360,7 @@ const SideMenu = ({
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
-            setTyping(false);
+            setEntry("confirmed");
           }
         }}
         placeholder={t("inspector.review.perspective.otherPlaceholder")}
@@ -359,6 +371,7 @@ const SideMenu = ({
   return (
     <Menu>
       <ValueTrigger
+        autoFocus={entry === "confirmed"}
         label={label}
         value={t("inspector.review.start.side", {
           side:
@@ -399,7 +412,7 @@ const SideMenu = ({
           </MenuRadioItem>
         </MenuRadioGroup>
         <MenuSeparator />
-        <MenuItem onClick={() => setTyping(true)}>
+        <MenuItem onClick={() => setEntry("typing")}>
           {t("inspector.review.perspective.other")}
         </MenuItem>
       </MenuPopup>

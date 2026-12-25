@@ -859,6 +859,7 @@
         "neitherSideOption": "Egyik fél sem",
         "next": "Ugrás a következő pontra",
         "notChecked": "{total, plural, one {A pontot nem sikerült ellenőrizni} other {{total, number} pontból {count, number} ellenőrzése nem sikerült}}",
+        "otherPoints": "További pontok",
         "partiesFailed": "A feleket nem sikerült kiolvasni a dokumentumból.",
         "place": "{at, number} / {total, number}",
         "playbookHint": "Azok a pontok, amelyeket minden szerződésben látni szeretne",

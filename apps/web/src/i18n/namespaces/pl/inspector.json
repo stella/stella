@@ -859,6 +859,7 @@
         "neitherSideOption": "Żadna ze stron",
         "next": "Przejdź do następnego punktu",
         "notChecked": "{total, plural, one {Nie udało się sprawdzić punktu} few {Nie udało się sprawdzić {count, number} z {total, number} punktów} many {Nie udało się sprawdzić {count, number} z {total, number} punktów} other {Nie udało się sprawdzić {count, number} z {total, number} punktów}}",
+        "otherPoints": "Pozostałe punkty",
         "partiesFailed": "Nie udało się odczytać stron z dokumentu.",
         "place": "{at, number} z {total, number}",
         "playbookHint": "Punkty, które zawsze chcesz widzieć w umowie",

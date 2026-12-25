@@ -859,6 +859,7 @@
         "neitherSideOption": "Kumbki pool",
         "next": "Mine järgmise punkti juurde",
         "notChecked": "{total, plural, one {Punkti ei õnnestunud kontrollida} other {{total, number} punktist ei õnnestunud kontrollida {count, number}}}",
+        "otherPoints": "Muud punktid",
         "partiesFailed": "Pooli ei õnnestunud dokumendist lugeda.",
         "place": "{at, number} / {total, number}",
         "playbookHint": "Punktid, mida soovite lepingus alati näha",
