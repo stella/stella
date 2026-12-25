@@ -28,11 +28,7 @@ import {
   readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
 import { BASELINE_PATHS } from "./baseline-paths";
-import {
-  capabilityRoutes,
-  resourceOf,
-  writeCapabilities,
-} from "./capability-document";
+import { capabilityRoutes, isLookup, resourceOf } from "./capability-document";
 import { DAY_MS } from "./flaky-test-quarantine";
 import {
   isArea,
@@ -52,10 +48,16 @@ export const QUEUES = "apps/api/src/bullmq-queue-hosts.ts";
 const GAPS = BASELINE_PATHS.journeyGaps;
 export const MAX_EXCEPTION_DAYS = 30;
 
+/** The write capabilities a journey may cover, each with its routes. */
+const coverableWrites = (catalog: string) =>
+  [...capabilityRoutes(catalog)].filter(
+    ([id, routes]) => !isLookup(id, routes),
+  );
+
 /** Each documented write route, as `METHOD /path`, with the resource it saves. */
-export const writeRoutes = (markdown: string) =>
+export const writeRoutes = (catalog: string) =>
   new Map(
-    [...capabilityRoutes(markdown)].flatMap(([id, routes]) =>
+    coverableWrites(catalog).flatMap(([id, routes]) =>
       routes.map((route) => [route, resourceOf(id)] as const),
     ),
   );
@@ -119,7 +121,7 @@ type SurfaceSources = {
 
 export const surfacesOf = ({ catalog, screens, queues }: SurfaceSources) =>
   new Set([
-    ...writeCapabilities(catalog).map((id) => `write:${resourceOf(id)}`),
+    ...coverableWrites(catalog).map(([id]) => `write:${resourceOf(id)}`),
     ...[...screens].map((screen) => `screen:${screen}`),
     ...[...queues].map((queue) => `queue:${queue}`),
   ]);
