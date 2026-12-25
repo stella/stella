@@ -33,6 +33,7 @@ import type {
   TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import { mainDecisionReaderStore } from "@/components/inspector/main-decision-reader";
+import { requestMarkdownDraftLeave } from "@/components/inspector/markdown-drafts";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
 import {
@@ -420,7 +421,7 @@ const requestInspectorLeaves = ({
     });
     return;
   }
-  next();
+  requestMarkdownDraftLeave({ tabId: tab.id, proceed: next });
 };
 
 export const createInspectorTabsSlice = (
@@ -1256,7 +1257,7 @@ export const createInspectorTabsSlice = (
       });
       return;
     }
-    proceed();
+    requestMarkdownDraftLeave({ tabId: id, proceed });
   },
 
   closeOthers: (id) => {

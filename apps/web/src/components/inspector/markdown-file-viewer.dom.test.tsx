@@ -125,7 +125,6 @@ const fileTab: FileTab = {
 };
 
 const Panel = ({ tab }: { tab: FileTab }) => {
-  const [hidden, setHidden] = React.useState(false);
   const t = useTranslations();
   const draft = useMarkdownFileDraft({
     tab,
@@ -135,12 +134,7 @@ const Panel = ({ tab }: { tab: FileTab }) => {
   const rename = useRenameEntity();
   return (
     <>
-      {!hidden && (
-        <MarkdownFileViewer draft={draft} readOnly={false} tabId={tab.id} />
-      )}
-      <button type="button" onClick={() => setHidden(!hidden)}>
-        {t("common.close")}
-      </button>
+      <MarkdownFileViewer draft={draft} readOnly={false} tabId={tab.id} />
       <MarkdownDraftActions draft={draft} />
       <button
         type="button"
@@ -158,11 +152,20 @@ const Panel = ({ tab }: { tab: FileTab }) => {
   );
 };
 const Inspector = () => {
+  const t = useTranslations();
+  const [hidden, setHidden] = React.useState(false);
   const tab = useInspectorTabsStore((state) => state.tabs.at(0));
   if (tab?.type !== "pdf") {
     throw new TypeError("Expected a file tab");
   }
-  return <Panel key={tab.renderId ?? tab.id} tab={tab} />;
+  return (
+    <>
+      <button type="button" onClick={() => setHidden(!hidden)}>
+        {t("common.close")}
+      </button>
+      {!hidden && <Panel key={tab.renderId ?? tab.id} tab={tab} />}
+    </>
+  );
 };
 
 const mount = async () => {
@@ -585,7 +588,7 @@ test("editor resets are fixed points for source and pending notifications", asyn
   );
 });
 
-test("a hidden and reopened viewer shows and saves the unsaved draft", async () => {
+test("a closed and reopened panel shows and saves the unsaved draft", async () => {
   const view = await mount();
   edit(view.container, "Draft B");
   await advance(400);
