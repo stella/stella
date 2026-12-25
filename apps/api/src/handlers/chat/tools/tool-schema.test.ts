@@ -98,6 +98,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import {
   CHAT_TOOL_SET_PURPOSE,
+  type ChatTool,
   chatToolMapToArray,
   registeredChatTool,
 } from "@/api/lib/chat/chat-tool-types";
@@ -649,7 +650,7 @@ const pageBindingOf = ({
   approvalSchema,
   inputSchema,
   outputSchema,
-}: Pick<Tool, "approvalSchema" | "inputSchema" | "outputSchema">) => ({
+}: Pick<ChatTool, "approvalSchema" | "inputSchema" | "outputSchema">) => ({
   approval: normalizeApprovalSchema(approvalSchema, inputSchema)
     .responseSchemaHash,
   input: hashSchemaInput(inputSchema),

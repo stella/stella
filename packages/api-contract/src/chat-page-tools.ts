@@ -1,5 +1,6 @@
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import type { OverrideSchemaContext } from "@valibot/to-json-schema";
+import type { GenericSchema } from "valibot";
 
 import {
   BROWSER_CONTROL_TOOL_NAME,
@@ -62,20 +63,27 @@ const withoutDialect = ({
   ...jsonSchema
 }: Record<string, unknown>) => jsonSchema;
 
+/** Named and exported so a tool that spreads it has a declarable type. */
+export type PortableToolSchema<TSchema extends GenericSchema> = {
+  readonly "~standard": TSchema["~standard"] & {
+    readonly jsonSchema: {
+      readonly input: (options: JsonSchemaOptions) => Record<string, unknown>;
+      readonly output: (options: JsonSchemaOptions) => Record<string, unknown>;
+    };
+  };
+};
+
 /**
  * A page tool's schema in the portable form: the one the server's
  * preparation for each provider leaves as it is.
  */
-const portableToolSchema = <
-  TSchema extends Parameters<typeof toStandardJsonSchema>[0],
->(
+const portableToolSchema = <TSchema extends GenericSchema>(
   schema: TSchema,
-) => {
-  const standard = toStandardJsonSchema(schema);
-  const { jsonSchema } = standard["~standard"];
+): PortableToolSchema<TSchema> => {
+  const { jsonSchema } = toStandardJsonSchema(schema)["~standard"];
   return {
     "~standard": {
-      ...standard["~standard"],
+      ...schema["~standard"],
       jsonSchema: {
         input: (options: JsonSchemaOptions) =>
           withoutDialect(jsonSchema.input(withPortableKeywords(options))),
@@ -83,7 +91,7 @@ const portableToolSchema = <
           withoutDialect(jsonSchema.output(withPortableKeywords(options))),
       },
     },
-  } satisfies typeof standard;
+  };
 };
 
 /**

@@ -456,9 +456,13 @@ describe("cloud model availability ownership", () => {
 
 describe("chat page tools ownership", () => {
   const boundary = OWNERSHIP.find(({ id }) => id === "chat-page-tools");
-  if (boundary?.enforcement.kind !== "import") {
+  if (
+    boundary?.enforcement.kind !== "import" ||
+    boundary.enforcement.names === undefined
+  ) {
     throw new TypeError("The page tools' schemas must be import-confined");
   }
+  const { names } = boundary.enforcement;
   // Every line, as once the dated rollout ends.
   const { rollout: _rollout, ...enforcement } = boundary.enforcement;
   const ruleOptions = { entries: [{ ...boundary, enforcement }] };
@@ -482,7 +486,7 @@ describe("chat page tools ownership", () => {
   ])(
     "rejects a second definition in %s",
     async (_place, specifier, sourcePath) => {
-      for (const name of enforcement.names) {
+      for (const name of names) {
         expect(
           await lintSingleRule(
             "confine-owner",

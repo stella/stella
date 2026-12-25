@@ -469,7 +469,7 @@ test("a chat whose earlier page read is stored shortened opens, goes on and is a
       page.dispose();
 
       const { parts } = await harness.lastAssistant(threadId);
-      const outputs = partsAtAnyDepth(parts).flatMap((part) =>
+      const outputs = partsAtAnyDepth(parts).flatMap((part): unknown[] =>
         part.type === "tool-call" && part.name === BROWSER_CONTROL_TOOL_NAME
           ? [part.output]
           : [],
