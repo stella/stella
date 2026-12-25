@@ -1113,6 +1113,13 @@ describe("where the read of a thread says its next turn runs", () => {
 
   /** The member chose the cloud last, so no computer is asked about. */
   const readTarget = async (threadId: SafeId<"chatThread">) => {
+    let transactions = 0;
+    const countedSafeDb = asTestRaw<SafeDb>(
+      async (...args: Parameters<SafeDb>) => {
+        transactions += 1;
+        return await safeDb(...args);
+      },
+    );
     const page = await getMessages.handler(
       asTestRaw<ReadCtx>({
         getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
@@ -1122,7 +1129,7 @@ describe("where the read of a thread says its next turn runs", () => {
         query: { allowMissingThread: true, placeChoice: "offered" },
         request: new Request("http://localhost/v1/chat/threads/messages"),
         route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
-        safeDb,
+        safeDb: countedSafeDb,
         session: { activeOrganizationId: ids.orgA },
         user: { id: ids.userA1 },
       }),
@@ -1130,6 +1137,8 @@ describe("where the read of a thread says its next turn runs", () => {
     if (!("runTargetSource" in page)) {
       return panic("The thread was not read");
     }
+    // Every page that shows a chat asks this, so it stays one transaction.
+    expect(transactions).toBe(1);
     return { runTarget: page.runTarget, source: page.runTargetSource };
   };
 
