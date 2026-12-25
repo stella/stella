@@ -21,7 +21,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 const mailedCode = v.object({ otp: v.string() });
 
 /** The code last mailed to `email`, as the development mirror keeps it. */
-const readMailedCode = async (api: APIRequestContext, email: string) => {
+export const readMailedCode = async (api: APIRequestContext, email: string) => {
   const response = await withStaleSocketRetry(
     async () =>
       await api.get(`${E2E_API_ORIGIN}/dev-public/last-otp`, {
