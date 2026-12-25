@@ -39661,7 +39661,7 @@
         "job": "measure-1"
       }
     },
-    "src/tests/workflows/style-sets.create.test.ts": {
+    "src/tests/workflows/style-sets.create.postgres.test.ts": {
       "peakMb": 988,
       "baselineMb": 217,
       "source": {
@@ -39677,7 +39677,7 @@
         "job": "measure-3"
       }
     },
-    "src/tests/workflows/style-sets.from-editor.create.test.ts": {
+    "src/tests/workflows/style-sets.from-editor.create.postgres.test.ts": {
       "peakMb": 986,
       "baselineMb": 223,
       "source": {
@@ -39837,7 +39837,7 @@
         "job": "measure-2"
       }
     },
-    "src/tests/workflows/templates.clauses.link.test.ts": {
+    "src/tests/workflows/templates.clauses.link.postgres.test.ts": {
       "peakMb": 990,
       "baselineMb": 204,
       "source": {
@@ -39861,7 +39861,7 @@
         "job": "measure-2"
       }
     },
-    "src/tests/workflows/templates.create.test.ts": {
+    "src/tests/workflows/templates.create.postgres.test.ts": {
       "peakMb": 995,
       "baselineMb": 204,
       "source": {
@@ -39901,7 +39901,7 @@
         "job": "measure-1"
       }
     },
-    "src/tests/workflows/templates.fills.create.test.ts": {
+    "src/tests/workflows/templates.fills.create.postgres.test.ts": {
       "peakMb": 1026,
       "baselineMb": 217,
       "source": {

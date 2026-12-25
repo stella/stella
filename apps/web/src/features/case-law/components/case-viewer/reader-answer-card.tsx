@@ -476,6 +476,7 @@ const ReaderAnswerFollowUp = ({
             disabledReason={
               busy ? busyReason : t("readerAnswers.followUpRequired")
             }
+            enterSends={!empty}
             size="icon-round"
             type="submit"
             variant="composer"

@@ -414,6 +414,7 @@ const fixtureRuleOverrides = [
     "e2e-proven-presence/no-assertion-behind-visibility",
     "e2e-proven-presence/no-unnamed-refusal",
     "e2e-proven-presence/no-empty-list-pass",
+    "e2e-proven-presence/no-one-shot-read",
   ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
@@ -2621,6 +2622,7 @@ const config = {
     "./.oxlint-plugins/require-query-options-key.ts",
     "./.oxlint-plugins/no-unsafe-inner-html.ts",
     "./.oxlint-plugins/no-vacuous-throw-assertion.ts",
+    "./.oxlint-plugins/no-source-text-assertion.ts",
     "./.oxlint-plugins/no-asserted-transaction.ts",
     "./.oxlint-plugins/parser-fixture-reader-guard.ts",
     "./.oxlint-plugins/no-serial-lint-case.ts",
@@ -3101,6 +3103,7 @@ const config = {
       rules: {
         "e2e-proven-presence/no-absence-before-render": "error",
         "e2e-proven-presence/no-assertion-behind-visibility": "error",
+        "e2e-proven-presence/no-one-shot-read": "error",
       },
     },
     {
@@ -8695,6 +8698,21 @@ const config = {
       ],
       rules: {
         "no-vacuous-throw-assertion/no-vacuous-throw-assertion": "error",
+      },
+    },
+    {
+      // A test runs the code it guards instead of searching the text of one
+      // source file. The rules' own fixtures are source text by design.
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.property.test.{ts,tsx}",
+        "**/*.spec.{ts,tsx}",
+        "**/__tests__/**/*.{ts,tsx}",
+        "apps/api/src/tests/**/*.ts",
+        ".oxlint-plugins/__fixtures__/no-source-text-assertion.fixture.ts",
+      ],
+      rules: {
+        "no-source-text-assertion/no-source-text-assertion": "error",
       },
     },
     {

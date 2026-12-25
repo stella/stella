@@ -3162,7 +3162,10 @@ const withoutTypeAssertion = (node: Node | null | undefined) =>
 
 // The backlog names a source text declares. Anything but literal entries
 // fails: a list this cannot read must not pass for an empty one.
-const localRunBacklogNames = (content: string): readonly string[] => {
+const localRunBacklogNames = (
+  content: string,
+  role: MeasurementRole,
+): readonly string[] => {
   const { program } = parseSyntax({
     fileName: LOCAL_RUN_BACKLOG_REL,
     text: content,
@@ -3192,12 +3195,39 @@ const localRunBacklogNames = (content: string): readonly string[] => {
         )
       : unreadable(name);
   };
+  // A kind that runs by its own path keeps its backlog name, so moving one
+  // there lowers nothing: only the owner's completion takes a name away.
+  const ownPathKinds = (): readonly string[] => {
+    const list = listed("OWN_PATH_KINDS");
+    if (list === undefined && role === "base") {
+      return [];
+    }
+    return list?.type === "ArrayExpression"
+      ? list.elements.map((element) => {
+          const kind =
+            element?.type === "ObjectExpression"
+              ? element.properties.find(
+                  (property) =>
+                    property.type === "Property" &&
+                    propertyNameText(property) === "kind",
+                )
+              : undefined;
+          return (
+            (kind?.type === "Property"
+              ? stringLiteralValue(kind.value)
+              : null) ?? unreadable("OWN_PATH_KINDS")
+          );
+        })
+      : unreadable("OWN_PATH_KINDS");
+  };
   const tools = listed("HAND_WRITTEN_CHAT_TOOLS");
   if (tools?.type !== "ObjectExpression") {
     return unreadable("HAND_WRITTEN_CHAT_TOOLS");
   }
   return [
-    ...strings("NOT_YET_OWNED_KINDS").map((kind) => `kind:${kind}`),
+    ...[...strings("NOT_YET_OWNED_KINDS"), ...ownPathKinds()].map(
+      (kind) => `kind:${kind}`,
+    ),
     ...strings("CLOUD_ONLY_DECISIONS").map((id) => `decision:${id}`),
     ...tools.properties.flatMap((property) => {
       const tool =
@@ -3231,6 +3261,7 @@ const countLocalRunBacklog: RepoCounter = (tree) => {
     present
       ? readSource(tree, LOCAL_RUN_BACKLOG_REL)
       : readFileSync(path.join(REPO_ROOT, LOCAL_RUN_BACKLOG_REL), "utf-8"),
+    tree.role,
   );
   const files = Object.fromEntries(
     names.map((name) => [`${LOCAL_RUN_BACKLOG_REL}#${name}`, 1]),
@@ -6604,6 +6635,7 @@ const EXPECTED_NAMED_FIXTURE_SUPPRESSIONS = {
   "no-awaited-builder-union/no-awaited-builder-union": 0,
   "require-exhaustive-panic/require-exhaustive-panic": 0,
   "no-vacuous-throw-assertion/no-vacuous-throw-assertion": 0,
+  "no-source-text-assertion/no-source-text-assertion": 0,
   "no-internal-module-mock/no-internal-module-mock": 0,
   "no-asserted-transaction/no-asserted-transaction": 0,
 } as const satisfies Record<TrackedRule, number>;
@@ -8050,7 +8082,7 @@ const runSelfTest = (): number => {
     writeFixture(
       root,
       LOCAL_RUN_BACKLOG_REL,
-      "export const NOT_YET_OWNED_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+      "export const NOT_YET_OWNED_KINDS = [] as const; export const OWN_PATH_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
     );
     writeFixture(
       root,

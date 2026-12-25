@@ -11,8 +11,8 @@ import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { deleteInvoiceAsAllowed } from "@/api/lib/billing/invoice-removal";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
@@ -93,11 +93,7 @@ const deleteInvoice = createSafeHandler(
         }),
     );
     // A record this caller cannot see may still reference the invoice.
-    if (
-      result.isErr() &&
-      DatabaseError.is(result.error) &&
-      result.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
-    ) {
+    if (result.isErr() && isRowStillReferenced(result.error)) {
       return Result.err(
         new HandlerError({
           status: 409,

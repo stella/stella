@@ -642,6 +642,38 @@ const mountCaseLawScope = async () => {
   });
 };
 
+test("typing on a row of the empty screen goes on in the search field", async () => {
+  await mount();
+  const input = testing.screen.getByRole("combobox", {
+    name: messages.common.search,
+  });
+  const press = async (key: string, modifiers = {}) => {
+    await testing.act(async () => {
+      testing.fireEvent.keyDown(document.activeElement ?? document.body, {
+        key,
+        ...modifiers,
+      });
+    });
+  };
+  const isOnRow = () =>
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.dataset["searchEmptyRow"] !== undefined;
+  await testing.act(async () => input.focus());
+
+  for (const typed of ["x", "ř", "Dead", "Backspace"]) {
+    await press("ArrowDown");
+    expect(isOnRow()).toBe(true);
+    await press(typed);
+    expect(document.activeElement === input).toBe(true);
+  }
+
+  await press("ArrowDown");
+  await press(" ");
+  await press("c", { ctrlKey: true });
+  await press("Shift");
+  expect(isOnRow()).toBe(true);
+});
+
 test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
   await mountCaseLawScope();
   expect(

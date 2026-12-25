@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Organizar arquivos",
       "actionSelected": "Organizar selecionado ({count, number})",
-      "aiUnavailable": "Não foi possível gerar sugestões de IA. Verifique a configuração de IA e tente novamente.",
       "apply": "Aplicar alterações",
       "applying": "Reorganizando arquivos…",
       "collapseFolder": "Recolher pasta",
@@ -1109,6 +1108,7 @@
       "addingMember": "Adicionando o membro…",
       "alreadyOnMatter": "Já está neste caso",
       "noMembersFound": "Nenhum membro encontrado",
+      "noOneLeftToAdd": "Não há mais ninguém na sua organização para adicionar.",
       "removeMemberConfirm": "Remover este membro do caso?",
       "selectMemberToAdd": "Selecione um membro para adicionar."
     },

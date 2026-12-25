@@ -279,11 +279,6 @@ describe("delete-version chain-of-custody guard", () => {
         reason:
           "A move clears the codes it just read and locked FOR UPDATE, tombstoned versions included, because each code travels with its version; it touches verificationCode only.",
       },
-      "lib/entity-versions/compute-version-diff.ts": {
-        anchor: "diffWordsAdded",
-        reason:
-          "Derived diff-stats cache write on a freshly-finalized version; landing on a concurrently-tombstoned row is harmless because tombstoned versions are never read.",
-      },
     };
 
     const offenders: string[] = [];
@@ -317,26 +312,86 @@ describe("delete-version chain-of-custody guard", () => {
     expect(stale).toEqual([]);
   });
 
+  test("every entityVersions UPDATE holds its document first", () => {
+    // Locks follow document, then version. An UPDATE locks the version row
+    // before its feature gate trigger shares the document, so a transaction
+    // that updates a version without holding the document deadlocks with one
+    // that holds the document and needs the version. Derived values and notes
+    // go through `updateEntityVersion`; the other writers are listed with the
+    // document lock their transaction takes, and `lockedIn` when a caller
+    // takes it. Add a writer to the owner, not to this list.
+    const WRITERS: Record<
+      string,
+      { documentLock: string; lockedIn?: string; updates: number }
+    > = {
+      "handlers/entities/version-annotation.ts": {
+        documentLock: "withAggregateRowQuery({",
+        updates: 1,
+      },
+      "handlers/entities/versions/delete.ts": {
+        documentLock: "const lockedEntity = ",
+        updates: 1,
+      },
+      "lib/email/correspondence/create.ts": {
+        documentLock: 'aggregate: "entity"',
+        updates: 1,
+      },
+      "lib/entity-versions/insert-entity-version.ts": {
+        documentLock: "await validateMoveSource({",
+        lockedIn: "handlers/entities/copy-utils.ts",
+        updates: 2,
+      },
+      "lib/entity-versions/update-entity-version.ts": {
+        documentLock: "withAggregateLock({",
+        updates: 1,
+      },
+    };
+    const VERSION_UPDATE =
+      /\.update\(\s*entityVersions\s*\)|UPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:\$\{entityVersions\}|"?entity_versions\b"?)/giu;
+
+    const writers: Record<string, number> = {};
+    const unlocked: string[] = [];
+    for (const file of collectSourceFiles(API_SRC)) {
+      const source = readFileSync(file, "utf-8");
+      const updates = [...source.matchAll(VERSION_UPDATE)];
+      const first = updates.at(0);
+      if (first === undefined) {
+        continue;
+      }
+      const rel = repoRelativePath(API_SRC, file);
+      writers[rel] = updates.length;
+      const writer = WRITERS[rel];
+      if (writer === undefined) {
+        continue;
+      }
+      const lockedAt =
+        writer.lockedIn === undefined
+          ? source.slice(0, first.index).indexOf(writer.documentLock)
+          : readFileSync(
+              nodePath.join(API_SRC, writer.lockedIn),
+              "utf-8",
+            ).indexOf(writer.documentLock);
+      if (lockedAt === -1) {
+        unlocked.push(rel);
+      }
+    }
+
+    expect(writers).toEqual(
+      Object.fromEntries(
+        Object.entries(WRITERS).map(([file, { updates }]) => [file, updates]),
+      ),
+    );
+    expect(unlocked).toEqual([]);
+  });
+
   test("version writers allocate via MAX(all), never a backward-movable pointer", () => {
     // Class guard: "allocator derived from a pointer that can move backwards".
     // Deriving the next number from current/base version + 1 reuses a
     // tombstoned latest version's number after a delete promotes
     // currentVersionId backward, and entity_versions_entity_number_uidx then
     // rejects the duplicate number. Every writer must allocate via
-    // nextEntityVersionNumber (MAX over ALL versions, including tombstoned).
-    const utils = readFileSync(
-      nodePath.join(API_SRC, "lib/entity-versions/version-utils.ts"),
-      "utf-8",
-    );
-    const allocator = utils.slice(
-      utils.indexOf("export const nextEntityVersionNumber"),
-      utils.indexOf("export const buildVersionStamp"),
-    );
-    // The allocator counts tombstoned versions: MAX(versionNumber) with no
-    // deletedAt predicate.
-    expect(allocator).toContain("max(entityVersions.versionNumber)");
-    expect(allocator).not.toContain("deletedAt");
-
+    // nextEntityVersionNumber (MAX over ALL versions, including tombstoned);
+    // delete.db.test.ts shows that it counts a withdrawn version.
     // No production code allocates a version number from a movable pointer + 1.
     const offenders = collectSourceFiles(API_SRC).filter((file) =>
       readFileSync(file, "utf-8").includes("versionNumber + 1"),

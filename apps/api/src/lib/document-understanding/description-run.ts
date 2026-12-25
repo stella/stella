@@ -21,12 +21,19 @@ import {
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  type ActionPlaceDeps,
+  type CallCloudOptions,
+  refusalBeforeStart,
+} from "@/api/lib/ai-execution/action-place";
+import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
 import {
   customerCompletionDeps,
   generateCustomerObject,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -50,6 +57,7 @@ import { readDocumentUnderstandingRecords } from "@/api/lib/document-understandi
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { isCurrentStructureSource } from "@/api/lib/document-understanding/structure-run";
 import { isTextReadingUnfinished } from "@/api/lib/document-understanding/text-reading";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
@@ -80,8 +88,10 @@ export type DescriptionRunOutcome =
   | { type: "source_superseded" }
   /** No member asked, or the member who asked can no longer read the file. */
   | { type: "no_actor" }
-  /** The organization's AI settings do not let this member use AI now. */
+  /** Neither a cloud model nor the member's computer describes it now. */
   | { type: "ai_unavailable" }
+  /** The member's computer has no place free for a description yet. */
+  | { type: "computer_busy" }
   /** The action allowance's period is exhausted until `until`. */
   | { type: "period_exhausted"; until: Date }
   /** The action is switched off; the run waits without using an attempt. */
@@ -93,8 +103,9 @@ export type DescriptionRunOutcome =
   | { type: "text_pending" };
 
 /**
- * The organization's stored AI settings could not be read. Unlike a member
- * whose settings do not allow AI, this fails the attempt, which retries.
+ * The organization's stored AI settings could not be read and no computer
+ * describes the file instead. Unlike a member whose settings do not allow AI,
+ * this fails the attempt, which retries.
  */
 class DescriptionSettingsUnreadableError extends TaggedError(
   "DescriptionSettingsUnreadableError",
@@ -147,7 +158,9 @@ const describeThroughOwner = async (
 
 export type DescriptionRunDependencies = {
   createAdmitter: typeof createModelActionAdmitter;
-  loadAISettings: typeof loadOrgAISettings;
+  loadAISettings: typeof loadOrgSettingsForAuth;
+  /** What the decision where the description runs reads. */
+  placeDeps: (safeDb: SafeDb) => ActionPlaceDeps;
   describe: typeof describeThroughOwner;
   recordDescription: typeof recordDocumentDescription;
   /** The row-security database the member's handles run on; the API's own by default. */
@@ -156,7 +169,8 @@ export type DescriptionRunDependencies = {
 
 const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
   createAdmitter: createModelActionAdmitter,
-  loadAISettings: loadOrgAISettings,
+  loadAISettings: loadOrgSettingsForAuth,
+  placeDeps: actionPlaceDeps,
   describe: describeThroughOwner,
   recordDescription: recordDocumentDescription,
 };
@@ -232,6 +246,55 @@ const resolveMeteringMember = async (
   return metered ? brandPersistedUserId(metered.userId) : null;
 };
 
+type UnavailableRunOptions = {
+  placeDeps: ActionPlaceDeps;
+  cloud: CallCloudOptions;
+  organizationId: SafeId<"organization">;
+  /** Null for a run no member asked for, which takes nobody's computer. */
+  userId: SafeId<"user"> | null;
+};
+
+/**
+ * What a run comes to that nothing can describe now; null when a cloud model
+ * or the member's computer can. Read before the run is admitted, so that one
+ * nothing takes draws no action.
+ */
+const unavailableRun = async ({
+  placeDeps,
+  cloud,
+  organizationId,
+  userId,
+}: UnavailableRunOptions): Promise<Result<
+  DescriptionRunOutcome,
+  DescriptionRunError
+> | null> => {
+  const refusal = await refusalBeforeStart(
+    { ...placeDeps, session: null },
+    { ...cloud, actionKind: "documents.describe", organizationId, userId },
+  );
+  if (refusal === null) {
+    return null;
+  }
+  if (refusal.reason.type === "busy") {
+    return Result.ok({ type: "computer_busy" });
+  }
+  // Read again on the next attempt: nothing is known of the settings, or of
+  // the member's computers.
+  if (
+    cloud.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable ||
+    refusal.reason.type === "policy_unreadable" ||
+    refusal.reason.type === "computers_unreadable"
+  ) {
+    return Result.err(
+      new DescriptionSettingsUnreadableError({
+        message: refusal.message,
+        cause: refusal,
+      }),
+    );
+  }
+  return Result.ok({ type: "ai_unavailable" });
+};
+
 /** A file with no stored text: described as unread, with no model call. */
 const unreadDescription = (textChars: number): DocumentDescription => ({
   summary: "",
@@ -246,6 +309,10 @@ const unreadDescription = (textChars: number): DocumentDescription => ({
   },
   execution: null,
 });
+
+/** Another run took the last place on the member's computer. */
+const isComputerBusy = (error: unknown): boolean =>
+  error instanceof ActionUnavailableError && error.reason.type === "busy";
 
 export const executeDescriptionRun = async ({
   database,
@@ -278,7 +345,6 @@ export const executeDescriptionRun = async ({
   // A member who asked is the acting member; a prefetched description has
   // none, so the owner answers it from the cloud, and the matter member who
   // owns the file most closely is the one it is metered as.
-  const actingMember = run.requestedBy !== null;
   const userId =
     run.requestedBy === null
       ? await resolveMeteringMember(database, run)
@@ -306,24 +372,26 @@ export const executeDescriptionRun = async ({
   if (settings === null) {
     return Result.ok({ type: "no_actor" });
   }
-  if (Result.isError(settings)) {
-    const { error } = settings;
-    switch (error.status) {
-      case 403:
-        return Result.ok({ type: "ai_unavailable" });
-      case 503:
-        return Result.err(
-          new DescriptionSettingsUnreadableError({
-            message: error.message,
-            cause: error,
-          }),
-        );
-      default:
-        error.status satisfies never;
-        return panic("Unknown AI settings refusal");
-    }
+  const { orgAIConfig, orgAIConfigStatus, managedAIResidency } =
+    aiWorkSettings(settings);
+  const writeSafeDb = createRootSafeDb(pinned, dependencies.rlsDatabase);
+  const cloud = {
+    dataClass: "customer",
+    orgAIConfig,
+    orgAIConfigStatus,
+    storedChat: null,
+    task: "chat",
+  } as const;
+  const actingUserId = run.requestedBy === null ? null : userId;
+  const unavailable = await unavailableRun({
+    placeDeps: dependencies.placeDeps(writeSafeDb),
+    cloud,
+    organizationId: run.organizationId,
+    userId: actingUserId,
+  });
+  if (unavailable !== null) {
+    return unavailable;
   }
-  const { orgAIConfig, managedAIResidency } = settings.value;
   const target = {
     entityVersionId: run.entityVersionId,
     fieldId: run.fieldId,
@@ -359,26 +427,23 @@ export const executeDescriptionRun = async ({
     documentTypes: types,
   });
   const writeDb = createRootScopedDb(pinned, dependencies.rlsDatabase);
-  const writeSafeDb = createRootSafeDb(pinned, dependencies.rlsDatabase);
   const admitted = await dependencies.createAdmitter({
     organizationId: run.organizationId,
     userId,
     organizationStateDb: writeDb,
     actionKind: "documents.describe",
+    // The run asks again later and draws its action then.
+    notStarted: isComputerBusy,
   })(
     async ({ admission }) =>
       await dependencies.describe(
         {
+          ...cloud,
           userId,
-          dataClass: "customer",
-          task: "chat",
           organizationId: run.organizationId,
           // With no acting member, the owner sends the action to the cloud.
-          admission: actingMember ? admission : { ...admission, userId: null },
+          admission: { ...admission, userId: actingUserId },
           tenantWorkspaceIds: [run.workspaceId],
-          orgAIConfig,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-          storedChat: null,
           managedAIResidency,
           analytics: createTanStackAIAnalyticsCallbacks({
             dataClass: "customer",
@@ -429,6 +494,9 @@ export const executeDescriptionRun = async ({
     }
     if (ActionAdmissionError.is(error) && error.reason === "feature_disabled") {
       return Result.ok({ type: "switched_off" });
+    }
+    if (isComputerBusy(error)) {
+      return Result.ok({ type: "computer_busy" });
     }
     // Any other refusal or a failed generation fails the attempt, which
     // retries like any other failure.
