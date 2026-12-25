@@ -204,6 +204,10 @@ export const TABLE_RETENTION = {
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
   },
+  document_citations: {
+    boundedBy:
+      "One set of citation occurrences per indexed document, replaced on reindex and cascade-deleted with its source version, document or matter.",
+  },
   document_understanding_records: {
     boundedBy:
       "At most one record per file field of an entity version; cascade-deleted with the version, field, matter and organization.",

@@ -81,6 +81,8 @@ const BASIS_SHAPES = {
   "zero-length-window": ["zero-length"],
   reversed: ["reversed"],
   "missing-start": ["missing-start"],
+  // Ended on a day the publisher does not state, so no bound closes it.
+  "missing-end": ["open"],
   // The publisher closes the version the day before it opens, because the
   // next one opens that day instead.
   "replaced-same-day": ["zero-length"],

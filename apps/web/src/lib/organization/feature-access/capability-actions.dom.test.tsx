@@ -93,7 +93,10 @@ test("confirmed capability and role observations survive failed background refre
     });
   }
   const Probe = () => {
-    const capabilities = useActionCapabilities("ai");
+    const capabilities = useActionCapabilities({
+      capability: "ai",
+      actionKind: "versions.summarize",
+    });
     return (
       <span>
         {capabilities.role}:{capabilities.capabilities.ai.type}
@@ -238,7 +241,10 @@ test("an unavailable flex control keeps its layout and remains explanatory", asy
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ActionCapabilitiesProvider value={value}>
           <div className="flex" data-testid="flex-parent">
-            <CapabilityAction action={{ capability: "ai" }} surface="control">
+            <CapabilityAction
+              action={{ capability: "ai", actionKind: "versions.summarize" }}
+              surface="control"
+            >
               {(capabilityProps) => (
                 <Button
                   render={

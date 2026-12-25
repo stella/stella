@@ -64,7 +64,10 @@ type PlaybookListProps = {
 const CheckContractButton = ({ onCheck }: { onCheck: () => void }) => {
   const t = useTranslations();
   return (
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "chat.send" }}
+      surface="control"
+    >
       {(capabilityProps) => (
         <Button
           onClick={onCheck}

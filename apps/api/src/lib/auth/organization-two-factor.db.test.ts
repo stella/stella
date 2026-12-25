@@ -42,7 +42,6 @@ import { routes } from "@/api/http/route";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import {
   getAuth,
-  readActiveOrganizationTwoFactorAccess,
   resolveUserRealtimeAuthorization,
   resolveWorkspaceRealtimeAudience,
 } from "@/api/lib/auth";
@@ -88,6 +87,7 @@ import {
   verifiedClaims,
 } from "@/api/tests/helpers/sso-identity-provider";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+import { readTwoFactorAccessOf } from "@/api/tests/helpers/two-factor-access";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -429,12 +429,7 @@ describe("an organization's two-factor requirement", () => {
         { sessionIds: [sessionId], workspaceId: matterId },
         testDb,
       );
-      const access = (
-        await readActiveOrganizationTwoFactorAccess({
-          headers: browser.headers(),
-          responseHeaders: {},
-        })
-      ).unwrap();
+      const access = await readTwoFactorAccessOf(browser.headers());
       return {
         memberRoute: memberRoute.status,
         organizationMembers: organizationMembers.status,
@@ -1098,14 +1093,9 @@ describe("an organization's two-factor requirement", () => {
     expect(await sessionIdOf(lostSession)).toBeNull();
     const again = await signInHuman(lost.email);
     await again.setActiveOrganization(organization.id);
-    expect(
-      (
-        await readActiveOrganizationTwoFactorAccess({
-          headers: again.headers(),
-          responseHeaders: {},
-        })
-      ).unwrap().status,
-    ).toBe(TWO_FACTOR_ACCESS_STATUS.setupRequired);
+    expect((await readTwoFactorAccessOf(again.headers())).status).toBe(
+      TWO_FACTOR_ACCESS_STATUS.setupRequired,
+    );
   });
 
   test("records a refusal the server's own work met as that work, with the member accountable", async () => {

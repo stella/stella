@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, onTestFinished, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareResult } from "@stll/folio-core";
@@ -10,7 +10,6 @@ import type {
 } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
 import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
@@ -597,8 +596,6 @@ describe("compare_documents uploads source", () => {
 
   // timeout: both text pages launch an isolated DOCX parser.
   test("pages uploaded comparison text through the delivered redline", async () => {
-    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-    onTestFinished(() => resetWorkAdmissionForTesting());
     const first = "a".repeat(20_000);
     const rest = "Revised term.";
     const bytes = await minimalDocx(

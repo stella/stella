@@ -19,7 +19,6 @@ import type { LegislationListValidity } from "@stll/api-contract/legislation-sta
 import { STATUTE_COLUMN_IDS } from "@stll/api-contract/public-law-table";
 import type { StatuteColumnId } from "@stll/api-contract/public-law-table";
 import { shownStatuteCitationCount } from "@stll/api-contract/statute-citation-tracking";
-import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { STATUTE_LIST_SORT_KEY_KINDS } from "@stll/api-contract/statute-list-sort";
 import type { StatuteListSortKey } from "@stll/api-contract/statute-list-sort";
 import { BidiText } from "@stll/ui/bidi-text";
@@ -35,7 +34,10 @@ import type { PublicLawTableLayoutUpdate } from "@/components/public-law-table/p
 import { UNORDERED_COLUMN } from "@/components/workspaces/properties/sort-property.logic";
 import type { SortDirectionOffers } from "@/components/workspaces/properties/sort-property.logic";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
-import { HighlightedText } from "@/components/workspaces/table/find-highlight";
+import {
+  HighlightedStandIn,
+  HighlightedText,
+} from "@/components/workspaces/table/find-highlight";
 import type { TableFindHighlight } from "@/components/workspaces/table/find-highlight";
 import { MetadataPopover } from "@/components/workspaces/table/metadata-popover";
 import type { TableRowHost } from "@/components/workspaces/table/row-host";
@@ -64,6 +66,7 @@ import {
   STATUTE_COLUMN_SORT_KEYS,
   STATUTE_VALIDITY_LABEL_KEYS,
 } from "@/features/statutes/statute-columns.logic";
+import { statuteActLines } from "@/features/statutes/statute-find.logic";
 import { statuteTabId } from "@/features/statutes/statute-inspector.logic";
 import { statuteTableSorting } from "@/features/statutes/statute-order.logic";
 import type { StatuteColumnOrder } from "@/features/statutes/statute-order.logic";
@@ -332,17 +335,14 @@ const StatuteCell = ({
 };
 
 /**
- * The row's identity: the act's number as its gazette prints it, then its
- * name. A plain click opens the act beside the list, as the row does; every
- * browser navigation gesture follows the link to the act's page.
+ * The row's identity: the act's name, which is what readers look for, then
+ * its number's badge. An act without a name leads with its number. A plain
+ * click opens the act beside the list, as the row does; every browser
+ * navigation gesture follows the link to the act's page.
  */
 const StatuteActCell = ({ statute }: { statute: StatuteListItem }) => {
   const openStatute = useOpenStatuteTab();
-  const {
-    subject: name,
-    identity: number,
-    text,
-  } = statuteDisplayLabel(statute);
+  const { title, number } = statuteActLines(statute);
 
   return (
     <Link
@@ -350,31 +350,22 @@ const StatuteActCell = ({ statute }: { statute: StatuteListItem }) => {
       onClick={openStatute.onLinkClick(statute)}
       {...statuteListLinkTarget(statute)}
     >
-      <DocumentIdentityBadge
-        identity={statuteDocumentIdentity(statute.eli)}
-        title={text}
-      />
+      <TruncatedText
+        className="text-foreground font-medium wrap-break-word whitespace-normal group-hover/act:underline"
+        lines={2}
+        render={<BidiText as="span" />}
+      >
+        <HighlightedText columnId="act" text={title} />
+      </TruncatedText>
       {number !== null && (
-        <BidiText
-          as="span"
-          className="text-foreground block font-medium whitespace-normal group-hover/act:underline"
-        >
-          <HighlightedText columnId="act" text={number} />
-        </BidiText>
-      )}
-      {name !== null && (
-        <TruncatedText
-          className={cn(
-            "wrap-break-word whitespace-normal",
-            number === null
-              ? "text-foreground font-medium group-hover/act:underline"
-              : "text-muted-foreground text-xs",
-          )}
-          lines={2}
-          render={<BidiText as="span" />}
-        >
-          <HighlightedText columnId="act" text={name} />
-        </TruncatedText>
+        <span className="text-muted-foreground block">
+          <HighlightedStandIn columnId="act" text={number}>
+            <DocumentIdentityBadge
+              identity={statuteDocumentIdentity(statute.eli)}
+              title={number}
+            />
+          </HighlightedStandIn>
+        </span>
       )}
     </Link>
   );

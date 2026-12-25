@@ -143,6 +143,8 @@ const FAILURE_MEASURE_KEYS = [
   "astHeadMatterOrder",
   "astInlineType",
   "parserVersion",
+  // Parts of one file passed over for the same reason.
+  "skippedParts",
 ] as const;
 
 type FailureMeasureKey = (typeof FAILURE_MEASURE_KEYS)[number];

@@ -107,6 +107,11 @@ test("every decision reference without a foreign key has a row-removal dispositi
   expect(references.filter((name) => !declared.has(name))).toEqual([]);
 });
 
+test("document citations retain the matter's reference after a decision is removed", () => {
+  expect(dispositionOf("document_citations")).toBe("kept");
+  expect(WITHDRAWN_COPY_REGISTRY.documentCitations.fields).toEqual({});
+});
+
 test("every store the erasure keeps has a row-removal disposition", () => {
   const kept = Object.entries(CASE_LAW_REMOVAL_STORES)
     .filter(([, store]) => store.type === "tombstone")

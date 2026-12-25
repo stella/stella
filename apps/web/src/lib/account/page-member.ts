@@ -1,7 +1,4 @@
-export type PageMember = {
-  readonly userId: string;
-  readonly organizationId: string | null;
-};
+import type { PageMember } from "@stll/api-contract/page-member";
 
 // The member this page last read. A session read that finds nobody leaves it:
 // the page may still hold what that member typed. A visitor who never signed
