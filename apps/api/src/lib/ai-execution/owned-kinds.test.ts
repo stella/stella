@@ -59,6 +59,8 @@ const SHARED_CALL_SITES: Readonly<
   "email.ask": ["handlers/ai/email-generation.ts"],
   "email.draft-reply": ["handlers/ai/email-generation.ts"],
   "email.summarize": ["handlers/ai/email-generation.ts"],
+  "report-export.background": ["lib/docx/ai-field-generator.ts"],
+  "templates.fill": ["lib/docx/ai-field-generator.ts"],
   "templates.suggest-fields": ["lib/templates/suggest-template-fields.ts"],
   "properties.suggest-prompt": ["lib/properties/column-prompt-suggestion.ts"],
   "versions.summarize": ["lib/ai-change-summary.ts"],
