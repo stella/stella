@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-tool-catalogue",
+    "file": "apps/web/src/features/knowledge/public/tools/contribute.logic.ts",
+    "search": "    author: form.author,",
+    "replace": "    author: form.name,",
+    "expect": "the proposal carries what the person typed"
+  },
+  {
+    "tag": "@core-tool-catalogue",
+    "file": "apps/web/src/features/knowledge/public/tools/add-to-stella.tsx",
+    "search": "    setAuthRedirectTo(publicToolInstallPath(entry.slug));",
+    "replace": "    setAuthRedirectTo(\"/chat\");",
+    "expect": "signing in leads back to the tool"
+  },
+  {
+    "tag": "@core-tool-catalogue",
+    "file": "apps/web/src/lib/catalogue-install.ts",
+    "search": ".patch({ enabled: true });",
+    "replace": ".patch({ enabled: false });",
+    "expect": "the organization has the tool"
+  },
+  {
+    "tag": "@core-tool-catalogue",
+    "file": "apps/web/src/features/knowledge/public/tools/add-to-stella.logic.ts",
+    "search": "  if (!canInstall) {\n    return { type: \"forbidden\" };\n  }\n",
+    "replace": "",
+    "expect": "a colleague cannot add tools for everybody"
+  },
+  {
+    "tag": "@core-tool-catalogue",
+    "file": "apps/web/src/routes/mcp.oauth-callback.tsx",
+    "search": "  status: v.optional(v.picklist([\"connected\", \"error\"]), \"error\"),",
+    "replace": "  status: v.pipe(\n    v.optional(v.string()),\n    v.transform((): \"connected\" | \"error\" => \"connected\"),\n  ),",
+    "expect": "the person learns that nothing was connected"
+  }
+]
