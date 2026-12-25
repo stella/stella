@@ -93,3 +93,51 @@ test.each(["２０２６", "データ", "人々", "①②"])(
     expect(letters).not.toContain(LETTER_ON_PAGE.ABSENT);
   },
 );
+
+describe("a letter alone in slanted or turned print", () => {
+  const cases = ["i", "l", "a", "v", "I", "1"].flatMap((letter) =>
+    [
+      { rotate: 0, slant: 0 },
+      { rotate: 0, slant: 0.2126 },
+      { rotate: 0, slant: 0.35 },
+      { rotate: 0, slant: -0.2126 },
+      { rotate: 45, slant: 0 },
+      { rotate: 90, slant: 0.2126 },
+    ].map((lean) => ({ letter, ...lean })),
+  );
+
+  test.each(cases)(
+    "$letter at slant $slant and turn $rotate is shown",
+    ({ letter, ...lean }) => {
+      const { chars, letters, unsure } = judged((page) => {
+        page.drawText(letter, { x: 200, y: 400, size: 12, ...lean });
+      });
+      expect(letters[chars.indexOf(letter)]).toBe(LETTER_ON_PAGE.SHOWN);
+      expect(unsure).toBe(0);
+    },
+  );
+
+  test("the letters of a slanted word are shown", () => {
+    const { letters, unsure } = judged((page) => {
+      page.drawText("fill it in, will i", {
+        x: 72,
+        y: 700,
+        size: 11,
+        slant: 0.2126,
+      });
+    });
+    expect(new Set(letters)).toEqual(new Set([LETTER_ON_PAGE.SHOWN]));
+    expect(unsure).toBe(0);
+  });
+
+  test.each([0, 0.2126])(
+    "a letter at slant %p is not shown with most of it covered",
+    (slant) => {
+      const { chars, letters } = judged((page) => {
+        page.drawText("I", { x: 200, y: 400, size: 24, slant });
+        page.drawRectangle({ x: 190, y: 407, width: 40, height: 20, gray: 1 });
+      });
+      expect(letters[chars.indexOf("I")]).not.toBe(LETTER_ON_PAGE.SHOWN);
+    },
+  );
+});
