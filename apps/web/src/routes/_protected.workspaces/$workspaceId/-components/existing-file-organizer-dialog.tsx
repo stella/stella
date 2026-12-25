@@ -1839,10 +1839,10 @@ const ensureFolders = async ({
           name: segment,
           parentId: parentSafeId,
         } as const,
-        send: async (body, request) =>
+        send: async (body) =>
           api
             .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .put(body, request),
+            .put(body),
       });
 
       const newEntityId: string = unwrapApiResponse(response).entityId;

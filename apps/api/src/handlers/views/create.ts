@@ -44,7 +44,6 @@ import {
 
 const config = {
   effect: "write",
-  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Add a view (a tab) to a matter with a name and a layout. Duplicate " +

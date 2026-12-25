@@ -2150,17 +2150,10 @@ export const TemplateForm = ({
                 parentId: toSafeId<"entity">(parentId),
               }),
             },
-            send: async (body, replay) =>
+            send: async (body) =>
               await invokeCapability(
                 "templates.fills.create",
-                async (request) =>
-                  fillTo({ workspaceId }).post(body, {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key": replay.headers["Idempotency-Key"],
-                      ...request.headers,
-                    },
-                  }),
+                async (request) => fillTo({ workspaceId }).post(body, request),
               ),
           }),
         );

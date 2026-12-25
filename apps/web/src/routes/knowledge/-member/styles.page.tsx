@@ -398,15 +398,9 @@ const StyleSetFormDialog = ({
         await idempotentSubmit.run({
           operation: JSON.stringify(['api["style-sets"]']),
           body: source,
-          send: async (body, replay) =>
+          send: async (body) =>
             await invokeCapability("style-sets.create", async (capability) =>
-              api["style-sets"].put(body, {
-                ...capability,
-                headers: {
-                  "Idempotency-Key": replay.headers["Idempotency-Key"],
-                  ...capability.headers,
-                },
-              }),
+              api["style-sets"].put(body, capability),
             ),
         }),
       ),

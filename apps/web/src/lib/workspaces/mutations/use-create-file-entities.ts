@@ -1,10 +1,6 @@
 import { useState } from "react";
 
-import {
-  useMutation,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -39,7 +35,7 @@ import {
   resolveExactDuplicates,
 } from "@/lib/files/exact-duplicate-queries";
 import { useExactDuplicateUploadStore } from "@/lib/files/exact-duplicate-upload-store";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
 import { UploadQueue } from "@/lib/upload-queue";
 import type { CreateFileEntitiesInput } from "@/lib/workspaces/mutations/create-file-entities-input.logic";
@@ -66,10 +62,7 @@ import {
   type FileEntityUploadGrant,
 } from "@/lib/workspaces/mutations/file-entity-upload.logic";
 import { showUploadFailureToast } from "@/lib/workspaces/mutations/upload-failure-toast";
-import {
-  propertiesKeys,
-  propertiesOptions,
-} from "@/lib/workspaces/queries/properties";
+import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 
 type UploadResult = {
   entityId: string;
@@ -83,7 +76,6 @@ type PreparedFileEntityUpload = FileEntityUploadGrant & {
 };
 
 type PrepareFolderTreeUploadOptions = {
-  submit: ReturnType<typeof useIdempotentSubmit>;
   workspaceId: string;
   parentId: string | null;
   propertyId: string | null;
@@ -97,7 +89,6 @@ type PreparedFolderTreeUpload = {
 };
 
 const prepareFolderTreeUpload = async ({
-  submit,
   workspaceId,
   parentId,
   propertyId,
@@ -119,16 +110,11 @@ const prepareFolderTreeUpload = async ({
     workspaceId: toSafeId<"workspace">(workspaceId),
   });
 
-  const response = await submit.run({
-    operation: `upload-tree:${workspaceId}`,
-    body: {
-      propertyId: propertyId ? toSafeId<"property">(propertyId) : null,
-      parentId: parentId === null ? null : toSafeId<"entity">(parentId),
-      directories: plan.directories,
-      files,
-    },
-    send: async (body, request) =>
-      uploadsApi["entity-create"].tree.post(body, request),
+  const response = await uploadsApi["entity-create"].tree.post({
+    propertyId: propertyId ? toSafeId<"property">(propertyId) : null,
+    parentId: parentId === null ? null : toSafeId<"entity">(parentId),
+    directories: plan.directories,
+    files,
   });
 
   if (response.error) {
@@ -157,27 +143,16 @@ const prepareFolderTreeUpload = async ({
     });
   }
 
-  const folderIdByKey = new Map<string, string>();
-  for (const { key, entityId } of response.data.directories) {
-    folderIdByKey.set(key, entityId);
+  if (preparedUploadByFile.size !== reservable.length) {
+    throw new ClientOperationError({
+      action: "prepare-dropped-folder-upload",
+      message: "Prepared upload response did not include every file",
+    });
   }
 
-  // The answer to a repeated request names the folders alone, so every file
-  // knows its folder and one without a reservation reserves its own upload.
   const parentIdByFile = new Map<File, string | null>();
-  for (const { file, parentKey } of plan.files) {
-    if (parentKey === null) {
-      parentIdByFile.set(file, parentId);
-      continue;
-    }
-    const folderId = folderIdByKey.get(parentKey);
-    if (folderId === undefined) {
-      throw new ClientOperationError({
-        action: "prepare-dropped-folder-upload",
-        message: "Prepared upload response did not include every folder",
-      });
-    }
-    parentIdByFile.set(file, folderId);
+  for (const [file, preparedUpload] of preparedUploadByFile) {
+    parentIdByFile.set(file, preparedUpload.parentId);
   }
 
   return {
@@ -791,7 +766,6 @@ export const useCreateFileEntities = (workspaceId: string) => {
   const askAboutReferencedFiles = useDocumentReferenceUploadStore(
     (store) => store.ask,
   );
-  const submit = useIdempotentSubmit();
   const [isCheckingFiles, whileCheckingFiles] = useCheckingFiles();
   const uploadAfterDuplicateCheck = useUploadAfterDuplicateCheck({
     workspaceId,
@@ -805,20 +779,11 @@ export const useCreateFileEntities = (workspaceId: string) => {
       return propertyId;
     }
 
-    const response = await submit.run({
-      operation: `file-column:${workspaceId}`,
-      body: { name: t("common.documents"), contentType: "file" } as const,
-      send: async (body, request) =>
-        api
-          .properties({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .put(body, request),
+    const response = await api.properties({ workspaceId }).put({
+      name: t("common.documents"),
+      contentType: "file",
     });
     propertyId = unwrapApiResponse(response).id;
-    // The next upload finds this column instead of adding another one, also
-    // when this upload stops after it.
-    await queryClient.invalidateQueries({
-      queryKey: propertiesKeys.all(workspaceId),
-    });
     return propertyId;
   };
 
@@ -838,7 +803,8 @@ export const useCreateFileEntities = (workspaceId: string) => {
     }
   };
 
-  const { isPending, mutate } = useMutation({
+  const { isPending, mutate } = useIdempotentMutation({
+    idempotencyScope: workspaceId,
     mutationFn: async (input: CreateFileEntitiesInput) => {
       const parentId = input.parentId ?? null;
 
@@ -848,7 +814,6 @@ export const useCreateFileEntities = (workspaceId: string) => {
           plan.files.length > 0 ? await ensureFileProperty() : null;
         const uploaded = await withActiveUpload(async () => {
           const preparedTree = await prepareFolderTreeUpload({
-            submit,
             workspaceId,
             parentId,
             propertyId,

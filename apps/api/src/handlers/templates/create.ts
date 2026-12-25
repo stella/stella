@@ -19,8 +19,6 @@ import {
   withDescription,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
-import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
@@ -45,7 +43,6 @@ type CreateTemplateProps = {
     categoryId?: SafeId<"templateCategory">;
   };
   recordAuditEvent: AuditRecorder;
-  requestReceipt: HandlerRequestReceipt | undefined;
 };
 
 const createTemplateHandler = async function* ({
@@ -54,7 +51,6 @@ const createTemplateHandler = async function* ({
   userId,
   body: { file, name, categoryId },
   recordAuditEvent,
-  requestReceipt,
 }: CreateTemplateProps): SafeHandlerGenerator<CreatedTemplate> {
   if (file.type !== DOCX_MIME_TYPE) {
     return Result.err(
@@ -76,15 +72,12 @@ const createTemplateHandler = async function* ({
     fileName: sanitizeFilename(file.name),
     categoryId,
     recordAuditEvent,
-    requestReceipt,
   });
 };
 
 const config = {
   effect: "write",
   contract: "patch",
-  // Storing the file is too long for one transaction.
-  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason:
@@ -113,24 +106,15 @@ const config = {
 
 const createTemplate = createSafeRootHandler(
   config,
-  async function* ({
-    safeDb,
-    session,
-    user,
-    body,
-    recordAuditEvent,
-    requestReceipt,
-  }) {
+  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
     return yield* createTemplateHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       userId: user.id,
       body,
       recordAuditEvent,
-      requestReceipt,
     });
   },
-  { authorize: authorizeOrganizationReplay },
 );
 
 export default createTemplate;

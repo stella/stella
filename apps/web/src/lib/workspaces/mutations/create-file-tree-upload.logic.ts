@@ -10,7 +10,6 @@ import { validateUploadFileSize } from "@/lib/files/upload-file-validation";
 const DIRECTORY_PATH_SEPARATOR = "\0";
 
 type DirectoryUploadStep = {
-  /** The folder's place in the plan; the reservation echoes it back. */
   key: string;
   name: string;
   parentKey: string | null;
@@ -26,7 +25,6 @@ export type DroppedFolderUploadPlan = {
   files: FileUploadPlacement[];
 };
 
-/** Names a path within the plan. It holds a NUL, so it is never sent. */
 const directoryPathKey = (pathSegments: readonly string[]): string =>
   pathSegments.join(DIRECTORY_PATH_SEPARATOR);
 
@@ -53,7 +51,7 @@ const assertValidFilePath = ({ pathSegments }: DroppedFileTreeFile): void => {
 };
 
 const addDirectoryPath = (
-  directoriesByPath: Map<string, DirectoryUploadStep>,
+  directoriesByKey: Map<string, DirectoryUploadStep>,
   pathSegments: readonly string[],
 ): DirectoryUploadStep | null => {
   let latest: DirectoryUploadStep | null = null;
@@ -66,19 +64,21 @@ const addDirectoryPath = (
     }
     assertValidPathSegment(name);
 
-    const path = directoryPathKey(prefix);
-    const existing = directoriesByPath.get(path);
+    const key = directoryPathKey(prefix);
+    const existing = directoriesByKey.get(key);
     if (existing) {
       latest = existing;
       continue;
     }
 
+    const parentSegments = prefix.slice(0, -1);
     const directory: DirectoryUploadStep = {
-      key: String(directoriesByPath.size),
+      key,
       name,
-      parentKey: latest?.key ?? null,
+      parentKey:
+        parentSegments.length > 0 ? directoryPathKey(parentSegments) : null,
     };
-    directoriesByPath.set(path, directory);
+    directoriesByKey.set(key, directory);
     latest = directory;
   }
 
@@ -88,17 +88,17 @@ const addDirectoryPath = (
 export const buildDroppedFolderUploadPlan = (
   tree: DroppedFileTree,
 ): DroppedFolderUploadPlan => {
-  const directoriesByPath = new Map<string, DirectoryUploadStep>();
+  const directoriesByKey = new Map<string, DirectoryUploadStep>();
 
   for (const directoryPath of tree.directoryPaths) {
-    addDirectoryPath(directoriesByPath, directoryPath);
+    addDirectoryPath(directoriesByKey, directoryPath);
   }
 
   const files: FileUploadPlacement[] = [];
   for (const droppedFile of tree.files) {
     assertValidFilePath(droppedFile);
     const parentPath = droppedFile.pathSegments.slice(0, -1);
-    const parent = addDirectoryPath(directoriesByPath, parentPath);
+    const parent = addDirectoryPath(directoriesByKey, parentPath);
     files.push({
       file: droppedFile.file,
       parentKey: parent?.key ?? null,
@@ -106,7 +106,7 @@ export const buildDroppedFolderUploadPlan = (
   }
 
   return {
-    directories: [...directoriesByPath.values()],
+    directories: [...directoriesByKey.values()],
     files,
   };
 };

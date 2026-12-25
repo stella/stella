@@ -27,7 +27,7 @@ import {
 type CreateViewVars = Omit<
   Parameters<ReturnType<typeof api.views>["put"]>[0],
   "id"
->;
+> & { id: string };
 
 export const useCreateView = (workspaceId: string) => {
   const analytics = useAnalytics();
@@ -35,18 +35,13 @@ export const useCreateView = (workspaceId: string) => {
 
   return useIdempotentMutation({
     idempotencyScope: workspaceId,
-    mutationFn: async (body: CreateViewVars, request) => {
+    mutationFn: async (body: CreateViewVars) => {
       const response = await api
         .views({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .put(
-          {
-            ...body,
-            // The view is named after its request, so a repeated request
-            // names the same view.
-            id: toSafeId<"workspaceView">(request.headers["Idempotency-Key"]),
-          },
-          request,
-        );
+        .put({
+          ...body,
+          id: toSafeId<"workspaceView">(body.id),
+        });
       return unwrapApiResponse(response);
     },
     onSuccess: async (_data, variables) => {

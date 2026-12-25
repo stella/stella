@@ -169,7 +169,6 @@ export const createEntitiesHandler = async function* ({
 
 const config = {
   effect: "write",
-  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Create an empty document, folder, or task in a matter (kind defaults to " +
