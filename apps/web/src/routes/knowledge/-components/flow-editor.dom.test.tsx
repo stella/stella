@@ -3,7 +3,10 @@ import { panic, Result } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { deferred } from "@stll/test-kit";
 
@@ -43,6 +46,12 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { flowDetailOptions } = await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { organizationResourceQueryActions, WORKSPACE_REALTIME_QUERY_ACTION } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { FlowEditor } = await import("./flow-editor");
 const { Route: WorkflowsRoute } = await import("../workflows");
 const originalFetch = globalThis.fetch;
@@ -737,6 +746,29 @@ for (const { operation } of [
     expect(f.saved).not.toHaveBeenCalled();
   });
 }
+
+test("a workflow read again leaves the name being typed", async () => {
+  const f = await mountWorkflow();
+  f.changeName("Review letters");
+  const reads = f.readCaches.length;
+  await act(async () => {
+    applyWorkspaceRealtimeQueryActions(
+      f.client,
+      organizationResourceQueryActions({
+        queryClient: f.client,
+        organizationId: MEMBER_SESSION.session.activeOrganizationId,
+        resources: [RESOURCE_TYPE.FLOW_DEFINITION],
+        owner: captureSessionQueryOwner(f.client),
+      }).map((action) => ({
+        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+        ...action,
+      })),
+    );
+  });
+  await waitFor(() => expect(f.readCaches.length).toBe(reads + 1));
+  await drainReactScheduler();
+  expect(f.rendered.getByDisplayValue("Review letters")).toBeTruthy();
+});
 
 test("a current owner's workflow deletion still completes navigation", async () => {
   const f = await mountWorkflow();

@@ -191,7 +191,7 @@ const dropKeptAnswers = (
       continue;
     }
     for (const observer of query.observers) {
-      const { options } = observer;
+      const options = observer.options;
       if (
         typeof options.placeholderData !== "function" ||
         !observer.getCurrentResult().isPlaceholderData

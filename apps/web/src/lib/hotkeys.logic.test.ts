@@ -11,6 +11,7 @@ import {
   SHORTCUT_CONTEXTS,
   SHORTCUT_GROUPS,
   SSR_HOTKEY_PLATFORM,
+  writesText,
 } from "@/lib/hotkeys";
 import type { HotkeyPlatform } from "@/lib/hotkeys";
 import {
@@ -206,3 +207,30 @@ describe("no colliding shortcuts within a context", () => {
     expect(collisions).toEqual([]);
   });
 });
+
+test.each([
+  { key: "x", writes: true },
+  { key: "ř", writes: true },
+  { key: "Dead", writes: true },
+  { key: "Process", writes: true },
+  { key: "@", ctrlKey: true, altKey: true, altGraph: true, writes: true },
+  { key: "c", ctrlKey: true, writes: false },
+  { key: "c", metaKey: true, writes: false },
+  { key: " ", writes: false },
+  { key: "Enter", writes: false },
+  { key: "ArrowDown", writes: false },
+])(
+  "$key writes text: $writes",
+  ({ key, writes, altGraph = false, ...modifiers }) => {
+    expect(
+      writesText({
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        ...modifiers,
+        getModifierState: (name) => name === "AltGraph" && altGraph,
+        key,
+      }),
+    ).toBe(writes);
+  },
+);

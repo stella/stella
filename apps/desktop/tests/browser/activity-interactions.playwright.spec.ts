@@ -3250,7 +3250,7 @@ test("suggestions render as dashed blocks and the day is triaged from the keyboa
   const card = suggestionCard(page, "Third matter");
   await expect(
     card.getByRole("button", { name: acceptName(enMessages) }),
-  ).toContainText(/↩|Enter/u);
+  ).toContainText(/↵|Enter/u);
   await expect(
     card.getByRole("button", { name: rejectName(enMessages) }),
   ).toContainText(/⌫|Backspace/u);

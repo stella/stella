@@ -4023,6 +4023,12 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/law-suggestions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/letterhead",
       "reason": {
         "type": "awaits-write-harness",

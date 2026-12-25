@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Neobligāta pārrakstīšana; citādi tiek izveidots no organizācijas nosaukuma.",
       "displayNamePersonHint": "Neobligāta pārrakstīšana; citādi tiek izveidots no vārda un uzvārda.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Ievadiet 8 ciparu IČO."
+      "invalidIco": "Ievadiet 8 ciparu IČO.",
+      "personNameRequired": "Ievadiet vārdu vai uzvārdu."
     },
     "createOrganization": "Izveidot \"{name}\" kā organizāciju",
     "createPerson": "Izveidot \"{name}\" kā personu",

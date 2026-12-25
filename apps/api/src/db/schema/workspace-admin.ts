@@ -503,6 +503,11 @@ export const organizationSettings = p.pgTable(
       .boolean("template_packs_hidden")
       .notNull()
       .default(false),
+    /**
+     * Start of the current opt-in window of suggested skill wording for
+     * changes in the law; null while it is off (`agent-skills/law-suggestions.ts`).
+     */
+    lawSuggestionsEnabledAt: timestamptz("law_suggestions_enabled_at"),
     /** Start of the current opt-in window; null while extraction is off. */
     memoryExtractionEnabledAt: timestamptz("memory_extraction_enabled_at"),
     /**

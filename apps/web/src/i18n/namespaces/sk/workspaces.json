@@ -1108,6 +1108,7 @@
       "addingMember": "Pridáva sa člen…",
       "alreadyOnMatter": "Už je v tomto spise",
       "noMembersFound": "Nenašli sa žiadni členovia",
+      "noOneLeftToAdd": "Vo vašej organizácii nie je nikto ďalší, koho by bolo možné pridať.",
       "removeMemberConfirm": "Odstrániť tohto člena zo spisu?",
       "selectMemberToAdd": "Vyberte člena, ktorého chcete pridať."
     },

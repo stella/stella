@@ -514,6 +514,8 @@ const emptyWithdrawnRow = async ({
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
       ...TRIMMED_CORPUS_PAYLOAD_COLUMNS,
       contentHash: null,
+      // Derived from the text, so it goes with it.
+      analysis: null,
       textS3Key: null,
       normalizedS3Key: null,
       astS3Key: null,

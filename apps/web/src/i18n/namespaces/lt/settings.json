@@ -945,6 +945,12 @@
       "knowhowGroupNameTaken": "Grupė tokiu pavadinimu jau yra.",
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
+      "lawSuggestions": {
+        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę, daugiausia 5 kartus per dieną. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Tam naudojamas jūsų organizacijos DI raktas.",
+        "title": "Pasiūlymai pasikeitus teisės aktams",
+        "unavailable": "Pirmiausia pridėkite savo organizacijos DI raktą.",
+        "usedUpToday": "Šiandienos {limit} pasiūlymai išnaudoti. Kiti bus pateikti rytoj."
+      },
       "localRuns": {
         "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: programavimo agentas, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
         "title": "Pokalbio leidimai",

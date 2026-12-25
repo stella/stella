@@ -2,10 +2,15 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { EventType } from "@tanstack/ai";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -126,7 +131,7 @@ afterAll(async () => {
 
 /** `/new <message>` from a composer whose turns run on `runTarget`. */
 const startNewThread = async (
-  getRunTarget: (() => ChatLocalRunTarget) | undefined,
+  getRunTarget: ChatSurfaceContext["getRunTarget"],
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -161,14 +166,14 @@ test("a new thread started from a chat on the member's computer sends its first 
   expect(server.unexpected).toEqual([]);
 });
 
-test("a new thread started from a chat on stella sends no run target", async () => {
+test("a new thread started from a chat on stella names stella", async () => {
   const server = serve();
-  const { result } = await startNewThread(undefined);
+  const { result } = await startNewThread(CLOUD_CHAT_SURFACE.getRunTarget);
 
   expect(result.isOk()).toBe(true);
   await waitFor(() => expect(server.sends).toHaveLength(1));
-  expect(server.sends.at(0)).not.toMatchObject({
-    forwardedProps: { runTarget: expect.anything() },
+  expect(server.sends.at(0)).toMatchObject({
+    forwardedProps: { runTarget: CHAT_CLOUD_RUN_TARGET },
   });
   expect(server.unexpected).toEqual([]);
 });

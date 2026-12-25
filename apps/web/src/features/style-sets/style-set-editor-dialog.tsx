@@ -189,10 +189,17 @@ const LoadedStyleSetEditor = ({
         await idempotentSubmit.run({
           operation: 'api["style-sets"].editor',
           body: input,
-          send: async (body) =>
+          send: async (body, replay) =>
             await invokeCapability(
               "style-sets.from-editor.create",
-              async (request) => api["style-sets"].editor.put(body, request),
+              async (request) =>
+                api["style-sets"].editor.put(body, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
             ),
         }),
       ),
