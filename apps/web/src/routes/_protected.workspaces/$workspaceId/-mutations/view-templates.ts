@@ -6,7 +6,7 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayout } from "@/lib/types";
@@ -53,12 +53,7 @@ export const useCreateViewTemplate = () => {
         fingerprintKey: "useCreateViewTemplate:failure",
         scope: { type: "handler", handlerId: "useCreateViewTemplate:failure" },
       });
-      // The dialog shows a verdict on the name under its field.
-      fieldIssueOrToast(
-        error,
-        "name",
-        getCoreTranslator()("errors.failedToSaveTemplate"),
-      );
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
