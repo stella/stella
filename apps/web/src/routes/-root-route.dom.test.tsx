@@ -25,6 +25,7 @@ const {
   createRouter,
   RouterProvider,
 } = await import("@tanstack/react-router");
+const { notifyManager } = await import("@tanstack/react-query");
 const { ApiVersionMismatchReporter } =
   await import("@/components/api-version-mismatch-refresh");
 const { selectLang, useI18nStore } = await import("@/i18n/i18n-store");
@@ -53,9 +54,10 @@ afterEach(() => {
   for (const client of clients.splice(0)) {
     client.clear();
   }
-  globalThis.fetch = originalFetch;
 });
 afterAll(async () => {
+  // Not after each test: a closed page may still ask for its session once.
+  globalThis.fetch = originalFetch;
   for (const name of Object.keys(BUILD_CONSTANTS)) {
     Reflect.deleteProperty(globalThis, name);
   }
@@ -86,6 +88,7 @@ const next = createRoute({
 /** Opens `path` in the real app root, for a visitor, against `serverVersion`. */
 const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
   let healthReads = 0;
+  const versionAnswer = Promise.withResolvers<undefined>();
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) => {
       const { pathname } = new URL(
@@ -94,6 +97,7 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
       );
       if (pathname === "/health") {
         healthReads += 1;
+        await versionAnswer.promise;
         return Response.json({ status: "ok", version: serverVersion });
       }
       if (pathname === "/api/auth/get-session") {
@@ -124,6 +128,20 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
   });
   return {
     healthReads: () => healthReads,
+    /** The server answers, and the page has taken its version in. */
+    answerVersion: async () => {
+      await act(async () => {
+        versionAnswer.resolve(undefined);
+        await queryClient.query({
+          queryKey: ["api-version-check"],
+          staleTime: Number.POSITIVE_INFINITY,
+        });
+        // The page hears of an answer in the query client's next round.
+        const heard = Promise.withResolvers<undefined>();
+        notifyManager.schedule(() => heard.resolve(undefined));
+        await heard.promise;
+      });
+    },
     openNextPage: async () => {
       await act(async () => {
         await router.navigate({ href: "/next" });
@@ -177,6 +195,7 @@ test.each([
     const app = await openApp("/first", serverVersion);
     await screen.findByText(FIRST_PAGE);
     await waitFor(() => expect(app.healthReads()).toBe(1));
+    await app.answerVersion();
     expect(reload).not.toHaveBeenCalled();
 
     // The next page has no reporter of its own: the root remembers.
