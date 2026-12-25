@@ -2452,7 +2452,7 @@ const validateResourceQueryHook = ({
     return {
       status: "invalid",
       reason:
-        "useResourceQuery requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
+        'useResourceQuery requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit "independent" or "no-live-refresh" declaration.',
     };
   }
   return { status: "valid" };
@@ -2673,7 +2673,7 @@ const invalidReaderHelperFindings = (
           id: `${module.file}:${READER_HELPER}:${String(line)}:${String(column)}:reader-helper`,
           file: module.file,
           reason:
-            "resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
+            'resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit "independent" or "no-live-refresh" declaration.',
           disposition: "invalid-declaration",
         });
       }
