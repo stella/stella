@@ -27,15 +27,20 @@ import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets
 // components without needing route-specific fixtures.
 const CHAT_READY_SELECTOR = "main > :last-child .chat-editor .ProseMirror";
 
+// The list's search, or the page's first-use screen while it has no record
+// (whose example may hold inputs of its own).
+const LIST_READY_SELECTOR =
+  "main > :last-child :is(input, [data-slot=empty-screen]):not([data-slot=empty-screen] *)";
+
 const CYCLE_ROUTES = [
-  { path: "/workspaces", readySelector: "main > :last-child input" },
+  { path: "/workspaces", readySelector: LIST_READY_SELECTOR },
   {
     path: "/knowledge",
     // The library's groups, once its loading view has given way.
     readySelector:
       "main > :last-child [data-slot=intelligence-library]:not([aria-busy=true])",
   },
-  { path: "/contacts", readySelector: "main > :last-child input" },
+  { path: "/contacts", readySelector: LIST_READY_SELECTOR },
   {
     path: "/chat",
     readySelector: CHAT_READY_SELECTOR,
@@ -156,7 +161,7 @@ const runNavigationCycle = async (page: Page) => {
     await expect(
       page.locator(`[data-heap-canary-route-root="${marker}"]`),
     ).toHaveCount(0, { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-    await expect(page.locator(route.readySelector)).toBeVisible({
+    await expect(page.locator(route.readySelector).first()).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await page.waitForTimeout(ROUTE_SETTLE_MS);

@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Törli ezt a számlatervezetet?",
       "dueDate": "Fizetési határidő",
       "editInvoice": "Számla szerkesztése",
+      "emptyDescription": "Készítsen számlát az ebben az ügyben rögzített időből.",
       "export": {
         "accounting": "Könyvelési import",
         "eBilling": "E-számlázás",
@@ -286,7 +287,6 @@
       "markSent": "Megjelölés elküldöttként",
       "newAdvance": "Új előlegszámla",
       "noEntries": "Nincs ehhez a számlához kapcsolt tétel",
-      "noInvoices": "Még nincsenek számlák",
       "paidAt": "Fizetve",
       "payments": {
         "amountTooHigh": "Az összeg meghaladja a(z) {amount} hátralékot.",
@@ -720,7 +720,7 @@
       "personal": "Személyes",
       "work": "Munkahelyi"
     },
-    "emptyDescription": "Hozzon létre névjegyeket egyszer, majd használja őket újra ügyekben, feleknél és számlázási adatokban.",
+    "emptyDescription": "Személyek és cégek, akikkel együtt dolgozik. Elég egyszer felvennie őket, utána az ügyekben és a számlákon is használhatja az adataikat.",
     "emptyTitle": "Hozza létre az első kapcsolatot",
     "emptyVideoLabel": "Kapcsolatok áttekintése",
     "exportFailed": "Nem sikerült exportálni a kapcsolatokat.",

@@ -1,8 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
+import { WorkflowIcon } from "@stll/ui/icons";
+
+import { CollectionEmpty } from "@/components/collection-empty";
+import { EmptyScreen } from "@/components/empty-screen";
+import { WorkflowsPreview } from "@/components/empty-screen-scenes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
+import { FLOW_PICKER_LIMIT, flowsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { flowRunsOptions } from "@/lib/workspaces/queries/flow-runs";
 import { RunDetail } from "@/routes/_protected.workspaces/$workspaceId/-components/flows/run-detail";
@@ -11,7 +19,7 @@ import { RunsList } from "@/routes/_protected.workspaces/$workspaceId/-component
 
 import { RunDetailShell } from "./-components/flows/run-detail.pending";
 import { RunsSkeleton } from "./-components/flows/runs-list.pending";
-import { WorkflowsShell } from "./-workflows.pending";
+import { WorkflowsFrame, WorkflowsShell } from "./-workflows.pending";
 
 const routeApi = getRouteApi("/_protected/workspaces/$workspaceId/workflows");
 
@@ -60,6 +68,10 @@ function WorkflowsView({
     isEmpty: (data) => "items" in data && data.items.length === 0,
   });
   const data = dataView.type === "items" ? dataView.items : undefined;
+  const flowsView = queryView(
+    useQuery(flowsOptions(organizationId, FLOW_PICKER_LIMIT)),
+    { isEmpty: (flows) => "items" in flows && flows.items.length === 0 },
+  );
 
   if (dataView.type === "error" && view.kind === "list") {
     return <QueryViewFeedback view={dataView} />;
@@ -76,6 +88,21 @@ function WorkflowsView({
           workspaceId={workspaceId}
         />
       </RunDetailShell>
+    );
+  }
+
+  // With no workflow to run and none run, the page is the way to the first.
+  if (dataView.type === "empty" && flowsView.type === "empty") {
+    return (
+      <WorkflowsFrame>
+        <CollectionEmpty
+          elsewhere={null}
+          filters={null}
+          layout="page"
+          noRecords={<WorkflowFirstUseScreen />}
+          search={null}
+        />
+      </WorkflowsFrame>
     );
   }
 
@@ -103,3 +130,24 @@ function WorkflowsView({
     />
   );
 }
+
+const WorkflowFirstUseScreen = () => {
+  const t = useTranslations();
+  const navigate = routeApi.useNavigate();
+  const canCreate = usePermissions({ flow: ["create"] });
+  return (
+    <EmptyScreen
+      description={t("flows.emptyDescription")}
+      disabledReason={canCreate ? undefined : t("errors.api.forbidden")}
+      icon={WorkflowIcon}
+      label={t("flows.createFlow")}
+      onClick={() =>
+        detached(
+          navigate({ to: "/knowledge/workflows" }),
+          "workflows.create-first",
+        )
+      }
+      preview={<WorkflowsPreview />}
+    />
+  );
+};

@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Delete this draft invoice?",
       "dueDate": "Due date",
       "editInvoice": "Edit invoice",
+      "emptyDescription": "Turn the time recorded on this matter into an invoice.",
       "export": {
         "accounting": "Accounting import",
         "eBilling": "E-billing",
@@ -286,7 +287,6 @@
       "markSent": "Mark as sent",
       "newAdvance": "New advance invoice",
       "noEntries": "No entries linked to this invoice",
-      "noInvoices": "No invoices yet",
       "paidAt": "Paid at",
       "payments": {
         "amountTooHigh": "The amount is more than the outstanding {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Personal",
       "work": "Work"
     },
-    "emptyDescription": "Create contacts once, then reuse them across matters, parties, and billing details.",
+    "emptyDescription": "The people and companies you work with. Enter them once, then use them in matters and invoices.",
     "emptyTitle": "Create your first contact",
     "emptyVideoLabel": "Contacts overview",
     "exportFailed": "Couldn't export contacts.",

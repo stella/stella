@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",
       "editInvoice": "Rechnung bearbeiten",
+      "emptyDescription": "Machen Sie aus der in dieser Akte erfassten Zeit eine Rechnung.",
       "export": {
         "accounting": "Buchhaltungsimport",
         "eBilling": "E-Billing",
@@ -286,7 +287,6 @@
       "markSent": "Als gesendet markieren",
       "newAdvance": "Neue Anzahlungsrechnung",
       "noEntries": "Keine Einträge mit dieser Rechnung verknüpft",
-      "noInvoices": "Noch keine Rechnungen",
       "paidAt": "Bezahlt am",
       "payments": {
         "amountTooHigh": "Der Betrag übersteigt den offenen Betrag von {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Privat",
       "work": "Geschäftlich"
     },
-    "emptyDescription": "Erstellen Sie Kontakte einmal und verwenden Sie sie anschließend in Akten, Parteien und Abrechnungsdaten.",
+    "emptyDescription": "Die Personen und Unternehmen, mit denen Sie arbeiten. Einmal erfassen und dann in Akten und Rechnungen verwenden.",
     "emptyTitle": "Ersten Kontakt erstellen",
     "emptyVideoLabel": "Kontaktübersicht",
     "exportFailed": "Kontakte konnten nicht exportiert werden.",

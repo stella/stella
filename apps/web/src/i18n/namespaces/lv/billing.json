@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Vai dzēst šo rēķina melnrakstu?",
       "dueDate": "Apmaksas termiņš",
       "editInvoice": "Rediģēt rēķinu",
+      "emptyDescription": "Pārvērtiet šajā lietā reģistrēto laiku rēķinā.",
       "export": {
         "accounting": "Imports grāmatvedībā",
         "eBilling": "E-rēķini",
@@ -286,7 +287,6 @@
       "markSent": "Atzīmēt kā nosūtītu",
       "newAdvance": "Jauns avansa rēķins",
       "noEntries": "Nav ierakstu, kas saistīti ar šo rēķinu",
-      "noInvoices": "Rēķinu vēl nav",
       "paidAt": "Apmaksāts",
       "payments": {
         "amountTooHigh": "Summa pārsniedz neapmaksāto atlikumu {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Personīgais",
       "work": "Darba"
     },
-    "emptyDescription": "Izveidojiet kontaktpersonas vienreiz un atkārtoti izmantojiet tās lietās, pusēs un norēķinu datos.",
+    "emptyDescription": "Cilvēki un uzņēmumi, ar kuriem strādājat. Ievadiet datus vienreiz un pēc tam izmantojiet tos lietās un rēķinos.",
     "emptyTitle": "Izveidojiet pirmo kontaktpersonu",
     "emptyVideoLabel": "Kontaktpersonu pārskats",
     "exportFailed": "Neizdevās eksportēt kontaktpersonas.",

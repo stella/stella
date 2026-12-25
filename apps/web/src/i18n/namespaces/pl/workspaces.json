@@ -730,12 +730,12 @@
     "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
-      "description": "Prześlij dokumenty, aby włączyć wyodrębnianie tabel, porządkowanie dokumentów, edycję w przeglądarce i wyszukiwanie w tej sprawie.",
+      "description": "Umieść tu dokumenty tej sprawy, aby je razem przeszukiwać, porównywać i sprawdzać.",
       "title": "Prześlij pierwsze dokumenty"
     },
     "emptyGroup": "Ta grupa nie ma żadnych wierszy.",
     "emptyMatters": {
-      "description": "Utwórz sprawę, aby uporządkować dokumenty, kontakty, zadania i aktywność zespołu w jednym miejscu.",
+      "description": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
       "title": "Utwórz pierwszą sprawę"
     },
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",

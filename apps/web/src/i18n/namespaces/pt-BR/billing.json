@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Excluir este rascunho de fatura?",
       "dueDate": "Data de vencimento",
       "editInvoice": "Editar fatura",
+      "emptyDescription": "Transforme em fatura o tempo registrado neste caso.",
       "export": {
         "accounting": "Importação contábil",
         "eBilling": "Faturamento eletrônico",
@@ -286,7 +287,6 @@
       "markSent": "Marcar como enviada",
       "newAdvance": "Nova fatura de adiantamento",
       "noEntries": "Nenhuma entrada vinculada a esta fatura",
-      "noInvoices": "Ainda não há faturas",
       "paidAt": "Pago em",
       "payments": {
         "amountTooHigh": "O valor é maior que o saldo em aberto de {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Pessoal",
       "work": "Trabalho"
     },
-    "emptyDescription": "Crie contatos uma vez e reutilize-os em casos, partes e detalhes de cobrança.",
+    "emptyDescription": "As pessoas e empresas com quem você trabalha. Cadastre-as uma só vez e use-as nos casos e nas faturas.",
     "emptyTitle": "Crie seu primeiro contato",
     "emptyVideoLabel": "Visão geral dos contatos",
     "exportFailed": "Não foi possível exportar os contatos.",

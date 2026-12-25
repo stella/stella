@@ -730,12 +730,12 @@
     "duplicatingWorkspaceDescription": "U spisu s mnoha soubory to může trvat několik minut. Mezitím můžete dál pracovat.",
     "emptyArchivedMatters": "Žádné archivované spisy",
     "emptyDocuments": {
-      "description": "Nahrajte dokumenty a získejte extrakci tabulek, organizaci dokumentů, úpravy přímo v prohlížeči a vyhledávání napříč tímto spisem.",
+      "description": "Vložte sem dokumenty tohoto spisu a prohledávejte, porovnávejte a kontrolujte je společně.",
       "title": "Nahrajte první dokumenty"
     },
     "emptyGroup": "Tato skupina neobsahuje žádné řádky.",
     "emptyMatters": {
-      "description": "Vytvořte spis pro organizaci dokumentů, kontaktů, úkolů a týmové aktivity na jednom místě.",
+      "description": "Vše k jednomu případu klienta na jednom místě: dokumenty, lhůty, čas i faktury.",
       "title": "Vytvořte první spis"
     },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
