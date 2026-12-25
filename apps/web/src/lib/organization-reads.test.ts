@@ -24,7 +24,10 @@ import {
 } from "@/lib/knowledge/queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
-import { searchPreviewOptions } from "@/lib/search";
+import {
+  caseLawSectionInfiniteOptions,
+  searchPreviewOptions,
+} from "@/lib/search";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   organizationAccessOptions,
@@ -135,6 +138,11 @@ const READS = [
       decisionIds: [ITEM],
     }),
     [RESOURCE_TYPE.CASE_LAW_DECISION],
+  ],
+  [
+    "the decisions a search finds",
+    caseLawSectionInfiniteOptions({ ...caller, enabled: true, query: "lease" }),
+    [RESOURCE_TYPE.ORGANIZATION],
   ],
   [
     "the preview of a search hit",
