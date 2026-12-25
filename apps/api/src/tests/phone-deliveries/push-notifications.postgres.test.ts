@@ -1,7 +1,11 @@
 import { eq } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
+import * as v from "valibot";
 
-import { MOBILE_PUSH_DATA_KEY } from "@stll/api-contract/mobile-push";
+import {
+  MOBILE_PUSH_DATA_KEY,
+  mobilePushDataSchema,
+} from "@stll/api-contract/mobile-push";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { entities, pushDevices } from "@/api/db/schema";
@@ -13,6 +17,14 @@ import { initPushDeliveryWorker } from "@/api/lib/push/push-delivery-worker";
 import { withBillingWorkflow } from "@/api/tests/helpers/billing-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPhoneDelivery } from "@/api/tests/helpers/phone-delivery";
+
+const receivedSchema = v.object({
+  aps: v.object({
+    alert: v.object({ title: v.string(), subtitle: v.string() }),
+    badge: v.number(),
+  }),
+  [MOBILE_PUSH_DATA_KEY]: mobilePushDataSchema,
+});
 
 testPhoneDelivery(
   "push-notifications",
@@ -79,7 +91,10 @@ testPhoneDelivery(
         );
 
         const { body, headers, origin, path } = await sentTo(token);
-        const { aps, [MOBILE_PUSH_DATA_KEY]: pointer } = JSON.parse(body);
+        const { aps, [MOBILE_PUSH_DATA_KEY]: pointer } = v.parse(
+          receivedSchema,
+          JSON.parse(body),
+        );
         deepStrictEqual(
           {
             origin,
