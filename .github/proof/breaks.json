@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-library-link-check",
+    "file": "apps/api/src/handlers/library/imports/previews/create.ts",
+    "search": "return ofNewEdition(target.editorialCutoffDate);",
+    "replace": "return ofNewEdition(undefined);",
+    "expect": "another day checks the links again"
+  },
+  {
+    "tag": "@core-library-link-check",
+    "file": "apps/api/src/handlers/library/imports/create.ts",
+    "search": "      editorialCutoffDate: cutoffOfNewEdition(\n        manifest.editorialCutoffDate,",
+    "replace": "      editorialCutoffDate: cutoffOfNewEdition(\n        undefined,",
+    "expect": "the found link leads to the act"
+  },
+  {
+    "tag": "@core-document-code",
+    "file": "apps/api/src/lib/entity-versions/document-reference-lookup.ts",
+    "search": "    versionNumber: row.versionNumber,",
+    "replace": "    versionNumber: row.currentVersionNumber ?? row.versionNumber,",
+    "expect": "the person learns that the copy is out of date"
+  },
+  {
+    "tag": "@core-document-code",
+    "file": "apps/web/src/routes/-verify.page.tsx",
+    "search": "                onClick: openVersionHistory,",
+    "replace": "                onClick: () => openVersionHistory,",
+    "expect": "the notice opens the versions"
+  }
+]
