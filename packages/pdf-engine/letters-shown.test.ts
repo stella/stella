@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import { initSync, PdfDocument } from "./generated/darkline.js";
 import enginePath from "./generated/darkline_bg.wasm" with { type: "file" };
@@ -154,4 +154,32 @@ test("a letter too large to measure is not shown", () => {
   });
   expect(letters[0]).not.toBe(LETTER_ON_PAGE.SHOWN);
   expect(letters[1]).toBe(LETTER_ON_PAGE.SHOWN);
+});
+
+test("a judged page keeps none of its drawings", () => {
+  const fixture = new PdfFixture();
+  // Overlapping print on a page this large is looked at a second time.
+  const page = fixture.addPage({ width: 3000, height: 3000 });
+  for (const x of [72, 75, 78]) {
+    page.drawText("illicit", { x, y: 700, size: 12 });
+  }
+  using document = new PdfDocument(fixture.bytes());
+  using styled = document.styledPage(0);
+  const withText = spyOn(document, "render");
+  const without = spyOn(document, "renderWithoutText");
+  try {
+    lettersOnPage({
+      pdf: document,
+      index: 0,
+      page: styled,
+      mostWork: Number.POSITIVE_INFINITY,
+    });
+    const drawings = [...withText.mock.results, ...without.mock.results].map(
+      ({ value }) => (value instanceof Uint8Array ? value.byteLength : value),
+    );
+    expect(drawings).toEqual([0, 0, 0, 0]);
+  } finally {
+    withText.mockRestore();
+    without.mockRestore();
+  }
 });

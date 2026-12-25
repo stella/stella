@@ -287,20 +287,38 @@ const canvasOf = (pdf: PdfDocument, index: number, mostScale = SCALE) => {
   };
 };
 type Canvas = ReturnType<typeof canvasOf>;
-type Look = { canvas: Canvas; drawings: ReturnType<typeof drawingsOf> };
+type Look = {
+  canvas: Canvas;
+  drawings: Pick<ReturnType<typeof drawingsOf>, "withText" | "without">;
+};
 
+const release = ({ buffer }: Uint8Array) => {
+  if (buffer instanceof ArrayBuffer) {
+    buffer.transfer(0);
+  }
+};
+
+/**
+ * The page drawn with and without its text. One drawing takes up to
+ * `4 * MAX_PIXELS` bytes and the collector may keep many pages' worth, so the
+ * memory is given back as soon as the page is judged.
+ */
 const drawingsOf = (
   pdf: PdfDocument,
   index: number,
   { width, height }: Canvas,
-) => ({
-  withText: { pixels: pdf.render(index, width, height), width, height },
-  without: {
-    pixels: pdf.renderWithoutText(index, width, height),
-    width,
-    height,
-  },
-});
+) => {
+  const withText = pdf.render(index, width, height);
+  const without = pdf.renderWithoutText(index, width, height);
+  return {
+    withText: { pixels: withText, width, height },
+    without: { pixels: without, width, height },
+    [Symbol.dispose]: () => {
+      release(withText);
+      release(without);
+    },
+  };
+};
 
 /** The pixels a page's letters hold together, each cut to the page. */
 const letterPixels = (
@@ -446,7 +464,8 @@ export const lettersOnPage = ({
     return { status: "overWork" };
   }
   const { area, pageHeight, scale } = canvas;
-  const { withText, without } = drawingsOf(pdf, index, canvas);
+  using looks = new DisposableStack();
+  const { withText, without } = looks.use(drawingsOf(pdf, index, canvas));
   const isScan = pictureShareOf(page, area) >= SCAN_SHARE;
   const letters: LetterOnPage[] = [];
   const chars = Array.from(page.text);
@@ -538,7 +557,7 @@ export const lettersOnPage = ({
       }
       closer = {
         canvas: closeCanvas,
-        drawings: drawingsOf(pdf, index, closeCanvas),
+        drawings: looks.use(drawingsOf(pdf, index, closeCanvas)),
       };
     }
     ratio = inkRatio(at, closer);
