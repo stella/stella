@@ -651,12 +651,15 @@ const readEarlierWork = async ({
   if (Result.isError(own)) {
     throw own.error;
   }
-  return own.value.status === "available"
-    ? {
-        documents: await runStateStore.readCompletedEntityIds(workspaceId),
-        propertyIds: new Set(own.value.manifest.propertyIds),
-      }
-    : null;
+  if (own.value.status !== "available") {
+    return null;
+  }
+  const { freshnessScope, propertyIds } = own.value.manifest;
+  return {
+    documents: await runStateStore.readCompletedEntityIds(workspaceId),
+    // Columns a run named for some cells only are not covered by it.
+    propertyIds: new Set(freshnessScope === "workspace" ? propertyIds : []),
+  };
 };
 
 /**
