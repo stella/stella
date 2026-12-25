@@ -1,6 +1,8 @@
 // What no browser journey can cover, decided from the sources. Nothing is
 // listed here: a surface that stops matching its rule needs a journey again.
 //
+// - A page that only sends its visitor on (`webRedirects`). The table test
+//   `apps/web/src/routes/-redirect-routes.dom.test.tsx` opens each one.
 // - A page the build of the journeys does not serve: the older tools pages,
 //   while that build has the public Knowledge pages on.
 
@@ -8,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import { webScreens } from "../apps/web/e2e/core/screens";
+import { webRedirects, webScreens } from "../apps/web/e2e/core/screens";
 import {
   type Node,
   parseSource,
@@ -117,4 +119,6 @@ const unservedScreens = () => {
 };
 
 export const journeyFreeSurfaces = () =>
-  unservedScreens().map((screen) => `screen:${screen}`);
+  [...webRedirects().keys(), ...unservedScreens()].map(
+    (screen) => `screen:${screen}`,
+  );
