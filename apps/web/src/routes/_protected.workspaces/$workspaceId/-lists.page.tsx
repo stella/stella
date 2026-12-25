@@ -162,12 +162,9 @@ function LegalListsPage() {
   const moves = useRef(0);
   const followUp = () => {
     const startedAt = moves.current;
+    const { href } = router.state.location;
     return () =>
-      moves.current === startedAt &&
-      router.matchRoute({
-        to: "/workspaces/$workspaceId/lists",
-        params: { workspaceId },
-      }) !== false;
+      moves.current === startedAt && router.state.location.href === href;
   };
 
   const createList = async (purpose: ListPurpose) => {
@@ -214,7 +211,7 @@ function LegalListsPage() {
     />
   );
 
-  if (data.items.length === 0) {
+  if (data.items.length === 0 && requestedListId === undefined) {
     return <FirstListShell>{start}</FirstListShell>;
   }
 
@@ -275,6 +272,11 @@ function LegalListsPage() {
     });
   };
 
+  const startNew = () => {
+    moves.current += 1;
+    setStartingNew(true);
+  };
+
   const openList = (listId: string) => {
     moves.current += 1;
     setStartingNew(false);
@@ -301,7 +303,7 @@ function LegalListsPage() {
               ))}
             </MenuRadioGroup>
             <MenuSeparator />
-            <MenuItem onClick={() => setStartingNew(true)}>
+            <MenuItem onClick={startNew}>
               <PlusIcon />
               {t("workspaces.lists.newList")}
             </MenuItem>
@@ -326,7 +328,7 @@ function LegalListsPage() {
         <Button
           aria-current={startingNew ? "page" : undefined}
           className="w-full justify-start"
-          onClick={() => setStartingNew(true)}
+          onClick={startNew}
           variant={startingNew ? "secondary" : "ghost"}
         >
           <PlusIcon />

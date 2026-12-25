@@ -192,6 +192,8 @@ test(
           .getByRole("button", { name: "Add a date", exact: true })
           .click();
         await pickDay("20");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("gridcell")).toHaveCount(0);
         await newItem.press("Enter");
         await expect(event("Final notice sent")).toBeVisible();
         await newItem.fill("Agreement signed");
@@ -200,6 +202,8 @@ test(
           .getByRole("button", { name: "Add a date", exact: true })
           .click();
         await pickDay("10");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("gridcell")).toHaveCount(0);
         const events = listsPage
           .getByRole("listitem")
           .filter({ hasText: /Final notice sent|Agreement signed/u });
@@ -207,7 +211,6 @@ test(
           /Agreement signed/u,
           /Final notice sent/u,
         ]);
-        await page.keyboard.press("Escape");
         await event("Agreement signed")
           .getByRole("button", { name: "Mark as checked", exact: true })
           .click();
