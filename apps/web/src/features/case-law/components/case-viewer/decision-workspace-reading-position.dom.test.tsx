@@ -73,7 +73,10 @@ const analysis = {
   inputFingerprint: "fixture-document",
   tree: [],
   holding: { spans: [{ text: HOLDING, anchors: [] }], language: "en" },
-  abstract: null,
+  abstract: {
+    spans: [{ text: "The parties argued over a deposit.", anchors: [] }],
+    language: "en",
+  },
   topics: [],
 } satisfies DecisionAnalysis;
 
