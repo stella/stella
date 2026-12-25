@@ -78,6 +78,7 @@ export const invoicesInfiniteOptions = (
     {
       resources: [RESOURCE_TYPE.INVOICE],
       scope: { type: "workspace", workspaceId },
+      organizationReads: [RESOURCE_TYPE.INVOICE],
     },
   );
 
@@ -108,8 +109,22 @@ export const invoiceByIdOptions = (
       },
     }),
     {
-      resources: [RESOURCE_TYPE.INVOICE],
+      // The work it bills, with each document's name, and how it can be taken back.
+      // Not refreshed by workspace: the matter only decides which invoices are its own.
+      resources: [
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.EXPENSE,
+        RESOURCE_TYPE.ENTITY,
+      ],
       scope: { type: "workspace", workspaceId: invoice.workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.EXPENSE,
+        RESOURCE_TYPE.SELLER_PROFILE,
+        RESOURCE_TYPE.NUMBER_SERIES,
+      ],
     },
   );
 
@@ -136,8 +151,16 @@ export const invoiceSendsOptions = ({
       },
     }),
     {
-      resources: [RESOURCE_TYPE.INVOICE],
+      // With the client's addresses and the sender a new email would name.
+      // Not refreshed by workspace: the matter only decides which invoices are its own.
+      resources: [RESOURCE_TYPE.INVOICE, RESOURCE_TYPE.CONTACT],
       scope: { type: "workspace", workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.SELLER_PROFILE,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
     },
   );
 
@@ -172,8 +195,16 @@ export const invoiceSendsInfiniteOptions = ({
       select: (data) => data.pages.flatMap((page) => page.items),
     }),
     {
-      resources: [RESOURCE_TYPE.INVOICE],
+      // With the client's addresses and the sender a new email would name.
+      // Not refreshed by workspace: the matter only decides which invoices are its own.
+      resources: [RESOURCE_TYPE.INVOICE, RESOURCE_TYPE.CONTACT],
       scope: { type: "workspace", workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.SELLER_PROFILE,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
     },
   );
 
@@ -210,16 +241,27 @@ export const invoicePrefillOptions = (
       },
     }),
     {
+      // Organization events left out for workspace: a matter's status and members set no line of a new invoice.
+      // Organization events left out for rate_table: the billing arrangement is the matter's own.
       resources: [
         RESOURCE_TYPE.INVOICE,
         RESOURCE_TYPE.TIME_ENTRY,
         RESOURCE_TYPE.EXPENSE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.RATE_TABLE,
+      ],
+      scope: { type: "workspace", workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.INVOICE,
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.EXPENSE,
+        RESOURCE_TYPE.CONTACT,
         RESOURCE_TYPE.SELLER_PROFILE,
         RESOURCE_TYPE.VAT_RATE,
         RESOURCE_TYPE.NUMBER_SERIES,
-        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.ORGANIZATION,
       ],
-      scope: { type: "workspace", workspaceId },
     },
   );
 

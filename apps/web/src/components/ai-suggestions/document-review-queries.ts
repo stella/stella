@@ -385,6 +385,7 @@ export const documentReviewRunsOptions = (target: DocumentReviewRunTarget) =>
     {
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId: target.workspaceId },
+      organizationReads: [RESOURCE_TYPE.WORKSPACE],
     },
   );
 
@@ -583,6 +584,7 @@ export const documentReviewRunOptions = (ref: DocumentReviewRunRef) =>
     {
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId: ref.workspaceId },
+      organizationReads: [RESOURCE_TYPE.WORKSPACE],
     },
   );
 

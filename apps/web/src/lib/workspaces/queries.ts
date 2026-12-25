@@ -153,6 +153,7 @@ export const overviewActivityActorsOptions = ({
     // Whatever writes a row or a name it shows. Members change through the
     // organization, and so do the names of contacts and colleagues.
     {
+      // Organization events left out for rate_table: the activity lists the matter's own rate tables.
       resources: [
         RESOURCE_TYPE.CONTACT,
         RESOURCE_TYPE.ENTITY,
@@ -303,6 +304,8 @@ export const workspaceOptions = (workspaceId: string) =>
         RESOURCE_TYPE.ENTITY_VERSION,
       ],
       scope: { type: "workspace", workspaceId },
+      // Its status, its members' access and its client's name.
+      organizationReads: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
     },
   );
 
@@ -413,6 +416,7 @@ export const overviewActivityOptions = ({
     // Whatever writes a row or a name it shows. Members change through the
     // organization, and so do the names of contacts and colleagues.
     {
+      // Organization events left out for rate_table: the activity lists the matter's own rate tables.
       resources: [
         RESOURCE_TYPE.CONTACT,
         RESOURCE_TYPE.ENTITY,

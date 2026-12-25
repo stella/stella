@@ -82,6 +82,7 @@ const codeListOptions = (params: BillingCodesListParams) =>
               type: "organization",
               organizationId: params.owner.organizationId,
             },
+      organizationReads: [RESOURCE_TYPE.BILLING_CODE],
     },
   );
 

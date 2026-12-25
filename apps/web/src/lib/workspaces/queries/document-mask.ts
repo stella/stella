@@ -74,6 +74,7 @@ export const documentMaskOptions = ({
     }),
     {
       // Not refreshed by entity: the search reads the document's file, and a new or deleted one is announced for the files.
+      // Organization events left out for workspace: the matter's status and members are not shown.
       resources: [
         RESOURCE_TYPE.WORKSPACE,
         RESOURCE_TYPE.FIELD,

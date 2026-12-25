@@ -131,6 +131,8 @@ export const rateTablesOptions = (
     }),
     {
       // Not refreshed by contact: the client of a card is only looked up, never shown.
+      // Organization events left out for rate_table: a matter lists its own tables; the organization's cards are read for the organization.
+      // Organization events left out for rate_entry: a matter lists its own tables; the organization's cards are read for the organization.
       resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
       // A matter table changes with its matter; a card with its organization.
       scope:
@@ -206,6 +208,8 @@ export const rateEntriesOptions = (
     }),
     {
       // An entry shows the code and name of its activity.
+      // Organization events left out for rate_table: a matter lists its own tables; the organization's cards are read for the organization.
+      // Organization events left out for rate_entry: a matter lists its own tables; the organization's cards are read for the organization.
       resources: [
         RESOURCE_TYPE.RATE_TABLE,
         RESOURCE_TYPE.RATE_ENTRY,
@@ -218,6 +222,7 @@ export const rateEntriesOptions = (
               type: "organization",
               organizationId: options.owner.organizationId,
             },
+      organizationReads: [RESOURCE_TYPE.BILLING_CODE],
     },
   );
 
@@ -257,7 +262,21 @@ export const resolvedRateOptions = (
       enabled: userId.length > 0 && date.length > 0,
     }),
     {
-      resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+      // The matter's client and tables, the organization's cards and the
+      // person's role decide the rate.
+      // Organization events left out for workspace: a matter's status and members decide no rate.
+      resources: [
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.RATE_ENTRY,
+        RESOURCE_TYPE.BILLING_CODE,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
       scope: { type: "workspace", workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.RATE_ENTRY,
+        RESOURCE_TYPE.BILLING_CODE,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
     },
   );

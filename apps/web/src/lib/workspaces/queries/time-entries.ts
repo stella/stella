@@ -241,6 +241,8 @@ export const timeEntriesOptions = (
     {
       resources: [RESOURCE_TYPE.TIME_ENTRY],
       scope: { type: "workspace", workspaceId },
+      // Submitting, approving and billing time reach the organization.
+      organizationReads: [RESOURCE_TYPE.TIME_ENTRY],
     },
   );
 
@@ -268,6 +270,8 @@ export const timeEntriesInfiniteOptions = (
     {
       resources: [RESOURCE_TYPE.TIME_ENTRY],
       scope: { type: "workspace", workspaceId },
+      // Submitting, approving and billing time reach the organization.
+      organizationReads: [RESOURCE_TYPE.TIME_ENTRY],
     },
   );
 
@@ -297,8 +301,13 @@ export const timeEntrySummaryOptions = (
       },
     }),
     {
+      // Not refreshed by user: only the team's summary lists people.
+      // Not refreshed by organization: only the team's summary lists people.
+      // Not refreshed by workspace: only the team's summary lists people.
       resources: [RESOURCE_TYPE.TIME_ENTRY],
       scope: { type: "workspace", workspaceId },
+      // Submitting, approving and billing time reach the organization.
+      organizationReads: [RESOURCE_TYPE.TIME_ENTRY],
     },
   );
 
@@ -344,8 +353,15 @@ export const timeEntryTeamSummaryOptions = (
       },
     }),
     {
-      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      // The time of every member of the matter, by name.
+      resources: [RESOURCE_TYPE.TIME_ENTRY, RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
     },
   );
 
@@ -371,7 +387,23 @@ export const timeEntrySuggestionsOptions = (
         }),
     }),
     {
-      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      // Suggested from the work of the day, with the rate and code it would take.
+      // Organization events left out for workspace: a matter's status and members suggest no time.
+      resources: [
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.RATE_ENTRY,
+        RESOURCE_TYPE.BILLING_CODE,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
       scope: { type: "workspace", workspaceId },
+      organizationReads: [
+        RESOURCE_TYPE.TIME_ENTRY,
+        RESOURCE_TYPE.RATE_TABLE,
+        RESOURCE_TYPE.RATE_ENTRY,
+        RESOURCE_TYPE.BILLING_CODE,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
     },
   );

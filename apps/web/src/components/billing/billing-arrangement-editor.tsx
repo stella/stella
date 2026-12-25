@@ -67,6 +67,8 @@ const arrangementOptions = (
         ),
     }),
     {
+      // Organization events left out for rate_table: the arrangement is the matter's own.
+      // Organization events left out for rate_entry: the arrangement is the matter's own.
       resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
       scope: { type: "workspace", workspaceId },
     },

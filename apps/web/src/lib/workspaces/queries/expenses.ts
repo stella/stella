@@ -119,6 +119,8 @@ export const expensesOptions = (
     {
       resources: [RESOURCE_TYPE.EXPENSE],
       scope: { type: "workspace", workspaceId },
+      // An invoice bills expenses and gives them back.
+      organizationReads: [RESOURCE_TYPE.EXPENSE],
     },
   );
 

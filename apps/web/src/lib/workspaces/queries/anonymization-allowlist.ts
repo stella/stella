@@ -60,6 +60,7 @@ export const anonymizationAllowlistOptions = ({
         await fetchAnonymizationAllowlist({ workspaceId, entityId }, signal),
     }),
     {
+      // Organization events left out for workspace: the matter's status and members are not shown.
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId },
     },

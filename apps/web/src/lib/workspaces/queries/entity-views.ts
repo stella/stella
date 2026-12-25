@@ -121,6 +121,7 @@ export const entityViewRowsOptions = ({
         RESOURCE_TYPE.USER,
         RESOURCE_TYPE.ORGANIZATION,
         RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.WORKSPACE,
       ],
       scope:
         scope.type === "matter"

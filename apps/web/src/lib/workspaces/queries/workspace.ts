@@ -157,6 +157,7 @@ export const justificationsOptions = ({
     {
       // A justification belongs to the value of a cell and goes with it.
       // Not refreshed by entity_version: a new or deleted version is announced for its document.
+      // Organization events left out for workspace: the matter's status and members are not shown.
       resources: [
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,

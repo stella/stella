@@ -279,6 +279,7 @@ const ExportReportDialogBody = ({
   const { data, isLoading, isError } = useResourceQuery({
     queryKey: reportTemplatesKeys.all(workspaceId),
     resourceReads: {
+      // Organization events left out for workspace: the matter's status and members are not shown.
       resources: [RESOURCE_TYPE.REPORT_EXPORT, RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId },
     },

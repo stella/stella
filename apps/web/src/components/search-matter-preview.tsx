@@ -131,6 +131,7 @@ const MatterPreviewActivity = ({ workspaceId }: { workspaceId: string }) => {
   const { data, isError, isFetching, refetch } = useResourceQuery({
     queryKey: [...workspacesKeys.byId(workspaceId), "search-preview"],
     resourceReads: {
+      // Organization events left out for workspace: the matter's status and members are not shown.
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
     },

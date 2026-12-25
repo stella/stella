@@ -24,6 +24,7 @@ export const workspaceContactsOptions = (workspaceId: string) =>
       },
     }),
     {
+      // Organization events left out for workspace: the matter's status and members are not shown.
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
       scope: { type: "workspace", workspaceId },
       // Each party shows its contact's name, which belongs to the organization.
