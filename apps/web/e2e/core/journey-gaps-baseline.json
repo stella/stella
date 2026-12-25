@@ -52,8 +52,6 @@
   "screen:/knowledge/library/$workId/$editionId": "legal",
   "screen:/knowledge/playbooks/catalogue": "documents",
   "screen:/knowledge/tools": "chat",
-  "screen:/knowledge/tools/$entry": "chat",
-  "screen:/knowledge/tools/catalogue": "chat",
   "screen:/knowledge/tools/contribute": "chat",
   "screen:/knowledge/tools/skills/$skillId": "chat",
   "screen:/knowledge/tools/skills/$skillId/changes": "chat",
