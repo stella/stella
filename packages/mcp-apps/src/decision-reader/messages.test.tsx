@@ -16,6 +16,7 @@ const PROVISION_LABEL = "§ 5 odst. 2";
 const DATE = "2026-10-09";
 const ANSWER_LABEL = "Open answer";
 const QUOTE = "the appeal is admissible";
+const PAGE = 1390;
 
 const MessageSample = () => {
   const messages = useReaderMessages();
@@ -24,6 +25,7 @@ const MessageSample = () => {
       <p>{messages.provisionEffectiveFrom(DATE)}</p>
       <p>{messages.provisionPartTextUnavailable(PROVISION_LABEL)}</p>
       <p>{messages.openWithQuote(ANSWER_LABEL, QUOTE)}</p>
+      <p>{messages.textGapPage(PAGE)}</p>
       {Object.values(READER_MESSAGE_KEYS).map((key) => (
         <p key={key}>{messages[key]}</p>
       ))}
@@ -58,6 +60,9 @@ for (const locale of UI_LOCALES) {
     expect(html).toContain(QUOTE);
     expect(html).not.toContain("{label}");
     expect(html).not.toContain("{quote}");
+    // A page number stands as the PDF counts it, without a separator.
+    expect(html).toContain(String(PAGE));
+    expect(html).not.toContain("{page}");
     for (const key of Object.values(READER_MESSAGE_KEYS)) {
       expect(html).not.toContain(key);
     }

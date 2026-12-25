@@ -50,6 +50,7 @@ import type {
   StatuteAnchorScheme,
   StatuteBlocks,
 } from "@stll/legal-ast/statute-anchor-scheme";
+import { blockGaps, placeGaps } from "@stll/legal-ast/text-gap";
 import { anchorProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { STATUTE_TIMELINE_RESOURCE_URI } from "@stll/mcp-apps/resource-uri";
@@ -60,7 +61,10 @@ import {
 } from "@/api/handlers/legislation/by-eli";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
-import type { ProvisionRead } from "@/api/handlers/legislation/provision-text";
+import type {
+  ProvisionRead,
+  ProvisionReading,
+} from "@/api/handlers/legislation/provision-text";
 import type { LegislationProvisionVersion } from "@/api/handlers/legislation/provision-versions";
 import type { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import {
@@ -87,6 +91,13 @@ import {
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
+import {
+  servedBlockText,
+  servedText,
+  servedWindowSize,
+  statuteTextGapFields,
+  windowWithGaps,
+} from "@/api/lib/legal-search/statute-text-gaps";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -769,7 +780,8 @@ const searchLegislationWork = async (
         match: hit.match,
         resourceName: legislationResourceName(hit.documentId),
         score: hit.score,
-        snippet: toPlainTextSnippet(hit.headline),
+        snippet:
+          hit.headline === null ? null : toPlainTextSnippet(hit.headline),
         status: hit.status,
         title: hit.title,
       })),
@@ -982,6 +994,16 @@ const readStatuteQuery = ({
           : encodeStatuteQueryCursor({ ...scope, after: found.nextAfter }),
       statute: {
         ...statuteMetadataFields(document, asOf),
+        // Words the query may name can be among the missing ones, so a miss
+        // states the places as a hit does.
+        ...statuteTextGapFields(
+          document.allowsDerivedAi
+            ? found.gaps
+            : {
+                here: [],
+                elsewhere: [...found.gaps.here, ...found.gaps.elsewhere],
+              },
+        ),
         charCount: null,
         matches: {
           hitCount: found.hitCount,
@@ -995,6 +1017,52 @@ const readStatuteQuery = ({
       },
     }),
   );
+};
+
+/** An answer whose text the source's licence withholds. */
+const NO_TEXT_FIELDS = {
+  charCount: null,
+  text: null,
+  truncated: false,
+} as const;
+
+type ServedStatuteWindowOptions = {
+  /** The act's whole text, read from `document`. */
+  text: string;
+  document: Pick<StatuteDocument, "documentAst">;
+  cursor: string | undefined;
+};
+
+const wholeStatuteText = (
+  text: string,
+  documentAst: StatuteDocument["documentAst"],
+) => placeGaps(text, hasUsableAst(documentAst) ? documentAst.blocks : []);
+
+/** One window of an act's text, its gaps marked and counted. */
+const servedStatuteWindow = ({
+  cursor,
+  document: { documentAst },
+  text,
+}: ServedStatuteWindowOptions) => {
+  const whole = wholeStatuteText(text, documentAst);
+  const window = windowTextByCursor({
+    cursor,
+    maxChars: servedWindowSize(whole, MCP_CONTENT_MAX_CHARS),
+    text: whole.text,
+  });
+  if (isToolErrorResult(window)) {
+    return window;
+  }
+  const served = windowWithGaps(whole, window);
+  return {
+    nextCursor: window.nextCursor,
+    fields: {
+      charCount: window.charCount,
+      text: served.text,
+      ...statuteTextGapFields(served),
+      truncated: window.truncated,
+    },
+  };
 };
 
 const handleReadStatuteTool: TypedMcpToolHandler<
@@ -1094,25 +1162,31 @@ const handleReadStatuteTool: TypedMcpToolHandler<
 
   const window =
     answer.type === "withheld"
-      ? null
-      : windowTextByCursor({
-          cursor,
-          maxChars: MCP_CONTENT_MAX_CHARS,
-          text: answer.text,
-        });
+      ? {
+          nextCursor: null,
+          fields: {
+            ...NO_TEXT_FIELDS,
+            ...statuteTextGapFields({
+              here: [],
+              elsewhere: wholeStatuteText(
+                storedText ?? "",
+                document.documentAst,
+              ).gaps,
+            }),
+          },
+        }
+      : servedStatuteWindow({ cursor, document, text: answer.text });
   if (isToolErrorResult(window)) {
     return window;
   }
 
   return toolDataResult(
     projectionPayload(READ_STATUTE_PROJECTION, {
-      nextCursor: window?.nextCursor ?? null,
+      nextCursor: window.nextCursor,
       statute: {
         ...statuteMetadataFields(document, asOf),
         ...pageContext,
-        charCount: window?.charCount ?? null,
-        text: window?.text ?? null,
-        truncated: window?.truncated ?? false,
+        ...window.fields,
       },
     }),
   );
@@ -1191,7 +1265,7 @@ const provisionHeadingPathFields = (
     return {};
   }
   const titles = [...chain, own].flatMap((heading) => {
-    const title = heading.plainText.trim();
+    const title = servedBlockText(heading).trim();
     return title === "" ? [] : [title];
   });
   if (titles.length === 0) {
@@ -1204,6 +1278,67 @@ const provisionHeadingPathFields = (
   return {
     headingPath: [...titles.slice(0, 1), ...titles.slice(1 - max)],
     headingPathTruncated: true,
+  };
+};
+
+type ServedProvisionWindowOptions = {
+  /** Whether the window opens the read: only that one carries the governing text. */
+  firstWindow: boolean;
+  reading: Pick<ProvisionReading, "body" | "governing" | "otherGaps">;
+  window: { start: number; text: string };
+};
+
+/**
+ * The texts one window of a provision serves, its gaps marked, and where the
+ * gaps are: in these texts, or in the rest of the provision.
+ */
+const servedProvisionWindow = ({
+  firstWindow,
+  reading: { body, governing, otherGaps },
+  window,
+}: ServedProvisionWindowOptions) => {
+  const { elsewhere, here, text } = windowWithGaps(body, window);
+  const governingGaps = governing.flatMap((unit) => unit.body.gaps);
+  return {
+    text,
+    ...statuteTextGapFields(
+      firstWindow
+        ? {
+            here: [...governingGaps, ...here],
+            elsewhere: [...elsewhere, ...otherGaps],
+          }
+        : { here, elsewhere: [...elsewhere, ...governingGaps, ...otherGaps] },
+    ),
+    // Once per read: a continuation window carries on the same text.
+    governingText: firstWindow
+      ? governing.map(({ body: unit, ...place }) => ({
+          ...place,
+          text: servedText(unit),
+        }))
+      : [],
+  };
+};
+
+/**
+ * How far an anchor was looked for in vain. An act with missing words may
+ * have the provision in what is missing, so the answer names the places and
+ * does not call the search complete.
+ */
+const absentProvisionBasis = (
+  blocks: readonly Block[],
+  basis: { scope: string; sourceDocument: string; asOf: string | null },
+) => {
+  const gaps = blocks.flatMap((block) =>
+    blockGaps(block).map((gap) => ({ ...gap, anchorId: block.anchorId })),
+  );
+  return {
+    ...statuteTextGapFields({ here: [], elsewhere: gaps }),
+    basis: {
+      ...basis,
+      read: "provision" as const,
+      completeness:
+        gaps.length === 0 ? ("complete" as const) : ("partial" as const),
+    },
   };
 };
 
@@ -1393,7 +1528,7 @@ const provisionItemResult = ({
               statute,
               item.anchor,
             )}${PICK_AN_ANCHOR_HINT}`,
-            basis: { ...basis, read: "provision", completeness: "complete" },
+            ...absentProvisionBasis(blocks, basis),
             status: PROVISION_STATUS.provisionNotFound,
           },
         };
@@ -1402,14 +1537,22 @@ const provisionItemResult = ({
       const { reading } = read;
       const window = windowBoundText({
         ...(item.text_cursor === undefined ? {} : { cursor: item.text_cursor }),
-        limit: LIMITS.legislationProvisionTextChars,
+        limit: servedWindowSize(
+          reading.body,
+          LIMITS.legislationProvisionTextChars,
+        ),
         subject: JSON.stringify([item.eli, item.anchor, String(version.id)]),
-        text: reading.text,
+        text: reading.body.text,
       });
       if (window.type === "invalid-cursor") {
         return { type: "invalid-cursor" };
       }
       const firstWindow = item.text_cursor === undefined;
+      const served = servedProvisionWindow({
+        firstWindow,
+        reading,
+        window,
+      });
       return {
         type: "item",
         item: {
@@ -1419,9 +1562,7 @@ const provisionItemResult = ({
             reading.anchor,
             read.wording === null ? undefined : day,
           ),
-          text: window.text,
-          // Once per read: a continuation window carries on the same text.
-          governingText: firstWindow ? reading.governing : [],
+          ...served,
           ...(firstWindow && reading.governingTruncated
             ? { governingTextTruncated: true as const }
             : {}),
@@ -1432,7 +1573,7 @@ const provisionItemResult = ({
                   blocks,
                   language: version.language,
                   provisionAnchor: reading.provisionAnchor,
-                  text: reading.text,
+                  text: reading.body.text,
                 }),
               }
             : {}),
@@ -1858,9 +1999,12 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
         return panic("Unhandled provision wording answer");
     }
     const wording = answer.text;
+    // The contract leaves both out of a text without missing words.
+    const { gaps: bodyGaps = [], otherGaps = [] } = wording;
+    const body = { text: wording.text, gaps: bodyGaps };
     const window = windowBoundText({
       ...(textCursor === undefined ? {} : { cursor: textCursor }),
-      limit: LIMITS.legislationProvisionTextChars,
+      limit: servedWindowSize(body, LIMITS.legislationProvisionTextChars),
       subject: JSON.stringify([eli, anchor, String(item.documentId)]),
       text: wording.text,
     });
@@ -1870,9 +2014,20 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
           type: "item" as const,
           item: {
             ...version,
-            text: window.text,
-            governingText:
-              textCursor === undefined ? wording.governingText : [],
+            ...servedProvisionWindow({
+              firstWindow: textCursor === undefined,
+              reading: {
+                body,
+                otherGaps,
+                governing: wording.governingText.map(
+                  ({ gaps = [], text, ...unit }) => ({
+                    ...unit,
+                    body: { gaps, text },
+                  }),
+                ),
+              },
+              window,
+            }),
             ...(textCursor === undefined &&
             wording.governingTextTruncated === true
               ? { governingTextTruncated: true as const }

@@ -6,6 +6,7 @@ import {
 } from "@stll/legal-ast/provision-numbering";
 import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
 import type { ProvisionUnit } from "@stll/legal-ast/provision-reference";
+import { placeGaps, textWithGapEllipsis } from "@stll/legal-ast/text-gap";
 import type { OutlineItem } from "@stll/ui/outline-rail";
 
 import { inlinesToPlainText } from "./document-ast-text";
@@ -48,12 +49,17 @@ type HeadingLines = {
 const headingTextLines = (
   block: HeadingBlock,
   numbering: ProvisionNumbering,
-): string[] =>
-  (numbering === "raised"
-    ? // The search text keeps a raised index apart from the number before it.
-      provisionNumberText(flattenInlineText(block.inlines, "search"), numbering)
-    : inlinesToPlainText(block.inlines)
-  ).split("\n");
+): string[] => {
+  const text =
+    numbering === "raised"
+      ? // The search text keeps a raised index apart from the number before it.
+        provisionNumberText(
+          flattenInlineText(block.inlines, "search"),
+          numbering,
+        )
+      : inlinesToPlainText(block.inlines);
+  return textWithGapEllipsis(placeGaps(text, [block])).split("\n");
+};
 
 const ROMAN_NUMERAL_RE = /^[IVXLCDM]+$/u;
 

@@ -14,8 +14,9 @@ import type { ProvisionReading } from "@/api/handlers/legislation/provision-text
  * - `added`: it does not carry the provision, so this one brought it in.
  * - `earliest`: there is no older consolidation on record, so nothing says
  *   whether this wording is new.
- * - `unknown`: the older consolidation could not be read, so nothing is
- *   claimed either way.
+ * - `unknown`: the older consolidation could not be read, or words of the
+ *   source are missing from one of the two (`compareMarkedWordings`), so
+ *   nothing is claimed either way.
  */
 export const PROVISION_WORDING_CHANGES = [
   "changed",
@@ -58,13 +59,47 @@ export const normalizeProvisionWording = (text: string): string =>
  */
 const wordingKey = (reading: ProvisionReading): string =>
   JSON.stringify([
-    normalizeProvisionWording(reading.text),
+    normalizeProvisionWording(reading.body.text),
     reading.governing.map((wording) => [
       wording.position,
-      normalizeProvisionWording(wording.text),
+      normalizeProvisionWording(wording.body.text),
     ]),
     reading.governingTruncated,
   ]);
+
+type MarkedWordings = {
+  /** Whether the texts, their marks included, are the same. */
+  same: boolean;
+  /** Places with missing words in the older and in the newer wording. */
+  gaps: { older: number; newer: number };
+};
+
+/**
+ * What two texts say about each other's wording when words may be missing
+ * from them. Two texts with the same marks may hide different words behind
+ * them, so equal texts then settle nothing; one text may print the words the
+ * other lacks, so a difference settles nothing when the marks differ in
+ * number. Printed words that differ around the same number of marks are a
+ * change.
+ */
+export const compareMarkedWordings = ({
+  gaps,
+  same,
+}: MarkedWordings): "changed" | "unchanged" | "unknown" => {
+  if (gaps.older !== gaps.newer) {
+    return "unknown";
+  }
+  if (!same) {
+    return "changed";
+  }
+  return gaps.newer === 0 ? "unchanged" : "unknown";
+};
+
+const gapCount = ({ body, governing }: ProvisionReading): number =>
+  governing.reduce(
+    (sum, unit) => sum + unit.body.gaps.length,
+    body.gaps.length,
+  );
 
 /** Whether two readings say the same thing; see `normalizeProvisionWording`. */
 export const sameProvisionWording = (
@@ -89,9 +124,10 @@ export const provisionWordingChange = (
     case "unavailable":
       return "unknown";
     case "found":
-      return sameProvisionWording(reading, older.reading)
-        ? "unchanged"
-        : "changed";
+      return compareMarkedWordings({
+        same: sameProvisionWording(reading, older.reading),
+        gaps: { older: gapCount(older.reading), newer: gapCount(reading) },
+      });
     default: {
       return panic("Unhandled provision reading", older satisfies never);
     }

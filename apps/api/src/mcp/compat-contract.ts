@@ -6,6 +6,7 @@ import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-pub
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 
 import { DECISION_REFERENCE } from "@/api/lib/chat/case-law-result-projections";
+import { statuteTextGapsProjection } from "@/api/lib/chat/legislation-result-projections";
 import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 
 /**
@@ -58,6 +59,7 @@ const STATUTE_FETCH_METADATA = v.strictObject({
   /** `wordingCheck` says which wording was read, never that it is in force. */
   documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   wordingCheck: wordingCheckSchema,
+  ...statuteTextGapsProjection,
   ...fetchMetadataCommonEntries,
 });
 

@@ -2,6 +2,8 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import { annexDesignator } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 
+import { servedBlockText } from "@/api/lib/legal-search/statute-text-gaps";
+
 type StatuteOutlineHeading = {
   anchorId: string;
   level: number;
@@ -50,7 +52,7 @@ export const buildStatuteOutline = (
           {
             anchorId: block.anchorId,
             level: block.level,
-            text: block.plainText,
+            text: servedBlockText(block),
           },
         ]
       : [],

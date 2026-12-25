@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
@@ -12,6 +13,7 @@ import {
 import type { StatuteCompareRow } from "@stll/legal-ast/statute-compare";
 import type { StatuteWordDiffSegment } from "@stll/legal-ast/statute-comparison-adapter";
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
+import { blockGaps, textGapInline } from "@stll/legal-ast/text-gap";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
 import { versionAnchors } from "@/features/statutes/provision-reading";
@@ -19,6 +21,7 @@ import {
   actCompareSide,
   comparisonAfterPick,
   locateCompareRows,
+  noChangesMessageKey,
   pairCompareSides,
   provisionCompareSide,
   provisionWordingSide,
@@ -383,6 +386,57 @@ describe("a consolidation without a usable AST", () => {
         unstructured,
       );
     }
+  });
+});
+
+describe("a wording with missing words compared", () => {
+  const marked = (before: string): Block => ({
+    type: "paragraph",
+    id: "par_5-odst_1",
+    anchorId: "par_5-odst_1",
+    inlines: [
+      { type: "text", text: before },
+      textGapInline({ kind: "formula" }),
+    ],
+    plainText: `${before}${OBJECT_SIGN}`,
+  });
+
+  test("is not called the same where nothing printed differs", () => {
+    const whole = [text("(1) The rate is 5.")];
+    const lacking = [marked("(1) The rate is ")];
+    expect(noChangesMessageKey({ newer: whole, older: whole })).toBe(
+      "statutes.compareNoChanges",
+    );
+    for (const sides of [
+      { newer: lacking, older: lacking },
+      { newer: whole, older: lacking },
+      { newer: lacking, older: whole },
+    ]) {
+      expect(noChangesMessageKey(sides)).toBe(
+        "statutes.compareNoChangesTextMissing",
+      );
+    }
+  });
+
+  test("keeps its marks in a provision's side, so the page can say what is missing", () => {
+    const side = provisionCompareSide({
+      blocks: [
+        {
+          type: "heading",
+          id: "par_5",
+          anchorId: "par_5",
+          level: 4,
+          inlines: [{ type: "text", text: "§ 5" }],
+          plainText: "§ 5",
+        },
+        marked("(1) The rate is "),
+      ],
+      provision: undated("par_5"),
+      scheme: E_SBIRKA_ANCHORS,
+    });
+    expect(
+      side.type === "ready" ? side.blocks.flatMap(blockGaps) : null,
+    ).toEqual([{ kind: "formula" }]);
   });
 });
 

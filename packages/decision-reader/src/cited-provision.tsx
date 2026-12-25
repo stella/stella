@@ -51,6 +51,7 @@ import {
 } from "./reference-peek";
 import type { PeekActionPresence, PeekMetaPart } from "./reference-peek";
 import type { ReferencePeekTarget } from "./reference-peek.logic";
+import { SourceLinkPolicyProvider } from "./source-link-policy";
 
 /** The card a revealed header action belongs to (`PEEK_ACTION_PRESENCE`). */
 const PROVISION_CARD_GROUP = "group/provision-card";
@@ -223,6 +224,9 @@ const WORDING_RUN_CLASS = {
   string | undefined
 >;
 
+/** A preview names no address of its act's own publisher. */
+const NO_STATUTE_URLS: readonly string[] = [];
+
 type ProvisionWordingProps = {
   blocks: ProvisionPreviewData["blocks"];
   /** Blocks a citation of a part names, marked beside the rest. */
@@ -273,14 +277,17 @@ const ProvisionWording = ({
         {run.blocks.map((block) => (
           <Fragment key={block.id}>
             <PrintedWordingDateLine date={dates.get(block.id)} />
-            <BlockRenderer
-              activeMatchIndex={NO_ACTIVE_MATCH}
-              anchorPresentation="quoted"
-              block={paragraphFromPreview(block)}
-              rangesByPieceId={NO_RANGES}
-              statuteAnchors={statuteAnchors}
-              variant="statute"
-            />
+            {/* The page's publisher is the decision's, not the statute's. */}
+            <SourceLinkPolicyProvider urls={NO_STATUTE_URLS}>
+              <BlockRenderer
+                activeMatchIndex={NO_ACTIVE_MATCH}
+                anchorPresentation="quoted"
+                block={paragraphFromPreview(block)}
+                rangesByPieceId={NO_RANGES}
+                statuteAnchors={statuteAnchors}
+                variant="statute"
+              />
+            </SourceLinkPolicyProvider>
           </Fragment>
         ))}
       </div>
