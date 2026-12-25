@@ -55,7 +55,10 @@ test(
     const row = (value: string) =>
       page.locator(`[data-anonymization-canonical="${value}"]`);
     const detected = page.getByRole("button", { name: /^Email address/u });
-    const openLetter = async (letter: typeof first) => {
+    const openLetter = async (
+      letter: typeof first,
+      { tab }: { tab?: string } = {},
+    ) => {
       const search = new URLSearchParams({
         entity: letter.entityId,
         field: letter.fieldId,
@@ -64,6 +67,12 @@ test(
         `${matterPath}/${matter.viewId}/document?${search.toString()}`,
         { waitUntil: "commit" },
       );
+      if (tab !== undefined) {
+        await page
+          .getByRole("navigation", { name: "Inspector", exact: true })
+          .getByRole("button", { name: tab, exact: true })
+          .click(ready);
+      }
       await page
         .getByRole("tab", { name: "Anonymization", exact: true })
         .click(ready);
@@ -148,8 +157,8 @@ test(
       .getByRole("button", { name: "Delete term", exact: true })
       .click(ready);
     await expect(row(CODE_NAME)).toHaveCount(0, ready);
-    // Opening the first letter again brings its own rules forward.
-    await openLetter(first);
+    // The panel stays on the letter read last; the person picks the first one.
+    await openLetter(first, { tab: `${LETTERS[0]}.docx` });
     await detected.click(ready);
     await expect(
       row(MAILBOX).getByRole("button", { name: "Ignore scope", exact: true }),
