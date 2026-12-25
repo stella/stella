@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
+import { FILL_DIAGNOSTIC_GRADES } from "../../apps/api/src/lib/templates/template-fill-completion.ts";
 import { RECORD_KINDS } from "../fill-diagnostics.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
-
-const REPO_ROOT = path.resolve(import.meta.dir, "../..");
 
 const CONSUMER = "apps/api/src/handlers/templates/new-consumer.ts";
 const OWNER = "apps/api/src/lib/templates/template-fill-completion.ts";
@@ -27,13 +24,7 @@ const fillRow = lint("fill-row-through-recorder");
 
 describe("diagnostic kinds", () => {
   test("the rules know exactly the record's kinds", () => {
-    const owner = readFileSync(path.join(REPO_ROOT, OWNER), "utf-8");
-    const grades =
-      /FILL_DIAGNOSTIC_GRADES = \{(?<grades>.*?)\n\} as const/su.exec(owner)
-        ?.groups?.grades ?? "";
-    const kinds = [...grades.matchAll(/^ {2}(?<kind>[A-Za-z]+):/gmu)].map(
-      (match) => match.groups?.kind ?? "",
-    );
+    const kinds = Object.keys(FILL_DIAGNOSTIC_GRADES);
     expect(kinds.length).toBeGreaterThan(0);
     expect([...RECORD_KINDS].toSorted()).toEqual(kinds.toSorted());
   });

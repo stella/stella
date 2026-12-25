@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import config from "../../oxlint.config.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const plugin = "bun-test-hygiene";
@@ -376,17 +376,41 @@ test("strict no-disabled-tests with allowDescribeEnvGate allows only env-gated d
   ).toEqual([8, 10, 12]);
 });
 
-test("oxlint.config.ts enforces strict no-disabled-tests on security suites", () => {
-  const repoRoot = path.resolve(import.meta.dir, "../..");
-  const configSource = readFileSync(
-    path.join(repoRoot, "oxlint.config.ts"),
-    "utf-8",
+test("every security suite is linted with the strict no-disabled-tests rule", async () => {
+  const root = path.resolve(import.meta.dir, "../..");
+  const matches = (patterns: readonly string[] | undefined, file: string) =>
+    (patterns ?? []).some((pattern) => new Bun.Glob(pattern).match(file));
+  const suites = await Array.fromAsync(
+    new Bun.Glob("apps/api/src/tests/security/**/*.test.ts").scan({
+      cwd: root,
+    }),
   );
-  expect(configSource).toContain("apps/api/src/tests/security/**/*.test.ts");
-  expect(configSource).toContain(
-    '"bun-test-hygiene/no-disabled-tests": ["error", { strict: true }]',
-  );
-  expect(configSource).toContain(
-    'allowDescribeEnvGate: "STELLA_RUN_POSTGRES_TESTS"',
-  );
+  expect(suites.length).toBeGreaterThan(0);
+  // The last override that names a file and sets the rule decides.
+  const optionsOf = (file: string) =>
+    config.overrides
+      .flatMap((override) => {
+        const excluded =
+          "excludeFiles" in override ? override.excludeFiles : undefined;
+        return matches(override.files, file) && !matches(excluded, file)
+          ? Object.entries(override.rules ?? {})
+          : [];
+      })
+      .findLast(([name]) => name === "bun-test-hygiene/no-disabled-tests")
+      ?.at(1);
+  const strict = ["error", { strict: true }];
+  const gated = [
+    "error",
+    { strict: true, allowDescribeEnvGate: "STELLA_RUN_POSTGRES_TESTS" },
+  ];
+  // Only a suite that needs a real Postgres may wait for its environment.
+  expect(
+    suites.filter(
+      (file) =>
+        !Bun.deepEquals(
+          optionsOf(file),
+          file.endsWith(".postgres.test.ts") ? gated : strict,
+        ),
+    ),
+  ).toEqual([]);
 });
