@@ -205,12 +205,15 @@ test(
       );
 
     const firstRun = await readRun(firstRunId);
-    const firstDecisions = firstRun.findings.map(
-      ({ positionId, decision }) => ({
-        positionId,
-        decision,
-      }),
-    );
+    // A rerun may list the same findings in another order.
+    const decisionsOf = ({ findings }: ReviewRun) =>
+      findings
+        .map(({ positionId, decision }) => ({ positionId, decision }))
+        .toSorted((left, right) =>
+          left.positionId.localeCompare(right.positionId),
+        );
+    const firstDecisions = decisionsOf(firstRun);
+    expect(firstDecisions).toHaveLength(2);
     expect(firstDecisions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ decision: "accepted" }),
@@ -248,10 +251,7 @@ test(
       .toBe("completed");
     const secondRun = await readRun(secondRunId);
     expect(
-      secondRun.findings.map(({ positionId, decision }) => ({
-        positionId,
-        decision,
-      })),
+      decisionsOf(secondRun),
       "rerun must carry over prior accept and dismiss decisions",
     ).toEqual(firstDecisions);
   },

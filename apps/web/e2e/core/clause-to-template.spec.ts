@@ -172,14 +172,17 @@ test(
     await expect(
       page.getByTestId("folio-editor").locator("[data-page-number]").first(),
     ).toBeVisible(ready);
+    await expect(
+      page.getByText(CLAUSE_TITLE, { exact: true }).first(),
+    ).toBeVisible(ready);
     await expect(syncButton).toHaveCount(0);
     const { links } = await apiGet<
       ApiOk<"v1/templates/:templateId/clauses", "get">
     >(request, `/templates/${template.id}/clauses`);
     expect(
-      links.every(({ isOutdated }) => !isOutdated),
+      links.map(({ isOutdated }) => isOutdated),
       "synced template links must no longer be outdated",
-    ).toBe(true);
+    ).toEqual([false]);
 
     const afterFill = await apiWrite(request, {
       method: "post",
