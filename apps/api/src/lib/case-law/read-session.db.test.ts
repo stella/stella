@@ -175,9 +175,11 @@ test("the verdict is read beside no open transaction, for a reader that shares t
       built.push(options);
       return async () => {
         // Through the brake this would wait for the read that asked it.
-        await options.db.transaction(
-          async (tx) => await tx.execute(sql`SELECT 1`),
-        );
+        const { db } =
+          options.db === undefined
+            ? expect.unreachable("The reader names no table")
+            : options;
+        await db.transaction(async (tx) => await tx.execute(sql`SELECT 1`));
         return { kind: "normal", signals: [] };
       };
     },

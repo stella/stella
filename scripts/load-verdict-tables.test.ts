@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSync, Visitor } from "oxc-parser";
-import type { CallExpression, ObjectProperty } from "oxc-parser";
+import type { CallExpression, Expression, ObjectProperty } from "oxc-parser";
 
 import roleCensus from "../apps/api/src/lib/db/role-privilege-census.json" with { type: "json" };
 
@@ -39,6 +39,25 @@ type NamedLoad =
 const keyOf = ({ key }: Pick<ObjectProperty, "key">) =>
   key.type === "Identifier" ? key.name : undefined;
 
+/** Whether a spread is written out in place and says nothing about a table. */
+const leavesTheLoad = (spread: Expression): boolean => {
+  switch (spread.type) {
+    case "ParenthesizedExpression":
+      return leavesTheLoad(spread.expression);
+    case "ConditionalExpression":
+      return (
+        leavesTheLoad(spread.consequent) && leavesTheLoad(spread.alternate)
+      );
+    case "ObjectExpression":
+      return spread.properties.every(
+        (property) =>
+          property.type === "Property" && keyOf(property) === "readEbsSignal",
+      );
+    default:
+      return false;
+  }
+};
+
 /** What a call says about the table its work contends on. */
 const namedLoad = ({ arguments: [options] }: CallExpression): NamedLoad => {
   if (options?.type !== "ObjectExpression") {
@@ -47,6 +66,13 @@ const namedLoad = ({ arguments: [options] }: CallExpression): NamedLoad => {
   const properties = options.properties.filter(
     (property) => property.type === "Property",
   );
+  // A spread can name another table than the one written beside it.
+  const spread = options.properties.filter(
+    (property) => property.type === "SpreadElement",
+  );
+  if (!spread.every(({ argument }) => leavesTheLoad(argument))) {
+    return { type: "unread" };
+  }
   const table = properties.find(
     (property) => keyOf(property) === "tableName",
   )?.value;
@@ -66,14 +92,36 @@ const namedLoad = ({ arguments: [options] }: CallExpression): NamedLoad => {
 
 const loadsNamedIn = (file: string, source: string): NamedLoad[] => {
   const loads: NamedLoad[] = [];
+  let otherUses = 0;
   new Visitor({
     CallExpression: (node) => {
       if (node.callee.type === "Identifier" && node.callee.name === READER) {
         loads.push(namedLoad(node));
+        otherUses -= 1;
       }
     },
+    Identifier: ({ name }) => {
+      otherUses += name === READER ? 1 : 0;
+    },
+    ImportSpecifier: ({ imported, local }) => {
+      if (keyOf({ key: imported }) === READER && local.name === READER) {
+        otherUses -= 2;
+      }
+    },
+    // `const { reader } = await import(...)` keeps the name.
+    ObjectPattern: ({ properties }) => {
+      otherUses -=
+        2 *
+        properties.filter(
+          (property) =>
+            property.type === "Property" &&
+            property.shorthand &&
+            keyOf(property) === READER,
+        ).length;
+    },
   }).visit(parseSync(file, source).program);
-  return loads;
+  // Under another name, a call could ask about a table nobody reads here.
+  return otherUses === 0 ? loads : [...loads, { type: "unread" }];
 };
 
 const callers = [
@@ -148,8 +196,38 @@ test.each([
   ["{ tableContention: KIND.SHARED_READ }", { type: "unread" }],
   ["{ tableName }", { type: "unread" }],
   ["options", { type: "unread" }],
+  ['{ tableName: "case_law_decisions", ...options }', { type: "unread" }],
+  [
+    '{ tableName: "case_law_decisions", ...(own ? { tableName: "x" } : {}) }',
+    { type: "unread" },
+  ],
+  [
+    '{ tableName: "case_law_decisions", ...(own ? { readEbsSignal } : {}) }',
+    { type: "table", table: "case_law_decisions" },
+  ],
 ] as const)("a call with %s is read", (options, load) => {
   expect(loadsNamedIn("caller.ts", `${READER}(${options});`)).toEqual([load]);
+});
+
+test.each([
+  `import { ${READER} as reader } from "./runtime"; reader(options);`,
+  `runtime.${READER}(options);`,
+  `const reader = ${READER};`,
+  `run({ ${READER} });`,
+])("a use under another name is not read: %s", (source) => {
+  expect(loadsNamedIn("caller.ts", source)).toEqual([{ type: "unread" }]);
+});
+
+test.each([
+  `import { ${READER} } from "./runtime";`,
+  `const { ${READER} } = await import("./runtime");`,
+])("a call beside its import is read: %s", (imported) => {
+  expect(
+    loadsNamedIn(
+      "caller.ts",
+      `${imported} ${READER}({ tableName: "case_law_decisions" });`,
+    ),
+  ).toEqual([{ type: "table", table: "case_law_decisions" }]);
 });
 
 test("the ingestion role reads no citations of stored documents", () => {
