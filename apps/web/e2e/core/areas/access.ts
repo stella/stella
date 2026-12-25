@@ -32,6 +32,10 @@ const tags = {
   firmTools: "@core-firm-tools",
   twoFactorRequired: "@core-two-factor-required",
   companySignIn: "@core-company-sign-in",
+  agentApproval: "@core-agent-approval",
+  linkedPage: "@core-linked-page",
+  signInRecovery: "@core-sign-in-recovery",
+  toolCatalogue: "@core-tool-catalogue",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -101,6 +105,23 @@ export const accessArea = {
       screens: [
         "/admin/matter-numbering",
         "/settings/organization/matter-numbering",
+      ],
+    },
+    [tags.agentApproval]: { screens: ["/agent-claim"] },
+    [tags.linkedPage]: {
+      screens: ["/auth/handoff", "/auth/reauth"],
+    },
+    [tags.signInRecovery]: { screens: ["/auth/error"] },
+    [tags.signUp]: { screens: ["/auth/otp", "/onboarding"] },
+    [tags.organizationLogin]: { screens: ["/auth/organization"] },
+    [tags.professionalUse]: { screens: ["/auth/professional-use"] },
+    [tags.toolCatalogue]: {
+      screens: [
+        "/knowledge/tools",
+        "/knowledge/tools/catalogue",
+        "/knowledge/tools/$entry",
+        "/knowledge/tools/contribute",
+        "/mcp/oauth-callback",
       ],
     },
   },
@@ -323,6 +344,18 @@ export const accessArea = {
       "download",
       "navigation",
     ],
+    // The first press's reply is lost; the second is the one seen. No page
+    // lists the access, so the agent's own read proves it.
+    [tags.agentApproval]: ["approve-agent", "agent-matters"],
+    [tags.linkedPage]: ["send", "share-chat", "chat-shares"],
+    // The code after the refusal, then the one after starting over.
+    [tags.signInRecovery]: [
+      "sign-in-by-code",
+      "matter",
+      "sign-in-by-code",
+      "matter",
+    ],
+    [tags.toolCatalogue]: ["switch-tool", "navigation", "tools"],
   },
   writes: {
     "delete-account": {
@@ -521,6 +554,14 @@ export const accessArea = {
         /^DELETE \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)$/u,
       domain: "organization-settings",
     },
+    "approve-agent": {
+      pattern: /^POST \/agent\/identity\/confirm$/u,
+      domain: null,
+    },
+    "sign-in-by-code": {
+      pattern: /^POST \/api\/auth\/sign-in\/email-otp$/u,
+      domain: null,
+    },
   },
   asks: {},
   reads: {
@@ -550,6 +591,12 @@ export const accessArea = {
     "sign-in-setup": {
       pattern: /^GET \/v1\/organization-settings\/sso$/u,
       accepts: ({ value }) => v.is(connectedSignIn, value),
+    },
+    // What an agent outside the browser reads with the access it was given.
+    "agent-matters": {
+      pattern: /^POST \/mcp$/u,
+      accepts: ({ value }) =>
+        v.is(v.object({ tool: v.literal("list_matters") }), value),
     },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
