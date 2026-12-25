@@ -17,7 +17,6 @@ export const NOT_YET_OWNED_KINDS = [
   "case-law.research-answers",
   "cells.translate",
   "chat.background",
-  "contacts.extract-power-of-attorney",
   "dictation.cleanup",
   "document-reviews.background",
   "document-reviews.parties",
@@ -29,7 +28,6 @@ export const NOT_YET_OWNED_KINDS = [
   "documents.scan-deadlines",
   "documents.suggest-name",
   "editor.autocomplete",
-  "entities.suggest-placements",
   "list-fact-extraction.background",
   "list-fact-extraction.start",
   "list-verification.background",
@@ -42,7 +40,6 @@ export const NOT_YET_OWNED_KINDS = [
   "skill-blind-tests.background",
   "skill-blind-tests.start",
   "templates.fill",
-  "templates.prefill",
   "workflow.background",
   "workflow.start",
 ] as const;

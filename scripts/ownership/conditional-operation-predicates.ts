@@ -25,6 +25,7 @@ export default {
     "apps/api/src/handlers/skill-blind-tests/create.ts",
     "apps/api/src/handlers/templates/condition-decisions/get.ts",
     "apps/api/src/handlers/templates/fills/create.ts",
+    "apps/api/src/handlers/templates/prefill.ts",
     "apps/api/src/lib/templates/template-fill-usage.ts",
     "apps/api/src/lib/flows/start-flow-run.ts",
     "apps/api/src/mcp/template-tools.ts",

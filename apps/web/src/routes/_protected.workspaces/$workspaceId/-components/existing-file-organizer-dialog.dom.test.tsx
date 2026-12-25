@@ -6,6 +6,8 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, waitFor } =
@@ -14,10 +16,13 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ExistingFileOrganizerDialog } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog");
+const { roleOptions } = await import("@/lib/auth-queries");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const originalFetch = globalThis.fetch;
@@ -92,6 +97,11 @@ const mountDialog = () => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org", userId: "user" }).queryKey,
+    aiAvailableResponse(),
+  );
+  client.setQueryData(roleOptions.queryKey, "member");
   const tree = (open: boolean) => (
     <Providers client={client}>
       <ExistingFileOrganizerDialog

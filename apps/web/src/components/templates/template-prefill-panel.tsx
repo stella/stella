@@ -25,6 +25,11 @@ import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
+import {
+  CapabilityAction,
+  CapabilityActionChrome,
+} from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 
 /**
@@ -46,6 +51,11 @@ type PrefillData = Exclude<
 >;
 
 export type PrefillSuggestionDto = PrefillData["fields"][number];
+
+const PREFILL_ACTION = {
+  capability: "ai",
+  actionKind: "templates.prefill",
+} as const satisfies ActionDescriptor;
 
 const ACCEPTED_MIME_TYPES: readonly string[] = Object.freeze([
   DOCX_MIME_TYPE,
@@ -134,128 +144,137 @@ export const TemplatePrefillPanel = ({
   };
 
   return (
-    <section className="rounded-lg border">
-      <Button
-        aria-expanded={expanded}
-        className="block w-full"
-        onClick={() => setExpanded((prev) => !prev)}
-        variant="plain"
-      >
-        <span className="hover:bg-muted/50 flex w-full items-center gap-2 rounded-lg px-3 py-2.5">
-          {expanded ? (
-            <ChevronDownIcon className="text-muted-foreground size-4 shrink-0" />
-          ) : (
-            <DirectionalIcon
-              className="text-muted-foreground size-4 shrink-0"
-              icon={ChevronRightIcon}
-            />
-          )}
-          <AiActionIcon className="text-muted-foreground size-4 shrink-0" />
-          <span className="text-sm font-medium">
-            {t("templates.prefillTitle")}
+    <CapabilityActionChrome action={PREFILL_ACTION}>
+      <section className="rounded-lg border">
+        <Button
+          aria-expanded={expanded}
+          className="block w-full"
+          onClick={() => setExpanded((prev) => !prev)}
+          variant="plain"
+        >
+          <span className="hover:bg-muted/50 flex w-full items-center gap-2 rounded-lg px-3 py-2.5">
+            {expanded ? (
+              <ChevronDownIcon className="text-muted-foreground size-4 shrink-0" />
+            ) : (
+              <DirectionalIcon
+                className="text-muted-foreground size-4 shrink-0"
+                icon={ChevronRightIcon}
+              />
+            )}
+            <AiActionIcon className="text-muted-foreground size-4 shrink-0" />
+            <span className="text-sm font-medium">
+              {t("templates.prefillTitle")}
+            </span>
           </span>
-        </span>
-      </Button>
+        </Button>
 
-      {expanded && (
-        <div className="flex flex-col gap-3 border-t p-3">
-          <p className="text-muted-foreground text-xs">
-            {t("templates.prefillDescription")}
-          </p>
+        {expanded && (
+          <div className="flex flex-col gap-3 border-t p-3">
+            <p className="text-muted-foreground text-xs">
+              {t("templates.prefillDescription")}
+            </p>
 
-          {/* Drop zone / picked file */}
-          {file === null ? (
-            <Button
-              className="block w-full"
-              onClick={() => {
-                openFilePicker({
-                  accept: ".docx,.pdf",
-                  onPick: ([candidate]) => acceptFile(candidate),
-                });
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                acceptFile(e.dataTransfer.files[0]);
-              }}
-              variant="plain"
-            >
-              <span
-                className={cn(
-                  "text-muted-foreground hover:text-foreground hover:border-ring flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-4 text-sm",
-                  dragOver && "border-ring text-foreground",
-                )}
-              >
-                <UploadIcon className="size-4 shrink-0" />
-                {t("templates.prefillDropHint")}
-              </span>
-            </Button>
-          ) : (
-            <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-              <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
-              <TruncatedText className="flex-1">{file.name}</TruncatedText>
+            {/* Drop zone / picked file */}
+            {file === null ? (
               <Button
-                aria-label={t("common.remove")}
-                onClick={() => setFile(null)}
-                size="icon-xs"
-                variant="ghost"
+                className="block w-full"
+                onClick={() => {
+                  openFilePicker({
+                    accept: ".docx,.pdf",
+                    onPick: ([candidate]) => acceptFile(candidate),
+                  });
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  acceptFile(e.dataTransfer.files[0]);
+                }}
+                variant="plain"
               >
-                <XIcon />
+                <span
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground hover:border-ring flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-4 text-sm",
+                    dragOver && "border-ring text-foreground",
+                  )}
+                >
+                  <UploadIcon className="size-4 shrink-0" />
+                  {t("templates.prefillDropHint")}
+                </span>
               </Button>
-            </div>
-          )}
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
+                <TruncatedText className="flex-1">{file.name}</TruncatedText>
+                <Button
+                  aria-label={t("common.remove")}
+                  onClick={() => setFile(null)}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <XIcon />
+                </Button>
+              </div>
+            )}
 
-          {/* Paste text */}
-          {pasteOpen ? (
-            <Textarea
-              aria-label={t("chat.pastedText.title")}
-              className="min-h-24"
-              onChange={(e) => setPastedText(e.target.value)}
-              placeholder={t("templates.prefillPasteTextPlaceholder")}
-              value={pastedText}
-            />
-          ) : (
-            <Button
-              className="self-start"
-              onClick={() => setPasteOpen(true)}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t("templates.prefillPasteText")}
-            </Button>
-          )}
+            {/* Paste text */}
+            {pasteOpen ? (
+              <Textarea
+                aria-label={t("chat.pastedText.title")}
+                className="min-h-24"
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder={t("templates.prefillPasteTextPlaceholder")}
+                value={pastedText}
+              />
+            ) : (
+              <Button
+                className="self-start"
+                onClick={() => setPasteOpen(true)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t("templates.prefillPasteText")}
+              </Button>
+            )}
 
-          {matterWorkspaceId !== undefined && (
-            <MatterDocumentPicker
-              pickedEntityIds={pickedEntityIds}
-              onChange={setPickedEntityIds}
-              workspaceId={matterWorkspaceId}
-            />
-          )}
+            {matterWorkspaceId !== undefined && (
+              <MatterDocumentPicker
+                pickedEntityIds={pickedEntityIds}
+                onChange={setPickedEntityIds}
+                workspaceId={matterWorkspaceId}
+              />
+            )}
 
-          <Button
-            className="self-end"
-            disabled={!hasSource || loading}
-            disabledReason={
-              loading ? t("common.loading") : t("templates.choosePrefillSource")
-            }
-            onClick={() =>
-              detached(runPrefill(), "template-prefill-panel.run-prefill")
-            }
-            size="sm"
-            type="button"
-          >
-            <AiActionIcon />
-            {loading ? t("common.loading") : t("templates.prefillRun")}
-          </Button>
-        </div>
-      )}
-    </section>
+            <CapabilityAction action={PREFILL_ACTION} surface="control">
+              {(unavailable) => (
+                <Button
+                  className="self-end"
+                  disabled={!hasSource || loading}
+                  disabledReason={
+                    loading
+                      ? t("common.loading")
+                      : t("templates.choosePrefillSource")
+                  }
+                  onClick={() =>
+                    detached(runPrefill(), "template-prefill-panel.run-prefill")
+                  }
+                  size="sm"
+                  type="button"
+                  {...unavailable}
+                >
+                  <AiActionIcon />
+                  {loading ? t("common.loading") : t("templates.prefillRun")}
+                </Button>
+              )}
+            </CapabilityAction>
+          </div>
+        )}
+      </section>
+    </CapabilityActionChrome>
   );
 };

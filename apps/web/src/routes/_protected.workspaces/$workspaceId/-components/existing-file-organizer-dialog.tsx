@@ -68,6 +68,8 @@ import {
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
+import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspacesKeys } from "@/lib/workspaces/queries";
@@ -95,6 +97,11 @@ type ExistingOrganizerFile = {
   parentId: string | null;
   mimeType: string | null;
 };
+
+const ORGANIZE_ACTION = {
+  capability: "ai",
+  actionKind: "entities.suggest-placements",
+} as const satisfies ActionDescriptor;
 
 const decodeInstructions = (raw: string | null) => raw ?? "";
 const encodeInstructions = (value: string) => value;
@@ -929,30 +936,35 @@ const ExistingFileOrganizerBody = ({
           {t("common.cancel")}
         </Button>
         {!hasAiSuggestions && (
-          <Button
-            className="me-auto"
-            disabled={isGeneratingSuggestions || rows.length === 0}
-            disabledReason={
-              isGeneratingSuggestions
-                ? t("common.loading")
-                : t("workspaces.importOrganizer.noFilesToOrganize")
-            }
-            onClick={() => {
-              detached(
-                requestAiSuggestions(),
-                "existing-file-organizer-dialog.request-ai-suggestions",
-              );
-            }}
-            type="button"
-            variant="outline"
-          >
-            {isGeneratingSuggestions ? (
-              <Loader label={t("common.loading")} size="sm" />
-            ) : (
-              <SparklesIcon />
+          <CapabilityAction action={ORGANIZE_ACTION} surface="control">
+            {(unavailable) => (
+              <Button
+                className="me-auto"
+                disabled={isGeneratingSuggestions || rows.length === 0}
+                disabledReason={
+                  isGeneratingSuggestions
+                    ? t("common.loading")
+                    : t("workspaces.importOrganizer.noFilesToOrganize")
+                }
+                onClick={() => {
+                  detached(
+                    requestAiSuggestions(),
+                    "existing-file-organizer-dialog.request-ai-suggestions",
+                  );
+                }}
+                type="button"
+                variant="outline"
+                {...unavailable}
+              >
+                {isGeneratingSuggestions ? (
+                  <Loader label={t("common.loading")} size="sm" />
+                ) : (
+                  <SparklesIcon />
+                )}
+                {t("workspaces.importOrganizer.generateAi")}
+              </Button>
             )}
-            {t("workspaces.importOrganizer.generateAi")}
-          </Button>
+          </CapabilityAction>
         )}
         <Button
           disabled={isGeneratingSuggestions || !canApply}
@@ -1098,17 +1110,22 @@ const UserInstructionsSection = ({
           </span>
         </Button>
         {expanded && (
-          <Button
-            disabled={disabled}
-            disabledReason={t("common.loading")}
-            onClick={onRegenerate}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <RotateCcwIcon className="size-3.5" />
-            {t("common.regenerate")}
-          </Button>
+          <CapabilityAction action={ORGANIZE_ACTION} surface="control">
+            {(unavailable) => (
+              <Button
+                disabled={disabled}
+                disabledReason={t("common.loading")}
+                onClick={onRegenerate}
+                size="xs"
+                type="button"
+                variant="outline"
+                {...unavailable}
+              >
+                <RotateCcwIcon className="size-3.5" />
+                {t("common.regenerate")}
+              </Button>
+            )}
+          </CapabilityAction>
         )}
       </div>
       {expanded && (
