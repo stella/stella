@@ -294,6 +294,33 @@ test.skipIf(process.platform !== "linux")(
 test("stopping the load ends its processes before their own limit", async () => {
   // Stopping waits until every process has exited; the limit is far past the
   // time a test may take.
-  const load = startCpuLoad({ processes: 2, limitMs: 60_000 });
+  const load = await startCpuLoad({ processes: 2, limitMs: 60_000 });
   expect(await load.stop()).toBeUndefined();
+});
+
+test("a load that cannot start whole ends the processes it had started", async () => {
+  const started: ReturnType<typeof Bun.spawn>[] = [];
+  const error = await rejectionOf(
+    startCpuLoad({
+      processes: 3,
+      limitMs: 60_000,
+      start: () => {
+        if (started.length === 2) {
+          throw new TypeError("no more processes");
+        }
+        const child = Bun.spawn(["sleep", "60"], {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        });
+        started.push(child);
+        return child;
+      },
+    }),
+  );
+  expect(String(error)).toContain("no more processes");
+  expect(started.map(({ signalCode }) => signalCode)).toEqual([
+    "SIGKILL",
+    "SIGKILL",
+  ]);
 });

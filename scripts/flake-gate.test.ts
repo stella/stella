@@ -20,6 +20,7 @@ import { partitionRunnerArguments } from "../apps/api/scripts/test-path-filters"
 import webManifest from "../apps/web/package.json" with { type: "json" };
 import { planTestRuns } from "../apps/web/scripts/test-run-plan";
 import { allApiTests, type selectApiTestImpact } from "./api-test-impact";
+import { testsReachedByHelpers } from "./changed-test-helpers";
 import {
   computeChangedFileScope,
   DEFAULT_DETECTORS,
@@ -1742,6 +1743,29 @@ test("load runs in one trial of each file, and only where the gate may use the m
   }
 });
 
+test("a run that fails without naming a test does not count as a pass of the others", async () => {
+  let trial = 0;
+  const report = await executeGate({
+    targets: [targetFor("/fixture", "a.test.ts")],
+    skipped: [],
+    reportFailureOutput: () => undefined,
+    run: async () => {
+      trial += 1;
+      return await Promise.resolve({
+        type: "executed",
+        passed: false,
+        status: 1,
+        ranTests: true,
+        failedTests: trial === 2 ? [] : ["always"],
+      });
+    },
+  });
+  const [result] = report.results;
+  expect(result?.failures).toBe(REPEATS);
+  expect(result?.judgedRuns).toBe(REPEATS - 1);
+  expect(result?.failedTests).toEqual({ always: REPEATS - 1 });
+});
+
 const HELPER = "scripts/testing/clock.ts";
 
 test.each([
@@ -1792,6 +1816,12 @@ test.each([
       },
     });
     expect(reportExitCode(report, true)).toBe(exitCode);
+    // The history compares the two numbers: a run that is only reported is
+    // neither a failure nor a pass there.
+    const [result] = report.results;
+    expect(result?.runs).toBe(REPEATS);
+    expect(result?.judgedRuns).toBe(exitCode === 1 ? REPEATS : REPEATS - 1);
+    expect(result?.failedTests).toEqual(exitCode === 1 ? { waits: 1 } : {});
     expect(renderReport(report)).toContain(
       exitCode === 1
         ? "was a run on a busy machine, seed"
@@ -2039,17 +2069,71 @@ test("a changed helper brings in the unchanged tests that import it, also throug
       "scripts/through.test.ts": "scripts/testing/clock.ts",
     });
     expect(all.skipped).toEqual([]);
-    const one = reached(1, changed);
-    expect(one.targets).toHaveLength(1);
-    expect(one.skipped).toEqual([
-      {
-        file: "scripts/testing/clock.ts",
-        reason:
-          "changed helper: repeated 1 of the 2 unchanged test files that import it",
-      },
-    ]);
+    const importers = ["scripts/direct.test.ts", "scripts/through.test.ts"];
+    for (const room of [0, 1]) {
+      const { targets, skipped } = reached(room, changed);
+      expect(targets).toHaveLength(room);
+      // Every importer is either repeated or named with the reason.
+      expect(
+        [...targets, ...skipped].map(({ file }) => file).toSorted(),
+      ).toEqual(importers);
+      for (const { reason } of skipped) {
+        expect(reason).toBe(
+          `not gated (no place left: repeated ${room} of the 2 unchanged test files that import a changed helper; this one imports scripts/testing/clock.ts)`,
+        );
+      }
+    }
     // Product code is not a test helper.
     expect(reached(10, ["scripts/changed.test.ts"]).targets).toEqual([]);
+  });
+});
+
+test("a file a helper brought in that cannot be repeated keeps its own reason and takes no place", async () => {
+  await withFixture((root) => {
+    write(root, "scripts/testing/clock.ts", "export const now = 1;\n");
+    write(root, "scripts/a.test.ts", 'import "./testing/clock";\n');
+    write(root, "scripts/b.db.test.ts", 'import "./testing/clock";\n');
+    git(root, "init", "--quiet");
+    git(root, "add", ".");
+    for (const seed of [1, 2, 3, 4]) {
+      const { targets, skipped } = reachedTargets({
+        root,
+        changed: ["scripts/testing/clock.ts"],
+        hasDb: false,
+        room: 2,
+        seed,
+      });
+      expect(targets.map(({ file }) => file)).toEqual(["scripts/a.test.ts"]);
+      expect(skipped).toEqual([
+        { file: "scripts/b.db.test.ts", reason: "not gated (needs DB)" },
+      ]);
+    }
+  });
+});
+
+test("a changed index module brings in its importers, however they name it", async () => {
+  await withFixture((root) => {
+    const index = "packages/testing/src/index.ts";
+    write(root, index, "export const now = 1;\n");
+    write(root, "packages/testing/src/other.ts", "export const other = 1;\n");
+    const importers = {
+      "packages/testing/src/beside.test.ts": 'import "./index";\n',
+      "packages/testing/src/extension.test.ts": 'import "./index.ts";\n',
+      "packages/testing/src/dot.test.ts": 'import { now } from ".";\n',
+      "packages/testing/src/deep/dots.test.ts": 'import "..";\n',
+      "packages/testing/tests/directory.test.ts": 'import "../src";\n',
+      "packages/testing/tests/late.test.ts":
+        'const { now } = await import(\n  "../src/index"\n);\n',
+    };
+    for (const [file, source] of Object.entries(importers)) {
+      write(root, file, source);
+    }
+    write(root, "packages/testing/src/no.test.ts", 'import "./other";\n');
+    git(root, "init", "--quiet");
+    git(root, "add", ".");
+    expect(
+      [...testsReachedByHelpers({ root, changed: [index] }).keys()].toSorted(),
+    ).toEqual(Object.keys(importers).toSorted());
   });
 });
 

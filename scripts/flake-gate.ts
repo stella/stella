@@ -382,6 +382,11 @@ export type Measurement = {
   failedTrials?: (Trial & { iteration: number })[];
   /** How many runs say how long the file takes. */
   timedRuns?: number;
+  /**
+   * How many runs say how each test of the file ended. `failedTests` counts
+   * within these, so that no other run reads as a pass.
+   */
+  judgedRuns?: number;
   /** Failed trials the change is not shown to bring: reported, not failed. */
   notBrought?: NotBroughtTrial[];
   /** The changed helper that brought in a file this change did not touch. */
@@ -835,7 +840,7 @@ export const runOnce = async (options: RunOptions): Promise<RunOutcome> => {
   if (options.trial.kind !== "under-load") {
     return await runTrial(options);
   }
-  const load = startCpuLoad({
+  const load = await startCpuLoad({
     processes: availableParallelism(),
     limitMs: options.timeoutMs,
   });
@@ -1098,16 +1103,22 @@ const createAttempt = ({
   };
 };
 
-type RepeatRecord = {
+type TrialRecord = {
   trial: Trial & { iteration: number };
   outcome: RunOutcome;
   excuse: Excuse | null;
 };
 
-/** Counts one repeat that is not left out as inconclusive or only reported. */
-const recordRepeat = (
+/** Whether a run says how each test of its file ended. */
+const isJudged = (outcome: RunOutcome, excuse: Excuse | null) =>
+  outcome.type === "executed" &&
+  (outcome.passed || outcome.failedTests.length > 0) &&
+  excuse?.type !== "limit-under-load";
+
+/** Counts one trial that is not left out as inconclusive. */
+const recordTrial = (
   result: Measurement,
-  { trial, outcome, excuse }: RepeatRecord,
+  { trial, outcome, excuse }: TrialRecord,
 ) => {
   result.runs += 1;
   result.timedRuns = (result.timedRuns ?? 0) + Number(isTimed(trial.kind));
@@ -1131,6 +1142,10 @@ const recordRepeat = (
     return;
   }
   recordFailure(result, outcome);
+  if (!isJudged(outcome, excuse)) {
+    return;
+  }
+  result.judgedRuns = (result.judgedRuns ?? 0) + 1;
   result.failedTests = {
     ...result.failedTests,
     ...Object.fromEntries(
@@ -1355,31 +1370,26 @@ export const executeGate = async ({
     }
     measured.push({ file: target.file, durationMs });
     const excuse = await excuseOf(target, trial, outcome);
-    const hasFailed = !outcome.passed && excuse === null;
     const first: Measurement = {
       file: target.file,
-      runs: 1,
-      failures: Number(hasFailed),
-      failedIterations: hasFailed ? [1] : [],
-      failedTrials: hasFailed ? [{ iteration: 1, ...trial }] : [],
-      ...(excuse === null
-        ? {}
-        : {
-            notBrought: [
-              { iteration: 1, ...trial, tests: outcome.failedTests, excuse },
-            ],
-          }),
-      timedRuns: Number(isTimed(trial.kind)),
+      runs: 0,
+      failures: 0,
+      failedIterations: [],
+      failedTrials: [],
+      timedRuns: 0,
+      judgedRuns: 0,
       ...(target.reachedBy === undefined
         ? {}
         : { reachedBy: target.reachedBy }),
-      failedTests: Object.fromEntries(
-        outcome.failedTests.map((name) => [name, 1]),
-      ),
+      failedTests: {},
       durationMs,
       planned: 1,
     };
-    recordFailure(first, outcome);
+    recordTrial(first, {
+      trial: { iteration: 1, ...trial },
+      outcome,
+      excuse,
+    });
     recordTimes(target.file, trial, outcome);
     report.results.push(first);
   }
@@ -1421,7 +1431,7 @@ export const executeGate = async ({
         break;
       }
       printFailure();
-      recordRepeat(result, {
+      recordTrial(result, {
         trial: { iteration: index + 1, ...trial },
         outcome,
         excuse: await excuseOf(target, trial, outcome),
@@ -1508,15 +1518,14 @@ export const reachedTargets = ({
   room,
   seed,
 }: ReachedTargetsOptions): { targets: Target[]; skipped: Skipped[] } => {
-  if (room <= 0) {
-    return { targets: [], skipped: [] };
-  }
   const reached = testsReachedByHelpers({ root: repo, changed });
-  const order = bySeed([...reached.keys()], seed);
   const targets: Target[] = [];
-  for (const file of order) {
-    if (targets.length === room) {
-      break;
+  const skipped: Skipped[] = [];
+  const withoutRoom: string[] = [];
+  for (const file of bySeed([...reached.keys()], seed)) {
+    if (targets.length >= room) {
+      withoutRoom.push(file);
+      continue;
     }
     const selection = selectTargets({
       root: repo,
@@ -1531,17 +1540,13 @@ export const reachedTargets = ({
         reachedBy: reached.get(file),
       })),
     );
+    pushEach(skipped, selection.skipped);
   }
-  const importers = Map.groupBy(order, (file) => reached.get(file));
-  const skipped: Skipped[] = [];
-  for (const [helper, files] of importers) {
-    const repeated = targets.filter(({ reachedBy }) => reachedBy === helper);
-    if (helper !== undefined && repeated.length < files.length) {
-      skipped.push({
-        file: helper,
-        reason: `changed helper: repeated ${repeated.length} of the ${files.length} unchanged test files that import it`,
-      });
-    }
+  for (const file of withoutRoom) {
+    skipped.push({
+      file,
+      reason: `not gated (no place left: repeated ${targets.length} of the ${reached.size} unchanged test files that import a changed helper; this one imports ${String(reached.get(file))})`,
+    });
   }
   return { targets, skipped };
 };

@@ -2,6 +2,7 @@ import { TaggedError } from "better-result";
 import path from "node:path";
 
 import { trackedPaths } from "@stll/scripts/src/git-tracked-paths";
+import { regExpEscape } from "@stll/text-normalize";
 
 import { buildImportGraph } from "./api-test-impact";
 
@@ -20,22 +21,40 @@ const isHelperFile = (file: string) => !TEST.test(file) && HELPER.test(file);
 const isHelper = (file: string) => MODULE.test(file) && isHelperFile(file);
 
 /**
- * The word an import of the module must contain. An index module is imported by
- * the name of its directory, or of its package when that directory is `src`.
+ * What `git grep` must find in a file that imports the module. An index module
+ * may go unnamed: its import ends in `index`, in the name of its directory, in
+ * that of its package when the directory is `src`, or in dots alone.
  */
-const importedName = (file: string): string => {
+const importPattern = (file: string): readonly string[] => {
   const { dir, name } = path.posix.parse(file);
   if (name !== "index") {
-    return name;
+    return ["-F", "-e", name];
   }
-  return path.posix.basename(
-    path.posix.basename(dir) === "src" ? path.posix.dirname(dir) : dir,
-  );
+  const directory = path.posix.basename(dir);
+  const names = [
+    directory,
+    ...(directory === "src"
+      ? [path.posix.basename(path.posix.dirname(dir))]
+      : []),
+  ]
+    .filter(Boolean)
+    .map((part) => regExpEscape(part));
+  const endings = [
+    String.raw`index(\.[cm]?[jt]sx?)?`,
+    String.raw`\.{1,2}`,
+    ...names,
+  ];
+  return [
+    "-P",
+    "-e",
+    // The formatter may put the specifier of a long import on its own line.
+    String.raw`(from|import|require|^)[\s(]*["']([^"']*/)?(${endings.join("|")})/?["']`,
+  ];
 };
 
-const mentioning = (root: string, name: string): string[] => {
+const possibleImporters = (root: string, file: string): string[] => {
   const child = Bun.spawnSync(
-    ["git", "grep", "-lzF", "-e", name, "--", "*.ts", "*.tsx"],
+    ["git", "grep", "-lz", ...importPattern(file), "--", "*.ts", "*.tsx"],
     { cwd: root, stdout: "pipe", stderr: "pipe" },
   );
   // Git answers 1 when nothing matches.
@@ -78,7 +97,7 @@ export const testsReachedByHelpers = ({
   );
   // A map also visits the entries added while it is walked.
   for (const [helper, origin] of origins) {
-    const candidates = mentioning(root, importedName(helper)).filter(
+    const candidates = possibleImporters(root, helper).filter(
       (file) => unchanged(file) && (TEST.test(file) || isHelper(file)),
     );
     const { dependencies } = buildImportGraph(root, candidates, "direct");
