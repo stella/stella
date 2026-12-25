@@ -1005,7 +1005,11 @@ test("removing a queued message with its files takes the legal-hold fence before
                 };
               }
               const value: unknown = Reflect.get(target, key, target);
-              return typeof value === "function" ? value.bind(target) : value;
+              if (typeof value !== "function") {
+                return value;
+              }
+              const bound: unknown = value.bind(target);
+              return bound;
             },
           }),
         ),
@@ -1368,7 +1372,7 @@ const expectShownAsModel = async (
 // timeout: generated runs of up to 25 steps, each several database round trips.
 test("an expired message blocks nobody, whatever happens to its queue", async () => {
   await assertProperty(
-    "chat-queue-expired-blocks-nobody",
+    "an expired message blocks nobody, whatever happens to its queue",
     fc.asyncProperty(
       queueStart,
       fc.array(queueOperation, { minLength: 8, maxLength: 20 }),

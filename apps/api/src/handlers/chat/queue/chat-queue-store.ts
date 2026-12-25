@@ -217,9 +217,7 @@ const computerAwaySinceNowSql = (threadId: SafeId<"chatThread">) =>
 
 /** `column` as it is on a message whose wait expired; null on any other. */
 const whenExpiredSql = (
-  column:
-    | typeof chatQueuedMessages.computerWaitStartedAt
-    | typeof chatQueuedMessages.computerWaitEndedAt,
+  column: typeof chatQueuedMessages.computerWaitStartedAt,
 ) =>
   sql<Date | null>`CASE WHEN ${computerWaitSql} = 'expired' THEN ${column} END`;
 
