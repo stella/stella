@@ -2,25 +2,54 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { stella } from "./rls";
+
 const sourceRoot = path.resolve(import.meta.dir, "..");
 
-/** Holds `transactionRole`, which records the switch it makes. */
-const ROLE_SWITCH_OWNER = "lib/db/aggregate-lock.ts";
+// `transactionRole` records the switch it makes; it alone may name the
+// application role, or take a role whose name only the run knows.
+const RECORDED_SWITCHES = [
+  `lib/db/aggregate-lock.ts: '\${sql.raw(stella.name)}'`,
+  `lib/db/aggregate-lock.ts: \${role}`,
+];
 
-// Files that switch a connection no lock history follows, keyed by file.
-const SWITCHES_OUTSIDE_LOCK_HISTORY: Readonly<Record<string, string>> = {
-  "db/legal-graph-edge-backfill.ts":
-    "The migration entrypoint runs statements on a raw connection and takes no aggregate lock.",
-};
+/** Switches no lock history follows, each with the reason it needs none. */
+const UNRECORDED_SWITCHES = [
+  {
+    at: `db/legal-graph-edge-backfill.ts: \${APPLICATION_RLS_ROLE_NAME}`,
+    reason:
+      "The migration entrypoint runs statements on a raw connection and takes no aggregate lock.",
+  },
+  {
+    at: `db/shared-pool-timeouts.ts: \${role}`,
+    reason:
+      "Opens a read-only transaction, in which PostgreSQL refuses every row lock.",
+  },
+  {
+    at: `lib/lists/sanctions/monitoring-fanout.ts: \${owner.role}`,
+    reason:
+      "Returns from the ingestion role to the role the transaction opened with.",
+  },
+];
 
-const APPLICATION_ROLE = String.raw`\b(?:stella|APPLICATION_RLS_ROLE_NAME)\b`;
-const APPLICATION_ROLE_SWITCH = new RegExp(
-  String.raw`\bset_config\(\s*'role'\s*,[^,]*?${APPLICATION_ROLE}|\bSET\s+(?:LOCAL\s+|SESSION\s+)?ROLE\s+[^\s;]*?${APPLICATION_ROLE}`,
-  "iu",
-);
+const ROLE_SWITCHES = [
+  /\bset_config\(\s*'role'\s*,\s*([^,]+?)\s*,/giu,
+  /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?ROLE(?:\s*=\s*|\s+TO\s+|\s+)(\$\{[^`]*?\}|"[^"]+"|'[^']+'|\w+)/giu,
+];
 
-const switchesToApplicationRole = (sourceText: string) =>
-  APPLICATION_ROLE_SWITCH.test(sourceText);
+/** A role that is spelled out and is not the application's. */
+const namesAnotherRole = (role: string) =>
+  role.includes("${")
+    ? /\bstella[A-Z]\w*\.name\b/u.test(role)
+    : role.replaceAll(/["']/gu, "").toLowerCase() !== stella.name;
+
+/** The roles a source switches to that are, or may be, the application's. */
+const applicationRoleSwitches = (sourceText: string): string[] =>
+  ROLE_SWITCHES.flatMap((pattern) =>
+    [...sourceText.matchAll(pattern)].flatMap(([, role]) =>
+      role === undefined || namesAnotherRole(role) ? [] : [role],
+    ),
+  );
 
 describe("application role census", () => {
   test.each([
@@ -28,39 +57,45 @@ describe("application role census", () => {
     `SELECT set_config('role', '\${sql.raw(stella.name)}', true)`,
     `select\n  set_config('role', \${stella.name}, true)`,
     `SELECT set_config('role', \${APPLICATION_RLS_ROLE_NAME}, true)`,
+    `SELECT set_config('role', \${role}, true)`,
+    `SELECT set_config('role', \${owner.role}, true)`,
     `SET LOCAL ROLE stella`,
+    `SET LOCAL ROLE = stella`,
+    `SET LOCAL ROLE TO 'stella'`,
+    `SET SESSION ROLE "stella"`,
     `set role \${sql.identifier(stella.name)}`,
+    `SET LOCAL ROLE \${sql.identifier(role)}`,
   ])("%s is a switch", (sourceText) => {
-    expect(switchesToApplicationRole(sourceText)).toBe(true);
+    expect(applicationRoleSwitches(sourceText)).toHaveLength(1);
   });
 
   test.each([
     `SELECT \${transactionRole(tx, stella.name)}`,
     `SELECT set_config('role', \${stellaIngestion.name}, true)`,
+    `SELECT set_config('role', 'stella_ingestion', true)`,
     `SET LOCAL ROLE stella_ingestion`,
-    `SELECT set_config('role', \${owner.role}, true)`,
+    `SET LOCAL ROLE = stella_ingestion`,
   ])("%s is not", (sourceText) => {
-    expect(switchesToApplicationRole(sourceText)).toBe(false);
+    expect(applicationRoleSwitches(sourceText)).toEqual([]);
   });
 
   test("only transactionRole moves a transaction to the application role", () => {
-    const files = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(sourceRoot)]
+    const switches = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(sourceRoot)]
       .filter(
         (file) =>
           !file.endsWith(".test.ts") &&
           !file.startsWith("tests/") &&
           !file.includes("/tests/"),
       )
-      .filter((file) =>
-        switchesToApplicationRole(
+      .flatMap((file) =>
+        applicationRoleSwitches(
           readFileSync(path.join(sourceRoot, file), "utf-8"),
-        ),
-      )
-      .toSorted();
-    expect(files).toEqual(
+        ).map((role) => `${file}: ${role}`),
+      );
+    expect([...new Set(switches)].toSorted()).toEqual(
       [
-        ROLE_SWITCH_OWNER,
-        ...Object.keys(SWITCHES_OUTSIDE_LOCK_HISTORY),
+        ...RECORDED_SWITCHES,
+        ...UNRECORDED_SWITCHES.map(({ at }) => at),
       ].toSorted(),
     );
   });

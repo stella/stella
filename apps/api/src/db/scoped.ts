@@ -824,7 +824,7 @@ export const createReceiptedIngestionDb = <
             return panic("Receipted transaction has no owner role");
           }
           const value = await fn(tx);
-          await tx.execute(sql`SELECT set_config('role', ${owner}, true)`);
+          await tx.execute(sql`SELECT ${transactionRole(tx, owner)}`);
           await after(tx);
           return value;
         },

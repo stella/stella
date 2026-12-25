@@ -29,6 +29,7 @@ import {
   AGGREGATE_LOCKS,
   withAggregateLock,
   withAggregateSavepoint,
+  withExecutorSavepoint,
 } from "./aggregate-lock";
 
 // timeout: PGlite database bootstrap and fixture seeding
@@ -101,6 +102,40 @@ const nestedScopes = [
           throw new TypeError("stop the savepoint");
         }),
       );
+      return inside.role;
+    },
+  },
+  {
+    name: "an execute-only scope that committed",
+    role: "application",
+    run: async (tx: Transaction) => {
+      const scope = await withExecutorSavepoint(tx, async () => ({
+        type: "commit",
+        value: await enterScope(tx),
+      }));
+      return scope.unwrap();
+    },
+  },
+  {
+    name: "an execute-only scope that rolled back",
+    role: "owner",
+    run: async (tx: Transaction) => {
+      const scope = await withExecutorSavepoint(tx, async () => ({
+        type: "rollback",
+        value: await enterScope(tx),
+      }));
+      return scope.unwrap();
+    },
+  },
+  {
+    name: "an execute-only scope that failed",
+    role: "owner",
+    run: async (tx: Transaction) => {
+      const inside: { role: string | undefined } = { role: undefined };
+      await withExecutorSavepoint(tx, async () => {
+        inside.role = await enterScope(tx);
+        throw new TypeError("stop the scope");
+      });
       return inside.role;
     },
   },

@@ -1336,6 +1336,7 @@ export const withExecutorSavepoint = async <T>(
   // Effects requested inside wait for the enclosing COMMIT and drop when the
   // savepoint rolls back, as a driver savepoint's do.
   const effects = openTransactionCommitEffects({ independent: false });
+  const roleBefore = histories.get(tx)?.role;
   let released = false;
   const name = sql.identifier(
     `stella_scope_${Bun.randomUUIDv7().replaceAll("-", "")}`,
@@ -1358,6 +1359,8 @@ export const withExecutorSavepoint = async <T>(
           phase = "cleanup";
           if (outcome.isErr() || outcome.value.type === "rollback") {
             await tx.execute(sql`ROLLBACK TO SAVEPOINT ${name}`);
+            // The scope shares its handle, so its record goes back by hand.
+            lockHistory(tx).role = roleBefore;
           }
           await tx.execute(sql`RELEASE SAVEPOINT ${name}`);
           if (outcome.isErr()) {
