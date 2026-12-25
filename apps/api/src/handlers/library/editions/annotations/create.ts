@@ -8,8 +8,10 @@ import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
-import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
+import {
+  authorizeReaderAnnotationReplay,
+  createReaderAnnotationHandler,
+} from "@/api/lib/legal-search/reader-annotations/create";
 import { createLibraryAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -94,7 +96,7 @@ const createLibrarySectionAnnotation = createSafeRootHandler(
       userId: user.id,
     });
   },
-  { authorize: authorizeOrganizationReplay },
+  { authorize: authorizeReaderAnnotationReplay },
 );
 
 export default createLibrarySectionAnnotation;

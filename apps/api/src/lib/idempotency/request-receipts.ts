@@ -313,6 +313,17 @@ const changePendingClaim = async (
   });
 };
 
+/** The body and the status a handler's result is answered with. */
+const answerOf = (result: unknown, routeStatus: number) => {
+  let body = result;
+  let status = routeStatus;
+  while (isHttpStatusResponse(body)) {
+    status = body.code;
+    body = body.response;
+  }
+  return { body, status };
+};
+
 type HandlerCommittedOptions<T> = ReceiptIdentity & {
   claimRenewalMs: number;
   run: (scopedDb: ScopedDb, receipt: HandlerRequestReceipt) => Promise<T>;
@@ -341,6 +352,7 @@ const runHandlerCommitted = async <T>({
     );
   }, claimRenewalMs);
   const claim: { state: "open" | "completed" | "skipped" } = { state: "open" };
+  let storedStatus: number | undefined;
   /**
    * A receipt is completed or skipped, never both: a skip after a completion
    * would report a stored write as none. The same outcome may come again,
@@ -353,17 +365,15 @@ const runHandlerCommitted = async <T>({
   };
   try {
     const result = await run(scopedDb, {
-      complete: async (tx, body) => {
+      complete: async (tx, answered) => {
         assertNotSettledAs("skipped");
-        const count = await completePendingReceipt(tx, {
-          id,
-          status: 200,
-          body,
-        });
+        const answer = answerOf(answered, responseStatus());
+        const count = await completePendingReceipt(tx, { id, ...answer });
         if (count !== 1) {
           return Result.err(receiptInProgress());
         }
         claim.state = "completed";
+        storedStatus = answer.status;
         return Result.ok(undefined);
       },
       skip: () => {
@@ -371,18 +381,15 @@ const runHandlerCommitted = async <T>({
         claim.state = "skipped";
       },
     });
-    let body: unknown = result;
-    let status = responseStatus();
-    while (isHttpStatusResponse(body)) {
-      status = body.code;
-      body = body.response;
-    }
+    const { body, status } = answerOf(result, responseStatus());
     if (status < 200 || status >= 300) {
       return { result, body, outcome: "refused" };
     }
     switch (claim.state) {
       case "completed":
-        return { result, body, outcome: "stored" };
+        return storedStatus === status
+          ? { result, body, outcome: "stored" }
+          : panic("A handler must answer with the status of its receipt");
       case "skipped":
         return { result, body, outcome: "skipped" };
       case "open":
@@ -538,12 +545,7 @@ export async function runWithRequestReceipt<T, E>({
                   const transactionalDb: ScopedDb = async (fn) =>
                     await withAggregateSavepoint(tx, fn);
                   const result = await run(transactionalDb);
-                  let body: unknown = result;
-                  let status = responseStatus();
-                  while (isHttpStatusResponse(body)) {
-                    status = body.code;
-                    body = body.response;
-                  }
+                  const { body, status } = answerOf(result, responseStatus());
                   if (status < 200 || status >= 300) {
                     refusal = Result.ok(result);
                     return tx.rollback();
