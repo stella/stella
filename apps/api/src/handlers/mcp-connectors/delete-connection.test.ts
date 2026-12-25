@@ -1,33 +1,17 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { createDeleteMcpConnectionHandler } from "@/api/handlers/mcp-connectors/delete-connection";
-import type { DeleteMcpConnectionDependencies } from "@/api/handlers/mcp-connectors/delete-connection";
+import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const organizationId = toSafeId<"organization">("org_1");
 const userId = toSafeId<"user">("user_1");
 const connectorId = toSafeId<"mcpConnector">("connector_1");
 const connectionId = toSafeId<"mcpUserConnection">("connection_1");
-
-const loadedConnection: LoadedMcpConnection = {
-  type: "bearer",
-  responseDisposition: "normal",
-  writePolicy: "ask_before_writing",
-  allowedTools: null,
-  connectorId,
-  description: "",
-  displayName: "Registry",
-  slug: "registry",
-  url: "https://mcp.example.com/mcp",
-  userConnectionId: connectionId,
-  staticTokenEncrypted: Buffer.from("static"),
-  staticTokenIv: Buffer.from("iv"),
-};
 
 /** The credentials the DELETE statement returned for the removed row. */
 const deletedRow = {
@@ -45,30 +29,9 @@ const deletedRow = {
   oauthAuthorizationServerUrl: null,
 };
 
-const setup = ({
-  deletedRows,
-  loaded = loadedConnection,
-  revoke,
-}: {
-  deletedRows: unknown[];
-  loaded?: LoadedMcpConnection | null;
-  revoke: DeleteMcpConnectionDependencies["revokeMcpConnectionTokens"];
-}) => {
+const disconnect = async (deletedRows: unknown[]) => {
   const events: string[] = [];
-  const revocations: unknown[] = [];
-  const revokedFrom: unknown[] = [];
-  const handler = createDeleteMcpConnectionHandler({
-    revocableMcpConnectionFromDeleted: async ({ deleted }) => {
-      events.push("resolve");
-      revokedFrom.push(deleted);
-      return await Promise.resolve(Result.ok(loaded));
-    },
-    revokeMcpConnectionTokens: async (input) => {
-      events.push("revoke");
-      revocations.push(input.connection);
-      return await revoke(input);
-    },
-  });
+  const recorded: unknown[] = [];
   const chain: Record<string, unknown> = {};
   chain["delete"] = () => chain;
   chain["where"] = () => chain;
@@ -76,8 +39,13 @@ const setup = ({
     events.push("delete");
     return await Promise.resolve(deletedRows);
   };
-  type Context = Parameters<typeof handler.handler>[0];
-  const context = asTestRaw<Context>({
+  chain["insert"] = () => chain;
+  chain["values"] = async (row: unknown) => {
+    events.push("owe");
+    recorded.push(row);
+    await Promise.resolve();
+  };
+  const context = asTestRaw<Parameters<typeof deleteMcpConnection.handler>[0]>({
     params: { connectionId },
     safeDb: async (operation: (tx: unknown) => Promise<unknown>) =>
       Result.ok(await operation(chain)),
@@ -94,69 +62,53 @@ const setup = ({
     ),
     route: "/v1/mcp/connections/:connectionId" satisfies ApiRoutePath,
   });
-  return { context, events, handler, revocations, revokedFrom };
+  // The provider is asked after the commit, which `owed-work.db.test.ts` runs.
+  const answer = await withLostCommitEffects(
+    async () => await deleteMcpConnection.handler(context),
+  );
+  return { answer, events, recorded };
 };
 
 describe("disconnect with upstream revocation", () => {
-  test("revokes the deleted connection's tokens after the local delete", async () => {
-    const fixture = setup({
-      deletedRows: [deletedRow],
-      revoke: async () =>
-        await Promise.resolve({
-          type: "attempted",
-          revoked: ["access_token"],
-          failed: [],
-        }),
-    });
+  test("records exactly the tokens the delete removed, still encrypted", async () => {
+    const { answer, events, recorded } = await disconnect([deletedRow]);
 
-    expect(await fixture.handler.handler(fixture.context)).toEqual({
-      id: connectionId,
-    });
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(fixture.events).toEqual(["delete", "audit", "resolve", "revoke"]);
-    // Revocation is built from exactly the credentials the delete removed.
-    expect(fixture.revokedFrom).toEqual([deletedRow]);
-    expect(fixture.revocations).toEqual([loadedConnection]);
+    expect(answer).toEqual({ id: connectionId });
+    expect(events).toEqual(["delete", "audit", "owe"]);
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        kind: "mcp_token_revocation",
+        sourceId: connectionId,
+        organizationId,
+        payload: {
+          userId,
+          connectionId,
+          connectorId,
+          accessTokenEncrypted:
+            deletedRow.accessTokenEncrypted.toString("base64"),
+          accessTokenIv: deletedRow.accessTokenIv.toString("base64"),
+          refreshTokenEncrypted: null,
+          refreshTokenIv: null,
+          resourceUrl: null,
+          authorizationServerUrl: null,
+        },
+      }),
+    ]);
   });
 
-  test("a provider that fails or never answers does not fail the disconnect", async () => {
-    for (const revoke of [
-      async () => await Promise.reject(new Error("provider down")),
-      async () => await new Promise<never>(() => {}),
-    ] satisfies DeleteMcpConnectionDependencies["revokeMcpConnectionTokens"][]) {
-      const fixture = setup({
-        deletedRows: [deletedRow],
-        revoke,
-      });
+  test("a connection without an access token owes no revocation", async () => {
+    const { answer, events } = await disconnect([
+      { ...deletedRow, accessTokenEncrypted: null, accessTokenIv: null },
+    ]);
 
-      expect(await fixture.handler.handler(fixture.context)).toEqual({
-        id: connectionId,
-      });
-    }
+    expect(answer).toEqual({ id: connectionId });
+    expect(events).toEqual(["delete", "audit"]);
   });
 
-  test("nothing is revoked when no row was deleted or no credentials were loaded", async () => {
-    const missing = setup({
-      deletedRows: [],
-      revoke: async () =>
-        await Promise.reject(new Error("must not revoke a kept connection")),
-    });
-    expect(await missing.handler.handler(missing.context)).toMatchObject({
-      code: 404,
-    });
-    expect(missing.revocations).toEqual([]);
+  test("nothing is recorded when no row was deleted", async () => {
+    const { answer, events } = await disconnect([]);
 
-    const unloaded = setup({
-      deletedRows: [deletedRow],
-      loaded: null,
-      revoke: async () =>
-        await Promise.reject(new Error("must not revoke without credentials")),
-    });
-    expect(await unloaded.handler.handler(unloaded.context)).toEqual({
-      id: connectionId,
-    });
-    expect(unloaded.revocations).toEqual([]);
+    expect(answer).toMatchObject({ code: 404 });
+    expect(events).toEqual(["delete"]);
   });
 });
