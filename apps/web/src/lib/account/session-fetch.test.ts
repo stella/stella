@@ -3,13 +3,22 @@ import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
 import type { PageMember } from "@stll/api-contract/page-member";
-import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
-import { setPageMember } from "@/lib/account/page-member";
+import { claimPage, setPageHost } from "@/lib/account/page-document";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";
@@ -23,9 +32,15 @@ const originalFetch = globalThis.fetch;
 const pathOf = (input: string | URL | Request) =>
   new URL(input instanceof Request ? input.url : input).pathname;
 
+/** A document of `member`, whose session is read elsewhere. */
+const openPageOf = (member: PageMember) => {
+  setPageHost(testPageHost());
+  claimPage(member);
+};
+
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  setPageMember(null);
+  setPageHost(null);
   Reflect.deleteProperty(navigator, "locks");
 });
 
@@ -100,7 +115,7 @@ const installNetwork = (
   const sends = new Map<string, (PageMember | undefined)[]>();
   let sessionReads = 0;
 
-  const serve = (path: string, sent: string): Response => {
+  const serve = (path: string, sent: string, named: Headers): Response => {
     const member = sessions.get(sent);
     if (path === SESSION_READ) {
       sessionReads += 1;
@@ -111,8 +126,23 @@ const installNetwork = (
             session: { activeOrganizationId: member.organizationId },
           });
     }
+    const isLeftBehind =
+      member !== undefined &&
+      named.has(PAGE_USER_HEADER) &&
+      (named.get(PAGE_USER_HEADER) !== member.userId ||
+        named.get(PAGE_ORGANIZATION_HEADER) !== member.organizationId);
     if (path !== "/change") {
-      sends.set(path, [...(sends.get(path) ?? []), member]);
+      const servedFor = isLeftBehind ? undefined : member;
+      sends.set(path, [...(sends.get(path) ?? []), servedFor]);
+    }
+    if (isLeftBehind) {
+      return Response.json(
+        { code: PAGE_MEMBER_CHANGED_CODE },
+        {
+          status: 412,
+          headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
+        },
+      );
     }
     if (member === undefined) {
       return Response.json(
@@ -131,11 +161,12 @@ const installNetwork = (
   };
 
   globalThis.fetch = Object.assign(
-    async (input: string | URL | Request) => {
+    async (input: string | URL | Request, init?: RequestInit) => {
       const pathname = pathOf(input);
       const sent = cookie;
+      const { headers } = new Request(input, init);
       await scheduler.schedule(Promise.resolve(), `${pathname} arrives`);
-      const answer = serve(pathname, sent);
+      const answer = serve(pathname, sent, headers);
       await scheduler.schedule(Promise.resolve(), `${pathname} is answered`);
       if (pathname === "/change") {
         cookie = "session-2";
@@ -162,7 +193,7 @@ type RunOptions = {
 
 /** Sends the writes and one change of the session in whatever order. */
 const runChange = async ({ scheduler, change, writes }: RunOptions) => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   const network = installNetwork(scheduler, change);
   const answers = new Map<string, Response>();
   let sessionRead: Response | undefined;
@@ -194,9 +225,6 @@ const runChange = async ({ scheduler, change, writes }: RunOptions) => {
     ...network,
   };
 };
-
-const sameMember = (a: PageMember | undefined, b: PageMember) =>
-  a?.userId === b.userId && a.organizationId === b.organizationId;
 
 describe.each(["with Web Locks", "on plain HTTP"])(
   "requests on their way while the session changes, %s",
@@ -239,10 +267,10 @@ describe.each(["with Web Locks", "on plain HTTP"])(
       );
     });
 
-    test("no write is sent again for anyone else, and a refusal stands", async () => {
+    test("a write runs for the page's member alone, and a refusal stands", async () => {
       prepare();
       await assertProperty(
-        "no write is sent again for anyone else, and a refusal stands",
+        "a write runs for the page's member alone, and a refusal stands",
         fc.asyncProperty(
           fc.scheduler(),
           fc.integer({ min: 1, max: 4 }),
@@ -261,12 +289,14 @@ describe.each(["with Web Locks", "on plain HTTP"])(
               const received = sends.get(path) ?? [];
               expect(received).toHaveLength(1);
               const [served] = received;
-              expect(answer.status).toBe(served === undefined ? 401 : 200);
-              expect(
-                served === undefined ||
-                  sameMember(served, ADA) ||
-                  served === change,
-              ).toBe(true);
+              if (served !== undefined) {
+                expect(served).toEqual(ADA);
+                expect(answer.status).toBe(200);
+              } else if (change === null) {
+                expect(answer.status).toBe(401);
+              } else {
+                expect([401, 412]).toContain(answer.status);
+              }
             }
           },
         ),
@@ -291,7 +321,7 @@ const endSession = async () => {
 };
 
 test("requests refused together read the session once", async () => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   const { sends, sessionReads } = await endSession();
 
   const answers = await Promise.all(
@@ -311,7 +341,7 @@ test("a visitor's request, and one without the cookie, keep their refusal", asyn
   expect((await write("/visitor")).status).toBe(401);
   expect(visitor.sessionReads()).toBe(0);
 
-  setPageMember(ADA);
+  openPageOf(ADA);
   const anonymous = await endSession();
   const answer = await sessionFetch(`${ORIGIN}/anonymous`, {
     credentials: "omit",
@@ -322,7 +352,7 @@ test("a visitor's request, and one without the cookie, keep their refusal", asyn
 });
 
 test("a refusal the server did not mark is left alone", async () => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   let requests = 0;
   globalThis.fetch = Object.assign(
     async () => {
@@ -337,7 +367,7 @@ test("a refusal the server did not mark is left alone", async () => {
 });
 
 test("a session that cannot be read fails the request instead of ending it", async () => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   let closed = 0;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) =>
@@ -369,7 +399,7 @@ test.each(["with Web Locks", "on plain HTTP"])(
     if (origin === "with Web Locks") {
       installWebLocks();
     }
-    setPageMember(ADA);
+    openPageOf(ADA);
     const { sessionReads } = await endSession();
     const network = globalThis.fetch;
     const change = Promise.withResolvers<Response>();
@@ -406,7 +436,7 @@ test.each(["with Web Locks", "on plain HTTP"])(
 
 /** The page's request is refused; the member is still signed in. */
 const refuseOnce = ({ onRead }: { onRead: () => Promise<unknown> }) => {
-  setPageMember(ADA);
+  openPageOf(ADA);
   const sent: { path: string; init: RequestInit | undefined }[] = [];
   let closed = 0;
   globalThis.fetch = Object.assign(
@@ -547,7 +577,7 @@ test("a Request is copied only while a second send can need its body", async () 
   const withBody = { method: "POST", body: "text" };
 
   expect(await send(withBody)).toBe(0);
-  setPageMember(ADA);
+  openPageOf(ADA);
   expect(await send({ method: "POST" })).toBe(0);
   expect(await send(withBody)).toBe(1);
   expect(sends.get("/write")).toHaveLength(3);

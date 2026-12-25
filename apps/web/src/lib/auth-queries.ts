@@ -14,6 +14,7 @@ import {
   isAuthBootstrapQuery,
 } from "@/lib/account/auth-query-owner";
 import type { BoundAuthQueryOwner } from "@/lib/account/auth-query-owner";
+import { readSessionForPage } from "@/lib/account/page-document";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
@@ -51,6 +52,8 @@ export const authClientData = async <T>(
   return result.data;
 };
 
+type FetchSessionOptions = { bypassCookieCache?: boolean };
+
 /**
  * Reads the session. `bypassCookieCache` asks the server past its session
  * cookie cache, so a change made in another tab (e.g. the active
@@ -58,7 +61,7 @@ export const authClientData = async <T>(
  */
 export const fetchSession = async ({
   bypassCookieCache = false,
-}: { bypassCookieCache?: boolean } = {}) => {
+}: FetchSessionOptions = {}) => {
   const { authClient } = await import("@/lib/auth-client");
   return await authClientData(
     await authClient.getSession(
@@ -66,6 +69,22 @@ export const fetchSession = async ({
     ),
   );
 };
+
+type FetchedSession = Awaited<ReturnType<typeof fetchSession>>;
+
+/**
+ * Reads the session this page goes by: the browser's, or the page's own while
+ * the browser has another organization open (`page-document.ts`). The one read
+ * behind `sessionOptions`.
+ */
+export const readPageSession = async (
+  queryClient: QueryClient,
+  options?: FetchSessionOptions,
+): Promise<FetchedSession> =>
+  await readSessionForPage({
+    read: async () => await fetchSession(options),
+    shown: () => queryClient.getQueryData(sessionOptions.queryKey),
+  });
 
 /**
  * The session read by a settings row that shows an account preference. The
@@ -232,7 +251,8 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
       resourceQueryOptions(
         {
           ...sessionOptions,
-          queryFn: async () => await fetchSession({ bypassCookieCache: true }),
+          queryFn: async () =>
+            await readPageSession(queryClient, { bypassCookieCache: true }),
           staleTime: 0,
         },
         { type: "independent" },

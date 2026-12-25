@@ -76,6 +76,11 @@ export const AUTH_ROUTE_EFFECTS: Readonly<Record<string, AuthRouteEffect>> = {
   "/sign-in-methods/send-otp": SENDS_MAIL,
   "/sign-in/social": LEAVES_PAGE,
   "/sign-in/sso": LEAVES_PAGE,
+  "/organization/set-active": {
+    declares: "no-resource-updates",
+    reason:
+      "it changes which organization is open, which loads as a new document; the sign-in steps read the session again",
+  },
   "/sign-out": {
     declares: "no-resource-updates",
     reason: "it ends the session, and no member data is shown without one",

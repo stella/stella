@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -7,7 +8,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/frame" });
 
 const originalFetch = globalThis.fetch;
 let responseStatus = 200;
+let requestCount = 0;
 const fakeFetch = async () => {
+  requestCount += 1;
   expect(document.documentElement.hidden).toBe(false);
   return Response.json(
     responseStatus === 200 ? { success: true } : { message: "unavailable" },
@@ -16,15 +19,33 @@ const fakeFetch = async () => {
 };
 globalThis.fetch = Object.assign(fakeFetch, { preconnect: () => undefined });
 
-const { signOutAndRelease } = await import("@/hooks/use-sign-out");
+const { act, cleanup, fireEvent, render, screen } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
+  await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { AnalyticsContext } = await import("@/lib/analytics/provider");
+const { useSignOut } = await import("@/hooks/use-sign-out");
+const { useUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { leaveOpenWork, settleBeforeSessionChange } =
+  await import("@/hooks/settle-open-work");
+const { signOutAndRelease } = await import("@/lib/account/session-change");
 const { releaseUserStorage, storageOwner } =
   await import("@/lib/account/user-scoped-storage");
 
+const messages = await loadLocaleMessages("en");
+
 beforeEach(() => {
   document.documentElement.hidden = false;
+  requestCount = 0;
   releaseUserStorage();
 });
 
+afterEach(async () => await act(async () => cleanup()));
 afterAll(async () => {
   document.documentElement.hidden = false;
   globalThis.fetch = originalFetch;
@@ -36,10 +57,79 @@ test.each([200, 503])(
   async (status) => {
     responseStatus = status;
 
-    const result = await signOutAndRelease();
+    const outcome = await leaveOpenWork(signOutAndRelease);
 
-    expect(result.error === null).toBe(status === 200);
+    expect(outcome.type === "ran" && outcome.result.error === null).toBe(
+      status === 200,
+    );
     expect(document.documentElement.hidden).toBe(status === 200);
     expect(storageOwner()).toEqual({ kind: "visitor" });
   },
 );
+
+test("an answer about open work holds for one session change", async () => {
+  responseStatus = 503;
+  const outcome = await settleBeforeSessionChange(
+    async (left) => await Promise.resolve(left),
+  );
+  const earlier = outcome.type === "ran" ? outcome.result : panic("Stayed");
+  expect(
+    (
+      await Result.tryPromise(async () => await signOutAndRelease(earlier))
+    ).isErr(),
+  ).toBe(true);
+});
+
+const SIGN_OUT = "Sign out";
+const STAY = "Stay";
+
+/** An open editor on a page that can sign out. */
+const EditorPage = () => {
+  const { mutate } = useSignOut();
+  const blocker = useUnsavedWork({
+    surface: "playbook-editor",
+    guard: "confirm-navigation",
+    isDirty: true,
+  });
+  return (
+    <>
+      <button onClick={() => mutate()} type="button">
+        {SIGN_OUT}
+      </button>
+      {blocker.status === "blocked" ? (
+        <button onClick={blocker.reset} type="button">
+          {STAY}
+        </button>
+      ) : null}
+    </>
+  );
+};
+
+test("signing out asks the open editor first, and staying sends nothing", async () => {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: EditorPage }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  render(
+    <AnalyticsContext value={noopAnalytics}>
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <RouterProvider router={router} />
+        </IntlProvider>
+      </QueryClientProvider>
+    </AnalyticsContext>,
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
+  });
+  const stay = await screen.findByRole("button", { name: STAY });
+  expect(requestCount).toBe(0);
+
+  await act(async () => {
+    fireEvent.click(stay);
+  });
+  expect(screen.queryByRole("button", { name: STAY })).toBeNull();
+  expect(requestCount).toBe(0);
+  expect(document.documentElement.hidden).toBe(false);
+});
