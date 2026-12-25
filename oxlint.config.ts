@@ -411,6 +411,8 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("e2e-proven-presence.fixture.ts", [
     "e2e-proven-presence/no-absence-before-render",
     "e2e-proven-presence/no-assertion-behind-visibility",
+    "e2e-proven-presence/no-unnamed-refusal",
+    "e2e-proven-presence/no-empty-list-pass",
   ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
@@ -3068,6 +3070,15 @@ const config = {
       rules: {
         "e2e-proven-presence/no-absence-before-render": "error",
         "e2e-proven-presence/no-assertion-behind-visibility": "error",
+      },
+    },
+    {
+      // Any failed answer passes `ok()` false or a status of at least 400, a
+      // broken server's too; journeys name the refusal they expect.
+      files: ["apps/web/e2e/core/**/*.ts"],
+      rules: {
+        "e2e-proven-presence/no-unnamed-refusal": "error",
+        "e2e-proven-presence/no-empty-list-pass": "error",
       },
     },
     {
