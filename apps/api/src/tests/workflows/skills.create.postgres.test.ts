@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
@@ -219,6 +220,7 @@ testPostgresWriteWorkflow(
                         submit(scope, `authored-${scope}`),
                       ),
                   );
+                  return Result.ok(undefined);
                 },
               });
               if (result.isErr()) {
