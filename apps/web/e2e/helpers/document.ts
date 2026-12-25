@@ -9,12 +9,18 @@ import { apiGet, apiUploadDocx } from "./api";
 import type { TestWorkspace } from "./workspace";
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
+const OUTLINED_DOCX_PATH = path.resolve(
+  import.meta.dirname,
+  "../fixtures/template-fit.docx",
+);
 const PDF_PATH = path.resolve(
   import.meta.dirname,
   "../../../api/src/lib/search/__fixtures__/mixed-3pages.pdf",
 );
 const DOCUMENT_FIXTURES = {
   docx: { mimeType: DOCX_MIME_TYPE, path: DOCX_PATH },
+  /** Its text differs from `docx`, for two documents open side by side. */
+  outlinedDocx: { mimeType: DOCX_MIME_TYPE, path: OUTLINED_DOCX_PATH },
   pdf: { mimeType: "application/pdf", path: PDF_PATH },
 };
 

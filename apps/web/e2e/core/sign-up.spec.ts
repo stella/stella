@@ -65,7 +65,11 @@ test(
 
     const { session, user } = await readOrganizationSession(page.request);
     expect(await readOrganizationMembers(page.request)).toEqual([
-      { role: "owner", user: { email, id: user.id } },
+      {
+        id: expect.any(String),
+        role: "owner",
+        user: { email, id: user.id },
+      },
     ]);
     expect(await apiGet(page.request, "/me/professional-use")).toMatchObject({
       status: PROFESSIONAL_USE_STATUS.accepted,
