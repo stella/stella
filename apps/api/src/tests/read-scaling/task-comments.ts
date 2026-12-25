@@ -11,10 +11,7 @@ import {
   queryCountLogger,
   runWithMeasuredQueryCounter,
 } from "@/api/lib/db-query-counter";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   type TestDatabase,
   withQueryLogger,
@@ -89,7 +86,6 @@ const readerContext = ({
     organizationId,
     userId,
   ),
-  scopedDb: NO_DB,
   session: { activeOrganizationId: organizationId },
   user: { id: userId },
   workspaceId,
@@ -101,9 +97,7 @@ export const taskCommentsScalingScenario = {
   measure: async (fixture: TaskCommentFixture) =>
     await runWithMeasuredQueryCounter(async (counter) => {
       const response = await listTaskComments.handler(
-        createTestHandlerContext<
-          Parameters<typeof listTaskComments.handler>[0]
-        >({
+        asTestRaw<Parameters<typeof listTaskComments.handler>[0]>({
           ...readerContext(fixture),
           params: {
             workspaceId: fixture.workspaceId,
@@ -130,7 +124,7 @@ export const taskPeopleScalingScenario = {
   measure: async (reader: TaskCommentReader) =>
     await runWithMeasuredQueryCounter(async (counter) => {
       const response = await listTaskPeople.handler(
-        createTestHandlerContext<Parameters<typeof listTaskPeople.handler>[0]>({
+        asTestRaw<Parameters<typeof listTaskPeople.handler>[0]>({
           ...readerContext(reader),
           params: { workspaceId: reader.workspaceId },
         }),
