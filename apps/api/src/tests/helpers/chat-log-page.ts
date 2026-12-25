@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { expect } from "bun:test";
 
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { SSE_HEARTBEAT_FRAME } from "@stll/api-contract/sse-heartbeat";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 
@@ -165,7 +166,7 @@ const openPage = async (
       read: () => undefined,
       subscribe: () => () => undefined,
     },
-    context: undefined,
+    context: { getRunTarget: () => CHAT_CLOUD_RUN_TARGET },
     initialMessages,
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {

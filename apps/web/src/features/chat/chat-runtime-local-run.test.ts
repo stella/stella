@@ -20,6 +20,7 @@ import {
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
@@ -187,7 +188,7 @@ const openLoadedTurn = (
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     activeTurnSteering,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages,
     key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
     onError,
@@ -821,7 +822,7 @@ describe("a step the run asks the member to approve", () => {
       const rebuilt = createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
-        context: undefined,
+        context: CLOUD_CHAT_SURFACE,
         initialMessages: stored,
         key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
         onError: () => undefined,

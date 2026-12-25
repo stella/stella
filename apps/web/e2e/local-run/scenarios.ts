@@ -391,7 +391,12 @@ const CHAT = {
   },
   subagents: FEATURE_OPEN,
   "background-work": FEATURE_OPEN,
-  "output-files": FEATURE_OPEN,
+  /** A file the agent wrote for the member, downloaded from the chat. */
+  "output-files": {
+    codex: PROVEN,
+    "claude-code": NO_SCRIPT,
+    antigravity: NO_STAND_IN,
+  },
   skills: FEATURE_OPEN,
   browser: FEATURE_OPEN,
   "linked-folder": {

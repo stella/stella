@@ -60,6 +60,7 @@ import { contentDir } from "@stll/ui/use-content-dir";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
+import { pinnedToCloud } from "@/components/chat/chat-send-gate";
 import { CompanyRegistryPreview } from "@/components/company-registry-preview";
 import {
   isLegalCitationSearch,
@@ -1396,7 +1397,7 @@ export const SearchDialog = ({
             getContextMatterIds: () => [],
             // No composer here offers a Run on choice; the question runs on
             // stella.
-            getRunTarget: undefined,
+            getRunTarget: pinnedToCloud().getRunTarget,
             getSendMode: () => getChatSendMode(threadRef),
           },
           files: [],
