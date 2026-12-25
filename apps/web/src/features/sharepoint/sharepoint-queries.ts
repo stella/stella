@@ -383,13 +383,10 @@ export const sharepointMatterReadersOptions = ({
     {
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId },
-      organizationReads: {
-        organizationId,
-        resources: [
-          RESOURCE_TYPE.ORGANIZATION,
-          RESOURCE_TYPE.USER,
-          RESOURCE_TYPE.WORKSPACE,
-        ],
-      },
+      organizationReads: [
+        RESOURCE_TYPE.ORGANIZATION,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
     },
   );
