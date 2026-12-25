@@ -59,6 +59,11 @@ describe("capitalsFindings", () => {
   });
 
   test("ignores the word in prose", () => {
-    expect(capitalsFindings("<p>Write AND in uppercase.</p>")).toEqual([]);
+    for (const source of [
+      "<p>Write AND in uppercase.</p>",
+      '<p class="text-sm">Write AND in uppercase.</p>',
+    ]) {
+      expect(capitalsFindings(source)).toEqual([]);
+    }
   });
 });

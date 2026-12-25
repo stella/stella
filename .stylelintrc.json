@@ -55,7 +55,7 @@
     ],
     "declaration-property-value-disallowed-list": [
       {
-        "text-transform": ["/uppercase/"],
+        "text-transform": ["/uppercase/i"],
         "/^transition(-property)?$/": [
           "/(^|[\\s,])all([\\s,]|$)/",
           "/(^|[\\s,])(min-|max-)?(width|height|top|right|bottom|left|inset|margin|padding|flex-basis|font-size)(-[a-z-]+)?([\\s,]|$)/"
