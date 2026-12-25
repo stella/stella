@@ -614,7 +614,7 @@ const workflowSubject = async (file: string, source: ts.SourceFile) => {
       ? registration.expression.arguments.at(at)
       : undefined;
   };
-  if ((registeredQueueTest(file, source.text)?.steps.length ?? 0) > 0) {
+  if (registeredQueueTest(file, source.text) !== undefined) {
     return argument(QUEUE_WORKER_ARGUMENT);
   }
   const id =

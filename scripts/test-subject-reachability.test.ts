@@ -822,7 +822,7 @@ describe("test subject reachability", () => {
     };
     expect(await found(registration)).toBe(0);
     expect(
-      await found(registration.replace('await sentTo("token");', "")),
+      await found(registration.replace('"push-notifications"', '"sends"')),
     ).toBe(1);
   });
 

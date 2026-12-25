@@ -13,6 +13,8 @@ import type {
 } from "@/api/lib/push/apns-client";
 import { withTimeout } from "@/api/lib/with-timeout";
 
+import { withCompletedSteps } from "./scenario-steps";
+
 // Covers a cold worker and its first fetch, not a retry of the job.
 const DELIVERY_TIMEOUT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
@@ -65,6 +67,49 @@ const standInGateway = () => {
   };
 };
 
+type PhoneDelivery = {
+  queue: BullMqQueueName;
+  startWorker: PhoneWorker;
+  scenario: PhoneScenario;
+  databaseUrl: string;
+};
+
+/** Runs the scenario, which has to wait for what the phone was sent. */
+export const followPhoneDelivery = async ({
+  queue,
+  startWorker,
+  scenario,
+  databaseUrl,
+}: PhoneDelivery) =>
+  await withTestConfig(env, async ({ setConfig }) => {
+    setConfig("APNS_KEY_ID", "KEY1234567");
+    setConfig("APNS_TEAM_ID", "TEAM123456");
+    setConfig("APNS_PRIVATE_KEY", await throwawayKey());
+    const { sentTo, transport } = standInGateway();
+    const worker = startWorker({ db: rootDb }, () => transport);
+    try {
+      if (!worker.queues.includes(queue)) {
+        panic(`The worker does not drain ${queue}`);
+      }
+      await withCompletedSteps(["sent"], async (run) => {
+        await scenario(
+          async (token) =>
+            await run(
+              "sent",
+              async () =>
+                await withTimeout(async () => await sentTo(token), {
+                  label: "phone-delivery.sent",
+                  timeoutMs: DELIVERY_TIMEOUT_MS,
+                }),
+            ),
+          databaseUrl,
+        );
+      });
+    } finally {
+      await worker.close();
+    }
+  });
+
 /**
  * Registers the delivery of a queue whose jobs end on a phone, where no browser
  * journey can look: a write through its handler, the real queue and worker, and
@@ -87,28 +132,7 @@ export const testPhoneDelivery = (
   test(
     title,
     async () =>
-      await withTestConfig(env, async ({ setConfig }) => {
-        setConfig("APNS_KEY_ID", "KEY1234567");
-        setConfig("APNS_TEAM_ID", "TEAM123456");
-        setConfig("APNS_PRIVATE_KEY", await throwawayKey());
-        const { sentTo, transport } = standInGateway();
-        const worker = startWorker({ db: rootDb }, () => transport);
-        try {
-          if (!worker.queues.includes(queue)) {
-            panic(`The worker does not drain ${queue}`);
-          }
-          await scenario(
-            async (token) =>
-              await withTimeout(async () => await sentTo(token), {
-                label: "phone-delivery.sent",
-                timeoutMs: DELIVERY_TIMEOUT_MS,
-              }),
-            databaseUrl,
-          );
-        } finally {
-          await worker.close();
-        }
-      }),
+      await followPhoneDelivery({ queue, startWorker, scenario, databaseUrl }),
     TEST_TIMEOUT_MS,
   );
 };
