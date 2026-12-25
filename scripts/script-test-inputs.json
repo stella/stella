@@ -422,6 +422,7 @@
     "scripts/oxlint-idle-scheduler.test.ts": ["**"],
     "scripts/oxlint-override-union.test.ts": ["**"],
     "scripts/oxlint-plugin-test-coverage.test.ts": ["**"],
+    "scripts/oxlint-public-import-boundaries.test.ts": ["**"],
     "scripts/oxlint-rule-decisions.test.ts": ["**"],
     "scripts/oxlint-safe-fixers.test.ts": ["**"],
     "scripts/oxlint-tailwind-design-system.test.ts": ["**"],

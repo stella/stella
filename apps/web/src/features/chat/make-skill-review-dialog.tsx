@@ -21,6 +21,7 @@ import { Label } from "@stll/ui/label";
 
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
@@ -93,6 +94,7 @@ const MakeSkillReviewBody = ({
   const [kept, setKept] = useState<ReadonlySet<string>>(
     () => new Set(names.map(({ value }) => value)),
   );
+  const submit = useIdempotentSubmit();
   const save = useMutation({
     mutationFn: resourceMutation({
       mutation: "saveSkillDraft",
@@ -113,7 +115,11 @@ const MakeSkillReviewBody = ({
         return {
           approvedNow,
           reviewed,
-          outcome: await saveSkillDraft(reviewed, approvedNow),
+          outcome: await submit.run({
+            operation: "skills.save-draft",
+            body: { draft: reviewed, approvedNames: approvedNow },
+            send: async (input, replay) => await saveSkillDraft(input, replay),
+          }),
         };
       },
     }),

@@ -24,7 +24,11 @@ export const reportedAvailability = (
 ): ComputerAIAvailability => {
   // The load is not read here: a busy computer frees itself, and an action
   // that meets one says so.
-  const side = chooseComputer({ runners, openCompletions: 0 });
+  const side = chooseComputer({
+    runners,
+    openCompletions: 0,
+    maxOpenCompletions: 1,
+  });
   if (side.type === "computer") {
     return { status: "ready" };
   }

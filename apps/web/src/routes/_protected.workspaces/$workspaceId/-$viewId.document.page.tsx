@@ -18,6 +18,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { ScanSearchIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -619,6 +620,39 @@ function RouteComponentInner({
   const officeViewerFormat = getNativeOfficeViewerFormat(activeMimeType);
   const filePropertyId =
     activeFileField?.propertyId ?? resolvedVersionFile?.propertyId;
+  // The button steps aside while the review it leads to is on screen.
+  const reviewOnScreen = useInspectorTabsStore(
+    ({ activeId, minimized, tabs }) =>
+      !minimized &&
+      activeId === fieldId &&
+      tabs.some(
+        (tab) =>
+          tab.id === fieldId && tab.type === "pdf" && tab.facet === "playbook",
+      ),
+  );
+  // Reopens the document's panel when it was closed or put away, so the button
+  // always leads to the review.
+  const openReview = () => {
+    if (filePropertyId === undefined || activeMimeType === undefined) {
+      return;
+    }
+    const inspector = useInspectorTabsStore.getState();
+    inspector.openFileForEntity({
+      id: fieldId,
+      entityId,
+      label: activeFileLabel,
+      fileName: activeFileLabel,
+      workspaceId,
+      mimeType: activeMimeType,
+      pdfFileId: activePdfFileId,
+      propertyId: filePropertyId,
+      metadataLane: "expanded",
+      facet: "playbook",
+    });
+    // An open tab of this document stays behind another file until activated.
+    inspector.setActive(fieldId);
+    inspector.setFileFacet(fieldId, "playbook", { pulse: true });
+  };
   const useDocxBrowserEditor = shouldUseDocxBrowserEditor({
     isDocxFile,
     hasFilePropertyId: filePropertyId !== undefined,
@@ -888,15 +922,28 @@ function RouteComponentInner({
                     currentPage={pageNumber}
                     downloadRenditions={downloadRenditions}
                     extraControls={
-                      <TranslateDocumentDialog
-                        disabled={!canCreateEntity}
-                        entityId={entityId}
-                        entityVersionKey={entity.currentVersionId}
-                        fieldId={fieldId}
-                        isDocx
-                        viewId={viewId}
-                        workspaceId={workspaceId}
-                      />
+                      <>
+                        <TranslateDocumentDialog
+                          disabled={!canCreateEntity}
+                          entityId={entityId}
+                          entityVersionKey={entity.currentVersionId}
+                          fieldId={fieldId}
+                          isDocx
+                          viewId={viewId}
+                          workspaceId={workspaceId}
+                        />
+                        {!reviewOnScreen && (
+                          <Button
+                            className="ms-1"
+                            onClick={openReview}
+                            size="sm"
+                            variant="outline"
+                          >
+                            <ScanSearchIcon className="me-1 size-3.5" />
+                            {t("inspector.review.title")}
+                          </Button>
+                        )}
+                      </>
                     }
                     fieldId={fieldId}
                     file={activeFile}

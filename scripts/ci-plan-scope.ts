@@ -1506,7 +1506,7 @@ export const OUTPUT_RULES = {
           "packages/*",
           "patches/*",
           "apps/*/package.json",
-          "apps/landing/public/fonts/CabinetGrotesk-Regular.otf",
+          "apps/landing/public/fonts/DMSans-Light.ttf",
           "docker/postgres/*.sql",
           "docker/postgres/*.conf",
           "scripts/configure-test-postgres.sh",

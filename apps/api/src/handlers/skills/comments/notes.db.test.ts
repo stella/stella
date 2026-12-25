@@ -11,7 +11,7 @@ import {
   agentSkillProposals,
   agentSkills,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
@@ -27,11 +27,9 @@ import {
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -270,7 +268,9 @@ test("a proposal takes up notes of every revision and leaves the draft and the p
       safeDb: asTestRaw<SafeDb>(
         createSafeDb(testDb, [], ids.orgA, ids.userAdmin),
       ),
-      scopedDb: NO_DB,
+      scopedDb: driverScopedDb(
+        createScopedDb(testDb, [], ids.orgA, ids.userAdmin),
+      ),
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userAdmin },
     }),

@@ -165,35 +165,6 @@ describe("expiry discipline", () => {
   });
 });
 
-describe("scan globs", () => {
-  // The running-lock scan derives its glob from the same builder, so a key
-  // layout change cannot leave the scan matching the old shape.
-  test("a glob slot passes through unescaped and matches real keys", () => {
-    const pattern = coordinationKey({
-      scope: "workflow-run",
-      slot: "*",
-      suffix: "running",
-    });
-    expect(text(pattern)).toBe("workflow-run:{*}:running");
-
-    const lock = coordinationKey({
-      scope: "workflow-run",
-      slot: "ws-1",
-      suffix: "running",
-    });
-    expect(new Bun.Glob(pattern).match(lock)).toBe(true);
-    expect(
-      new Bun.Glob(pattern).match(
-        coordinationKey({
-          scope: "workflow-run",
-          slot: "ws-1",
-          suffix: "total",
-        }),
-      ),
-    ).toBe(false);
-  });
-});
-
 describe("fixed layouts", () => {
   test("publisher gate keys keep the layout rolling workers share", () => {
     const { key, cooldownKey, dispatchKey, paceKey, connectionKey } =

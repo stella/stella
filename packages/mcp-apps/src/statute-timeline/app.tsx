@@ -8,6 +8,7 @@ import { IntlProvider, useFormatter, useTranslations } from "use-intl";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { ReviewDiffText } from "@stll/ui/review-diff-text";
 
 import { STATUTE_TIMELINE_APP } from "../manifest";
@@ -118,7 +119,9 @@ const Timeline = ({
     selected === undefined ? null : parseLegalCitationHttpUrl(selected.url);
   return (
     <main className="min-w-0 space-y-4 p-4">
-      <h1 className="text-lg font-semibold">{t("timelineTitle")}</h1>
+      <Heading level={1} variant="section">
+        {t("timelineTitle")}
+      </Heading>
       <p className="text-muted-foreground break-words">
         <bdi>{history.anchor}</bdi>
       </p>
@@ -153,7 +156,9 @@ const Timeline = ({
           </ul>
           {selected !== undefined && content !== null && (
             <section aria-live="polite" className="space-y-3">
-              <h2 className="font-medium">{windowLabel(selected)}</h2>
+              <Heading level={2} variant="section">
+                {windowLabel(selected)}
+              </Heading>
               <VersionLabel version={selected} />
               <div className="flex flex-wrap gap-2">
                 <Button

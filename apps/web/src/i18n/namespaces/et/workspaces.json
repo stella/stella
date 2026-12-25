@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Korralda failid",
       "actionSelected": "Korralda valitud ({count, number})",
-      "aiUnavailable": "AI soovitusi ei õnnestunud luua. Kontrollige AI seadeid ja proovige uuesti.",
       "apply": "Rakenda muudatused",
       "applying": "Failide korraldamine…",
       "collapseFolder": "Ahenda kaust",

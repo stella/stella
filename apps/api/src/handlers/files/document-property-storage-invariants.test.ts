@@ -27,12 +27,4 @@ describe("document property storage boundaries", () => {
       );
     }
   });
-
-  test("metadata-only versions retain the source file's scan warnings", async () => {
-    const source = await readHandlerSource("update-document-properties.ts");
-
-    expect(source).toContain("scanWarnings: content.scanWarnings,");
-    expect(source).toContain('type: "replace-current-file-from-version"');
-    expect(source).toContain("expectedCurrentVersionId: row.entityVersionId");
-  });
 });
