@@ -1,8 +1,17 @@
 // The mock model's answer to a document translation
-// (apps/api/src/lib/document-translation/ai.ts). It answers from the request:
-// the caller matches segments by id and refuses a text whose formatting
-// markers changed, so a fixed answer would translate nothing.
+// (apps/api/src/lib/document-translation/ai.ts and bilingual/ai.ts). It answers
+// from the request: the caller matches segments or rows by id and refuses a
+// text whose formatting changed, so a fixed answer would translate nothing.
+
+import * as v from "valibot";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import { CELL_OPEN } from "@/api/handlers/workspaces/cells/translate-marks";
+import type {
+  dispositionSchema,
+  formattedTranslationSchema,
+} from "@/api/lib/bilingual/ai";
 
 const SEGMENTS = "Segments to translate:\n";
 const TARGET =
@@ -45,11 +54,64 @@ export const mockTranslatedSegments = (request: string) => {
     });
 };
 
-export const answerMockTranslation = async (request: string) => {
-  const items = mockTranslatedSegments(request);
-  if (items === null) {
+const FORMATTED_ROWS = "\n\nFormatted rows to translate:\n";
+const FORMATTED_ROW = /^#(?<ordinal>\d+): (?<inline>\[.*\])$/gmu;
+// The source document stands before the language, without a line break.
+const ROW_TARGET = /Target language: (?<target>[^.]+)\./gu;
+const inlineSchema = v.array(
+  v.variant("type", [
+    v.object({ type: v.literal("text"), id: v.string(), text: v.string() }),
+    v.object({ type: v.literal("control") }),
+  ]),
+);
+
+/** Each row of a two-column document, with the language before its text. */
+export const mockTranslatedRows = (
+  request: string,
+): v.InferOutput<typeof formattedTranslationSchema> | null => {
+  const start = request.lastIndexOf(FORMATTED_ROWS);
+  if (start === -1) {
     return null;
   }
+  const target = [...request.slice(0, start).matchAll(ROW_TARGET)].at(-1)
+    ?.groups?.["target"];
+  if (target === undefined) {
+    return null;
+  }
+  const rows = request.slice(start + FORMATTED_ROWS.length);
+  return {
+    items: [...rows.matchAll(FORMATTED_ROW)].map(({ groups }) => ({
+      n: parseIntegerToken(groups?.["ordinal"]).unwrap(),
+      spans: v
+        .parse(inlineSchema, JSON.parse(groups?.["inline"] ?? "[]"))
+        .flatMap((token) => (token.type === "text" ? [token] : []))
+        .map(({ id, text }, index) => ({
+          id,
+          text: index === 0 ? `[${target}] ${text}` : text,
+        })),
+    })),
+  };
+};
+
+const UNDECIDED_ROW = /^#\d+ \[[^\]]*\] \(DECIDE\) /mu;
+const GLOSSARY = "\n\nDefined terms found:\n";
+
+/** No opinion on a row's layout and no terms: the caller's defaults apply. */
+const mockRowPreparation = (
+  request: string,
+): v.InferOutput<typeof dispositionSchema> | { terms: [] } | null => {
+  if (request.includes(GLOSSARY)) {
+    return { terms: [] };
+  }
+  return UNDECIDED_ROW.test(request) ? { rows: [] } : null;
+};
+
+export const answerMockTranslation = async (request: string) => {
+  const items = mockTranslatedSegments(request);
+  const translated = items === null ? mockTranslatedRows(request) : { items };
+  if (translated === null) {
+    return mockRowPreparation(request);
+  }
   await Bun.sleep(TRANSLATION_DELAY_MS);
-  return { items };
+  return translated;
 };
