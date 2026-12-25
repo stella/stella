@@ -41,15 +41,38 @@ type DatedSubmitRequest = SubmitRequest & { day: string };
 
 export type SubmitOptions<TBody> = { body: TBody; operation: string };
 
+/** One attempt of a write: `request` carries the key that makes it repeatable. */
+export type RepeatableSend<TBody, TResult, TRequest = SubmitRequest> = (
+  body: TBody,
+  request: TRequest,
+) => Promise<TResult>;
+
+export type DatedSend<TBody, TResult> = RepeatableSend<
+  TBody,
+  TResult,
+  DatedSubmitRequest
+>;
+
+/**
+ * Refuses a send that does not take its request. TypeScript lets a callback
+ * leave out parameters, so the send would keep a key the server never sees. A
+ * route that cannot repeat a request does not accept the key either: write to
+ * it without a repeat-safe send, or declare the replay on its handler.
+ */
+export type TakesRequest<TSend extends (...args: never[]) => unknown> =
+  2 extends Parameters<TSend>["length"]
+    ? unknown
+    : "a repeat-safe send takes its request and passes it on";
+
 export type SubmitRunOptions<TBody, TResult> = SubmitOptions<TBody> & {
   request?: SubmitRequest | undefined;
-  send: (body: TBody, request: SubmitRequest) => Promise<TResult>;
+  send: RepeatableSend<TBody, TResult>;
 };
 
 /** `body` leaves the day out; `send` writes `request.day` into it. */
 export type DatedSubmitRunOptions<TBody, TResult> = SubmitOptions<TBody> & {
   day: SubmitDay;
-  send: (body: TBody, request: DatedSubmitRequest) => Promise<TResult>;
+  send: DatedSend<TBody, TResult>;
 };
 
 const isConfirmed = (result: unknown) =>
