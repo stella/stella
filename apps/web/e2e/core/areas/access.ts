@@ -20,6 +20,7 @@ const tags = {
   dictationWords: "@core-dictation-words",
   notifications: "@core-notifications",
   ownAccount: "@core-own-account",
+  matterNumbers: "@core-matter-numbers",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -55,6 +56,12 @@ export const accessArea = {
         "/settings/account/profile",
         "/settings/account/desktop",
         "/settings/account/beta",
+      ],
+    },
+    [tags.matterNumbers]: {
+      screens: [
+        "/admin/matter-numbering",
+        "/settings/organization/matter-numbering",
       ],
     },
   },
@@ -190,6 +197,17 @@ export const accessArea = {
       "leave-feature",
       "navigation",
       "feature-enrolments",
+    ],
+    [tags.matterNumbers]: [
+      "update-org-settings",
+      "navigation",
+      "matter",
+      "navigation",
+      "update-org-settings",
+      "navigation",
+      "update-org-settings",
+      "navigation",
+      "org-settings",
     ],
     [tags.firmIdentity]: [
       "set-handle",
