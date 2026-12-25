@@ -6,6 +6,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
+import { user } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -40,6 +41,7 @@ import {
   createFeatureAccessSnapshot,
   decideFeatureAccess,
 } from "@/api/lib/feature-access/policy";
+import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
 import type { OrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
 import { createFileKey } from "@/api/lib/files/utils";
@@ -56,6 +58,7 @@ import { withCommitFault } from "@/api/tests/helpers/commit-faults";
 import type { CommitFault } from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -134,6 +137,11 @@ const storeKey = (
 
 /** One matter that uses every column a copy carries. */
 const seedMatter = async () => {
+  // Features are granted only to a verified address.
+  await testDb
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, ids.userA1));
   await testDb
     .update(workspaces)
     .set({
@@ -196,7 +204,20 @@ const seedMatter = async () => {
         type: "playbook-verdict",
         version: 1,
         askPropertyId: ids.propertyA1,
-        rule: { kind: "positionMatch" },
+        rule: {
+          kind: "propertyConstraint",
+          condition: {
+            type: "group",
+            combinator: "and",
+            children: [
+              {
+                type: "predicate",
+                operand: { type: "property", propertyId: ids.propertyA1 },
+                op: "is_not_empty",
+              },
+            ],
+          },
+        },
         severity: "medium",
         tiers: { fallbacks: [], acceptableRules: [], notAcceptableRules: [] },
       },
@@ -632,7 +653,7 @@ const COPIED: CopiedTable[] = [
       display_name: "a trigger, absent here, derives it from the name",
       doc_sequence: "numbered within its matter",
       duplicate_source_entity_id: "names the source of a single copied file",
-      list_item_type: "a list and its facts are not copied",
+      list_item_type: "a place on a list, and lists are not copied",
       read_only: "a copy can be edited",
       external_source: NOT_TIED,
       external_id: NOT_TIED,
@@ -1029,10 +1050,127 @@ test("a matter whose file is gone from the storage is not half copied", async ()
 
   const { created, response } = await duplicateMatter();
 
-  expect(response).toMatchObject({ code: expect.any(Number) });
+  expect(response).toEqual({
+    code: 404,
+    response: { message: "Matter file not found" },
+  });
   expect(created).toEqual([]);
   expect(await everything()).toEqual(before);
   expect(storedFiles()).toEqual(filesBefore);
+});
+
+test("a list's fact, with its cell and file, stays in its matter while the entries around it are copied", async () => {
+  const matterId = ids.wsA2;
+  const factId = createSafeId<"entity">();
+  const linkId = createSafeId<"entity">();
+  const propertyId = createSafeId<"property">();
+  const exhibit = { ...agreement, id: Bun.randomUUIDv7(), pdfFileId: null };
+  const exhibitKey = storeKey(matterId, exhibit);
+  fake.put(
+    envBase.S3_BUCKET,
+    exhibitKey.slice(`${envBase.S3_BUCKET}/`.length),
+    "the exhibit",
+    exhibit.mimeType,
+  );
+  testState.setConfig(
+    "API_FEATURE_ACCESS_GRANTS",
+    organizationFeatureGrants(organizationId, [LEGAL_LISTS_FEATURE_ID]),
+  );
+  await testDb.insert(properties).values({
+    id: propertyId,
+    workspaceId: matterId,
+    name: "Exhibit",
+    content: { type: "file", version: 1 },
+    tool: { type: "manual-input", version: 1 },
+    status: "fresh",
+  });
+  await testDb.insert(entities).values([
+    {
+      id: factId,
+      workspaceId: matterId,
+      kind: "task",
+      name: "The rent was not paid",
+      listItemType: "fact",
+      createdBy: ids.userA1,
+    },
+    {
+      id: linkId,
+      workspaceId: matterId,
+      kind: "link",
+      name: "Filed beside the fact",
+      parentId: factId,
+      createdBy: ids.userA1,
+    },
+  ]);
+  try {
+    for (const entityId of [factId, linkId]) {
+      const id = createSafeId<"entityVersion">();
+      await testDb
+        .insert(entityVersions)
+        .values({ id, workspaceId: matterId, entityId });
+      await testDb
+        .update(entities)
+        .set({ currentVersionId: id })
+        .where(eq(entities.id, entityId));
+      if (entityId === factId) {
+        await testDb.insert(fields).values({
+          workspaceId: matterId,
+          propertyId,
+          entityVersionId: id,
+          content: exhibit,
+        });
+      }
+    }
+    // The person who copies works with lists, so the fact is theirs to read.
+    const readable = await memberDb()(
+      async (tx) =>
+        await tx
+          .select({ content: fields.content, name: entities.name })
+          .from(entities)
+          .innerJoin(
+            entityVersions,
+            eq(entityVersions.id, entities.currentVersionId),
+          )
+          .innerJoin(fields, eq(fields.entityVersionId, entityVersions.id))
+          .where(eq(entities.id, factId))
+          .limit(1),
+    );
+    expect(readable).toEqual([
+      { content: exhibit, name: "The rent was not paid" },
+    ]);
+    const source = await testDb
+      .select({ id: entities.id, name: entities.name })
+      .from(entities)
+      .where(eq(entities.workspaceId, matterId));
+
+    const { created, response } = await duplicateMatter({ matterId });
+
+    const copyId = created.at(0) ?? panic("No copy was made");
+    expect(response).toEqual({ workspaceId: copyId });
+    const copied = await testDb
+      .select({ name: entities.name, parentId: entities.parentId })
+      .from(entities)
+      .where(eq(entities.workspaceId, copyId));
+    expect(copied.map(({ name }) => name).toSorted()).toEqual(
+      source
+        .filter(({ id }) => id !== factId)
+        .map(({ name }) => name)
+        .toSorted(),
+    );
+    expect(
+      copied.find(({ name }) => name === "Filed beside the fact"),
+    ).toMatchObject({ parentId: null });
+    expect(
+      await testDb.$count(
+        fields,
+        sql`${fields.workspaceId} = ${copyId} AND ${fields.content}->>'type' = 'file'`,
+      ),
+    ).toBe(0);
+    expect(fake.requests.filter(({ method }) => method === "COPY")).toEqual([]);
+  } finally {
+    await testDb.delete(entities).where(inArray(entities.id, [linkId, factId]));
+    await testDb.delete(properties).where(eq(properties.id, propertyId));
+  }
 });
 
 test("a copy refused at the matter limit takes its files back", async () => {

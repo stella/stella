@@ -31,7 +31,10 @@ import {
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { remapDependencyRefs } from "@/api/lib/conditions/ast-utils";
+import {
+  remapDependencyRefs,
+  remapNodePropertyIds,
+} from "@/api/lib/conditions/ast-utils";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamps } from "@/api/lib/document-counter";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
@@ -84,6 +87,7 @@ import {
   assertPropertyDependencyReadWithinLimit,
   propertyDependencyReadLimit,
 } from "@/api/lib/properties/dependency-limits";
+import { isMissingS3ObjectError } from "@/api/lib/s3";
 import {
   copyObject,
   headObject,
@@ -194,18 +198,30 @@ const copiedParentOf = (
 const mintedIdOf = <Id>(ids: ReadonlyMap<Id, Id>, sourceId: Id): Id =>
   ids.get(sourceId) ?? panic("A copied row has no id of its own");
 
-/** A verdict column names the answer column it grades: the copy's own one. */
+/**
+ * A verdict column names the answer column it grades, on its own and in the
+ * condition of its rule: in the copy, the copy's own one.
+ */
 const remapTool = (
   tool: PropertyTool,
   propertyIdMap: ReadonlyMap<string, SafeId<"property">>,
-): PropertyTool =>
-  tool.type === "playbook-verdict"
-    ? {
-        ...tool,
-        askPropertyId:
-          propertyIdMap.get(tool.askPropertyId) ?? tool.askPropertyId,
-      }
-    : tool;
+): PropertyTool => {
+  if (tool.type !== "playbook-verdict") {
+    return tool;
+  }
+  const remap = (id: string): string => propertyIdMap.get(id) ?? id;
+  return {
+    ...tool,
+    askPropertyId: remap(tool.askPropertyId),
+    rule:
+      tool.rule.kind === "propertyConstraint"
+        ? {
+            ...tool.rule,
+            condition: remapNodePropertyIds(tool.rule.condition, remap),
+          }
+        : tool.rule,
+  };
+};
 
 const collectFileCopies = (content: FieldContent): FileCopy[] => {
   if (content.type !== "file") {
@@ -392,7 +408,15 @@ const copyWorkspaceFiles = async ({
       ...input,
       // The copy runs only inside the publication ledger's checked operation.
       copy: async (checked: CheckedFileCopy<string>) =>
-        await copyObject(checked.source, checked.objectKey),
+        (await copyObject(checked.source, checked.objectKey)).mapError(
+          (error) =>
+            isMissingS3ObjectError(error.cause)
+              ? new S3ObjectMissingError({
+                  message: "Object not found",
+                  cause: error.cause,
+                })
+              : error,
+        ),
       cleanupScope: {
         type: "workspaces" as const,
         // The new matter does not exist yet, so its files' intents are the
@@ -595,7 +619,13 @@ export const createDuplicateWorkspace = (
             }),
             includeContent
               ? tx.query.entities.findMany({
-                  where: { workspaceId: { eq: sourceWorkspaceId } },
+                  where: {
+                    workspaceId: { eq: sourceWorkspaceId },
+                    // An entry a feature gates belongs to that feature's own
+                    // records (a fact to its list), which are not copied. The
+                    // database derives the gate, so this covers every kind.
+                    entityFeatureGate: { eq: "open" },
+                  },
                   orderBy: { createdAt: "asc" },
                   limit: LIMITS.entitiesCount + 1,
                   with: {
@@ -640,9 +670,20 @@ export const createDuplicateWorkspace = (
             SafeId<"entityVersion">
           >();
           const fieldIds = new Map<SafeId<"field">, SafeId<"field">>();
-          // Over the limit nothing is copied, so nothing more is read.
-          const copiedEntities =
-            sourceEntities.length > LIMITS.entitiesCount ? [] : sourceEntities;
+          // Over the limit nothing is copied, so nothing more is read. A cell
+          // whose column is not copied (added between the reads) stays behind
+          // here, together with its file, lock and citations.
+          const copiedEntities = (
+            sourceEntities.length > LIMITS.entitiesCount ? [] : sourceEntities
+          ).map(({ currentVersion, ...entity }) => ({
+            ...entity,
+            currentVersion: currentVersion && {
+              ...currentVersion,
+              fields: currentVersion.fields.filter(({ propertyId }) =>
+                propertyIds.has(propertyId),
+              ),
+            },
+          }));
           for (const { currentVersion } of copiedEntities) {
             if (currentVersion) {
               versionIds.set(
@@ -685,7 +726,8 @@ export const createDuplicateWorkspace = (
             ),
             members,
             contacts,
-            entities: sourceEntities,
+            entityCount: sourceEntities.length,
+            entities: copiedEntities,
           };
         }),
       );
@@ -698,7 +740,7 @@ export const createDuplicateWorkspace = (
 
       // Checked before anything is written: the snapshot already carries the
       // count, so the source size never has to reach the write transaction.
-      if (snapshot.entities.length > LIMITS.entitiesCount) {
+      if (snapshot.entityCount > LIMITS.entitiesCount) {
         return Result.err(
           new HandlerError({ status: 400, message: "Entities limit reached" }),
         );
@@ -1095,32 +1137,22 @@ export const createDuplicateWorkspace = (
                 versionId: newVersionId,
               });
 
-              const newFields = source.currentVersion.fields.flatMap(
-                (field) => {
-                  const propertyId = propertyIdMap.get(field.propertyId);
-                  if (!propertyId) {
-                    return [];
-                  }
-                  return [
-                    {
-                      ...carriedFieldValues(field),
-                      id: mintedIdOf(snapshot.fieldIds, field.id),
-                      workspaceId: targetWorkspaceId,
-                      propertyId,
-                      entityVersionId: newVersionId,
-                      content: remapFieldContent(
-                        primaryFile !== null && field === primaryFile
-                          ? {
-                              ...primaryFile.content,
-                              fileName: resolvedName.fileName,
-                            }
-                          : field.content,
-                        fileIdMap,
-                      ),
-                    },
-                  ];
-                },
-              );
+              const newFields = source.currentVersion.fields.map((field) => ({
+                ...carriedFieldValues(field),
+                id: mintedIdOf(snapshot.fieldIds, field.id),
+                workspaceId: targetWorkspaceId,
+                propertyId: mintedIdOf(snapshot.propertyIds, field.propertyId),
+                entityVersionId: newVersionId,
+                content: remapFieldContent(
+                  primaryFile !== null && field === primaryFile
+                    ? {
+                        ...primaryFile.content,
+                        fileName: resolvedName.fileName,
+                      }
+                    : field.content,
+                  fileIdMap,
+                ),
+              }));
               pushEach(fieldRows, newFields);
 
               entityIdMap.set(source.id, newEntityId);
