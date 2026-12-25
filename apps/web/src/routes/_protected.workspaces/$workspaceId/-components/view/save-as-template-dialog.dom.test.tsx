@@ -13,6 +13,7 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClientProvider } = await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { useState } = await import("react");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 await import("@/i18n/i18n-store");
@@ -30,14 +31,52 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const NAME_TOO_LONG = () =>
+  Response.json(
+    {
+      message: "Invalid request",
+      code: "validation",
+      issues: [
+        {
+          field: "name",
+          constraint: "maxLength",
+          limit: DEFAULT_VARCHAR_MAX_LENGTH,
+        },
+      ],
+    },
+    { status: 422 },
+  );
+
+const Page = () => {
+  const [open, setOpen] = useState(true);
+  return (
+    <SaveAsTemplateDialog
+      defaultName="Review"
+      layout={{
+        version: 1,
+        type: "table",
+        filters: [],
+        sorts: [],
+        hiddenProperties: [],
+        calculations: [],
+        columnOrder: [],
+        columnPinning: [],
+      }}
+      onOpenChange={setOpen}
+      open={open}
+      workspaceId={WORKSPACE}
+    />
+  );
+};
+
 /** Presses Save in the open dialog, with the answer the server gives. */
-const saveWith = async (answer: () => Response) => {
+const saveWith = async (answer: () => Response | Promise<Response>) => {
   const notice = spyOn(stellaToast, "add").mockReturnValue("notice");
   let asked = 0;
   globalThis.fetch = Object.assign(
     async () => {
       asked += 1;
-      return await Promise.resolve(answer());
+      return await answer();
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -53,24 +92,7 @@ const saveWith = async (answer: () => Response) => {
   const page = router.createRoute({
     getParentRoute: () => signedIn,
     path: "/",
-    component: () => (
-      <SaveAsTemplateDialog
-        defaultName="Review"
-        layout={{
-          version: 1,
-          type: "table",
-          filters: [],
-          sorts: [],
-          hiddenProperties: [],
-          calculations: [],
-          columnOrder: [],
-          columnPinning: [],
-        }}
-        onOpenChange={() => undefined}
-        open
-        workspaceId={WORKSPACE}
-      />
-    ),
+    component: Page,
   });
   const appRouter = router.createRouter({
     routeTree: root.addChildren([signedIn.addChildren([page])]),
@@ -106,22 +128,19 @@ test("a save that fails is told once, with what was not saved", async () => {
 });
 
 test("a verdict on the name stands under the name alone", async () => {
-  const notice = await saveWith(() =>
-    Response.json(
-      {
-        message: "Invalid request",
-        code: "validation",
-        issues: [
-          {
-            field: "name",
-            constraint: "maxLength",
-            limit: DEFAULT_VARCHAR_MAX_LENGTH,
-          },
-        ],
-      },
-      { status: 422 },
-    ),
-  );
+  const notice = await saveWith(NAME_TOO_LONG);
   await screen.findByText(new RegExp(String(DEFAULT_VARCHAR_MAX_LENGTH), "u"));
   expect(notice).not.toHaveBeenCalled();
+});
+
+test("a verdict on the name reaches a person who closed the dialog", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const notice = await saveWith(async () => await answer.promise);
+  fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  await act(async () => answer.resolve(NAME_TOO_LONG()));
+  await waitFor(() => expect(notice).toHaveBeenCalled());
+  expect(notice.mock.calls.map(([toast]) => toast.title)).toEqual([
+    messages.errors.failedToSaveTemplate,
+  ]);
 });

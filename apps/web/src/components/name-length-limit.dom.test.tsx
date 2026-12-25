@@ -86,6 +86,7 @@ test("saving a view template shows the server's length verdict under the name", 
     withIntl(
       <SaveAsTemplateDialogView
         defaultName="Review"
+        nameField={{ current: null }}
         onOpenChange={() => undefined}
         open
         pending={false}

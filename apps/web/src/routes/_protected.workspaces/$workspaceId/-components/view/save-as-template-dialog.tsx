@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -15,6 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useLatestCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -42,6 +44,8 @@ type SaveTemplateHandlers = {
 
 type SaveAsTemplateDialogViewProps = {
   defaultName: string;
+  /** The name field, while it is on screen. */
+  nameField: RefObject<HTMLInputElement | null>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Whether a save is in flight. */
@@ -54,10 +58,15 @@ export const SaveAsTemplateDialog = ({
   layout,
   ...props
 }: SaveAsTemplateDialogProps) => {
-  const createTemplate = useCreateViewTemplate();
+  const nameField = useRef<HTMLInputElement>(null);
+  const isFormOpen = useLatestCallback(
+    () => props.open && nameField.current !== null,
+  );
+  const createTemplate = useCreateViewTemplate({ isFormOpen });
   return (
     <SaveAsTemplateDialogView
       {...props}
+      nameField={nameField}
       pending={createTemplate.isPending}
       save={(name, handlers) => {
         createTemplate.mutate({ workspaceId, name, layout }, handlers);
@@ -68,6 +77,7 @@ export const SaveAsTemplateDialog = ({
 
 export const SaveAsTemplateDialogView = ({
   defaultName,
+  nameField,
   open,
   onOpenChange,
   pending,
@@ -148,6 +158,7 @@ export const SaveAsTemplateDialogView = ({
                   setNameIssue(undefined);
                 }}
                 placeholder={t("workspaces.views.templates.namePlaceholder")}
+                ref={nameField}
                 value={name}
               />
               {nameIssue !== undefined && (

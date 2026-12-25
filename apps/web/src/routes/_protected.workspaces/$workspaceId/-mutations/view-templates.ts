@@ -18,7 +18,14 @@ type CreateViewTemplateVars = {
   layout: ViewLayout;
 };
 
-export const useCreateViewTemplate = () => {
+type CreateViewTemplateOptions = {
+  /** Whether the name field that shows a verdict on the name is on screen. */
+  isFormOpen: () => boolean;
+};
+
+export const useCreateViewTemplate = ({
+  isFormOpen,
+}: CreateViewTemplateOptions) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const organizationId = useRouteContext({
@@ -58,6 +65,7 @@ export const useCreateViewTemplate = () => {
         error,
         "name",
         getCoreTranslator()("errors.failedToSaveTemplate"),
+        isFormOpen,
       );
     },
   });
