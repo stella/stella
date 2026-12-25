@@ -15,6 +15,7 @@ const tags = {
   matterReport: "@core-matter-report",
   firmSetup: "@core-firm-setup",
   stylesApplied: "@core-styles-applied",
+  matterParties: "@core-matter-parties",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -117,6 +118,18 @@ export const mattersArea = {
       "entity",
       "download",
     ],
+    // The reply to the first request is lost on purpose; the repeated one
+    // counts.
+    [tags.matterParties]: [
+      "add-party",
+      "parties",
+      "navigation",
+      "parties",
+      "remove-party",
+      "parties",
+      "navigation",
+      "parties",
+    ],
   },
   covers: {
     [tags.taskName]: {
@@ -129,6 +142,24 @@ export const mattersArea = {
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {
+    "add-party": {
+      pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
+      domain: "matters",
+      creates: {
+        target: "partyId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<
+            "v1/workspaces/:workspaceId/contacts",
+            "put"
+          >,
+        ),
+      },
+    },
+    "remove-party": {
+      pattern:
+        /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts\/(?<partyId>[^/]+)$/u,
+      domain: "matters",
+    },
     "update-matter": {
       pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
       domain: "matters",
@@ -250,6 +281,9 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    parties: {
+      pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
+    },
     matter: { pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u },
     task: {
       pattern: /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u,
