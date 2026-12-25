@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-public-tools",
+    "file": "apps/web/src/features/knowledge/public/tools/public-tool-content.tsx",
+    "search": "  if (entry.kind !== \"skill\") {\n    return null;\n  }",
+    "replace": "  if (entry.kind !== \"skill\" || Boolean(entry.slug)) {\n    return null;\n  }",
+    "expect": "Download upstream archive"
+  }
+]
