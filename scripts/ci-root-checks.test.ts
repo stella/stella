@@ -421,6 +421,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/scripts/src/tree-base-revision.ts",
     "scripts/ci-expression-context.ts",
     "scripts/ci-plan-variables.ts",
+    "scripts/ci-result-inputs.ts",
     "scripts/main-heavy-plan.test.ts",
     "scripts/main-heavy-plan.ts",
     "scripts/main-heavy.test.ts",
@@ -432,6 +433,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test thin merge queue contracts": [
     "scripts/ci-expression-context.ts",
     "scripts/ci-plan-variables.ts",
+    "scripts/ci-result-inputs.ts",
     "scripts/main-heavy-plan.ts",
     "scripts/thin-queue.test.ts",
   ],
