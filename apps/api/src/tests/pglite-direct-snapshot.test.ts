@@ -140,7 +140,7 @@ describe("opening a test database", () => {
         environment: { STELLA_PGLITE_SNAPSHOT_CACHE_DIR: cacheDir },
         key: () => KEY,
         build: async () => await Promise.reject(new Error("unexpected build")),
-        timeoutMs: 1,
+        timeoutMs: 1, // timeout under test
       });
     expect(await open(undefined, acquire)).toBe("full build");
   });
