@@ -39,6 +39,7 @@ import { lockAccountRow, shareAccountRow } from "@/api/lib/db/account-row";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
 import { releaseRevokedRunners } from "@/api/lib/desktop-runner/store";
+import { limitTokenRevocations } from "@/api/lib/idempotency/owed-work";
 import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
 import { machineApiKeyOrganizationScope } from "@/api/lib/machine-api-key-scope";
 import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
@@ -227,14 +228,24 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
-    await tx
-      .delete(mcpOAuthState)
-      .where(
-        and(
-          eq(mcpOAuthState.organizationId, organizationId),
-          eq(mcpOAuthState.userId, userId),
-        ),
-      );
+    const ended = tx.$with("ended_mcp_oauth_states").as(
+      tx
+        .delete(mcpOAuthState)
+        .where(
+          and(
+            eq(mcpOAuthState.organizationId, organizationId),
+            eq(mcpOAuthState.userId, userId),
+          ),
+        )
+        .returning({ connectorId: mcpOAuthState.connectorId }),
+    );
+    // After `mcpUserConnection`, whose tokens may wait for revocation: the same
+    // statement limits how long they are kept.
+    await limitTokenRevocations(tx.with(ended), {
+      by: "member",
+      organizationId,
+      userId,
+    });
   },
   sharepointConnection: async (
     tx,

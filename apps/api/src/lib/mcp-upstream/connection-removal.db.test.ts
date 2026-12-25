@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import {
   mcpConnectors,
@@ -9,14 +9,17 @@ import {
   owedWork,
 } from "@/api/db/schema";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
+import { revokeOrganizationMemberAuthArtifacts } from "@/api/lib/auth-artifacts";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { defineOwedWork, drainOwedWork } from "@/api/lib/idempotency/owed-work";
+import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
 import { removeMcpConnector } from "@/api/lib/mcp-upstream/connector-removal";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -42,6 +45,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await testDb.delete(owedWork);
+  await testDb.delete(mcpUserConnections);
 });
 
 afterAll(async () => {
@@ -165,6 +169,65 @@ test("a removed connector leaves every member's tokens for revocation, once", as
   }
   expect(asked.toSorted()).toEqual(connections.toSorted());
   expect(await testDb.$count(owedWork)).toBe(0);
+});
+
+test("a member who leaves limits their tokens, those already waiting included", async () => {
+  const first = await connector(ids.orgA);
+  const second = await connector(ids.orgA);
+  const elsewhere = await connector(ids.orgB);
+  const userId = toSafeId<"user">(ids.userA1);
+  const waiting = await connect(first.id, ids.orgA, ids.userA1);
+  const colleague = await connect(first.id, ids.orgA, ids.userA2);
+  const foreign = await connect(elsewhere.id, ids.orgB, ids.userA1);
+  await testDb.transaction(async (tx) => {
+    const disconnect = {
+      scope: "connection",
+      recordAuditEvent: async () => await Promise.resolve(),
+    } as const;
+    await removeMcpConnections(testTransaction(tx), {
+      ...disconnect,
+      connectionId: waiting,
+      organizationId: ids.orgA,
+      userId,
+    });
+    await removeMcpConnections(testTransaction(tx), {
+      ...disconnect,
+      connectionId: colleague,
+      organizationId: ids.orgA,
+      userId: toSafeId<"user">(ids.userA2),
+    });
+    await removeMcpConnections(testTransaction(tx), {
+      ...disconnect,
+      connectionId: foreign,
+      organizationId: ids.orgB,
+      userId,
+    });
+  });
+  const held = await connect(second.id, ids.orgA, ids.userA1);
+
+  await testDb.transaction(async (tx) => {
+    await revokeOrganizationMemberAuthArtifacts(testTransaction(tx), {
+      organizationId: ids.orgA,
+      userId,
+    });
+  });
+
+  const limited = await testDb
+    .select({ connectionId: owedWork.sourceId })
+    .from(owedWork)
+    .where(
+      sql`${owedWork.keepUntil} BETWEEN now() + interval '23 hours' AND now() + interval '24 hours'`,
+    );
+  expect(limited.map((row) => row.connectionId).toSorted()).toEqual(
+    [waiting, held].toSorted(),
+  );
+  const unlimited = await testDb
+    .select({ connectionId: owedWork.sourceId })
+    .from(owedWork)
+    .where(isNull(owedWork.keepUntil));
+  expect(unlimited.map((row) => row.connectionId).toSorted()).toEqual(
+    [colleague, foreign].toSorted(),
+  );
 });
 
 test("a removed connector's tokens leave when their time is up", async () => {

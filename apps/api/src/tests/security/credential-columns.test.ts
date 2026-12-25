@@ -289,6 +289,17 @@ const organizationCredentialTables = () => {
   return [...selected].toSorted();
 };
 
+/**
+ * The tables one executed statement deletes from or updates. PostgreSQL runs
+ * every write of a WITH clause, whether or not the statement reads it.
+ */
+const writtenTables = (query: string) =>
+  [
+    ...query.matchAll(
+      /(?:^|\bas \(|\) )(?:delete from|update) "(?<table>[^"]+)"/gu,
+    ),
+  ].flatMap(({ groups }) => groups?.["table"] ?? []);
+
 const handledMemberTables = async (omittedDelete?: PgTable) => {
   const handled = new Set<string>();
   const organizationId = mintAuthProviderId<"organization">();
@@ -296,11 +307,11 @@ const handledMemberTables = async (omittedDelete?: PgTable) => {
   // Only awaited statements reach this transport; constructing a builder or
   // declaring a cleanup disposition cannot satisfy the guard.
   const database = drizzle(async (query, params) => {
-    const table = /^(?:delete from|update) "([^"]+)"/u.exec(query)?.at(1);
-    if (table !== undefined) {
+    const written = writtenTables(query);
+    for (const table of written) {
       handled.add(table);
     }
-    if (table === "mcp_web_handoff") {
+    if (written.includes("mcp_web_handoff")) {
       expect(query).toContain('"mcp_web_handoff"."user_id" = $1');
       expect(query).toContain('"mcp_web_handoff"."organization_id" = $2');
       expect(params).toEqual([userId, organizationId]);
@@ -522,6 +533,23 @@ describe("stored credential column classifications", () => {
         null,
       ),
     ).toEqual(["fixture.new_token"]);
+  });
+
+  test("a statement's joined writes are read with its own", () => {
+    expect(writtenTables('delete from "a" where "a"."id" = $1')).toEqual(["a"]);
+    expect(
+      writtenTables(
+        'with "x" as (update "a" set "b" = $1 returning "c") delete from "d"',
+      ),
+    ).toEqual(["a", "d"]);
+    expect(
+      writtenTables(
+        'with "x" as (delete from "a" returning "b") select "b" from "x"',
+      ),
+    ).toEqual(["a"]);
+    expect(
+      writtenTables('select "b" from "a" where "c" = $1 for update of "a"'),
+    ).toEqual([]);
   });
 
   test("member removal handles every organization credential table", async () => {

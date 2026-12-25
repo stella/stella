@@ -335,6 +335,86 @@ test("a version gets its word counts later", async () => {
   expect(await owed(saved.id)).toEqual([]);
 });
 
+test("work outlives the person who caused it only where it is the matter's", async () => {
+  const departed = createSafeId<"user">();
+  await testDb.insert(user).values({
+    id: departed,
+    name: "Departed",
+    email: `${departed}@example.test`,
+  });
+  const entityId = await newDocument("Nájemné činí deset tisíc korun");
+  await upload(
+    { purpose: "entity_version", entityId },
+    "Nájemné činí dvanáct tisíc korun",
+  );
+  await testDb
+    .update(owedWork)
+    .set({
+      payload: sql`jsonb_set(${owedWork.payload}, '{userId}', to_jsonb(${departed}::text))`,
+    })
+    .where(eq(owedWork.kind, "version_diff"));
+  const taskId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: taskId,
+    workspaceId: ids.wsA1,
+    kind: "task",
+    name: "Zkontrolovat smlouvu",
+    createdBy: ids.userA1,
+  });
+  const assignmentId = createSafeId<"taskAssignee">();
+  await testDb.insert(taskAssignees).values({
+    id: assignmentId,
+    workspaceId: ids.wsA1,
+    entityId: taskId,
+    userId: ids.userA1,
+    role: "assignee",
+  });
+  const writeId = Bun.randomUUIDv7();
+  await testDb.transaction(async (tx) => {
+    await oweWork(testTransaction(tx), {
+      kind: "task_assigned",
+      sourceId: writeId,
+      organizationId: ids.orgA,
+      payload: {
+        writeId,
+        actorUserId: departed,
+        workspaceId: ids.wsA1,
+        assignmentIds: [assignmentId],
+      },
+    });
+  });
+
+  await runDue(
+    createOwedWorkTask({
+      version_diff: createVersionDiffWork((options) =>
+        createRootScopedDb(
+          options,
+          markRlsDatabase(executeRowsDatabase(testDb)),
+        ),
+      ),
+    }),
+  );
+
+  expect(
+    await testDb
+      .select({
+        added: entityVersions.diffWordsAdded,
+        removed: entityVersions.diffWordsRemoved,
+      })
+      .from(entityVersions)
+      .where(
+        and(
+          eq(entityVersions.entityId, entityId),
+          eq(entityVersions.versionNumber, 2),
+        ),
+      ),
+  ).toEqual([{ added: 1, removed: 1 }]);
+  expect(
+    await testDb.$count(notifications, eq(notifications.entityId, taskId)),
+  ).toBe(0);
+  expect(await testDb.$count(owedWork)).toBe(0);
+});
+
 test("a colleague a comment mentions is told later, once", async () => {
   const listId = createSafeId<"legalList">();
   const itemEntityId = createSafeId<"entity">();
