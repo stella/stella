@@ -1,5 +1,6 @@
-import { hashKey, matchQuery } from "@tanstack/react-query";
+import { hashKey, notifyManager } from "@tanstack/react-query";
 import type {
+  Query,
   QueryCacheNotifyEvent,
   QueryClient,
   QueryKey,
@@ -14,7 +15,6 @@ import {
   canRefreshResourceQuery,
   isIdentityOwnedResourceQuery,
   isResourceQueryAwaitingAuthority,
-  resourceRefreshIdentity,
 } from "@/lib/workspaces/resource-query-identity";
 import type { ResourceRefreshContext } from "@/lib/workspaces/resource-query-identity";
 
@@ -30,12 +30,6 @@ export type RealtimeRefreshScheduler = {
   ) => Promise<void>;
 };
 
-type PendingRefresh = {
-  queryKey: QueryKey;
-  prepare: (() => void) | undefined;
-  context: ResourceRefreshContext;
-};
-
 /**
  * A burst of live events (an import, an extraction) reads a query again at
  * most this often. The first event refreshes at once and the last always does.
@@ -44,55 +38,30 @@ export const LIVE_REFRESH_INTERVAL_MS = 1000;
 
 type RefreshClock = {
   now: () => number;
-  schedule: (callback: () => void, delayMs: number) => void;
+  /** Returns how to cancel the callback. */
+  schedule: (callback: () => void, delayMs: number) => () => void;
 };
 
 const browserClock: RefreshClock = {
   now: () => performance.now(),
   schedule: (callback, delayMs) => {
-    setTimeout(callback, delayMs);
+    const timer = setTimeout(callback, delayMs);
+    return () => {
+      clearTimeout(timer);
+    };
   },
 };
 
-type RefreshTarget = Pick<PendingRefresh, "queryKey" | "context">;
-
-/** When each key was last refreshed, and which of them a timer waits for. */
-const createRefreshIntervals = (clock: RefreshClock) => {
-  const startedAt = new WeakMap<object, Map<string, number>>();
-  const waking = new WeakMap<object, Set<string>>();
-  return {
-    start: ({ queryKey, context }: RefreshTarget) => {
-      const identity = resourceRefreshIdentity(context);
-      const started = startedAt.get(identity) ?? new Map<string, number>();
-      startedAt.set(identity, started.set(hashKey(queryKey), clock.now()));
-    },
-    /** Whether the key's interval still runs; `wake` follows once it is over. */
-    holds: (
-      { queryKey, context }: RefreshTarget,
-      wake: (identity: object, key: string) => void,
-    ) => {
-      const identity = resourceRefreshIdentity(context);
-      const key = hashKey(queryKey);
-      const started = startedAt.get(identity)?.get(key);
-      if (started === undefined) {
-        return false;
-      }
-      const left = started + LIVE_REFRESH_INTERVAL_MS - clock.now();
-      if (left <= 0) {
-        return false;
-      }
-      const keys = waking.get(identity) ?? new Set<string>();
-      if (!keys.has(key)) {
-        waking.set(identity, keys.add(key));
-        clock.schedule(() => {
-          keys.delete(key);
-          wake(identity, key);
-        }, left);
-      }
-      return true;
-    },
-  };
+/** A refresh that waits for its query to settle, its owner or its interval. */
+type WaitingRefresh = {
+  prepare: (() => void) | undefined;
+  context: ResourceRefreshContext;
+  /** A whole read that began after the event is under way. */
+  covered: boolean;
+  cancelTimer: (() => void) | undefined;
 };
+
+type RefreshTarget = { queryKey: QueryKey; context: ResourceRefreshContext };
 
 /**
  * A query that belongs to a person or an organization is refreshed only by
@@ -102,12 +71,12 @@ const createRefreshIntervals = (clock: RefreshClock) => {
  */
 const placeRefreshes = (
   queryClient: QueryClient,
-  refresh: PendingRefresh,
+  target: RefreshTarget,
   reportMissingOwner: () => void,
-): PendingRefresh[] => {
-  const { queryKey, prepare, context } = refresh;
+): RefreshTarget[] => {
+  const { queryKey, context } = target;
   if (context.query !== undefined) {
-    return [refresh];
+    return [target];
   }
   const owned = queryClient
     .getQueryCache()
@@ -117,10 +86,9 @@ const placeRefreshes = (
     reportMissingOwner();
   }
   return [
-    refresh,
+    target,
     ...owned.map((query) => ({
       queryKey: query.queryKey,
-      prepare,
       context: { owner: context.owner, match: "exact" as const, query },
     })),
   ];
@@ -144,213 +112,178 @@ const createMissingOwnerReport = () => {
   };
 };
 
-/** Single-flight refreshes retain the subscription and Query that queued them. */
+/**
+ * Refreshes each query once at a time and at most once an interval, however
+ * many events name it and by whichever key.
+ */
 export const createRealtimeRefreshScheduler = (
   queryClient: QueryClient,
   clock: RefreshClock = browserClock,
 ): RealtimeRefreshScheduler => {
-  const pending = new Map<object, Map<string, PendingRefresh>>();
-  const intervals = createRefreshIntervals(clock);
   const queryCache = queryClient.getQueryCache();
-  const isCurrent = ({ context }: PendingRefresh) =>
-    (context.owner === undefined ||
-      isObservedSessionQueryOwner(queryClient, context.owner)) &&
-    (context.query === undefined ||
-      queryCache.get(context.query.queryHash) === context.query);
-  const isFetching = ({ queryKey, context }: PendingRefresh) => {
-    if (context.match === "exact" && context.query !== undefined) {
-      const exactQuery = queryCache.get(context.query.queryHash);
-      return (
-        exactQuery !== undefined &&
-        canRefreshResourceQuery(queryClient, exactQuery, context) &&
-        exactQuery.state.fetchStatus === "fetching"
-      );
-    }
-    return queryCache
-      .findAll({ queryKey, exact: context.match === "exact" })
-      .some(
-        (query) =>
-          canRefreshResourceQuery(queryClient, query, context) &&
-          query.state.fetchStatus === "fetching",
-      );
+  const waiting = new Map<Query, WaitingRefresh>();
+  const startedAt = new WeakMap<Query, number>();
+
+  const drop = (query: Query) => {
+    waiting.get(query)?.cancelTimer?.();
+    waiting.delete(query);
   };
-  const retain = (refresh: PendingRefresh) => {
-    const identity = resourceRefreshIdentity(refresh.context);
-    const entries = pending.get(identity) ?? new Map<string, PendingRefresh>();
-    entries.set(hashKey(refresh.queryKey), refresh);
-    pending.set(identity, entries);
-  };
-  const awaitsAuthority = ({ queryKey, context }: PendingRefresh) => {
-    if (context.match === "exact" && context.query !== undefined) {
-      const exactQuery = queryCache.get(context.query.queryHash);
-      return (
-        exactQuery !== undefined &&
-        isResourceQueryAwaitingAuthority(queryClient, exactQuery, context)
-      );
-    }
-    return queryCache
-      .findAll({ queryKey, exact: context.match === "exact" })
-      .some((query) =>
-        isResourceQueryAwaitingAuthority(queryClient, query, context),
-      );
-  };
-  const markStale = async ({ queryKey, context }: PendingRefresh) => {
-    await queryClient.invalidateQueries({
-      queryKey,
-      exact: context.match === "exact",
-      predicate: (query) =>
-        canInvalidateResourceQuery(queryClient, query, context),
-      refetchType: "none",
-    });
-  };
-  const invalidate = async (
-    refresh: PendingRefresh,
-    cancelRefetch: boolean,
-  ) => {
-    const { queryKey, context } = refresh;
-    if (!isCurrent({ queryKey, context, prepare: undefined })) {
-      return;
-    }
-    if (
-      context.query === undefined ||
-      !isIdentityOwnedResourceQuery(context.query)
-    ) {
-      // Keep the established synchronous idle-start behavior for legacy readers.
-      await queryClient.invalidateQueries(
-        {
-          queryKey,
-          exact: context.match === "exact",
-          predicate: (query) =>
-            canRefreshResourceQuery(queryClient, query, context),
-        },
-        { cancelRefetch },
-      );
-      return;
-    }
-    await markStale(refresh);
-    if (!isCurrent(refresh)) {
-      return;
-    }
-    // Session authority may have changed during the awaited stale marking.
-    if (awaitsAuthority(refresh)) {
-      retain(refresh);
-      return;
-    }
+  const isOwned = ({ owner }: ResourceRefreshContext) =>
+    owner === undefined || isObservedSessionQueryOwner(queryClient, owner);
+  const reportMissingOwner = createMissingOwnerReport();
+  /** Every query the refresh reaches, with the context it is refreshed in. */
+  const matching = (queryKey: QueryKey, context: ResourceRefreshContext) =>
+    isOwned(context)
+      ? placeRefreshes(
+          queryClient,
+          { queryKey, context },
+          reportMissingOwner,
+        ).flatMap((target) =>
+          queryCache
+            .findAll({
+              queryKey: target.queryKey,
+              exact: target.context.match === "exact",
+            })
+            .filter((query) =>
+              canInvalidateResourceQuery(queryClient, query, target.context),
+            )
+            .map((query) => ({ query, context: target.context })),
+        )
+      : [];
+  const read = async (query: Query, cancelRefetch: boolean) => {
     await queryClient.refetchQueries(
       {
-        queryKey,
-        exact: context.match === "exact",
+        queryKey: query.queryKey,
+        exact: true,
         type: "active",
-        predicate: (query) =>
-          canRefreshResourceQuery(queryClient, query, context),
+        predicate: (candidate) => candidate === query,
       },
       { cancelRefetch },
     );
   };
-  const startRefresh = (refresh: PendingRefresh) => {
-    if (!isCurrent(refresh)) {
+  /** Starts a waiting refresh unless something still holds it back. */
+  const advance = (query: Query, refresh: WaitingRefresh) => {
+    const { context, prepare } = refresh;
+    if (!isOwned(context)) {
+      drop(query);
       return;
     }
-    intervals.start(refresh);
+    if (isResourceQueryAwaitingAuthority(queryClient, query, context)) {
+      query.invalidate();
+      return;
+    }
+    if (query.state.fetchStatus === "fetching") {
+      return;
+    }
+    const started = query.isActive() ? startedAt.get(query) : undefined;
+    const rest =
+      started === undefined
+        ? 0
+        : Math.ceil(started + LIVE_REFRESH_INTERVAL_MS - clock.now());
+    if (rest > 0) {
+      refresh.cancelTimer ??= clock.schedule(() => {
+        refresh.cancelTimer = undefined;
+        advance(query, refresh);
+      }, rest);
+      // Stale meanwhile, so a page opened now does not take it for current.
+      query.invalidate();
+      return;
+    }
+    drop(query);
+    if (!canRefreshResourceQuery(queryClient, query, context)) {
+      query.invalidate();
+      return;
+    }
+    startedAt.set(query, clock.now());
+    prepare?.();
+    query.invalidate();
+    detached(read(query, false), "realtime-refresh.refresh");
+  };
+  const wait = (
+    query: Query,
+    { prepare, context }: Pick<WaitingRefresh, "prepare" | "context">,
+  ) => {
+    const previous = waiting.get(query);
+    previous?.cancelTimer?.();
+    const refresh = {
+      prepare: prepare ?? previous?.prepare,
+      context,
+      covered: false,
+      cancelTimer: undefined,
+    };
+    // Kept before it advances: marking the query notifies synchronously.
+    waiting.set(query, refresh);
+    advance(query, refresh);
+  };
+  const follow = (refresh: WaitingRefresh, event: QueryCacheNotifyEvent) => {
+    const { query } = event;
+    if (event.type === "removed") {
+      drop(query);
+      return;
+    }
+    if (event.type === "updated" && event.action.type === "fetch") {
+      // Reading one more page leaves the others as they were.
+      const { meta } = event.action;
+      if (!meta?.fetchMore) {
+        refresh.covered = true;
+        refresh.cancelTimer?.();
+        refresh.cancelTimer = undefined;
+        startedAt.set(query, clock.now());
+      }
+      return;
+    }
     if (
-      queryCache
-        .findAll({
-          queryKey: refresh.queryKey,
-          exact: refresh.context.match === "exact",
-        })
-        .some((query) =>
-          canRefreshResourceQuery(queryClient, query, refresh.context),
-        )
+      refresh.covered &&
+      event.type === "updated" &&
+      event.action.type === "success" &&
+      event.action.manual !== true
     ) {
-      refresh.prepare?.();
-    }
-    detached(invalidate(refresh, false), "realtime-refresh.invalidate");
-  };
-  const releasePending = (identity: object, key: string) => {
-    const refresh = pending.get(identity)?.get(key);
-    if (refresh !== undefined) {
-      release(refresh);
-    }
-  };
-  /** Starts a retained refresh unless something still holds it back. */
-  const release = (refresh: PendingRefresh) => {
-    const current = isCurrent(refresh);
-    if (current && (awaitsAuthority(refresh) || isFetching(refresh))) {
+      drop(query);
       return;
     }
-    if (current && intervals.holds(refresh, releasePending)) {
-      return;
-    }
-    const identity = resourceRefreshIdentity(refresh.context);
-    const entries = pending.get(identity);
-    entries?.delete(hashKey(refresh.queryKey));
-    if (entries?.size === 0) {
-      pending.delete(identity);
-    }
-    if (current) {
-      startRefresh(refresh);
-    }
+    advance(query, refresh);
   };
-  // A retained refresh waits for its own queries to settle or for the session
-  // that owns them to be confirmed; no other cache event can release it.
+  // A waiting refresh waits for its own query or for the session that owns
+  // it; no other cache event can release it.
   const sessionHash = hashKey(sessionOptions.queryKey);
-  const mayRelease = (
-    { queryKey, context }: PendingRefresh,
-    { query }: QueryCacheNotifyEvent,
-  ) =>
-    query.queryHash === sessionHash ||
-    query === context.query ||
-    matchQuery({ queryKey, exact: context.match === "exact" }, query);
   queryCache.subscribe((event) => {
-    for (const entries of pending.values()) {
-      for (const refresh of entries.values()) {
-        if (mayRelease(refresh, event)) {
-          release(refresh);
-        }
+    const own = waiting.get(event.query);
+    if (own !== undefined) {
+      follow(own, event);
+    }
+    if (event.query.queryHash === sessionHash) {
+      for (const [query, refresh] of waiting) {
+        advance(query, refresh);
       }
     }
   });
-  const reportMissingOwner = createMissingOwnerReport();
-  const request = (refresh: PendingRefresh) => {
-    if (!isCurrent(refresh)) {
-      return;
-    }
-    if (awaitsAuthority(refresh)) {
-      // Retain before invalidate emits synchronous cache notifications.
-      retain(refresh);
-      detached(markStale(refresh), "realtime-refresh.mark-stale");
-      return;
-    }
-    if (isFetching(refresh)) {
-      retain(refresh);
-      return;
-    }
-    if (intervals.holds(refresh, releasePending)) {
-      // Stale at once, so a screen opened meanwhile does not show it.
-      retain(refresh);
-      detached(markStale(refresh), "realtime-refresh.mark-stale");
-      return;
-    }
-    startRefresh(refresh);
-  };
   return {
     refresh: (queryKey, prepare, context = {}) => {
-      for (const refresh of placeRefreshes(
-        queryClient,
-        { queryKey, prepare, context: { ...context } },
-        reportMissingOwner,
-      )) {
-        request(refresh);
-      }
+      notifyManager.batch(() => {
+        for (const target of matching(queryKey, { ...context })) {
+          wait(target.query, { prepare, context: target.context });
+        }
+      });
     },
     invalidateImmediately: async (queryKey, context = {}) => {
-      await Promise.all(
-        placeRefreshes(
-          queryClient,
-          { queryKey, context: { ...context }, prepare: undefined },
-          reportMissingOwner,
-        ).map(async (refresh) => await invalidate(refresh, true)),
+      const reads = notifyManager.batch(() =>
+        matching(queryKey, { ...context }).map(async (target) => {
+          const { query } = target;
+          drop(query);
+          if (
+            isResourceQueryAwaitingAuthority(queryClient, query, target.context)
+          ) {
+            wait(query, { prepare: undefined, context: target.context });
+            return;
+          }
+          query.invalidate();
+          if (canRefreshResourceQuery(queryClient, query, target.context)) {
+            startedAt.set(query, clock.now());
+            await read(query, true);
+          }
+        }),
       );
+      await Promise.all(reads);
     },
   };
 };
