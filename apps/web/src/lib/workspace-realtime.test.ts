@@ -40,7 +40,10 @@ import {
   resourceMutation,
   WORKSPACE_REALTIME_QUERY_ACTION,
 } from "./workspace-realtime";
-import { resourceQueryOptions } from "./workspaces/resource-query-options";
+import {
+  type ResourceQueryMeta,
+  resourceQueryOptions,
+} from "./workspaces/resource-query-options";
 
 const WORKSPACE_ID = "workspace-1";
 
@@ -230,12 +233,23 @@ describe("workspace realtime policy", () => {
     const staleAfter = (resourceType: ResourceType) => {
       const client = new QueryClient();
       const cache = client.getQueryCache();
+      const build = ({
+        queryKey,
+        meta,
+      }: {
+        queryKey: QueryKey;
+        meta?: ResourceQueryMeta;
+      }) =>
+        cache.build(client, {
+          queryKey,
+          ...(meta === undefined ? {} : { meta }),
+        });
       const reads = {
-        files: cache.build(client, workspaceFilesOptions(WORKSPACE_ID)),
-        folders: cache.build(client, workspaceFoldersOptions(WORKSPACE_ID)),
-        names: cache.build(client, entitySummariesOptions(WORKSPACE_ID)),
-        count: cache.build(client, entitySummariesCountOptions(WORKSPACE_ID)),
-        undeclared: cache.build(client, {
+        files: build(workspaceFilesOptions(WORKSPACE_ID)),
+        folders: build(workspaceFoldersOptions(WORKSPACE_ID)),
+        names: build(entitySummariesOptions(WORKSPACE_ID)),
+        count: build(entitySummariesCountOptions(WORKSPACE_ID)),
+        undeclared: build({
           queryKey: ["entities", WORKSPACE_ID, "undeclared"],
         }),
       };
