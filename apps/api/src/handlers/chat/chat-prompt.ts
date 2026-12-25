@@ -1642,6 +1642,11 @@ const hasLibraryTools = (promptTarget: ChatPromptTarget): boolean => {
   }
 };
 
+const activeSkillDocumentedReads = (
+  activeSkillContext: ActiveChatSkillContext | null,
+) =>
+  activeSkillContext === null ? [] : activeSkillContext.documentedChatReads;
+
 export const buildChatSystemPromptParts = async ({
   browserExtension = DEFAULT_BROWSER_EXTENSION,
   contextMode = CHAT_THREAD_CONTEXT_MODE.private,
@@ -1709,7 +1714,7 @@ export const buildChatSystemPromptParts = async ({
     const sharedPromptProps = {
       featureAccessContext,
       promptTarget,
-      documentedChatReads: activeSkillContext?.documentedChatReads ?? [],
+      documentedChatReads: activeSkillDocumentedReads(activeSkillContext),
       organizationAIInstructions,
       practiceJurisdictions,
       skillMetadata: promptSkillMetadata,
