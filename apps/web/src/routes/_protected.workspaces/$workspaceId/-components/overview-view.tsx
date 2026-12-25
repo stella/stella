@@ -11,6 +11,7 @@ import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   CalendarClockIcon,
   ClockIcon,
@@ -850,10 +851,15 @@ const OverviewSectionHeader = ({
   onAction,
 }: OverviewSectionHeaderProps) => (
   <div className="mb-3 flex h-7 items-center justify-between gap-3">
-    <h2 className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm font-medium [&_svg]:size-3.5 [&_svg]:shrink-0">
+    <Heading
+      className="flex min-w-0 items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0"
+      level={2}
+      tone="muted"
+      variant="label"
+    >
       {icon}
       <TruncatedText>{title}</TruncatedText>
-    </h2>
+    </Heading>
     <Button
       className="h-7 shrink-0"
       disabled={actionDisabledReason !== undefined}

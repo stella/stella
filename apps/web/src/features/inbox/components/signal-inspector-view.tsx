@@ -9,6 +9,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { Heading } from "@stll/ui/heading";
 import { AlertCircleIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -84,9 +85,9 @@ export const SignalInspectorView = ({
           {signal && <SignalHeader signal={signal} />}
           {signal && (
             <section className="flex flex-col gap-2">
-              <h3 className="text-muted-foreground text-xs font-medium">
+              <Heading level={3} tone="muted" variant="note">
                 {t("inbox.evidence.title")}
-              </h3>
+              </Heading>
               <EvidenceBody evidence={signal.evidence} signal={signal} />
             </section>
           )}

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
@@ -37,7 +38,9 @@ export const MyWeekHeaderFrame = ({
   <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-1.5">
     <div className="flex min-w-0 items-center justify-between gap-3 max-sm:w-full">
       <div className="min-w-0">
-        <h1 className="text-sm font-medium">{title}</h1>
+        <Heading level={1} variant="label">
+          {title}
+        </Heading>
         <div className="text-muted-foreground text-xs tabular-nums">
           {totals}
         </div>

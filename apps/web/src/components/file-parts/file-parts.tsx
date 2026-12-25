@@ -20,6 +20,7 @@ import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useObjectUrl } from "@stll/ui/effects-dom";
 import { formatFileSize } from "@stll/ui/file-size";
+import { Heading } from "@stll/ui/heading";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -191,9 +192,9 @@ export const FilePartList = ({
   }
   return (
     <section aria-labelledby={titleId} className="space-y-2">
-      <h2 className="text-sm font-medium" id={titleId}>
+      <Heading level={2} variant="label" id={titleId}>
         {title}
-      </h2>
+      </Heading>
       <ul className="divide-y rounded-lg border">
         {parts.map((row) => (
           <FilePartListItem
@@ -231,9 +232,9 @@ export const ContainedFileList = ({
   }
   return (
     <section aria-labelledby={titleId} className="space-y-2">
-      <h2 className="text-sm font-medium" id={titleId}>
+      <Heading level={2} variant="label" id={titleId}>
         {title}
-      </h2>
+      </Heading>
       <ul className="divide-y rounded-lg border">
         {containedFileRows(files).map((row) =>
           row.type === "part" ? (

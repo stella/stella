@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { Heading } from "@stll/ui/heading";
+
 import { PendingText } from "@/components/pending-text";
 import { TimeReviewRowSkeleton } from "@/features/time-review/time-review-row.pending";
 
@@ -14,7 +16,9 @@ export const MatterTimeApprovalLayout = ({
 }) => (
   <section className="flex flex-col gap-3">
     <div className="flex min-h-9 items-center justify-between gap-3">
-      <h2 className="text-sm font-medium">{title}</h2>
+      <Heading level={2} variant="label">
+        {title}
+      </Heading>
       {actions}
     </div>
     {children}

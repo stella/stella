@@ -25,6 +25,7 @@ import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
@@ -113,9 +114,9 @@ export const SsoDomainsNeeded = ({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 className="text-foreground text-sm font-medium">
+        <Heading level={2} variant="label">
           {t("settings.organization.sso.overview.domainTitle")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm">
           {t("settings.organization.sso.overview.domainDescription")}
         </p>
@@ -188,9 +189,9 @@ const ParsedMetadata = ({ details }: { details: SamlIdpDetails }) => {
   const t = useTranslations();
   return (
     <section className="bg-muted/40 flex flex-col gap-3 rounded-lg p-4">
-      <h2 className="text-success text-sm font-medium">
+      <Heading level={2} variant="label">
         {t("settings.organization.sso.connect.parsed")}
-      </h2>
+      </Heading>
       <DetailsGrid orientation="vertical" variant="list">
         <DetailsItem label={t("settings.organization.sso.connect.entityId")}>
           <code className="font-mono text-xs wrap-anywhere" dir="ltr">

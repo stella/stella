@@ -6,6 +6,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
@@ -131,7 +132,9 @@ export function ReportExportRecoveryPage() {
 
   return (
     <ReportExportRecoveryShell>
-      <h2 className="font-medium">{statusTitle}</h2>
+      <Heading level={2} variant="label">
+        {statusTitle}
+      </Heading>
 
       {data.status === "failed" && (
         <p className="text-muted-foreground text-sm">
