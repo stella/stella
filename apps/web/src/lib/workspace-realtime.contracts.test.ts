@@ -955,84 +955,82 @@ test("every auth server write is an endpoint it serves and names what it changes
     const contract = RESOURCE_MUTATION_CONTRACTS[name];
     expect(writes.length).toBeGreaterThan(0);
     for (const write of writes) {
-      // What a handler announces is compared where its route is loaded:
-      // scripts/check-web-write-coverage.ts.
-      if (write.type === "handler-route") {
-        continue;
-      }
-      if (
-        write.type === "auth-core-endpoint" &&
-        write.endpoint === "revokeOtherSessions"
-      ) {
-        expect(write.method).toBe(revokeOtherSessions.options.method);
-        expect(write.route).toBe(revokeOtherSessions.path);
-        expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
-        continue;
-      }
-      if (write.type === "auth-core-endpoint") {
-        const endpoint = updateUser();
-        expect(write.endpoint).toBe("updateUser");
-        expect(write.method).toBe(endpoint.options.method);
-        expect(write.route).toBe(endpoint.path);
-        expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
-        const authSource = readSource("lib/auth.ts");
-        expect(
-          imports(authSource).get("createUserProjectionUpdateHook"),
-        ).toEqual({
-          module: "@/api/lib/auth/user-projection-updates",
-          name: "createUserProjectionUpdateHook",
-        });
-        const registrations: string[] = [];
-        walk(authSource.program, (node) => {
-          if (
-            node.type !== "CallExpression" ||
-            textOf(authSource, node.callee) !== "betterAuth"
-          ) {
-            return;
+      switch (write.type) {
+        // What a handler announces is compared where its route is loaded:
+        // scripts/check-web-write-coverage.ts.
+        case "handler-route":
+          break;
+        case "auth-core-endpoint": {
+          if (write.endpoint === "revokeOtherSessions") {
+            expect(write.method).toBe(revokeOtherSessions.options.method);
+            expect(write.route).toBe(revokeOtherSessions.path);
+            expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
+            break;
           }
-          const options = node.arguments.at(0);
-          if (!options) {
-            throw new TypeError("Auth options are missing");
-          }
-          const hook = propertyValue(
-            authSource,
-            propertyValue(
+          const endpoint = updateUser();
+          expect(write.endpoint).toBe("updateUser");
+          expect(write.method).toBe(endpoint.options.method);
+          expect(write.route).toBe(endpoint.path);
+          expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
+          const authSource = readSource("lib/auth.ts");
+          expect(
+            imports(authSource).get("createUserProjectionUpdateHook"),
+          ).toEqual({
+            module: "@/api/lib/auth/user-projection-updates",
+            name: "createUserProjectionUpdateHook",
+          });
+          const registrations: string[] = [];
+          walk(authSource.program, (node) => {
+            if (
+              node.type !== "CallExpression" ||
+              textOf(authSource, node.callee) !== "betterAuth"
+            ) {
+              return;
+            }
+            const options = node.arguments.at(0);
+            if (!options) {
+              throw new TypeError("Auth options are missing");
+            }
+            const hook = propertyValue(
               authSource,
               propertyValue(
                 authSource,
-                propertyValue(authSource, options, "databaseHooks"),
-                "user",
+                propertyValue(
+                  authSource,
+                  propertyValue(authSource, options, "databaseHooks"),
+                  "user",
+                ),
+                "update",
               ),
-              "update",
-            ),
-            "after",
-          );
-          if (hook.type !== "CallExpression") {
-            throw new TypeError(
-              "User update after hook must register its owner",
+              "after",
             );
+            if (hook.type !== "CallExpression") {
+              throw new TypeError(
+                "User update after hook must register its owner",
+              );
+            }
+            registrations.push(textOf(authSource, hook.callee));
+          });
+          expect(registrations).toHaveLength(1);
+          expect(registrations.at(0)).toBe("createUserProjectionUpdateHook");
+          break;
+        }
+        case "auth-plugin-endpoint": {
+          if (write.plugin === "session-sign-ins") {
+            expect(sessionSignInsEndpoints.get(write.route)).toBe(write.method);
+            expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
+            break;
           }
-          registrations.push(textOf(authSource, hook.callee));
-        });
-        expect(registrations).toHaveLength(1);
-        expect(registrations.at(0)).toBe("createUserProjectionUpdateHook");
-        continue;
-      }
-      if (
-        write.type === "auth-plugin-endpoint" &&
-        write.plugin === "session-sign-ins"
-      ) {
-        expect(sessionSignInsEndpoints.get(write.route)).toBe(write.method);
-        expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
-        continue;
-      }
-      if (write.type === "auth-plugin-endpoint") {
-        const endpoint = organizationEndpoints[write.endpoint];
-        expect(contract.resources).toEqual([RESOURCE_TYPE.ORGANIZATION]);
-        expect(write.plugin).toBe("organization");
-        expect(write.method).toBe(endpoint.options.method);
-        expect(write.route).toBe(endpoint.path);
-        continue;
+          const endpoint = organizationEndpoints[write.endpoint];
+          expect(contract.resources).toEqual([RESOURCE_TYPE.ORGANIZATION]);
+          expect(write.plugin).toBe("organization");
+          expect(write.method).toBe(endpoint.options.method);
+          expect(write.route).toBe(endpoint.path);
+          break;
+        }
+        default:
+          write satisfies never;
+          throw new TypeError(`Unknown kind of write in ${name}`);
       }
     }
   }
