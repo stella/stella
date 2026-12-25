@@ -21,7 +21,6 @@ import {
 } from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
-  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 
@@ -41,8 +40,9 @@ export const NO_STORED_CHAT_RUN_TARGET = {
 
 /**
  * The thread columns' values for a run target: the local target as the
- * contract's schema shapes it, or stella's own models at a permission level
- * (null for the default one).
+ * contract's schema shapes it, or stella's own models at a permission level.
+ * The level is stored at Ask too, so a chat whose member chose the cloud is
+ * told from one nobody chose a place for (`hasStoredRunTarget`).
  */
 export const storedChatRunTarget = (
   target: ChatRunTarget,
@@ -52,13 +52,14 @@ export const storedChatRunTarget = (
 } =>
   target.kind === "local"
     ? { chatLocalRunTarget: target, chatCloudApprovals: null }
-    : {
-        chatLocalRunTarget: null,
-        chatCloudApprovals:
-          target.approvals === DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE
-            ? null
-            : target.approvals,
-      };
+    : { chatLocalRunTarget: null, chatCloudApprovals: target.approvals };
+
+/** Whether the member chose where the thread runs its turns. */
+export const hasStoredRunTarget = ({
+  chatCloudApprovals,
+  chatLocalRunTarget,
+}: StoredChatRunTarget): boolean =>
+  chatLocalRunTarget !== null || chatCloudApprovals !== null;
 
 const storedCloudApprovalsSchema = v.picklist(DESKTOP_RUNNER_APPROVAL_MODES);
 

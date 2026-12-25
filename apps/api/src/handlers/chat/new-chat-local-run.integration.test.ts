@@ -49,6 +49,7 @@ import {
   fitChatUntrustedPrompt,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import getMessages from "@/api/handlers/chat/messages/list";
 import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
 import { localRunInstructions } from "@/api/handlers/chat/run-instructions";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
@@ -66,7 +67,10 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  storedChatRunTarget,
+} from "@/api/lib/chat/run-target";
 import {
   createDesktopRunnerControl,
   fitsRunStartWireFrame,
@@ -1045,6 +1049,77 @@ describe("a send retried under its command id after a lost answer", () => {
       expect(await storedRunTarget(threadId)).toEqual(runTarget);
     },
   );
+});
+
+describe("where the read of a thread says its next turn runs", () => {
+  type ReadCtx = Parameters<typeof getMessages.handler>[0];
+
+  /** The member chose the cloud last, so no computer is asked about. */
+  const readTarget = async (threadId: SafeId<"chatThread">) => {
+    const page = await getMessages.handler(
+      asTestRaw<ReadCtx>({
+        getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
+        getWorkspaceAccess: async () => null,
+        memberRole: sessionMemberRole("owner"),
+        params: { threadId },
+        query: { allowMissingThread: true, lastRunOn: "cloud" },
+        request: new Request("http://localhost/v1/chat/threads/messages"),
+        route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+      }),
+    );
+    if (!("runTargetSource" in page)) {
+      return panic("The thread was not read");
+    }
+    return { runTarget: page.runTarget, source: page.runTargetSource };
+  };
+
+  const emptyThread = async (
+    stored: Partial<ReturnType<typeof storedChatRunTarget>>,
+  ) => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+      workspaceId: null,
+      contextMatterIds: [],
+      dataWorkspaceIds: [],
+      ...stored,
+    });
+    return threadId;
+  };
+
+  test("is where a new chat starts, while it holds no message and no choice", async () => {
+    const start = {
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      source: "last_choice",
+    } as const;
+    expect(await readTarget(newThreadId())).toEqual(start);
+    expect(await readTarget(await emptyThread({}))).toEqual(start);
+  });
+
+  test("is the choice stored for it, the cloud included", async () => {
+    for (const target of [CODEX, CHAT_CLOUD_RUN_TARGET]) {
+      const threadId = await emptyThread(storedChatRunTarget(target));
+      expect(await readTarget(threadId)).toEqual({
+        runTarget: target,
+        source: "chat",
+      });
+    }
+  });
+
+  test("is its own place once it holds a message", async () => {
+    const threadId = newThreadId();
+    await sendMessage.handler(firstSend(threadId, CHAT_CLOUD_RUN_TARGET));
+    expect(await readTarget(threadId)).toEqual({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      source: "chat",
+    });
+  });
 });
 
 describe("a send to a thread that runs on the member's computer", () => {

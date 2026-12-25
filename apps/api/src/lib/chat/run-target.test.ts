@@ -8,7 +8,14 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 
-import { localRunContextUsage, turnRunTarget } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  hasStoredRunTarget,
+  localRunContextUsage,
+  NO_STORED_CHAT_RUN_TARGET,
+  storedChatRunTarget,
+  turnRunTarget,
+} from "@/api/lib/chat/run-target";
 
 const LOCAL: ChatLocalRunTarget = {
   kind: "local",
@@ -21,6 +28,19 @@ const LOCAL: ChatLocalRunTarget = {
 const answer = (localRunContext?: unknown) => ({
   role: "assistant",
   ...(localRunContext === undefined ? {} : { metadata: { localRunContext } }),
+});
+
+test("a stored place reads back as chosen, the cloud at Ask included", () => {
+  for (const target of [
+    LOCAL,
+    CHAT_CLOUD_RUN_TARGET,
+    chatCloudRunTarget("plan"),
+  ]) {
+    const stored = storedChatRunTarget(target);
+    expect(chatRunTargetOf(stored)).toEqual(target);
+    expect(hasStoredRunTarget(stored)).toBe(true);
+  }
+  expect(hasStoredRunTarget(NO_STORED_CHAT_RUN_TARGET)).toBe(false);
 });
 
 describe("the context meter of a thread on the member's computer", () => {

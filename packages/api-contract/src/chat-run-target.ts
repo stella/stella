@@ -279,6 +279,58 @@ export const chatRunTargetSchema = v.variant("kind", [
 ]);
 export type ChatRunTarget = v.InferOutput<typeof chatRunTargetSchema>;
 
+/** The place a member last chose to run turns, as a new chat's read names it. */
+export const CHAT_LAST_RUN_ON_PLACES = [
+  CHAT_RUN_TARGET_KIND.cloud,
+  ...CHAT_LOCAL_RUN_HARNESSES,
+] as const;
+
+/**
+ * The member's last Run on choice, which their client remembers: the place,
+ * and on a computer the model and effort. Never a permission or a folder;
+ * those belong to one chat. Flat, so a read carries it in its query.
+ */
+export const chatLastRunOnEntries = {
+  lastRunOn: v.optional(v.picklist(CHAT_LAST_RUN_ON_PLACES)),
+  lastRunModel: v.optional(localModelSchema),
+  lastRunEffort: v.optional(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
+};
+const chatLastRunOnSchema = v.object(chatLastRunOnEntries);
+export type ChatLastRunOn = v.InferOutput<typeof chatLastRunOnSchema>;
+
+/** What of a target is remembered as the member's last Run on choice. */
+export const chatLastRunOnOf = (
+  target:
+    | Pick<ChatCloudRunTarget, "kind">
+    | Pick<
+        ChatLocalRunTarget,
+        "kind" | "harness" | "model" | "reasoningEffort"
+      >,
+): ChatLastRunOn =>
+  target.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? { lastRunOn: target.kind }
+    : {
+        lastRunOn: target.harness,
+        lastRunModel: target.model,
+        ...(target.reasoningEffort === null
+          ? {}
+          : { lastRunEffort: target.reasoningEffort }),
+      };
+
+/**
+ * Why a chat's run target is what it is. `chat`: the chat's own, because it
+ * holds a message or its member chose a place for it. The other two are where
+ * a chat without either would start now, which nothing stores before its first
+ * send: at the member's last choice, or where they can get an answer.
+ */
+export const CHAT_RUN_TARGET_SOURCE = {
+  chat: "chat",
+  lastChoice: "last_choice",
+  available: "available",
+} as const;
+export type ChatRunTargetSource =
+  (typeof CHAT_RUN_TARGET_SOURCE)[keyof typeof CHAT_RUN_TARGET_SOURCE];
+
 /** A turn on stella's own models at the default permission level. */
 export const CHAT_CLOUD_RUN_TARGET = {
   kind: CHAT_RUN_TARGET_KIND.cloud,

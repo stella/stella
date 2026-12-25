@@ -4,8 +4,10 @@ import * as v from "valibot";
 
 import {
   CHAT_RUN_TARGET_KIND,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatContextEstimate,
   type ChatContextUsage,
+  chatLastRunOnEntries,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -57,9 +59,13 @@ import {
 import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
+  type ChatPlacement,
+  readNewChatStart,
+} from "@/api/lib/chat/new-chat-start";
+import {
   chatRunTargetOf,
+  hasStoredRunTarget,
   localRunContextUsage,
-  NO_STORED_CHAT_RUN_TARGET,
 } from "@/api/lib/chat/run-target";
 import {
   chatThreadAccessColumns,
@@ -180,7 +186,11 @@ const config = {
     "matterId for a matter-scoped thread and omit it for a global one; a " +
     "scope that contradicts the stored thread is rejected. With " +
     "allowMissingThread, a thread that does not exist yet returns an empty " +
-    "draft instead of a 404. Page further back with chat.older-messages.list.",
+    "draft instead of a 404. runTarget is where the next turn runs; while " +
+    "runTargetSource is not chat, the thread stores no place and would start " +
+    "there now, at the last choice that lastRunOn, lastRunModel and " +
+    "lastRunEffort name if it can answer. Page further back with " +
+    "chat.older-messages.list.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -194,6 +204,7 @@ const config = {
   query: v.object({
     allowMissingThread: v.optional(booleanFromString()),
     workspaceId: v.optional(resourceIdSchema("workspace")),
+    ...chatLastRunOnEntries,
   }),
 } satisfies HandlerConfig;
 
@@ -243,7 +254,8 @@ const getMessages = createSafeRootHandler(
     memberRole,
     scopedDb,
     params: { threadId },
-    query: { allowMissingThread, workspaceId },
+    query: { allowMissingThread, workspaceId, ...lastChoice },
+    featureAccessSnapshot,
     safeDb,
     session,
     user,
@@ -259,7 +271,16 @@ const getMessages = createSafeRootHandler(
       userId: user.id,
     };
 
-    const { orgAIConfig } = await getOrgAISettings();
+    const settings = await getOrgAISettings();
+    const { orgAIConfig } = settings;
+    const readStart = async () =>
+      await readNewChatStart({
+        safeDb,
+        owner: reader,
+        settings,
+        featureAccessSnapshot,
+        lastChoice,
+      });
     // The next-send context estimate the meter renders, built for every
     // response — an existing thread, a brand-new empty one, or a draft that
     // has no row yet. With no messages and no summary the estimate collapses
@@ -544,7 +565,7 @@ const getMessages = createSafeRootHandler(
           webSearchEnabled: false,
           model: null,
           reasoningEffort: null,
-          runTarget: chatRunTargetOf(NO_STORED_CHAT_RUN_TARGET),
+          ...(await readStart()),
           // A not-yet-created draft still carries the cache-stable floor its
           // first send will pay. Web search is off (`webSearchEnabled: false`)
           // and the model defaults (`threadChatModel: null`) until the draft
@@ -636,6 +657,14 @@ const getMessages = createSafeRootHandler(
 
     const access = chatThreadAccessOf(thread, user.id);
     const runTarget = chatRunTargetOf(thread);
+    // Nothing decided yet where the chat runs, and it is its owner's alone.
+    const placement: ChatPlacement =
+      page.messages.length === 0 &&
+      !hasStoredRunTarget(thread) &&
+      access.type === CHAT_THREAD_ACCESS_TYPE.owner &&
+      access.sharing === CHAT_THREAD_SHARING.private
+        ? await readStart()
+        : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat };
     // A reader only follows the thread: no turn of it is theirs to steer, and
     // which folder of the owner's computer it runs in stays the owner's.
     const readerView = access.type === CHAT_THREAD_ACCESS_TYPE.participant;
@@ -685,7 +714,10 @@ const getMessages = createSafeRootHandler(
         chatModel: thread.chatModel,
         chatReasoningEffort: thread.chatReasoningEffort,
       }),
-      runTarget: readerView ? withoutOwnerFolder(runTarget) : runTarget,
+      runTarget: readerView
+        ? withoutOwnerFolder(runTarget)
+        : placement.runTarget,
+      runTargetSource: placement.runTargetSource,
       context,
     });
   },

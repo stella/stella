@@ -25,7 +25,6 @@ import {
 import { CONSULT_LOCAL_TARGET_CONFLICT } from "@/api/handlers/chat/multi-model-consult";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
-import { readCloudSide } from "@/api/lib/ai-execution/action-place";
 import {
   type AIWorkSettings,
   aiWorkSettings,
@@ -33,6 +32,7 @@ import {
 } from "@/api/lib/ai-execution/member-ai-access";
 import { authorizeHandlerUsageLane } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { chatCloudSide } from "@/api/lib/chat/new-chat-start";
 import { chatOnComputerRefusal } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
@@ -117,15 +117,9 @@ export type ChatTurnPlace =
 const admitChatCloudModels = (
   settings: Readonly<OrgSettingsForAuth>,
 ): Result<ChatCloudModels, HandlerError> => {
-  const models = aiWorkSettings(settings);
-  const cloud = readCloudSide({
-    dataClass: "customer",
-    orgAIConfig: models.orgAIConfig,
-    orgAIConfigStatus: models.orgAIConfigStatus,
-    task: "chat",
-  });
+  const cloud = chatCloudSide(settings);
   return cloud.type === "usable"
-    ? Result.ok(models)
+    ? Result.ok(aiWorkSettings(settings))
     : Result.err(cloud.refusal);
 };
 

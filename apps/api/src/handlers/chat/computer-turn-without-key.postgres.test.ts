@@ -22,6 +22,7 @@ import {
   chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunTarget,
+  chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_INTENT,
@@ -475,6 +476,12 @@ const threadPageSchema = v.looseObject({
   ),
 });
 
+/** Where the read of a thread says its next turn runs. */
+const threadStartSchema = v.object({
+  runTarget: chatRunTargetSchema,
+  runTargetSource: v.string(),
+});
+
 /** A send its turn answers: read to the end, and any refusal named at once. */
 const sendAnswered = async (member: Member, message: Send) => {
   const response = await send(member, message);
@@ -715,6 +722,44 @@ describe.skipIf(!runPostgresTests)(
         { role: "user", text: "And who pays the deposit?" },
         { role: "assistant", text: "The tenant pays the deposit." },
       ]);
+    });
+
+    test("is where a new chat starts, which its first send takes and a reload keeps", async () => {
+      const member = await signInMember();
+      const threadId = createSafeId<"chatThread">();
+      const readStart = async () => {
+        const response = await server.fetch(
+          new Request(
+            `http://localhost/chat/threads/${threadId}/messages?allowMissingThread=true`,
+            { headers: { cookie: member.cookie } },
+          ),
+        );
+        expect(response.status, await response.clone().text()).toBe(200);
+        return v.parse(threadStartSchema, await response.json());
+      };
+      expect(await readStart()).toEqual({
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: "available",
+      });
+
+      const computer = await connectComputer(member);
+      const { runTarget, runTargetSource } = await readStart();
+      expect({ runTarget, runTargetSource }).toEqual({
+        runTarget: CODEX,
+        runTargetSource: "available",
+      });
+
+      const answered = computer.answerNextRun("Two years.");
+      await sendAnswered(member, {
+        threadId,
+        text: "How long is the lease?",
+        runTarget,
+      });
+      await answered;
+      expect(await readStart()).toEqual({
+        runTarget: CODEX,
+        runTargetSource: "chat",
+      });
     });
 
     test("is answered while the organization's stored AI settings cannot be read", async () => {

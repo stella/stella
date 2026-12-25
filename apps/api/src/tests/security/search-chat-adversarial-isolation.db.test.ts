@@ -34,6 +34,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 
 import type { EntityKind } from "@stll/api-contract";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -2064,6 +2065,7 @@ describe("4. Existence & type oracle uniformity", () => {
       [fx.matterA_restricted, fx.matterB, missingWorkspaceId].map(
         async (workspaceId) =>
           await createSearchSummaryChatThread({
+            runTarget: CHAT_CLOUD_RUN_TARGET,
             accessibleWorkspaceIds: memberWorkspaces,
             grantedScopes: undefined,
             organizationId: fx.memberA.organizationId,
@@ -2121,6 +2123,7 @@ describe("5. Live membership revocation", () => {
     const beforeWorkspaces = await accessibleWorkspaceIdsFor(fx.memberA);
 
     const summaryRes = await createSearchSummaryChatThread({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       accessibleWorkspaceIds: beforeWorkspaces,
       grantedScopes: undefined,
       organizationId: fx.memberA.organizationId,

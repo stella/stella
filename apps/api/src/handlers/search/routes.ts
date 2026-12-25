@@ -15,6 +15,7 @@ import summarizeSearchEndpoint from "@/api/handlers/search/summarize";
 import { mount, routes } from "@/api/http/route";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readNewChatStart } from "@/api/lib/chat/new-chat-start";
 
 const searchSummaryChatEndpoint = createSafeRootHandler(
   {
@@ -29,6 +30,7 @@ const searchSummaryChatEndpoint = createSafeRootHandler(
     body,
     featureAccessSnapshot,
     getActiveWorkspaceIds,
+    getOrgAISettings,
     safeDb,
     scopedDb,
     session,
@@ -43,6 +45,18 @@ const searchSummaryChatEndpoint = createSafeRootHandler(
         async () =>
           await createSearchSummaryChatThread({
             organizationId: session.activeOrganizationId,
+            runTarget: (
+              await readNewChatStart({
+                safeDb,
+                owner: {
+                  organizationId: session.activeOrganizationId,
+                  userId: user.id,
+                },
+                settings: await getOrgAISettings(),
+                featureAccessSnapshot,
+                lastChoice: body,
+              })
+            ).runTarget,
             accessibleWorkspaceIds: activeWorkspaceIds,
             grantedScopes: session.grantedScopes,
             body,
