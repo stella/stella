@@ -519,11 +519,20 @@ test("Move, Remove and Edit change the server's queue, and Edit hands the messag
   });
   expect(server.requests.at(-1)).toBe(`DELETE ${QUEUE_PATH}/${THIRD}`);
 
-  await chooseAction(view, textOf(FIRST), messages.common.edit);
-  await composer.read(({ editor }) => {
-    expect(editor?.getText()).toBe(textOf(FIRST));
-    return true;
-  });
+  await composer.after(
+    async () => await chooseAction(view, textOf(FIRST), messages.common.edit),
+    ({ attachments, editor }) => {
+      expect(editor?.getText()).toBe(textOf(FIRST));
+      expect(
+        attachments.map((attachment) =>
+          attachment.type === "stored_file"
+            ? { filename: attachment.filename, url: attachment.url }
+            : attachment.type,
+        ),
+      ).toEqual([{ filename: "lease.pdf", url: STORED_FILE_URL }]);
+      return true;
+    },
+  );
   await waitFor(() => {
     expect(shownOrder(page.view.container)).toEqual([textOf(SECOND)]);
   });
@@ -537,16 +546,6 @@ test("Move, Remove and Edit change the server's queue, and Edit hands the messag
   // Remove deletes the files a message's queueing stored; Edit keeps them,
   // and the composer holds them by reference, to be sent again.
   expect(server.filesOnRemove).toEqual(["delete", "keep"]);
-  await composer.read(({ attachments }) => {
-    expect(
-      attachments.map((attachment) =>
-        attachment.type === "stored_file"
-          ? { filename: attachment.filename, url: attachment.url }
-          : attachment.type,
-      ),
-    ).toEqual([{ filename: "lease.pdf", url: STORED_FILE_URL }]);
-    return true;
-  });
   // Each removal names the revision the page read, so one edited since stays.
   expect(server.removedRevisions).toEqual(["0", "0"]);
   expect(server.unexpected).toEqual([]);

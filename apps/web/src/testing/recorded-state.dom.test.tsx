@@ -1,9 +1,11 @@
 import { useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createRecordedState } from "@/testing/recorded-state";
 
@@ -21,11 +23,11 @@ test("a read waits for the first state", async () => {
   expect(await read).toBe(0);
 });
 
-test("a read waits for the state it asks for, and gets the newest", async () => {
-  const counter = createRecordedState<{
-    count: number;
-    increase: () => void;
-  }>("The counter");
+type Counted = { count: number; increase: () => void };
+
+/** Renders a counter whose effect records it. */
+const renderCounter = () => {
+  const counter = createRecordedState<Counted>("The counter");
   const Counter = () => {
     const [count, setCount] = useState(0);
     useExternalSyncEffect(() => {
@@ -37,12 +39,71 @@ test("a read waits for the state it asks for, and gets the newest", async () => 
     return null;
   };
   render(<Counter />);
-  const second = counter.read(({ count }) => (count === 2 ? count : null));
-  for (const count of [0, 1]) {
-    const increase = await counter.read((state) =>
-      state.count === count ? state.increase : null,
-    );
-    act(increase);
+  return counter;
+};
+
+test("a read after an action never gets the state from before it", async () => {
+  const counter = renderCounter();
+  const { increase } = await counter.read((state) => state);
+  // The pick takes any state: only the order of the records decides.
+  const { count } = await counter.after(
+    () => act(increase),
+    (state) => state,
+  );
+  expect(count).toBe(1);
+});
+
+test("an action that records nothing gives no state", async () => {
+  const counter = renderCounter();
+  await counter.read((state) => state);
+  expect(
+    await rejectionOf(
+      counter.after(
+        () => undefined,
+        ({ count }) => `count ${count}`,
+      ),
+    ),
+  ).toMatchObject({
+    message: expect.stringContaining("The counter is not recorded yet"),
+  });
+});
+
+test("a pick is asked again until the state has what it looks for", async () => {
+  const counter = renderCounter();
+  const { increase } = await counter.read((state) => state);
+  const two = counter.after(
+    () => act(increase),
+    ({ count }) => (count === 2 ? count : null),
+  );
+  await act(async () => {
+    await Promise.resolve();
+    increase();
+  });
+  expect(await two).toBe(2);
+});
+
+test("a second plain read is refused", async () => {
+  const counter = renderCounter();
+  await counter.read((state) => state);
+  expect(await rejectionOf(counter.read((state) => state))).toMatchObject({
+    message: expect.stringContaining("The counter was read before"),
+  });
+});
+
+test("a pick that changes the state is refused, whatever it returns", async () => {
+  const picks = [
+    ({ count, increase }: Counted) => {
+      act(increase);
+      return `count ${count}`;
+    },
+    ({ increase }: Counted) => {
+      act(increase);
+      return panic("Not there yet");
+    },
+  ];
+  for (const pick of picks) {
+    expect(await rejectionOf(renderCounter().read(pick))).toMatchObject({
+      message: expect.stringContaining("The counter changed while it was read"),
+    });
   }
-  expect(await second).toBe(2);
 });

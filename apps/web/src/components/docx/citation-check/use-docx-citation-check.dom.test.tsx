@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { CITATION_CHECK_CLAIM_MAX_CHARS } from "@stll/api-contract/citation-check";
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
@@ -147,6 +150,22 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
   return { check, onSelectionTextChange, forwarded };
 };
 
+/**
+ * The editor's selection callback once the check's host is mounted. The host
+ * loads lazily; until it has, a selection is forwarded unchecked.
+ */
+const loadedSelection = async (
+  check: ReturnType<typeof renderCitationCheck>["check"],
+) => {
+  await act(async () => {
+    await import("@/components/docx/citation-check/citation-check-host");
+    await drainReactScheduler();
+  });
+  return await check.read(
+    ({ editorProps }) => editorProps.onSelectionTextChange,
+  );
+};
+
 const expectEditorUntouched = async (status: "hidden" | "undeclared") => {
   globalThis.fetch = Object.assign(
     async () =>
@@ -180,21 +199,25 @@ test("an undeclared feature leaves the editor's selection callback alone and req
 
 test("with the feature enabled a selection naming a decision offers the check and still reaches the editor", async () => {
   const { check, forwarded } = renderCitationCheck("enabled");
-  // The host loads lazily; until it has, a selection is forwarded unchecked.
-  await check.read(({ editorProps }) => {
-    act(() => {
-      editorProps.onSelectionTextChange({
-        from: 0,
-        to: CITING_SENTENCE.length,
-        text: CITING_SENTENCE,
+  const select = await loadedSelection(check);
+  await check.after(
+    () => {
+      act(() => {
+        select({
+          from: 0,
+          to: CITING_SENTENCE.length,
+          text: CITING_SENTENCE,
+        });
       });
-    });
-    expect(editorProps.customContextMenuItems?.map((item) => item.id)).toEqual([
-      "stella.check-citation",
-    ]);
-    return true;
-  });
-  expect(forwarded.at(0)).toBe(CITING_SENTENCE);
+    },
+    ({ editorProps }) => {
+      expect(
+        editorProps.customContextMenuItems?.map((item) => item.id),
+      ).toEqual(["stella.check-citation"]);
+      return true;
+    },
+  );
+  expect(forwarded).toEqual([CITING_SENTENCE]);
 });
 
 const answerChecksWith = (answer: unknown, status: number) => {
@@ -221,13 +244,13 @@ const USAGE_REFUSAL = {
 const checkSelection = async (text: string) => {
   const { check } = renderCitationCheck("enabled");
   const range = { from: 0, to: text.length };
-  await check.read(({ editorProps }) => {
-    act(() => {
-      editorProps.onSelectionTextChange({ ...range, text });
-    });
-    return editorProps.onCustomContextAction;
-  });
-  const choose = await check.read(
+  const select = await loadedSelection(check);
+  const choose = await check.after(
+    () => {
+      act(() => {
+        select({ ...range, text });
+      });
+    },
     ({ editorProps }) => editorProps.onCustomContextAction,
   );
   await act(async () => {

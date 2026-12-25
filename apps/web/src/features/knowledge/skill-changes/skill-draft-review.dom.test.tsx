@@ -144,15 +144,14 @@ const mount = async (shown: SkillReviewChanges) => {
       </FormattingProvider>
     </IntlProvider>,
   );
+  const setReview = await page.read((replace) => replace);
   return {
     publish: await screen.findByRole("button", {
       name: agentSkills.publishing.publish,
     }),
     published,
-    replace: async (review: ReturnType<typeof reviewOf>) => {
-      const setReview = await page.read((replace) => replace);
-      await act(async () => setReview(review));
-    },
+    replace: async (review: ReturnType<typeof reviewOf>) =>
+      await act(async () => setReview(review)),
     timesPublished: () => onPublished,
   };
 };
