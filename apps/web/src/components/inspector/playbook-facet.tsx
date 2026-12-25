@@ -3063,6 +3063,8 @@ const ReviewResultList = ({
     const flagged = orderedItems.filter(isReviewDeviation);
     const sequence = flagged.includes(reading) ? flagged : orderedItems;
     const at = sequence.indexOf(reading);
+    const addNoteToReading = async (blockId: string, note: string) =>
+      await answerWithNote(reading, blockId, note);
     return (
       <ReviewFindingPage
         at={at}
@@ -3072,9 +3074,7 @@ const ReviewResultList = ({
         item={reading}
         negotiation={negotiationBySourceId.get(reading.positionId)}
         onAcceptSuggestion={onAcceptSuggestion}
-        onAddCounterpartyNote={(blockId, note) =>
-          answerWithNote(reading, blockId, note)
-        }
+        onAddCounterpartyNote={addNoteToReading}
         onBack={closePoint}
         onDecide={(decision) =>
           detached(
