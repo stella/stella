@@ -125,10 +125,19 @@ test(
     await page.goto(`/knowledge/tools/${SECOND.slug}`, { waitUntil: "commit" });
     await addButton.click(ready);
     await expect(
-      page.locator('[data-slot="toast-title"]').first(),
+      page.locator('[data-slot="toast-title"]').filter({
+        hasText:
+          "Network error. Please check your internet connection and try again.",
+      }),
       "the person learns that no answer came",
     ).toBeVisible(ready);
-    expect(sent).toHaveLength(1);
+    // The page asks the server what is there, so nobody has to add it again.
+    await expect(
+      installed,
+      "the page finds the skill although the answer was lost",
+    ).toBeVisible(ready);
+    await expect(addButton).toHaveCount(0);
+    expect(sent, "the skill is asked for once").toHaveLength(1);
     await page.reload({ waitUntil: "commit" });
     await expect(
       installed,
