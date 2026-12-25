@@ -70,7 +70,7 @@ const frames = {
     children: ReactElement;
     user: AuthenticatedUser;
   }) => (
-    <section aria-label={user.activeOrganizationId ?? undefined} dir="ltr">
+    <section aria-label={user.activeOrganizationId} dir="ltr">
       {children}
     </section>
   ),

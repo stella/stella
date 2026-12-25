@@ -1,4 +1,7 @@
+import type { ReactElement } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { plugin } from "bun";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -8,6 +11,18 @@ GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
 Object.assign(globalThis, {
   __APP_VERSION__: "test",
   __APP_COMMIT_SHA__: "0000000000000000000000000000000000000000",
+});
+
+// The build turns a `?worker&url` import into the emitted worker's URL; the
+// member's inspector only holds on to it.
+plugin({
+  name: "worker-url",
+  setup(build) {
+    build.onLoad({ filter: /\?worker&url$/u }, () => ({
+      contents: 'export default "/worker.js";',
+      loader: "js",
+    }));
+  },
 });
 
 const originalFetch = globalThis.fetch;
@@ -27,7 +42,8 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render } =
+  await import("@testing-library/react");
 const { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const {
@@ -57,8 +73,26 @@ const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =
   await import("@/lib/organization/feature-access/action-capabilities.logic");
+const { assignUserStorage, releaseUserStorage } =
+  await import("@/lib/account/user-scoped-storage");
+const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { createRouteErrorLifecycleController } =
+  await import("@/lib/analytics/route-error-lifecycle");
+const { RouteErrorLifecycleProvider } =
+  await import("@/lib/analytics/route-error-lifecycle-context");
+const { writePersistedState } = await import("@/lib/persisted-state/registry");
+const { PLAYBOOK_DRAFT_VIEW } =
+  await import("@/lib/knowledge/playbook-draft-view");
+const { inspectorMinimizedEntry, inspectorStateEntry } =
+  await import("@/components/inspector/inspector-storage-keys");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { PublicWorkspaceShell } =
   await import("@/components/public-workspace-shell");
+const { KnowledgePublicFrame } =
+  await import("@/routes/-knowledge-public-frame");
+const { PublicLawShell } =
+  await import("@/routes/law/-components/public-law-shell");
 
 // Readers hear of an answer in the act that gives it, not on a later timer.
 notifyManager.setScheduler((notify) => notify());
@@ -83,12 +117,12 @@ const initialPrefs = {
   audienceHint: "member",
 } as const;
 
-const renderShell = async () => {
-  const rootRoute = createRootRoute({
-    component: () => (
-      <PublicWorkspaceShell content={<main />} topBar={<header />} />
-    ),
-  });
+const renderShell = async (
+  shell: ReactElement = (
+    <PublicWorkspaceShell content={<main />} topBar={<header />} />
+  ),
+) => {
+  const rootRoute = createRootRoute({ component: () => shell });
   // The member's sidebar navigates from this route.
   const protectedRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -99,6 +133,10 @@ const renderShell = async () => {
     routeTree: rootRoute.addChildren([protectedRoute]),
   });
   await router.load();
+  const routeErrors = createRouteErrorLifecycleController({
+    captureError: () => undefined,
+    captureRouteErrorLifecycle: async () => undefined,
+  });
   return render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -123,7 +161,9 @@ const renderShell = async () => {
                   settings: undefined,
                 })}
               >
-                <RouterProvider router={router} />
+                <RouteErrorLifecycleProvider controller={routeErrors}>
+                  <RouterProvider router={router} />
+                </RouteErrorLifecycleProvider>
               </ActionCapabilitiesProvider>
             </PresentationPrefsProvider>
           </TooltipProvider>
@@ -131,6 +171,21 @@ const renderShell = async () => {
       </IntlProvider>
     </QueryClientProvider>,
   );
+};
+
+const answerMember = () => {
+  act(() => {
+    client.setQueryData(
+      professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
+      {
+        status: "accepted",
+        statementVersion: "2026-10",
+        termsVersion: "2026-10",
+        acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
+      },
+    );
+    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  });
 };
 
 const only = (elements: NodeListOf<Element>) => {
@@ -148,18 +203,7 @@ test("a member's page holds one sidebar while the session answers and the sideba
 
   // Synchronous: on a first load the sidebar's code cannot arrive before the
   // assertions, so what they see is its loading view; later the sidebar.
-  act(() => {
-    client.setQueryData(
-      professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
-      {
-        status: "accepted",
-        statementVersion: "2026-10",
-        termsVersion: "2026-10",
-        acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
-      },
-    );
-    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
-  });
+  answerMember();
 
   const header = only(
     container.querySelectorAll('[data-slot="sidebar-header"]'),
@@ -177,3 +221,72 @@ test("a member's page holds one sidebar while the session answers and the sideba
   ).toHaveLength(0);
   only(container.querySelectorAll('[data-slot="sidebar-header"]'));
 });
+
+const field = <input aria-label={messages.common.search} dir="ltr" />;
+
+test.each([
+  { page: "a law page", shell: <PublicLawShell content={field} /> },
+  {
+    page: "a published Knowledge page",
+    shell: <KnowledgePublicFrame>{field}</KnowledgePublicFrame>,
+  },
+])(
+  "a member's open tabs are docked beside $page, which stays mounted",
+  async ({ shell }) => {
+    const scope = {
+      organizationId: MEMBER_SESSION.session.activeOrganizationId,
+      userId: MEMBER_SESSION.session.userId,
+    };
+    const threadId = toChatThreadId("0b1c2d3e-4f50-4a6b-8c7d-000000000001");
+    const chat = "Lease questions";
+    act(() => assignUserStorage(scope.userId));
+    try {
+      writePersistedState(inspectorStateEntry, scope, {
+        activeId: threadId,
+        collapsedGroupIds: [],
+        groupAssignments: {},
+        groups: [],
+        tabs: [
+          {
+            contextMatterIds: [],
+            id: threadId,
+            label: chat,
+            started: true,
+            type: "chat",
+          },
+          {
+            id: "playbook-tab",
+            label: "Lease playbook",
+            payload: { type: "pending" },
+            type: "view",
+            viewType: PLAYBOOK_DRAFT_VIEW,
+          },
+        ],
+      }).unwrap();
+      writePersistedState(inspectorMinimizedEntry, scope, false).unwrap();
+      const { container, findByRole, getByRole } = await renderShell(shell);
+      const search = getByRole("textbox", { name: messages.common.search });
+      fireEvent.change(search, { target: { value: "lease" } });
+      answerMember();
+
+      expect(await findByRole("button", { name: chat })).toBeTruthy();
+      const { activeId, tabs } = useInspectorTabsStore.getState();
+      expect(activeId).toBe(threadId);
+      expect(tabs.map(({ id }) => id)).toEqual([threadId, "playbook-tab"]);
+      // Neither page opens a playbook itself; its tab still has its own icon,
+      // not the initials of a tab no view is registered for.
+      const playbook = getByRole("button", { name: "Lease playbook" });
+      expect(playbook.querySelector("svg")).not.toBeNull();
+      only(container.querySelectorAll('[data-slot="inspector-rail"]'));
+      // The same field, not a new one that happens to look like it.
+      expect(getByRole("textbox", { name: messages.common.search })).toBe(
+        search,
+      );
+      expect(search).toHaveProperty("value", "lease");
+    } finally {
+      await act(async () => cleanup());
+      useInspectorTabsStore.setState({ tabs: [], activeId: null });
+      releaseUserStorage();
+    }
+  },
+);

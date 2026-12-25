@@ -90,6 +90,12 @@ const SidebarUserMenu = lazy(async () => {
   return { default: module.SidebarUserMenu };
 });
 
+// Holds what only a member reads, so a visitor's page never loads it.
+const PublicMemberInspector = lazy(async () => {
+  const module = await import("@/components/public-member-inspector");
+  return { default: module.PublicMemberInspector };
+});
+
 type PublicWorkspaceShellProps = {
   /**
    * What the chrome frames: the routed page, unless the caller is standing in
@@ -98,9 +104,9 @@ type PublicWorkspaceShellProps = {
    */
   content?: ReactElement | undefined;
   /**
-   * The surface's own inspector dock. It replaces the anonymous rail, so a
-   * surface that supplies one owns the whole right column, sign-in
-   * affordances included.
+   * The surface's own inspector dock. It replaces the default (a member's
+   * inspector, the anonymous rail for anyone else), so a surface that supplies
+   * one owns the whole right column, sign-in affordances included.
    */
   inspector?: ReactElement | undefined;
   topBar: ReactElement;
@@ -144,7 +150,15 @@ export const PublicWorkspaceShell = ({
     });
   };
 
-  const defaultInspector = <PublicInspectorRail onActivate={openChat} />;
+  const visitorInspector = <PublicInspectorRail onActivate={openChat} />;
+  const defaultInspector =
+    audience.type === "member" ? (
+      <Suspense fallback={visitorInspector}>
+        <PublicMemberInspector user={audience.user} />
+      </Suspense>
+    ) : (
+      visitorInspector
+    );
 
   // Always mounted, for every audience: the session answers while the page is
   // on screen, and a provider added then would replace all of it.
