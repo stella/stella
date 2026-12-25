@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
 import type { ResourceType } from "@stll/api-contract";
@@ -12,7 +12,7 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const { act } = await import("react");
-const { cleanup, render, screen, waitFor } =
+const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -36,13 +36,17 @@ const { getWorkspaceRealtimeQueryActions } =
   await import("@/lib/workspace-realtime");
 const { applyWorkspaceRealtimeQueryActions } =
   await import("@/lib/workspace-sse");
+const { useDeleteEntities } =
+  await import("@/lib/workspaces/mutations/entities");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings");
+const { stellaToast } = await import("@stll/ui/toast");
 const { ListsRoutePage } = await import("./-lists.page");
 
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000061";
 const LIST_ID = "00000000-0000-4000-8000-000000000062";
 const COLUMN_ID = "00000000-0000-4000-8000-000000000063";
+const ITEM_ID = "00000000-0000-4000-8000-000000000065";
 const PROPERTY_ID = "00000000-0000-4000-8000-000000000064";
 const MEMBER = {
   id: MEMBER_SESSION.user.id,
@@ -98,6 +102,10 @@ globalThis.fetch = Object.assign(
     ) {
       return Response.json({ items: [], nextCursor: null });
     }
+    if (method === "DELETE" && pathname.endsWith(`/entities/${WORKSPACE_ID}`)) {
+      itemCount = 6;
+      return Response.json({ success: true });
+    }
     if (pathname.endsWith(`/properties/${WORKSPACE_ID}`)) {
       return Response.json([]);
     }
@@ -120,6 +128,27 @@ afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
+
+const DELETE_ITEM = "delete item";
+
+/** The delete every matter surface sends, next to the open list. */
+const DeleteItem = () => {
+  const deleteEntities = useDeleteEntities();
+  return (
+    <button
+      onClick={() =>
+        deleteEntities({
+          workspaceId: WORKSPACE_ID,
+          entityIds: [ITEM_ID],
+          name: "Signing",
+        })
+      }
+      type="button"
+    >
+      {DELETE_ITEM}
+    </button>
+  );
+};
 
 const mountLists = async () => {
   const client = new QueryClient({
@@ -154,7 +183,12 @@ const mountLists = async () => {
   const lists = createRoute({
     getParentRoute: () => matter,
     path: "/lists",
-    component: ListsRoutePage,
+    component: () => (
+      <>
+        <ListsRoutePage />
+        <DeleteItem />
+      </>
+    ),
   });
   const router = createRouter({
     routeTree: root.addChildren([
@@ -212,4 +246,23 @@ test("a list's item count follows an item deleted elsewhere in the matter", asyn
   await changedElsewhere(RESOURCE_TYPE.ENTITY);
   await screen.findByText("6");
   await waitFor(() => expect(detailReads).toBe(2));
+});
+
+test("a list's item count follows an item the person deletes", async () => {
+  // The undo offer closes at once; the delete is sent when it does.
+  const toast = spyOn(stellaToast, "add").mockImplementation((options) => {
+    options.onClose?.();
+    return "toast";
+  });
+  try {
+    await mountLists();
+    await screen.findByText("7");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: DELETE_ITEM }));
+    });
+    await screen.findByText("6");
+    expect(detailReads).toBe(2);
+  } finally {
+    toast.mockRestore();
+  }
 });

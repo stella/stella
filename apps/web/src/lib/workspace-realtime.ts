@@ -283,6 +283,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  deleteEntities: {
+    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    changedEntities: "answer",
+  },
   // Copies picked SharePoint files into the matter, in rounds. Each answer
   // names the documents it created, versioned or found unchanged.
   importSharepointFiles: {
