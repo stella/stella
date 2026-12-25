@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -13,6 +13,7 @@ const { Suspense } = await import("react");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient } = await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
 const {
   draftTimeEntry,
   seedTimeEntryForms,
@@ -126,6 +127,37 @@ describe("the billable flag on the matter's day", () => {
       durationMinutes: 45,
     });
   });
+});
+
+test("saving an entry that is gone says so once and keeps the form", async () => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+  });
+  entries.length = 0;
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await save(form);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(toasts).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        form
+          .getByRole("button", { name: messages.common.save })
+          .getAttribute("aria-disabled"),
+      ).toBeNull(),
+    );
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  } finally {
+    toasts.mockRestore();
+  }
 });
 
 test("an entry on a closed day opens locked, with the reason", async () => {
