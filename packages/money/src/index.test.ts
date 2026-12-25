@@ -233,6 +233,12 @@ describe("prorateHourlyCents invariants", () => {
       }),
     ).toThrow("non-negative integer");
   });
+
+  test("rejects a negative rate", () => {
+    expect(() =>
+      prorateHourlyCents({ billedMinutes: 60, hourlyRateCents: cents(-1) }),
+    ).toThrow("non-negative integer");
+  });
 });
 
 describe("applyMarkupCents invariants", () => {
@@ -342,6 +348,9 @@ describe("applyMarkupCents invariants", () => {
     ).toThrow("non-negative integer");
     expect(() =>
       applyMarkupCents({ amountCents: cents(100), markupPercent: Infinity }),
+    ).toThrow("non-negative integer");
+    expect(() =>
+      applyMarkupCents({ amountCents: cents(-1), markupPercent: 10 }),
     ).toThrow("non-negative integer");
   });
 });
