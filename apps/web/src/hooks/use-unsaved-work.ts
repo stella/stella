@@ -10,6 +10,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { isOpenWorkLeft, registerOpenWork } from "@/hooks/settle-open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/settle-open-work";
 import { registerTypedText } from "@/hooks/typed-text";
+import { isLeavingHeldPage } from "@/lib/account/page-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -93,6 +94,14 @@ const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
 
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
   isAskedBeforeSessionChange(surface) && isOpenWorkLeft();
+
+/** Whoever leaves a held page is asked once about all of its work
+ *  (`page-document-install.ts`). */
+const isAskedWithHeldPage = (
+  surface: UnsavedWorkSurface,
+  { current, next }: Move,
+): boolean =>
+  isAskedBeforeSessionChange(surface) && isLeavingHeldPage(current, next);
 
 /** Whether unsaved work of the surface is text the person can copy. */
 const HOLDS_TYPED_TEXT = {
@@ -433,7 +442,9 @@ export const useUnsavedWork = (
   const shouldBlock = shouldBlockFor({ isDirtyNow, options, shareSettlement });
   const blocker = useBlocker({
     shouldBlockFn: async (move) =>
-      isLeftWithSession(surface) ? false : await shouldBlock(move),
+      isLeftWithSession(surface) || isAskedWithHeldPage(surface, move)
+        ? false
+        : await shouldBlock(move),
     enableBeforeUnload: () =>
       !isLeftWithSession(surface) && (isDirty || isDirtyNow()),
     disabled: guard === "silent-reload" || (!isDirty && !reportsLate),

@@ -1,14 +1,16 @@
 import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient } from "@tanstack/react-query";
-import type { AnyRouter } from "@tanstack/react-router";
+import type { AnyRouter, RouterHistory } from "@tanstack/react-router";
 
 import {
   claimPage,
+  isLeavingHeldPage,
   leaveHeldPage,
   memberOfSession,
   setPageHost,
   subscribeToPageHold,
 } from "@/lib/account/page-document";
+import { leaveHeldPageWithWork } from "@/lib/account/session-change";
 import { readPageSession } from "@/lib/auth-queries";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
@@ -76,11 +78,42 @@ export const claimPageForSession = (queryClient: QueryClient) => {
 
 /**
  * Whoever goes on to another page leaves the held one: that page loads as a
- * new document (`requireFreshDocument`).
+ * new document (`requireFreshDocument`). The open work is asked about before
+ * anything moves, so a person who stays has the held page as it was.
  */
-export const endPageHoldOnNavigation = (router: Pick<AnyRouter, "subscribe">) =>
-  router.subscribe("onBeforeNavigate", ({ pathChanged }) => {
-    if (pathChanged) {
-      leaveHeldPage();
+export const endPageHoldOnNavigation = (
+  router: Pick<AnyRouter, "subscribe"> & { history: RouterHistory },
+) => {
+  let unblock: (() => void) | null = null;
+  const stopListening = subscribeToPageHold(({ type }) => {
+    if (type !== "held") {
+      unblock?.();
+      unblock = null;
+      return;
     }
+    unblock ??= router.history.block({
+      enableBeforeUnload: false,
+      blockerFn: async ({ currentLocation, nextLocation }) => {
+        if (!isLeavingHeldPage(currentLocation, nextLocation)) {
+          return false;
+        }
+        const { type: outcome } = await leaveHeldPageWithWork();
+        return outcome === "stayed";
+      },
+    });
   });
+  // A route's own redirect passes every blocker.
+  const unsubscribe = router.subscribe(
+    "onBeforeNavigate",
+    ({ pathChanged }) => {
+      if (pathChanged) {
+        leaveHeldPage();
+      }
+    },
+  );
+  return () => {
+    stopListening();
+    unblock?.();
+    unsubscribe();
+  };
+};

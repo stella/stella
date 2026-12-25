@@ -142,7 +142,9 @@ export function getRouter() {
     defaultPendingMinMs: 300,
     ssr: getRequestSsrOptions(),
   });
-  endPageHoldOnNavigation(router);
+  if (typeof window !== "undefined") {
+    endPageHoldOnNavigation(router);
+  }
   const routeTemplates = new Set<string>(WEB_ROUTE_TEMPLATES);
   const routeNavigationTiming = import.meta.env.SSR
     ? undefined
