@@ -40,8 +40,6 @@ import type { Position } from "@/lib/knowledge/playbook-types";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 
-const RUN_CREATE_TIMEOUT_MS = 30_000;
-
 /** The create endpoint answers this when the document already has a run in
  *  flight. A second run would spend twice and race the first to the same
  *  findings, so the client attaches to the active one instead. */
@@ -286,25 +284,22 @@ const requestRun = async ({
   // Both channels are read here rather than handed on as one response: the
   // caller decides between attaching to an already active run and surfacing
   // the failure, and neither decision may depend on an unexamined `.data`.
-  const { data, error } = await workspaceApi["document-reviews"].runs.post(
-    {
-      target: {
-        entityId: toSafeId<"entity">(entityId),
-        fileFieldId: toSafeId<"field">(fileFieldId),
-      },
-      playbookId:
-        playbookId === null ? null : toSafeId<"playbookDefinition">(playbookId),
-      // The whole confirmed list, disabled entries included: the run pins it
-      // as its snapshot, and "Save as playbook" keeps exactly what was
-      // confirmed. Grading skips the disabled ones server-side.
-      positions: [...positions],
-      references: referenceRefs(references),
-      perspective,
-      skipped: [...skipped],
-      ...(confirmedUnits === undefined ? {} : { confirmedUnits }),
+  const { data, error } = await workspaceApi["document-reviews"].runs.post({
+    target: {
+      entityId: toSafeId<"entity">(entityId),
+      fileFieldId: toSafeId<"field">(fileFieldId),
     },
-    { fetch: { signal: AbortSignal.timeout(RUN_CREATE_TIMEOUT_MS) } },
-  );
+    playbookId:
+      playbookId === null ? null : toSafeId<"playbookDefinition">(playbookId),
+    // The whole confirmed list, disabled entries included: the run pins it
+    // as its snapshot, and "Save as playbook" keeps exactly what was
+    // confirmed. Grading skips the disabled ones server-side.
+    positions: [...positions],
+    references: referenceRefs(references),
+    perspective,
+    skipped: [...skipped],
+    ...(confirmedUnits === undefined ? {} : { confirmedUnits }),
+  });
   return { data, error };
 };
 
