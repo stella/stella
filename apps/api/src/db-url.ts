@@ -142,13 +142,18 @@ export const resolveDatabasePasswordSecret = (
   if (secretArn === undefined || secretArn === "") {
     return undefined;
   }
-  const url = resolveDatabaseUrl(env);
-  if (url === undefined) {
-    return panic(
-      "DB_PASSWORD_SECRET_ARN needs DATABASE_URL or the DB_* components",
-    );
+  const region =
+    /^arn:aws(?:-[a-z]+)*:secretsmanager:([a-z0-9-]+):\d{12}:secret:\S+$/u.exec(
+      secretArn,
+    )?.[1];
+  if (region === undefined) {
+    return panic("DB_PASSWORD_SECRET_ARN is not the ARN of a secret");
   }
-  return { secretArn, url };
+  const url = resolveDatabaseUrl(env);
+  if (url === undefined || new URL(url).username === "") {
+    return panic("DB_PASSWORD_SECRET_ARN needs a database URL with a login");
+  }
+  return { secretArn, region, url };
 };
 
 /** Resolve the RDS instance selected by the deployed maintenance task. */
