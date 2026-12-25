@@ -281,7 +281,10 @@ const runChange = async <T>(change: SessionChange<T>): Promise<T> => {
   } finally {
     state.isCurrent = false;
     // After a change that failed, the page and the work are still there.
-    setLeavePhase(state.pageEnds ? "page-ends" : "idle");
+    // A sign-out, here or in another tab, has ended the page by itself.
+    if (leavePhase() !== "page-ends") {
+      setLeavePhase(state.pageEnds ? "page-ends" : "idle");
+    }
   }
 };
 

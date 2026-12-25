@@ -33,7 +33,10 @@ import { isAuthFlowPathname } from "@/lib/redirect";
  * sign-out takes both at once.
  */
 
-type ReloadDocumentAt = (href: string, onStay: () => void) => void;
+type ReloadDocumentAt = (
+  href: string,
+  options: { shown: string | undefined; onStay: () => void },
+) => void;
 
 /** How each client's page loads as a new document. */
 const documentLoaders = new WeakMap<QueryClient, ReloadDocumentAt>();
@@ -397,8 +400,8 @@ type SessionCacheGuardOptions = {
   isAuthFlowPage: () => boolean;
   /** Loads the page on screen again as a new document. */
   reloadDocument: () => void;
-  /** Loads `href` as a new document, whatever the page on screen, and tells
-   *  when the person stays with this one. */
+  /** Loads `href` as a new document in place of the page at `shown`, and
+   *  tells when the person stays with that one. */
   reloadDocumentAt: ReloadDocumentAt;
 };
 
@@ -480,12 +483,12 @@ export const requireFreshDocument = async ({
   if (keptPages.get(queryClient) === location.publicHref) {
     return;
   }
+  const shown = shownPages.get(queryClient);
   // Nothing renders until the next document replaces the page.
   await new Promise<void>((resolve) => {
-    reloadDocumentAt(location.publicHref, resolve);
+    reloadDocumentAt(location.publicHref, { shown, onStay: resolve });
   });
   // The person stays: the page they kept is the only one left in this document.
-  const shown = shownPages.get(queryClient);
   if (shown !== undefined) {
     keptPages.set(queryClient, shown);
     redirect({ href: shown, replace: true, throw: true });
