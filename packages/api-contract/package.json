@@ -274,6 +274,7 @@
     "./signature": "./src/signature.ts",
     "./signature-file-formats": "./src/signature-file-formats.ts",
     "./data-box": "./src/data-box.ts",
+    "./data-box-codes": "./src/data-box-codes.ts",
     "./mime-types": "./src/mime-types.ts",
     "./file-name-edit": "./src/file-name-edit.ts",
     "./file-parts": "./src/file-parts.ts",

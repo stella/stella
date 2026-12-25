@@ -13,6 +13,7 @@ import {
   isPgConstraintError,
   isPgError,
   isPgStatementTimeout,
+  isRowStillReferenced,
   isTransientPgConnectionError,
   PG_DRIVER_ERROR,
   PG_ERROR,
@@ -142,6 +143,19 @@ describe("isPgError", () => {
     expect(isPgError(drizzleError(cause), PG_ERROR.FOREIGN_KEY_VIOLATION)).toBe(
       false,
     );
+  });
+});
+
+describe("isRowStillReferenced", () => {
+  it.each([
+    { delete: "a RESTRICT key", errno: "23001", refused: true },
+    { delete: "a NO ACTION key", errno: "23503", refused: true },
+    { delete: "a unique index", errno: "23505", refused: false },
+  ])("a write refused by $delete reads as $refused", ({ errno, refused }) => {
+    const error = drizzleError({ errno, constraint: "matters_client_fkey" });
+    expect(isRowStillReferenced(error)).toBe(refused);
+    expect(isRowStillReferenced(error, "matters_client_fkey")).toBe(refused);
+    expect(isRowStillReferenced(error, "invoices_client_fkey")).toBe(false);
   });
 });
 
