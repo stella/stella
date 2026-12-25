@@ -823,7 +823,11 @@ const createReviewList = (server: Server, queryClient: Client) => {
       ],
       stands: (result) => result === "synced",
       run,
-      rollback: () => updateSuggestion(member.id, { status: "pending" }),
+      rollback: () => {
+        if (rowOf(text)?.status === "rejected") {
+          updateSuggestion(member.id, { status: "pending" });
+        }
+      },
       settleRefused: (refused) => settleRefusedSuggestions(ENTITY_ID, refused),
     }).then(() => undefined);
     void trackReviewSessionWrite(ENTITY_ID, sent);
@@ -1028,13 +1032,22 @@ const start = async () => {
     expect(gates.waiting()).toBe(0);
   };
   useReviewStore.setState({ sessions: {} });
-  useReviewStore
-    .getState()
-    .appendSuggestions(ENTITY_ID, [
-      row("term", { status: "pending" }),
-      row("notice", { status: "pending" }),
-      row(LOCAL.text, { id: LOCAL.id, status: "pending", persisted: false }),
-    ]);
+  useReviewStore.getState().appendSuggestions(ENTITY_ID, [
+    row("term", { status: "pending" }),
+    row("notice", { status: "pending" }),
+    row(LOCAL.text, {
+      id: LOCAL.id,
+      status: "pending",
+      persisted: false,
+      // Only a proposal with an operation gets a row, and is known by its id.
+      pendingOperation: {
+        id: LOCAL.id,
+        type: "insertAfterBlock",
+        blockId: "block",
+        text: LOCAL.text,
+      },
+    }),
+  ]);
   jest.useFakeTimers();
   await openPage();
   return {
@@ -1154,6 +1167,27 @@ const LEFT_BEFORE_THE_ACCEPTANCE_IS_ANSWERED: Step[] = [
   { do: "accept", text: "term", mode: "direct", isLost: true },
 ];
 
+/** The rejection waits for a save without the text, and another editor opens
+ *  the draft that still has it. */
+const REJECTED_BEFORE_THE_DRAFT_IS_OPENED_AGAIN: Step[] = [
+  { do: "accept", text: "term", mode: "direct", isLost: false },
+  { do: "wait" },
+  { do: "arrive", which: 1 },
+  { do: "undo" },
+  { do: "reject", text: "term" },
+  { do: "arrive", which: 3 },
+  { do: "replace" },
+];
+
+/** The server gets its row while the text is out of the document. */
+const REDONE_UNDER_ANOTHER_ID: Step[] = [
+  { do: "accept", text: "venue", mode: "direct", isLost: false },
+  { do: "undo" },
+  { do: "create row" },
+  { do: "redo" },
+  { do: "save" },
+];
+
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every order", async () => {
   await assertProperty(
     "a save names the suggestions in its bytes, and a version accepts the ones in it, in every order",
@@ -1166,6 +1200,8 @@ test("a save names the suggestions in its bytes, and a version accepts the ones 
       examples: [
         [REJECTED_WHILE_A_COPY_IS_WRITTEN],
         [LEFT_BEFORE_THE_ACCEPTANCE_IS_ANSWERED],
+        [REJECTED_BEFORE_THE_DRAFT_IS_OPENED_AGAIN],
+        [REDONE_UNDER_ANOTHER_ID],
       ],
     },
   );
