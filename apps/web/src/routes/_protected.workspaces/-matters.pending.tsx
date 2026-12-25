@@ -58,7 +58,7 @@ export const MATTERS_CONTENT_CLASS = "p-2";
  * The matters while they load, in the member's layout: the table with their
  * columns, the grid grouped by client, or the flat grid.
  */
-export const MattersContentPending = ({
+const MattersContentPending = ({
   config,
 }: {
   config: Pick<
