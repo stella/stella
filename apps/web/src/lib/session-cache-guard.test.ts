@@ -645,6 +645,7 @@ describe("the app wires the guard in", () => {
     readFileSync(nodePath.resolve(import.meta.dir, "..", path), "utf-8");
 
   test("the router installs it on the client it creates", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- only the wiring is read here; the guard itself runs above
     const router = webSource("router.tsx");
     expect(router).toContain("installSessionCacheGuard(queryClient, {");
     expect(router).toContain("reloadDocumentAt: (href) => {");
@@ -652,6 +653,7 @@ describe("the app wires the guard in", () => {
   });
 
   test("the root route checks every navigation", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- only the wiring is read here; the guard itself runs above
     const root = webSource("routes/__root.tsx");
     expect(root).toContain(
       "await requireFreshDocument({ queryClient: context.queryClient, location });",

@@ -2367,6 +2367,7 @@ route["file-thread"].get({});
 
   test("finds the my-day read among the read endpoints", () => {
     expect(readHandlers().has("time-entries/me/list.ts")).toBe(true);
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- shows that this census sees the one read it must not miss
     expect(refersToCaller("time-entries/me/list.ts")).toBe(true);
   });
 
