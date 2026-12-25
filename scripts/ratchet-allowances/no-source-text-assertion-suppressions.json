@@ -1,5 +1,5 @@
 {
   "metric": "no-source-text-assertion-suppressions",
-  "delta": 111,
-  "reason": "The rule is new, so its count starts here. These older checks read a source file because no test can run what they look at: native code, scripts that act on the whole checkout or a live service, a census of callers, or a copy in another app. The last 34 let the rule cover every line of the repository: each says which run of the code still has to replace it. Each gives its reason on the line above."
+  "delta": 34,
+  "reason": "The rule now covers every line of the repository. These 34 older checks still read a source file: each says on the line above which run of the code has to replace it."
 }
