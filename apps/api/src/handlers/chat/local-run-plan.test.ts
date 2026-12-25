@@ -1041,8 +1041,8 @@ describe("a thread's stored run target", () => {
     }
   });
 
-  test("a queued message that names its target, or is a consult, is placed as a send", async () => {
-    for (const send of [{ runTarget: LOCAL }, { consult: CONSULT }, SANDBOX]) {
+  test("a queued consult or agent sandbox message is placed as a send", async () => {
+    for (const send of [{ consult: CONSULT }, SANDBOX]) {
       const turn = {
         readApprovalCeiling: async () =>
           await Promise.resolve(Result.ok("ask" as const)),
