@@ -155,8 +155,6 @@
   "apps/web/src/lib/api.ts#module POST /v1/chat/threads/:/connectors/:": 1,
   "apps/web/src/lib/api.ts#module POST /v1/mcp/connectors/:/connect": 1,
   "apps/web/src/lib/auth-client.ts#submitOAuthConsent POST /oauth2/consent": 1,
-  "apps/web/src/lib/auth-queries.ts#professionalUseOptions ANY /*": 1,
-  "apps/web/src/lib/auth-queries.ts#professionalUseOptions ANY /v1/*": 1,
   "apps/web/src/lib/desktop-bridge.ts#createDesktopEditHandoff POST /v1/entities/:/desktop-edit-handoffs": 1,
   "apps/web/src/lib/desktop-bridge.ts#linkDesktopAccount POST /v1/desktop-registry/grant": 1,
   "apps/web/src/lib/files/file-part-queries.ts#createFilePartWrites POST /v1/files/:/part/:/save": 1,
