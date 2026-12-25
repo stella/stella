@@ -784,7 +784,7 @@ export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
     db,
     migrationPath: nodePath.join(
       DRIZZLE_DIR,
-      "20261224233424_wake_memory_extraction_on_cloud_return",
+      "20261225040811_wake_memory_extraction_on_cloud_return",
       "migration.sql",
     ),
   });
