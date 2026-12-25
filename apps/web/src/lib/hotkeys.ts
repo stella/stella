@@ -359,7 +359,7 @@ export const writesText = (event: TypingEvent): boolean => {
   if (event.key === "Dead" || event.key === "Process") {
     return true;
   }
-  if ([...event.key].length !== 1 || event.key === " " || event.metaKey) {
+  if (!/^.$/u.test(event.key) || event.key === " " || event.metaKey) {
     return false;
   }
   return (
