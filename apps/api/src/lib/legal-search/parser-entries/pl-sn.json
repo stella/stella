@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_SN",
   "key": "pl-sn",
-  "parserVersion": 43,
+  "parserVersion": 44,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "The PDF engine adds reads this parser does not use. The text this source stores is unchanged on 54 of 54 files."
+    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
   }
 }
