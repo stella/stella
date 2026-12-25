@@ -18,6 +18,7 @@ const tags = {
   matterParties: "@core-matter-parties",
   factList: "@core-fact-list",
   listBuild: "@core-list-build",
+  listVerify: "@core-list-verify",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -156,6 +157,27 @@ export const mattersArea = {
       "list-items",
       "item-sources",
     ],
+    // The replies to the first sample and the first repeated check are lost on
+    // purpose; the later ones count.
+    [tags.listVerify]: [
+      "load-sample-case",
+      "lists",
+      "set-source-kind",
+      "start-verification",
+      "navigation",
+      "verification",
+      "create-claim-review",
+      "recheck-claim",
+      "claim-history",
+      "comment-claim",
+      "accept-routine-claims",
+      "update-fact-details",
+      "recheck-claims",
+      "navigation",
+      "verification",
+      "claim-comments",
+      "source-kinds",
+    ],
     // The reply to the first request is lost on purpose; the repeated one
     // counts.
     [tags.matterParties]: [
@@ -179,6 +201,7 @@ export const mattersArea = {
     [tags.firmSetup]: { screens: ["/settings/organization/billing"] },
     [tags.factList]: { queues: ["legal-list-generation-runs"] },
     [tags.listBuild]: { screens: ["/workspaces/$workspaceId/lists"] },
+    [tags.listVerify]: { queues: ["legal-list-verification-runs"] },
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {
@@ -240,6 +263,42 @@ export const mattersArea = {
       pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/item-reviews$/u,
       domain: "lists",
       body: v.object({ listId: identifier }),
+    },
+    "load-sample-case": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/sample-case$/u,
+      domain: "lists",
+      creates: {
+        target: "listId",
+        id: responseId(
+          "listId" satisfies keyof ApiOk<
+            "v1/lists/:workspaceId/sample-case",
+            "post"
+          >,
+        ),
+      },
+    },
+    "set-source-kind": {
+      pattern: /^PATCH \/v1\/lists\/(?<workspaceId>[^/]+)\/source-documents$/u,
+      domain: "lists",
+      body: v.object({ listId: identifier }),
+    },
+    "recheck-claim": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-rechecks$/u,
+      domain: "lists",
+    },
+    "recheck-claims": {
+      pattern:
+        /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-rechecks\/bulk$/u,
+      domain: "lists",
+    },
+    "accept-routine-claims": {
+      pattern:
+        /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-reviews\/bulk$/u,
+      domain: "lists",
+    },
+    "comment-claim": {
+      pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-comments$/u,
+      domain: "lists",
     },
     "add-party": {
       pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/contacts$/u,
@@ -399,6 +458,17 @@ export const mattersArea = {
         query.get("openOnly") === "false",
     },
     lists: { pattern: /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u },
+    "claim-history": {
+      pattern: /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-reviews$/u,
+    },
+    "claim-comments": {
+      pattern: /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/claim-comments$/u,
+    },
+    "source-kinds": {
+      pattern:
+        /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/source-documents\/kinds$/u,
+    },
+    // After the kinds above, whose addresses have the same shape.
     list: {
       pattern: /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)$/u,
     },
