@@ -194,6 +194,8 @@ const serve = ({
       turnsFinish.resolve(undefined);
     },
     refusesTurns,
+    /** The matters of the chat once the server has its first message. */
+    takenWithMatters: null as ThreadResponse["contextMatterIds"] | null,
     stored: null as ChatLocalRunTarget | null,
     /** Whether a write created the draft's row. */
     exists: false,
@@ -210,13 +212,33 @@ const serve = ({
       const read = /\/chat\/threads\/([^/]+)\/messages$/u.exec(pathname);
       if (read?.[1] !== undefined) {
         state.threadIds.add(read[1]);
+        const draft = draftThread({
+          runTarget: state.stored,
+          exists: state.exists,
+          webSearchAvailable,
+          webSearchEnabled: state.webSearchEnabled,
+        });
         return Response.json(
-          draftThread({
-            runTarget: state.stored,
-            exists: state.exists,
-            webSearchAvailable,
-            webSearchEnabled: state.webSearchEnabled,
-          }),
+          state.takenWithMatters === null
+            ? draft
+            : ({
+                ...draft,
+                contextMatterIds: state.takenWithMatters,
+                lastActivityAt: "2026-10-10T12:00:00.000Z",
+                messages: [
+                  {
+                    createdAt: "2026-10-10T12:00:00.000Z",
+                    edited: false,
+                    id: toSafeId<"chatMessage">(
+                      "00000000-0000-7000-8000-000000000301",
+                    ),
+                    parts: [{ content: "Run the tests", type: "text" }],
+                    revision: 0,
+                    role: "user",
+                  },
+                ],
+                threadExists: true,
+              } satisfies ThreadResponse),
         );
       }
       // Web search turned on creates the draft's row, with no run target.
@@ -924,45 +946,59 @@ const threadKeyAt = (pathname: string) =>
     threadId: toChatThreadId(pathname.split("/").at(-1) ?? ""),
   });
 
+const openNewChatWithMatters = async () => {
+  const client = createClient();
+  client.setQueryData(
+    workspacesNavigationOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    { workspaces: MATTERS, features: { timeBilling: false } },
+  );
+  const { ui, appRouter } = await openNewChat(client, { showsThread: true });
+  const pickMatter = async (picker: string, name: string) => {
+    await testing.act(async () => {
+      testing.fireEvent.click(ui.getByRole("button", { name: picker }));
+    });
+    const item = await ui.findByRole("menuitemcheckbox", { name });
+    await testing.act(async () => {
+      testing.fireEvent.click(item);
+    });
+  };
+  return { client, ui, appRouter, pickMatter };
+};
+
 test.each([
-  { member: "stays", leaves: false, addsMatter: false },
+  { member: "stays", leaves: false, addsMatter: false, storesSettings: false },
   {
     member: "left before the refusal and opens the chat again",
     leaves: true,
     addsMatter: false,
+    storesSettings: false,
   },
   {
     member: "adds a matter to the waiting draft and leaves once more",
     leaves: true,
     addsMatter: true,
+    storesSettings: false,
+  },
+  {
+    // Saved settings make the chat's row, with no message and no matters.
+    member: "opens a chat of which the server has only the settings",
+    leaves: true,
+    addsMatter: false,
+    storesSettings: true,
   },
 ])(
   "a refused first message keeps its matters when the member $member, so sending again carries them",
-  async ({ leaves, addsMatter }) => {
+  async ({ leaves, addsMatter, storesSettings }) => {
     const [matter, otherMatter] = MATTERS;
     if (matter === undefined || otherMatter === undefined) {
       throw new Error("Expected two matter fixtures");
     }
     const server = serve({ holdTurns: true, refusesTurns: true });
-    const client = createClient();
-    client.setQueryData(
-      workspacesNavigationOptions({
-        organizationId: user.activeOrganizationId,
-        userId: user.id,
-      }).queryKey,
-      { workspaces: MATTERS, features: { timeBilling: false } },
-    );
-    const { ui, appRouter } = await openNewChat(client, { showsThread: true });
-
-    const pickMatter = async (picker: string, name: string) => {
-      await testing.act(async () => {
-        testing.fireEvent.click(ui.getByRole("button", { name: picker }));
-      });
-      const item = await ui.findByRole("menuitemcheckbox", { name });
-      await testing.act(async () => {
-        testing.fireEvent.click(item);
-      });
-    };
+    server.exists = storesSettings;
+    const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
     await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
     const carriesMatter = {
       forwardedProps: { contextMatterIds: [matter.id] },
@@ -1029,6 +1065,64 @@ test.each([
     );
   },
 );
+
+test("a chat the server has by the time it is opened shows and sends its own matters, not the waiting draft's", async () => {
+  const [matter, otherMatter] = MATTERS;
+  if (matter === undefined || otherMatter === undefined) {
+    throw new Error("Expected two matter fixtures");
+  }
+  const server = serve({ holdTurns: true, refusesTurns: true });
+  const { client, ui, appRouter, pickMatter } = await openNewChatWithMatters();
+  await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  await ui.findByRole("textbox");
+  const chatHref = appRouter.state.location.href;
+  const threadKey = threadKeyAt(appRouter.state.location.pathname);
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/elsewhere" });
+  });
+  await testing.act(async () => server.finishTurns());
+  await ui.findByRole("button", { name: messages.inspector.openChat });
+  expect(readDraftMatters(threadKey)).toEqual([matter.id]);
+
+  // The member went on with the chat on another device, and the page's last
+  // read of it is out of date by the time it opens.
+  server.takenWithMatters = [otherMatter.id];
+  await client.invalidateQueries({
+    queryKey: chatThreadOptions({
+      activeOrganizationId: user.activeOrganizationId,
+      key: {
+        scope: "global",
+        threadId: toChatThreadId(chatHref.split("/").at(-1) ?? ""),
+      },
+      context: { allowMissingThread: true },
+    }).queryKey,
+  });
+  server.refusesTurns = false;
+  await testing.act(async () => {
+    await appRouter.navigate({ href: chatHref });
+  });
+  expect(
+    await ui.findByRole("button", { name: otherMatter.name }),
+  ).toBeTruthy();
+  expect(ui.queryByRole("button", { name: matter.name })).toBeNull();
+  expect(readDraftMatters(threadKey)).toBeUndefined();
+
+  const send = await ui.findByRole("button", {
+    name: messages.chat.sendPrompt,
+  });
+  await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+  await testing.act(async () => {
+    testing.fireEvent.click(send);
+  });
+  await testing.waitFor(() => expect(server.sends).toHaveLength(2));
+  expect(server.sends.at(1)).toMatchObject({
+    forwardedProps: { contextMatterIds: [otherMatter.id] },
+  });
+});
 
 test("an accepted first message leaves no matters waiting with the draft", async () => {
   const server = serve();
