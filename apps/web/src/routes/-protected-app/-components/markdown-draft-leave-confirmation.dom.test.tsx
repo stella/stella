@@ -3,9 +3,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { FileTab } from "@/components/inspector/inspector-store-types";
 import englishMessages from "@/i18n/langs/en.json";
-
-import type { FileTab } from "./inspector-store-types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 
@@ -14,8 +13,10 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { createBrowserHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
-const { useInspectorTabsStore } = await import("./inspector-tabs-store");
-const { keepMarkdownDraft } = await import("./markdown-drafts");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
+const { keepMarkdownDraft } =
+  await import("@/components/inspector/markdown-drafts");
 const { MarkdownDraftLeaveConfirmation } =
   await import("./markdown-draft-leave-confirmation");
 
