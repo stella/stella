@@ -10,6 +10,7 @@ import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { readOrganizationSession } from "../helpers/member-test";
 import { dropNativeFiles, nextFrames } from "../helpers/native-file-drop";
+import { closeNotice } from "../helpers/notice";
 import { storedObjectStatus } from "../helpers/object-storage";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
@@ -263,7 +264,13 @@ test(
       const copy = dialog.getByRole("button", { exact: true, name: "Copy" });
       await copy.click(ready);
       await expect.poll(() => replyLost, ready).toBe(true);
+      const replyMissing = page.getByRole("heading", {
+        name: /^Network error\./u,
+      });
+      await expect(replyMissing).toBeVisible(ready);
       await expect(copy).toBeEnabled(ready);
+      // The notice can lie over the button that copies again.
+      await closeNotice(page, replyMissing, ready);
       await copy.click(ready);
       await expect(
         page.getByText("Copied to Matter", { exact: true }),
