@@ -13,7 +13,7 @@ import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { defaultDatabaseRetry, type SafeDbError } from "@/api/db/safe-db";
+import type { SafeDbError } from "@/api/db/safe-db";
 import {
   chatLocalRunStepContents,
   chatMessages,
@@ -1360,7 +1360,7 @@ export const createForkThread = ({
         },
         {
           safeDb,
-          retry: defaultDatabaseRetry,
+          retryConflicts: true,
           // A repeat of this request can own the thread id; the message ids are
           // minted by this attempt alone.
           isStored: async (tx, { boundaryCopyId: copyId }) =>

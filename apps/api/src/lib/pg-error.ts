@@ -49,6 +49,26 @@ const CONNECTION_LIFECYCLE_SQL_STATES: ReadonlySet<string> = new Set(
 );
 
 /**
+ * SQLSTATE prefixes that leave a commit open: the connection or the server
+ * itself failed (08, 53, 57P, 58, XX), or Postgres says it does not know
+ * (40003).
+ */
+const PG_COMMIT_OPEN_SQL_STATES = ["08", "40003", "53", "57P", "58", "XX"];
+
+/**
+ * True when Postgres itself refused the transaction, so nothing it wrote is
+ * stored. A failure without a SQLSTATE, such as a closed connection, proves
+ * nothing about a commit that was already sent.
+ */
+export const isPgRollbackProven = (error: unknown): boolean => {
+  const sqlState = getPgErrorCode(error);
+  return (
+    sqlState !== undefined &&
+    !PG_COMMIT_OPEN_SQL_STATES.some((prefix) => sqlState.startsWith(prefix))
+  );
+};
+
+/**
  * True when `error`, or anything in its `.cause` chain, reports a connection
  * that was lost, retired, or refused: the work is retryable as-is.
  *

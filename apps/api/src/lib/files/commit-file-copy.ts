@@ -1,14 +1,11 @@
 import { Result } from "better-result";
 import type { InferErr, InferOk } from "better-result";
 
-import { resultTx } from "@/api/db/safe-db";
-import type {
-  SafeDb,
-  SafeDbError,
-  SafeDbRetryConfig,
-} from "@/api/db/safe-db-types";
+import { defaultDatabaseRetry, resultTx } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isPgRollbackProven } from "@/api/lib/pg-error";
 
 type CommitFileCopyOptions<R extends Result<unknown, unknown>> = {
   safeDb: SafeDb;
@@ -18,7 +15,8 @@ type CommitFileCopyOptions<R extends Result<unknown, unknown>> = {
    */
   isStored: (tx: Transaction, written: InferOk<R>) => Promise<boolean>;
   deleteCopiedFiles: () => Promise<void>;
-  retry?: SafeDbRetryConfig;
+  /** Repeat a write the database rolled back over a conflict with another. */
+  retryConflicts?: boolean;
 };
 
 const copyOutcomeUnknown = (cause: unknown) =>
@@ -36,10 +34,10 @@ const copyOutcomeUnknown = (cause: unknown) =>
  * (`retirePublishedCopyIntentsInTransaction`), so a rollback leaves every file
  * with an owner.
  *
- * A failure before `write` ever finished rolled back for certain: the files are
- * orphans and go back at once. A failure after `write` has finished can be a
- * commit whose answer was lost, so the rows are looked up in a fresh
- * transaction, and finding them is success. Not finding them proves nothing,
+ * A failure rolled back for certain when the last `write` did not finish or the
+ * database refused its commit: the files are orphans and go back at once. Any
+ * other failure can be a commit whose answer was lost, so the rows are looked
+ * up in a fresh transaction, and finding them is success. Not finding them proves nothing,
  * because the commit may still be under way: the files stay for their cleanup
  * intents, which a commit has retired and a rollback has not, and the answer
  * says that the copy may be saved.
@@ -54,32 +52,31 @@ export async function commitFileCopy(
     safeDb,
     isStored,
     deleteCopiedFiles,
-    retry,
+    retryConflicts = false,
   }: CommitFileCopyOptions<Result<unknown, unknown>>,
 ): Promise<Result<unknown, unknown>> {
-  const finished: { written: unknown }[] = [];
+  let finished: { written: unknown } | undefined;
   const result = await resultTx(
     safeDb,
     async (tx) => {
+      // Only a proven rollback is repeated, so an earlier attempt left nothing.
+      finished = undefined;
       const written = await write(tx);
       if (written.isOk()) {
-        finished.push({ written: written.value });
+        finished = { written: written.value };
       }
       return written;
     },
-    retry,
+    retryConflicts ? defaultDatabaseRetry : undefined,
   );
   if (result.isOk()) {
     return result;
   }
-  // Once an attempt is stored its intents are gone and no later one finishes,
-  // so the last to finish is the only one that can be.
-  const outcome = finished.at(-1);
-  if (outcome === undefined) {
+  if (finished === undefined || isPgRollbackProven(result.error)) {
     await deleteCopiedFiles();
     return result;
   }
-  const { written } = outcome;
+  const { written } = finished;
   const stored = await safeDb(async (tx) => await isStored(tx, written));
   return stored.isOk() && stored.value
     ? Result.ok(written)

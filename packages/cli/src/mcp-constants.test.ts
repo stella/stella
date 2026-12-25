@@ -9,6 +9,7 @@ test("an active legal hold uses the conflict exit class", () => {
 });
 
 test.each([
+  "copy_outcome_unknown",
   "upstream_unavailable",
   "public_read_timeout",
   "search_index_unavailable",

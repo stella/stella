@@ -84,6 +84,7 @@ export const MCP_ERROR_CODES = [
   "permission_denied",
   "usage_limited",
   "conflict",
+  "copy_outcome_unknown",
   "legal_hold_active",
   "rate_limited",
   "upstream_unavailable",

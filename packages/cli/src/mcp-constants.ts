@@ -111,6 +111,7 @@ const MCP_ERROR_CODE_EXIT_MAP = {
   permission_denied: EXIT_CODES.permissionDenied,
   usage_limited: EXIT_CODES.usageLimited,
   conflict: EXIT_CODES.conflict,
+  copy_outcome_unknown: EXIT_CODES.server,
   [LEGAL_HOLD_ACTIVE]: EXIT_CODES.conflict,
   rate_limited: EXIT_CODES.server,
   [MODEL_RUN_CAP_CODES.active]: EXIT_CODES.server,

@@ -60,6 +60,8 @@ export const MCP_ERROR_CODES = [
    * 10 off it.
    */
   "conflict",
+  /** A copy whose commit was not confirmed: it may exist, so look before a repeat. */
+  "copy_outcome_unknown",
   /** Active legal holds retain evidence until an authorized human releases them. */
   LEGAL_HOLD_ACTIVE,
   /** The caller exceeded a rate limit; retry after the window. */

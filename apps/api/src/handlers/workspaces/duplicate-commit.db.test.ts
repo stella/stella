@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
+
+import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -13,6 +16,8 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { copyObject } from "@/api/lib/s3-presign";
+import { handleMcpToolCall } from "@/api/mcp/tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { withCommitFault } from "@/api/tests/helpers/commit-faults";
 import type { CommitFault } from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -43,8 +48,24 @@ const OUTCOME_UNKNOWN = {
   response: { code: "copy_outcome_unknown" },
 };
 
+const readToolErrorText = (response: unknown): unknown => {
+  const { content } = v.parse(
+    v.object({
+      isError: v.literal(true),
+      content: v.tuple([
+        v.object({ type: v.literal("text"), text: v.string() }),
+      ]),
+    }),
+    response,
+  );
+  return JSON.parse(content[0].text);
+};
+
 /** Duplicate the seeded matter with its document, with one fault on the way. */
-const duplicateWith = async (fault: CommitFault) => {
+const duplicateWith = async (
+  fault: CommitFault,
+  caller: "handler" | "mcp" = "handler",
+) => {
   const fake = startFakeS3();
   try {
     const organizationId = ids.orgA;
@@ -133,24 +154,77 @@ const duplicateWith = async (fault: CommitFault) => {
       ).map(({ id }) => String(id));
     const before = new Set(await matters());
     const recordAuditEvent: AuditRecorder = async () => undefined;
-    const response: unknown = await duplicate.handler(
-      asTestRaw<Parameters<typeof duplicate.handler>[0]>({
-        body: { includeContent: true },
-        safeDb: safeDbFromScoped(faulty.scopedDb),
-        scopedDb: faulty.scopedDb,
-        memberRole: sessionMemberRole("owner"),
-        getOrgAISettings: createTestOrgAISettingsGetter(),
-        request: new Request(
-          `https://example.test/v1/workspaces/${sourceWorkspaceId}/duplicate`,
-        ),
-        route: "/v1/workspaces/:workspaceId/duplicate" satisfies ApiRoutePath,
-        session: { activeOrganizationId: organizationId },
-        user: { id: ids.userA1 },
-        workspaceId: sourceWorkspaceId,
-        recordAuditEvent,
-        createAuditRecorder: () => recordAuditEvent,
-      }),
-    );
+    const safeDb = safeDbFromScoped(faulty.scopedDb);
+    const callHandler = async (): Promise<unknown> =>
+      await duplicate.handler(
+        asTestRaw<Parameters<typeof duplicate.handler>[0]>({
+          body: { includeContent: true },
+          safeDb,
+          scopedDb: faulty.scopedDb,
+          memberRole: sessionMemberRole("owner"),
+          getOrgAISettings: createTestOrgAISettingsGetter(),
+          request: new Request(
+            `https://example.test/v1/workspaces/${sourceWorkspaceId}/duplicate`,
+          ),
+          route: "/v1/workspaces/:workspaceId/duplicate" satisfies ApiRoutePath,
+          session: { activeOrganizationId: organizationId },
+          user: { id: ids.userA1 },
+          workspaceId: sourceWorkspaceId,
+          recordAuditEvent,
+          createAuditRecorder: () => recordAuditEvent,
+        }),
+      );
+    const callOverMcp = async (): Promise<unknown> =>
+      await handleMcpToolCall({
+        mode: "advanced",
+        toolName: MCP_CAPABILITY_EXECUTORS.write,
+        args: {
+          capability: "matters.duplicate",
+          input: {
+            params: { matterId: sourceWorkspaceId },
+            body: { includeContent: true },
+          },
+        },
+        context: asTestRaw<AuthorizedMcpRequestContext>({
+          accessibleWorkspaceIds: [sourceWorkspaceId],
+          accessibleWorkspaceIdSet: new Set([sourceWorkspaceId]),
+          accessibleWorkspaceStatusById: new Map([
+            [sourceWorkspaceId, "active"],
+          ]),
+          accessibleWorkspaces: [{ id: sourceWorkspaceId, status: "active" }],
+          createAuditRecorder: () => recordAuditEvent,
+          createOperationDatabaseScope: () => ({
+            pinServerValidatedWorkspaceId: () => true,
+            safeDb,
+            scopedDb: faulty.scopedDb,
+          }),
+          grantedScopes: ["stella:read", "stella:matters_write"],
+          memberRole: "owner",
+          organizationId,
+          recordAuditEvent,
+          request: new Request("https://example.test/mcp"),
+          safeDb,
+          scopedDb: faulty.scopedDb,
+          testDependencies: {
+            consumeInvokeCapabilityRateLimit: async () => ({
+              ok: true,
+              retryAfterSeconds: 60,
+            }),
+            isCapabilityFeatureEnabled: () => true,
+            loadCapabilityEndpoint: async () => duplicate,
+            loadOrgSettingsForAuth: async () => ({
+              orgAIConfig: null,
+              orgAIConfigStatus: "ok",
+              managedAIResidency: "eu",
+              promptCachingEnabled: false,
+            }),
+          },
+          userEmail: "test@example.test",
+          userId: ids.userA1,
+        }),
+      });
+    const response =
+      caller === "mcp" ? await callOverMcp() : await callHandler();
     const copiedKeys = fake.requests
       .filter(({ method }) => method === "COPY")
       .map(({ key }) => key.replace(`${envBase.S3_BUCKET}/`, ""));
@@ -192,4 +266,20 @@ test("an unproven commit says the copy may be saved and leaves the files to thei
   expect(absent.created).toEqual([]);
   expect(absent.response).toMatchObject(OUTCOME_UNKNOWN);
   expect(absent.deleted).toEqual([]);
+});
+
+test("a copy that may be saved tells an agent to look before it copies again", async () => {
+  const { response, created, deleted } = await duplicateWith(
+    "commit-answer-and-read-lost",
+    "mcp",
+  );
+  expect(created).toHaveLength(1);
+  expect(deleted).toEqual([]);
+  expect(readToolErrorText(response)).toEqual({
+    error: {
+      code: "copy_outcome_unknown",
+      message: "The copy may already be saved.",
+      hint: "Look for the copy before you copy again.",
+    },
+  });
 });

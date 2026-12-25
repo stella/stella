@@ -30,6 +30,8 @@ const MCP_CODE_TO_CHAT_KIND = {
   // is the model correcting its input, not a defect or a bare retry. One the
   // tool marks retryable is `transient` (`classifyRegistryErrorKind`).
   conflict: "invalid-input",
+  // The kind that keeps the identical call from running again in the turn.
+  copy_outcome_unknown: "server-defect",
   legal_hold_active: "invalid-input",
   rate_limited: "transient",
   upstream_unavailable: "transient",

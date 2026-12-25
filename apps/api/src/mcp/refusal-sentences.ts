@@ -40,6 +40,8 @@ export const REFUSAL_SENTENCES = {
   permission_denied: "Your permissions do not include this. Tell the user.",
   usage_limited: "The organization's usage limit is reached. Tell the user.",
   conflict: "The current state does not allow this. Read it again, then retry.",
+  copy_outcome_unknown:
+    "The copy may already be saved. Look for it before you copy again.",
   [LEGAL_HOLD_ACTIVE]:
     "A legal hold keeps this as it is until an authorized person releases it.",
   rate_limited: "Too many calls in a short time. Wait, then retry.",
