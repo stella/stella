@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Uspořádat soubory",
       "actionSelected": "Uspořádat vybrané ({count, number})",
-      "aiUnavailable": "Návrhy AI se nepodařilo vygenerovat. Zkontrolujte nastavení AI a zkuste to znovu.",
       "apply": "Použít změny",
       "applying": "Reorganizuji soubory…",
       "collapseFolder": "Sbalit složku",

@@ -52,6 +52,7 @@ test("the widget build uses an app-owned Metro config and retains runtime stubs"
   expect(result.stderr).toBe("");
   expect(result.status).toBe(0);
 
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the script bundles the app when it runs
   const build = readFileSync(
     path.join(import.meta.dir, "build-widget-bundle.mjs"),
     "utf-8",

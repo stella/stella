@@ -23,18 +23,22 @@ test("configured presets match the pinned SDK and generated runtime data", async
 
 test("only the generator-only package owner imports the Playwright SDK", () => {
   const root = path.resolve(import.meta.dirname, "..");
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second import of the SDK works; it only makes the light package heavy
   const generator = readFileSync(
     path.join(root, "scripts/generate-playwright-devices.ts"),
     "utf-8",
   );
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second import of the SDK works; it only makes the light package heavy
   const owner = readFileSync(
     path.join(root, "packages/playwright-tools/src/device-preset-generator.ts"),
     "utf-8",
   );
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second import of the SDK works; it only makes the light package heavy
   const runtimeOwner = readFileSync(
     path.join(root, "packages/playwright-tools/src/devices.ts"),
     "utf-8",
   );
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second import of the SDK works; it only makes the light package heavy
   const retryCheck = readFileSync(
     path.join(root, "scripts/check-test-retries.ts"),
     "utf-8",

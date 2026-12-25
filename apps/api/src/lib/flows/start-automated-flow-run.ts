@@ -65,6 +65,11 @@ export type StartAutomatedFlowRunArgs = {
     { type: "schedule" | "file-upload" }
   >;
   inputEntityIds: SafeId<"entity">[];
+  /**
+   * The caller's own id for the run. A repeat with the same id finds the run
+   * it already started instead of starting another.
+   */
+  runId?: SafeId<"flowRun">;
   /** Optional BullMQ delay for step 0 (file-upload defers past extraction). */
   enqueueDelayMs?: number;
   /** String-only structured-log context (definitionId, workspaceId, ...). */
@@ -195,6 +200,7 @@ export const startAutomatedFlowRun = async (
     createdByUserId,
     triggerSource,
     inputEntityIds,
+    runId = createSafeId<"flowRun">(),
     enqueueDelayMs,
     logContext,
   } = snapshotOperationInput(input);
@@ -270,7 +276,6 @@ export const startAutomatedFlowRun = async (
     return skipped("actor_unauthorized");
   }
 
-  const runId = createSafeId<"flowRun">();
   const createAndEnqueue = async (
     signal?: AbortSignal,
     reservePeriod?: () => Promise<void>,
@@ -331,6 +336,20 @@ export const startAutomatedFlowRun = async (
         dailyRunCount: insertResult.value.dailyRunCount,
       });
       return skipped("daily_limit_reached");
+    }
+
+    if (insertResult.value.outcome === "already_started") {
+      const { status } = insertResult.value;
+      logger.info("flow.automated_run_already_started", {
+        ...logContext,
+        runId,
+        runStatus: status,
+      });
+      // The earlier start may have ended between its commit and the queue,
+      // which keeps one job per step. A run past that point goes on by itself.
+      if (status !== "pending") {
+        return { status: "started" };
+      }
     }
 
     // Enqueue after the rows commit. A failure here leaves the run `pending`; the

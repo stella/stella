@@ -81,9 +81,9 @@ import {
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { Switch } from "@/components/switch";
 import type { ResolvedPositionSource } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import { PositionSourcesRow } from "@/features/knowledge/playbook-editor/position-sources-row";
+import { Switch } from "@/features/knowledge/playbook-editor/switch";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
 import {

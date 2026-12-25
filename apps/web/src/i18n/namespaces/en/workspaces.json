@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Organize files",
       "actionSelected": "Organize selected ({count, number})",
-      "aiUnavailable": "AI suggestions could not be generated. Check AI configuration and try again.",
       "apply": "Apply changes",
       "applying": "Reorganizing files…",
       "collapseFolder": "Collapse folder",
