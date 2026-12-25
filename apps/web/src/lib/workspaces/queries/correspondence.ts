@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { correspondenceQueryRoot } from "@/lib/resource-query-roots.logic";
+import { pageOrganizationId } from "@/lib/workspaces/page-organization";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const getInitialCorrespondencePageParam = (): string | undefined => undefined;
@@ -87,6 +88,10 @@ export const correspondenceInfiniteOptions = (
     {
       resources: [RESOURCE_TYPE.CORRESPONDENCE],
       scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.ORGANIZATION],
+      },
     },
   );
 
@@ -109,6 +114,10 @@ export const correspondenceByIdOptions = (
     {
       resources: [RESOURCE_TYPE.CORRESPONDENCE],
       scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.CONTACT, RESOURCE_TYPE.ORGANIZATION],
+      },
     },
   );
 

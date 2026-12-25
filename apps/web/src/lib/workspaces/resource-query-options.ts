@@ -10,7 +10,8 @@ export type ResourceReads =
       resources: readonly [ResourceType, ...ResourceType[]];
       scope: ResourceQueryScopeIdentity;
       organizationReads?: {
-        organizationId: string;
+        /** Null names none, so no change reaches the read this way. */
+        organizationId: string | null;
         resources: readonly [ResourceType, ...ResourceType[]];
       };
       /**

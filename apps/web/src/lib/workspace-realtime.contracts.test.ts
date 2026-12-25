@@ -569,6 +569,46 @@ test("a public token write settles without touching any session query", async ()
   }
 });
 
+test.each([
+  { name: "the same organization", organizationId: "profile-organization" },
+  { name: "no organization", organizationId: null },
+])(
+  "a contact change under $name reaches only a read that names one",
+  async ({ organizationId }) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(rootKeys.session, {
+      user: { id: "profile-user" },
+      session: { activeOrganizationId: organizationId },
+    });
+    const queryKey = ["registered-reader", "names"];
+    queryClient.getQueryCache().build(queryClient, {
+      queryKey,
+      queryFn: async () => null,
+      meta: {
+        resourceReads: {
+          resources: [RESOURCE_TYPE.ENTITY],
+          scope: { type: "workspace", workspaceId: WORKSPACE_ID },
+          organizationReads: {
+            organizationId,
+            resources: [RESOURCE_TYPE.CONTACT],
+          },
+        },
+      },
+    });
+    queryClient.setQueryData(queryKey, null);
+    await resourceMutation({
+      mutation: "updateContact",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => null,
+    })();
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
+      organizationId !== null,
+    );
+    queryClient.clear();
+  },
+);
+
 test("cache invalidation failures preserve every registered mutation's committed result", async () => {
   const mutationNames = Object.keys(RESOURCE_MUTATION_CONTRACTS).filter(
     (

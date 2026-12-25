@@ -17,6 +17,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
+import { pageOrganizationId } from "@/lib/workspaces/page-organization";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const RUN_POLL_INTERVAL_MS = 2500;
@@ -282,6 +283,10 @@ export const reviewHistoryOptions = (key: ReviewHistoryKey) =>
     {
       resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );
 

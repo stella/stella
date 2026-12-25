@@ -1834,6 +1834,7 @@ const registeredResourceQueryActions = ({
           organization?.resources.some((resource) =>
             resources.includes(resource),
           ) === true &&
+          organization.organizationId !== null &&
           isObservedSessionQueryOwner(queryClient, owner) &&
           organization.organizationId === owner.organizationId
         ) {

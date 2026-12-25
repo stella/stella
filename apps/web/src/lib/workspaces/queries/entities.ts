@@ -22,6 +22,7 @@ import type {
   WorkspaceEntity,
   WorkspaceField,
 } from "@/lib/types";
+import { pageOrganizationId } from "@/lib/workspaces/page-organization";
 import {
   DEFAULT_ENTITY_VIEW_PAGE_SIZE,
   DEFAULT_ENTITY_WINDOW_SIZE,
@@ -222,6 +223,10 @@ export const entitiesOptions = (key: EntitiesOptionsInput) =>
         RESOURCE_TYPE.FLOW_RUN,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );
 
@@ -274,6 +279,10 @@ export const entitiesWindowOptions = (key: EntitiesWindowOptionsInput) =>
         RESOURCE_TYPE.FLOW_RUN,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );
 
@@ -349,6 +358,10 @@ export const filesystemEntitiesOptions = (
         RESOURCE_TYPE.FLOW_RUN,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );
 
@@ -416,6 +429,10 @@ export const kanbanGroupOptions = (key: KanbanGroupOptionsInput) =>
         RESOURCE_TYPE.FLOW_RUN,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );
 

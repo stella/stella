@@ -14,6 +14,7 @@ import {
 } from "@/lib/memory-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import type { MatterListStatus } from "@/lib/workspaces/archived-matters.logic";
+import { pageOrganizationId } from "@/lib/workspaces/page-organization";
 import {
   type MatterActivityFilters,
   toMatterActivityQuery,
@@ -296,8 +297,17 @@ export const workspaceOptions = (workspaceId: string) =>
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
+      // Its client, and how many versions carry its reference.
+      resources: [
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.ENTITY_VERSION,
+      ],
       scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId: pageOrganizationId(),
+        resources: [RESOURCE_TYPE.CONTACT],
+      },
     },
   );
 
