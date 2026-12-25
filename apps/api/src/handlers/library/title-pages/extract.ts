@@ -5,15 +5,11 @@ import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { LIBRARY_TITLE_PAGE_UNREADABLE_CODE } from "@stll/api-contract/library";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { resolveCaching } from "@/api/lib/ai-config";
 import {
   type CustomerObjectDeps,
   customerObjectDeps,
-  generateCustomerObject,
-  ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
-import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import { openMemberAction } from "@/api/lib/ai-execution/member-action";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -21,7 +17,6 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
-import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import {
@@ -35,7 +30,6 @@ import { statedOnTitlePage, titlePageOutputSchema } from "./stated-people";
 import type { TitlePageProposal } from "./stated-people";
 
 const TITLE_PAGE_MAX_CHARS = 12_000;
-const EXTRACT_TIMEOUT_MS = 60_000;
 
 const SYSTEM_PROMPT = `You read the opening pages of a book and list who made it, exactly as the pages state it.
 
@@ -93,8 +87,18 @@ export const createExtractLibraryTitlePage = (
       session,
       user,
     }) {
-      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        aiWorkSettings(await getOrgAISettings());
+      const organizationId = session.activeOrganizationId;
+      const action = yield* Result.await(
+        openMemberAction({
+          actionKind: "library.read-title-page",
+          task: "short-text",
+          organizationId,
+          userId: user.id,
+          safeDb,
+          getOrgAISettings,
+          completionDeps,
+        }),
+      );
 
       const format = yield* validateLibrarySourceFormat(body.file);
       const scanned = yield* Result.await(scanLibrarySourceFile(body.file));
@@ -113,72 +117,27 @@ export const createExtractLibraryTitlePage = (
         );
       }
 
-      const organizationId = session.activeOrganizationId;
-      const admission = configuredModelAdmission({ modelAdmission });
-      const analytics = createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId,
-          safeDb,
-          serviceTier: "standard",
-          userId: user.id,
+      const { object, ranOn } = yield* Result.await(
+        action.generateObject({
+          admission: configuredModelAdmission({ modelAdmission }),
+          feature: "library.readTitlePage",
           workspaceId: null,
-        },
-        feature: "library.readTitlePage",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: admission.modelTier,
-        properties: { organization_id: organizationId },
-        traceId: Bun.randomUUIDv7(),
-      });
-      const generated = yield* Result.await(
-        Result.tryPromise({
-          try: async () =>
-            await generateCustomerObject(
-              {
-                userId: user.id,
-                dataClass: "customer",
-                admission,
-                task: "short-text",
-                orgAIConfig,
-                orgAIConfigStatus,
-                storedChat: null,
-                managedAIResidency,
-                organizationId,
-                tenantWorkspaceIds: [],
-                analytics,
-                caching: resolveCaching({
-                  promptCachingEnabled: false,
-                  task: "short-text",
-                  scopeKey: organizationId,
-                }),
-                system: SYSTEM_PROMPT,
-                prompt: `Opening pages:\n---\n${openingText}\n---`,
-                outputSchema: titlePageOutputSchema,
-                deadlineMs: EXTRACT_TIMEOUT_MS,
-                serviceTier: "standard",
-              },
-              completionDeps(safeDb),
-            ),
-          catch: (cause) => {
-            analytics.captureError(cause);
-            if (cause instanceof ActionUnavailableError) {
-              return cause;
-            }
-            return new HandlerError({
-              status: 502,
-              code: "upstream_unavailable",
-              message:
-                "The title page could not be read. Try again, or enter the people by hand.",
-              cause,
-            });
+          reads: null,
+          cacheScopeKey: null,
+          system: SYSTEM_PROMPT,
+          prompt: `Opening pages:\n---\n${openingText}\n---`,
+          outputSchema: titlePageOutputSchema,
+          serviceTier: "standard",
+          fallback: {
+            status: 502,
+            message:
+              "The title page could not be read. Try again, or enter the people by hand.",
           },
         }),
       );
       return Result.ok({
-        ...statedOnTitlePage(generated.object, openingText),
-        ranOn: ranOnOf(generated.execution),
+        ...statedOnTitlePage(object, openingText),
+        ranOn,
       } satisfies OwnedResult<TitlePageProposal>);
     },
   );

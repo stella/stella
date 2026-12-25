@@ -685,16 +685,26 @@
         "saveFailed": "Non è stato possibile salvare questa proprietà.",
         "tooLarge": "Il file è troppo grande per leggerne le proprietà",
         "unreadable": "Non è stato possibile leggere le proprietà del file",
-        "unsupportedFormat": "Questo tipo di file non contiene proprietà del documento"
+        "unsupportedFormat": "Questo tipo di file non contiene proprietà del documento",
+        "unusual": {
+          "comment": "Il file contiene un commento: «{comment}»",
+          "heading": "Da controllare",
+          "hiddenTextOnPage": "La pagina {page} contiene testo che non si vede",
+          "hiddenTextOnPages": "{count, plural, one {# pagina contiene testo che non si vede} many {# pagine contengono testo che non si vede} other {# pagine contengono testo che non si vede}}",
+          "otherTitle": "Il file si definisce «{title}»",
+          "savedBeforeCreated": "Secondo il file, è stato salvato prima di essere creato",
+          "savedInFuture": "Secondo il file, è stato salvato nel futuro"
+        }
       },
+      "foldNotChecked": "Controllo non riuscito",
+      "foldNotCheckedYet": "Non ancora controllato",
+      "foldNotRead": "Non leggibile",
       "lastUpdatedBy": "Ultimo aggiornamento di",
       "matterColumnsHeading": "Informazioni sulla pratica",
-      "noMatterColumns": "Nessuna informazione registrata su questo documento",
       "similarDocuments": {
         "heading": "Documenti simili",
         "similarity": "{percent} simile"
       },
-      "stellaHeading": "Archiviato in stella",
       "versionCurrent": "v{version} (corrente)"
     },
     "moveToMain": "Sposta nella vista principale",

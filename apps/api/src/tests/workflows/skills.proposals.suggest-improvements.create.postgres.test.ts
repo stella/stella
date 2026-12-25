@@ -15,7 +15,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   suggest,
-  "suggested improvements become one proposal to review and change neither the published skill nor its draft",
+  "suggested improvements become one proposal to review, also when they are asked for twice, and change neither the published skill nor its draft",
   async (verify, databaseUrl) => {
     await withSkillEditWorkflow(
       databaseUrl,
@@ -32,6 +32,9 @@ testPostgresWriteWorkflow(
         const input = (id: typeof skillId) =>
           createTestHandlerContext<Parameters<typeof suggest.handler>[0]>({
             ...context,
+            request: new Request("https://example.test/v1/skills", {
+              method: "POST",
+            }),
             modelAdmission: testModelAdmission(
               organizationId,
               "skills.suggest-improvements",
@@ -75,7 +78,9 @@ testPostgresWriteWorkflow(
             before: { ...states, proposals: [] },
             refused: input(createSafeId<"agentSkill">()),
             refusal: { code: 404, response: { message: "Skill not found" } },
-            retry: input(skillId),
+            retry: () => input(skillId),
+            replay: "stored-response",
+
             seededIds: [skillId],
             createdResponse: {
               idKey: "id",

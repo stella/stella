@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 
 import { stellaIngestion } from "@/api/db/rls";
-import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  transactionRole,
+  withExecutorSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { isRecord } from "@/api/lib/type-guards";
@@ -36,7 +39,7 @@ export const readAsIngestionRole = async <T>(
     sql`SELECT set_config('role', ${stellaIngestion.name}, true)`,
   );
   const value = await read();
-  await tx.execute(sql`SELECT set_config('role', ${role}, true)`);
+  await tx.execute(sql`SELECT ${transactionRole(tx, role)}`);
   return value;
 };
 
@@ -62,7 +65,7 @@ export const asIngestionRole = async <T>(
       sql`SELECT set_config('role', ${stellaIngestion.name}, true)`,
     );
     const value = await work();
-    await tx.execute(sql`SELECT set_config('role', ${role}, true)`);
+    await tx.execute(sql`SELECT ${transactionRole(tx, role)}`);
     return { type: "commit", value } as const;
   });
   if (outcome.isErr()) {

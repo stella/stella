@@ -685,16 +685,26 @@
         "saveFailed": "Neizdevās saglabāt šo rekvizītu.",
         "tooLarge": "Fails ir pārāk liels, lai nolasītu tā rekvizītus",
         "unreadable": "Neizdevās nolasīt faila rekvizītus",
-        "unsupportedFormat": "Šāda veida failā nav dokumenta rekvizītu"
+        "unsupportedFormat": "Šāda veida failā nav dokumenta rekvizītu",
+        "unusual": {
+          "comment": "Failā ir komentārs: “{comment}”",
+          "heading": "Vērts pārbaudīt",
+          "hiddenTextOnPage": "{page}. lappusē ir teksts, kas nav redzams",
+          "hiddenTextOnPages": "{count, plural, zero {# lappusēs ir teksts, kas nav redzams} one {# lappusē ir teksts, kas nav redzams} other {# lappusēs ir teksts, kas nav redzams}}",
+          "otherTitle": "Failā ierakstītais nosaukums ir “{title}”",
+          "savedBeforeCreated": "Saskaņā ar faila datiem tas saglabāts pirms izveides",
+          "savedInFuture": "Saskaņā ar faila datiem tas saglabāts nākotnē"
+        }
       },
+      "foldNotChecked": "Neizdevās pārbaudīt",
+      "foldNotCheckedYet": "Vēl nav pārbaudīts",
+      "foldNotRead": "Nevar nolasīt",
       "lastUpdatedBy": "Pēdējoreiz atjaunināja",
       "matterColumnsHeading": "Lietas dati",
-      "noMatterColumns": "Par šo dokumentu vēl nekas nav ierakstīts",
       "similarDocuments": {
         "heading": "Līdzīgi dokumenti",
         "similarity": "{percent} līdzība"
       },
-      "stellaHeading": "Saglabāts lietotnē stella",
       "versionCurrent": "v{version} (pašreizējā)"
     },
     "moveToMain": "Pārvietot uz galveno skatu",

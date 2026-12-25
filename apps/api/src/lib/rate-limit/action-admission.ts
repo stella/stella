@@ -17,6 +17,8 @@ import {
   actionAdmissionRefusal as configuredActionAdmissionRefusal,
 } from "@/api/lib/errors/action-admission-error";
 import { admitSwitchedAction } from "@/api/lib/kill-switches/admission";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withAdmittedOperation } from "@/api/lib/proofs/checked-transaction";
 import type { AdmittedOperationContext } from "@/api/lib/proofs/checked-transaction";
 import { ACTION_KINDS } from "@/api/lib/rate-limit/action-kinds";
@@ -33,6 +35,7 @@ import {
   type ActionPeriodScope,
   PER_KIND_PERIOD_SCOPE,
   resolveActionPeriodBudget,
+  RETURN_PERIOD_SCRIPT,
   staleActionPeriodTime,
 } from "@/api/lib/rate-limit/action-period-budget";
 import {
@@ -69,6 +72,11 @@ import {
 } from "./concurrency-lease";
 
 type RedisCommands = AdmissionRedisClient;
+
+const RETURN_PERIOD_FAILURE = failureSink({
+  event: "action_admission.return_failed",
+  expected: [],
+});
 
 export const closeActionAdmissionRedis = () => admissionRedis.close();
 export const startActionAdmissionRedis = async () => {
@@ -156,6 +164,12 @@ type ActionAdmissionOptions<T = unknown> = {
   scope?: "inherit" | "independent";
   policy?: ActionAdmissionPolicy;
   periodReservation?: "on-acceptance" | undefined;
+  /**
+   * Whether the run failed because nothing took the work, so that its action
+   * goes back to the period. The action is drawn before the run starts: a
+   * process that stops in between leaves one too many, never one uncounted.
+   */
+  notStarted?: ((error: unknown) => boolean) | undefined;
   periodPolicy?: ActionPeriodPolicy | undefined;
   serviceBudgetsEnabled?: boolean;
   serviceBudgetConfig?: OrganizationActionBudgetConfig;
@@ -1001,6 +1015,7 @@ const withEnabledActionAdmission = async <T>({
   organizationBudgetOptions,
   execution,
   periodReservation,
+  notStarted,
   redis,
   redisReady = admissionRedis.ready,
   createId = () => Bun.randomUUIDv7(),
@@ -1088,7 +1103,7 @@ const withEnabledActionAdmission = async <T>({
     return Result.err(refusal);
   }
 
-  return await withAcquiredConcurrencyLease({
+  const outcome = await withAcquiredConcurrencyLease({
     availability: { type: "required" },
     leaseMs: limits.leaseMs,
     leaseId,
@@ -1123,6 +1138,39 @@ const withEnabledActionAdmission = async <T>({
       }
     },
   });
+  const { window } = admitted.value;
+  if (
+    window !== null &&
+    Result.isError(outcome) &&
+    notStarted?.(outcome.error) === true
+  ) {
+    await returnPeriod({ window, redis, redisReady });
+  }
+  return outcome;
+};
+
+type ReturnPeriodOptions = {
+  window: ActionPeriodBudget;
+  redis: RedisCommands | undefined;
+  redisReady: AdmissionRedisReady;
+};
+
+/** A failed return leaves the action counted and is reported. */
+const returnPeriod = async ({
+  window,
+  redis,
+  redisReady,
+}: ReturnPeriodOptions): Promise<void> => {
+  const returned = await executeAdmissionCommand({
+    script: RETURN_PERIOD_SCRIPT,
+    keys: [window.key],
+    args: [window.phaseField],
+    redis,
+    redisReady,
+  });
+  if (Result.isError(returned)) {
+    observeFailure(returned.error, { sink: RETURN_PERIOD_FAILURE });
+  }
 };
 
 const ACTION_ADMITTED = "ActionAdmitted";

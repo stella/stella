@@ -45,6 +45,8 @@ type CreateModelActionAdmitterOptions = {
   actionKind: PeriodActionKind;
   /** `independent` for work that outlives the caller's own admission. */
   scope?: "inherit" | "independent";
+  /** Which failures mean that nothing took the work: its action goes back. */
+  notStarted?: (error: unknown) => boolean;
   admit?: typeof withActionAdmission;
 };
 
@@ -55,6 +57,7 @@ export const createModelActionAdmitter =
     organizationStateDb,
     actionKind,
     scope,
+    notStarted,
     admit = withActionAdmission,
   }: CreateModelActionAdmitterOptions): ModelActionAdmitter =>
   async (run) =>
@@ -63,6 +66,7 @@ export const createModelActionAdmitter =
       userId,
       organizationStateDb,
       ...(scope === undefined ? {} : { scope }),
+      notStarted,
       // No client idempotency key: each admitted run is its own action.
       periodIdentity: { actionKind, logicalPhaseId: Bun.randomUUIDv7() },
       run: async (signal) =>

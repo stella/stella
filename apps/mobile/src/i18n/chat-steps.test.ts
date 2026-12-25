@@ -303,6 +303,7 @@ describe("a failed answer", () => {
   });
 
   test("gives each failure kind the text the web gives it", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app, so each holds its own copy
     const webSource = readFileSync(
       path.join(REPO_ROOT, "apps/web/src/lib/errors/ai-failure.ts"),
       "utf-8",
