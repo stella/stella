@@ -454,6 +454,7 @@ const OPTIONS = { argument: 0, shape: "options" } as const;
 const CLIENT_OPTIONS = { argument: 1, shape: "options" } as const;
 const QUERIES = { argument: 0, shape: "queries" } as const;
 const CLIENT_LIST = { argument: 1, shape: "list" } as const;
+const LIST = { argument: 0, shape: "list" } as const;
 /** Reads nothing by itself. */
 const NO_READER = null;
 
@@ -559,6 +560,45 @@ const QUERY_CLIENT_METHODS = {
   unmount: NO_READER,
 } as const satisfies Record<string, ReaderInput | null>;
 
+/** Every method of its query observers, which take new options once made. */
+const QUERY_OBSERVER_METHODS = {
+  bindMethods: NO_READER,
+  createResult: NO_READER,
+  destroy: NO_READER,
+  fetch: NO_READER,
+  fetchNextPage: NO_READER,
+  fetchOptimistic: OPTIONS,
+  fetchPreviousPage: NO_READER,
+  getCurrentQuery: NO_READER,
+  getCurrentResult: NO_READER,
+  getObservers: NO_READER,
+  // Answers from the cache.
+  getOptimisticResult: NO_READER,
+  getQueries: NO_READER,
+  onQueryUpdate: NO_READER,
+  onSubscribe: NO_READER,
+  onUnsubscribe: NO_READER,
+  refetch: NO_READER,
+  setOptions: OPTIONS,
+  setQueries: LIST,
+  shouldFetchOnReconnect: NO_READER,
+  shouldFetchOnWindowFocus: NO_READER,
+  trackProp: NO_READER,
+  trackResult: NO_READER,
+  updateResult: NO_READER,
+} as const satisfies Record<string, ReaderInput | null>;
+const QUERY_OBSERVERS = [
+  "InfiniteQueryObserver",
+  "QueriesObserver",
+  "QueryObserver",
+] as const satisfies (keyof typeof QUERY_LIBRARY_EXPORTS)[];
+/** Other libraries have methods of these names; the receiver tells them apart. */
+const OBSERVER_READER_METHODS: ReadonlySet<string> = new Set(
+  Object.entries(QUERY_OBSERVER_METHODS).flatMap(([name, input]) =>
+    input === null ? [] : [name],
+  ),
+);
+
 /** The web app's own readers (`apps/web/src/lib/react-query.ts`). */
 const ROUTE_READER_HELPERS = {
   ensureRouteQueryData: CLIENT_OPTIONS,
@@ -575,6 +615,7 @@ export const READER_INPUTS: ReadonlyMap<string, ReaderInput> = new Map(
   Object.entries({
     ...QUERY_LIBRARY_EXPORTS,
     ...QUERY_CLIENT_METHODS,
+    ...QUERY_OBSERVER_METHODS,
     ...ROUTE_READER_HELPERS,
   }).flatMap(([name, input]) => (input === null ? [] : [[name, input]])),
 );
@@ -597,6 +638,7 @@ const differences = (
 export const queryLibraryGaps = (library: {
   exports: readonly string[];
   clientMethods: readonly string[];
+  observerMethods: readonly string[];
 }): string[] => [
   ...differences(
     "@tanstack/react-query",
@@ -604,6 +646,11 @@ export const queryLibraryGaps = (library: {
     QUERY_LIBRARY_EXPORTS,
   ),
   ...differences("QueryClient", library.clientMethods, QUERY_CLIENT_METHODS),
+  ...differences(
+    "A query observer's",
+    library.observerMethods,
+    QUERY_OBSERVER_METHODS,
+  ),
 ];
 /** What the installed query library offers, as the web app resolves it. */
 export const installedQueryLibrary = async (root: string) => {
@@ -613,15 +660,18 @@ export const installedQueryLibrary = async (root: string) => {
   if (typeof library !== "object" || library === null) {
     return panic("Cannot read the installed query library");
   }
-  const client: unknown = Reflect.get(library, "QueryClient");
-  if (typeof client !== "function") {
-    return panic("The installed query library has no QueryClient");
-  }
+  const methodsOf = (name: string): string[] => {
+    const owner: unknown = Reflect.get(library, name);
+    return typeof owner === "function"
+      ? Object.getOwnPropertyNames(owner.prototype).filter(
+          (method) => method !== "constructor",
+        )
+      : panic(`The installed query library has no ${name}`);
+  };
   return {
     exports: Object.keys(library),
-    clientMethods: Object.getOwnPropertyNames(client.prototype).filter(
-      (name) => name !== "constructor",
-    ),
+    clientMethods: methodsOf("QueryClient"),
+    observerMethods: [...new Set(QUERY_OBSERVERS.flatMap(methodsOf))],
   };
 };
 
@@ -2511,8 +2561,38 @@ class CensusAnalyzer {
       unresolved: deduplicate(unresolved),
     });
   };
+  /** Whether a constant holds what a package other than the query library
+   *  made, such as an editor. Any other receiver may be a query observer. */
+  isFromAnotherPackage = (receiver: Node): boolean => {
+    const node = unwrap(receiver);
+    if (node.type === "Identifier") {
+      const binding = this.bindingFor(node);
+      const value = binding && constBindingValue(binding);
+      return value !== undefined && this.isFromAnotherPackage(value);
+    }
+    const maker =
+      node.type === "CallExpression" || node.type === "NewExpression"
+        ? unwrap(calleeOf(node))
+        : undefined;
+    if (maker?.type !== "Identifier" || this.bindingFor(maker)) {
+      return false;
+    }
+    const imported = this.moduleFor(maker)?.imports.get(maker.name);
+    return (
+      imported !== undefined &&
+      !imported.module.startsWith("@tanstack/") &&
+      !/^(?:\.|@\/|@stll\/)/u.test(imported.module)
+    );
+  };
   readerDisposition = (call: CallNode): "known" | "ambiguous" | "excluded" => {
     const primitive = this.primitiveNames.get(call);
+    if (OBSERVER_READER_METHODS.has(primitive ?? "")) {
+      const callee = unwrap(call.callee);
+      return callee.type !== "MemberExpression" ||
+        this.isFromAnotherPackage(accessObject(callee))
+        ? "excluded"
+        : "known";
+    }
     if (!AMBIGUOUS_READER_NAMES.has(primitive ?? "")) {
       return "known";
     }

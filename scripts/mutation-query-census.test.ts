@@ -904,10 +904,12 @@ test("a new, a renamed and a removed query primitive are reported", () => {
         "useManyQueries",
       ],
       clientMethods: [...installedLibrary.clientMethods, "streamQuery"],
+      observerMethods: [...installedLibrary.observerMethods, "setQuery"],
     }),
   ).toEqual([
     "@tanstack/react-query useManyQueries is not classified as a reader or not",
     "@tanstack/react-query useQueries no longer exists",
     "QueryClient streamQuery is not classified as a reader or not",
+    "A query observer's setQuery is not classified as a reader or not",
   ]);
 });
