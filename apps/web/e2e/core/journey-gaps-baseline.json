@@ -44,8 +44,6 @@
   "screen:/knowledge/templates/catalogue": "documents",
   "screen:/knowledge/templates/catalogue/$packId/$templateId": "documents",
   "screen:/knowledge/tools": "chat",
-  "screen:/knowledge/tools/$entry": "chat",
-  "screen:/knowledge/tools/catalogue": "chat",
   "screen:/knowledge/tools/contribute": "chat",
   "screen:/knowledge/tools/skills/$skillId/changes": "chat",
   "screen:/knowledge/tools/skills/new": "chat",
