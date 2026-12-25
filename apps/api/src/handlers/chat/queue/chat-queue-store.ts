@@ -4,13 +4,17 @@ import * as v from "valibot";
 
 import {
   CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_HOLD_REASONS,
   CHAT_QUEUE_LIMIT,
   CHAT_QUEUE_PER_SENDER_LIMIT,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,
   CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
-import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_TARGET_KIND,
+  chatRunTargetSchema,
+} from "@stll/api-contract/chat-run-target";
 
 import {
   chatQueuedMessages,
@@ -33,7 +37,11 @@ import {
   chatThreadWriterOf,
   readableChatThreadPredicate,
 } from "@/api/lib/chat/thread-access";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { userIdSchema } from "@/api/lib/custom-schema";
+import {
+  lockMemberAccessRow,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import {
   type ComputerWait,
   computerWaitSql,
@@ -54,7 +62,7 @@ export type ChatQueueItem = {
   revision: number;
   preview: string;
   attachmentCount: number;
-  runTarget: QueuedChatSend["runTarget"] | null;
+  runTarget: NonNullable<QueuedChatSend["runTarget"]> | null;
   /** Whether it goes anonymized; a client hands a running turn only a
    *  message queued to be sent raw. */
   sendMode: QueuedChatSend["sendMode"];
@@ -72,6 +80,35 @@ export type ChatQueueHold = {
   queuedMessageId: SafeId<"chatMessage"> | null;
   refusalCode: string | null;
 };
+
+/** What a send answers with 202 when its message waits in the queue. */
+export const queuedSendAnswerSchema = v.object({
+  queued: v.literal(true),
+  item: v.object({
+    id: v.string(),
+    position: v.number(),
+    revision: v.number(),
+    preview: v.string(),
+    attachmentCount: v.number(),
+    runTarget: v.nullable(chatRunTargetSchema),
+    sendMode: queuedChatSendSchema.entries.sendMode,
+    senderUserId: userIdSchema,
+    refusalCode: v.nullable(
+      v.literal(CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired),
+    ),
+    createdAt: v.date(),
+  } satisfies Record<keyof ChatQueueItem, v.GenericSchema>),
+  hold: v.nullable(
+    v.object({
+      reason: v.picklist(CHAT_QUEUE_HOLD_REASONS),
+      turnId: v.nullable(v.string()),
+      queuedMessageId: v.nullable(v.string()),
+      refusalCode: v.nullable(v.string()),
+    } satisfies Record<keyof ChatQueueHold, v.GenericSchema>),
+  ),
+});
+
+export type QueuedSendAnswer = v.InferInput<typeof queuedSendAnswerSchema>;
 
 /**
  * A stored queued send, validated on read: the column is written only
@@ -574,18 +611,36 @@ export type QueueThread = {
  * in) for a queue change: the `chatThread` aggregate, the row the thread's
  * turns lock too, so it serializes with them. Undefined when they may not
  * write it (not theirs, or shared with them to view only).
+ *
+ * `forSend` holds the member's access row too, before the thread, as member
+ * removal takes it before ending a departing member's work thread by thread:
+ * a message is either queued before the removal reads their threads, or finds
+ * them gone.
  */
 export const lockQueueThreadOnTx = async ({
+  forSend = false,
   organizationId,
   threadId,
   tx,
   userId,
 }: {
+  forSend?: boolean;
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   userId: SafeId<"user">;
 }): Promise<QueueThread | undefined> => {
+  if (
+    forSend &&
+    (await lockMemberAccessRow({
+      tx,
+      organizationId,
+      userId,
+      mode: "share",
+    })) === undefined
+  ) {
+    return undefined;
+  }
   const reader = { organizationId, userId };
   const readWriter = async () => {
     const row = (

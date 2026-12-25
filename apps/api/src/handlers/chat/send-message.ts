@@ -223,6 +223,10 @@ import { holdSendWhileComputerAway } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
+import {
+  type QueuedSendAnswer,
+  queuedSendAnswerSchema,
+} from "@/api/handlers/chat/queue/chat-queue-store";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -360,12 +364,16 @@ import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
 import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
+import type { HttpStatusResponse } from "@/api/http/status";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import { captureError, detached } from "@/api/lib/analytics/capture";
-import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type {
+  HandlerConfig,
+  SafeHandlerGenerator,
+} from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -519,6 +527,8 @@ const config = {
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   responseMediaType: SSE_MEDIA_TYPE,
+  // Beside the turn's stream: a message that waits for the member's computer.
+  response: { 202: queuedSendAnswerSchema },
   mcp: { type: "internal", reason: "realtime_stream" },
   // Its turn's place decides whether the send spends a budget
   // (`decideChatTurnPlace`), so the wrapper meters none.
@@ -2904,7 +2914,9 @@ export const createSendMessage = (
       set,
       user,
       getOrgAISettings,
-    }) {
+    }): SafeHandlerGenerator<
+      Response | HttpStatusResponse<202, QueuedSendAnswer>
+    > {
       const requestedBody = transportBody.forwardedProps;
       const parentRunId =
         "parentRunId" in requestedBody ? requestedBody.parentRunId : undefined;

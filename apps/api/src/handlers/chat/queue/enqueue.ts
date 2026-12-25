@@ -20,7 +20,10 @@ import {
   chatThreadNotFound,
   queuedMessageInvalid,
 } from "@/api/handlers/chat/queue/shared";
-import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
+import {
+  settleQueuedSend,
+  storeQueuedSendOnTx,
+} from "@/api/handlers/chat/queue/store-queued-send";
 import {
   type UploadedChatFile,
   uploadMessageFiles,
@@ -158,16 +161,37 @@ const enqueueChatMessage = createSafeRootHandler(
         userId: user.id,
       }),
     );
+    const written = await safeDb(async (tx) => {
+      const thread = await lockQueueThreadOnTx({
+        forSend: true,
+        organizationId: session.activeOrganizationId,
+        threadId,
+        tx,
+        userId: user.id,
+      });
+      return thread === undefined
+        ? undefined
+        : await storeQueuedSendOnTx({
+            heldSend: undefined,
+            recordAuditEvent,
+            send: stored.send,
+            thread,
+            threadId,
+            tx,
+            uploadedFiles: stored.uploadedFiles,
+            userId: user.id,
+          });
+    });
     const { item } = yield* Result.await(
-      storeQueuedSend({
+      settleQueuedSend({
         organizationId: session.activeOrganizationId,
         recordAuditEvent,
         safeDb,
-        send: stored.send,
         threadId,
         uploadedFiles: stored.uploadedFiles,
         userId: user.id,
         workspaceId: stored.workspaceId,
+        written,
       }),
     );
     return Result.ok({ item });

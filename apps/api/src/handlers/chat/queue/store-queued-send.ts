@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/chat-queue";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import {
   memberMessageRefusal,
   refuseChatTurn,
@@ -20,6 +21,7 @@ import {
   type EnqueueRefusal,
   insertQueuedChatMessageOnTx,
   lockQueueThreadOnTx,
+  type QueueThread,
   readChatQueueHoldOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
@@ -41,8 +43,10 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
-import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
+import {
+  type ChatRunPings,
+  withChatRunPings,
+} from "@/api/lib/chat/chat-run-pings";
 import {
   admitMemberMessageOnTx,
   holdChatQueueOnTx,
@@ -62,13 +66,15 @@ export type StoredQueuedSend = {
   hold: ChatQueueHold | null;
 };
 
+/**
+ * A message the member sent, not queued, that waits for their computer: it is
+ * admitted or refused as the send would be, and stored under a `computer-away`
+ * hold with what the send changes of its thread.
+ */
+type HeldSend = { threadSettings: SendThreadSettings };
+
 type StoreQueuedSendOptions = {
-  /**
-   * A message the member sent, not queued, that waits for their computer: it
-   * is admitted or refused as the send would be, and stored under a
-   * `computer-away` hold with what the send changes of its thread.
-   */
-  heldSend?: { threadSettings: SendThreadSettings };
+  heldSend?: HeldSend;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -138,130 +144,159 @@ const refusalOfEnqueue = (
   }
 };
 
+type QueuedSendOutcome =
+  | {
+      type: "stored";
+      created: boolean;
+      item: ChatQueueItem;
+      hold: ChatQueueHold | null;
+    }
+  | { type: "turn-running" }
+  | {
+      type: "not-admitted";
+      admission: Exclude<MemberMessageAdmission, "admitted">;
+    }
+  | {
+      type: "refused";
+      refusal: Exclude<EnqueueRefusal, { type: "already-queued" }>;
+    };
+
+type StoreQueuedSendOnTxOptions = Pick<
+  StoreQueuedSendOptions,
+  "recordAuditEvent" | "send" | "threadId" | "uploadedFiles" | "userId"
+> & {
+  /** Undefined for a message the member queued. */
+  heldSend: (HeldSend & { pings: ChatRunPings }) | undefined;
+  /** The thread as `lockQueueThreadOnTx` locked it for a send. */
+  thread: QueueThread;
+  tx: Transaction;
+};
+
 /**
  * Store a member's message in the thread's queue: the one way a message gets
  * there, whether the member queued it or sent it while their computer was
- * away. The queue is rung after the commit, so a thread that is free, or a
- * computer that connected meanwhile, takes the message at once.
+ * away. `settleQueuedSend` follows the commit.
  */
-export const storeQueuedSend = async ({
+export const storeQueuedSendOnTx = async ({
   heldSend,
+  recordAuditEvent,
+  send,
+  thread,
+  threadId,
+  tx,
+  uploadedFiles,
+  userId,
+}: StoreQueuedSendOnTxOptions): Promise<QueuedSendOutcome> => {
+  // As before a turn starts: one whose lease lapsed ends here.
+  if (
+    heldSend !== undefined &&
+    !(await canAcceptChatTurnOnTx({ pings: heldSend.pings, threadId, tx }))
+  ) {
+    return { type: "turn-running" };
+  }
+  const message = {
+    id: send.message.id,
+    send,
+    senderUserId: userId,
+    threadId,
+    tx,
+    uploadedFileIds: uploadedFiles.map((file) => file.id),
+  };
+  const checked = await checkEnqueueOnTx(message);
+  if (checked.type === "already-queued") {
+    return {
+      type: "stored",
+      created: false,
+      item: checked.item,
+      hold: await readChatQueueHoldOnTx({ threadId, tx }),
+    };
+  }
+  if (checked.type !== "free") {
+    return { type: "refused", refusal: checked };
+  }
+  const queued = { ...message, position: checked.position };
+  const stored =
+    heldSend === undefined
+      ? ({
+          type: "stored",
+          item: await insertQueuedChatMessageOnTx(queued),
+        } as const)
+      : await admitAndHoldSendOnTx(queued);
+  if (stored.type === "not-admitted") {
+    return stored;
+  }
+  if (heldSend !== undefined) {
+    await applySendThreadSettingsOnTx({
+      recordAuditEvent,
+      settings: heldSend.threadSettings,
+      threadId,
+      tx,
+      userId,
+      workspaceId: thread.workspaceId,
+    });
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.CREATE,
+    resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+    resourceId: send.message.id,
+    workspaceId: thread.workspaceId,
+    metadata: { threadId, queued: true },
+  });
+  return {
+    type: "stored",
+    created: true,
+    item: stored.item,
+    hold: await readChatQueueHoldOnTx({ threadId, tx }),
+  };
+};
+
+type StoredQueuedSendResult = Result<
+  StoredQueuedSend,
+  HandlerError<403 | 404 | 409> | SafeDbError
+>;
+
+type SettleQueuedSendOptions = Omit<
+  StoreQueuedSendOptions,
+  "heldSend" | "send"
+> & {
+  /** What the transaction answered; undefined when the thread is not theirs. */
+  written: Result<QueuedSendOutcome | undefined, SafeDbError>;
+};
+
+/**
+ * What follows the write of `storeQueuedSendOnTx`: the files of a message that
+ * was not queued are deleted, and a queued one is announced. The queue is rung
+ * after the commit, so a thread that is free, or a computer that connected
+ * meanwhile, takes the message at once.
+ */
+export const settleQueuedSend = async ({
   organizationId,
   recordAuditEvent,
   safeDb,
-  send,
   threadId,
   uploadedFiles,
   userId,
   workspaceId,
-}: StoreQueuedSendOptions): Promise<
-  Result<StoredQueuedSend, HandlerError<403 | 404 | 409> | SafeDbError>
-> => {
-  const written = await withChatRunPings(
-    async (pings) =>
-      await safeDb(async (tx) => {
-        // Before the thread lock, as member removal takes it before ending a
-        // departing member's work thread by thread: a message is either queued
-        // before the removal reads their threads, or finds them gone.
-        if (
-          (await lockMemberAccessRow({
-            tx,
-            organizationId,
-            userId,
-            mode: "share",
-          })) === undefined
-        ) {
-          return Result.err(chatThreadNotFound());
-        }
-        const thread = await lockQueueThreadOnTx({
-          organizationId,
-          threadId,
-          tx,
-          userId,
-        });
-        if (thread === undefined) {
-          return Result.err(chatThreadNotFound());
-        }
-        // As before a turn starts: one whose lease lapsed ends here.
-        if (
-          heldSend !== undefined &&
-          !(await canAcceptChatTurnOnTx({ pings, threadId, tx }))
-        ) {
-          return Result.ok({ type: "turn-running" as const });
-        }
-        const message = {
-          id: send.message.id,
-          send,
-          senderUserId: userId,
-          threadId,
-          tx,
-          uploadedFileIds: uploadedFiles.map((file) => file.id),
-        };
-        const checked = await checkEnqueueOnTx(message);
-        if (checked.type === "already-queued") {
-          return Result.ok({
-            type: "stored" as const,
-            created: false,
-            item: checked.item,
-            hold: await readChatQueueHoldOnTx({ threadId, tx }),
-          });
-        }
-        if (checked.type !== "free") {
-          return Result.ok({ type: "refused" as const, refusal: checked });
-        }
-        const queued = { ...message, position: checked.position };
-        const stored =
-          heldSend === undefined
-            ? ({
-                type: "stored",
-                item: await insertQueuedChatMessageOnTx(queued),
-              } as const)
-            : await admitAndHoldSendOnTx(queued);
-        if (stored.type === "not-admitted") {
-          return Result.ok(stored);
-        }
-        if (heldSend !== undefined) {
-          await applySendThreadSettingsOnTx({
-            recordAuditEvent,
-            settings: heldSend.threadSettings,
-            threadId,
-            tx,
-            userId,
-            workspaceId: thread.workspaceId,
-          });
-        }
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-          resourceId: send.message.id,
-          workspaceId: thread.workspaceId,
-          metadata: { threadId, queued: true },
-        });
-        return Result.ok({
-          type: "stored" as const,
-          created: true,
-          item: stored.item,
-          hold: await readChatQueueHoldOnTx({ threadId, tx }),
-        });
-      }),
-  );
-  const outcome = written
-    .andThen((result) => result)
-    .andThen((result) => {
-      switch (result.type) {
-        case "stored":
-          return Result.ok(result);
-        case "turn-running":
-          return Result.err(refuseChatTurn("turn-running"));
-        case "not-admitted":
-          return Result.err(memberMessageRefusal(result.admission));
-        case "refused":
-          return Result.err(refusalOfEnqueue(result.refusal));
-        default:
-          result satisfies never;
-          return panic("Unhandled queued send outcome");
-      }
-    });
+  written,
+}: SettleQueuedSendOptions): Promise<StoredQueuedSendResult> => {
+  const outcome = written.andThen((result) => {
+    if (result === undefined) {
+      return Result.err(chatThreadNotFound());
+    }
+    switch (result.type) {
+      case "stored":
+        return Result.ok(result);
+      case "turn-running":
+        return Result.err(refuseChatTurn("turn-running"));
+      case "not-admitted":
+        return Result.err(memberMessageRefusal(result.admission));
+      case "refused":
+        return Result.err(refusalOfEnqueue(result.refusal));
+      default:
+        result satisfies never;
+        return panic("Unhandled queued send outcome");
+    }
+  });
   const created = Result.isOk(outcome) && outcome.value.created;
   // Files stored for a message that was not queued now (already queued,
   // already sent, refused) belong to nothing. After a write that failed they
@@ -296,4 +331,40 @@ export const storeQueuedSend = async ({
     ringChatQueue(threadId);
   }
   return Result.ok({ hold, item });
+};
+
+/** `storeQueuedSendOnTx` in a transaction of its own, settled. */
+export const storeQueuedSend = async ({
+  heldSend,
+  safeDb,
+  send,
+  ...scope
+}: StoreQueuedSendOptions): Promise<StoredQueuedSendResult> => {
+  const { organizationId, threadId, userId } = scope;
+  const written = await withChatRunPings(
+    async (pings) =>
+      await safeDb(async (tx) => {
+        const thread = await lockQueueThreadOnTx({
+          forSend: true,
+          organizationId,
+          threadId,
+          tx,
+          userId,
+        });
+        return thread === undefined
+          ? undefined
+          : await storeQueuedSendOnTx({
+              heldSend:
+                heldSend === undefined ? undefined : { ...heldSend, pings },
+              recordAuditEvent: scope.recordAuditEvent,
+              send,
+              thread,
+              threadId,
+              tx,
+              uploadedFiles: scope.uploadedFiles,
+              userId,
+            });
+      }),
+  );
+  return await settleQueuedSend({ ...scope, safeDb, written });
 };

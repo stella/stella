@@ -13,11 +13,14 @@ import {
   routeLocalRun,
   routeWaitsForComputer,
 } from "@/api/handlers/chat/local-run-route";
+import type { QueuedSendAnswer } from "@/api/handlers/chat/queue/chat-queue-store";
 import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
 import type { ChatSendLifecycle } from "@/api/handlers/chat/send-message";
 import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
+import { status } from "@/api/http/status";
+import type { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
@@ -79,7 +82,10 @@ export const holdSendWhileComputerAway = async ({
   userId,
   workspaceId,
 }: HoldSendWhileComputerAwayOptions): Promise<
-  Result<Response | null, HandlerError<403 | 404 | 409> | SafeDbError>
+  Result<
+    HttpStatusResponse<202, QueuedSendAnswer> | null,
+    HandlerError<403 | 404 | 409> | SafeDbError
+  >
 > => {
   if (
     localRun === undefined ||
@@ -119,7 +125,5 @@ export const holdSendWhileComputerAway = async ({
     return Result.err(stored.error);
   }
   lifecycle.releaseSideEffects();
-  return Result.ok(
-    Response.json({ queued: true, ...stored.value }, { status: 202 }),
-  );
+  return Result.ok(status(202, { queued: true, ...stored.value }));
 };

@@ -63,6 +63,7 @@ import {
   toDataUrl,
 } from "@/api/lib/data-url";
 import { lockChatThreadWithLegalHoldFence } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
@@ -287,13 +288,18 @@ export const deleteUploadedChatFiles = async ({
     if (hold.isErr()) {
       return Result.err(hold.error);
     }
-    const queued = await tx
-      .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
-      .from(chatQueuedMessages)
-      .where(eq(chatQueuedMessages.threadId, threadId))
-      .limit(CHAT_QUEUE_LIMIT);
+    const queued = await readBounded(
+      tx
+        .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
+        .from(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId)),
+      CHAT_QUEUE_LIMIT,
+    );
+    if (queued.type === "overflow") {
+      return panic("A chat thread holds more queued messages than its limit");
+    }
     const kept = new Set(
-      queued.flatMap(({ uploadedFileIds }) => uploadedFileIds),
+      queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
     );
     const unused = files.filter(({ id }) => !kept.has(id));
     if (unused.length === 0) {

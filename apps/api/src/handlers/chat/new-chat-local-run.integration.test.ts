@@ -76,6 +76,9 @@ import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-
 import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
+import type { RouteDefinition } from "@/api/http/route";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -111,6 +114,7 @@ import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   asTestConnectorTools,
   asTestRaw,
@@ -1118,6 +1122,32 @@ describe("a send to a thread that runs on the member's computer", () => {
 });
 
 describe("a direct send bound for an offline computer", () => {
+  /** What a client receives: the handler's answer as the HTTP layer sends it. */
+  const sendOverHttp = async (request: SendMessageCtx): Promise<Response> => {
+    const server = serveForTest(
+      createHttpApp({
+        middleware: [],
+        routes: routes({
+          "/v1/chat": {
+            POST: {
+              access: "public",
+              config: sendMessage.config,
+              run: async () => await sendMessage.handler(request),
+            } satisfies RouteDefinition,
+          },
+        }),
+      }),
+    );
+    try {
+      const response = await server.fetch("http://localhost/v1/chat", {
+        method: "POST",
+      });
+      return new Response(await response.text(), response);
+    } finally {
+      await server.stop();
+    }
+  };
+
   const withComputerOffline = async <T>(run: () => Promise<T>): Promise<T> => {
     const previous = nextPickedDesktop;
     nextPickedDesktop = { type: "no_computer" };
@@ -1187,13 +1217,10 @@ describe("a direct send bound for an offline computer", () => {
       streamChatMock.mockClear();
       const firstRequest = firstSend(threadId, CODEX);
 
-      const result = await sendMessage.handler(firstRequest);
+      const result = await sendOverHttp(firstRequest);
 
-      expect(result).toBeInstanceOf(Response);
-      if (!(result instanceof Response)) {
-        return;
-      }
       expect(result.status).toBe(202);
+      expect(result.headers.get("content-type")).toContain("application/json");
       const payload: unknown = await result.json();
       expect(payload).toMatchObject({
         queued: true,
@@ -1242,11 +1269,8 @@ describe("a direct send bound for an offline computer", () => {
       });
 
       // Retrying the same message while queued returns 202 with the same single row.
-      const retry = await sendMessage.handler(firstRequest);
-      expect(retry).toBeInstanceOf(Response);
-      if (retry instanceof Response) {
-        expect(retry.status).toBe(202);
-      }
+      const retry = await sendOverHttp(firstRequest);
+      expect(retry.status).toBe(202);
       const queuedRows = await testDb
         .select({ id: chatQueuedMessages.id })
         .from(chatQueuedMessages)
@@ -1254,15 +1278,12 @@ describe("a direct send bound for an offline computer", () => {
       expect(queuedRows).toHaveLength(1);
 
       // Sending a second message while held appends at position 2 and keeps the hold.
-      const second = await sendMessage.handler(firstSend(threadId, CODEX));
-      expect(second).toBeInstanceOf(Response);
-      if (second instanceof Response) {
-        expect(second.status).toBe(202);
-        expect(await second.json()).toMatchObject({
-          queued: true,
-          item: { position: 2 },
-        });
-      }
+      const second = await sendOverHttp(firstSend(threadId, CODEX));
+      expect(second.status).toBe(202);
+      expect(await second.json()).toMatchObject({
+        queued: true,
+        item: { position: 2 },
+      });
     });
   });
 
@@ -1275,10 +1296,10 @@ describe("a direct send bound for an offline computer", () => {
       });
       try {
         const request = firstSend(threadId, CODEX);
-        expect(await sendMessage.handler(request)).toBeInstanceOf(Response);
+        expect((await sendOverHttp(request)).status).toBe(202);
         expect(rung).toEqual([threadId]);
         // Sent again, it waits already.
-        expect(await sendMessage.handler(request)).toBeInstanceOf(Response);
+        expect((await sendOverHttp(request)).status).toBe(202);
         expect(rung).toEqual([threadId]);
       } finally {
         stopBell();
@@ -1350,8 +1371,7 @@ describe("a direct send bound for an offline computer", () => {
         ).toEqual((queued?.uploadedFileIds ?? []).map((id) => ({ id })));
 
         // The page sends it again and hears that it waits.
-        const retry = await sendMessage.handler(request);
-        expect(retry).toBeInstanceOf(Response);
+        expect((await sendOverHttp(request)).status).toBe(202);
         expect(await queuedIn(threadId)).toHaveLength(1);
       });
     } finally {
@@ -1364,12 +1384,12 @@ describe("a direct send bound for an offline computer", () => {
     try {
       const threadId = newThreadId();
       await withComputerOffline(async () => {
-        const held = await sendMessage.handler(
+        const held = await sendOverHttp(
           withUploadedLease(
             firstSend(threadId, CODEX, { pinned: [ids.wsA1, ids.wsA2] }),
           ),
         );
-        expect(held).toBeInstanceOf(Response);
+        expect(held.status).toBe(202);
       });
       const [queued] = await queuedIn(threadId);
       const id = queued?.id ?? panic("No message was queued");
