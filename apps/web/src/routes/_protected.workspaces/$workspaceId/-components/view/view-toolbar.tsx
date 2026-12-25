@@ -538,12 +538,9 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
   const handleExport = async (format: TableExportFormat) => {
     setExportingFormat(format);
     const result = await Result.tryPromise(async () => {
-      const url = new URL(
-        apiUrl(`/views/${workspaceId}/view/${view.id}/export`),
-      );
-      url.searchParams.set("format", format);
-
-      const response = await sessionFetch(url.href, {
+      const url = apiUrl(`/views/${workspaceId}/view/${view.id}/export`);
+      const query = new URLSearchParams({ format });
+      const response = await sessionFetch(`${url}?${query}`, {
         headers: {
           "Accept-Language": locale,
         },

@@ -1450,13 +1450,12 @@ export const createChatRuntime = ({
     if (turnId === null) {
       return panic("Cannot rejoin a chat before the server names its turn");
     }
-    const url = new URL(
-      apiUrl(`/chat/threads/${key.threadId}/turns/${turnId}/${action}`),
+    const url = apiUrl(
+      `/chat/threads/${key.threadId}/turns/${turnId}/${action}`,
     );
-    if (key.scope === "workspace") {
-      url.searchParams.set("workspaceId", key.workspaceId);
-    }
-    return url.toString();
+    return key.scope === "workspace"
+      ? `${url}?${new URLSearchParams({ workspaceId: key.workspaceId })}`
+      : url;
   };
   const loadedResume = v.safeParse(
     chatResumeSnapshotSchema,

@@ -9,7 +9,8 @@
 // an address the scan does not understand may reach every route.
 //
 // A base of the API may reach every route, too, wherever it goes: to a function,
-// into an object, out of the module, or into a URL object somebody may change.
+// into an object, or out of the module. So may a URL object of an address, unless
+// it is read where it is made: a name for one is enough to change it later.
 // Only an address read to its end narrows that, a comparison, and the few
 // `RECEIVERS` that build one known address of the base they are handed. An
 // address the API itself returned is not read here.
@@ -142,6 +143,8 @@ const PLAIN_READS: ReadonlySet<string> = new Set([
   "searchParams",
   "startsWith",
 ]);
+/** A step to where an address already is, or back from it. */
+const DOT_SEGMENT = /\/(?:\.|%2e){1,2}(?=[/?#\0]|$)/iu;
 const COMPARISONS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const TRAILING_SLASH = /^\\\/\+?\$$/u;
 const MAX_DEPTH = 12;
@@ -371,10 +374,15 @@ const readingsOf = (
     if (address === undefined || base === undefined) {
       return address ? read(address) : [ANY_TEXT];
     }
+    const bases = read(base);
+    // A path behind the base may be kept, cut or replaced.
+    if (bases.some((text) => addressIn(text) !== undefined && text !== BASE)) {
+      return [UNREAD];
+    }
     const slash = read(address).map((text) =>
       text.startsWith("/") || text.startsWith(ANY_TEXT) ? text : `/${text}`,
     );
-    return joined(read(base), slash);
+    return joined(bases, slash);
   }
   if (isBaseSetting(node)) {
     return [BASE];
@@ -453,6 +461,9 @@ const addressIn = (reading: string) => {
     return undefined;
   }
   const found = VERSIONED.exec(reading);
+  if ((found !== null || isOnApi(reading)) && DOT_SEGMENT.test(reading)) {
+    return ANY_TEXT;
+  }
   if (found === null) {
     const [first = ""] = reading
       .slice(reading.indexOf(BASE) + 1)
@@ -470,6 +481,9 @@ const addressIn = (reading: string) => {
     ? address
     : `${address}${ANY_TEXT}`;
 };
+
+const isOurs = (reading: string) =>
+  isOnApi(reading) || addressIn(reading) !== undefined;
 
 /** Whether the node is a base: a call, a setting, or a constant holding one. */
 const isBase = (node: Node, module: Module): boolean => {
@@ -611,7 +625,7 @@ const isSettled = (place: Place, scan: Scan): boolean => {
     return COMPARISONS.has(parent.operator);
   }
   if (parent?.type === "MemberExpression") {
-    return !isRewritten(place);
+    return parent.object === node && !isRewritten(place);
   }
   if (parent?.type !== "VariableDeclarator") {
     return receivers.has(receiverOf(place, module) ?? "");
@@ -646,6 +660,36 @@ const isSettled = (place: Place, scan: Scan): boolean => {
       ? isSettled(whole, scan)
       : !isRewritten(whole);
   });
+};
+
+/**
+ * Whether a new URL object is read where it is made, so nobody can change it:
+ * a part of it, its text, a request, or one of the `RECEIVERS`.
+ */
+const isReadAtOnce = (place: Place, { module, receivers }: Scan) => {
+  const { node, ancestors } = place;
+  const parent = ancestors.at(-1);
+  const call = ancestors.at(-2);
+  if (parent?.type === "MemberExpression") {
+    return (
+      ADDRESS_PARTS.has(memberName(parent) ?? "") ||
+      (call?.type === "CallExpression" && keepsText(call))
+    );
+  }
+  if (parent?.type === "CallExpression") {
+    const { callee, arguments: handed } = parent;
+    if (callee.type === "Identifier" && callee.name === "fetch") {
+      return (
+        handed[0] === node &&
+        !module.values.has(callee.name) &&
+        !module.imports.has(callee.name)
+      );
+    }
+  }
+  return (
+    parent?.type === "TemplateLiteral" ||
+    receivers.has(receiverOf(place, module) ?? "")
+  );
 };
 
 /** Whether the node takes a setting out of the object that holds it. */
@@ -730,6 +774,14 @@ export const writtenAddresses = (
         // What it is asked for elsewhere stays unknown.
         addresses.add(ANY_TEXT);
       }
+      const scan = { module, program, receivers };
+      if (
+        isUrl(node) &&
+        readingsOf(node, module).some(isOurs) &&
+        !isReadAtOnce({ node, ancestors }, scan)
+      ) {
+        addresses.add(ANY_TEXT);
+      }
       const isNamedAddress =
         node.type === "Identifier" &&
         parent?.type === "MemberExpression" &&
@@ -748,15 +800,9 @@ export const writtenAddresses = (
       }
       wholes.add(whole.node);
       const readings = readingsOf(whole.node, module);
-      const isOurs = readings.some(
-        (reading) => isOnApi(reading) || addressIn(reading) !== undefined,
-      );
-      const mustSettle =
-        readings.some(isBare) || whole.node.type === "NewExpression";
       if (
-        isOurs &&
-        (isRewritten(whole) ||
-          (mustSettle && !isSettled(whole, { module, program, receivers })))
+        (readings.some(isOurs) && isRewritten(whole)) ||
+        (readings.some(isBare) && !isSettled(whole, scan))
       ) {
         addresses.add(ANY_TEXT);
       }

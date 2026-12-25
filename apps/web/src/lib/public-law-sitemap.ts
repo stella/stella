@@ -244,16 +244,19 @@ export const fetchPublicSitemapDecisions = async ({
   shard,
   signal = AbortSignal.timeout(SITEMAP_FILE_FETCH_TIMEOUT_MS),
 }: FetchSitemapDecisionsOptions): Promise<SitemapDecision[]> => {
-  const url = new URL(apiUrl("/case/sitemap/decisions/shard"));
-  url.searchParams.set("country", shard.country);
-  url.searchParams.set("year", shard.year);
-  url.searchParams.set("month", shard.month);
-  url.searchParams.set("bucket", shard.bucket);
+  const query = new URLSearchParams({
+    country: shard.country,
+    year: shard.year,
+    month: shard.month,
+    bucket: shard.bucket,
+  });
 
   const response =
     publicCaseLawPageCountryFromParam(shard.country) === null
       ? null
-      : await fetchImpl(url.href, { signal });
+      : await fetchImpl(`${apiUrl("/case/sitemap/decisions/shard")}?${query}`, {
+          signal,
+        });
   if (response === null || !response.ok) {
     throw response === null
       ? new SitemapNotFoundError({

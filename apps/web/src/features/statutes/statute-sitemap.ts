@@ -206,9 +206,10 @@ export const fetchPublicStatuteSitemapWorks = async ({
     );
   }
 
-  const shardUrl = new URL(apiUrl("/law/sitemap/statutes/shard"));
-  shardUrl.searchParams.set("country", shard.country);
-  shardUrl.searchParams.set("bucket", shard.bucket);
+  const query = new URLSearchParams({
+    country: shard.country,
+    bucket: shard.bucket,
+  });
 
   const page = await readSitemapPage({
     action: "fetchPublicStatuteSitemap",
@@ -217,7 +218,7 @@ export const fetchPublicStatuteSitemapWorks = async ({
     schema: statuteSitemapWorkPageSchema,
     signal,
     subject: "statute sitemap data",
-    url: shardUrl.href,
+    url: `${apiUrl("/law/sitemap/statutes/shard")}?${query}`,
   });
 
   return page.map(({ items }) => items);
