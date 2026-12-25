@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import path from "node:path";
+import * as v from "valibot";
 
-import { FILL_DIAGNOSTIC_GRADES } from "../../apps/api/src/lib/templates/template-fill-completion.ts";
 import { RECORD_KINDS } from "../fill-diagnostics.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
@@ -23,8 +24,13 @@ const channel = lint("no-diagnostic-channel-outside-record");
 const fillRow = lint("fill-row-through-recorder");
 
 describe("diagnostic kinds", () => {
-  test("the rules know exactly the record's kinds", () => {
-    const kinds = Object.keys(FILL_DIAGNOSTIC_GRADES);
+  test("the rules know exactly the record's kinds", async () => {
+    // Loaded by path: an import by name would type-check the whole API here.
+    const owner = v.parse(
+      v.object({ FILL_DIAGNOSTIC_GRADES: v.record(v.string(), v.unknown()) }),
+      await import(path.resolve(import.meta.dir, "../..", OWNER)),
+    );
+    const kinds = Object.keys(owner.FILL_DIAGNOSTIC_GRADES);
     expect(kinds.length).toBeGreaterThan(0);
     expect([...RECORD_KINDS].toSorted()).toEqual(kinds.toSorted());
   });
