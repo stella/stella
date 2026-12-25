@@ -115,6 +115,25 @@ test.each([
   },
 );
 
+test("refuses a key the plugin names but does not call valid", async () => {
+  const outcome = await verifyApiKeyOutcome({
+    configId: DESKTOP_REGISTRY_KEY_CONFIG,
+    key: PRESENTED_KEY,
+    verifyApiKey: () =>
+      mock(async () => ({
+        valid: false,
+        key: { ...validResultKey, enabled: false },
+        error: { code: "KEY_DISABLED", message: "refused" },
+      })),
+    db: createFakeDb(async () => []).db,
+    now: () => NOW_MS,
+  });
+  expect(outcome).toEqual({
+    status: "refused",
+    reason: API_KEY_REFUSAL_REASON.disabled,
+  });
+});
+
 test.each(["RATE_LIMITED", "RATE_LIMIT_EXCEEDED", "USAGE_EXCEEDED"])(
   "classifies limit code %s as limited without extra lookup and carries valid tryAgainIn",
   async (code) => {
