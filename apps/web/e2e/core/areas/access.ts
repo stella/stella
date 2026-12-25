@@ -17,6 +17,7 @@ const tags = {
   legalHold: "@core-legal-hold",
   billingVisibility: "@core-billing-visibility",
   firmIdentity: "@core-firm-identity",
+  dictationWords: "@core-dictation-words",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -41,6 +42,7 @@ export const accessArea = {
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.firmIdentity]: { screens: ["/settings/organization/audit-logs"] },
+    [tags.dictationWords]: { screens: ["/settings/organization/dictation"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
   },
   required: {
@@ -135,6 +137,19 @@ export const accessArea = {
       "organization-members",
       "navigation",
     ],
+    [tags.dictationWords]: [
+      "add-dictation-words",
+      "navigation",
+      "dictation-words",
+      "add-dictation-words",
+      "navigation",
+      "dictation-words",
+      "remove-dictation-words",
+      "navigation",
+      "remove-dictation-words",
+      "navigation",
+      "dictation-words",
+    ],
     [tags.firmIdentity]: [
       "set-handle",
       "set-jurisdictions",
@@ -223,6 +238,14 @@ export const accessArea = {
       pattern: /^PUT \/v1\/organization-settings\/members\/[^/]+\/billing$/u,
       domain: "organization-settings",
     },
+    "add-dictation-words": {
+      pattern: /^POST \/v1\/organization-settings\/dictation-vocabulary$/u,
+      domain: "organization-settings",
+    },
+    "remove-dictation-words": {
+      pattern: /^DELETE \/v1\/organization-settings\/dictation-vocabulary$/u,
+      domain: "organization-settings",
+    },
     "set-handle": {
       pattern: /^POST \/v1\/organizations\/slug$/u,
       domain: "organizations",
@@ -294,6 +317,9 @@ export const accessArea = {
     },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
+    },
+    "dictation-words": {
+      pattern: /^GET \/v1\/organization-settings\/dictation-vocabulary$/u,
     },
     groups: { pattern: /^GET \/v1\/organization-settings\/groups$/u },
     // Counts only when the device that was signed out is no longer listed.
