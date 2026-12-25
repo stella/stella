@@ -84,5 +84,17 @@ export {
   withModelPlaceholdersOmitted,
   withOptionalsNullable,
 } from "./null-optionals";
+export {
+  capHintParts,
+  formatRefusalMessage,
+  wordSchemaRefusal,
+} from "./refusal";
+export type {
+  RefusalInputIssue,
+  RefusalInputIssues,
+  WordedRefusal,
+  WordedRefusalIssue,
+  WordedRefusalIssues,
+} from "./refusal";
 export { EMAIL_ADDRESS_PATTERN } from "./email-address";
 export { DATA_BOX_ID_PATTERN } from "./data-box-id";

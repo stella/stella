@@ -1416,6 +1416,7 @@ jobs:
   });
 
   test("every image script mode that reaches the network has a budget", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the modes the script compares by name; it exports no list
     const source = readFileSync("scripts/ci-service-images.ts", "utf-8");
     const modes = new Set(
       [...source.matchAll(/mode [!=]== "(--[\w-]+)"/gu)].flatMap(([, mode]) =>

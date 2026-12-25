@@ -62,7 +62,11 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
      * The one request of a submission that is sent later or more than once.
      * A body with unread files answers once they are read.
      */
-    capture: ({ body, operation }: SubmitOptions<unknown>) => {
+    capture: ({
+      body,
+      operation,
+    }: SubmitOptions<unknown>):
+      IdempotentRequest | Promise<IdempotentRequest> => {
       const scoped = scopeOperation(operation);
       const prepare = (fingerprint: SubmissionFingerprint) =>
         state.prepare({ fingerprint, operation: scoped }).request;

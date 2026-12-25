@@ -52,6 +52,7 @@ test("one package script and Turbo task own API type generation", () => {
     }
   }
   expect(owners).toEqual(["@stll/web#generate:api-types"]);
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the entry point generates the API types of the whole checkout
   const entrypoint = readFileSync(
     path.join(root, "apps/api/scripts/generate-web-api-types.ts"),
     "utf-8",

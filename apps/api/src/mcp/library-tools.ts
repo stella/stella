@@ -581,10 +581,7 @@ const handleSearchLibrary: TypedMcpToolHandler<SearchLibraryPayload> = async ({
 }) => {
   const parsed = v.safeParse(searchLibraryArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(
-      parsed.issues,
-      "Pass query to search the text, or nothing to list the books.",
-    );
+    return validationErrorResult(parsed.issues);
   }
   const chat = await requireOpenChat(context);
   if (Result.isError(chat)) {
@@ -599,10 +596,7 @@ const handleReadLibrarySection: TypedMcpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(readLibrarySectionArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(
-      parsed.issues,
-      `Pass a section_id ${SEARCH_LIBRARY_TOOL_NAME} returned.`,
-    );
+    return validationErrorResult(parsed.issues);
   }
   const chat = await requireOpenChat(context);
   if (Result.isError(chat)) {

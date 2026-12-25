@@ -32,6 +32,23 @@ import { updateDocumentProperties } from "./update-document-properties";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
+const agreementDocx = async () => {
+  const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  );
+  zip.set(
+    "word/document.xml",
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Agreement</w:t></w:r></w:p></w:body></w:document>',
+  );
+  zip.set(
+    "docProps/core.xml",
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Original title</dc:title></cp:coreProperties>',
+  );
+  return new Uint8Array(await zip.generate());
+};
+
 describe.skipIf(!enabled)("document property writes bound source reads", () => {
   let fixture: ReturnType<typeof storedDocumentConsumerFixture>;
   beforeEach(async () => {
@@ -263,25 +280,88 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
     }
   });
 
+  test("an edit that read an older version is refused and leaves the newer version as it was", async () => {
+    const source = await fixture.addDocument({
+      fileName: "document.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const store = startFakeS3();
+    store.put(
+      envBase.S3_BUCKET,
+      source.key,
+      await agreementDocx(),
+      DOCX_MIME_TYPE,
+    );
+    const saveTitle = async (title: string) =>
+      await updateDocumentProperties({
+        fieldId: source.fieldId,
+        organizationId: fixture.organizationId,
+        workspaceId: fixture.workspaceId,
+        userId: fixture.userId,
+        safeDb: fixture.safeDb,
+        scopedDb: fixture.scopedDb,
+        recordAuditEvent: fixture.recordAuditEvent,
+        values: { title },
+      });
+    const storedState = async () => ({
+      entity: await rootDb
+        .select({ currentVersionId: entities.currentVersionId })
+        .from(entities)
+        .where(eq(entities.id, source.entityId)),
+      files: await rootDb
+        .select({
+          versionId: entityVersions.id,
+          fieldId: fields.id,
+          content: fields.content,
+        })
+        .from(entityVersions)
+        .innerJoin(fields, eq(fields.entityVersionId, entityVersions.id))
+        .where(eq(entityVersions.entityId, source.entityId))
+        .orderBy(entityVersions.versionNumber, fields.id),
+    });
+    const slowRead = store.holdNext({ method: "GET", keyIncludes: source.key });
+    try {
+      const slow = saveTitle("Slow title");
+      await slowRead.reached;
+      const newer = await saveTitle("Newer title");
+      if (newer instanceof HttpStatusResponse) {
+        throw new TypeError(`Unexpected status ${newer.code}`);
+      }
+      const before = await storedState();
+      expect(before.entity).toEqual([
+        { currentVersionId: newer.entityVersionId },
+      ]);
+
+      slowRead.release();
+      const refused = await slow;
+
+      expect(refused).toBeInstanceOf(HttpStatusResponse);
+      expect(refused).toMatchObject({ code: 422 });
+      expect(await storedState()).toEqual(before);
+    } finally {
+      slowRead.release();
+      store.stop();
+    }
+  });
+
   test("a bounded OOXML source still publishes the authored properties as a new audited version", async () => {
     const source = await fixture.addDocument({
       fileName: "document.docx",
       mimeType: DOCX_MIME_TYPE,
     });
-    const zip = new ZipArchive();
-    zip.set(
-      "[Content_Types].xml",
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
-    );
-    zip.set(
-      "word/document.xml",
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Agreement</w:t></w:r></w:p></w:body></w:document>',
-    );
-    zip.set(
-      "docProps/core.xml",
-      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Original title</dc:title></cp:coreProperties>',
-    );
-    const original = new Uint8Array(await zip.generate());
+    const [sourceFile] = await rootDb
+      .select({ content: fields.content })
+      .from(fields)
+      .where(eq(fields.id, source.fieldId));
+    if (sourceFile?.content.type !== "file") {
+      throw new Error("Missing source file");
+    }
+    const scanWarnings = ["Contains macros"];
+    await rootDb
+      .update(fields)
+      .set({ content: { ...sourceFile.content, scanWarnings } })
+      .where(eq(fields.id, source.fieldId));
+    const original = await agreementDocx();
     const store = startFakeS3();
     store.put(envBase.S3_BUCKET, source.key, original, DOCX_MIME_TYPE);
     try {
@@ -313,6 +393,7 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
       if (stored?.content.type !== "file") {
         throw new Error("Missing published file");
       }
+      expect(stored.content.scanWarnings).toEqual(scanWarnings);
       const key = createFileKey({
         organizationId: fixture.organizationId,
         workspaceId: fixture.workspaceId,

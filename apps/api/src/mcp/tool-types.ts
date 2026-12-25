@@ -4,6 +4,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type * as v from "valibot";
 
+import type { RefusalInputIssues } from "@stll/agent-input";
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import type { ToolSearchPaginationOutcome } from "@stll/api-contract/search";
@@ -586,6 +587,27 @@ export type InternalToolErrorResult = {
 };
 
 /**
+ * Validation issues extracted from a Valibot parse before the tool's served
+ * schema has worded them. Carries path and reason only (plus declared schema
+ * text for cross-field `partial_check` and cursor checks) so raw validator
+ * wording cannot reach an answer by construction.
+ *
+ * `serializeToolResult` and `finalizeToolEgress` do not accept this type: the
+ * dispatch boundary that owns the tool's served input schema must word it
+ * through `wordToolResponse` / `wordToolValidationError` first.
+ */
+type InternalToolUnwordedValidationError = {
+  type: "unworded_validation";
+  issues: RefusalInputIssues;
+  extraHint?: string | undefined;
+};
+
+export type InternalToolUnwordedValidationResult = {
+  status: "error";
+  error: InternalToolUnwordedValidationError;
+};
+
+/**
  * Canonical result returned by Stella-owned tool execution. It contains domain
  * data or a typed error, never an MCP content block. The MCP boundary converts
  * this result to `CallToolResult`; internal consumers use it directly.
@@ -639,12 +661,18 @@ export type McpEgressPlan<TPayload = unknown> =
       window?: McpStructuredWindow;
     };
 
-export type McpToolResponse<TData = unknown> =
+export type WordedMcpToolResponse<TData = unknown> =
   InternalToolResult<TData> | McpEgressPlan<TData>;
 
-export type TypedMcpToolResponse<TData> =
+export type WordedTypedMcpToolResponse<TData> =
   | InternalToolResult<TData>
   | Extract<McpEgressPlan<TData>, { egress: "structured" }>;
+
+export type McpToolResponse<TData = unknown> =
+  WordedMcpToolResponse<TData> | InternalToolUnwordedValidationResult;
+
+export type TypedMcpToolResponse<TData> =
+  WordedTypedMcpToolResponse<TData> | InternalToolUnwordedValidationResult;
 
 export const isMcpEgressPlan = (
   response: McpToolResponse,

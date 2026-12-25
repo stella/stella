@@ -260,6 +260,7 @@ describe("local-only data stays in the feature's own windows", () => {
   test.each(featureCases)(
     "every %s command requires a verified caller",
     async (_id, feature) => {
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
       const manifest = await readNative("src/command_manifest.rs");
       const caller = new RegExp(`\\b_?caller: ${feature.callerType}\\b`, "u");
       for (const owner of feature.commandOwners) {
@@ -285,6 +286,7 @@ describe("local-only data stays in the feature's own windows", () => {
   );
 
   test("every local caller type is a listed local-only feature", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const source = await readNative(CALLER_OWNER);
     const callers = [
       ...source.matchAll(/pub type (\w+Caller) = LocalCaller<\w+>;/gu),

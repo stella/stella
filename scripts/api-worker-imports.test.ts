@@ -111,7 +111,7 @@ launch(
   "Staged copy of the migration entrypoint",
   "db/migrate.ts",
 );
-for (const line of [57, 269, 543]) {
+for (const line of [57, 270, 544]) {
   launch(
     `db/online-migration-registry.test.ts:${line}`,
     "Temporary checkout runs the registry generator and Git",
@@ -119,7 +119,7 @@ for (const line of [57, 269, 543]) {
   );
 }
 launch(
-  "db/online-migration-registry.test.ts:425",
+  "db/online-migration-registry.test.ts:426",
   "Temporary checkout runs the legacy revision gate",
   "/scripts/check-online-migration-legacy-revisions.ts",
 );
@@ -202,7 +202,7 @@ launch(
   "tests/helpers/body-resolution-oracle-worker.ts",
 );
 launch(
-  "tests/helpers/chat-thread-invariants.test.ts:161",
+  "tests/helpers/chat-thread-invariants.test.ts:162",
   "Generated mutation runner loads the assertion helper",
   "tests/helpers/chat-thread-invariants.ts",
 );
