@@ -1176,9 +1176,7 @@
           "team": "Zespół"
         },
         "list": {
-          "actor": "Wykonawca",
-          "dateTime": "Data i godzina",
-          "provenance": "Pochodzenie"
+          "actor": "Wykonawca"
         },
         "loading": "Wczytywanie…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Zapytaj o sprawę",
       "matterDetails": "Szczegóły sprawy",
       "membersCount": "{count, plural, one {# członek} few {# członkowie} many {# członków} other {# członków}}",
-      "nextDeadline": "Następny termin",
       "noUpcomingTasks": "Brak nadchodzących zadań",
-      "openTasks": "Otwarta agenda",
       "recentActivity": "Ostatnia aktywność",
+      "runningWorkflows": "{count, plural, one {# trwający przepływ pracy} few {# trwające przepływy pracy} many {# trwających przepływów pracy} other {# trwającego przepływu pracy}}",
       "timeAndTeam": "Czas i zespół",
       "timeThisWeek": "Czas w tym tygodniu",
-      "totalDocuments": "Łącznie dokumentów",
       "totalItems": "Elementy",
       "totalThisWeek": "Razem w tym tygodniu",
       "upcomingTasks": "Nadchodząca agenda"

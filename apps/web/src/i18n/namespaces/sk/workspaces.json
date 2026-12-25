@@ -1176,9 +1176,7 @@
           "team": "Tím"
         },
         "list": {
-          "actor": "Aktér",
-          "dateTime": "Dátum a čas",
-          "provenance": "Pôvod"
+          "actor": "Aktér"
         },
         "loading": "Načítava sa…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Spýtať sa na spis",
       "matterDetails": "Detaily spisu",
       "membersCount": "{count, plural, one {# člen} few {# členovia} other {# členov} many {# člena}}",
-      "nextDeadline": "Ďalší termín",
       "noUpcomingTasks": "Žiadne nadchádzajúce úlohy",
-      "openTasks": "Otvorená agenda",
       "recentActivity": "Nedávna aktivita",
+      "runningWorkflows": "{count, plural, one {# bežiaci pracovný postup} few {# bežiace pracovné postupy} many {# bežiaceho pracovného postupu} other {# bežiacich pracovných postupov}}",
       "timeAndTeam": "Čas a tím",
       "timeThisWeek": "Čas tento týždeň",
-      "totalDocuments": "Celkom dokumentov",
       "totalItems": "Položky",
       "totalThisWeek": "Celkom tento týždeň",
       "upcomingTasks": "Nadchádzajúca agenda"

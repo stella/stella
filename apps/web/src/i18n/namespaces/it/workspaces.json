@@ -1176,9 +1176,7 @@
           "team": "Team della pratica"
         },
         "list": {
-          "actor": "Autore",
-          "dateTime": "Data e ora",
-          "provenance": "Origine"
+          "actor": "Autore"
         },
         "loading": "Caricamento…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Chiedi della pratica",
       "matterDetails": "Dettagli della pratica",
       "membersCount": "{count, plural, one {# membro} many {# membri} other {# membri}}",
-      "nextDeadline": "Prossima scadenza",
       "noUpcomingTasks": "Nessuna attività in programma",
-      "openTasks": "Agenda aperta",
       "recentActivity": "Attività recente",
+      "runningWorkflows": "{count, plural, one {# flusso di lavoro in corso} many {# flussi di lavoro in corso} other {# flussi di lavoro in corso}}",
       "timeAndTeam": "Tempo e team",
       "timeThisWeek": "Tempo questa settimana",
-      "totalDocuments": "Documenti totali",
       "totalItems": "Elementi",
       "totalThisWeek": "Totale questa settimana",
       "upcomingTasks": "Prossimi impegni"

@@ -1176,9 +1176,7 @@
           "team": "Csapat"
         },
         "list": {
-          "actor": "Szereplő",
-          "dateTime": "Dátum és idő",
-          "provenance": "Eredet"
+          "actor": "Szereplő"
         },
         "loading": "Betöltés…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
-      "nextDeadline": "Következő határidő",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
-      "openTasks": "Nyitott agenda",
       "recentActivity": "Legutóbbi tevékenység",
+      "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",
       "timeThisWeek": "Idő ezen a héten",
-      "totalDocuments": "Összes dokumentum",
       "totalItems": "Elemek",
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"

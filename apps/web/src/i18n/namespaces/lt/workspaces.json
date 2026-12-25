@@ -1176,9 +1176,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Atlikėjas",
-          "dateTime": "Data ir laikas",
-          "provenance": "Kilmė"
+          "actor": "Atlikėjas"
         },
         "loading": "Įkeliama…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Klausti apie bylą",
       "matterDetails": "Bylos detalės",
       "membersCount": "{count, plural, one {# narys} few {# nariai} other {# narių} many {# narių}}",
-      "nextDeadline": "Kitas terminas",
       "noUpcomingTasks": "Nėra artėjančių užduočių",
-      "openTasks": "Atvira agenda",
       "recentActivity": "Naujausia veikla",
+      "runningWorkflows": "{count, plural, one {# vykdoma darbo eiga} few {# vykdomos darbo eigos} many {# vykdomos darbo eigos} other {# vykdomų darbo eigų}}",
       "timeAndTeam": "Laikas ir komanda",
       "timeThisWeek": "Laikas šią savaitę",
-      "totalDocuments": "Iš viso dokumentų",
       "totalItems": "Elementai",
       "totalThisWeek": "Viso šią savaitę",
       "upcomingTasks": "Būsima agenda"

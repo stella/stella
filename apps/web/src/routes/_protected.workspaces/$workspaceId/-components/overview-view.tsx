@@ -11,19 +11,10 @@ import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
-import { Heading } from "@stll/ui/heading";
-import {
-  CalendarClockIcon,
-  ClockIcon,
-  FolderTreeIcon,
-  PlusIcon,
-  SquareCheckIcon,
-  UploadIcon,
-  WorkflowIcon,
-} from "@stll/ui/icons";
+import { Heading, HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
+import { PlusIcon, SquareCheckIcon, UploadIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { UNKNOWN_AUTHOR_LABEL } from "@stll/ui/review-author-avatar";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import {
   Tooltip as TooltipRoot,
@@ -35,7 +26,7 @@ import { cn } from "@stll/ui/utils";
 
 import { isTerminalFlowRunStatus } from "@/components/flows/flow-meta";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { StatCard } from "@/components/overview-stat-card";
+import { OverviewFact, OverviewFacts } from "@/components/overview-facts";
 import { PersonMentionLabel } from "@/components/person-mention-label";
 import {
   QueryViewFeedback,
@@ -74,13 +65,8 @@ import {
 } from "@/lib/workspaces/queries/time-entries";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { ActivityPanel } from "@/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel";
-import {
-  OVERVIEW_STATS_GRID_CLASS,
-  OVERVIEW_VIEW_CLASS,
-} from "@/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending";
+import { OVERVIEW_VIEW_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending";
 
-import { resolveNextDeadline } from "./overview-next-deadline.logic";
-import type { NextDeadline } from "./overview-next-deadline.logic";
 import {
   isTeamWeekEmpty,
   OverviewTimeRead,
@@ -94,7 +80,7 @@ type OverviewViewProps = {
 const MAX_VISIBLE_TEAM_AVATARS = 4;
 const OVERVIEW_PANEL_CLASS = "bg-background overflow-hidden rounded-lg border";
 const TEAM_HEATMAP_GRID_CLASS =
-  "grid grid-cols-[minmax(3.5rem,1fr)_repeat(7,1.375rem)] items-center gap-x-1 px-3 sm:grid-cols-[minmax(8rem,1fr)_repeat(7,1.75rem)_2.5rem] sm:gap-x-2 sm:px-4";
+  "grid grid-cols-[minmax(3.5rem,1fr)_repeat(7,1.375rem)_2.5rem] items-center gap-x-1";
 
 // ── Helpers ───────────────────────────────────────────────
 
@@ -181,6 +167,13 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
       : 0;
   const findViewByType = (type: string) =>
     views?.find((v) => v.layout.type === type);
+  const viewLink = (view: { id: string } | undefined) =>
+    view === undefined
+      ? undefined
+      : ({
+          to: "/workspaces/$workspaceId/$viewId",
+          params: { workspaceId, viewId: view.id },
+        } as const);
 
   const createTask = useCreateTask();
   const createTaskOnce = useSingleFlight();
@@ -218,8 +211,6 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
   const tasks = data.upcomingAgenda;
   const isPast = useIsPastOrganizationDay();
-  const { label: unnamedTaskLabel } = useTaskDisplayName("");
-  const taskLabel = (name: string) => name || unnamedTaskLabel;
 
   // Anchor the calculation to the tracked local date so visibility-driven day
   // rollover updates are explicit dependencies rather than cache invalidators.
@@ -325,227 +316,119 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
         flowRunsView={flowRunsDataView}
         viewsView={viewsView}
       />
-      {/* Stats grid */}
-      <div className={OVERVIEW_STATS_GRID_CLASS}>
-        <StatCard
-          icon={<FolderTreeIcon className="size-4" />}
-          label="workspaces.overview.totalDocuments"
-          onClick={() => {
-            const view = findViewByType("filesystem");
-            if (view) {
-              detached(
-                navigate({
-                  to: "/workspaces/$workspaceId/$viewId",
-                  params: { workspaceId, viewId: view.id },
-                }),
-                "overview-view.navigate",
-              );
-            }
-          }}
-          value={getFormatter().number(data.documentCount)}
-        />
-        <StatCard
-          icon={<SquareCheckIcon className="size-4" />}
-          label="workspaces.overview.openTasks"
-          onClick={() => {
-            const view = findViewByType("kanban");
-            if (view) {
-              detached(
-                navigate({
-                  to: "/workspaces/$workspaceId/$viewId",
-                  params: { workspaceId, viewId: view.id },
-                }),
-                "overview-view.navigate",
-              );
-            }
-          }}
-          value={getFormatter().number(data.taskCount)}
-        />
-        <NextDeadlineCard
-          deadline={resolveNextDeadline(tasks, isPast)}
-          workspaceId={workspaceId}
-        />
-        {timeBillingEnabled && (
-          <StatCard
-            icon={<ClockIcon className="size-4" />}
-            label="workspaces.overview.timeThisWeek"
-            {...(currentTimeView.type === "items" &&
-            currentTimeView.refetchError === undefined
-              ? {
-                  onClick: () => {
-                    detached(
-                      navigate({
-                        to: "/workspaces/$workspaceId/timesheets",
-                        params: { workspaceId },
-                      }),
-                      "overview-view.navigate",
-                    );
-                  },
-                }
-              : {})}
-            value={
-              canReviewTimeEntries ? (
-                <OverviewTimeRead view={teamTimeSummaryView}>
-                  {(summary) => formatHours(summary.viewerTotalMinutes / 60)}
-                </OverviewTimeRead>
-              ) : (
-                <OverviewTimeRead view={timeSummaryView}>
-                  {(summary) => formatHours(summary.totalMinutes / 60)}
-                </OverviewTimeRead>
-              )
-            }
+      <OverviewFacts>
+        {hasDocuments && (
+          <OverviewFact
+            link={viewLink(findViewByType("filesystem"))}
+            text={t("workspaces.documentsCount", {
+              count: data.documentCount,
+            })}
           />
         )}
-        {workflowsEnabled && (
-          <StatCard
-            icon={<WorkflowIcon className="size-4" />}
-            label="common.workflows"
-            onClick={() => {
-              detached(
-                navigate({
-                  to: "/workspaces/$workspaceId/workflows",
-                  params: { workspaceId },
-                }),
-                "overview-view.navigate",
-              );
+        {data.taskCount > 0 && (
+          <OverviewFact
+            link={viewLink(findViewByType("kanban"))}
+            text={t("workspaces.tasksCount", { count: data.taskCount })}
+          />
+        )}
+        {workflowsEnabled && activeFlowRunCount > 0 && (
+          <OverviewFact
+            link={{
+              to: "/workspaces/$workspaceId/workflows",
+              params: { workspaceId },
             }}
-            sublabel={
-              activeFlowRunCount > 0
-                ? t("flows.runs.activeSublabel")
-                : undefined
-            }
-            value={getFormatter().number(activeFlowRunCount)}
+            text={t("workspaces.overview.runningWorkflows", {
+              count: activeFlowRunCount,
+            })}
           />
         )}
-      </div>
+      </OverviewFacts>
 
-      {/* Two-column layout: tasks + team */}
-      <div className="grid min-w-0 grid-cols-1 gap-6 @3xl:grid-cols-2">
-        {/* Upcoming tasks */}
-        <EntityActions
-          actions={[
-            {
-              label: t("tasks.newTask"),
-              icon: <EntityKindIcon kind="task" />,
-              disabled: createTaskOnce.pending,
-              onClick: () => {
-                detached(handleCreateTask(), "overview-view.create-task");
+      {!hasDocuments && (
+        <OverviewSummary>
+          {tWorkspaces("noDocuments")}
+          <div className="flex flex-wrap items-center gap-2">
+            <SharepointFirstUseImportAction
+              size="sm"
+              workspaceId={workspaceId}
+            />
+            <Button size="sm" variant="outline" onClick={openUploadPicker}>
+              <UploadIcon />
+              {tWorkspaces("uploadDocuments")}
+            </Button>
+          </div>
+        </OverviewSummary>
+      )}
+
+      <div
+        className={cn(
+          "grid min-w-0 grid-cols-1 gap-x-12 gap-y-8",
+          timeBillingEnabled && "@3xl:grid-cols-[minmax(0,1fr)_20rem]",
+        )}
+      >
+        <div className="flex min-w-0 flex-col gap-8">
+          {/* Upcoming tasks */}
+          <EntityActions
+            actions={[
+              {
+                label: t("tasks.newTask"),
+                icon: <EntityKindIcon kind="task" />,
+                disabled: createTaskOnce.pending,
+                onClick: () => {
+                  detached(handleCreateTask(), "overview-view.create-task");
+                },
               },
-            },
-          ]}
-          label={t("tasks.newTask")}
-          render={<section className="flex min-w-0 flex-col" />}
-        >
-          <OverviewSectionHeader
-            actionDisabledReason={
-              createTaskOnce.pending ? t("common.creating") : undefined
-            }
-            actionLabel={
-              tasks.length > 0 ? t("common.add") : t("tasks.newTask")
-            }
-            icon={<SquareCheckIcon />}
-            onAction={() => {
-              detached(handleCreateTask(), "overview-view.create-task");
-            }}
-            title={t("workspaces.overview.upcomingTasks")}
-          />
-          {(() => {
-            if (tasks.length > 0) {
-              return (
-                <ScrollArea className="min-h-0 flex-1 rounded-lg border">
-                  <div className="divide-y">
-                    {tasks.map((task) => (
-                      <EntityActions
-                        actions={[
-                          {
-                            label: taskLabel(task.name),
-                            icon: <SquareCheckIcon />,
-                            onClick: () =>
-                              useInspectorTabsStore.getState().openTask({
-                                taskId: task.entityId,
-                                workspaceId,
-                                label: task.name,
-                              }),
-                          },
-                          taskStatusAction(
+            ]}
+            label={t("tasks.newTask")}
+            render={<section className="flex min-w-0 flex-col" />}
+          >
+            <OverviewSectionHeader
+              actionDisabledReason={
+                createTaskOnce.pending ? t("common.creating") : undefined
+              }
+              actionLabel={
+                tasks.length > 0 ? t("common.add") : t("tasks.newTask")
+              }
+              onAction={() => {
+                detached(handleCreateTask(), "overview-view.create-task");
+              }}
+              title={t("workspaces.overview.upcomingTasks")}
+            />
+            {(() => {
+              if (tasks.length > 0) {
+                return (
+                  <ul className="flex min-w-0 flex-col">
+                    {tasks.map((task, index) => (
+                      <li key={task.entityId}>
+                        <AgendaItem
+                          isPast={isPast}
+                          size={index === 0 ? "lead" : "row"}
+                          statusAction={taskStatusAction(
                             task.entityId,
                             isTaskStatus(task.status) ? task.status : "open",
-                          ),
-                        ]}
-                        key={task.entityId}
-                        label={taskLabel(task.name)}
-                        render={
-                          <Button
-                            className="block w-full min-w-0"
-                            onClick={() =>
-                              useInspectorTabsStore.getState().openTask({
-                                taskId: task.entityId,
-                                workspaceId,
-                                label: task.name,
-                              })
-                            }
-                            variant="plain"
-                          />
-                        }
-                      >
-                        <span className="hover:bg-accent/50 flex w-full min-w-0 items-center gap-3 px-3 py-2.5">
-                          <EntityKindIcon
-                            className="size-4 shrink-0"
-                            kind="task"
-                            status={task.status}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <TruncatedText className="text-sm" render={<p />}>
-                              <TaskName name={task.name} />
-                            </TruncatedText>
-                            <span className="text-muted-foreground flex items-center gap-1 text-xs">
-                              {task.assignedTo !== null && (
-                                <PersonMentionLabel
-                                  avatarClassName="size-4 text-[7px]"
-                                  mention={{
-                                    name: task.assignedTo,
-                                    image: task.assignedToImage,
-                                    deletedAt: task.assignedToDeletedAt,
-                                  }}
-                                />
-                              )}
-                              {task.dueDate && (
-                                <>
-                                  {task.assignedTo ? " · " : ""}
-                                  {getFormatter().dateTime(
-                                    toDateTimeEpoch(task.dueDate),
-                                    {
-                                      ...DAY_AND_MONTH_FORMAT,
-                                      timeZone: "UTC",
-                                    },
-                                  )}
-                                  {isPast(task.dueDate)
-                                    ? ` · ${t("tasks.overdue")}`
-                                    : ""}
-                                </>
-                              )}
-                            </span>
-                          </div>
-                        </span>
-                      </EntityActions>
+                          )}
+                          task={task}
+                          workspaceId={workspaceId}
+                        />
+                      </li>
                     ))}
-                  </div>
-                </ScrollArea>
+                  </ul>
+                );
+              }
+              return (
+                <Heading level={3} tone="muted" variant="title">
+                  {t("workspaces.overview.noUpcomingTasks")}
+                </Heading>
               );
-            }
-            return (
-              <OverviewSummary>
-                {t("workspaces.overview.noUpcomingTasks")}
-              </OverviewSummary>
-            );
-          })()}
-        </EntityActions>
+            })()}
+          </EntityActions>
+          <ActivityPanel key={workspaceId} workspaceId={workspaceId} />
+        </div>
 
         {timeBillingEnabled && canReviewTimeEntries ? (
           <section className="flex min-w-0 flex-col">
             <OverviewSectionHeader
               actionLabel={t("common.logTime")}
-              icon={<ClockIcon />}
               onAction={() => {
                 detached(
                   navigate({
@@ -560,38 +443,32 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
             <OverviewTimeRead view={teamTimeSummaryView}>
               {(summary) =>
                 isTeamWeekEmpty(summary) ? (
-                  <OverviewSummary>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="overlap-stack">
-                        {teamHeatmap
-                          .slice(0, MAX_VISIBLE_TEAM_AVATARS)
-                          .map((member) => (
-                            <TooltipRoot key={member.userId}>
-                              <TooltipTrigger
-                                render={
-                                  <UserIdentityAvatar
-                                    image={member.image}
-                                    name={member.name}
-                                  />
-                                }
-                              />
-                              <TooltipPopup>{member.name}</TooltipPopup>
-                            </TooltipRoot>
-                          ))}
-                      </div>
-                      {t("workspaces.overview.membersCount", {
-                        count: teamHeatmap.length,
-                      })}
+                  <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
+                    <div className="overlap-stack">
+                      {teamHeatmap
+                        .slice(0, MAX_VISIBLE_TEAM_AVATARS)
+                        .map((member) => (
+                          <TooltipRoot key={member.userId}>
+                            <TooltipTrigger
+                              render={
+                                <UserIdentityAvatar
+                                  image={member.image}
+                                  name={member.name}
+                                />
+                              }
+                            />
+                            <TooltipPopup>{member.name}</TooltipPopup>
+                          </TooltipRoot>
+                        ))}
                     </div>
-                    <span className="tabular-nums">{formatHours(0)}</span>
-                  </OverviewSummary>
+                    {t("workspaces.overview.membersCount", {
+                      count: teamHeatmap.length,
+                    })}
+                  </div>
                 ) : (
-                  <div className={cn(OVERVIEW_PANEL_CLASS, "flex-1")}>
+                  <div className={"min-w-0"}>
                     <div
-                      className={cn(
-                        TEAM_HEATMAP_GRID_CLASS,
-                        "min-h-12 border-b py-2",
-                      )}
+                      className={cn(TEAM_HEATMAP_GRID_CLASS, "border-b pb-2")}
                     >
                       <span />
                       {Array.from({ length: 7 }, (_, i) => (
@@ -602,7 +479,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                           {getLocaleDayLabel(i, firstWeekday)}
                         </span>
                       ))}
-                      <span className="hidden sm:block" />
+                      <span />
                     </div>
                     <div className="divide-y">
                       {(() => {
@@ -618,10 +495,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
                           return (
                             <div
-                              className={cn(
-                                TEAM_HEATMAP_GRID_CLASS,
-                                "min-h-14 py-2.5",
-                              )}
+                              className={cn(TEAM_HEATMAP_GRID_CLASS, "py-2")}
                               key={member.userId}
                             >
                               <UserIdentity
@@ -656,7 +530,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                                 if (hours === 0) {
                                   return (
                                     <div
-                                      className="flex size-6 items-center justify-center sm:size-7"
+                                      className="flex size-6 items-center justify-center"
                                       // oxlint-disable-next-line react/no-array-index-key -- daily is a fixed 7-slot week array.
                                       key={dayIdx}
                                     >
@@ -667,7 +541,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
                                 return (
                                   <div
-                                    className="flex size-6 items-center justify-center sm:size-7"
+                                    className="flex size-6 items-center justify-center"
                                     // oxlint-disable-next-line react/no-array-index-key -- daily is a fixed 7-slot week array.
                                     key={dayIdx}
                                   >
@@ -679,7 +553,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                                               render={
                                                 <Button
                                                   aria-label={`${member.name}, ${dayLabel}: ${formatHours(hours)}`}
-                                                  className="inline-flex size-6 items-center justify-center sm:size-7"
+                                                  className="inline-flex size-6 items-center justify-center"
                                                   variant="plain"
                                                 />
                                               }
@@ -705,7 +579,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                                   </div>
                                 );
                               })}
-                              <span className="text-muted-foreground hidden text-end text-xs tabular-nums sm:block">
+                              <span className="text-muted-foreground text-end text-xs tabular-nums">
                                 {total > 0 ? formatHours(total) : ""}
                               </span>
                             </div>
@@ -713,24 +587,13 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                         });
                       })()}
                     </div>
-                    <div className="border-t px-4 py-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-muted-foreground text-xs">
-                          {t("workspaces.overview.totalThisWeek")}
-                        </span>
-                        <span className="text-sm font-medium tabular-nums">
-                          {totalTeamHoursThisWeek > 0
-                            ? formatHours(totalTeamHoursThisWeek)
-                            : ""}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between">
-                        <span className="text-muted-foreground text-xs">
-                          {t("workspaces.overview.membersCount", {
-                            count: teamHeatmap.length,
-                          })}
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-3 border-t pt-2.5">
+                      <span className="text-muted-foreground text-xs">
+                        {t("workspaces.overview.totalThisWeek")}
+                      </span>
+                      <span className="text-sm font-medium tabular-nums">
+                        {formatHours(totalTeamHoursThisWeek)}
+                      </span>
                     </div>
                   </div>
                 )
@@ -743,7 +606,6 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
             <section className="flex min-w-0 flex-col">
               <OverviewSectionHeader
                 actionLabel={t("common.logTime")}
-                icon={<ClockIcon />}
                 onAction={() => {
                   detached(
                     navigate({
@@ -755,17 +617,9 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                 }}
                 title={t("workspaces.overview.timeThisWeek")}
               />
-              <div
-                className={cn(
-                  OVERVIEW_PANEL_CLASS,
-                  "flex flex-1 items-center justify-between gap-3 px-4 py-6",
-                )}
-              >
+              <div className="flex items-baseline justify-between gap-3">
                 <div>
-                  <p className="text-muted-foreground text-xs">
-                    {t("workspaces.overview.totalThisWeek")}
-                  </p>
-                  <div className="mt-1 text-2xl font-semibold tabular-nums">
+                  <div className="text-2xl font-light tracking-tight tabular-nums">
                     <OverviewTimeRead view={timeSummaryView}>
                       {(summary) => formatHours(summary.totalMinutes / 60)}
                     </OverviewTimeRead>
@@ -780,24 +634,6 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
           )
         )}
       </div>
-
-      {!hasDocuments && (
-        <OverviewSummary>
-          {tWorkspaces("noDocuments")}
-          <div className="flex flex-wrap items-center gap-2">
-            <SharepointFirstUseImportAction
-              size="sm"
-              workspaceId={workspaceId}
-            />
-            <Button size="sm" variant="outline" onClick={openUploadPicker}>
-              <UploadIcon />
-              {tWorkspaces("uploadDocuments")}
-            </Button>
-          </div>
-        </OverviewSummary>
-      )}
-
-      <ActivityPanel key={workspaceId} workspaceId={workspaceId} />
     </div>
   );
 };
@@ -835,7 +671,6 @@ const OverviewSummary = ({ children }: { children: React.ReactNode }) => (
 );
 
 type OverviewSectionHeaderProps = {
-  icon: React.ReactNode;
   title: string;
   actionLabel: string;
   actionDisabledReason?: string | undefined;
@@ -844,19 +679,15 @@ type OverviewSectionHeaderProps = {
 
 /** One header anatomy for every overview panel so side-by-side panels line up. */
 const OverviewSectionHeader = ({
-  icon,
   title,
   actionLabel,
   actionDisabledReason,
   onAction,
 }: OverviewSectionHeaderProps) => (
-  <div className="mb-3 flex h-7 items-center justify-between gap-3">
-    <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
-      {icon}
-      <Heading className="min-w-0" level={2} tone="muted" variant="label">
-        <TruncatedText>{title}</TruncatedText>
-      </Heading>
-    </div>
+  <div className="mb-2 flex h-7 items-center justify-between gap-3">
+    <Heading className="min-w-0" level={2} variant="label">
+      <TruncatedText>{title}</TruncatedText>
+    </Heading>
     <Button
       className="h-7 shrink-0"
       disabled={actionDisabledReason !== undefined}
@@ -871,49 +702,93 @@ const OverviewSectionHeader = ({
   </div>
 );
 
-type NextDeadlineCardProps = {
-  deadline: NextDeadline<{ entityId: string; name: string }>;
+type AgendaTask = {
+  assignedTo: string | null;
+  assignedToDeletedAt: string | null;
+  assignedToImage: string | null;
+  dueDate: string | null;
+  entityId: string;
+  name: string;
+};
+
+type AgendaItemProps = {
+  isPast: (date: string) => boolean;
+  /** The agenda is ordered by deadline, so its first item leads the page. */
+  size: "lead" | "row";
+  statusAction: ReturnType<ReturnType<typeof useTaskStatusAction>>;
+  task: AgendaTask;
   workspaceId: string;
 };
 
-const NextDeadlineCard = ({ deadline, workspaceId }: NextDeadlineCardProps) => {
+const AgendaItem = ({
+  isPast,
+  size,
+  statusAction,
+  task,
+  workspaceId,
+}: AgendaItemProps) => {
   const t = useTranslations();
-  const icon = <CalendarClockIcon className="size-4" />;
-  if (deadline.type === "none") {
-    return (
-      <StatCard
-        icon={icon}
-        label="workspaces.overview.nextDeadline"
-        value="—"
-      />
-    );
-  }
-  const { task } = deadline;
-  const date = getFormatter().dateTime(toDateTimeEpoch(deadline.dueDate), {
-    ...DAY_AND_MONTH_FORMAT,
-    timeZone: "UTC",
-  });
+  const { label } = useTaskDisplayName(task.name);
+  const open = () =>
+    useInspectorTabsStore.getState().openTask({
+      taskId: task.entityId,
+      workspaceId,
+      label: task.name,
+    });
+  const isLead = size === "lead";
+  const isOverdue = task.dueDate !== null && isPast(task.dueDate);
   return (
-    <StatCard
-      icon={icon}
-      label="workspaces.overview.nextDeadline"
-      onClick={() =>
-        useInspectorTabsStore.getState().openTask({
-          taskId: task.entityId,
-          workspaceId,
-          label: task.name,
-        })
+    <EntityActions
+      actions={[
+        { label, icon: <SquareCheckIcon />, onClick: open },
+        statusAction,
+      ]}
+      label={label}
+      render={
+        <Button
+          className="block w-full min-w-0"
+          onClick={open}
+          variant="plain"
+        />
       }
-      sublabel={<TaskName name={task.name} />}
-      value={
-        deadline.type === "overdue" ? (
-          <span className="text-destructive">
-            {t("tasks.overdue")} · {date}
-          </span>
-        ) : (
-          date
-        )
-      }
-    />
+    >
+      <span
+        className={cn(
+          "hover:bg-accent/50 -mx-2 flex min-w-0 gap-3 rounded-md px-2",
+          isLead ? "mb-2 flex-col gap-1 py-1" : "items-center py-2",
+        )}
+      >
+        <TruncatedText
+          className={cn(
+            "min-w-0",
+            isLead ? HEADING_VARIANT_CLASS_NAMES.title : "flex-1 text-sm",
+          )}
+          render={<span />}
+        >
+          <TaskName name={task.name} />
+        </TruncatedText>
+        <span className="text-muted-foreground flex shrink-0 items-center gap-x-3 text-sm">
+          {task.dueDate !== null && (
+            <span className={cn(isOverdue && "text-destructive")}>
+              {getFormatter().dateTime(toDateTimeEpoch(task.dueDate), {
+                ...DAY_AND_MONTH_FORMAT,
+                timeZone: "UTC",
+              })}
+              {isOverdue && ` · ${t("tasks.overdue")}`}
+            </span>
+          )}
+          {task.assignedTo !== null && (
+            <PersonMentionLabel
+              avatarClassName="size-4 text-[7px]"
+              mention={{
+                name: task.assignedTo,
+                image: task.assignedToImage,
+                deletedAt: task.assignedToDeletedAt,
+              }}
+            />
+          )}
+        </span>
+      </span>
+    </EntityActions>
   );
 };

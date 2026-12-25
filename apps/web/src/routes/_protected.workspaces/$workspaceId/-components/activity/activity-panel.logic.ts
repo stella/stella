@@ -376,19 +376,6 @@ export const groupActivityItems = (
   return groups;
 };
 
-export const expandActivityGroupsForList = (
-  groups: ActivityGroup[],
-): ActivityGroup[] =>
-  groups.flatMap((group) =>
-    group.type === "automation_run"
-      ? group.items.map((item) => ({
-          id: `item:${item.id}`,
-          items: [item],
-          type: "single" as const,
-        }))
-      : [group],
-  );
-
 export const toSingleActivityGroup = (
   item: MatterActivityItem,
 ): ActivityGroup => ({

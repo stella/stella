@@ -1,41 +1,29 @@
-import {
-  CalendarClockIcon,
-  FolderTreeIcon,
-  SquareCheckIcon,
-} from "@stll/ui/icons";
+import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 
-import { StatCardPending } from "@/components/overview-stat-card.pending";
+import { OverviewFactsPending } from "@/components/overview-facts.pending";
 
 /** The overview's page: its own scroll column, sized to the view's body. */
 export const OVERVIEW_VIEW_CLASS =
-  "@container flex flex-1 flex-col gap-6 overflow-y-auto p-4 tabular-nums sm:p-6";
-
-/** The row of stat cards at the top of the overview. */
-export const OVERVIEW_STATS_GRID_CLASS =
-  "grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4";
+  "@container flex flex-1 flex-col gap-8 overflow-y-auto px-4 py-6 tabular-nums sm:px-8 sm:py-8";
 
 /**
- * The overview before its data: the page's column and the stat cards every
- * matter has (documents, open tasks, next deadline) with bars where their
- * numbers go. The cards a feature or a permission adds, and the panels below,
- * depend on reads still in flight, so they are not drawn until they load:
- * they join after the cards, and nothing above them moves.
+ * The overview before its data: the line of facts and the agenda's leading
+ * line. What stands below depends on reads still in flight, so it joins once
+ * they load and nothing above it moves.
  */
 export const OverviewViewPending = () => (
   <div aria-hidden="true" className={OVERVIEW_VIEW_CLASS}>
-    <div className={OVERVIEW_STATS_GRID_CLASS}>
-      <StatCardPending
-        icon={<FolderTreeIcon className="size-4" />}
-        label="workspaces.overview.totalDocuments"
-      />
-      <StatCardPending
-        icon={<SquareCheckIcon className="size-4" />}
-        label="workspaces.overview.openTasks"
-      />
-      <StatCardPending
-        icon={<CalendarClockIcon className="size-4" />}
-        label="workspaces.overview.nextDeadline"
-      />
+    <OverviewFactsPending />
+    <div>
+      <div className="mb-2 flex h-7 items-center">
+        <Heading level={2} variant="label">
+          <FaceLabelPending className="w-28" />
+        </Heading>
+      </div>
+      <Heading level={3} variant="title">
+        <FaceLabelPending className="w-64" />
+      </Heading>
     </div>
   </div>
 );

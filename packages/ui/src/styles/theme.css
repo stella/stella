@@ -1679,17 +1679,6 @@
   }
 }
 
-/* An activity timeline line stops 4px short of its 28px marker (10px from
- * the entry's top), so the gap shows the panel behind on any surface. */
-@utility timeline-marker-cutout {
-  mask-image: linear-gradient(
-    to bottom,
-    black 6px,
-    transparent 6px 42px,
-    black 42px
-  );
-}
-
 /* The connector between two outcome tiles stops 2px short of the 20px badge
  * centred on it, so the gap shows the page behind on any surface. */
 @utility outcome-connector-cutout {

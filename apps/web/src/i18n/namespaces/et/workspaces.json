@@ -1176,9 +1176,7 @@
           "team": "Meeskond"
         },
         "list": {
-          "actor": "Täitja",
-          "dateTime": "Kuupäev ja kellaaeg",
-          "provenance": "Päritolu"
+          "actor": "Täitja"
         },
         "loading": "Laadimine…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Küsi toimiku kohta",
       "matterDetails": "Toimiku detailid",
       "membersCount": "{count, plural, one {# liige} other {# liiget}}",
-      "nextDeadline": "Järgmine tähtaeg",
       "noUpcomingTasks": "Tulevasi ülesandeid pole",
-      "openTasks": "Avatud agenda",
       "recentActivity": "Viimane tegevus",
+      "runningWorkflows": "{count, plural, one {# käimasolev töövoog} other {# käimasolevat töövoogu}}",
       "timeAndTeam": "Aeg ja meeskond",
       "timeThisWeek": "Aeg sel nädalal",
-      "totalDocuments": "Dokumente kokku",
       "totalItems": "Elemendid",
       "totalThisWeek": "Kokku sel nädalal",
       "upcomingTasks": "Tulevane agenda"

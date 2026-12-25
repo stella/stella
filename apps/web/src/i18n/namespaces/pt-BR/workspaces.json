@@ -1176,9 +1176,7 @@
           "team": "Equipe"
         },
         "list": {
-          "actor": "Ator",
-          "dateTime": "Data e hora",
-          "provenance": "Origem"
+          "actor": "Ator"
         },
         "loading": "Carregando…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Perguntar sobre o caso",
       "matterDetails": "Detalhes do caso",
       "membersCount": "{count, plural, one {# membro} many {# membros} other {# membros}}",
-      "nextDeadline": "Próximo prazo",
       "noUpcomingTasks": "Nenhuma tarefa prevista",
-      "openTasks": "Agenda aberta",
       "recentActivity": "Atividade recente",
+      "runningWorkflows": "{count, plural, one {# fluxo de trabalho em andamento} many {# fluxos de trabalho em andamento} other {# fluxos de trabalho em andamento}}",
       "timeAndTeam": "Tempo e equipe",
       "timeThisWeek": "Tempo esta semana",
-      "totalDocuments": "Total de documentos",
       "totalItems": "Itens",
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"

@@ -1176,9 +1176,7 @@
           "team": "Matter team"
         },
         "list": {
-          "actor": "Actor",
-          "dateTime": "Date and time",
-          "provenance": "Origin"
+          "actor": "Actor"
         },
         "loading": "Loading…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Ask about this matter",
       "matterDetails": "Matter details",
       "membersCount": "{count, plural, one {# member} other {# members}}",
-      "nextDeadline": "Next deadline",
       "noUpcomingTasks": "No upcoming tasks",
-      "openTasks": "Open agenda",
       "recentActivity": "Recent activity",
+      "runningWorkflows": "{count, plural, one {# workflow running} other {# workflows running}}",
       "timeAndTeam": "Time & Team",
       "timeThisWeek": "Time this week",
-      "totalDocuments": "Total documents",
       "totalItems": "Items",
       "totalThisWeek": "Total this week",
       "upcomingTasks": "Upcoming agenda"

@@ -1176,9 +1176,7 @@
           "team": "Équipe"
         },
         "list": {
-          "actor": "Acteur",
-          "dateTime": "Date et heure",
-          "provenance": "Origine"
+          "actor": "Acteur"
         },
         "loading": "Chargement…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Poser une question sur le dossier",
       "matterDetails": "Détails du dossier",
       "membersCount": "{count, plural, one {# membre} other {# membres} many {# membres}}",
-      "nextDeadline": "Prochain délai",
       "noUpcomingTasks": "Aucune tâche à venir",
-      "openTasks": "Agenda ouvert",
       "recentActivity": "Activité récente",
+      "runningWorkflows": "{count, plural, one {# flux de travail en cours} many {# flux de travail en cours} other {# flux de travail en cours}}",
       "timeAndTeam": "Temps & Équipe",
       "timeThisWeek": "Temps cette semaine",
-      "totalDocuments": "Total des documents",
       "totalItems": "Éléments",
       "totalThisWeek": "Total cette semaine",
       "upcomingTasks": "Agenda à venir"

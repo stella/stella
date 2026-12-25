@@ -1176,9 +1176,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Veicējs",
-          "dateTime": "Datums un laiks",
-          "provenance": "Izcelsme"
+          "actor": "Veicējs"
         },
         "loading": "Ielādē…",
         "provenance": {
@@ -1232,13 +1230,11 @@
       "askAboutMatter": "Jautāt par lietu",
       "matterDetails": "Lietas detaļas",
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
-      "nextDeadline": "Nākamais termiņš",
       "noUpcomingTasks": "Nav gaidāmu uzdevumu",
-      "openTasks": "Atvērta agenda",
       "recentActivity": "Pēdējā aktivitāte",
+      "runningWorkflows": "{count, plural, zero {# aktīvu darbplūsmu} one {# aktīva darbplūsma} other {# aktīvas darbplūsmas}}",
       "timeAndTeam": "Laiks un komanda",
       "timeThisWeek": "Laiks šonedēļ",
-      "totalDocuments": "Dokumenti kopā",
       "totalItems": "Vienumi",
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"
