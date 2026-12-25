@@ -16,6 +16,7 @@ const tags = {
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
   billingVisibility: "@core-billing-visibility",
+  firmIdentity: "@core-firm-identity",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -39,6 +40,7 @@ export const accessArea = {
       queues: ["account-exports", "organization-data-exports"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
+    [tags.firmIdentity]: { screens: ["/settings/organization/audit-logs"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
   },
   required: {
@@ -133,6 +135,21 @@ export const accessArea = {
       "organization-members",
       "navigation",
     ],
+    [tags.firmIdentity]: [
+      "set-handle",
+      "set-jurisdictions",
+      "navigation",
+      "org-settings",
+      "set-letterhead",
+      "create-blank-document",
+      "entity",
+      "download",
+      "remove-letterhead",
+      "navigation",
+      "entity",
+      "download",
+      "navigation",
+    ],
   },
   writes: {
     activate: {
@@ -205,6 +222,35 @@ export const accessArea = {
     "set-billing-access": {
       pattern: /^PUT \/v1\/organization-settings\/members\/[^/]+\/billing$/u,
       domain: "organization-settings",
+    },
+    "set-handle": {
+      pattern: /^POST \/v1\/organizations\/slug$/u,
+      domain: "organizations",
+    },
+    "set-jurisdictions": {
+      pattern: /^POST \/v1\/organization-settings\/practice-jurisdictions$/u,
+      domain: "organization-settings",
+    },
+    "set-letterhead": {
+      pattern: /^POST \/v1\/organization-settings\/letterhead$/u,
+      domain: "organization-settings",
+    },
+    "remove-letterhead": {
+      pattern: /^DELETE \/v1\/organization-settings\/letterhead$/u,
+      domain: "organization-settings",
+    },
+    "create-blank-document": {
+      pattern: /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/blank-document$/u,
+      domain: "entities",
+      creates: {
+        target: "entityId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/blank-document",
+            "put"
+          >,
+        ),
+      },
     },
     "create-group": {
       pattern: /^POST \/v1\/organization-settings\/groups$/u,
