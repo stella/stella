@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use super::journal::{Recorded, SharedJournal};
+use super::journal::{AccountReports, Recorded, SharedJournal};
 use crate::runner_protocol::{
   ApprovalKind, CompletionRunStart, DesktopMessage, FolderDiff, FolderDiffOutcome,
   FolderDiffed, FolderRestore, FolderRestoreOutcome, FolderRestored, Harness,
@@ -31,20 +31,20 @@ pub(crate) type Forwarded = Result<(), NotForwarded>;
 /// again without touching the folder.
 pub(crate) struct FolderAnswer {
   restore_id: String,
-  journal: Arc<SharedJournal>,
+  reports: AccountReports,
 }
 
 impl FolderAnswer {
-  pub(crate) fn new(restore_id: String, journal: Arc<SharedJournal>) -> Self {
+  pub(crate) fn new(restore_id: String, reports: AccountReports) -> Self {
     Self {
       restore_id,
-      journal,
+      reports,
     }
   }
 
   pub(crate) fn send(self, outcome: FolderRestoreOutcome) {
     self
-      .journal
+      .reports
       .send_unsequenced(DesktopMessage::FolderRestored(FolderRestored {
         restore_id: self.restore_id,
         outcome,
@@ -55,14 +55,14 @@ impl FolderAnswer {
 /// Sends the one `folder.diffed` answer to a `folder.diff` command.
 pub(crate) struct FolderDiffAnswer {
   request_id: String,
-  journal: Arc<SharedJournal>,
+  reports: AccountReports,
 }
 
 impl FolderDiffAnswer {
-  pub(crate) fn new(request_id: String, journal: Arc<SharedJournal>) -> Self {
+  pub(crate) fn new(request_id: String, reports: AccountReports) -> Self {
     Self {
       request_id,
-      journal,
+      reports,
     }
   }
 
@@ -72,7 +72,7 @@ impl FolderDiffAnswer {
     changed_file_count: Option<u32>,
   ) {
     self
-      .journal
+      .reports
       .send_unsequenced(DesktopMessage::FolderDiffed(FolderDiffed {
         request_id: self.request_id,
         outcome,

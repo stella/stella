@@ -551,6 +551,10 @@
       "scripts/render-web-build-args.sh"
     ],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
+    "scripts/request-wait-census.test.ts": [
+      "apps/api/src/**",
+      "apps/web/src/**"
+    ],
     "scripts/require-hook-deps.test.ts": ["**"],
     "scripts/require-json-import-attribute.test.ts": ["**"],
     "scripts/resolution-ranges.test.ts": ["**"],

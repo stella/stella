@@ -1,9 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const RUN_POLL_INTERVAL_MS = 2000;
 
@@ -52,13 +55,23 @@ const fetchDocumentTranslationPreparation = async (
 export const documentTranslationPreparationOptions = (
   ref: DocumentTranslationPreparationRef,
 ) =>
-  queryOptions({
-    queryKey: documentTranslationPreparationKeys.detail(ref),
-    queryFn: async ({ signal }) =>
-      await fetchDocumentTranslationPreparation(ref, signal),
-    retry: shouldRetryAPIRequest,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentTranslationPreparationKeys.detail(ref),
+      queryFn: async ({ signal }) =>
+        await fetchDocumentTranslationPreparation(ref, signal),
+      retry: shouldRetryAPIRequest,
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId: ref.workspaceId },
+    },
+  );
 
 type DocumentTranslationRunRef = {
   workspaceId: string;
@@ -115,23 +128,27 @@ export const isDocumentTranslationRunActive = (
 };
 
 export const documentTranslationRunOptions = (ref: DocumentTranslationRunRef) =>
-  queryOptions({
-    queryKey: documentTranslationRunKeys.detail(ref),
-    queryFn: async ({ signal }) =>
-      await fetchDocumentTranslationRun(ref, signal),
-    retry: shouldRetryAPIRequest,
-    staleTime: 0,
-    refetchInterval: (query) => {
-      const status = query.state.data?.run.status;
-      if (status !== undefined) {
-        return runPollInterval(status);
-      }
-      return query.state.error !== null &&
-        shouldRetryAPIRequest(1, query.state.error)
-        ? RUN_POLL_INTERVAL_MS
-        : false;
-    },
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentTranslationRunKeys.detail(ref),
+      queryFn: async ({ signal }) =>
+        await fetchDocumentTranslationRun(ref, signal),
+      retry: shouldRetryAPIRequest,
+      staleTime: 0,
+      refetchInterval: (query) => {
+        const status = query.state.data?.run.status;
+        if (status !== undefined) {
+          return runPollInterval(status);
+        }
+        return query.state.error !== null &&
+          shouldRetryAPIRequest(1, query.state.error)
+          ? RUN_POLL_INTERVAL_MS
+          : false;
+      },
+    }),
+    // Only the run's own row is read: polled while it works, final after that.
+    { type: "independent" },
+  );
 
 const runPollInterval = (
   status: DocumentTranslationRunStatus,

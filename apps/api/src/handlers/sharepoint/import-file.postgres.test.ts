@@ -58,6 +58,7 @@ import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import {
   createTestIds,
   setupRlsTestData,
@@ -162,6 +163,7 @@ const importItem = async (
 ) =>
   (
     await importSharepointFile({
+      budget: testRequestBudget(),
       graphAccess,
       ref: { driveId: DRIVE_ID, itemId },
       target: {
@@ -863,6 +865,7 @@ describe.skipIf(!runPostgresTests)(
             ) =>
               (
                 await importSharepointFile({
+                  budget: testRequestBudget(),
                   graphAccess,
                   ref: { driveId: DRIVE_ID, itemId },
                   target: gatedTarget(session, matter, recorder),
@@ -1016,6 +1019,7 @@ describe.skipIf(!runPostgresTests)(
                   const entityId = entityIdOf(
                     (
                       await importSharepointFile({
+                        budget: testRequestBudget(),
                         graphAccess,
                         ref,
                         target: {

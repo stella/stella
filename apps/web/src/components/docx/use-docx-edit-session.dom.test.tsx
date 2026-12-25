@@ -546,7 +546,7 @@ test.each([true, false])(
       server.sessionRef.current ?? panic("The editor did not render");
     act(() => current().handleLockedEditAttempt());
     await waitFor(() => expect(server.onClose).toHaveBeenCalledTimes(1));
-    expect(current().state.status).toBe("idle");
+    await waitFor(() => expect(current().state.status).toBe("idle"));
     expect(read).toHaveBeenCalledTimes(1);
     expect(server.finalizedRequests).toHaveLength(
       resumedFromCheckpoint ? 0 : 1,

@@ -945,6 +945,12 @@
       "knowhowGroupNameTaken": "Ya existe un grupo con este nombre.",
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
+      "lawSuggestions": {
+        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Para ello se usa la clave de IA propia de tu organización.",
+        "title": "Sugerencias cuando cambia la ley",
+        "unavailable": "Añade primero la clave de IA propia de tu organización.",
+        "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
+      },
       "localRuns": {
         "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
         "title": "Permisos del chat",

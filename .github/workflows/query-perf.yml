@@ -98,7 +98,7 @@ jobs:
         timeout-minutes: 6
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
-          POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+          POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry
