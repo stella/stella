@@ -1066,15 +1066,15 @@ const selectDocumentRooms = async (
       docxCheckpointFileId: folioCollabRooms.docxCheckpointFileId,
       yjsSnapshotFileId: folioCollabRooms.yjsSnapshotFileId,
       yjsSnapshotRevision: folioCollabRooms.yjsSnapshotRevision,
-      active: sql<boolean>`COALESCE(${folioCollabRooms.lastActivityAt} > now() - (${FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS} * interval '1 millisecond'), false)`,
+      native: sql<boolean>`${folioCollabRooms.authorityTerm} > 0`,
+      // Someone who has only joined claimed the room and stored nothing yet.
+      active: sql<boolean>`COALESCE(GREATEST(${folioCollabRooms.lastActivityAt}, ${folioCollabRooms.seedClaimedAt}) > now() - (${FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS} * interval '1 millisecond'), false)`,
     })
     .from(folioCollabRooms)
     .where(
       and(
         eq(folioCollabRooms.workspaceId, workspaceId),
         eq(folioCollabRooms.entityId, entityId),
-        // A native record log stays bound to its source version.
-        eq(folioCollabRooms.authorityTerm, 0),
       ),
     )
     .limit(LIMITS.propertiesCount);
@@ -1163,6 +1163,10 @@ export const decideFolioCollabRoomsOnReplace = ({
       if (blocks) {
         return { type: "editing" };
       }
+      continue;
+    }
+    // A native record log stays bound to its source version.
+    if (room.native) {
       continue;
     }
     const unchanged = saved.find(

@@ -340,8 +340,8 @@ test("the checkpoint becomes the current version, and the room goes on from it",
 /** The room's edited state, stored after the version it edits was saved. */
 const leaveUnsavedText = async ({ roomId, workspaceId }: Room) => {
   const editedState = new TextEncoder().encode("edited together");
-  // The room reads the database clock.
-  const storedAt = sql`now()`;
+  // Nobody has been in the room for an hour, by the database clock it reads.
+  const storedAt = sql`now() - interval '1 hour'`;
   const fileId = createSafeId<"userFile">();
   store.put(
     envBase.S3_BUCKET,
@@ -367,6 +367,7 @@ const leaveUnsavedText = async ({ roomId, workspaceId }: Room) => {
       yjsSnapshotUpdatedAt: storedAt,
     })
     .where(eq(folioCollabRooms.id, roomId));
+  return sha256Hex(editedState);
 };
 
 const readRoom = async ({ roomId }: Room) => {
@@ -417,6 +418,7 @@ describe("restoring an older version of a document edited together", () => {
   test.each([
     {
       room: "someone is in",
+      refusal: { retryable: true },
       prepare: async ({ roomId }: Room) => {
         await testDb
           .update(folioCollabRooms)
@@ -424,32 +426,82 @@ describe("restoring an older version of a document edited together", () => {
           .where(eq(folioCollabRooms.id, roomId));
       },
     },
-    { room: "with unsaved text", prepare: leaveUnsavedText },
-  ])("a room $room refuses it and can still save", async ({ prepare }) => {
+    {
+      room: "someone has just joined",
+      refusal: { retryable: true },
+      prepare: async ({ roomId }: Room) => {
+        await testDb
+          .update(folioCollabRooms)
+          .set({
+            seedClaimedAt: sql`now()`,
+            seedClaimedBy: ids.userA1,
+            seedState: "claimed",
+          })
+          .where(eq(folioCollabRooms.id, roomId));
+      },
+    },
+    {
+      room: "with unsaved text",
+      refusal: {
+        message: "The shared edit of this document has unsaved changes.",
+      },
+      prepare: leaveUnsavedText,
+    },
+  ])(
+    "a room $room refuses it and can still save",
+    async ({ prepare, refusal }) => {
+      const room = await openRoom();
+      await publish(room, Bun.randomUUIDv7());
+      await saveCheckpoint(room, laterBytes);
+      await prepare(room);
+      const before = {
+        document: await readDocument(room),
+        room: await readRoom(room),
+      };
+
+      expect(await restore(room, room.versionId)).toMatchObject({
+        code: 409,
+        response: { code: "edit_session_open", ...refusal },
+      });
+
+      expect({
+        document: await readDocument(room),
+        room: await readRoom(room),
+      }).toEqual(before);
+      expect(
+        await publish(room, Bun.randomUUIDv7(), {
+          expectedGeneration: before.room.generation,
+          expectedSha256Hex: sha256Hex(laterBytes),
+        }),
+      ).toMatchObject({ versionNumber: 3 });
+    },
+  );
+
+  test("a save that changes nothing in the file lets the version be restored", async () => {
     const room = await openRoom();
     await publish(room, Bun.randomUUIDv7());
-    await saveCheckpoint(room, laterBytes);
-    await prepare(room);
-    const before = {
-      document: await readDocument(room),
-      room: await readRoom(room),
-    };
-
-    expect(await restore(room, room.versionId)).toMatchObject({
-      code: 409,
-      response: { code: "edit_session_open" },
+    const snapshotSha256Hex = await leaveUnsavedText(room);
+    await saveCheckpoint(room, checkpointBytes);
+    await testDb
+      .update(folioCollabRooms)
+      .set({ docxCheckpointSnapshotSha256Hex: snapshotSha256Hex })
+      .where(eq(folioCollabRooms.id, room.roomId));
+    expect(await publish(room, Bun.randomUUIDv7())).toMatchObject({
+      idempotent: true,
+      versionNumber: 2,
     });
 
-    expect({
-      document: await readDocument(room),
-      room: await readRoom(room),
-    }).toEqual(before);
-    expect(
-      await publish(room, Bun.randomUUIDv7(), {
-        expectedGeneration: before.room.generation,
-        expectedSha256Hex: sha256Hex(laterBytes),
-      }),
-    ).toMatchObject({ versionNumber: 3 });
+    expect(await restore(room, room.versionId)).toMatchObject({
+      versionNumber: 3,
+    });
+
+    expect(await readRoom(room)).toMatchObject({
+      baseVersionId: (await readDocument(room)).current,
+      generation: GENERATION + 1,
+      savedSnapshotCut: null,
+      seedState: "empty",
+      yjsSnapshotUpdatedAt: null,
+    });
   });
 
   test("a room already left behind an older version stays as it is", async () => {
@@ -458,7 +510,14 @@ describe("restoring an older version of a document edited together", () => {
     await leaveUnsavedText(room);
     await testDb
       .update(folioCollabRooms)
-      .set({ baseVersionId: room.versionId })
+      .set({
+        baseVersionId: room.versionId,
+        // Its last save held other text than it holds now.
+        savedSnapshotCut: {
+          versionId: room.versionId,
+          sha256Hex: sha256Hex(checkpointBytes),
+        },
+      })
       .where(eq(folioCollabRooms.id, room.roomId));
     const before = await readRoom(room);
 

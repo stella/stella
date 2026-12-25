@@ -563,6 +563,28 @@ export const publishCheckpointInTransaction = async ({
       filePropertyId: room.propertyId,
     },
   });
+  // The version already holds these bytes, so the room's text is saved in it.
+  if (
+    versionWrite.status === "replayed" &&
+    room.checkpointSnapshotSha256Hex !== null
+  ) {
+    // audit: skip - the room's own record of what is saved; no version changed
+    await tx
+      .update(folioCollabRooms)
+      .set({
+        savedSnapshotCut: {
+          versionId: room.baseVersionId,
+          sha256Hex: room.checkpointSnapshotSha256Hex,
+        },
+      })
+      .where(
+        and(
+          eq(folioCollabRooms.id, roomId),
+          eq(folioCollabRooms.workspaceId, workspaceId),
+          eq(folioCollabRooms.generation, body.expectedGeneration),
+        ),
+      );
+  }
   if (versionWrite.status === "ok") {
     await requestNativeExtractionRun({ entityId: room.entityId, tx });
   }

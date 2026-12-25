@@ -22,6 +22,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { withAggregateParentBatch } from "@/api/lib/db/aggregate-lock";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -119,6 +120,14 @@ export const deleteEntityVersionHandler = async function* ({
           error: hold.error,
         };
       }
+      // Every version writer takes the matter first, then the document's edit
+      // locks and rooms, then the document.
+      await withAggregateParentBatch({
+        tx,
+        organizationIds: [],
+        workspaceIds: [workspaceId],
+        mode: "update",
+      });
       const targetProperties = await tx
         .select({ propertyId: fields.propertyId })
         .from(fields)
