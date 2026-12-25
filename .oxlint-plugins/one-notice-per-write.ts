@@ -4,8 +4,9 @@
 //
 // Whether a hook notifies is read from its source: the rule follows the
 // mutation to the call that made it, through imports, wrapper hooks and shared
-// options, to an `onError` that reaches the notifier. A mutation it cannot
-// follow (a prop, a value from context) is left alone.
+// options, to an `onError` that reaches the notifier. A prop is followed by its
+// type when that names the hook (`ReturnType<typeof useSave>`); any other
+// mutation it cannot follow is left alone.
 
 import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
@@ -50,11 +51,13 @@ const SCOPE_TYPES: ReadonlySet<string> = new Set([
   "Program",
 ]);
 
-/** A name's meaning: an expression, a part of one, an import, or unknown. */
+/** A name's meaning: what it stands for, as far as the module says. */
 type Binding =
   | { type: "value"; node: AstNode }
   | { type: "member"; of: AstNode; name: string }
   | { type: "import"; source: string; imported: string }
+  /** A parameter, or the member of one that its pattern takes out. */
+  | { type: "typed"; annotation: AstNode; member: string | null }
   | { type: "opaque" };
 
 type Module = {
@@ -62,6 +65,7 @@ type Module = {
   nodes: readonly AstNode[];
   parents: ReadonlyMap<AstNode, AstNode>;
   scopes: ReadonlyMap<AstNode, ReadonlyMap<string, Binding>>;
+  types: ReadonlyMap<string, AstNode>;
   exports: ReadonlyMap<string, Binding>;
 };
 
@@ -110,6 +114,38 @@ const bindPattern = (
   }
 };
 
+const bindParameter = (
+  parameter: AstNode,
+  bind: (name: string, binding: Binding) => void,
+): void => {
+  const pattern =
+    parameter.type === "AssignmentPattern" && isAstNode(parameter.left)
+      ? parameter.left
+      : parameter;
+  const annotation = isAstNode(pattern.typeAnnotation)
+    ? pattern.typeAnnotation.typeAnnotation
+    : null;
+  if (!isAstNode(annotation)) {
+    bindPattern(pattern, null, bind);
+    return;
+  }
+  if (isIdentifier(pattern)) {
+    bind(pattern.name, { type: "typed", annotation, member: null });
+    return;
+  }
+  bindPattern(pattern, null, bind);
+  for (const property of list(pattern.properties)) {
+    const member = isAstNode(property) ? getPropertyName(property.key) : null;
+    if (
+      isAstNode(property) &&
+      member !== null &&
+      isIdentifier(property.value)
+    ) {
+      bind(property.value.name, { type: "typed", annotation, member });
+    }
+  }
+};
+
 const readModule = (file: string, text: string): Module => {
   const parsed = parseSync(file, text, { range: true });
   const { program } = parsed;
@@ -119,6 +155,7 @@ const readModule = (file: string, text: string): Module => {
   const nodes: AstNode[] = [];
   const parents = new Map<AstNode, AstNode>();
   const scopes = new Map<AstNode, Map<string, Binding>>();
+  const types = new Map<string, AstNode>();
   const exported = new Map<string, Binding>();
   const visit = (node: AstNode, scope: AstNode): void => {
     nodes.push(node);
@@ -136,8 +173,17 @@ const readModule = (file: string, text: string): Module => {
     }
     if (FUNCTION_NODE_TYPES.has(node.type)) {
       for (const parameter of list(node.params)) {
-        bindPattern(parameter, null, bindIn(node));
+        if (isAstNode(parameter)) {
+          bindParameter(parameter, bindIn(node));
+        }
       }
+    }
+    if (
+      node.type === "TSTypeAliasDeclaration" &&
+      isIdentifier(node.id) &&
+      isAstNode(node.typeAnnotation)
+    ) {
+      types.set(node.id.name, node.typeAnnotation);
     }
     if (node.type === "CatchClause") {
       bindPattern(node.param, null, bindIn(node));
@@ -198,7 +244,7 @@ const readModule = (file: string, text: string): Module => {
       }
     }
   }
-  return { file, nodes, parents, scopes, exports: exported };
+  return { file, nodes, parents, scopes, types, exports: exported };
 };
 
 const importedModules = new Map<string, Module>();
@@ -396,8 +442,68 @@ const returned = ({ module, node }: Located): Located[] => {
   );
 };
 
+/** Types that hand on the value of their first argument, or a part of it. */
+const TRANSPARENT_TYPES: ReadonlySet<string> = new Set([
+  "Omit",
+  "Pick",
+  "Readonly",
+  "ReturnType",
+]);
+
+/** The hook whose result a type describes, `ReturnType<typeof useSave>`. */
+const hookOfType = (
+  module: Module,
+  type: unknown,
+  member: string | null,
+  depth = 0,
+): AstNode | null => {
+  if (!isAstNode(type) || depth > 8) {
+    return null;
+  }
+  if (type.type === "TSTypeQuery") {
+    return member === null && isIdentifier(type.exprName)
+      ? type.exprName
+      : null;
+  }
+  if (type.type === "TSTypeLiteral") {
+    const item = list(type.members).find(
+      (candidate) =>
+        isAstNode(candidate) && getPropertyName(candidate.key) === member,
+    );
+    return isAstNode(item) && isAstNode(item.typeAnnotation)
+      ? hookOfType(module, item.typeAnnotation.typeAnnotation, null, depth + 1)
+      : null;
+  }
+  if (type.type !== "TSTypeReference" || !isIdentifier(type.typeName)) {
+    return null;
+  }
+  const { name } = type.typeName;
+  if (TRANSPARENT_TYPES.has(name)) {
+    const [first] = isAstNode(type.typeArguments)
+      ? list(type.typeArguments.params)
+      : [];
+    return hookOfType(module, first, member, depth + 1);
+  }
+  return hookOfType(module, module.types.get(name), member, depth + 1);
+};
+
+const hookReports = (hook: Located | null, depth: number): boolean =>
+  hook !== null &&
+  FUNCTION_NODE_TYPES.has(hook.node.type) &&
+  returned(hook).some((value) => reportsItself(value, depth + 1));
+
 /** Whether the mutation this expression makes reports its own failure. */
 const reportsItself = (from: Located, depth = 0): boolean => {
+  if (isIdentifier(from.node)) {
+    const binding = lookUp(from, from.node.name);
+    if (binding.type === "typed") {
+      const { module } = from;
+      const hook = hookOfType(module, binding.annotation, binding.member);
+      return (
+        hook !== null && hookReports(resolve({ module, node: hook }), depth)
+      );
+    }
+  }
   const made = resolve(from);
   if (made === null || depth > 8) {
     return false;
@@ -432,12 +538,7 @@ const reportsItself = (from: Located, depth = 0): boolean => {
   ) {
     return true;
   }
-  const hook = resolve({ module, node: made.node.callee });
-  return (
-    hook !== null &&
-    FUNCTION_NODE_TYPES.has(hook.node.type) &&
-    returned(hook).some((value) => reportsItself(value, depth + 1))
-  );
+  return hookReports(resolve({ module, node: made.node.callee }), depth);
 };
 
 type Send = { how: string; mutation: AstNode };

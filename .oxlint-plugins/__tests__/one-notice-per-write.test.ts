@@ -98,6 +98,20 @@ const shared = { onError: (error) => notifyUserError(error, "Not saved") };`;
     ).toEqual([]);
   });
 
+  test("a prop is followed by the hook its type names", () => {
+    const send = NOTIFYING_CALLERS["a callback of the call"];
+    const typed = [
+      `const Caller = ({ save }: Props) => { ${send} };
+type Props = { save: ReturnType<typeof useSave> };`,
+      `const useCaller = (save: Save) => { ${send} };
+type Save = Pick<ReturnType<typeof useSave>, "mutate">;`,
+    ];
+    for (const caller of typed) {
+      expect(found(REPORTING, caller)).toHaveLength(1);
+      expect(found(SILENT, caller)).toEqual([]);
+    }
+  });
+
   test("the web app's own hooks are read from their modules", () => {
     const calling = (source: string, hook: string, args = "") =>
       secondNotices(
