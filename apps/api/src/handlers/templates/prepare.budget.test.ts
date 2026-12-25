@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -63,7 +63,7 @@ test("asks no model once the request has ended while the document was read", asy
 
   expect(asked).toBe(0);
   expect(reading).toHaveBeenCalledTimes(1);
-  expect(Result.isOk(prepared) && prepared.value).toMatchObject({
+  expect(prepared).toMatchObject({
     fieldCount: 0,
     unappliedCount: 0,
   });

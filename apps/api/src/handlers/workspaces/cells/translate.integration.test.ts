@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -24,6 +24,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import cellsTranslate from "@/api/handlers/workspaces/cells/translate";
+import { HttpStatusResponse } from "@/api/http/status";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as translationAi from "@/api/lib/document-translation/ai";
@@ -156,10 +157,9 @@ const translateUntil = async (reach: number, cursor: string | undefined) => {
       workspaceId,
     }),
   );
-  if (Result.isError(answer)) {
-    throw answer.error;
-  }
-  return answer.value;
+  return answer instanceof HttpStatusResponse
+    ? panic("The request was refused", { status: answer.code })
+    : answer;
 };
 
 describe("translating answers over several requests", () => {
