@@ -44,7 +44,7 @@ import {
 } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import {
-  DECISION_COUNT_COLUMNS,
+  decisionCountColumns,
   toDecisionCounts,
 } from "@/api/lib/document-review/decision-counts";
 import { readDocumentReviewRunDetail } from "@/api/lib/document-review/read-run-detail";
@@ -132,7 +132,7 @@ const config = {
 
 const listDocumentReviewRuns = createSafeHandler(
   config,
-  async function* ({ query, safeDb, session, workspaceId }) {
+  async function* ({ query, safeDb, session, user, workspaceId }) {
     const limit = normalizeTenantPageLimit(
       query.limit ?? RUNS_PAGE_SIZE_DEFAULT,
     );
@@ -212,14 +212,12 @@ const listDocumentReviewRuns = createSafeHandler(
         // Aggregate findings only for the bounded page of runs. An aggregate
         // without GROUP BY returns one row even when the run has no findings
         // (with zero counts).
+        const decisions = decisionCountColumns(user.id, new Date());
         const counts = tx
           .select({
-            decisionsOpen: DECISION_COUNT_COLUMNS.open.as("decisions_open"),
-            decisionsAccepted:
-              DECISION_COUNT_COLUMNS.accepted.as("decisions_accepted"),
-            decisionsDismissed: DECISION_COUNT_COLUMNS.dismissed.as(
-              "decisions_dismissed",
-            ),
+            decisionsOpen: decisions.open.as("decisions_open"),
+            decisionsAccepted: decisions.accepted.as("decisions_accepted"),
+            decisionsDismissed: decisions.dismissed.as("decisions_dismissed"),
           })
           .from(documentReviewFindings)
           .where(
@@ -266,6 +264,7 @@ const listDocumentReviewRuns = createSafeHandler(
             workspaceId,
             organizationId: session.activeOrganizationId,
             runId: latestRunId,
+            userId: user.id,
           });
 
     // The cursor projection is a pagination mechanism, not part of the run, so

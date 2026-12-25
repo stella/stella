@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Accept change",
       "acceptFinding": "Accept finding",
+      "acceptedInDraft": "Accepted in a draft, not finished yet",
+      "acceptedInOthersDraft": "Accepted in someone else's draft, not finished yet",
       "addNote": "Add comment for counterparty",
       "addNotePlaceholder": "What the counterparty should see",
       "addNoteSubmit": "Add comment",
@@ -729,6 +731,7 @@
       "checks": "Checks:",
       "commentFailed": "Couldn't add the comment",
       "completePositionIssues": "Enter an issue for each selected position.",
+      "continueDraft": "Continue editing",
       "decidedCount": "{count, number} decided",
       "decision": "Decision",
       "decisionFailed": "Couldn't record your decision",

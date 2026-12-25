@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Přijmout změnu",
       "acceptFinding": "Přijmout zjištění",
+      "acceptedInDraft": "Přijato, úpravy dokumentu ještě nejsou dokončené",
+      "acceptedInOthersDraft": "Přijato jiným členem týmu, úpravy dokumentu ještě nejsou dokončené",
       "addNote": "Přidat komentář pro protistranu",
       "addNotePlaceholder": "Co má protistrana vidět",
       "addNoteSubmit": "Přidat komentář",
@@ -729,6 +731,7 @@
       "checks": "Posuzuje se:",
       "commentFailed": "Komentář se nepodařilo přidat",
       "completePositionIssues": "Zadejte otázku ke každé vybrané pozici.",
+      "continueDraft": "Pokračovat v úpravách",
       "decidedCount": "rozhodnuto {count, number}",
       "decision": "Rozhodnutí",
       "decisionFailed": "Rozhodnutí se nepodařilo uložit",

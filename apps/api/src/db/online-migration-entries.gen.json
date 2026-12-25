@@ -215,6 +215,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-docx-suggestion-drafts",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-earlier-not-valid-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -1806,6 +1811,19 @@
     ]
   },
   {
+    "id": "indexes-docx-suggestion-drafts",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "docx_suggestions_edit_session_idx",
+        "tableName": "docx_suggestions",
+        "isUnique": false,
+        "definitionBody": "ON public.docx_suggestions USING btree (edit_session_id) WHERE (edit_session_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-entity-versions-entity-number-uidx",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -3232,6 +3250,11 @@
   {
     "id": "repairs-document-review-run-error-code-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-docx-suggestion-drafts",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

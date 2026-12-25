@@ -1196,21 +1196,21 @@
   {
     "access": "read",
     "command": ["capability", "docx-suggestions", "list"],
-    "description": "List the redline suggestions queued on one document, oldest first: each suggestion's id, its document operation, comment, severity, area, status (pending, accepted, rejected) and origin (chat or review). Filter by status to find what still awaits a decision; pass a suggestion id to docx-suggestions.resolve or docx-suggestions.revert.",
+    "description": "List the redline suggestions queued on one document, oldest first: each suggestion's id, its document operation, comment, severity, area, status (pending, accepted, rejected) and origin (chat or review). A pending one whose change already sits in an unfinished browser draft names the holder (self or other) in draftHolder. Filter by status to find what still awaits a decision; pass a suggestion id to docx-suggestions.resolve or docx-suggestions.revert.",
     "name": "capability:docx-suggestions.list",
     "title": "docx-suggestions.list"
   },
   {
     "access": "write",
     "command": ["capability", "docx-suggestions", "resolve"],
-    "description": "Record a decision on one pending redline suggestion: accepted (with the mode the change was applied in) or rejected. This records the decision only and does not edit the document file, so accept a suggestion only once its change is in the document. A suggestion that is no longer pending answers { updated: false } and is left as it is; a linked document-review finding takes the same decision.",
+    "description": "Record a decision on one pending redline suggestion: accepted (with the mode the change was applied in) or rejected. This records the decision only and does not edit the document file, so accept a suggestion only once its change is in the document. An acceptance that names the caller's open edit session stays pending until that edit is finished with the change in it. A suggestion left as it is answers { updated: false } with the reason: not_found, decided (no longer pending), applied_by_other (someone else is applying it), held_in_draft (its change is saved in the caller's unfinished edit; continue that edit to take it out) or session_ended. A linked document-review finding takes the same decision.",
     "name": "capability:docx-suggestions.resolve",
     "title": "docx-suggestions.resolve"
   },
   {
     "access": "write",
     "command": ["capability", "docx-suggestions", "revert"],
-    "description": "Return an accepted or rejected redline suggestion to pending, clearing who resolved it and when. This does not undo a change already applied to the document file. A suggestion that is already pending answers { updated: false }; a document at its pending-suggestion limit refuses the revert. A linked document-review finding is reopened with it.",
+    "description": "Return an accepted or rejected redline suggestion to pending, clearing who resolved it and when. This does not undo a change already applied to the document file. A suggestion left as it is answers { updated: false } with the reason: not_found, already_open (pending already), applied_by_other (someone else is applying it) or held_in_draft (its change is saved in the caller's unfinished edit; continue that edit to take it out). A document at its pending-suggestion limit refuses the revert. A linked document-review finding is reopened with it.",
     "name": "capability:docx-suggestions.revert",
     "title": "docx-suggestions.revert"
   },

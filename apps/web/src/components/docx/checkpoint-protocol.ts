@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { DraftCapture, DraftSuggestion } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { storeEditorDocument } from "./editor-snapshot";
 import type {
@@ -26,7 +27,12 @@ type CheckpointWriterOptions = {
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
   record: SnapshotRecord;
-  saveCheckpoint: (buffer: ArrayBuffer) => Promise<CheckpointOutcome>;
+  /** Reads what the document the editor just took holds. */
+  captureContent: () => DraftCapture;
+  saveCheckpoint: (
+    buffer: ArrayBuffer,
+    suggestions: readonly DraftSuggestion[],
+  ) => Promise<CheckpointOutcome>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 };
 
@@ -38,6 +44,7 @@ export const prepareSnapshot = ({
   connection,
   changeRevision,
   record,
+  captureContent,
   saveCheckpoint,
   setAutosaveStatus,
 }: CheckpointWriterOptions): CheckpointSnapshot => {
@@ -49,11 +56,17 @@ export const prepareSnapshot = ({
     owner.retryAfter = null;
   }
   return async (editor) => {
-    const result = await storeEditorDocument({
+    const taken: { copy: DraftCapture | null } = { copy: null };
+    const storing = storeEditorDocument({
       editor,
       record,
       wasChanged: () => revision !== changeRevision.current,
-      upload: async (buffer) => {
+      captureContent: () => {
+        const copy = captureContent();
+        taken.copy = copy;
+        return copy;
+      },
+      upload: async (buffer, { noteStored, suggestions }) => {
         if (owner !== connection.current) {
           return null;
         }
@@ -61,7 +74,10 @@ export const prepareSnapshot = ({
           setAutosaveStatus("syncing");
         }
         owner.retryAfter = null;
-        const checkpoint = await saveCheckpoint(buffer);
+        const checkpoint = await saveCheckpoint(buffer, suggestions);
+        if (checkpoint.type === "saved") {
+          noteStored();
+        }
         if (owner !== connection.current) {
           return null;
         }
@@ -71,6 +87,7 @@ export const prepareSnapshot = ({
         return checkpoint;
       },
     });
+    const result = await storing.finally(() => taken.copy?.dropUnsent());
     if (result.type === "superseded") {
       setAutosaveStatus("pending");
     }

@@ -21,7 +21,6 @@ import { useTranslations } from "use-intl";
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef, FolioAIEditApplyMode } from "@stll/folio-react";
 import { useLatest, useLatestCallback } from "@stll/ui/effects";
-import { stellaToast } from "@stll/ui/toast";
 
 import {
   rejectPendingDocxSuggestionsRequest,
@@ -47,13 +46,21 @@ import type {
   MemberApplyOutcomes,
 } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
+  reportSettled,
+  reportTakenBack,
   settleChangeResolutions,
+  settleRefusedSuggestions,
   settleSkippedApplies,
+  takeBackAccepted,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import type {
   DocxWriteResult,
   MemberResolution,
+  SettleChangeResolutionsOptions,
+  TakenBack,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
+import type { ReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { findFolioReviewDecoration } from "@/components/ai-suggestions/review-folio-decorations";
 import {
   earlierReviewSessionWrites,
@@ -63,6 +70,7 @@ import {
 import {
   findLiveSuggestion,
   getReviewApplyMode,
+  isPersisted,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type {
@@ -71,6 +79,13 @@ import type {
 } from "@/components/ai-suggestions/review-store";
 import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
+import {
+  asReviewEdit,
+  noteDraftApply,
+  noteDraftRevert,
+  refuseInApply,
+} from "@/components/docx/docx-draft-suggestions";
+import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
 import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useDocxReviewViewGuidance } from "@/components/docx/use-docx-editor-mode";
 import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
@@ -107,18 +122,30 @@ export type ReviewActions = {
   revertChange: (change: ReviewChange) => void;
   /** Accept every pending change in `changes`, in order. */
   acceptAll: (changes: readonly ReviewChange[]) => Promise<void>;
+  /** Open the reviewer's unfinished draft again; null while it is open. */
+  continueDraft: (() => void) | null;
   /** Focus a change and scroll the document to it. */
   navigateTo: (change: ReviewChange) => void;
 };
 
-type ReviewFeedback =
-  DocxWriteResult | Awaited<ReturnType<typeof settleSkippedApplies>>;
+/** One change as the editor just applied it. */
+type AppliedChange = {
+  outcomes: MemberApplyOutcomes;
+  /** Its place in the open edit session; undefined outside one. */
+  draftApply: DraftApply | undefined;
+};
+
+/** The change is gone from the review, or already back in it. */
+const revertStands = (result: DocxWriteResult) =>
+  result === "synced" || result === "already_open" || result === "not_found";
 
 type PersistChangeOptions = {
   context: "accept" | "reject" | "revert";
   resolutions: readonly MemberResolution[];
-  /** Restore the whole change locally after the server refused a member. */
-  rollback: () => void;
+  /** Takes the whole change back in the document and the list. */
+  rollback: SettleChangeResolutionsOptions["rollback"];
+  /** The acceptance in the open edit session, when the change is one. */
+  draftApply: DraftApply | undefined;
 };
 
 export const useReviewActions = ({
@@ -344,7 +371,35 @@ export const useReviewActions = ({
     });
   };
 
-  const recordOutcomes = (outcomes: MemberApplyOutcomes) => {
+  // Noted at once: the newest undo step is this change's only until the next,
+  // and a save that takes the document from here on names its suggestions.
+  const applyByReview = (
+    ...change: Parameters<typeof applyMembers>
+  ): AppliedChange => {
+    const outcomes = asReviewEdit(docxEditorRef.current, () =>
+      applyMembers(...change),
+    );
+    const accepted = outcomes.flatMap(({ member, outcome }) =>
+      outcome.status === "accepted"
+        ? [
+            {
+              id: member.id,
+              persisted: isPersisted(member),
+              appliedMode: outcome.appliedMode,
+            },
+          ]
+        : [],
+    );
+    return {
+      outcomes,
+      draftApply:
+        accepted.length > 0
+          ? noteDraftApply(docxEditorRef.current, accepted)
+          : undefined,
+    };
+  };
+
+  const recordOutcomes = ({ outcomes, draftApply }: AppliedChange) => {
     // Keep `pendingOperation` even after a successful accept so a later
     // "Revert" can put the suggestion back into review without losing
     // the original operation spec. The lifecycle's source of truth is
@@ -358,6 +413,7 @@ export const useReviewActions = ({
         readAppliedEditor:
           outcome.status === "accepted" ? readAppliedEditor : undefined,
         applyMode: outcome.status === "accepted" ? outcome.appliedMode : null,
+        draftApply: outcome.status === "accepted" ? draftApply : undefined,
         ...(outcome.skipReason !== undefined && {
           skipReason: outcome.skipReason,
         }),
@@ -371,18 +427,17 @@ export const useReviewActions = ({
   // Only `persisted` suggestions (a server row exists) hit the server.
   // A server disagreement reconciles local/editor state so the two can never
   // permanently diverge:
-  //   - "failed" (transport error): roll the local resolution BACK and
-  //     capture telemetry, so the user can retry against a clean state.
-  //   - "stale" (the server row was not in the expected state — already
-  //     resolved elsewhere / a concurrent write won): roll the local
-  //     resolution back too (server is authoritative) but do not treat it
-  //     as an error for telemetry.
+  //   - "failed" (transport error): take the decision back and capture
+  //     telemetry, so the user can retry against a clean state.
+  //   - a refusal (the server left the row as it is and says why): take the
+  //     decision back too, then put the row where the reason says it is. Not
+  //     an error for telemetry.
   //   - "synced": nothing to do.
 
   // Per-suggestion serialization queue. A suggestion's server mutations
   // (resolve / revert) must run in submission order: a fast Accept-then-
   // Revert could otherwise send the revert first — it would hit a still-
-  // `pending` server row, return `"stale"` (treated as a local no-op) while
+  // `pending` server row and be answered as already open, while
   // the resolve lands afterward and flips the server row to `accepted`,
   // leaving local pending / server accepted so a reload re-arms the
   // suggestion. Chaining each id's network calls guarantees the revert runs
@@ -409,36 +464,8 @@ export const useReviewActions = ({
     );
   };
 
-  // Surface at most one toast for a batch of resolve results, preferring
-  // the transport failure over a stale-row reconcile.
   const surfaceBatchResolveToast = useLatestCallback(
-    (results: readonly ReviewFeedback[]) => {
-      if (results.includes("failed")) {
-        notifyUserProblem("reported", t("docxReview.persistFailed"));
-        return;
-      }
-      if (results.includes("pending-limit")) {
-        notifyUserProblem("expected", t("docxReview.pendingLimitReached"));
-        return;
-      }
-      if (results.includes("outdated")) {
-        stellaToast.add({
-          title: t("docxReview.suggestionOutOfDate"),
-          type: "warning",
-        });
-        return;
-      }
-      if (results.includes("not-applied")) {
-        stellaToast.add({ title: t("docxReview.notApplied"), type: "warning" });
-        return;
-      }
-      if (results.includes("stale")) {
-        stellaToast.add({
-          title: t("docxReview.staleResolution"),
-          type: "warning",
-        });
-      }
-    },
+    (results: readonly ReviewFeedback[]) => notifyReviewFeedback(results, t),
   );
 
   /**
@@ -452,22 +479,20 @@ export const useReviewActions = ({
     context,
     resolutions,
     rollback,
+    draftApply,
   }: PersistChangeOptions): Promise<readonly DocxWriteResult[]> => {
     const { results, undone } = await settleChangeResolutions({
       resolutions,
-      standing: ["synced"],
+      stands: (result) => result === "synced",
       rollback,
+      settleRefused: (refused) =>
+        settleRefusedSuggestions(entityId, refused, draftApply),
       run: async (member, write) => await runSerialized(member.id, write),
     });
     if (results.includes("failed") || undone.includes("failed")) {
       captureResolveFailure(context);
     }
-    return [
-      ...results,
-      ...undone.filter(
-        (result) => result === "failed" || result === "pending-limit",
-      ),
-    ];
+    return reportSettled({ results, undone });
   };
 
   const revertRequest = (member: ReviewSuggestion) => async () =>
@@ -478,30 +503,11 @@ export const useReviewActions = ({
       suggestion: member,
     });
 
-  // Undo the editor ops an accept landed and put every member back to pending.
-  const rollbackAcceptedChange = (
-    outcomes: MemberApplyOutcomes,
-    readEditor: ReturnType<typeof captureReviewEditor>,
-  ) => {
-    undoAcceptedMembers(
-      readEditor(),
-      outcomes.map(({ outcome }) => outcome),
-    );
-    for (const { member } of outcomes) {
-      updateSuggestion(entityId, member.id, {
-        status: "pending",
-        revisionIds: null,
-        undoHandle: null,
-        readAppliedEditor: undefined,
-        applyMode: null,
-      });
-    }
-  };
-
   const persistAccepted = async (
-    outcomes: MemberApplyOutcomes,
+    { outcomes, draftApply }: AppliedChange,
     readEditor: ReturnType<typeof captureReviewEditor>,
   ): Promise<readonly DocxWriteResult[]> => {
+    const change: { takenBack: TakenBack } = { takenBack: "open-again" };
     const resolutions = outcomes
       .filter(({ member }) => member.persisted === true)
       .map(({ member, outcome }): MemberResolution => ({
@@ -514,31 +520,54 @@ export const useReviewActions = ({
             suggestionId: member.id,
             status: "accepted",
             appliedMode: outcome.appliedMode,
+            draftApply,
           }),
-        undo: revertRequest(member),
+        undo: async () =>
+          change.takenBack === "kept-in-draft"
+            ? "synced"
+            : await revertRequest(member)(),
       }));
     if (resolutions.length === 0) {
       return [];
     }
-    return await persistChange({
+    const results = await persistChange({
       context: "accept",
       resolutions,
-      rollback: () => rollbackAcceptedChange(outcomes, readEditor),
+      draftApply,
+      rollback: () => {
+        const editor = readEditor();
+        change.takenBack = takeBackAccepted({
+          accepted: outcomes.map(({ member }) => member),
+          draftApply,
+          undo: () =>
+            asReviewEdit(editor, () =>
+              undoAcceptedMembers(
+                editor,
+                outcomes.map(({ outcome }) => outcome),
+              ),
+            ),
+          isShown: editor !== null,
+          updateSuggestion: (id, patch) =>
+            updateSuggestion(entityId, id, patch),
+        });
+      },
     });
+    return reportTakenBack(change.takenBack, results);
   };
 
   const finishApplies = async (
-    changes: readonly MemberApplyOutcomes[],
+    changes: readonly AppliedChange[],
     earlierWrites: Promise<void>,
   ) => {
     const skipped: MemberApplyOutcomes[] = [];
     const persisting: Promise<readonly ReviewFeedback[]>[] = [];
-    for (const outcomes of changes) {
+    for (const applied of changes) {
+      const { outcomes } = applied;
       if (outcomes.some(({ outcome }) => outcome.status === "skipped")) {
         skipped.push(outcomes);
       } else {
-        const readEditor = recordOutcomes(outcomes);
-        persisting.push(persistAccepted(outcomes, readEditor));
+        const readEditor = recordOutcomes(applied);
+        persisting.push(persistAccepted(applied, readEditor));
       }
     }
     if (skipped.length > 0) {
@@ -558,12 +587,12 @@ export const useReviewActions = ({
           });
           if (Result.isError(result)) {
             captureResolveFailure("reject");
-            return "failed";
+            return { type: "failed" };
           }
-          return "synced";
+          return { type: "answered", refused: result.value.refused };
         },
       });
-      persisting.push(settlement.then((result) => [result]));
+      persisting.push(settlement);
     }
     surfaceBatchResolveToast((await Promise.all(persisting)).flat());
   };
@@ -609,11 +638,11 @@ export const useReviewActions = ({
           releaseClaim(live ?? change.members, "applying");
           return;
         }
-        const outcomes = applyMembers(live);
+        const applied = applyByReview(live);
         detached(
           trackReviewSessionWrite(
             entityId,
-            finishApplies([outcomes], earlierWrites),
+            finishApplies([applied], earlierWrites),
           ),
           "use-review-actions.persist-accept",
         );
@@ -644,7 +673,7 @@ export const useReviewActions = ({
         return;
       }
       const earlierWrites = earlierReviewSessionWrites(entityId);
-      const applied: MemberApplyOutcomes[] = [];
+      const applied: AppliedChange[] = [];
       for (const change of changes) {
         // Claim each change from the LIVE store as we reach it: the captured
         // array is stale after the unlock await (a concurrent Accept-all from
@@ -657,7 +686,7 @@ export const useReviewActions = ({
         if (claimed === null) {
           continue;
         }
-        applied.push(applyMembers(claimed));
+        applied.push(applyByReview(claimed));
       }
       if (applied.length === 0) {
         return;
@@ -675,7 +704,7 @@ export const useReviewActions = ({
   const rejectChange = useLatestCallback((change: ReviewChange) => {
     // Claim from the LIVE store, same as accept: a rapid double-click fires two
     // rejects that both captured a "pending" change. Without the claim the
-    // second call enqueues a resolve that comes back "stale" and the rollback
+    // second call enqueues a resolve that comes back refused and the rollback
     // flips the shared card back to pending while the server row stays
     // rejected.
     // Rejecting a queued proposal only updates review state. A staged
@@ -701,7 +730,7 @@ export const useReviewActions = ({
     }
     const unstaged = claimed.map((member) => ({
       member,
-      rejected: rejectStagedSuggestion(member),
+      rejected: asReviewEdit(editor, () => rejectStagedSuggestion(member)),
     }));
     if (unstaged.some(({ rejected }) => rejected.status === "failed")) {
       // The staging bridge re-stages any member already taken out of
@@ -733,6 +762,7 @@ export const useReviewActions = ({
             suggestionId: member.id,
             status: "rejected",
             appliedMode: null,
+            draftApply: undefined,
           }),
         undo: revertRequest(member),
       }));
@@ -747,6 +777,7 @@ export const useReviewActions = ({
             await persistChange({
               context: "reject",
               resolutions,
+              draftApply: undefined,
               rollback: () => {
                 for (const member of claimed) {
                   updateSuggestion(entityId, member.id, { status: "pending" });
@@ -790,12 +821,14 @@ export const useReviewActions = ({
             member.readAppliedEditor !== undefined &&
             member.readAppliedEditor() !== editor,
         ) ||
-        !undoAcceptedMembers(editor, members)
+        !asReviewEdit(editor, () => undoAcceptedMembers(editor, members))
       ) {
         notifyUserProblem("docx-review", t("errors.actionFailed"));
         return;
       }
     }
+    const drafted = members.some(({ draftApply }) => draftApply !== undefined);
+    noteDraftRevert(members.map(({ draftApply }) => draftApply));
     // Keep every member claimed through compensation. A second decision
     // must not race a partial revert and then be overwritten by its rollback.
     const persists = members.some((member) => member.persisted === true);
@@ -806,6 +839,7 @@ export const useReviewActions = ({
         undoHandle: null,
         readAppliedEditor: undefined,
         applyMode: null,
+        draftApply: undefined,
         skipReason: undefined,
       });
     }
@@ -820,20 +854,29 @@ export const useReviewActions = ({
         }): MemberResolution => ({
           member,
           resolve: revertRequest(member),
-          undo: async () =>
-            previousStatus === "accepted" || previousStatus === "rejected"
-              ? await resolveDocxSuggestionRequest({
-                  queryClient,
-                  workspaceId: persistedWorkspaceId(),
-                  entityId,
-                  suggestionId: member.id,
-                  status: previousStatus,
-                  appliedMode:
-                    previousStatus === "accepted"
-                      ? (previousMode ?? "tracked-changes")
-                      : null,
-                })
-              : "synced",
+          undo: async () => {
+            const draftApply = readLive(member.id)?.draftApply;
+            if (
+              previousStatus === "rejected" ||
+              // Without its text in the draft again it stays open.
+              (previousStatus === "accepted" &&
+                (!drafted || draftApply !== undefined))
+            ) {
+              return await resolveDocxSuggestionRequest({
+                queryClient,
+                workspaceId: persistedWorkspaceId(),
+                entityId,
+                suggestionId: member.id,
+                status: previousStatus,
+                appliedMode:
+                  previousStatus === "accepted"
+                    ? (previousMode ?? "tracked-changes")
+                    : null,
+                draftApply,
+              });
+            }
+            return "synced";
+          },
         }),
       );
     if (resolutions.length === 0) {
@@ -845,26 +888,46 @@ export const useReviewActions = ({
         (async () => {
           // Compensate every successful server write even if the original
           // view is gone and the local editor transaction cannot be replayed.
+          const editorUndo = { hasPutBack: false };
           const { results, undone } = await settleChangeResolutions({
             resolutions,
-            standing: ["synced", "stale"],
+            stands: revertStands,
             run: async (member, write) => await runSerialized(member.id, write),
+            settleRefused: (refused) => {
+              if (!editorUndo.hasPutBack) {
+                settleRefusedSuggestions(entityId, refused);
+              }
+            },
             rollback: () => {
               const live = readLiveMembers(change, "applying");
               if (live === null) {
+                editorUndo.hasPutBack =
+                  readLiveMembers(change, "accepted") !== null;
                 return;
               }
               if (status === "accepted" && readEditor() !== null) {
-                const outcomes = applyMembers(
+                const applied = applyByReview(
                   live,
                   members[0].applyMode ?? undefined,
                 );
+                const { outcomes, draftApply } = applied;
                 if (
                   outcomes.every(({ outcome }) => outcome.status === "accepted")
                 ) {
-                  recordOutcomes(outcomes);
+                  recordOutcomes(applied);
+                  // One accepted before this draft was opened still is.
+                  if (!drafted && draftApply !== undefined) {
+                    refuseInApply(
+                      new Set(outcomes.map(({ member }) => member.id)),
+                      draftApply,
+                    );
+                  }
                   return;
                 }
+              }
+              if (drafted) {
+                releaseClaim(members, "applying");
+                return;
               }
               // Match a server-loaded resolution when the view is gone.
               // The old undo handle was consumed by the local revert.
@@ -878,18 +941,18 @@ export const useReviewActions = ({
               }
             },
           });
-          if (
-            results.every((result) => result === "synced" || result === "stale")
-          ) {
+          // The change is accepted again, so there is nothing left to say.
+          if (editorUndo.hasPutBack) {
+            return;
+          }
+          if (results.every(revertStands)) {
             releaseClaim(members, "applying");
             return;
           }
           if (results.includes("failed") || undone.includes("failed")) {
             captureResolveFailure("revert");
           }
-          surfaceBatchResolveToast(
-            results.filter((result) => result !== "stale"),
-          );
+          surfaceBatchResolveToast(reportSettled({ results, undone }));
         })(),
       ),
       "use-review-actions.persist-revert",
@@ -937,6 +1000,12 @@ export const useReviewActions = ({
     rejectChange,
     revertChange,
     acceptAll,
+    continueDraft:
+      docxEditable || requestDocxEditMode === undefined
+        ? null
+        : () => {
+            detached(ensureUnlocked(), "use-review-actions.continue-draft");
+          },
     navigateTo,
   };
 };

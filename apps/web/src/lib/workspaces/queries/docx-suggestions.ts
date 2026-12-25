@@ -14,6 +14,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { captureQueryError } from "@/lib/errors/query-result";
 import { visitCursorPages } from "@/lib/infinite-query";
 
+import { draftHolderIn } from "./docx-suggestion-answers.logic";
 import { entityReadKey } from "./entity-keys.logic";
 
 /**
@@ -33,6 +34,7 @@ const readDocxSuggestionItem = ({
   ...item
 }: SerializedDocxSuggestion) => ({
   ...item,
+  draftHolder: draftHolderIn(item),
   createdAt: readDocxSuggestionCreatedAt(createdAt),
 });
 
