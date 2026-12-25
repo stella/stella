@@ -14,7 +14,6 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import { deleteOwnTestsOfSkill } from "@/api/lib/skill-blind-tests/store";
 
 const deleteSkillParamsSchema = v.object({
@@ -113,8 +112,6 @@ const deleteSkill = createSafeRootHandler(
       }),
     );
 
-    // A law signal shows only while its skill does.
-    announceSignalSetChanged(session.activeOrganizationId);
     return Result.ok({ id: params.skillId });
   },
 );
