@@ -40,7 +40,7 @@ export const LetterheadSettingsRow = ({
   return (
     <SettingsRow
       description={t("settings.organization.letterheadHint")}
-      title={t("settings.organization.letterhead")}
+      title={t("common.letterhead.name")}
     >
       {failed ? (
         <>

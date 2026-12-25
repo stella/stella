@@ -381,6 +381,7 @@
     "legislation": "Normativa",
     "letterhead": {
       "description": "Scegli un file DOCX con intestazioni o piè di pagina, inclusi quelli della prima pagina. I documenti esistenti non cambieranno.",
+      "name": "Carta intestata",
       "remove": "Rimuovere la carta intestata per i nuovi documenti e modelli?",
       "replace": "Sostituisci DOCX",
       "template": "Aggiungi la carta intestata se il modello non ha intestazioni né piè di pagina",

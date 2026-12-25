@@ -1036,7 +1036,6 @@
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
       "legalPractice": "Pratique juridique",
-      "letterhead": "Papier à en-tête",
       "letterheadHint": "En-têtes et pieds de page d’un fichier DOCX, y compris pour la première page. Les documents existants restent inchangés.",
       "localRuns": {
         "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",

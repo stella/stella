@@ -381,6 +381,7 @@
     "legislation": "Legislación",
     "letterhead": {
       "description": "Elige un archivo DOCX con encabezados o pies de página, incluidos los de la primera página. Los documentos existentes no se modificarán.",
+      "name": "Membrete",
       "remove": "¿Quitar el membrete de los futuros documentos y plantillas?",
       "replace": "Sustituir DOCX",
       "template": "Añadir el membrete si la plantilla no tiene encabezados ni pies de página",

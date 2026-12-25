@@ -1036,7 +1036,6 @@
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "legalPractice": "Attività legale",
-      "letterhead": "Carta intestata",
       "letterheadHint": "Intestazioni e piè di pagina di un file DOCX, inclusa la prima pagina. I documenti esistenti non cambiano.",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",

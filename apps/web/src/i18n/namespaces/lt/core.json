@@ -381,6 +381,7 @@
     "legislation": "Teisės aktai",
     "letterhead": {
       "description": "Pasirinkite DOCX failą su puslapinėmis antraštėmis arba poraštėmis, įskaitant pirmojo puslapio. Esami dokumentai nepasikeis.",
+      "name": "Firminis blankas",
       "remove": "Pašalinti firminį blanką iš būsimų dokumentų ir šablonų?",
       "replace": "Pakeisti DOCX failą",
       "template": "Pridėti firminį blanką, jei šablone nėra puslapinių antraščių ir poraščių",

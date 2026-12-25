@@ -381,6 +381,7 @@
     "legislation": "Õigusaktid",
     "letterhead": {
       "description": "Valige päiste või jalustega DOCX-fail, mis sisaldab ka esimese lehe päist või jalust, kui see on erinev. Olemasolevad dokumendid ei muutu.",
+      "name": "Kirjaplank",
       "remove": "Kas eemaldada kirjaplank tulevastelt dokumentidelt ja mallidelt?",
       "replace": "Asenda DOCX-fail",
       "template": "Lisa kirjaplank, kui mallil pole päiseid ega jaluseid",

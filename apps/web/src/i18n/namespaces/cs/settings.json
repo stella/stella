@@ -1036,7 +1036,6 @@
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "legalPractice": "Právní praxe",
-      "letterhead": "Hlavičkový papír",
       "letterheadHint": "Záhlaví a zápatí ze souboru DOCX včetně první stránky. Stávající dokumenty se nezmění.",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",

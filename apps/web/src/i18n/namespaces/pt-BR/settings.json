@@ -1036,7 +1036,6 @@
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
       "legalPractice": "Prática jurídica",
-      "letterhead": "Papel timbrado",
       "letterheadHint": "Cabeçalhos e rodapés de um arquivo DOCX, incluindo a primeira página. Os documentos existentes não mudam.",
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",

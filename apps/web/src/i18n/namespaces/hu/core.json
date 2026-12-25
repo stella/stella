@@ -381,6 +381,7 @@
     "legislation": "Jogszabályok",
     "letterhead": {
       "description": "Válasszon egy DOCX-fájlt élőfejjel vagy élőlábbal, beleértve az első oldalét is. A meglévő dokumentumok nem változnak.",
+      "name": "Levélpapír",
       "remove": "Eltávolítja a levélpapírt a jövőbeli dokumentumokból és sablonokból?",
       "replace": "DOCX cseréje",
       "template": "Levélpapír hozzáadása, ha a sablonnak nincs élőfeje vagy élőlába",

@@ -1036,7 +1036,6 @@
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "legalPractice": "Joggyakorlat",
-      "letterhead": "Levélpapír",
       "letterheadHint": "Egy DOCX-fájl élőfejei és élőlábai, az első oldalé is. A meglévő dokumentumok nem változnak.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",

@@ -1036,7 +1036,6 @@
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "legalPractice": "Rechtspraxis",
-      "letterhead": "Briefpapier",
       "letterheadHint": "Kopf- und Fußzeilen aus einer DOCX-Datei, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
