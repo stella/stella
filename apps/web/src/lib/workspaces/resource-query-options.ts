@@ -26,8 +26,9 @@ export type ResourceReads =
       ];
     }
   | { type: "independent" }
-  /** The read runs a model or starts paid work: a save or a live event leaves
-   *  its answer in place, and only the person asks for another one. */
+  /** The read runs a model, starts paid work, or answers a search as it was
+   *  asked: a save or a live event leaves its answer in place, and only the
+   *  person asks for another one. */
   | { type: "no-live-refresh" };
 
 export type ResourceQueryMeta = Record<string, unknown> & {
