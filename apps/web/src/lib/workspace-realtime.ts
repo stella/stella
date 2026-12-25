@@ -577,6 +577,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   removeOrganizationAutoConnectIssuer: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updateLawSuggestions: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   updateVerificationDecisionModel: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

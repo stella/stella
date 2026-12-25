@@ -249,6 +249,8 @@ type SkillLawChange = {
   inForce: string | null;
   transitional: string | null;
   versionKey: string;
+  /** When the changed version was stored; null for a text updated in place. */
+  recordedAt: Date | null;
 };
 
 type VersionCursor = {
@@ -323,6 +325,7 @@ export const readSkillLawChanges = async (
             inForce: null,
             transitional: null,
             versionKey: hash,
+            recordedAt: null,
           },
         ],
         next: null,
@@ -346,6 +349,7 @@ export const readSkillLawChanges = async (
         .select({
           id: legislationDocuments.id,
           opening: legislationDocuments.versionValidFrom,
+          recordedAt: legislationDocuments.createdAt,
         })
         .from(legislationDocuments)
         .where(
@@ -384,7 +388,7 @@ export const readSkillLawChanges = async (
   // with the applied wording, then suppress reprints across page boundaries.
   let previous =
     cursor === null ? text : (wordings.value.get(cursor.id)?.text ?? text);
-  for (const { id, opening } of page) {
+  for (const { id, opening, recordedAt } of page) {
     last = {
       id,
       opening: opening ?? panic("A later version must have a date"),
@@ -406,6 +410,7 @@ export const readSkillLawChanges = async (
         // A publisher may correct a consolidation in place. Changes to
         // unrelated paragraphs must not produce another notification.
         versionKey: sha256Hex(JSON.stringify([id, last.opening, wording])),
+        recordedAt,
       });
     }
     previous = next.text;

@@ -50,11 +50,6 @@ const CITATION_STYLE_OPTIONS = [
   labelKey: TranslationKey;
 }[];
 
-// DOCX generation happens synchronously before the API returns its presigned
-// download URL. Allow time for a substantial document, but still release the
-// pending state and surface the existing export error when the request stalls.
-const EXPORT_REQUEST_TIMEOUT_MS = 130_000;
-
 type MessageExportOptions = {
   anchor: ComponentProps<typeof PopoverPopup>["anchor"];
   artifact?: CreateDocumentDraft | undefined;
@@ -111,9 +106,6 @@ export const useMessageExport = ({
                       workspaceId: toSafeId<"workspace">(threadRef.workspaceId),
                     }
                   : {},
-              fetch: {
-                signal: AbortSignal.timeout(EXPORT_REQUEST_TIMEOUT_MS),
-              },
             },
           );
         const { downloadUrl, fileName } = unwrapApiResponse(response);

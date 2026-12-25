@@ -47,6 +47,7 @@ import listGroups from "@/api/handlers/organization-settings/groups/list";
 import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
 import removeGroupMember from "@/api/handlers/organization-settings/groups/members/remove";
 import updateGroup from "@/api/handlers/organization-settings/groups/update";
+import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import getLetterheadContent from "@/api/handlers/organization-settings/letterhead/content/get";
 import deleteLetterhead from "@/api/handlers/organization-settings/letterhead/delete";
 import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
@@ -111,6 +112,10 @@ export const organizationSettingsRoute = mount(
         deployment: { type: "flag", flag: "FEATURE_TIME_BILLING" },
         middleware: [featureAccessGate("time-billing")],
       },
+    ),
+    routes(
+      { "/": { POST: updateLawSuggestions } },
+      { prefix: "/law-suggestions" },
     ),
     routes(
       { "/": { POST: updateVerificationDecisionModel } },
