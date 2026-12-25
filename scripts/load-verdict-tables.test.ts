@@ -41,21 +41,19 @@ const keyOf = ({ key }: Pick<ObjectProperty, "key">) =>
 
 /** Whether a spread is written out in place and says nothing about a table. */
 const leavesTheLoad = (spread: Expression): boolean => {
-  switch (spread.type) {
-    case "ParenthesizedExpression":
-      return leavesTheLoad(spread.expression);
-    case "ConditionalExpression":
-      return (
-        leavesTheLoad(spread.consequent) && leavesTheLoad(spread.alternate)
-      );
-    case "ObjectExpression":
-      return spread.properties.every(
-        (property) =>
-          property.type === "Property" && keyOf(property) === "readEbsSignal",
-      );
-    default:
-      return false;
+  if (spread.type === "ParenthesizedExpression") {
+    return leavesTheLoad(spread.expression);
   }
+  if (spread.type === "ConditionalExpression") {
+    return leavesTheLoad(spread.consequent) && leavesTheLoad(spread.alternate);
+  }
+  return (
+    spread.type === "ObjectExpression" &&
+    spread.properties.every(
+      (property) =>
+        property.type === "Property" && keyOf(property) === "readEbsSignal",
+    )
+  );
 };
 
 /** What a call says about the table its work contends on. */
