@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { publicCountriesFor } from "@stll/api-contract/public-country-capability";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -88,11 +89,27 @@ export const resolveLawArgsSchema = nullAsAbsent(
   }),
 );
 
-/** The resolver reads a country itself, so an unrecognized one reaches it. */
-
-export const LEGAL_RESOLVE_INPUT_NORMALIZATION = {
+/**
+ * Each resolver reads a country itself so an unsupported or unrecognized one
+ * still answers `country_unavailable`, while the annotation carries the
+ * admitted list from `PUBLIC_COUNTRY_CAPABILITIES` for generated refusals.
+ */
+export const RESOLVE_DECISION_INPUT_NORMALIZATION = {
   country: {
-    ...countryNormalization({ spelling: "alpha-3" }),
+    ...countryNormalization({
+      spelling: "alpha-3",
+      admitted: publicCountriesFor("caseLaw", "identity"),
+    }),
+    invalidValueDisposition: "handler-owned",
+  },
+} as const;
+
+export const RESOLVE_LAW_INPUT_NORMALIZATION = {
+  country: {
+    ...countryNormalization({
+      spelling: "alpha-3",
+      admitted: publicCountriesFor("legislation", "search"),
+    }),
     invalidValueDisposition: "handler-owned",
   },
 } as const;

@@ -7,6 +7,7 @@ import type {
 } from "@stll/agent-input";
 import {
   AGENT_INPUT_REFUSAL_REASON,
+  formatRefusalMessage,
   normalizeAgentInput,
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
@@ -57,14 +58,13 @@ export const toBoundaryNormalizationFailure = (
 
 export const agentInputValidationError = ({
   failure,
-  subject,
 }: {
   failure: BoundaryNormalizationFailure;
-  subject: string;
+  subject?: string;
 }): InternalToolErrorResult =>
   structuredErrorResult({
     code: "validation_error",
-    message: `${subject} need clarification`,
+    message: formatRefusalMessage(failure.issues),
     issues: failure.issues,
     hint: failure.hint,
   });

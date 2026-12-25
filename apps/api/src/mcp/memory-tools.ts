@@ -271,7 +271,7 @@ const handleSearchMemory: TypedMcpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(searchMemoryArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(parsed.issues, QUERY_HINT);
+    return validationErrorResult(parsed.issues);
   }
   const { include_archived: includeArchived, limit } = parsed.output;
   const scopeFilter = AI_MEMORY_SCOPES.find(
@@ -501,10 +501,7 @@ const handleRemember: TypedMcpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(rememberArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(
-      parsed.issues,
-      "Pass the text to remember as `content`.",
-    );
+    return validationErrorResult(parsed.issues);
   }
   const { content, kind, replaces, scope } = parsed.output;
 

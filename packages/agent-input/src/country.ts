@@ -340,17 +340,22 @@ const target = ({ tool, parameter }: CountryOptions): string => {
 
 const expectedWith = (options: CountryOptions): string => {
   const admitted = options.admitted;
-  return admitted === undefined || admitted.length === 0
-    ? COUNTRY_EXPECTED
+  if (admitted === undefined || admitted.length === 0) {
+    return COUNTRY_EXPECTED;
+  }
+  return admitted.includes(SUPRANATIONAL_REGION)
+    ? `a country code or EU, one of ${admitted.join(", ")}`
     : `a country code, one of ${admitted.join(", ")}`;
 };
 
 /** The spellings the reader accepts, as one clause a hint drops in. */
-const ACCEPTED_SPELLINGS =
-  'an ISO 3166-1 code, alpha-3 or alpha-2 ("CZE", "CZ"); the country\'s name in English or in a language the corpus serves ("Czechia", "Česko", "Česká republika") is read as well.';
+const acceptedSpellings = (admitted: readonly string[] | undefined): string =>
+  admitted?.includes(SUPRANATIONAL_REGION) === true
+    ? 'an ISO 3166-1 code, or EU, alpha-3 or alpha-2 ("CZE", "CZ", "EU"); the country\'s name in English or in a language the corpus serves ("Czechia", "Česko", "Česká republika") is read as well.'
+    : 'an ISO 3166-1 code, alpha-3 or alpha-2 ("CZE", "CZ"); the country\'s name in English or in a language the corpus serves ("Czechia", "Česko", "Česká republika") is read as well.';
 
 const spellingHint = (options: CountryOptions): string =>
-  `Set ${target(options)} to ${ACCEPTED_SPELLINGS}${admittedSentence(options.admitted)}`;
+  `Set ${target(options)} to ${acceptedSpellings(options.admitted)}${admittedSentence(options.admitted)}`;
 
 /** What one spelling names: a country, several, or nothing this reader
  *  knows. */

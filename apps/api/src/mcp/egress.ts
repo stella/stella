@@ -44,8 +44,8 @@ import type {
   McpCompatFetchSubject,
   McpEgressPlan,
   McpStructuredTextField,
-  McpToolResponse,
-  TypedMcpToolResponse,
+  WordedMcpToolResponse,
+  WordedTypedMcpToolResponse,
 } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import {
@@ -132,11 +132,11 @@ const responsePayload = (response: McpToolResponse): unknown => {
 };
 
 export function finalizeToolEgress<TData>(
-  options: FinalizeToolEgressOptions<TypedMcpToolResponse<TData>>,
+  options: FinalizeToolEgressOptions<WordedTypedMcpToolResponse<TData>>,
   dependencies?: EgressDependencies,
 ): Promise<InternalToolResult<TData>>;
 export function finalizeToolEgress(
-  options: FinalizeToolEgressOptions<McpToolResponse>,
+  options: FinalizeToolEgressOptions<WordedMcpToolResponse>,
   dependencies?: EgressDependencies,
 ): Promise<InternalToolResult>;
 export async function finalizeToolEgress(
@@ -147,7 +147,7 @@ export async function finalizeToolEgress(
     args = {},
     response,
     outputSchema,
-  }: FinalizeToolEgressOptions<McpToolResponse>,
+  }: FinalizeToolEgressOptions<WordedMcpToolResponse>,
   {
     anonymizeTextFields: anonymize = anonymizeTextFields,
     loadAnonymizationAllowlistCanonicalsByWorkspace:

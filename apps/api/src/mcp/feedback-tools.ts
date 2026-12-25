@@ -385,21 +385,12 @@ export const FEEDBACK_TOOL_DEFINITIONS = [
   }),
 ] as const satisfies readonly McpToolDefinition[];
 
-const VALIDATION_HINT =
-  `Provide kind (${FEEDBACK_KINDS.join(", ")}), area ` +
-  `(${FEEDBACK_AREAS.join(", ")}), a title (<= ${FEEDBACK_LIMITS.title} ` +
-  `chars) and what_happened (<= ${FEEDBACK_LIMITS.whatHappened} chars).`;
-
-const SUBMIT_VALIDATION_HINT =
-  `${VALIDATION_HINT} Also pass the approval_token prepare_feedback returned ` +
-  "with this report; without one, call prepare_feedback first.";
-
 const handlePrepareFeedbackTool: McpToolHandler<
   v.InferInput<typeof PREPARE_FEEDBACK_OUTPUT_SCHEMA>
 > = ({ args, context }) => {
   const parsed = v.safeParse(prepareArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(parsed.issues, VALIDATION_HINT);
+    return validationErrorResult(parsed.issues);
   }
 
   const { redactedFields, redactions, report } = sanitizeFeedbackReport(
@@ -432,7 +423,7 @@ const handleSubmitFeedbackTool: McpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(submitArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(parsed.issues, SUBMIT_VALIDATION_HINT);
+    return validationErrorResult(parsed.issues);
   }
 
   const report = toReportInput(parsed.output);

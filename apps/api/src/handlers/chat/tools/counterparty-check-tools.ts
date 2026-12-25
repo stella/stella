@@ -29,8 +29,12 @@ import {
   CHECK_COUNTERPARTY_ARGS_SCHEMA,
   toCounterpartyCheckSubject,
 } from "@/api/mcp/matter-tools";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
 import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
-import { validationErrorResult } from "@/api/mcp/tool-utils";
+import {
+  validationErrorResult,
+  wordToolValidationError,
+} from "@/api/mcp/tool-utils";
 
 export const COUNTERPARTY_CHECK_TOOL_NAME =
   "counterparty_check" as const satisfies RawModeOnlyChatToolName;
@@ -97,7 +101,12 @@ export const createCounterpartyCheckTools = ({
       );
       if (!parsed.success) {
         return raiseChatToolError(
-          toRegistryChatToolError(validationErrorResult(parsed.issues).error),
+          toRegistryChatToolError(
+            wordToolValidationError(
+              validationErrorResult(parsed.issues),
+              boundaryInputSchema(definition),
+            ).error,
+          ),
         );
       }
       const { check, subject, as_of } = parsed.output;

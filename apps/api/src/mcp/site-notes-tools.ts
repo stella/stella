@@ -132,7 +132,7 @@ const handleReadSiteNotes: TypedMcpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(readArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(parsed.issues, NOT_HTTPS_HINT);
+    return validationErrorResult(parsed.issues);
   }
   const origin = browserSiteGrantOrigin(parsed.output.url);
   if (origin === null) {
@@ -176,10 +176,7 @@ const handleSaveSiteNotes: TypedMcpToolHandler<
 > = async ({ args, context }) => {
   const parsed = v.safeParse(saveArgsSchema, args);
   if (!parsed.success) {
-    return validationErrorResult(
-      parsed.issues,
-      "Send the page address and a list of changes, each { type: add | confirm | replace | remove } with the fields its type takes.",
-    );
+    return validationErrorResult(parsed.issues);
   }
   const saved = await (
     context.testDependencies?.saveBrowserSiteNotes ?? saveBrowserSiteNotes

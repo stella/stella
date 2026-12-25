@@ -12,7 +12,7 @@ import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
 import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
 import { ALL_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
-import { mapValibotIssues } from "@/api/mcp/tool-utils";
+import { extractValibotIssues } from "@/api/mcp/tool-utils";
 import {
   inputPathName,
   inputPropertiesOf,
@@ -104,7 +104,7 @@ describe("MCP lists of strings", () => {
     const parsed = v.safeParse(searchCaseLaw.inputSchemaSource, read.value);
     return parsed.issues === undefined
       ? read.value["queries"]
-      : mapValibotIssues(parsed.issues).map(({ path, reason }) => ({
+      : extractValibotIssues(parsed.issues).map(({ path, reason }) => ({
           path,
           reason,
         }));

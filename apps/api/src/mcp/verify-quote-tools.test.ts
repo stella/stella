@@ -145,7 +145,7 @@ test("the real tool schema accepts quote requests and rejects malformed ids and 
       response.status === "error" &&
       response.error.type === "structured"
     ) {
-      expect(response.error.hint).toContain("verify_quote");
+      expect(response.error.hint).toMatch(/decision_id|text/u);
     }
   }
 });

@@ -16,7 +16,8 @@ import { LAW_READ_SCOPE } from "@/api/handlers/legal-resolve/scope";
 import { mcpCaseLawReadingLanguages } from "@/api/mcp/case-law-reading-languages";
 
 import {
-  LEGAL_RESOLVE_INPUT_NORMALIZATION,
+  RESOLVE_DECISION_INPUT_NORMALIZATION,
+  RESOLVE_LAW_INPUT_NORMALIZATION,
   resolveDecisionArgsSchema,
   resolveLawArgsSchema,
 } from "./legal-resolve-input";
@@ -72,7 +73,6 @@ const common = {
   anonymized: { exposure: "passthrough" },
   feature: "FEATURE_PUBLIC_LAW",
   scope: LAW_READ_SCOPE,
-  inputNormalization: LEGAL_RESOLVE_INPUT_NORMALIZATION,
 } as const;
 
 const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
@@ -88,6 +88,7 @@ const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
     description:
       "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision; sheet_unchecked: stored sheet unknown), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: add court/ECLI. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     inputSchema: resolveDecisionArgsSchema,
+    inputNormalization: RESOLVE_DECISION_INPUT_NORMALIZATION,
     _meta: {
       ui: {
         resourceUri: CASE_LAW_RESULTS_RESOURCE_URI,
@@ -107,7 +108,7 @@ const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
     description: `Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: ${supportedLawCountries}; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.`,
     inputSchema: resolveLawArgsSchema,
     inputNormalization: {
-      ...common.inputNormalization,
+      ...RESOLVE_LAW_INPUT_NORMALIZATION,
       as_of: { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "start" },
     },
   }),

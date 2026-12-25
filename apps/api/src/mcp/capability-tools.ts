@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  wordSchemaRefusal,
+} from "@stll/agent-input";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -130,11 +133,11 @@ import {
   confirmationUnavailableResult,
   DEFAULT_LIST_LIMIT,
   didYouMean,
+  extractValibotIssues,
   FEATURE_DISABLED_MESSAGE,
   featureDisabledHint,
   getWorkspaceStatus,
   invalidCursorResult,
-  mapValibotIssues,
   MAX_LIST_LIMIT,
   MAX_TOOL_NAME_CHARS,
   MCP_INTERNAL_ERROR_HINT,
@@ -655,33 +658,69 @@ const isUnknownKeyIssue = (issue: v.BaseIssue<unknown>): boolean =>
  * each option's own failures, under the union's path, instead of one opaque
  * "invalid type" for the whole node.
  */
-const issuesAt = async (
-  path: string,
-  issues: readonly v.BaseIssue<unknown>[],
-  schema: unknown,
-): Promise<McpValidationIssue[]> => {
+const relativePartPath = (issuePath: string, part: InputPart): string => {
+  if (issuePath.startsWith(`${part}.`)) {
+    return issuePath.slice(part.length + 1);
+  }
+  return issuePath === part ? "" : issuePath;
+};
+
+const wordPartValibotIssue = (
+  issue: v.BaseIssue<unknown>,
+  issuePath: string,
+  advertised: Record<string, unknown>,
+  part: InputPart,
+): McpValidationIssue[] => {
+  const [extracted] = extractValibotIssues([issue]);
+  const worded = wordSchemaRefusal(advertised, [
+    { ...extracted, path: relativePartPath(issuePath, part) },
+  ]);
+  return worded.issues.map((entry) => ({
+    ...entry,
+    path: issuePath,
+  }));
+};
+
+type IssuesAtOptions = {
+  path: string;
+  issues: readonly v.BaseIssue<unknown>[];
+  schema: unknown;
+  advertised: Record<string, unknown>;
+  part: InputPart;
+};
+
+const issuesAt = async ({
+  path,
+  issues,
+  schema,
+  advertised,
+  part,
+}: IssuesAtOptions): Promise<McpValidationIssue[]> => {
   const mapped = await Promise.all(
     issues.map(async (issue): Promise<McpValidationIssue[]> => {
       const issuePath = joinDot(path, v.getDotPath(issue) ?? "");
       if (isUnknownKeyIssue(issue)) {
-        return [
+        const worded = wordSchemaRefusal(advertised, [
           {
-            path: issuePath,
-            message: `Unknown parameter: ${String(issue.input)}`,
+            path: relativePartPath(issuePath, part),
             reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
-        ];
+        ]);
+        return worded.issues.map((entry) => ({ ...entry, path: issuePath }));
       }
       if (issue.type !== "union" || issue.issues === undefined) {
-        return mapValibotIssues([issue]).map((entry) => ({
-          ...entry,
-          path: issuePath,
-        }));
+        return wordPartValibotIssue(issue, issuePath, advertised, part);
       }
       const union = schemaAtIssuePath(schema, issue);
       const discriminator = unionDiscriminator(union);
       if (discriminator === undefined) {
-        return await issuesAt(issuePath, issue.issues, union);
+        return await issuesAt({
+          path: issuePath,
+          issues: issue.issues,
+          schema: union,
+          advertised,
+          part,
+        });
       }
       const provided = isRecord(issue.input)
         ? issue.input[discriminator.key]
@@ -692,22 +731,26 @@ const issuesAt = async (
       if (matched === undefined) {
         const allowed = discriminator.options
           .map(({ literal }) => receivedValue(literal))
-          .join(" | ");
+          .join(", ");
+        const discriminatorPath = joinDot(issuePath, discriminator.key);
         return [
           {
-            path: joinDot(issuePath, discriminator.key),
-            message: `Invalid type: Expected one of ${allowed} but received ${receivedValue(provided)}`,
+            path: discriminatorPath,
+            message: `Unrecognised value for \`${discriminatorPath}\`; must be one of: ${allowed}.`,
             reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
           },
         ];
       }
       const decoded = await v.safeParseAsync(matched.schema, issue.input);
       return decoded.success
-        ? mapValibotIssues([issue]).map((entry) => ({
-            ...entry,
+        ? wordPartValibotIssue(issue, issuePath, advertised, part)
+        : await issuesAt({
             path: issuePath,
-          }))
-        : await issuesAt(issuePath, decoded.issues, matched.schema);
+            issues: decoded.issues,
+            schema: matched.schema,
+            advertised,
+            part,
+          });
     }),
   );
   return mapped.flat();
@@ -717,9 +760,12 @@ const partIssues = async (
   part: InputPart,
   issues: readonly v.BaseIssue<unknown>[],
   schema: v.GenericSchema,
+  advertised: Record<string, unknown>,
 ): Promise<McpValidationIssue[]> => {
   const seen = new Set<string>();
-  return (await issuesAt(part, issues, schema)).filter((issue) => {
+  return (
+    await issuesAt({ path: part, issues, schema, advertised, part })
+  ).filter((issue) => {
     const key = JSON.stringify([issue.path, issue.message]);
     if (seen.has(key)) {
       return false;
@@ -784,7 +830,12 @@ const validatePart = async ({
   if (!decoded.success) {
     return {
       ok: false,
-      issues: await partIssues(part, decoded.issues, schema),
+      issues: await partIssues(
+        part,
+        decoded.issues,
+        schema,
+        isRecord(advertised) ? advertised : {},
+      ),
     };
   }
   const removedIssues = findRemovedInputIssues({

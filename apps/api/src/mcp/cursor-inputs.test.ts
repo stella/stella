@@ -33,7 +33,7 @@ import {
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
 import { toExportedMcpTools } from "@/api/mcp/surface-export";
-import { mapValibotIssues } from "@/api/mcp/tool-utils";
+import { extractValibotIssues } from "@/api/mcp/tool-utils";
 
 /**
  * Cursor values observed from a client filling every declared property. Kept
@@ -187,7 +187,7 @@ const cursorRefusal = (
       .issues?.filter((issue) => v.getDotPath(issue) === property) ?? [];
   return refused === undefined
     ? cursorReading(schema, property, value)
-    : mapValibotIssues([refused])[0].reason;
+    : extractValibotIssues([refused])[0].reason;
 };
 
 describe("MCP cursor inputs refuse a made-up cursor", () => {

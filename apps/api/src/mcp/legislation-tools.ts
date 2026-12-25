@@ -6,6 +6,7 @@ import {
   AGENT_INPUT_ABSENCE,
   AGENT_INPUT_NORMALIZATION_KIND,
   AGENT_INPUT_REFUSAL_REASON,
+  wordSchemaRefusal,
 } from "@stll/agent-input";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import {
@@ -104,6 +105,7 @@ import { projectionPayload } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -161,12 +163,12 @@ import {
   buildLegislationDocumentAppUrl,
   DEFAULT_SEARCH_LIMIT,
   errorResult,
+  extractValibotIssues,
   handlerStatusOf,
   invalidCursorResult,
   isToolErrorResult,
   legalCitationLinkFields,
   legalNotFound,
-  mapValibotIssues,
   MCP_CONTENT_MAX_CHARS,
   searchRefusalResult,
   structuredErrorResult,
@@ -1684,13 +1686,25 @@ const parseProvisionEntries = (
         },
       };
     }
-    const issues = mapValibotIssues(entry.issues);
+    const itemSchema = (() => {
+      const def = LEGISLATION_TOOL_DEFINITIONS.find(
+        (tool) => tool.name === "read_statute_provisions",
+      );
+      const itemsProp = def?.inputSchema.properties?.["items"];
+      return isRecord(itemsProp) && isRecord(itemsProp["items"])
+        ? itemsProp["items"]
+        : {};
+    })();
+    const worded = wordSchemaRefusal(
+      itemSchema,
+      extractValibotIssues(entry.issues),
+    );
     return {
       type: "invalid",
       result: {
         index,
-        issues: [...issues],
-        message: issues[0].message,
+        issues: [...worded.issues],
+        message: worded.message,
         status: PROVISION_STATUS.invalid,
         basis: requestBasis(`items[${String(index)}]`),
       },

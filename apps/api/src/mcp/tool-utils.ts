@@ -2,11 +2,16 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import type { AgentInputRefusalReason } from "@stll/agent-input";
+import type {
+  AgentInputRefusalReason,
+  RefusalInputIssue,
+  RefusalInputIssues,
+} from "@stll/agent-input";
 import {
   AGENT_INPUT_REFUSAL_REASON,
   askForFix,
   askSentence,
+  wordSchemaRefusal,
 } from "@stll/agent-input";
 import { resolveLegalCitationLinks } from "@stll/api-contract/legal-citation-links";
 import { isIssuedCursorCheck } from "@stll/api-contract/opaque-cursor";
@@ -97,8 +102,13 @@ import type {
   InternalToolResult,
   InternalToolStructuredError,
   InternalToolSuccess,
+  InternalToolUnwordedValidationResult,
   McpEgressPlan,
+  McpToolResponse,
   RuntimeMcpToolOutputContract,
+  TypedMcpToolResponse,
+  WordedMcpToolResponse,
+  WordedTypedMcpToolResponse,
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
@@ -585,47 +595,102 @@ const valibotIssueReason = (
 type ValibotIssues = readonly [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]];
 
 /**
- * Map Valibot issues to the envelope's `{ path, message, reason }` shape.
- * `path` is the issue's dot-path (`v.getDotPath`), falling back to "" for a
- * root/whole-object issue with no path (e.g. a `strictObject` unknown-key or
- * cross-field `partialCheck` forwarded to the root).
+ * Extract path and closed reason from Valibot issues without carrying raw
+ * validator text. Only schema-declared sentences (cross-field `partial_check`
+ * and `issuedCursorCheck`) keep their `declaredMessage`; every other issue is
+ * worded solely from the tool's served input schema at the dispatch boundary.
  */
-export const mapValibotIssues = (
+export const extractValibotIssues = (
   [first, ...rest]: ValibotIssues,
   pathAliases: Readonly<Record<string, string>> = {},
-): McpValidationIssues => {
-  const toIssue = (issue: v.BaseIssue<unknown>): McpValidationIssue => {
+): RefusalInputIssues => {
+  const toIssue = (issue: v.BaseIssue<unknown>): RefusalInputIssue => {
     const path = v.getDotPath(issue) ?? "";
     const [root, ...segments] = path.split(".");
     const aliasedRoot = pathAliases[root ?? ""] ?? root;
+    const reason = valibotIssueReason(issue);
+    const keepDeclaredMessage =
+      issue.type === "partial_check" || isIssuedCursorCheck(issue);
     return {
       path: [aliasedRoot, ...segments].filter(Boolean).join("."),
-      message: issue.message,
-      reason: valibotIssueReason(issue),
+      reason,
+      ...(keepDeclaredMessage ? { declaredMessage: issue.message } : {}),
     };
   };
   return [toIssue(first), ...rest.map(toIssue)];
 };
 
 /**
- * Build the shared validation envelope. Prefer an actionable cross-field issue
- * as its summary, then the first structural issue. The structured issue list is
- * the canonical schema-derived error detail; callers must not mirror schemas in
- * handwritten fallback messages that can drift from the contract.
+ * Return an unworded validation refusal carrying path and reason only. The
+ * dispatch boundary that owns the tool's served input schema words it through
+ * {@link wordToolResponse} / {@link wordToolValidationError} before egress or
+ * serialization.
  */
 export const validationErrorResult = (
   issues: ValibotIssues,
-  hint?: string,
+  extraHint?: string,
   pathAliases?: Readonly<Record<string, string>>,
-): InternalToolErrorResult =>
-  structuredErrorResult({
+): InternalToolUnwordedValidationResult => ({
+  status: "error",
+  error: {
+    type: "unworded_validation",
+    issues: extractValibotIssues(issues, pathAliases),
+    ...(extraHint === undefined ? {} : { extraHint }),
+  },
+});
+
+export const isUnwordedValidationResult = (
+  value: McpToolResponse,
+): value is InternalToolUnwordedValidationResult =>
+  "status" in value &&
+  value.status === "error" &&
+  value.error.type === "unworded_validation";
+
+/**
+ * Word an unworded validation refusal from the tool's served JSON Schema.
+ * Appends `extraHint` only when the caller supplied one for facts the schema
+ * cannot express.
+ */
+const joinHint = (
+  wordedHint: string,
+  extraHint: string | undefined,
+): string => {
+  if (extraHint === undefined || extraHint.trim().length === 0) {
+    return wordedHint;
+  }
+  return wordedHint.length === 0 ? extraHint : `${wordedHint} ${extraHint}`;
+};
+
+export const wordToolValidationError = (
+  unworded: InternalToolUnwordedValidationResult,
+  inputSchema: Record<string, unknown>,
+): InternalToolErrorResult => {
+  const worded = wordSchemaRefusal(inputSchema, unworded.error.issues);
+  return structuredErrorResult({
     code: "validation_error",
-    hint,
-    issues: mapValibotIssues(issues, pathAliases),
-    message:
-      issues.find((issue) => issue.type === "partial_check")?.message ??
-      issues[0].message,
+    message: worded.message,
+    hint: joinHint(worded.hint, unworded.error.extraHint),
+    issues: worded.issues,
   });
+};
+
+/** Word any unworded validation error in a handler's response from the served schema. */
+export function wordToolResponse<TData>(
+  response: TypedMcpToolResponse<TData>,
+  inputSchema: Record<string, unknown>,
+): WordedTypedMcpToolResponse<TData>;
+export function wordToolResponse<TData = unknown>(
+  response: McpToolResponse<TData>,
+  inputSchema: Record<string, unknown>,
+): WordedMcpToolResponse<TData>;
+export function wordToolResponse<TData = unknown>(
+  response: McpToolResponse<TData>,
+  inputSchema: Record<string, unknown>,
+): WordedMcpToolResponse<TData> {
+  return isUnwordedValidationResult(response)
+    ? wordToolValidationError(response, inputSchema)
+    : response;
+}
 
 /**
  * The status a reused backing handler answered with, when it answered with

@@ -61,6 +61,7 @@ import {
   structuredErrorResult,
   toolDataResult,
   validationErrorResult,
+  wordToolValidationError,
 } from "@/api/mcp/tool-utils";
 
 export type GatewayDispatchDependencies = {
@@ -183,7 +184,11 @@ export const dispatchGatewayToolCall = async ({
 
   const input = v.safeParse(SKILL_TOOL_INPUT.inputSchemaSource, args);
   if (!input.success) {
-    return { type: "internal", result: validationErrorResult(input.issues) };
+    const result = wordToolValidationError(
+      validationErrorResult(input.issues),
+      SKILL_TOOL_INPUT.inputSchema,
+    );
+    return { type: "internal", result };
   }
 
   let resolved: ResolvedSkillTool | null;
