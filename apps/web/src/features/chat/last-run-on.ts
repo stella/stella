@@ -20,6 +20,7 @@ import {
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -52,7 +53,11 @@ const store = async (update: ChatLastRunOnUpdate) =>
     catch: (error) => error,
   });
 
-type RunOnPick = { shown: ChatRunTarget; picked: ChatRunTarget };
+type RunOnPick = {
+  /** `null` where the place could not be read, so none was shown. */
+  shown: ChatRunTarget | null;
+  picked: ChatRunTarget;
+};
 
 /**
  * What a pick tells of the member's last choice: the place, once they change
@@ -65,7 +70,7 @@ export const lastRunOnUpdateOf = ({
   picked,
 }: RunOnPick): ChatLastRunOnUpdate | null => {
   const lastRunOn = chatLastRunOnOf(picked);
-  if (shown.kind !== picked.kind) {
+  if (shown?.kind !== picked.kind) {
     return { lastRunOn, origin: CHAT_LAST_RUN_ON_ORIGIN.picked };
   }
   if (
@@ -137,6 +142,9 @@ const forgetBrowserChoice = (organizationId: string) => {
   );
 };
 
+/** Whether a hand-over failed since the page was opened. */
+let handOverFailed = false;
+
 /**
  * A choice this browser remembered before the server kept them goes to the
  * server once and leaves the browser. Without it a member who chose the
@@ -157,6 +165,7 @@ const handOverBrowserChoice = async (organizationId: string) => {
       origin: CHAT_LAST_RUN_ON_ORIGIN.browser,
     });
     if (Result.isError(stored)) {
+      handOverFailed = true;
       getAnalytics().captureError(stored.error, {
         fingerprintKey: "chat:hand-over-run-on",
         scope: { type: "handler", handlerId: "chat:hand-over-run-on" },
@@ -174,7 +183,8 @@ const handOverBrowserChoice = async (organizationId: string) => {
  * How to bring the member's newest choice, as far as this browser knows it,
  * to the server; `null` when the server holds it already. It never fails:
  * everything that asks where a new chat starts waits for it, and the chat
- * opens either way.
+ * opens either way. A hand-over that failed once on this page is tried again
+ * beside the next chat, which no longer waits for it.
  */
 export const unsettledLastRunOn = (
   organizationId: string,
@@ -183,5 +193,10 @@ export const unsettledLastRunOn = (
     ? null
     : async () => {
         await storing;
-        await handOverBrowserChoice(organizationId);
+        const handedOver = handOverBrowserChoice(organizationId);
+        if (handOverFailed) {
+          detached(handedOver, "last-run-on.hand-over");
+          return;
+        }
+        await handedOver;
       };

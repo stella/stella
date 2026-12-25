@@ -13,6 +13,7 @@ import type { WebApiRoutes } from "@/lib/api-contract";
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 const previousFetch = globalThis.fetch;
 
+const { waitFor } = await import("@testing-library/react");
 const { QueryClient } = await import("@tanstack/react-query");
 const { chatDraftMetaOptions, chatThreadOptions } =
   await import("@/features/chat/queries");
@@ -127,28 +128,6 @@ const openDraft = async (activeOrganizationId = ORGANIZATION) =>
     }),
   );
 
-test("a new chat opens when the browser's old choice cannot be handed over, which is reported as it failed and tried again", async () => {
-  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
-    () => undefined,
-  );
-  for (const open of [openThread, openDraft]) {
-    remember(ORGANIZATION);
-    capture.mockClear();
-    serve({ takesChoice: async () => await Promise.resolve(false) });
-    expect((await open()).runTarget).toEqual(IN_CLOUD);
-    expect(capture).toHaveBeenCalledTimes(1);
-    const [error] = capture.mock.calls.at(0) ?? [];
-    expect(APIError.is(error) && error.status).toBe(503);
-    expect(remembered()).toContain(ORGANIZATION);
-
-    const asked = serve();
-    await open();
-    expect(asked).toContainEqual(HANDED_OVER);
-    expect(asked.at(-1)).toBe("read");
-    expect(remembered()).toBeNull();
-  }
-});
-
 test("a chat with a place of its own waits for no choice", async () => {
   remember(ORGANIZATION);
   const asked = serve({
@@ -193,4 +172,36 @@ test("one member's choice is never handed over or dropped for another", async ()
   });
   await openDraft();
   expect(remembered()).toContain(ORGANIZATION);
+});
+
+// Last: from the first failure on, no chat of this page waits for a hand-over.
+test("a hand-over that failed is reported, and tried again beside the next chat, which does not wait for it", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  remember(ORGANIZATION);
+  const failed = serve({
+    takesChoice: async () => await Promise.resolve(false),
+  });
+  expect((await openThread()).runTarget).toEqual(IN_CLOUD);
+  expect(failed).toContainEqual(HANDED_OVER);
+  expect(failed.at(-1)).toBe("read");
+  expect(capture).toHaveBeenCalledTimes(1);
+  const [error] = capture.mock.calls.at(0) ?? [];
+  expect(APIError.is(error) && error.status).toBe(503);
+  expect(remembered()).toContain(ORGANIZATION);
+
+  for (const open of [openThread, openDraft]) {
+    remember(ORGANIZATION);
+    const taken = Promise.withResolvers<boolean>();
+    const asked = serve({ takesChoice: async () => await taken.promise });
+    // Opens while the server still holds the hand-over's answer.
+    expect((await open()).runTarget).toEqual(IN_CLOUD);
+    expect(asked).toContain("read");
+    expect(remembered()).toContain(ORGANIZATION);
+
+    taken.resolve(true);
+    await waitFor(() => expect(remembered()).toBeNull());
+    expect(asked).toContainEqual(HANDED_OVER);
+  }
 });
