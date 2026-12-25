@@ -30,6 +30,7 @@ import {
 } from "@/api/dev/mock-ai-cancellation";
 import { mockDeadlines } from "@/api/dev/mock-ai-deadlines";
 import { mockDecisionAnalysis } from "@/api/dev/mock-ai-decision-analysis";
+import { answerDocumentFiling } from "@/api/dev/mock-ai-document-filing";
 import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
@@ -1494,6 +1495,8 @@ const mockExtractedFacts = (messages: readonly ModelMessage[]) => {
 const REQUEST_ANSWERS = [
   // templates.suggest-fields and version summaries
   mockTemplateAnswer,
+  // a new file's name and description, and the folders of a matter's files
+  answerDocumentFiling,
   // case-law.analysis
   mockDecisionAnalysis,
 ] as const;
