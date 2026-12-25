@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -210,8 +211,13 @@ let prefillReads = 0;
 let prefillFails = false;
 /** Holds the reply to a save until the test lets it go. */
 let holdSave: Promise<null> | undefined;
+/** How the next saves are answered, in order; any later one succeeds. */
+const saveReplies: (
+  "lost" | "gateway" | "unreadable" | "in-progress" | "refused"
+)[] = [];
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
+const requestKeys: (string | null)[] = [];
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -242,8 +248,31 @@ globalThis.fetch = Object.assign(
         await request.json(),
       );
       requests.push(body);
+      requestKeys.push(request.headers.get("Idempotency-Key"));
       await holdSave;
       served = servedAfterSave ?? served;
+      const reply = saveReplies.shift();
+      switch (reply) {
+        case "lost":
+          throw new TypeError("Failed to fetch");
+        case "gateway":
+          return new Response("Bad gateway", { status: 502 });
+        case "unreadable":
+          return new Response("{", {
+            headers: { "Content-Type": "application/json" },
+          });
+        case "in-progress":
+          return Response.json(
+            { code: IDEMPOTENCY_IN_PROGRESS_CODE, message: "Still running" },
+            { status: 409 },
+          );
+        case "refused":
+          return Response.json({ message: "Already billed" }, { status: 400 });
+        case undefined:
+          break;
+        default:
+          reply satisfies never;
+      }
       return Response.json({
         id: INVOICE_ID,
         invoiceNumber: null,
@@ -283,6 +312,8 @@ afterEach(async () => {
   }
   clients.length = 0;
   requests.length = 0;
+  requestKeys.length = 0;
+  saveReplies.length = 0;
   served = data;
   servedAfterSave = null;
   prefillReads = 0;
@@ -880,4 +911,162 @@ test("period and currency are locked while the invoice is being saved", async ()
   await screen.findByRole("heading", {
     name: messages.billing.invoiceComposer.draftSavedTitle,
   });
+});
+
+/** Sends the invoice and waits until its reply and the refresh have landed. */
+const saveDraft = async (attempt: number) => {
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(attempt));
+  await waitFor(() => {
+    expect(clients.at(0)?.isMutating()).toBe(0);
+    expect(clients.at(0)?.isFetching()).toBe(0);
+  });
+};
+
+const openIssueStep = async () => {
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+};
+
+const toggleLaterMatter = async () => {
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: messages.billing.clientComposer.includeMatter.replace(
+          "{matterName}",
+          () => LATER_NAME,
+        ),
+      }),
+    );
+  });
+};
+
+test("after a lost reply the chosen work stays and is sent again as the same request", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost", "in-progress");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await toggleLaterMatter();
+  await openIssueStep();
+  await saveDraft(1);
+  expect(prefillReads).toBe(2);
+  // The first attempt can still be running when the second one arrives.
+  await saveDraft(2);
+  await saveDraft(3);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  const [first] = requests;
+  expect(first).toMatchObject({
+    matters: [{ workspaceId: FIRST_MATTER_ID, timeEntryIds: [FIRST_ENTRY_ID] }],
+  });
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
+  expect(requestKeys.at(0)).toBeTruthy();
+  expect(new Set(requestKeys).size).toBe(1);
+});
+
+const expectSameRequestAfter = async (reply: "gateway" | "unreadable") => {
+  servedAfterSave = allBilledData;
+  saveReplies.push(reply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await saveDraft(2);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(requests).toHaveLength(2);
+  expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
+  expect(requestKeys.at(0)).toBeTruthy();
+  expect(new Set(requestKeys).size).toBe(1);
+};
+
+test("after a gateway answer the chosen work stays and is sent again as the same request", async () => {
+  await expectSameRequestAfter("gateway");
+});
+
+test("after an unreadable answer the chosen work stays and is sent again as the same request", async () => {
+  await expectSameRequestAfter("unreadable");
+});
+
+test("a refused invoice shows the work that is left", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("refused");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
+});
+
+test("another selection after a lost reply is a new request, and its refusal shows the work that is left", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost", "refused");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await click(messages.billing.invoiceComposer.steps.items);
+  await toggleLaterMatter();
+  await openIssueStep();
+  await saveDraft(2);
+  expect(new Set(requestKeys).size).toBe(2);
+  await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
+});
+
+test("another currency after a lost reply shows the client's current work", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = euroBilledData;
+  saveReplies.push("lost");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await act(async () => {
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: messages.common.currency }),
+      { button: 0 },
+    );
+  });
+  const czk = await screen.findByRole("option", { name: "CZK" });
+  await act(async () => {
+    fireEvent.pointerDown(czk, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(czk, { button: 0, pointerType: "mouse" });
+    fireEvent.click(czk, { button: 0, detail: 1 });
+  });
+  await screen.findByRole("heading", { name: LATER_NAME });
+  // Euros are billed, so no currency is left to choose.
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.currency }),
+  ).toBeNull();
+});
+
+test("the same day chosen again after a lost reply keeps the chosen work", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  const pickPeriodStart = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByLabelText(messages.billing.clientComposer.periodStart),
+      );
+    });
+    const day = await screen.findByRole("gridcell", { name: /12/u });
+    await act(async () => {
+      fireEvent.click(day);
+    });
+  };
+  await pickPeriodStart();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await pickPeriodStart();
+  await saveDraft(2);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(new Set(requestKeys).size).toBe(1);
 });

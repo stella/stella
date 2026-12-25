@@ -62,6 +62,10 @@ const undatedSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
 }));
+const repeatedSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
 const scopeMatterIds = [...matterIds, quotaMatterId];
 // Fresh entries on the same two matters, one set per running-entry case.
 const runningCaseSources = (["delete", "void"] as const).map((operation) => ({
@@ -143,6 +147,7 @@ afterAll(async () => {
           quotaEntryId,
           ...quotaSources.map(({ entryId }) => entryId),
           ...undatedSources.map(({ entryId }) => entryId),
+          ...repeatedSources.map(({ entryId }) => entryId),
           ...runningCaseSources.flatMap(({ sources }) =>
             sources.map(({ entryId }) => entryId),
           ),
@@ -190,6 +195,37 @@ type ClientInvoiceDates = {
   taxableSupplyDate?: string | null;
 };
 
+type ClientInvoiceRequest = {
+  taxableSupplyDate?: string | null | undefined;
+  expectedTotalAmount?: number;
+};
+
+const requestInvoice = async (
+  sources: readonly InvoiceSource[],
+  {
+    taxableSupplyDate,
+    expectedTotalAmount = 49_200,
+  }: ClientInvoiceRequest = {},
+) =>
+  await createClientInvoice.handler(
+    context(
+      createClientInvoice.handler,
+      {
+        invoiceDate: "2026-10-15",
+        taxableSupplyDate,
+        currency: "CZK",
+        sellerProfileId: sellerId,
+        expectedTotalAmount,
+        matters: sources.map(({ workspaceId, entryId }) => ({
+          workspaceId,
+          timeEntryIds: [entryId],
+          expenseIds: [],
+        })),
+      },
+      { clientId },
+    ),
+  );
+
 const create = async (
   sources: readonly InvoiceSource[] = matters,
   {
@@ -214,24 +250,7 @@ const create = async (
       narrative: "Legal services",
     })),
   );
-  const result = await createClientInvoice.handler(
-    context(
-      createClientInvoice.handler,
-      {
-        invoiceDate: "2026-10-15",
-        taxableSupplyDate,
-        currency: "CZK",
-        sellerProfileId: sellerId,
-        expectedTotalAmount: 49_200,
-        matters: sources.map(({ workspaceId, entryId }) => ({
-          workspaceId,
-          timeEntryIds: [entryId],
-          expenseIds: [],
-        })),
-      },
-      { clientId },
-    ),
-  );
+  const result = await requestInvoice(sources, { taxableSupplyDate });
   if (!("id" in result) || typeof result.id !== "string") {
     throw new Error(`Expected client invoice: ${JSON.stringify(result)}`);
   }
@@ -296,6 +315,42 @@ describe("client invoice composition", () => {
       { invoiceId: null, status: "approved" },
       { invoiceId: null, status: "approved" },
     ]);
+  });
+});
+
+describe("client invoice of billed work", () => {
+  test("work already on a draft is refused in any later selection", async () => {
+    const invoiceId = await create(repeatedSources);
+    const clientInvoices = async () =>
+      await db
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(eq(invoices.clientId, clientId));
+    const before = await clientInvoices();
+    expect(before).toContainEqual({ id: invoiceId });
+    // One matter alone is another request than the one that made the draft.
+    for (const source of repeatedSources) {
+      expect(
+        await requestInvoice([source], { expectedTotalAmount: 24_600 }),
+      ).toMatchObject({
+        code: 400,
+        response: {
+          message:
+            "All entries must be approved, not already on an invoice, and billable for hourly billing",
+        },
+      });
+    }
+    expect(await clientInvoices()).toEqual(before);
+    const entries = await db
+      .select({ invoiceId: timeEntries.invoiceId })
+      .from(timeEntries)
+      .where(
+        inArray(
+          timeEntries.id,
+          repeatedSources.map(({ entryId }) => entryId),
+        ),
+      );
+    expect(entries).toEqual([{ invoiceId }, { invoiceId }]);
   });
 });
 
