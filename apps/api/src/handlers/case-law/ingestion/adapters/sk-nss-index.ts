@@ -20,6 +20,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { readStoredRawReparseResult } from "@stll/case-law-ingestion-core/stored-raw-reparse-boundary";
+import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";
 import {
   NO_SK_OMITTED_LINES,
   type SkOmittedLines,
@@ -159,19 +160,26 @@ const parseDocument = async (
   pdfBytes: Uint8Array,
 ): Promise<ParsedDocument> => {
   let omittedLines = NO_SK_OMITTED_LINES;
-  const parsed = await parsePendingDocument(
-    {
-      caseNumber: facts.docket,
-      ecli: facts.ecli,
-      court: COURT,
-      decisionDate: facts.decisionDate,
-      decisionType: facts.form,
-    },
-    pdfBytes,
-    (omitted) => {
-      omittedLines = omitted;
-    },
+  const read = await courtPdfOutcome(
+    async () =>
+      await parsePendingDocument(
+        {
+          caseNumber: facts.docket,
+          ecli: facts.ecli,
+          court: COURT,
+          decisionDate: facts.decisionDate,
+          decisionType: facts.form,
+        },
+        pdfBytes,
+        (omitted) => {
+          omittedLines = omitted;
+        },
+      ),
   );
+  if (Result.isError(read)) {
+    return { status: "rejected", detail: read.error.message };
+  }
+  const parsed = read.value;
   if (Result.isError(parsed)) {
     return {
       status: "rejected",

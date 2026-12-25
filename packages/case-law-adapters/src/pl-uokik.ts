@@ -65,6 +65,7 @@ import {
 } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
+import { courtPdfFailure } from "@stll/case-law-parsers/court-pdf-text";
 import {
   parsePlUokikDocument,
   plUokikDocumentLines,
@@ -1435,7 +1436,7 @@ const readDocument = async (
   }
   const read = await Result.tryPromise({
     try: async () => await parsePlUokikDocument(input),
-    catch: errorTag,
+    catch: (thrown) => errorTag(courtPdfFailure(thrown)),
   });
   if (Result.isOk(read)) {
     return read.value === null

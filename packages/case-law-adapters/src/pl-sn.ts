@@ -60,6 +60,7 @@ import {
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { courtPdfFailure } from "@stll/case-law-parsers/court-pdf-text";
 import { parsePlSnDecisionPdf } from "@stll/case-law-parsers/pl-sn";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
@@ -891,7 +892,7 @@ export const assemblePlSnDecision = async ({
               documentUrl: documentUrlOf(id),
               documentId: id,
             }),
-          catch: errorTag,
+          catch: (thrown) => errorTag(courtPdfFailure(thrown)),
         });
   if (parsed !== null && Result.isError(parsed)) {
     logDocumentParseFailure({

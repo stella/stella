@@ -120,6 +120,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
+import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 import { classifyFailure } from "@stll/errors";
@@ -2438,7 +2439,7 @@ const reparseStoredRaw = async (
   // earlier parse stored as the type.
   const decisionType = statedDecisionType(stored.decisionType ?? undefined);
   const ecli = stored.ecli ?? undefined;
-  const rebuilt =
+  const read = await courtPdfOutcome(async () =>
     storedDocument === null
       ? null
       : await rebuildStoredDocument({
@@ -2450,7 +2451,16 @@ const reparseStoredRaw = async (
           decisionType,
           sourceUrl,
           detailMetadata: stored.metadata,
-        });
+        }),
+  );
+  if (Result.isError(read)) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      detail: read.error.message,
+    };
+  }
+  const rebuilt = read.value;
 
   if (rebuilt === null) {
     return {
