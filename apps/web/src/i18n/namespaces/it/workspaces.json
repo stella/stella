@@ -1109,6 +1109,7 @@
       "addingMember": "Aggiunta del membro…",
       "alreadyOnMatter": "Già presente in questa pratica",
       "noMembersFound": "Nessun membro trovato",
+      "noOneLeftToAdd": "Nella tua organizzazione non c’è nessun altro da aggiungere.",
       "removeMemberConfirm": "Rimuovere questo membro dalla pratica?",
       "selectMemberToAdd": "Seleziona un membro da aggiungere."
     },

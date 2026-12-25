@@ -114,7 +114,7 @@ const AddMemberDialogBody = ({
       case "empty":
         return (
           <p className="text-muted-foreground text-sm">
-            {t("workspaces.leadPicker.noMatchingMembers")}
+            {t("workspaces.members.noOneLeftToAdd")}
           </p>
         );
       case "items":

@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Voliteľné prepísanie; inak sa vytvorí z názvu organizácie.",
       "displayNamePersonHint": "Voliteľné prepísanie; inak sa vytvorí z mena a priezviska.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Zadajte 8-miestne IČO."
+      "invalidIco": "Zadajte 8-miestne IČO.",
+      "personNameRequired": "Zadajte meno alebo priezvisko."
     },
     "createOrganization": "Vytvoriť \"{name}\" ako organizáciu",
     "createPerson": "Vytvoriť \"{name}\" ako osobu",

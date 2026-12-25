@@ -344,3 +344,26 @@ export const keepKeyPressLocal = (event: {
   }
   event.stopPropagation();
 };
+
+type TypingEvent = Pick<
+  KeyboardEvent,
+  "altKey" | "ctrlKey" | "getModifierState" | "key" | "metaKey"
+>;
+
+/**
+ * Whether a key pressed on a button would write text in a field. Space is left
+ * out: it presses the button. AltGr writes everywhere and may report as
+ * Ctrl+Alt; Alt alone writes only on a Mac, where it is Option.
+ */
+export const writesText = (event: TypingEvent): boolean => {
+  if (event.key === "Dead" || event.key === "Process") {
+    return true;
+  }
+  if ([...event.key].length !== 1 || event.key === " " || event.metaKey) {
+    return false;
+  }
+  return (
+    event.getModifierState("AltGraph") ||
+    (!event.ctrlKey && (!event.altKey || detectPlatform() === "mac"))
+  );
+};

@@ -1109,6 +1109,7 @@
       "addingMember": "Pridedamas narys…",
       "alreadyOnMatter": "Jau yra šioje byloje",
       "noMembersFound": "Narių nerasta",
+      "noOneLeftToAdd": "Jūsų organizacijoje nėra nieko kito, ką būtų galima pridėti.",
       "removeMemberConfirm": "Pašalinti šį narį iš bylos?",
       "selectMemberToAdd": "Pasirinkite narį, kurį norite pridėti."
     },

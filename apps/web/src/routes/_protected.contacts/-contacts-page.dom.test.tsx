@@ -603,6 +603,37 @@ test("creating a contact holds the draft and portaled choices through refusal, c
   expect(unexpected).toEqual([]);
 });
 
+test("an empty new contact asks for a name where one is typed, and makes the display name itself", async () => {
+  const sent: unknown[] = [];
+  await openCreation({
+    create: async (body) => {
+      sent.push(body);
+      return Response.json(KROUPA);
+    },
+  });
+  const invalid = (input: HTMLElement) =>
+    input.getAttribute("aria-invalid") === "true";
+  const firstName = textField(messages.contacts.fields.firstName);
+  await testing.act(async () => {
+    submitWith(firstName);
+  });
+  await testing.screen.findByText(messages.contacts.create.personNameRequired);
+  expect(invalid(firstName)).toBe(true);
+  expect(invalid(display())).toBe(false);
+
+  await editField(textField(messages.contacts.fields.lastName), "Nováková");
+  await editField(display(), "");
+  await testing.act(async () => {
+    submitWith(firstName);
+  });
+  await testing.waitFor(() =>
+    expect(sent).toEqual([
+      { type: "person", lastName: "Nováková", displayName: "Nováková" },
+    ]),
+  );
+  expect(unexpected).toEqual([]);
+});
+
 test("an older registry lookup cannot replace edited company fields or attach a stale billing address", async () => {
   const pending = Promise.withResolvers<Response>();
   const sent: unknown[] = [];
