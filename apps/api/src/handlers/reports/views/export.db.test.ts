@@ -2,7 +2,10 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { reportExports, workspaceViews } from "@/api/db/schema";
-import { DD_REPORT_KEY } from "@/api/handlers/reports/builtin-templates";
+import {
+  DD_REPORT_KEY,
+  initBuiltinReportTemplates,
+} from "@/api/handlers/reports/builtin-templates";
 import exportReport from "@/api/handlers/reports/views/export";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as queue from "@/api/lib/report-export-enqueue";
@@ -31,11 +34,14 @@ let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 // timeout: the first suite initializes the shared PGlite schema
 beforeAll(async () => {
   fixture = await getRlsFixture();
+  await initBuiltinReportTemplates();
 }, 120_000);
 afterAll(async () => await releaseRlsFixture());
 
 /** Starts an export whose queue fails once the export is in the given state. */
-const exportWhileQueueFails = async (status: "queued" | "running") => {
+const exportWhileQueueFails = async (
+  status: typeof reportExports.$inferSelect.status,
+) => {
   const { testDb, ids } = fixture;
   const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
   const scope = { organizationId, workspaceIds: [workspaceId], userId };
@@ -55,13 +61,11 @@ const exportWhileQueueFails = async (status: "queued" | "running") => {
         .update(reportExports)
         .set({ status })
         .where(eq(reportExports.id, exportId));
-      return await Promise.reject(
-        new DOMException("No answer", "TimeoutError"),
-      );
+      await Promise.reject(new DOMException("No answer", "TimeoutError"));
     },
   );
   try {
-    const answer = await exportReport.handler(
+    const answer: unknown = await exportReport.handler(
       createTestHandlerContext<Parameters<typeof exportReport.handler>[0]>({
         workspaceId,
         params: { workspaceId },
@@ -115,6 +119,14 @@ test("an export that is already running goes on when the queue does not answer",
     { status: "running", error: null, notificationStatus: "pending" },
   ]);
   expect(answer).toEqual({ exportId: stored.at(0)?.id });
+});
+
+test("an export that ended while the queue did not answer is not started", async () => {
+  const { answer, stored } = await exportWhileQueueFails("failed");
+  expect(answer).toMatchObject({ code: 500 });
+  expect(stored).toMatchObject([
+    { status: "failed", error: null, notificationStatus: "pending" },
+  ]);
 });
 
 test("an export is claimed by one worker only", async () => {

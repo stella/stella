@@ -523,4 +523,20 @@ describe("a verification whose job was not queued", () => {
     expect(runs).toEqual([{ errorCode: null, status: "running" }]);
     expect(changes).toEqual([]);
   });
+
+  test("answers that nothing started when the run ended meanwhile", async () => {
+    const { changes, result, runs } = await startUnqueued(async (runId) => {
+      await testDb
+        .update(legalListVerificationRuns)
+        .set({
+          status: "failed",
+          errorCode: "access_revoked",
+          finishedAt: new Date(clock.now()),
+        })
+        .where(eq(legalListVerificationRuns.id, runId));
+    });
+    expect(result).toMatchObject(NOT_STARTED);
+    expect(runs).toEqual([{ errorCode: "access_revoked", status: "failed" }]);
+    expect(changes).toEqual([]);
+  });
 });

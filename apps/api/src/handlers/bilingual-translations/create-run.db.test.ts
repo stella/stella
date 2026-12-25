@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -14,8 +14,10 @@ import {
 
 import { bilingualTranslationRuns } from "@/api/db/schema";
 import create from "@/api/handlers/bilingual-translations/create-run";
+import type { BilingualRunStatus } from "@/api/lib/bilingual/contract";
 import { flattenBilingualRows } from "@/api/lib/bilingual/rows";
 import * as queue from "@/api/lib/bilingual/run-queue";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/files/utils";
 import {
   memberSafeDb,
@@ -78,24 +80,23 @@ afterAll(async () => {
 });
 
 /** Starts a translation whose queue fails once the run is in the given state. */
-const startWhileQueueFails = async (status: "queued" | "running") => {
+const startWhileQueueFails = async (status: BilingualRunStatus) => {
   const { testDb, ids } = fixture;
   const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
   const scope = { organizationId, workspaceIds: [workspaceId], userId };
-  const ofMatter = eq(bilingualTranslationRuns.workspaceId, workspaceId);
+  const started: SafeId<"bilingualTranslationRun">[] = [];
   const enqueue = spyOn(queue, "enqueueBilingualRun").mockImplementation(
     async ({ runId }) => {
+      started.push(runId);
       await testDb
         .update(bilingualTranslationRuns)
         .set({ status })
         .where(eq(bilingualTranslationRuns.id, runId));
-      return await Promise.reject(
-        new DOMException("No answer", "TimeoutError"),
-      );
+      await Promise.reject(new DOMException("No answer", "TimeoutError"));
     },
   );
   try {
-    const answer = await create.handler(
+    const answer: unknown = await create.handler(
       createTestHandlerContext<Parameters<typeof create.handler>[0]>({
         workspaceId,
         params: { workspaceId },
@@ -122,11 +123,13 @@ const startWhileQueueFails = async (status: "queued" | "running") => {
         errorCode: bilingualTranslationRuns.errorCode,
       })
       .from(bilingualTranslationRuns)
-      .where(ofMatter);
+      .where(inArray(bilingualTranslationRuns.id, started));
     return { answer, runs };
   } finally {
     enqueue.mockRestore();
-    await testDb.delete(bilingualTranslationRuns).where(ofMatter);
+    await testDb
+      .delete(bilingualTranslationRuns)
+      .where(inArray(bilingualTranslationRuns.id, started));
   }
 };
 
@@ -142,4 +145,10 @@ test("a translation that is already running goes on when the queue does not answ
   const { answer, runs } = await startWhileQueueFails("running");
   expect(runs).toMatchObject([{ status: "running", errorCode: null }]);
   expect(answer).toEqual({ runId: runs.at(0)?.id });
+});
+
+test("a translation cancelled while the queue did not answer is not started", async () => {
+  const { answer, runs } = await startWhileQueueFails("cancelled");
+  expect(answer).toMatchObject({ code: 500 });
+  expect(runs).toMatchObject([{ status: "cancelled", errorCode: null }]);
 });

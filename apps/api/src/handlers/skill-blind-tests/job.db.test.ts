@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
+
 import { skillBlindTests } from "@/api/db/schema";
 import { startBlindTestJob } from "@/api/handlers/skill-blind-tests/job";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -23,7 +25,7 @@ afterAll(async () => await releaseRlsFixture());
 const SEALED = Buffer.from("sealed");
 
 /** Starts a blind test whose queue fails once the test is in the given state. */
-const startWhileQueueFails = async (status: "queued" | "running") => {
+const startWhileQueueFails = async (status: SkillBlindTestStatus) => {
   const { testDb, ids } = fixture;
   const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
   const id = createSafeId<"skillBlindTest">();
@@ -51,9 +53,7 @@ const startWhileQueueFails = async (status: "queued" | "running") => {
         .update(skillBlindTests)
         .set({ status, ...skillBlindTestStateFields(status) })
         .where(own);
-      return await Promise.reject(
-        new DOMException("No answer", "TimeoutError"),
-      );
+      await Promise.reject(new DOMException("No answer", "TimeoutError"));
     },
   );
   try {
@@ -93,4 +93,12 @@ test("a blind test that is already running goes on when the queue does not answe
   const { started, stored } = await startWhileQueueFails("running");
   expect(stored).toEqual([{ status: "running", errorCode: null }]);
   expect(Result.isOk(started)).toBe(true);
+});
+
+test("a blind test stopped while the queue did not answer is not started", async () => {
+  const { started, stored } = await startWhileQueueFails("stopped");
+  expect(stored).toEqual([{ status: "stopped", errorCode: null }]);
+  expect(Result.isError(started) ? started.error : null).toMatchObject({
+    status: 503,
+  });
 });

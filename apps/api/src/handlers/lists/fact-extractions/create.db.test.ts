@@ -29,6 +29,7 @@ import { env } from "@/api/env";
 import { HttpStatusResponse } from "@/api/http/status";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import * as runQueue from "@/api/lib/lists/generation/run-queue";
@@ -176,10 +177,12 @@ const start = async ({
   entityIds,
   orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
   onTransaction = () => undefined,
+  audit = NO_AUDIT,
 }: {
   entityIds: SafeId<"entity">[];
   orgAIConfigStatus?: OrgAIConfigStatus;
   onTransaction?: () => void;
+  audit?: AuditRecorder | typeof NO_AUDIT;
 }) => {
   const scoped = createSafeDb(testDb, [workspaceId], organizationId, userId);
   const safeDb = interceptSafeDb(scoped, (run) => async (operation, retry) => {
@@ -190,7 +193,7 @@ const start = async ({
     createTestHandlerContext<
       Parameters<typeof createFactExtraction.handler>[0]
     >({
-      audit: NO_AUDIT,
+      audit,
       scopedDb: NO_DB,
       workspaceId,
       session: { activeOrganizationId: organizationId },
@@ -235,7 +238,10 @@ describe("starting a fact extraction", () => {
       ).mockRejectedValue(new DOMException("No answer", "TimeoutError"));
       const ofList = eq(legalListGenerationRuns.listId, listId);
       try {
-        const answer = await start({ entityIds: [documentId] });
+        const answer: unknown = await start({
+          entityIds: [documentId],
+          audit: () => undefined,
+        });
         const runs = await testDb
           .select({
             runId: legalListGenerationRuns.id,
