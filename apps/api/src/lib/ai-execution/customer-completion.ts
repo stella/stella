@@ -891,15 +891,41 @@ const generateCustomerTextOnce = async (
 };
 
 /**
- * The recorded reasons that end a computer's part in a request: it refused,
- * its harness hit its limit, or it stopped answering. A busy computer or one
- * answer that did not fit the schema ends only that call.
+ * Whether a computer gap ends the computer's part in a shared request session.
+ * Every gap type is decided here so a new gap cannot be forgotten:
+ * - Access, policy, sign-in, limit, or connection failures stop the computer
+ *   for the rest of the request (including `feature_off` when the member turns
+ *   agents off mid-request).
+ * - `lost` (including an unlinked computer) stops the computer because a
+ *   `CompletionSession` binds a request to one chosen computer and never
+ *   switches to a second one, so retrying that same computer would only fail.
+ * - Per-call input/action gaps (`no_desktop_path`, `no_acting_member`,
+ *   `not_text`), transient `busy`, and `invalid_answer` end only that call.
  */
-const STOPS_THE_COMPUTER: ReadonlySet<ReturnType<typeof recordedReason>> =
-  new Set(["desktop_refused", "harness_limited", "desktop_not_connected"]);
+const GAP_STOPS_COMPUTER = {
+  no_desktop_path: false,
+  no_acting_member: false,
+  not_text: false,
+  organization_off: true,
+  feature_off: true,
+  policy_unreadable: true,
+  computers_unreadable: true,
+  not_connected: true,
+  busy: false,
+  needs_login: true,
+  limited: true,
+  harness_unavailable: true,
+  went_away: true,
+  not_reached: true,
+  lost: true,
+  failed: true,
+  too_large: true,
+  timed_out: true,
+  invalid_answer: false,
+} as const satisfies Record<ComputerGap["type"], boolean>;
 
 const stopOnGap = (deps: CustomerCompletionDeps, gap: ComputerGap) => {
-  if (STOPS_THE_COMPUTER.has(recordedReason(gap))) {
+  if (GAP_STOPS_COMPUTER[gap.type]) {
     deps.session?.stop(gap);
   }
 };

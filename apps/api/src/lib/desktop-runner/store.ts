@@ -48,6 +48,7 @@ import {
   takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   chatBrowserSiteGrants,
   chatMessageRevisions,
@@ -678,17 +679,6 @@ export const releaseRevokedRunners = async (
     );
 };
 
-const anyOf = (conditions: readonly (SQL | undefined)[]): SQL | undefined => {
-  let combined: SQL | undefined;
-  for (const condition of conditions) {
-    if (condition === undefined) {
-      continue;
-    }
-    combined = combined === undefined ? condition : or(combined, condition);
-  }
-  return combined;
-};
-
 type EndRunnersAccessOptions = {
   runners: readonly RunnerIdentity[];
   loss: DesktopRunnerAccessLoss;
@@ -724,32 +714,16 @@ export const endRunnersAccess = async (
     .update(runner)
     .set({ connection: "disconnected" })
     .where(
-      and(anyOf(identities.map(runnerKey)), ne(runner.connection, "retired")),
+      guarded(
+        anyOf(identities.map(runnerKey)),
+        ne(runner.connection, "retired"),
+      ),
     )
     .returning({
       sessionId: runner.sessionId,
       instanceId: runner.instanceId,
     });
   return { runIds, holders };
-};
-
-type EndRunnerAccessOptions = {
-  runner: RunnerIdentity;
-  loss: DesktopRunnerAccessLoss;
-  now: Date;
-};
-
-/** End every open run of one computer whose access ended. */
-export const endRunnerAccess = async (
-  tx: Transaction,
-  { runner: identity, loss, now }: EndRunnerAccessOptions,
-): Promise<{ runIds: string[]; holder: RunHolder | null }> => {
-  const { runIds, holders } = await endRunnersAccess(tx, {
-    runners: [identity],
-    loss,
-    now,
-  });
-  return { runIds, holder: holders.at(0) ?? null };
 };
 
 /**

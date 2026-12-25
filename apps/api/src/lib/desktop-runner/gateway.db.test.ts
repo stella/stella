@@ -174,7 +174,7 @@ import type {
 import {
   type ChatRunSession,
   type DesktopRunnerDb,
-  endRunnerAccess,
+  endRunnersAccess,
   readNewestQueuedCommands,
   recordBackgroundTasks,
   type RunHolder,
@@ -6451,12 +6451,14 @@ describe("chat turns on a computer", () => {
     // This computer alone: the other tests here share the member.
     const { runIds } = await gatewayDb.transaction(
       async (tx) =>
-        await endRunnerAccess(tx, {
-          runner: {
-            ...owner,
-            desktopId,
-            deviceJkt: credentials.a.deviceJkt,
-          },
+        await endRunnersAccess(tx, {
+          runners: [
+            {
+              ...owner,
+              desktopId,
+              deviceJkt: credentials.a.deviceJkt,
+            },
+          ],
           loss: "turned_off_by_member",
           now: now(),
         }),

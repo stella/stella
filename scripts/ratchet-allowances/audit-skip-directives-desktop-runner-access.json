@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
   "delta": 1,
-  "reason": "endRunnerAccess marks the runner socket disconnected; the action that ended access records its own audit event"
+  "reason": "endRunnersAccess marks runner sockets disconnected; the action that ended access records its own audit event"
 }
