@@ -2578,6 +2578,7 @@
     "SelectTrigger.align": ["center", "start"],
     "SelectTrigger.variant": ["field", "text"],
     "SettingsPanel.inset": ["flush", "padded"],
+    "SettingsRow.control": ["end", "fill"],
     "SettingsRow.depth": ["nested", "top"],
     "SettingsRow.interaction": ["label", "none"],
     "SettingsSection.tone": ["default", "destructive"],

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
@@ -60,16 +60,19 @@ export const OtherServicesFrame = ({
 /** One service's row in both phases. */
 export const ServiceKeyFrame = ({
   children,
+  control,
   copy,
   footer,
 }: {
   copy: ServiceKeyCopy;
   /** The key and its actions, or their face. */
   children?: ReactNode;
+  control?: ComponentProps<typeof SettingsRow>["control"];
   /** A failed read or save of this key. */
   footer?: ReactNode;
 }) => (
   <SettingsRow
+    control={control}
     description={
       <PendingText barClassName="w-64 max-w-full" id={copy.description} />
     }

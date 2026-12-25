@@ -192,7 +192,7 @@ export const OrganizationDataBoxesCard = () => {
               aria-describedby={invalid ? errorId : undefined}
               aria-invalid={invalid}
               aria-label={t("contacts.communication.dataBoxPlaceholder")}
-              className="w-44 font-mono sm:w-64"
+              className="min-w-0 flex-1 font-mono sm:w-64 sm:flex-none"
               dir="ltr"
               maxLength={DATA_BOX_ID_LENGTH}
               onChange={(event) => {

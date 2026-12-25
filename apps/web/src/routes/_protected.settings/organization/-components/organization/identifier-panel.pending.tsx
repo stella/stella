@@ -31,8 +31,11 @@ export const IdentifierRow = ({
   title,
   value,
 }: IdentifierRowProps) => (
-  <SettingsRow description={description} title={title}>
-    <bdi className="font-mono text-sm break-all">{value}</bdi>
+  <SettingsRow control="fill" description={description} title={title}>
+    {/* The value reads in its own direction, its box in the page's. */}
+    <span>
+      <bdi className="font-mono text-sm break-all">{value}</bdi>
+    </span>
     {action}
   </SettingsRow>
 );

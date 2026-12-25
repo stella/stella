@@ -217,7 +217,10 @@ const DraftOwnerChoice = ({ client, onChange }: DraftOwnerChoiceProps) => {
   const t = useTranslations();
   const firm = t("settings.organization.billingDrafts.firm");
   return (
-    <SettingsRow title={t("settings.organization.billingDrafts.files")}>
+    <SettingsRow
+      control="fill"
+      title={t("settings.organization.billingDrafts.files")}
+    >
       <div className="w-56 max-w-full">
         <ContactPicker
           aria-label={t("settings.organization.billingDrafts.files")}

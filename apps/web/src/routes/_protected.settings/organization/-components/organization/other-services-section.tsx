@@ -142,6 +142,12 @@ const ServiceKeyRow = ({
   stored,
 }: ServiceKeyRowProps) => (
   <ServiceKeyFrame
+    // With no key yet, the row holds only the action that adds one.
+    control={
+      controller.draft.action === "untouched" && stored.type === "none"
+        ? "end"
+        : "fill"
+    }
     copy={copy}
     footer={
       <>

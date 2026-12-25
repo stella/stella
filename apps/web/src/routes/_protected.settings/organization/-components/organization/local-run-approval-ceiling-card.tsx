@@ -130,6 +130,7 @@ export const LocalRunApprovalCeilingCard = ({
 
   return (
     <SettingsRow
+      control="fill"
       description={t(LOCAL_RUN_PERMISSION_KEYS[selected].description)}
       id={LOCAL_RUN_CEILING_ROW_ID}
       title={t("settings.organization.localRuns.title")}

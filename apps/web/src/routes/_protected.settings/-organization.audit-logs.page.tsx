@@ -21,6 +21,7 @@ import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { ChevronDownIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
+import { MiddleTruncate } from "@stll/ui/middle-truncate";
 import {
   Select,
   SelectItem,
@@ -858,11 +859,11 @@ function AuditLogRunEntries({ run }: { run: AuditLogRun<AuditLogItem> }) {
                 timeStyle: "medium",
               })}
             </span>
-            <span className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+            <span className="text-muted-foreground flex min-w-0 items-center gap-1 font-mono text-xs">
               <span className="sr-only">
                 {t("settings.organization.auditLogsEntryId")}
               </span>
-              <bdi className="font-mono wrap-anywhere">{log.id}</bdi>
+              <MiddleTruncate value={log.id} />
               <CopyControl
                 className="opacity-0 group-hover/run-entry:opacity-100 focus-visible:opacity-100 data-copied:opacity-100 pointer-coarse:opacity-100"
                 iconOnly

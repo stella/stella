@@ -416,6 +416,7 @@ const SharepointAccessPolicyRow = ({
   });
   return (
     <SettingsRow
+      control="fill"
       description={t("sharepoint.admin.accessPolicy.description")}
       title={
         <Label className="text-sm font-medium" htmlFor={selectId}>

@@ -119,6 +119,13 @@ test("a created item shows its values only in the opened row", () => {
   expect(view.getByRole("cell", { name: "draft-default" })).not.toBeNull();
 });
 
+/** The whole IDs listed, in order; a narrow row cuts only their picture. */
+const entryIds = (container: HTMLElement) =>
+  Array.from(
+    container.querySelectorAll('[data-slot="middle-truncate"]'),
+    ({ textContent }) => textContent,
+  );
+
 test("entries alike in a row are one row that lists each of them", () => {
   const entry = (minute: string, n: number) =>
     ({
@@ -134,10 +141,7 @@ test("entries alike in a row are one row that lists each of them", () => {
   expect(row.textContent).toContain("9:30");
   expect(row.textContent).toContain("9:45");
   fireEvent.click(row);
-  const ids = view
-    .getAllByText(/^0198c000-/u)
-    .map(({ textContent }) => textContent);
-  expect(ids).toEqual([
+  expect(entryIds(view.container)).toEqual([
     "0198c000-0000-7000-8000-000000000003",
     "0198c000-0000-7000-8000-000000000002",
     "0198c000-0000-7000-8000-000000000001",
@@ -154,8 +158,7 @@ test("a long run lists five entries until all are asked for", () => {
     }) satisfies AuditLogItem;
   const view = renderRow(entry(7), ...[6, 5, 4, 3, 2, 1].map(entry));
   fireEvent.click(view.getByRole("button", { expanded: false }));
-  const shownIds = () =>
-    view.getAllByText(/^0198c000-/u).map(({ textContent }) => textContent);
+  const shownIds = () => entryIds(view.container);
 
   expect(shownIds()).toHaveLength(5);
   fireEvent.click(view.getByRole("button", { name: "Show all 7" }));

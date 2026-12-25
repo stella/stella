@@ -20,6 +20,7 @@ export const OrganizationJurisdictionsRow = ({
   children: ReactNode;
 }) => (
   <SettingsRow
+    control="fill"
     description={
       <PendingText
         barClassName="w-72 max-w-full"

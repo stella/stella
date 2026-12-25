@@ -38,6 +38,7 @@ export const OrganizationLogoRow = ({
 /** The name's row, with the field at its end. */
 export const OrganizationNameRow = ({ children }: { children: ReactNode }) => (
   <SettingsRow
+    control="fill"
     id={NAME_ROW_ID}
     title={<PendingText barClassName="w-12" id="common.name" />}
   >

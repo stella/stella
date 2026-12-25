@@ -25,6 +25,7 @@ export const AddDataBoxRow = ({
   problem?: ReactNode;
 }) => (
   <SettingsRow
+    control="fill"
     footer={problem}
     title={
       <PendingText
@@ -41,8 +42,10 @@ export const AddDataBoxRow = ({
 export const OrganizationDataBoxesCardPending = () => (
   <AddDataBoxRow>
     {/* The live form's inline row. */}
-    <div className="flex items-center gap-2">
-      <InputFace className="w-44 sm:w-64">{null}</InputFace>
+    <div className="flex w-full items-center gap-2">
+      <InputFace className="min-w-0 flex-1 sm:w-64 sm:flex-none">
+        {null}
+      </InputFace>
       <ButtonFace size="sm" variant="ghost">
         <PlusIcon />
         <PendingText barClassName="w-8" id="common.add" />

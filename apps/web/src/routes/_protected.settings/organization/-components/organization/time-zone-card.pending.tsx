@@ -20,6 +20,7 @@ export const OrganizationTimeZoneRow = ({
   children: ReactNode;
 }) => (
   <SettingsRow
+    control="fill"
     description={
       <PendingText
         barClassName="w-80 max-w-full"

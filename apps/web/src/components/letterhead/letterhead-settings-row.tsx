@@ -39,6 +39,7 @@ export const LetterheadSettingsRow = ({
   })();
   return (
     <SettingsRow
+      control="fill"
       description={t("settings.organization.letterheadHint")}
       title={t("common.letterhead.name")}
     >

@@ -28,6 +28,7 @@ export const OrganizationCitationStyleRow = ({
   example: ReactNode;
 }) => (
   <SettingsRow
+    control="fill"
     footer={example}
     id={ROW_ID}
     title={

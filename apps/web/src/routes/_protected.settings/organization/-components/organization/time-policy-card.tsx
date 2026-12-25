@@ -347,6 +347,7 @@ const TimePolicyForm = ({
           <form.Field name="timeMinimumUnitMinutes">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.minimumUnitHelp",
                 )}
@@ -396,6 +397,7 @@ const TimePolicyForm = ({
           <form.Field name="timeEditWindowDays">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.editWindowHelp",
                 )}
@@ -427,6 +429,7 @@ const TimePolicyForm = ({
           <form.Field name="timeLockedThroughMonth">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.lockedThroughHelp",
                 )}
