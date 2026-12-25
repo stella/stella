@@ -1985,24 +1985,30 @@ const acceptIncomingTurn = async ({
         turnAcceptance,
         command,
       });
-      if (
-        Result.isError(accepted) &&
-        ServerStartedTurnPlaceChangedError.is(accepted.error)
-      ) {
-        if (source.type !== "member") {
-          source.onPlaceChanged?.();
+      if (Result.isError(accepted)) {
+        if (ServerStartedTurnPlaceChangedError.is(accepted.error)) {
+          if (source.type !== "member") {
+            source.onPlaceChanged?.();
+          }
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: CHAT_QUEUE_ERROR_CODE.notDue,
+              message: accepted.error.message,
+            }),
+          );
         }
         return Result.err(
-          new HandlerError({
-            status: 409,
-            code: CHAT_QUEUE_ERROR_CODE.notDue,
-            message: accepted.error.message,
+          await sharedScopeRefusalOf(accepted.error, {
+            addedMatterIds: [
+              ...incomingMessageWorkspaceIds,
+              ...effectiveContextMatterIds,
+            ],
+            safeDb,
           }),
         );
       }
-      ({ execution: turnExecution, superseded } = yield* Result.await(
-        namingRefusedMatters(Promise.resolve(accepted)),
-      ));
+      ({ execution: turnExecution, superseded } = accepted.value);
     }
     if (
       turnAcceptance !== undefined &&
