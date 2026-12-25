@@ -113,10 +113,19 @@ const prepare = async (workflow: EntityWorkflow) => {
         )?.content;
         return content?.type === "file" ? content.fileName : null;
       };
+      const uploadedNameOf = (propertyId: SafeId<"property">) => {
+        const content = stored.find(
+          (row) => row.propertyId === propertyId,
+        )?.content;
+        return content?.type === "file"
+          ? (content.uploadedFileName ?? null)
+          : null;
+      };
       return {
         currentVersionId,
         name: entity.name,
         fileName: nameOf(documentPropertyId),
+        uploadedFileName: uploadedNameOf(documentPropertyId),
         exhibitName: nameOf(exhibitPropertyId),
       };
     });
@@ -226,11 +235,16 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
             }
           },
         });
+        const broughtIn =
+          policyType !== "collaboration-room-publish" &&
+          policyType !== "pdf-signature";
+        const uploadedFileName = broughtIn ? "Upload final (3).docx" : null;
         expect(written.fileName).toBe(DOCUMENT_NAME);
         expect(await lease.read()).toEqual({
           currentVersionId: written.entityVersionId,
           name: DOCUMENT_NAME,
           fileName: DOCUMENT_NAME,
+          uploadedFileName,
           exhibitName: EXHIBIT_NAME,
         });
         const listed = await Result.gen(() =>
@@ -242,12 +256,9 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
             filePropertyId: lease.documentPropertyId,
           }),
         );
-        const broughtIn =
-          policyType !== "collaboration-room-publish" &&
-          policyType !== "pdf-signature";
         expect(Result.unwrap(listed).versions.at(0)?.file).toMatchObject({
           fileName: DOCUMENT_NAME,
-          uploadedFileName: broughtIn ? "Upload final (3).docx" : null,
+          uploadedFileName,
         });
         expect(
           await lease.auditOf(
@@ -325,7 +336,11 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
         fileName: "Sublease.docx",
         exhibitName: EXHIBIT_NAME,
       };
-      expect(await lease.read()).toMatchObject(named);
+      // The rename leaves what the file was called on upload.
+      expect(await lease.read()).toMatchObject({
+        ...named,
+        uploadedFileName: "Upload.docx",
+      });
 
       const deleted = await Result.gen(() =>
         deleteEntityVersionHandler({
@@ -340,7 +355,12 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       );
       expect(Result.isOk(deleted)).toBe(true);
       const promoted = await lease.read();
-      expect(promoted).toEqual({ ...named, currentVersionId: first });
+      // The promoted file only followed the name; it was never an upload's.
+      expect(promoted).toEqual({
+        ...named,
+        uploadedFileName: null,
+        currentVersionId: first,
+      });
 
       await restoreVersion.handler(
         createTestHandlerContext<Parameters<typeof restoreVersion.handler>[0]>({
@@ -350,7 +370,36 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       );
       const restored = await lease.read();
       expect(restored.currentVersionId).not.toBe(first);
-      expect(restored).toMatchObject(named);
+      expect(restored).toMatchObject({ ...named, uploadedFileName: null });
+    });
+  });
+
+  test("a promoted version replaces the extension of a deleted format stella does not know", async () => {
+    await withDocument(async (lease) => {
+      const drawing = await lease.write({
+        fileName: "Site.dwg",
+        mimeType: "application/octet-stream",
+      });
+      expect(await lease.read()).toMatchObject({
+        name: "Lease agreement.dwg",
+        fileName: "Lease agreement.dwg",
+      });
+      const deleted = await Result.gen(() =>
+        deleteEntityVersionHandler({
+          safeDb: lease.base.safeDb,
+          workspaceId: lease.workspaceId,
+          entityId: lease.target.id,
+          versionId: drawing.entityVersionId,
+          deletedByUserId: lease.userId,
+          recordAuditEvent: lease.base.audit,
+          processPromotedVersion: async () => undefined,
+        }),
+      );
+      expect(Result.isOk(deleted)).toBe(true);
+      expect(await lease.read()).toMatchObject({
+        name: DOCUMENT_NAME,
+        fileName: DOCUMENT_NAME,
+      });
     });
   });
 });
