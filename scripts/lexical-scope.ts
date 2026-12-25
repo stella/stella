@@ -142,14 +142,48 @@ const namedImport = (
     : undefined;
 };
 
-/** `const { a } = await import("m")`. */
-const awaitedImport = (
+const isPromiseAll = (node: Node) =>
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  !node.callee.computed &&
+  node.callee.object.type === "Identifier" &&
+  node.callee.object.name === "Promise" &&
+  node.callee.property.name === "all";
+
+/**
+ * `const { a } = await import("m")`, and each import of
+ * `const [{ a }, { b }] = await Promise.all([import("m"), import("n")])`.
+ */
+const awaitedImports = (
   { pattern, init }: { pattern: Node; init: Node | null },
   file: string,
-): NamedImport | undefined =>
-  init?.type === "AwaitExpression"
-    ? namedImport({ pattern, imported: init.argument }, file)
-    : undefined;
+): NamedImport[] => {
+  if (init?.type !== "AwaitExpression") {
+    return [];
+  }
+  const awaited = init.argument;
+  const pairs: [Node, Node][] = [];
+  if (pattern.type !== "ArrayPattern") {
+    pairs.push([pattern, awaited]);
+  } else if (awaited.type === "CallExpression" && isPromiseAll(awaited)) {
+    const [list] = awaited.arguments;
+    const values = list?.type === "ArrayExpression" ? list.elements : [];
+    for (const [index, value] of values.entries()) {
+      // What follows a spread has no fixed place in the pattern.
+      if (value?.type === "SpreadElement") {
+        break;
+      }
+      const element = pattern.elements[index];
+      if (value && element) {
+        pairs.push([element, value]);
+      }
+    }
+  }
+  return pairs.flatMap(
+    ([names, imported]) =>
+      namedImport({ pattern: names, imported }, file) ?? [],
+  );
+};
 
 /** `import("m").then(({ a }) => ...)`. */
 const callbackImport = (
@@ -354,15 +388,18 @@ export const bindModule = (program: Program, file: string): LexicalModule => {
         const from =
           node.kind === "const" &&
           parents.get(node)?.type !== "ExportNamedDeclaration"
-            ? awaitedImport({ pattern: id, init }, file)
-            : undefined;
+            ? awaitedImports({ pattern: id, init }, file)
+            : [];
         for (const name of patternNames(id)) {
           declare(
             scope,
             name,
             plain && init
               ? { type: "const", value: init }
-              : originOf(name, from),
+              : originOf(
+                  name,
+                  from.find(({ names }) => names.has(name)),
+                ),
           );
         }
       }

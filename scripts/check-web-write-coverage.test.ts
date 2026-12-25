@@ -776,6 +776,16 @@ describe("auth client writes", () => {
         "POST /update-user: it is not awaited or returned",
       ],
     },
+    "a client imported beside other modules is followed": {
+      page: `
+        export const send = async () => { const [{ toast }, { authClient }] = await Promise.all([import("@/lib/toast"), import("@/lib/auth-client")]); authClient.updateUser({}); };`,
+      expected: ["POST /update-user: it is not awaited or returned"],
+    },
+    "a client imported after a spread is open": {
+      page: `
+        export const send = async (more) => { const [, { authClient }] = await Promise.all([...more, import("@/lib/auth-client")]); authClient.updateUser({}); };`,
+      expected: ["ANY /*: its module is imported or re-exported whole"],
+    },
     "an untyped call is read by its path": {
       page: `${imported}
         export const one = () => { authClient.$fetch("/update-user", { method: "POST" }); };
