@@ -15,6 +15,7 @@ const tags = {
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
   dataBoxes: "@core-data-boxes",
+  firmTools: "@core-firm-tools",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -26,6 +27,13 @@ const listedOrganizations = v.array(v.object({ id: v.string() }));
 export const accessArea = {
   tags,
   covers: {
+    [tags.firmTools]: {
+      screens: [
+        "/settings/organization/ai",
+        "/settings/organization/connections",
+        "/settings/organization/tools",
+      ],
+    },
     [tags.inviteAccept]: {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
     },
@@ -49,6 +57,14 @@ export const accessArea = {
       "remove-data-box",
       "navigation",
       "data-boxes",
+    ],
+    [tags.firmTools]: [
+      "set-billing-drafts",
+      "switch-tool",
+      "switch-tool",
+      "switch-tool",
+      "tools",
+      "billing-drafts",
     ],
     [tags.organizationLogin]: ["activate", "navigation", "session"],
     [tags.professionalUse]: ["accept", "acceptance", "matter-list"],
@@ -138,6 +154,14 @@ export const accessArea = {
         /^DELETE \/v1\/organization-settings\/correspondence\/data-boxes\/(?<dataBoxId>[^/]+)$/u,
       domain: "organization-settings",
     },
+    "set-billing-drafts": {
+      pattern: /^POST \/v1\/organization-settings\/billing-drafts$/u,
+      domain: "organization-settings",
+    },
+    "switch-tool": {
+      pattern: /^PATCH \/v1\/mcp\/native-tools\/[^/]+$/u,
+      domain: null,
+    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
@@ -208,6 +232,9 @@ export const accessArea = {
   },
   asks: {},
   reads: {
+    "billing-drafts": {
+      pattern: /^GET \/v1\/organization-settings\/billing-drafts$/u,
+    },
     // Counts only when the box that was removed is no longer listed.
     "data-boxes": {
       pattern: /^GET \/v1\/organization-settings\/correspondence\/data-boxes$/u,
@@ -221,6 +248,7 @@ export const accessArea = {
         );
       },
     },
+    tools: { pattern: /^GET \/v1\/mcp\/connectors$/u },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },
