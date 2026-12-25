@@ -310,7 +310,8 @@ const letterPixels = (
     const pixels =
       Math.min(width, (glyphs[at + 4] ?? 0) * scale) *
       Math.min(height, (glyphs[at + 5] ?? 0) * scale);
-    sum += Math.max(LEAST_COST, pixels);
+    // A box without a size is not a number, and would hide the others' cost.
+    sum += pixels > LEAST_COST ? pixels : LEAST_COST;
   }
   return sum;
 };
@@ -479,7 +480,7 @@ export const lettersOnPage = (
       return true;
     }
     const outline = outlineInk(at);
-    if (outline === 0) {
+    if (!(outline > 0)) {
       return false;
     }
     const { width, height } = glyphAt(held, at);

@@ -141,3 +141,12 @@ describe("a letter alone in slanted or turned print", () => {
     },
   );
 });
+
+test("a letter too large to measure is not shown", () => {
+  const { letters } = judged((page) => {
+    page.drawText("A", { x: 72, y: 700, size: 1e30, slant: 1e10 });
+    page.drawText("B", { x: 72, y: 700, size: 12 });
+  });
+  expect(letters[0]).not.toBe(LETTER_ON_PAGE.SHOWN);
+  expect(letters[1]).toBe(LETTER_ON_PAGE.SHOWN);
+});
