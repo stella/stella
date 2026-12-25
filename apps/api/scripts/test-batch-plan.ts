@@ -62,6 +62,9 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // files aim them at stores of their own, so each owns its process.
   "src/lib/document-ocr-availability-outage.test.ts",
   "src/lib/document-queues-outage.test.ts",
+  // Closing the worker does not wait for the reconciliation it has begun,
+  // which would run on into the next file.
+  "src/lib/document-processing-worker-start.db.test.ts",
   // The citation arrival fixtures and work-obligation foreign key suite
   // together peaked at 2584 MB on Linux, above the 2560 MB DB budget.
   "src/handlers/case-law/citation-arrivals.db.test.ts",

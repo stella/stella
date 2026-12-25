@@ -12,6 +12,10 @@ import { createTestState } from "@stll/test-state";
 import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { initDocumentProcessingWorker } from "@/api/lib/document-processing-queue";
+import {
+  createLazyRedisClient,
+  createRedisClient,
+} from "@/api/lib/redis-client";
 import { startFakeValkey } from "@/api/tests/helpers/fake-valkey";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -60,6 +64,26 @@ const announced = () =>
       .map(([, key]) => key ?? ""),
   );
 
+/**
+ * The worker decides whether to announce before it waits for documents, and
+ * announces on a connection of its own. A connection opened after that is
+ * accepted later, and its second question is sent only once the first is
+ * answered, so by then any announcement has reached the store.
+ */
+const anAnnouncementWouldHaveArrived = async () => {
+  await waitsForDocuments();
+  const later = createLazyRedisClient(() =>
+    createRedisClient({ storeClass: "cache" }),
+  );
+  try {
+    const client = await later.ready();
+    await client.send("PING", ["first"]);
+    await client.send("PING", ["second"]);
+  } finally {
+    later.close();
+  }
+};
+
 /** The worker is blocked on its queue, ready for the next document. */
 const waitsForDocuments = async () =>
   await waitFor(
@@ -76,10 +100,9 @@ const waitsForDocuments = async () =>
 test("with the recognition models it takes documents and announces text recognition", async () => {
   start("/opt/ocr-models");
 
-  await waitsForDocuments();
-  await waitFor(() => (announced().size === 2 ? true : undefined), {
-    description: "both leases",
-  });
+  // Nothing waits for the leases themselves, so this also shows that the
+  // wait is long enough for the test below.
+  await anAnnouncementWouldHaveArrived();
 
   expect(announced()).toEqual(
     new Set([
@@ -92,9 +115,7 @@ test("with the recognition models it takes documents and announces text recognit
 test("without them it takes documents all the same and announces nothing", async () => {
   start(undefined);
 
-  await waitsForDocuments();
-  // Closing settles the start: nothing can be announced after it.
-  await worker.close();
+  await anAnnouncementWouldHaveArrived();
 
   expect(announced()).toEqual(new Set());
 });
