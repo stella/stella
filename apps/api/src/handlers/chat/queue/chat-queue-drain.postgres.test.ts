@@ -21,6 +21,7 @@ import {
   type ChatRunMode,
 } from "@stll/api-contract/chat-turn-request";
 import {
+  DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_TIMING,
@@ -39,6 +40,7 @@ import {
   chatThreads,
   chatThreadShares,
   chatTurns,
+  featureEnrolments,
   organizationSettings,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
@@ -113,6 +115,7 @@ const CODEX: ChatLocalRunTarget = {
 const seedThread = async (
   runsOn: ChatRunTarget,
   ceiling: ChatLocalRunApprovalCeiling = "full_auto",
+  agents: "on" | "off" = "on",
 ) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
@@ -144,6 +147,13 @@ const seedThread = async (
     role: "member",
     createdAt: new Date(clock.now()),
   });
+  if (agents === "on") {
+    await db.insert(featureEnrolments).values({
+      featureId: DESKTOP_RUNNER_FEATURE_ID,
+      organizationId,
+      userId,
+    });
+  }
   await db.insert(organizationSettings).values({
     id: createSafeId<"organizationSettings">(),
     organizationId,
@@ -464,6 +474,65 @@ if (!databaseUrl || !enabled) {
         expect(sent).toEqual([]);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message for the member's computer waits for none once they turned agents there off", async () => {
+      const fixture = await seedThread(CODEX, "full_auto", "off");
+      try {
+        await enqueue(fixture, undefined);
+        const { drainer, routed, sent } = drainerWith(NO_COMPUTER);
+
+        await drainer.drain(fixture.threadId);
+
+        // The send route refuses it, and the queue holds it with that reason.
+        expect(routed).toEqual([]);
+        expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message held as computer-away leaves that hold for a refusal once agents are turned off", async () => {
+      const fixture = await seedThread(CODEX, "full_auto", "on");
+      try {
+        await enqueue(fixture, undefined);
+        const first = drainerWith(NO_COMPUTER);
+        await first.drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        await db
+          .delete(featureEnrolments)
+          .where(eq(featureEnrolments.organizationId, fixture.organizationId));
+
+        const routed: ChatLocalRunTarget[] = [];
+        const sent: unknown[] = [];
+        const drainer = createChatQueueDrainer({
+          send: asTestRaw<ChatQueueDrainDependencies["send"]>(async () => {
+            sent.push("refused");
+            return await Promise.resolve(
+              status(403, { code: "feature_disabled" }),
+            );
+          }),
+          routeLocalRun: async ({ target }) => {
+            routed.push(target);
+            return await Promise.resolve(Result.ok(ROUTED));
+          },
+          signal: new AbortController().signal,
+        });
+
+        await drainer.drain(fixture.threadId);
+
+        expect(routed).toEqual([]);
+        expect(sent).toEqual(["refused"]);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.sendRefused,
         );
       } finally {
         await fixture.cleanUp();

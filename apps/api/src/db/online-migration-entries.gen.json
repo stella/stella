@@ -195,6 +195,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-desktop-runner-access-ended",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-desktop-runner-question-answers-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -3224,6 +3229,11 @@
   },
   {
     "id": "repairs-desktop-ai-actions-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-desktop-runner-access-ended",
     "lifecycle": "pending",
     "type": "repairs"
   },
