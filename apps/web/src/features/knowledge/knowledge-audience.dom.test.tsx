@@ -875,6 +875,29 @@ describe("Knowledge for every visitor, on one live client", () => {
     },
   );
 
+  test("a member who picks a published playbook goes on to their own playbooks with it", async () => {
+    session = SIGNED_IN_SESSION;
+    const { appRouter, view } = createApp("/knowledge/playbooks/catalogue");
+    try {
+      const starter = await view.findByText(
+        CATALOGUE_STARTER.name,
+        undefined,
+        MEMBER_WAIT,
+      );
+      // The session is read on the page; until then a press does nothing.
+      await testing.waitFor(() => {
+        testing.fireEvent.click(starter);
+        expect(appRouter.state.location.pathname).toBe("/knowledge/playbooks");
+      }, MEMBER_WAIT);
+      expect(appRouter.state.location.search).toEqual({
+        intent: "useStarter",
+        starter: CATALOGUE_STARTER.id,
+      });
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("a skill id at a published tool's address moves to the skill's own", async () => {
     session = "anonymous";
     requests.length = 0;

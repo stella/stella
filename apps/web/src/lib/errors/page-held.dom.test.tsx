@@ -1,0 +1,470 @@
+import { useState } from "react";
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json" with { type: "json" };
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/contacts" });
+
+const SHOWN = { id: "org_1", name: "Novak Legal" };
+const OTHER = { id: "org_2", name: "Other Office" };
+const TYPED = "Test contact";
+
+const sessionIn = (activeOrganizationId: string | null) => ({
+  ...MEMBER_SESSION,
+  session: { ...MEMBER_SESSION.session, activeOrganizationId },
+});
+
+/** How the server answers the request to open the page's organization. */
+type SwitchAnswer = "opened" | "not-a-member" | "session-ended" | "lost";
+
+/** The browser's one session and what the server was asked to do in it. */
+const server = {
+  /** Null once the person has no organization open. */
+  open: SHOWN.id as string | null,
+  switchAnswer: "opened" satisfies SwitchAnswer as SwitchAnswer,
+  saved: [] as (string | null)[],
+  switches: [] as unknown[],
+};
+
+const answerSwitch = async (request: Request): Promise<Response> => {
+  server.switches.push(await request.json());
+  switch (server.switchAnswer) {
+    case "opened":
+      server.open = SHOWN.id;
+      return Response.json(SHOWN);
+    case "not-a-member":
+      return Response.json(
+        {
+          code: "YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION",
+          message: "Refused",
+        },
+        { status: 403 },
+      );
+    case "session-ended":
+      return Response.json(
+        { code: "permission_denied", message: "Sign in to continue." },
+        { status: 401, headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED } },
+      );
+    case "lost":
+      throw new TypeError("Failed to fetch");
+    default:
+      server.switchAnswer satisfies never;
+      return panic("Unknown answer");
+  }
+};
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const { pathname } = new URL(request.url);
+    switch (pathname) {
+      case "/api/auth/get-session":
+        return Response.json(sessionIn(server.open));
+      case "/api/auth/organization/set-active":
+        return await answerSwitch(request);
+      case "/v1/contacts":
+        if (request.headers.get(PAGE_ORGANIZATION_HEADER) !== server.open) {
+          return Response.json(
+            { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
+            {
+              status: 412,
+              headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
+            },
+          );
+        }
+        server.saved.push(server.open);
+        return Response.json({ id: "contact-1" });
+      default:
+        throw new TypeError(`Unexpected request: ${pathname}`);
+    }
+  },
+  { preconnect: originalFetch.preconnect },
+);
+
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClientProvider } = await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { registerOpenWork, registerOpenWorkQuestion } =
+  await import("@/hooks/open-work");
+const { leaveHeldPage } = await import("@/lib/account/page-document");
+const { claimPageForSession, installPageDocument } =
+  await import("@/lib/account/page-document-install");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { useCreateContact } = await import("@/lib/contacts/mutations");
+const { installPageHeldNotice } =
+  await import("@/lib/errors/page-held-install");
+const { installSessionExpiredNotice } =
+  await import("@/lib/errors/session-expired-install");
+const { organizationListOptions } = await import("@/lib/organization/queries");
+const { createAppQueryClient } = await import("@/lib/react-query");
+const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
+
+const texts = messages.session.otherOrganization;
+const WAY_BACK = texts.unsavedUntilSwitchBack.replace(
+  "{organization}",
+  () => SHOWN.name,
+);
+
+const STILL_SHOWN = texts.stillShown.replace(
+  "{organization}",
+  () => SHOWN.name,
+);
+const CONTINUE = texts.continueIn.replace("{organization}", () => OTHER.name);
+
+const ContactForm = () => {
+  const createContact = useCreateContact();
+  const [displayName, setDisplayName] = useState("");
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        createContact.mutate({ type: "person", displayName });
+      }}
+    >
+      <input
+        aria-label="Name"
+        dir="ltr"
+        onChange={(event) => setDisplayName(event.target.value)}
+        value={displayName}
+      />
+      <button type="submit">{messages.common.save}</button>
+    </form>
+  );
+};
+
+let uninstall: (() => void)[] = [];
+/** The documents the page asked for. */
+let opened: string[] = [];
+
+afterEach(async () => {
+  await act(async () => stellaToast.dismiss());
+  cleanup();
+  for (const remove of uninstall) {
+    remove();
+  }
+  uninstall = [];
+  opened = [];
+  server.open = SHOWN.id;
+  server.switchAnswer = "opened";
+  server.saved = [];
+  server.switches = [];
+});
+
+afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  await unregisterDomEnvironment();
+});
+
+type OpenFormOptions = {
+  organizations?: (typeof SHOWN)[];
+  notice?: Parameters<typeof installPageHeldNotice>[1];
+};
+
+/** The form of the shown organization, with a name typed into it. */
+const openForm = ({
+  organizations = [SHOWN, OTHER],
+  notice,
+}: OpenFormOptions = {}) => {
+  const queryClient = createAppQueryClient();
+  queryClient.setQueryData(sessionOptions.queryKey, sessionIn(SHOWN.id));
+  if (organizations.length > 0) {
+    queryClient.setQueryData(
+      organizationListOptions(MEMBER_SESSION.user.id).queryKey,
+      organizations.map((organization) => ({
+        ...organization,
+        slug: organization.id,
+        createdAt: MEMBER_SESSION.user.createdAt,
+      })),
+    );
+  }
+  uninstall = [
+    installSessionCacheGuard(queryClient, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => undefined,
+      reloadDocumentAt: () => undefined,
+    }),
+    installSessionExpiredNotice(queryClient),
+    installPageDocument(
+      queryClient,
+      testPageHost({
+        openDocument: async (href) => {
+          await Promise.resolve();
+          opened.push(href);
+        },
+        isTypedTextHeld: () => true,
+      }),
+    ),
+    installPageHeldNotice(queryClient, notice),
+  ];
+  claimPageForSession(queryClient);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ContactForm />
+        <ToastProvider closeLabel="Close notification" />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: TYPED } });
+  const save = async () => {
+    fireEvent.click(screen.getByText(messages.common.save));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  };
+  const readSession = async () => {
+    await act(
+      async () => await queryClient.query({ ...sessionOptions, staleTime: 0 }),
+    );
+  };
+  return { readSession, save };
+};
+
+const switchBack = () => fireEvent.click(screen.getByText(texts.switchBack));
+
+const expectTypedText = () =>
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", TYPED);
+
+const expectNoNotice = async () => {
+  await waitFor(() =>
+    expect(screen.queryByText(texts.title) === null).toBe(true),
+  );
+};
+
+test("a refused save shows one notice that names the way back", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+
+  await save();
+  await screen.findByText(WAY_BACK);
+  await save();
+
+  expect(screen.getAllByText(texts.title)).toHaveLength(1);
+  expect(screen.getAllByText(WAY_BACK)).toHaveLength(1);
+  expect(screen.queryByText(messages.errors.actionFailed)).toBeNull();
+  expect(
+    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
+  ).toBeNull();
+  expectTypedText();
+  expect(server.saved).toEqual([]);
+});
+
+test("switching back saves nothing by itself, and the next save takes the same text", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  await save();
+
+  switchBack();
+  await expectNoNotice();
+
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expect(server.saved).toEqual([]);
+  expectTypedText();
+  await save();
+  expect(server.saved).toEqual([SHOWN.id]);
+  expect(screen.queryByText(texts.title)).toBeNull();
+});
+
+test("a notice the person closed comes back with the next refused save", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  await save();
+  await act(async () => stellaToast.dismiss());
+  await expectNoNotice();
+
+  await save();
+
+  expect(screen.getByText(WAY_BACK)).toBeDefined();
+});
+
+test("a refused way back is no longer offered, and what was typed stays", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  server.switchAnswer = "not-a-member";
+  await save();
+
+  switchBack();
+  await screen.findByText(texts.unsaved);
+
+  const expectNoWayBack = () => {
+    expect(screen.getByText(texts.title)).toBeDefined();
+    expect(screen.queryByText(WAY_BACK)).toBeNull();
+    expect(screen.queryByText(texts.switchBack)).toBeNull();
+    expectTypedText();
+  };
+  expectNoWayBack();
+  await save();
+  expectNoWayBack();
+  expect(server.switches).toHaveLength(1);
+});
+
+test("a session that ended meanwhile asks to sign in first", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  server.switchAnswer = "session-ended";
+  await save();
+
+  switchBack();
+  await screen.findByText(messages.session.expired);
+  await expectNoNotice();
+  expectTypedText();
+
+  // Signed in again, the page offers the way back with its next refused save.
+  await save();
+  expect(screen.getByText(WAY_BACK)).toBeDefined();
+});
+
+test("a way back that got no answer can be tried again", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  server.switchAnswer = "lost";
+  await save();
+
+  switchBack();
+  await waitFor(() => expect(server.switches).toHaveLength(1));
+  await screen.findByText(texts.switchBackFailed);
+  expect(screen.getByText(WAY_BACK)).toBeDefined();
+
+  server.switchAnswer = "opened";
+  switchBack();
+  await expectNoNotice();
+  await save();
+  expect(server.saved).toEqual([SHOWN.id]);
+});
+
+test("a page that does not know its organization's name still offers the way back", async () => {
+  const { save } = openForm({ organizations: [] });
+  server.open = OTHER.id;
+  await save();
+
+  expect(screen.getByText(texts.unsaved)).toBeDefined();
+  switchBack();
+  await expectNoNotice();
+  await save();
+  expect(server.saved).toEqual([SHOWN.id]);
+});
+
+test("ways on that could not be loaded come when the person is back on the page", async () => {
+  let loads = 0;
+  const { save } = openForm({
+    notice: {
+      loadWaysOn: async () => {
+        loads += 1;
+        return loads === 1
+          ? await Promise.reject(new TypeError("The connection was lost"))
+          : await import("@/lib/errors/page-held-ways-on");
+      },
+    },
+  });
+  server.open = OTHER.id;
+  await save();
+  expect(screen.getByText(texts.unsaved)).toBeDefined();
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText(WAY_BACK);
+  switchBack();
+  await expectNoNotice();
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expectTypedText();
+});
+
+test("the notice goes with the page", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  await save();
+
+  act(() => leaveHeldPage());
+
+  await expectNoNotice();
+});
+
+test("a page nothing was saved on says whose it still is", async () => {
+  const { readSession, save } = openForm();
+  server.open = OTHER.id;
+  await readSession();
+
+  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  expect(screen.queryByText(WAY_BACK)).toBeNull();
+  expectTypedText();
+
+  await save();
+  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  expect(screen.queryByText(STILL_SHOWN)).toBeNull();
+  expectTypedText();
+});
+
+test("continuing in the other organization opens a new document", async () => {
+  const { readSession } = openForm();
+  server.open = OTHER.id;
+  await readSession();
+
+  fireEvent.click(screen.getByText(CONTINUE));
+
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  expect(server.switches).toEqual([]);
+});
+
+test("whoever stays with open work keeps the page and its notice", async () => {
+  uninstall.push(
+    registerOpenWork({ asks: "with-the-rest", isUnsaved: () => true }),
+    registerOpenWorkQuestion({
+      ask: async () => await Promise.resolve("stay" as const),
+      showWait: () => () => undefined,
+    }),
+  );
+  const taken = uninstall;
+  const { readSession } = openForm();
+  uninstall.push(...taken);
+  server.open = OTHER.id;
+  await readSession();
+
+  fireEvent.click(screen.getByText(CONTINUE));
+  await act(async () => await Promise.resolve());
+
+  expect(opened).toEqual([]);
+  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  expect(screen.getByText(CONTINUE)).toBeDefined();
+  expectTypedText();
+});
+
+test("a page nothing can be saved on any more keeps the text to be copied", async () => {
+  const { readSession, save } = openForm();
+  server.open = null;
+  await readSession();
+
+  const { title, description } = messages.session.noOrganization;
+  expect(screen.getByText(title)).toBeDefined();
+  expect(screen.getByText(description)).toBeDefined();
+  expect(screen.queryByText(texts.title)).toBeNull();
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+  await save();
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  expect(server.saved).toEqual([]);
+  expectTypedText();
+  expect(opened).toEqual([]);
+
+  fireEvent.click(screen.getByText(messages.onboarding.continue));
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  expect(server.switches).toEqual([]);
+});

@@ -446,7 +446,9 @@ export const uploadFileEntitiesBatched = async (
     return [];
   }
 
-  return await withActiveUpload(async () => await runUploadBatch(options));
+  return await withActiveUpload(async () => await runUploadBatch(options), {
+    isDone: ({ length }) => length === options.files.length,
+  });
 };
 
 const runUploadBatch = async ({
