@@ -14,10 +14,7 @@ import { TimeoutError } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { reportDeliveryFailuresByKind } from "@/api/handlers/chat/chat-delivery-failure";
-import {
-  persistFailedChatTurn,
-  persistHandedOverChatTurn,
-} from "@/api/handlers/chat/chat-message-persistence";
+import { persistFailedChatTurn } from "@/api/handlers/chat/chat-message-persistence";
 import type { PersistMessageProps } from "@/api/handlers/chat/chat-message-persistence";
 import {
   AI_ERROR_FAILURE_CODE,
@@ -47,6 +44,7 @@ import { detached } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ringChatTurnAdopters } from "@/api/lib/chat/chat-turn-handover-doorbell";
+import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { ChatRunLogRefusedError } from "@/api/lib/chat/run-log-refusal";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -248,7 +246,7 @@ const CONNECTOR_CLOSE_FAILED_SINK = failureSink({
   event: "chat.turn.connector_close_failed",
   expected: [],
 });
-/** A release could not be stored; the turn stays running for the reaper. */
+/** A release could not be stored; the turn fails here instead. */
 const HAND_OVER_FAILED_SINK = failureSink({
   event: "chat.turn.hand_over_failed",
   expected: [],
@@ -394,9 +392,13 @@ export type ChatTurnStoredSettlement =
   | { type: "not-owned" }
   | { type: "failed-instead" }
   /** Released to another task, which settles the turn. */
-  | { type: "handed-over" }
-  /** The release could not be stored: the turn stays running, unowned. */
-  | { type: "left-running" };
+  | { type: "handed-over" };
+
+/** What storing a released turn's answer so far left. */
+export type ReleasedTurnPersistence =
+  | { type: "handed-over"; turn: ReleasedChatTurn }
+  /** The turn ended instead: by the member's stop, or by another owner. */
+  | { type: "ended"; settlement: ChatTurnStoredSettlement };
 
 /** The turn a run produces for, and what storing its failure needs. */
 type ChatTurnRunOwner = {
@@ -905,8 +907,6 @@ export class ChatTurnRun {
           case "failed-instead":
             // `fail` recorded whether the failure was stored.
             break;
-          case "left-running":
-            break;
           default:
             settlement satisfies never;
             panic("Unhandled chat turn settlement");
@@ -931,44 +931,35 @@ export class ChatTurnRun {
   }
 
   /**
-   * Store the answer so far of a turn this run released and tell adopters,
-   * once its reader stopped and its log is drained. A stop the member made
-   * first settles the turn as that stop instead. A release that cannot be
-   * stored leaves the turn running: its lease ends it.
+   * Store the answer so far of a turn this run released through `persist`
+   * and tell adopters, once its reader stopped and its log is drained. A
+   * release that cannot be stored fails the turn at once, so the member can
+   * write on without waiting for its lease.
    */
-  async settleHandOver(answer: PersistableChatMessage): Promise<void> {
-    const { owner } = this.options;
+  async settleHandOver(
+    persist: () => Promise<Result<ReleasedTurnPersistence, unknown>>,
+  ): Promise<void> {
     await this.settle(async () => {
-      const released = await persistHandedOverChatTurn({
-        execution: owner.execution,
-        flushSearchRepairs: owner.flushSearchRepairs,
-        owningAssistantMessage: owner.owningAssistantMessage,
-        recordAuditEvent: owner.recordAuditEvent,
-        responseMessage: answer,
-        safeDb: owner.safeDb,
-        threadId: owner.threadId,
-        userId: owner.userId,
-        workspaceId: owner.workspaceId,
-      });
+      const released = (await Result.tryPromise(persist)).andThen(
+        (stored) => stored,
+      );
       if (Result.isError(released)) {
-        if (ChatTurnNotOwnedError.is(released.error)) {
-          return { type: "not-owned" };
-        }
         observeFailure(released.error, {
           sink: HAND_OVER_FAILED_SINK,
-          ctx: { threadId: owner.threadId },
+          ctx: { threadId: this.options.owner.threadId },
         });
-        return { type: "left-running" };
+        await this.fail("persistence", true);
+        return { type: "failed-instead" };
       }
-      const settled = released.value;
-      switch (settled.type) {
+      const stored = released.value;
+      switch (stored.type) {
         case "handed-over":
-          ringChatTurnAdopters(settled.turn);
+          ringChatTurnAdopters(stored.turn);
           return { type: "handed-over" };
-        case "stopped":
-          return { type: "stored", outcome: settled.outcome };
+        case "ended":
+          return stored.settlement;
         default:
-          settled satisfies never;
+          stored satisfies never;
           return panic("Unhandled chat turn release");
       }
     });
