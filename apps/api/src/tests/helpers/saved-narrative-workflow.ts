@@ -77,6 +77,7 @@ const seedNarratives = async ({
   userId,
   readEvents,
 }: BillingWorkflow) => {
+  const createdAt = new Date("2026-11-02T10:00:00Z");
   const target = {
     id: createSafeId<"savedTimeNarrative">(),
     userId,
@@ -97,7 +98,9 @@ const seedNarratives = async ({
   await scopedRead(async (tx) => {
     await tx
       .insert(savedTimeNarratives)
-      .values([target, other].map((row) => ({ ...row, organizationId })));
+      .values(
+        [target, other].map((row) => ({ ...row, organizationId, createdAt })),
+      );
   });
   await peer.scopedDb(async (tx) => {
     await tx.insert(savedTimeNarratives).values({ ...copy, organizationId });
@@ -124,7 +127,7 @@ const seedNarratives = async ({
     events: await scopedRead(readEvents),
   });
 
-  return { context, target, other, peerId, copy, read, userId };
+  return { context, createdAt, target, other, peerId, copy, read, userId };
 };
 
 /** The same journey over a Postgres database: two entries of one person and a
