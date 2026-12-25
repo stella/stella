@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
 import { extractionRuns } from "@/api/db/schema";
@@ -97,10 +97,7 @@ export type ExtractionRunStartStore = Pick<
 export const createExtractionRunStore = (db: ExtractionRunDb) => ({
   waitingStarts: createWaitingStartStore(db),
 
-  /**
-   * Record the run before it plans. A start tried again under the same id
-   * takes over the row of the try that never began.
-   */
+  /** A waiting start tried again finds the row of the try that died planning. */
   create: async ({
     id,
     organizationId,
@@ -108,22 +105,10 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => ({
     scope,
     workspaceId,
   }: CreateExtractionRunOptions): Promise<void> => {
-    const created = await db
+    await db
       .insert(extractionRuns)
       .values({ id, organizationId, requestedBy, scope, workspaceId })
-      .onConflictDoUpdate({
-        target: extractionRuns.id,
-        set: { errorCode: null, finishedAt: null, status: "planning" },
-        setWhere: and(
-          runKeyPredicate({ id, organizationId, workspaceId }),
-          isNull(extractionRuns.startedAt),
-          inArray(extractionRuns.status, ["planning", "failed"]),
-        ),
-      })
-      .returning({ id: extractionRuns.id });
-    if (created.length === 0) {
-      panic("An extraction run that began cannot be created again");
-    }
+      .onConflictDoNothing();
   },
 
   start: async ({

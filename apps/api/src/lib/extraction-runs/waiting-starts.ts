@@ -3,13 +3,13 @@ import type { SQL } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { rootDb } from "@/api/db/root";
 import { extractionRuns, waitingExtractionStarts } from "@/api/db/schema";
 import type { UsageServiceTier } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
 import { listOrNull } from "@/api/lib/extraction-runs/scope";
+import type { ExtractionRunDb } from "@/api/lib/extraction-runs/store";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -29,7 +29,7 @@ export const WAITING_START_ABANDONED_ERROR_CODE = "WaitingStartAbandoned";
 type WaitingStartChange = {
   attempts?: SQL;
   id?: SafeId<"extractionRun">;
-  nextAttemptAt: SQL;
+  nextAttemptAt?: SQL;
 };
 
 /** Longer than planning a run takes: a start taken by a process that died is due again after it. */
@@ -57,11 +57,10 @@ export type WaitingStart = {
 
 type TakenStart =
   | { type: "none" }
-  /** A run had already taken it over before the process that took it died. */
+  /** Its run was recorded before the process that took it died. */
   | { type: "accepted" }
-  /** Its tries are used up. */
-  | { type: "abandoned"; start: WaitingStart }
-  | { type: "taken"; start: WaitingStart };
+  /** `abandoned`: its tries are used up. */
+  | { type: "abandoned" | "taken"; start: WaitingStart };
 
 const sortedIds = <T extends string>(
   ids: readonly T[] | null | undefined,
@@ -71,7 +70,7 @@ const sortedIds = <T extends string>(
 };
 
 const changeStart = async (
-  db: Pick<typeof rootDb, "update">,
+  db: Pick<ExtractionRunDb, "update">,
   id: SafeId<"extractionRun">,
   change: WaitingStartChange,
 ) => {
@@ -83,7 +82,7 @@ const changeStart = async (
 };
 
 const deleteStart = async (
-  db: Pick<typeof rootDb, "delete">,
+  db: Pick<ExtractionRunDb, "delete">,
   id: SafeId<"extractionRun">,
 ) => {
   // audit: skip - bookkeeping of a start that its run records.
@@ -98,11 +97,11 @@ export type WaitingStartStore = ReturnType<typeof createWaitingStartStore>;
  * Extractions asked for while another run held the matter, kept as they were
  * asked until a run takes them over.
  *
- * A start keeps one id for all its tries. That id is the run's id and its
- * charge's identity, so a process that dies between starting the run and
- * forgetting the start neither runs nor charges it twice.
+ * A start's id is the id of the run it becomes and the identity of its charge,
+ * so a process that dies between starting the run and forgetting the start
+ * neither runs nor charges it twice. Only a failed try gets a new id.
  */
-export const createWaitingStartStore = (db: typeof rootDb) => ({
+export const createWaitingStartStore = (db: ExtractionRunDb) => ({
   /**
    * Keep a start. The same person asking for the same documents and columns
    * again changes nothing. `full` when the matter keeps no more; the count is
@@ -188,15 +187,6 @@ export const createWaitingStartStore = (db: typeof rootDb) => ({
     if (row === undefined) {
       return { type: "none" };
     }
-    const start = {
-      id: row.id,
-      organizationId: brandPersistedOrganizationId(row.organizationId),
-      workspaceId,
-      userId: brandPersistedUserId(row.requestedBy),
-      serviceTier: row.serviceTier,
-      entityIds: row.entityIds,
-      propertyIds: row.propertyIds,
-    };
     const run = (
       await db
         .select({
@@ -207,16 +197,33 @@ export const createWaitingStartStore = (db: typeof rootDb) => ({
         .where(eq(extractionRuns.id, row.id))
         .limit(1)
     ).at(0);
+    const triesUsedUp = row.attempts >= MAX_WAITING_START_ATTEMPTS;
+    const failedPlanning = run?.status === "failed" && run.startedAt === null;
     if (
       run !== undefined &&
-      (run.startedAt !== null || run.status === "skipped")
+      run.status !== "planning" &&
+      (!failedPlanning || triesUsedUp)
     ) {
       await deleteStart(db, row.id);
       return { type: "accepted" };
     }
-    return row.attempts >= MAX_WAITING_START_ATTEMPTS
-      ? { type: "abandoned", start }
-      : { type: "taken", start };
+    // A run that failed keeps its place in the history: the next try is new.
+    const id = failedPlanning ? createSafeId<"extractionRun">() : row.id;
+    if (id !== row.id) {
+      await changeStart(db, row.id, { id });
+    }
+    return {
+      type: triesUsedUp ? "abandoned" : "taken",
+      start: {
+        id,
+        organizationId: brandPersistedOrganizationId(row.organizationId),
+        workspaceId,
+        userId: brandPersistedUserId(row.requestedBy),
+        serviceTier: row.serviceTier,
+        entityIds: row.entityIds,
+        propertyIds: row.propertyIds,
+      },
+    };
   },
 
   /** A run took the start over, or nobody may start it any more. */
@@ -232,22 +239,11 @@ export const createWaitingStartStore = (db: typeof rootDb) => ({
     });
   },
 
-  /**
-   * The try failed. A run that had begun stays in the history as failed, so
-   * the next try is a new run; one that never began keeps its id.
-   */
+  /** The try failed, and its run with it: the next try is a new run. */
   retryLater: async (id: SafeId<"extractionRun">): Promise<void> => {
-    const run = (
-      await db
-        .select({ startedAt: extractionRuns.startedAt })
-        .from(extractionRuns)
-        .where(eq(extractionRuns.id, id))
-        .limit(1)
-    ).at(0);
-    const begun = run !== undefined && run.startedAt !== null;
     await changeStart(db, id, {
+      id: createSafeId<"extractionRun">(),
       nextAttemptAt: sql`now() + ${RETRY_DELAY}`,
-      ...(begun && { id: createSafeId<"extractionRun">() }),
     });
   },
 
