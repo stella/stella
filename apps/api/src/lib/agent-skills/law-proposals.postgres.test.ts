@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { desc, eq } from "drizzle-orm";
 
-import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+import {
+  RESOURCE_TYPE,
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+} from "@stll/api-contract";
 
 import {
   agentSkillProposals,
@@ -27,6 +30,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { handlerFailure } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
@@ -110,7 +114,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                       summary: "Lhůta",
                     }),
                 });
-              expect(await run("2098-02-01T10:00:00Z")).toBe("drafted");
+              using tab = openOrganizationTab({ organizationId, userId });
+              const drafted = await run("2098-02-01T10:00:00Z");
+              const announced = await tab.announcementsOf(RESOURCE_TYPE.SIGNAL);
+              expect(drafted).toBe("drafted");
+              expect(announced).toBe(1);
               const read = async () =>
                 await db
                   .select()

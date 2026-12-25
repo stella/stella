@@ -353,13 +353,18 @@ const ActivityAdvancedFilters = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
+  const organizationId = useAuthenticatedUser().activeOrganizationId;
   const [open, setOpen] = useState(false);
   const [actorSearch, setActorSearch] = useState("");
   const [selectedActorDetails, setSelectedActorDetails] =
     useState<MatterActivityActor | null>(null);
   const debouncedSetActorSearch = useDebouncedCallback(setActorSearch, 300);
   const actorsQuery = useInfiniteQuery({
-    ...overviewActivityActorsOptions(workspaceId, actorSearch),
+    ...overviewActivityActorsOptions({
+      organizationId,
+      search: actorSearch,
+      workspaceId,
+    }),
     enabled: open,
   });
   const actors = actorsQuery.data
