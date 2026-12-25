@@ -268,6 +268,18 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
       fileName: "document.docx",
       mimeType: DOCX_MIME_TYPE,
     });
+    const [sourceFile] = await rootDb
+      .select({ content: fields.content })
+      .from(fields)
+      .where(eq(fields.id, source.fieldId));
+    if (sourceFile?.content.type !== "file") {
+      throw new Error("Missing source file");
+    }
+    const scanWarnings = ["Contains macros"];
+    await rootDb
+      .update(fields)
+      .set({ content: { ...sourceFile.content, scanWarnings } })
+      .where(eq(fields.id, source.fieldId));
     const zip = new ZipArchive();
     zip.set(
       "[Content_Types].xml",
@@ -313,6 +325,7 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
       if (stored?.content.type !== "file") {
         throw new Error("Missing published file");
       }
+      expect(stored.content.scanWarnings).toEqual(scanWarnings);
       const key = createFileKey({
         organizationId: fixture.organizationId,
         workspaceId: fixture.workspaceId,

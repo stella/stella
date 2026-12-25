@@ -38,24 +38,6 @@ const createContext = (
   });
 
 describe("bulkDeleteContacts", () => {
-  test("tenant-scopes contact selection and deletion", async () => {
-    const [handlerSource, lockSource] = await Promise.all([
-      Bun.file(`${import.meta.dir}/bulk/delete.ts`).text(),
-      Bun.file(`${import.meta.dir}/../../lib/db/aggregate-lock.ts`).text(),
-    ]);
-    const lockStart = lockSource.indexOf(
-      "export const lockOwnedContactsForBulkDelete",
-    );
-    expect(lockStart).toBeGreaterThan(-1);
-    const lockHelper = lockSource.slice(
-      lockStart,
-      lockSource.indexOf("\nexport const ", lockStart + 1),
-    );
-    const tenantFilter = /eq\(contacts\.organizationId, organizationId\)/gu;
-    expect(handlerSource.match(tenantFilter)).toHaveLength(2);
-    expect(lockHelper.match(tenantFilter)).toHaveLength(1);
-  });
-
   test("deletes owned contacts, hides other organizations, and audits each deletion", async () => {
     const ownId = toSafeId<"contact">(Bun.randomUUIDv7());
     const otherOrganizationId = toSafeId<"contact">(Bun.randomUUIDv7());

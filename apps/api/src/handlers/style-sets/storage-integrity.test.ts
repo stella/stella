@@ -1,64 +1,61 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { Result } from "better-result";
+import { expect, test } from "bun:test";
 
-const readHandler = (name: string) =>
-  readFileSync(new URL(`${name}.ts`, import.meta.url), "utf-8");
+import { styleSets } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-describe("style set storage integrity", () => {
-  test("leaves deletion tombstones for the scheduled storage reconciler", () => {
-    const source = readHandler("delete");
-    const tombstone = source.indexOf(".set({ deletedAt: new Date() })");
-    const rowDelete = source.indexOf(".delete(styleSets)");
+import deleteStyleSet from "./delete";
 
-    expect(tombstone).toBeGreaterThan(-1);
-    expect(rowDelete).toBe(-1);
-    expect(source).not.toContain("deleteQueuedStyleSetPackages");
-    expect(source).not.toContain("getS3().delete");
+// That the row keeps its package keys is shown on a database in
+// tests/workflows/style-sets.delete.postgres.test.ts.
+test("deleting a style set marks its row and leaves its packages to the scheduled cleanup", async () => {
+  const styleSetId = createSafeId<"styleSet">();
+  const writes: { table: unknown; values: unknown }[] = [];
+  const { safeDb, scopedDb } = createScopedDbMock({
+    query: {
+      styleSets: {
+        findFirst: async () => ({
+          id: styleSetId,
+          name: "House style",
+          deletedAt: null,
+        }),
+      },
+    },
+    select: () => ({
+      from: () => ({ where: () => ({ limit: async () => [] }) }),
+    }),
+    update: (table: unknown) => ({
+      set: (values: unknown) => ({
+        where: async () => {
+          writes.push({ table, values });
+        },
+      }),
+    }),
   });
-
-  test("retains replaced packages until their download URLs expire", () => {
-    const source = readHandler("storage");
-    const persistCleanupKey = source.indexOf("cleanupS3Key: locked.s3Key");
-    const scheduleCleanup = source.indexOf("s3Key: replaced.oldS3Key");
-    const clearCleanupKey = source.indexOf(
-      ".set({ cleanupS3Key: null })",
-      scheduleCleanup,
+  const storage = startFakeS3();
+  try {
+    const result = await Result.tryPromise(
+      async () =>
+        await deleteStyleSet.handler(
+          createTestHandlerContext<
+            Parameters<typeof deleteStyleSet.handler>[0]
+          >({
+            audit: async () => undefined,
+            safeDb,
+            scopedDb,
+            params: { styleSetId },
+          }),
+        ),
     );
-
-    expect(persistCleanupKey).toBeGreaterThan(-1);
-    expect(scheduleCleanup).toBeGreaterThan(persistCleanupKey);
-    expect(clearCleanupKey).toBe(-1);
-    expect(source).not.toContain("getS3().delete(replaced.oldS3Key)");
-  });
-
-  for (const operation of ["createStoredStyleSet", "replaceStoredStyleSet"]) {
-    test(`${operation} claims package cleanup before writing it`, () => {
-      const source = readHandler("storage");
-      const operationStart = source.indexOf(`export const ${operation} =`);
-      expect(operationStart).toBeGreaterThan(-1);
-      const nextOperation = source.indexOf("export const ", operationStart + 1);
-      const operationSource = source.slice(
-        operationStart,
-        nextOperation === -1 ? undefined : nextOperation,
-      );
-      const writeAt = operationSource.indexOf("writeOrganizationFile({");
-      const claimAt = operationSource.indexOf(
-        "yield* Result.await(claimPackageCleanup(s3Key, styleSetId",
-      );
-
-      // Scope each claim to its writer so the other path cannot cover a miss.
-      expect(writeAt).toBeGreaterThan(-1);
-      expect(claimAt).toBeGreaterThan(-1);
-      expect(claimAt).toBeLessThan(writeAt);
-    });
+    expect(result.unwrap()).toEqual({});
+    expect(writes).toEqual([
+      { table: styleSets, values: { deletedAt: expect.any(Date) } },
+    ]);
+    expect(storage.requests).toEqual([]);
+  } finally {
+    storage.stop();
   }
-
-  test("preserves a concurrently renamed style set during source replacement", () => {
-    const storage = readHandler("storage");
-    const replace = readHandler("replace");
-
-    expect(storage).not.toContain(": locked.name;");
-    expect(storage).toContain('replacementName.type === "replace"');
-    expect(replace).toContain('replacementName: { type: "preserve" }');
-  });
 });

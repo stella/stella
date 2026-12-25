@@ -1,57 +1,25 @@
-import { describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import path from "node:path";
+import { expect, test } from "bun:test";
 
-import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
+import { createMockDatabase } from "@/api/db/sql-client";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
-describe("chat thumbnail backfill query", () => {
-  test("always joins the chat thread for organization ownership", () => {
-    const helperPath = path.resolve(
-      import.meta.dir,
-      "../../scripts/backfill-image-thumbnails.helpers.ts",
+import { buildChatThumbnailQuery } from "../../scripts/backfill-image-thumbnails.helpers";
+
+test.each([true, false])(
+  "a chat file's organization comes from its thread, asked for or not (%s)",
+  (includeOrganization) => {
+    const database = createMockDatabase();
+    const query = buildChatThumbnailQuery(
+      transactionDouble({ select: database.select.bind(database) }),
+      null,
+      includeOrganization,
     );
-    const { program } = parseSource(
-      helperPath,
-      fs.readFileSync(helperPath, "utf-8"),
+    const { sql } = query.toSQL();
+    expect(sql).toContain(
+      'inner join "chat_threads" on "user_files"."thread_id" = "chat_threads"."id"',
     );
-    const declaration = program.body
-      .map((statement) =>
-        statement.type === "ExportNamedDeclaration"
-          ? statement.declaration
-          : statement,
-      )
-      .find(
-        (statement) =>
-          statement?.type === "VariableDeclaration" &&
-          statement.declarations.some(
-            (item) =>
-              item.id.type === "Identifier" &&
-              item.id.name === "buildChatThumbnailQuery",
-          ),
-      );
-    const initializer =
-      declaration?.type === "VariableDeclaration"
-        ? declaration.declarations.at(0)?.init
-        : undefined;
-    expect(initializer?.type).toBe("ArrowFunctionExpression");
-    const callsInnerJoin = (node: Node) => {
-      let found = false;
-      walk(node, (child) => {
-        if (
-          child.type === "CallExpression" &&
-          child.callee.type === "MemberExpression" &&
-          child.callee.property.type === "Identifier" &&
-          !child.callee.computed &&
-          child.callee.property.name === "innerJoin"
-        ) {
-          found = true;
-        }
-      });
-      return found;
-    };
-    expect(initializer && callsInnerJoin(initializer)).toBe(true);
-    expect(fs.readFileSync(helperPath, "utf-8")).toContain(
-      "organizationId: chatThreads.organizationId",
+    expect(sql).toMatch(
+      /^select .*"chat_threads"."organization_id".* from "user_files"/u,
     );
-  });
-});
+  },
+);

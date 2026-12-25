@@ -141,14 +141,15 @@ test("omitting the real reason predicate fails the same cancelled-outcome assert
   const owner = path.join(import.meta.dir, "chat-thread-invariants.ts");
   const source = readFileSync(owner, "utf-8");
   const predicate = "storedReason(stored) === expected.reason";
-  expect(source.split(predicate)).toHaveLength(2);
+  const mutated = source.replace(predicate, "true");
+  expect(mutated).not.toBe(source);
   const directory = createTestMutantDirectory("chat-thread-invariants-");
   const mutant = path.join(directory, "mutation.ts");
   const runner = path.join(directory, "assertion.ts");
   const fixture = reasonCase(reasonCases[0]);
   const assertion = "reason predicate required for cancelled outcome";
   try {
-    writeFileSync(mutant, source.replace(predicate, "true"));
+    writeFileSync(mutant, mutated);
     writeFileSync(
       runner,
       `import { deepStrictEqual } from "node:assert/strict";

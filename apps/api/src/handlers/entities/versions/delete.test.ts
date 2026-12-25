@@ -323,20 +323,8 @@ describe("delete-version chain-of-custody guard", () => {
     // tombstoned latest version's number after a delete promotes
     // currentVersionId backward, and entity_versions_entity_number_uidx then
     // rejects the duplicate number. Every writer must allocate via
-    // nextEntityVersionNumber (MAX over ALL versions, including tombstoned).
-    const utils = readFileSync(
-      nodePath.join(API_SRC, "lib/entity-versions/version-utils.ts"),
-      "utf-8",
-    );
-    const allocator = utils.slice(
-      utils.indexOf("export const nextEntityVersionNumber"),
-      utils.indexOf("export const buildVersionStamp"),
-    );
-    // The allocator counts tombstoned versions: MAX(versionNumber) with no
-    // deletedAt predicate.
-    expect(allocator).toContain("max(entityVersions.versionNumber)");
-    expect(allocator).not.toContain("deletedAt");
-
+    // nextEntityVersionNumber (MAX over ALL versions, including tombstoned);
+    // delete.db.test.ts shows that it counts a withdrawn version.
     // No production code allocates a version number from a movable pointer + 1.
     const offenders = collectSourceFiles(API_SRC).filter((file) =>
       readFileSync(file, "utf-8").includes("versionNumber + 1"),

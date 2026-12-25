@@ -6,31 +6,18 @@ import nodePath from "node:path";
  * Census: every route that answers with a stored organization data export
  * (its row, parts, progress or a download link) decides through the owner
  * module `stored-export-access.ts`, and no other module reads stored exports
- * on a caller's behalf.
+ * on a caller's behalf. `data-exports.db.test.ts` runs that decision for each
+ * route listed here, replays included; a new route belongs in both.
  */
 
 const API_SRC = nodePath.resolve(import.meta.dir, "../..");
-const OWNER_MODULE = "@/api/lib/data-export/stored-export-access";
-const OWNER_CHECKS = [
-  "readableStoredDataExports",
-  "canReadStoredDataExport",
-  "authorizeStoredDataExportRead",
-  "authorizeStoredDataExportReplay",
-] as const;
-
 const read = (relative: string) =>
   readFileSync(nodePath.join(API_SRC, relative), "utf-8");
-
-/** Source text with whitespace collapsed, so formatting does not matter. */
-const flat = (relative: string) =>
-  read(relative)
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll("( ", "(")
-    .replaceAll(", )", ")");
 
 /** Route modules mounted by the data export routes table. */
 const mountedRouteModules = () =>
   [
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the mounted route files; the table holds no file names at run time
     ...read("handlers/data-exports/routes.ts").matchAll(
       /from "@\/api\/handlers\/data-exports\/([a-z-]+)"/gu,
     ),
@@ -78,27 +65,6 @@ describe("stored data export access census", () => {
       "handlers/data-exports/get.ts",
       "handlers/data-exports/list.ts",
     ]);
-  });
-
-  test("every data export route decides through the owner", () => {
-    for (const file of mountedRouteModules()) {
-      const source = read(file);
-      expect(source, file).toContain(`from "${OWNER_MODULE}"`);
-      expect(
-        OWNER_CHECKS.some((check) => source.includes(`${check}(`)) ||
-          OWNER_CHECKS.some((check) => source.includes(`: ${check}`)),
-        file,
-      ).toBe(true);
-    }
-  });
-
-  test("download and create check the stored export before a replay", () => {
-    expect(flat("handlers/data-exports/download.ts")).toContain(
-      "await authorizeStoredDataExportRead(context, context.params.exportId",
-    );
-    expect(flat("handlers/data-exports/create.ts")).toContain(
-      "authorizeReplay: authorizeStoredDataExportReplay",
-    );
   });
 
   test("only listed modules name the stored export table", () => {
