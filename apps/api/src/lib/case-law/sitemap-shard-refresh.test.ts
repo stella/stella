@@ -635,38 +635,49 @@ test(
     expect(await loggedMonths()).toEqual(["CZE/2022/04", "CZE/2022/09"]);
     await expectMatchesFullRecount();
 
-    // Redacted, then restored.
+    // Redacted; clearing redacted_at on an erased row is refused.
     await updateOne(id, { redactedAt: new Date("2026-01-01T00:00:00.000Z") });
     expect(await loggedMonths()).toEqual(["CZE/2022/09"]);
     await expectMatchesFullRecount();
-    await updateOne(id, { redactedAt: null });
+    const refused = await rejectionOf(updateOne(id, { redactedAt: null }));
+    expect(Bun.inspect(refused)).toContain(
+      "Cannot clear redacted_at on an erased case-law decision",
+    );
+    expect(await loggedMonths()).toEqual([]);
+    await expectMatchesFullRecount();
+
+    // Fresh row for the remaining publication, move, timestamp, and delete transitions.
+    const activeId = await insertOne({ decisionDate: "2022-09-01" });
     expect(await loggedMonths()).toEqual(["CZE/2022/09"]);
     await expectMatchesFullRecount();
 
     // Listing-only, then served again.
-    await updateOne(id, { metadata: LISTING_ONLY_METADATA });
+    await updateOne(activeId, { metadata: LISTING_ONLY_METADATA });
     expect(await loggedMonths()).toEqual(["CZE/2022/09"]);
     await expectMatchesFullRecount();
-    await updateOne(id, { metadata: {} });
+    await updateOne(activeId, { metadata: {} });
     await expectMatchesFullRecount();
 
     // Moved to another country.
-    await updateOne(id, { country: "XAA" });
+    await updateOne(activeId, { country: "XAA" });
     expect(await loggedMonths()).toEqual(["CZE/2022/09", "XAA/2022/09"]);
     await expectMatchesFullRecount();
 
     // Only its last modification moved: the shard's lastmod follows.
-    await updateOne(id, { updatedAt: new Date("2026-02-03T04:05:06.000Z") });
+    await updateOne(activeId, {
+      updatedAt: new Date("2026-02-03T04:05:06.000Z"),
+    });
     expect(await loggedMonths()).toEqual(["XAA/2022/09"]);
     await expectMatchesFullRecount();
 
     // Undated, then deleted.
-    await updateOne(id, { decisionDate: null });
+    await updateOne(activeId, { decisionDate: null });
     expect(await loggedMonths()).toEqual(["XAA/2022/09", "XAA/undated/00"]);
     await expectMatchesFullRecount();
-    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, activeId));
     expect(await loggedMonths()).toEqual(["XAA/undated/00"]);
     await expectMatchesFullRecount();
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
   },
   propertyTestTimeout(DB_TEST_TIMEOUT_MS), // timeout: an embedded Postgres runs each statement and the schema push in WASM
 );
@@ -1744,15 +1755,22 @@ test(
       if (row === undefined) {
         return;
       }
+      if (column === "redactedAt" && row.redactedAt !== null) {
+        const refused = await rejectionOf(updateOne(id, { redactedAt: null }));
+        expect(Bun.inspect(refused)).toContain(
+          "Cannot clear redacted_at on an erased case-law decision",
+        );
+        const [after] = await db
+          .select({ redactedAt: caseLawDecisions.redactedAt })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, id));
+        expect(after?.redactedAt).toEqual(row.redactedAt);
+        return;
+      }
       await updateOne(
         id,
         column === "redactedAt"
-          ? {
-              redactedAt:
-                row.redactedAt === null
-                  ? new Date("2026-01-01T00:00:00.000Z")
-                  : null,
-            }
+          ? { redactedAt: new Date("2026-01-01T00:00:00.000Z") }
           : {
               metadata:
                 isRecord(row.metadata) &&

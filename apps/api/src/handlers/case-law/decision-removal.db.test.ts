@@ -58,6 +58,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
+import { RawDocumentErasureIncompleteError } from "@/api/lib/legal-search/raw-source-storage";
 import { REMOVAL_RETRY_KIND } from "@/api/lib/legal-search/removal-reconciliation-state";
 import {
   WITHDRAWAL_HOLD_OWNER,
@@ -412,12 +413,30 @@ const NOW = new Date("2026-12-09T00:00:00Z");
 /** Work an erasure leaves behind when it did not finish. */
 const UNSETTLED_ERASURES = {
   "a stored payload pointer": async () => {
+    // Seed the raw pointer before erasing, then stop raw sweep incomplete so
+    // the erased row keeps its retry target without writing onto an erased row.
     await db
       .update(caseLawDecisions)
       .set({ sourceRawS3Key: "case-law/raw/removal/doc-removed" })
       .where(eq(caseLawDecisions.id, DECISION_ID));
+    const outcome = await redactCaseLawDecision({
+      reason: "import_rollback",
+      decisionId: DECISION_ID,
+      scopedDb,
+      sweepRaw: async () => ({
+        type: "incomplete",
+        error: new RawDocumentErasureIncompleteError({
+          message: "simulated incomplete raw sweep",
+          prefix: "case-law/raw/removal/doc-removed",
+        }),
+      }),
+    });
+    outcome.unwrap();
+    await settleProjectionErasure();
   },
   "an identity's stored payload pointer": async () => {
+    await erase();
+    await settleProjectionErasure();
     await db
       .update(caseLawDecisionSourceIdentities)
       .set({ sourceRawS3Key: "case-law/raw/removal/doc-removed-alias" })
@@ -429,6 +448,8 @@ const UNSETTLED_ERASURES = {
       );
   },
   "a recovery item": async () => {
+    await erase();
+    await settleProjectionErasure();
     await db.insert(caseLawRemovalReconciliationItems).values({
       sourceId: SOURCE_ID,
       decisionId: DECISION_ID,
@@ -440,6 +461,8 @@ const UNSETTLED_ERASURES = {
     });
   },
   "a withdrawal hold the decision owns": async () => {
+    await erase();
+    await settleProjectionErasure();
     await db.insert(caseLawWithdrawalHolds).values({
       decisionId: OTHER_DECISION_ID,
       sourceId: SOURCE_ID,
@@ -451,6 +474,8 @@ const UNSETTLED_ERASURES = {
     });
   },
   "a corpus pack pointer": async () => {
+    await erase();
+    await settleProjectionErasure();
     await db.insert(caseLawCorpusPackRefs).values({
       decisionId: DECISION_ID,
       kind: "text",
@@ -459,6 +484,8 @@ const UNSETTLED_ERASURES = {
     });
   },
   "an active corpus upload": async () => {
+    await erase();
+    await settleProjectionErasure();
     await db.insert(caseLawCorpusUploadIntents).values({
       decisionId: DECISION_ID,
       textS3Key: "case-law/text/removal",
@@ -472,8 +499,6 @@ const UNSETTLED_ERASURES = {
 test.each(Object.entries(UNSETTLED_ERASURES))(
   "a removal waits for the erasure to finish: %s",
   async (_name, leaveBehind) => {
-    await erase();
-    await settleProjectionErasure();
     await leaveBehind();
     expect(await remove()).toEqual({
       type: "refused",

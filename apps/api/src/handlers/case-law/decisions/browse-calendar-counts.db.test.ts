@@ -340,8 +340,45 @@ test(
               case "rewrite":
                 if (id !== undefined && state !== undefined) {
                   const next = { ...state, ...change.to };
-                  states.set(id, next);
                   const { id: _id, ...values } = decisionValues(id, next);
+                  if (
+                    state.publication === "redacted" &&
+                    next.publication !== "redacted"
+                  ) {
+                    const before = await db
+                      .select({
+                        court: caseLawDecisions.court,
+                        sourceId: caseLawDecisions.sourceId,
+                        decisionDate: caseLawDecisions.decisionDate,
+                        redactedAt: caseLawDecisions.redactedAt,
+                        metadata: caseLawDecisions.metadata,
+                      })
+                      .from(caseLawDecisions)
+                      .where(eq(caseLawDecisions.id, id));
+                    // db-await-in-loop: clearing redacted_at on an erased row is refused and leaves state unchanged.
+                    const refused = await rejectionOf(
+                      db
+                        .update(caseLawDecisions)
+                        .set(values)
+                        .where(eq(caseLawDecisions.id, id)),
+                    );
+                    expect(Bun.inspect(refused)).toContain(
+                      "Cannot clear redacted_at on an erased case-law decision",
+                    );
+                    const after = await db
+                      .select({
+                        court: caseLawDecisions.court,
+                        sourceId: caseLawDecisions.sourceId,
+                        decisionDate: caseLawDecisions.decisionDate,
+                        redactedAt: caseLawDecisions.redactedAt,
+                        metadata: caseLawDecisions.metadata,
+                      })
+                      .from(caseLawDecisions)
+                      .where(eq(caseLawDecisions.id, id));
+                    expect(after).toEqual(before);
+                    break;
+                  }
+                  states.set(id, next);
                   // db-await-in-loop: each change commits before the next applies.
                   await db
                     .update(caseLawDecisions)
@@ -401,6 +438,13 @@ test(
             .set({ phase: "scan", sourceId: null, cursor: null })
             .where(eq(caseLawCalendarSeedState.slot, 0));
           // Seed batches and writes interleave until the seed completes.
+          const redacted = new Set<SafeId<"caseLawDecision">>(
+            initial.flatMap((state, index) =>
+              state.publication === "redacted"
+                ? [ids[index] ?? panic("id")]
+                : [],
+            ),
+          );
           let pending = [...writes];
           for (let round = 0; round < 512; round += 1) {
             const write = pending.at(0);
@@ -409,11 +453,48 @@ test(
               const [index, state] = write;
               const id = ids[index % ids.length] ?? panic("id");
               const { id: _id, ...values } = decisionValues(id, state);
-              // db-await-in-loop: a write commits between two seed batches.
-              await db
-                .update(caseLawDecisions)
-                .set(values)
-                .where(eq(caseLawDecisions.id, id));
+              if (redacted.has(id) && state.publication !== "redacted") {
+                const before = await db
+                  .select({
+                    court: caseLawDecisions.court,
+                    sourceId: caseLawDecisions.sourceId,
+                    decisionDate: caseLawDecisions.decisionDate,
+                    redactedAt: caseLawDecisions.redactedAt,
+                    metadata: caseLawDecisions.metadata,
+                  })
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.id, id));
+                // db-await-in-loop: clearing redacted_at on an erased row is refused and leaves state unchanged.
+                const refused = await rejectionOf(
+                  db
+                    .update(caseLawDecisions)
+                    .set(values)
+                    .where(eq(caseLawDecisions.id, id)),
+                );
+                expect(Bun.inspect(refused)).toContain(
+                  "Cannot clear redacted_at on an erased case-law decision",
+                );
+                const after = await db
+                  .select({
+                    court: caseLawDecisions.court,
+                    sourceId: caseLawDecisions.sourceId,
+                    decisionDate: caseLawDecisions.decisionDate,
+                    redactedAt: caseLawDecisions.redactedAt,
+                    metadata: caseLawDecisions.metadata,
+                  })
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.id, id));
+                expect(after).toEqual(before);
+              } else {
+                // db-await-in-loop: a write commits between two seed batches.
+                await db
+                  .update(caseLawDecisions)
+                  .set(values)
+                  .where(eq(caseLawDecisions.id, id));
+                if (state.publication === "redacted") {
+                  redacted.add(id);
+                }
+              }
             }
             // db-await-in-loop: one bounded seed batch per round, as the scheduler runs it.
             const seeded = executedRows(

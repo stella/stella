@@ -922,6 +922,20 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
           name: "Coverage property fixture",
         })),
       );
+      const readDecision = async (id: SafeId<"caseLawDecision">) =>
+        await db
+          .select({
+            sourceId: caseLawDecisions.sourceId,
+            country: caseLawDecisions.country,
+            court: caseLawDecisions.court,
+            decisionDate: caseLawDecisions.decisionDate,
+            caseNumber: caseLawDecisions.caseNumber,
+            fulltext: caseLawDecisions.fulltext,
+            redactedAt: caseLawDecisions.redactedAt,
+            metadata: caseLawDecisions.metadata,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, id));
       try {
         await assertProperty(
           "maintained coverage counts equal fresh aggregation after arbitrary decision writes",
@@ -931,6 +945,7 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
               await db
                 .delete(caseLawDecisions)
                 .where(inArray(caseLawDecisions.sourceId, sourceIds));
+              const redactedSlots = new Set<number>();
               for (const input of operations) {
                 const id =
                   decisions.at(input.slot) ??
@@ -940,6 +955,7 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
                   await db
                     .delete(caseLawDecisions)
                     .where(eq(caseLawDecisions.id, id));
+                  redactedSlots.delete(input.slot);
                 } else {
                   const sourceId =
                     sourceIds.at(input.source) ??
@@ -968,16 +984,40 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
                           }
                         : {},
                   };
-                  // db-await-in-loop: real insert/upsert writes exercise trigger transitions, including source and country changes.
-                  await db
-                    .insert(caseLawDecisions)
-                    .values(row)
-                    .onConflictDoUpdate({
-                      target: caseLawDecisions.id,
-                      set: row,
-                    });
+                  if (
+                    redactedSlots.has(input.slot) &&
+                    input.publication !== "redacted"
+                  ) {
+                    const before = await readDecision(id);
+                    // db-await-in-loop: clearing redacted_at on an erased row is refused and leaves state unchanged.
+                    const refused = await rejectionOf(
+                      db
+                        .insert(caseLawDecisions)
+                        .values(row)
+                        .onConflictDoUpdate({
+                          target: caseLawDecisions.id,
+                          set: row,
+                        }),
+                    );
+                    expect(Bun.inspect(refused)).toContain(
+                      "Cannot clear redacted_at on an erased case-law decision",
+                    );
+                    expect(await readDecision(id)).toEqual(before);
+                  } else {
+                    // db-await-in-loop: real insert/upsert writes exercise trigger transitions, including source and country changes.
+                    await db
+                      .insert(caseLawDecisions)
+                      .values(row)
+                      .onConflictDoUpdate({
+                        target: caseLawDecisions.id,
+                        set: row,
+                      });
+                    if (input.publication === "redacted") {
+                      redactedSlots.add(input.slot);
+                    }
+                  }
                 }
-                // db-await-in-loop: the invariant must hold after every generated write, including deletes and no-op replay.
+                // db-await-in-loop: the invariant must hold after every generated write, including deletes, refused clears, and no-op replay.
                 await assertFreshAggregation(db, sourceIds);
               }
             },

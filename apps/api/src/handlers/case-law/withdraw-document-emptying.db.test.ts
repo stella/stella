@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -288,9 +289,24 @@ test("corpus pointers moved between the mark and the emptying are kept", async (
       expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
         (revision + 1n).toString(),
       );
+      const refused = await rejectionOf(
+        db
+          .update(caseLawDecisions)
+          .set({ textS3Key: moved })
+          .where(eq(caseLawDecisions.id, stored.id)),
+      );
+      expect(Bun.inspect(refused)).toContain(
+        "Cannot write corpus object addresses onto a withdrawn case-law decision",
+      );
+      // A corpus pointer can only move after the withdrawal ends, then a later
+      // withdrawal marks the row again.
       await db
         .update(caseLawDecisions)
-        .set({ textS3Key: moved })
+        .set({ textWithdrawnAt: null, textS3Key: moved })
+        .where(eq(caseLawDecisions.id, stored.id));
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: new Date("2026-12-25T12:00:00.000Z") })
         .where(eq(caseLawDecisions.id, stored.id));
     },
   });
@@ -302,18 +318,18 @@ test("corpus pointers moved between the mark and the emptying are kept", async (
   expect(row.textWithdrawnAt).not.toBeNull();
   expect(row.textS3Key).toBe(moved);
   expect(row.fulltext).toBe(FIRST_TEXT);
+  const afterRemark = await scopedDb(readCaseLawVisibilityRevisionTx);
+  expect(afterRemark).toBe((revision + 3n).toString());
   expect(
     await withdrawWith(stored.id, {
       between: async () => {
         expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
-          (revision + 1n).toString(),
+          afterRemark,
         );
       },
     }),
   ).toEqual({ outcome: { type: "withdrawn" }, sent: [moved] });
-  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
-    (revision + 1n).toString(),
-  );
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(afterRemark);
 });
 
 test("the row is emptied and its object held before the delete is sent", async () => {

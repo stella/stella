@@ -1613,10 +1613,29 @@ describe("the reasons' stored payload", () => {
     const ownRawKey = `${rawDocumentPrefix({ family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId: fixture.sourceId, documentId: absorbed.id })}payloads/retained`;
     fake.put(corpusBucket, ownCorpusKey, REASONS_TEXT);
     fake.put(envBase.S3_BUCKET, ownRawKey, REASONS_TEXT);
+    const absorbedMark = (
+      await db
+        .select({ textWithdrawnAt: caseLawDecisions.textWithdrawnAt })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, absorbed.id))
+        .limit(1)
+    ).at(0)?.textWithdrawnAt;
+    // Place the corpus key on an unwithdrawn row, then restore the withdrawal
+    // mark to simulate a stopped withdrawal before corpus emptying.
     await db
       .update(caseLawDecisions)
-      .set({ textS3Key: ownCorpusKey, sourceRawS3Key: ownRawKey })
+      .set({
+        textWithdrawnAt: null,
+        textS3Key: ownCorpusKey,
+        sourceRawS3Key: ownRawKey,
+      })
       .where(eq(caseLawDecisions.id, absorbed.id));
+    if (absorbedMark !== null && absorbedMark !== undefined) {
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: absorbedMark })
+        .where(eq(caseLawDecisions.id, absorbed.id));
+    }
     await db
       .insert(caseLawSearchDocuments)
       .values({ decisionId: absorbed.id, searchableText: REASONS_TEXT });

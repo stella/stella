@@ -779,6 +779,8 @@ if (!databaseUrl || !runPostgresTests) {
         expect(readers.map(({ name }) => name)).toEqual([
           // Refuses to restore a redacted payload; returns NEW as it came.
           "fence_legacy_case_law_redaction",
+          // Refuses payload or address writes on erased rows; returns NEW as it came.
+          "guard_erased_case_law_decision",
           // Clears the parse proof only.
           "invalidate_case_law_parsed_source",
           CASE_LAW_STRUCTURE_CHANGE_FUNCTION,

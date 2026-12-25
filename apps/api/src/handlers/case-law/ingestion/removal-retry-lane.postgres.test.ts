@@ -2,7 +2,7 @@
  * Publisher removal retries have a dedicated durable lane. Run only
  * against the migrated Postgres test database; skipped elsewhere.
  */
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -411,7 +411,10 @@ if (!databaseUrl || !runPostgresTests) {
         .where(eq(caseLawSources.id, sourceId));
       await db
         .update(caseLawDecisions)
-        .set({ redactedAt: FIXED_NOW, fulltext: null })
+        .set({
+          fulltext: "Restored decision",
+          sourceObservationOrder: 2n,
+        })
         .where(eq(caseLawDecisions.id, decisionId));
       await scopedDb(
         async (tx) =>
@@ -430,16 +433,6 @@ if (!databaseUrl || !runPostgresTests) {
             },
           }),
       );
-      const pending = await reconcilePublisherRemovals({
-        publisherGate: getPublisherRequestGate(),
-        scopedDb,
-        sourceId,
-        mode: "claimed-erasures",
-        now: () => FIXED_NOW,
-        signal: AbortSignal.timeout(10_000),
-        remove: async () => Result.ok({ type: "pending" }),
-      });
-      expect(pending.unwrap().retried).toBe(1);
       expect(
         (
           await db
@@ -449,14 +442,6 @@ if (!databaseUrl || !runPostgresTests) {
         ).at(0)?.payload,
       ).toMatchObject({ claim: "accepted" });
       const retryNow = new Date(FIXED_NOW.getTime() + 60_000);
-      await db
-        .update(caseLawDecisions)
-        .set({
-          redactedAt: null,
-          fulltext: "Restored decision",
-          sourceObservationOrder: 2n,
-        })
-        .where(eq(caseLawDecisions.id, decisionId));
       expect(
         await selectDueErasureSources({
           scopedDb,

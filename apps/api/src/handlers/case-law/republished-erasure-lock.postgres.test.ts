@@ -183,13 +183,65 @@ if (!databaseUrl || !enabled) {
           ),
         );
 
-        await owner.db
-          .delete(caseLawDecisionAliases)
-          .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredId));
-        await owner.db
-          .update(caseLawDecisions)
-          .set({ redactedAt: null })
-          .where(inArray(caseLawDecisions.id, decisionIds));
+        const [retiredId2, canonicalId2] = [
+          createSafeId<"caseLawDecision">(),
+          createSafeId<"caseLawDecision">(),
+        ].toSorted(compareCodeUnit);
+        if (retiredId2 === undefined || canonicalId2 === undefined) {
+          panic("expected second phase decision ids");
+        }
+        const phase2DecisionIds = [retiredId2, canonicalId2];
+        expect(retiredId2 < canonicalId2).toBe(true);
+        const phase2Candidate = {
+          canonical: {
+            adapterKey: ADAPTER_KEYS.PL_TK,
+            createdAt: new Date("2026-10-01"),
+            id: canonicalId2,
+          },
+          duplicate: {
+            adapterKey: ADAPTER_KEYS.PL_COURTS,
+            createdAt: new Date("2026-10-02"),
+            id: retiredId2,
+          },
+          disposition: "link" as const,
+        };
+        const phase2Common = {
+          country: "POL",
+          court: "Concurrency fixture court",
+          language: "pl",
+          caseNumber: `lock-${canonicalId2}`,
+          docketFamilyKey: `lock:${canonicalId2}`,
+          decisionDate: "2026-10-01",
+          decisionType: "wyrok",
+        };
+        await owner.db.insert(caseLawDecisions).values([
+          {
+            ...phase2Common,
+            id: canonicalId2,
+            sourceId: canonicalSource,
+            sourceDocumentId: "canonical-2",
+            fulltext: "canonical payload",
+          },
+          {
+            ...phase2Common,
+            id: retiredId2,
+            sourceId: republisherSource,
+            sourceDocumentId: "retired-2",
+            fulltext: "retired payload",
+          },
+        ]);
+        await owner.db.insert(caseLawDecisionSourceIdentities).values([
+          {
+            sourceId: canonicalSource,
+            sourceDocumentId: "canonical-2",
+            decisionId: canonicalId2,
+          },
+          {
+            sourceId: republisherSource,
+            sourceDocumentId: "retired-2",
+            decisionId: retiredId2,
+          },
+        ]);
         let releaseErasure: (() => void) | undefined;
         let markErasureReady: (() => void) | undefined;
         let holdFirstTransaction = true;
@@ -210,7 +262,7 @@ if (!databaseUrl || !enabled) {
           });
         const heldErasure = redactCaseLawDecision({
           reason: "takedown",
-          decisionId: canonicalId,
+          decisionId: canonicalId2,
           scopedDb: heldScopedDb,
           sweepRaw,
         });
@@ -221,7 +273,7 @@ if (!databaseUrl || !enabled) {
             await applyRepublishedDecisionBatch(
               tx,
               { type: "republished" },
-              [candidate],
+              [phase2Candidate],
               async () => panic("An erased pair must not be reconciled"),
             ),
         );
@@ -241,22 +293,28 @@ if (!databaseUrl || !enabled) {
         if (Result.isError(erasureOutcome)) {
           throw erasureOutcome.error;
         }
-        expect(linkOutcome).toEqual([{ type: "skipped_erased", retiredId }]);
+        expect(linkOutcome).toEqual([
+          { type: "skipped_erased", retiredId: retiredId2 },
+        ]);
 
         // The suites share one database, and these fixed ids sort first and
         // last: an erasure audit left behind would sit past the cursor of any
         // later suite that pages over the audits.
+        const allDecisionIds = [...decisionIds, ...phase2DecisionIds];
+        await owner.db
+          .delete(caseLawDecisionAliases)
+          .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredId));
         await owner.db
           .delete(caseLawIndexJobs)
-          .where(inArray(caseLawIndexJobs.decisionId, decisionIds));
+          .where(inArray(caseLawIndexJobs.decisionId, allDecisionIds));
         await owner.db
           .delete(caseLawDecisionSourceIdentities)
           .where(
-            inArray(caseLawDecisionSourceIdentities.decisionId, decisionIds),
+            inArray(caseLawDecisionSourceIdentities.decisionId, allDecisionIds),
           );
         await owner.db
           .delete(caseLawDecisions)
-          .where(inArray(caseLawDecisions.id, decisionIds));
+          .where(inArray(caseLawDecisions.id, allDecisionIds));
         await owner.db
           .delete(caseLawSources)
           .where(
