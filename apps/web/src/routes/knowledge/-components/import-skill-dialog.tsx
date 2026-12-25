@@ -39,6 +39,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
@@ -174,19 +175,14 @@ const ImportSkillDialogBody = ({
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
     mutationFn: async (source: SkillDiscovery) => {
-      const response = await submit.run({
-        operation: "skill-import-urls",
-        send: async (body, replay) =>
-          api.skills["import-urls"].post(body, replay),
-        body: {
-          items: source.skills
-            .filter((skill) => selected.has(skill.sourceUrl))
-            .map((skill) => ({
-              integrity: skill.integrity,
-              sourceUrl: skill.sourceUrl,
-            })),
-          scope,
-        },
+      const response = await api.skills["import-urls"].post({
+        items: source.skills
+          .filter((skill) => selected.has(skill.sourceUrl))
+          .map((skill) => ({
+            integrity: skill.integrity,
+            sourceUrl: skill.sourceUrl,
+          })),
+        scope,
       });
       return unwrapApiResponse(response);
     },
@@ -254,10 +250,22 @@ const ImportSkillDialogBody = ({
     mutation: "uploadSkillPack",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (file: File) =>
+    mutationFn: async ({
+      body,
+      replay,
+    }: {
+      body: { file: File; scope: typeof scope };
+      replay: IdempotentRequest;
+    }) =>
       await invokeCapability("skills.upload", async (request) =>
         unwrapApiResponse(
-          await api.skills.upload.post({ file, scope }, request),
+          await api.skills.upload.post(body, {
+            ...request,
+            headers: {
+              "Idempotency-Key": replay.headers["Idempotency-Key"],
+              ...request.headers,
+            },
+          }),
         ),
       ),
   });
@@ -265,7 +273,12 @@ const ImportSkillDialogBody = ({
   const uploadPack = useMutation({
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
-    mutationFn: storePack,
+    mutationFn: async (file: File) =>
+      await submit.run({
+        operation: "skills.upload",
+        body: { file, scope },
+        send: async (body, replay) => await storePack({ body, replay }),
+      }),
     onSuccess: (result) => {
       onImported();
       stellaToast.add({
