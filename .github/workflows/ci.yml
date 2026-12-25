@@ -4594,6 +4594,8 @@ jobs:
       - name: Fetch comparison blobs
         timeout-minutes: 5
         env:
+          # Two fetches share the deadline, so each gets two attempts.
+          RETRY_ATTEMPTS: "2"
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: |
@@ -6966,6 +6968,8 @@ jobs:
       - name: Fetch the comparison commit
         timeout-minutes: 5
         env:
+          # Two fetches share the deadline, so each gets two attempts.
+          RETRY_ATTEMPTS: "2"
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: |
