@@ -22,7 +22,7 @@ GlobalRegistrator.register({
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -33,6 +33,7 @@ const { AuthenticatedUserProvider } =
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { workspacesKeys } = await import("@/lib/workspaces/queries");
 const { useConfigStore } = await import("@/stores/config-store");
 const { Route: MattersRoute } = await import("./index");
 const { MattersPage } = await import("./-matters.page");
@@ -329,6 +330,50 @@ describe("matters page empty states", () => {
       ui.queryAllByRole("button", { name: messages.common.newMatter }).length,
     ).toBe(0);
     expect(emptyStateKind(ui)).toBeNull();
+    expect(unexpected).toEqual([]);
+  });
+
+  test("reading the empty list again leaves the first action in place, focus included", async () => {
+    serve([]);
+    const ui = await openMatters();
+    const firstAction = await ui.findByRole("button", {
+      name: messages.workspaces.emptyMatters.title,
+    });
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("searchbox").length).toBe(0),
+    );
+    firstAction.focus();
+
+    const client = clients.at(0) ?? panic("The page has a query client");
+    const answer = Promise.withResolvers<undefined>();
+    const served = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        await answer.promise;
+        return await served(input, init);
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    const inPlace = () =>
+      firstAction.isConnected && document.activeElement === firstAction;
+    let read: Promise<void> | undefined;
+    await testing.act(async () => {
+      read = client.invalidateQueries({
+        queryKey: workspacesKeys.list(user.activeOrganizationId),
+      });
+      // Behind the read's own notice to the page in the same queue.
+      const told = Promise.withResolvers<undefined>();
+      notifyManager.schedule(() => told.resolve(undefined));
+      await told.promise;
+    });
+    expect(client.isFetching()).toBeGreaterThan(0);
+    expect(inPlace()).toBe(true);
+
+    await testing.act(async () => {
+      answer.resolve(undefined);
+      await read;
+    });
+    expect(inPlace()).toBe(true);
     expect(unexpected).toEqual([]);
   });
 
