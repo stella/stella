@@ -1273,7 +1273,7 @@ describe("generated refusals through real dispatch over every served tool and au
 describe("property test: hinted values pass normalizeAgentInput and real Valibot validators", () => {
   test("every listed enum value, every admitted country, and both numeric bounds are accepted by Valibot", () => {
     assertProperty(
-      "mcp.generated-refusals.valibot-acceptance",
+      "every listed enum value, every admitted country, and both numeric bounds are accepted by Valibot",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9_-]{0,10}$/u), {
           minLength: 1,

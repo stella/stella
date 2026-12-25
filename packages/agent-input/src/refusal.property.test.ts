@@ -90,7 +90,7 @@ const matchesJsonSchema = (
 describe("wordSchemaRefusal properties", () => {
   test("every enum value listed in a hint passes normalizeAgentInput and the schema", () => {
     assertProperty(
-      "agent-input.refusal.enum-values-accepted",
+      "every enum value listed in a hint passes normalizeAgentInput and the schema",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9_-]{0,12}$/u), {
           minLength: 1,
@@ -141,7 +141,7 @@ describe("wordSchemaRefusal properties", () => {
 
   test("every admitted country and example in a hint passes normalizeAgentInput and the schema", () => {
     assertProperty(
-      "agent-input.refusal.admitted-countries-accepted",
+      "every admitted country and example in a hint passes normalizeAgentInput and the schema",
       fc.property(
         fc.uniqueArray(fc.constantFrom(...ADMITTED_COUNTRY_POOL), {
           minLength: 1,
@@ -225,7 +225,7 @@ describe("wordSchemaRefusal properties", () => {
 
   test("every numeric bound listed in a hint passes normalizeAgentInput and the schema", () => {
     assertProperty(
-      "agent-input.refusal.numeric-bounds-accepted",
+      "every numeric bound listed in a hint passes normalizeAgentInput and the schema",
       fc.property(
         fc
           .tuple(
@@ -275,7 +275,7 @@ describe("wordSchemaRefusal properties", () => {
 
   test("unknown parameter names a clear nearest declared key, lists declared keys, and preserves dotted keys whole", () => {
     assertProperty(
-      "agent-input.refusal.unknown-parameter",
+      "unknown parameter names a clear nearest declared key, lists declared keys, and preserves dotted keys whole",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{6,12}$/u), {
           minLength: 2,
