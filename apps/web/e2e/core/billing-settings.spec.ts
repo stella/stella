@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 
@@ -30,6 +31,38 @@ const NARRATIVE = "Answered the statement of defence";
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80"><rect width="240" height="80" fill="#1d4ed8"/><circle cx="40" cy="40" r="24" fill="#ffffff"/></svg>`;
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+
+/**
+ * Stores the first create sent to `path` and drops its reply. Every create's
+ * request key is collected, so a repeated save can be told from a new one.
+ */
+const loseFirstReply = async (page: Page, path: string) => {
+  const keys: (string | undefined)[] = [];
+  await page.route(
+    ({ pathname }) => pathname.replace(/\/$/u, "") === path,
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (keys.length > 1) {
+        await route.fallback();
+        return;
+      }
+      const committed = await route.fetch(ready);
+      expect(committed.ok()).toBe(true);
+      await route.abort("connectionreset");
+    },
+  );
+  return keys;
+};
+
+const expectOneKey = (keys: readonly (string | undefined)[]) => {
+  expect(keys).toHaveLength(2);
+  expect(keys.at(0), "a create carries its request key").toBeTruthy();
+  expect(keys.at(1)).toBe(keys.at(0));
+};
 
 test(
   "a team's VAT rate, numbering, seller and time policy all show on its next invoice",
@@ -92,24 +125,7 @@ test(
 
     // The rate is saved through the real endpoint; only its first reply is
     // dropped.
-    const sentKeys: (string | undefined)[] = [];
-    await page.route(
-      ({ pathname }) => pathname.replace(/\/$/u, "") === "/v1/vat-rates",
-      async (route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        sentKeys.push(route.request().headers()["idempotency-key"]);
-        if (sentKeys.length > 1) {
-          await route.fallback();
-          return;
-        }
-        const committed = await route.fetch(ready);
-        expect(committed.ok()).toBe(true);
-        await route.abort("connectionreset");
-      },
-    );
+    const rateKeys = await loseFirstReply(page, "/v1/vat-rates");
     await page
       .getByRole("button", { name: "Add VAT rate", exact: true })
       .click(ready);
@@ -130,9 +146,7 @@ test(
     ).toBeVisible(ready);
     await saveRate.click(ready);
     await expect(rate).toBeHidden(ready);
-    expect(sentKeys).toHaveLength(2);
-    expect(sentKeys.at(0)).toBeTruthy();
-    expect(sentKeys.at(1)).toBe(sentKeys.at(0));
+    expectOneKey(rateKeys);
     await expect(item("Standard rate")).toContainText("21%", ready);
     expect(
       (await apiGet<VatRates>(request, "/vat-rates")).items.map(
@@ -141,6 +155,7 @@ test(
       "the repeated VAT rate is stored once",
     ).toEqual([{ code: "standard", rateBps: 2100 }]);
 
+    const seriesKeys = await loseFirstReply(page, "/v1/number-series");
     // The administration's address leads to the setting itself.
     await page.goto("/admin/number-series", { waitUntil: "commit" });
     await page.waitForURL("**/settings/organization/number-series", ready);
@@ -152,10 +167,28 @@ test(
     await series
       .getByRole("textbox", { name: "Number template" })
       .fill("{YYYY}-LIT-{SEQ}");
-    await series
-      .getByRole("button", { name: "Save", exact: true })
-      .click(ready);
+    const saveSeries = series.getByRole("button", {
+      name: "Save",
+      exact: true,
+    });
+    await saveSeries.click(ready);
+    await expect(
+      series.getByRole("alert").first(),
+      "the person hears that the series' reply is missing",
+    ).toBeVisible(ready);
+    await saveSeries.click(ready);
     await expect(series).toBeHidden(ready);
+    expectOneKey(seriesKeys);
+    await expect(row(SERIES), "the series is listed once").toHaveCount(
+      1,
+      ready,
+    );
+    expect(
+      (await apiGet<NumberSeries>(request, "/number-series")).items.filter(
+        ({ name }) => name === SERIES,
+      ),
+      "the repeated number series is stored once",
+    ).toHaveLength(1);
     await row(SERIES)
       .getByRole("button", { name: "Actions", exact: true })
       .click(ready);
