@@ -75,7 +75,8 @@ export const SetupDocument = ({
 }: {
   className: string;
   clause: string;
-  clauseAfter: string;
+  /** The line after the clause; none where the clause ends the page. */
+  clauseAfter?: string | undefined;
   clauseBefore: string;
   /** Whether the marked clause is in the document, or yet to be pasted. */
   clauseFocus?: SetupFocusState;
@@ -105,7 +106,7 @@ export const SetupDocument = ({
         )}
         <SetupFocus focus={clauseFocus}>{clause}</SetupFocus>
       </span>
-      <span>{clauseAfter}</span>
+      {clauseAfter !== undefined && <span>{clauseAfter}</span>}
     </span>
   </SetupSurface>
 );

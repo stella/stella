@@ -26,6 +26,54 @@ import {
   LOSSY_JSON_NUMBER,
 } from "./chat-content-v3-legacy";
 
+type StoredContent = { readonly data: readonly unknown[] };
+
+/**
+ * What `golden` allows `converted` to be, and which result texts it leaves
+ * out. A conversion may drop a result's text only where its call's output
+ * holds the value that text parses to; every other part stays as recorded.
+ */
+const allowedByGolden = ({
+  converted,
+  golden,
+}: {
+  converted: StoredContent;
+  golden: StoredContent;
+}) => {
+  const outputs = new Map(
+    golden.data.flatMap((part) =>
+      isRecord(part) && part["type"] === "tool-call" && isRecord(part["output"])
+        ? [[part["id"], part["output"]["value"]] as const]
+        : [],
+    ),
+  );
+  const leftOut: unknown[] = [];
+  const data = golden.data.map((part, index) => {
+    const counterpart = converted.data[index];
+    if (
+      !isRecord(part) ||
+      part["type"] !== "tool-result" ||
+      !isRecord(part["content"]) ||
+      part["content"]["type"] !== "text" ||
+      typeof part["content"]["value"] !== "string" ||
+      !isRecord(counterpart) ||
+      counterpart["content"] !== undefined ||
+      !outputs.has(part["toolCallId"]) ||
+      !deepEquals(
+        JSON.parse(part["content"]["value"]),
+        outputs.get(part["toolCallId"]),
+        true,
+      )
+    ) {
+      return part;
+    }
+    const { content: _saidByOutput, ...kept } = part;
+    leftOut.push(part["toolCallId"]);
+    return kept;
+  });
+  return { content: { ...golden, data }, leftOut };
+};
+
 describe("frozen legacy conversion preserves pre-cutover persisted output", () => {
   test("captured fixtures exercise both retired versions", () => {
     expect(new Set(goldenFixtures.map(({ input }) => input.version))).toEqual(
@@ -35,12 +83,34 @@ describe("frozen legacy conversion preserves pre-cutover persisted output", () =
   for (const { name, input, expected } of goldenFixtures) {
     test(name, () => {
       const converted = convertLegacyChatContent(input);
-      expect(deepEquals(converted, expected)).toBe(true);
+      expect(
+        deepEquals(
+          converted,
+          allowedByGolden({ converted, golden: expected }).content,
+        ),
+      ).toBe(true);
       expect(
         accountLegacyChatContent(input, converted).unaccountedFields,
       ).toEqual([]);
     });
   }
+
+  test("only a result whose output says the same in another key order loses its text", () => {
+    expect(
+      goldenFixtures.flatMap(({ name, input, expected }) => {
+        const { leftOut } = allowedByGolden({
+          converted: convertLegacyChatContent(input),
+          golden: expected,
+        });
+        return leftOut.length === 0 ? [] : [{ leftOut, name }];
+      }),
+    ).toEqual([
+      {
+        leftOut: ["call-templates"],
+        name: "v0.7.22:01a0e6c5-9d33-72d7-b606-7e2899e9736d",
+      },
+    ]);
+  });
 });
 
 // A filename the attachment sanitizer would change has no lossless v3 home.
@@ -406,6 +476,46 @@ test("v1 canonical tool calls preserve name state and raw argument bytes across 
       ).toBe(true);
     }),
   );
+});
+
+test("a retired version's result text in another key order converts to its call's output", () => {
+  const pair = (content: string) => [
+    {
+      type: "tool-call",
+      id: "call_1",
+      name: "search",
+      state: "complete",
+      arguments: "{}",
+      output: { hits: 2, title: "NDA", tags: ["a"] },
+    },
+    { type: "tool-result", toolCallId: "call_1", state: "complete", content },
+  ];
+  for (const version of [1, 2]) {
+    const inAnotherOrder = '{"title":"NDA","tags":["a"],"hits":2}';
+    const input = { version, data: pair(inAnotherOrder) };
+    const converted = convertLegacyChatContent(input);
+    expect(converted.data.at(1)).toEqual({
+      type: "tool-result",
+      toolCallId: "call_1",
+      state: "complete",
+    });
+    expect(
+      accountLegacyChatContent(input, converted).unaccountedFields,
+    ).toEqual([]);
+
+    // A text that says something else still comes with the row, and one the
+    // row left out is still refused.
+    const another = {
+      version,
+      data: pair('{"title":"NDA","tags":["a"],"hits":3}'),
+    };
+    expect(convertLegacyChatContent(another).data.at(1)).toMatchObject({
+      content: { type: "text", value: '{"title":"NDA","tags":["a"],"hits":3}' },
+    });
+    expect(
+      accountLegacyChatContent(another, converted).unaccountedFields,
+    ).toEqual(['$["data"]["1"]["content"]']);
+  }
 });
 
 const malformedCanonicalParts = {

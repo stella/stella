@@ -21,6 +21,7 @@ const tags = {
   answerAgain: "@core-chat-answer-again",
   editMessage: "@core-chat-edit-message",
   regenerate: "@core-chat-regenerate",
+  chatShare: "@core-chat-share",
 } as const;
 
 /**
@@ -59,7 +60,16 @@ const skillAccess = v.object({
 
 export const chatArea = {
   tags,
+  covers: { [tags.chatShare]: { screens: ["/chat/$threadId"] } },
   required: {
+    [tags.chatShare]: [
+      "send",
+      "share-chat",
+      "chat-shares",
+      "unshare-chat",
+      "navigation",
+      "chat-shares",
+    ],
     [tags.template]: savedTemplate,
     [tags.templateAiEdit]: ["send", ...savedTemplate],
     [tags.teamSkill]: [
@@ -130,6 +140,15 @@ export const chatArea = {
       pattern: /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
       domain: "chat",
     },
+    "share-chat": {
+      pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
+      domain: "chat",
+    },
+    "unshare-chat": {
+      pattern:
+        /^DELETE \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares\/members\/[^/]+$/u,
+      domain: "chat",
+    },
     "save-template": {
       pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u,
       domain: "templates",
@@ -162,6 +181,9 @@ export const chatArea = {
     template: { pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u },
     title: {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
+    },
+    "chat-shares": {
+      pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
     },
     messages: { pattern: /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u },
   },

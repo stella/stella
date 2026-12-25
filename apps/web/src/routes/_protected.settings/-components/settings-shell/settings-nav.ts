@@ -7,7 +7,7 @@ import {
 } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
 /** Per-member conditions that hide a navigation item. */
-type SettingsNavGate = "memory" | "beta" | "timeBilling" | "billing" | "usage";
+type SettingsNavGate = "memory" | "beta" | "billing" | "usage";
 
 export type SettingsNavAccess = {
   role: Role | undefined;
@@ -41,7 +41,6 @@ export const settingsNavSections = ({
   const open: Record<SettingsNavGate, boolean> = {
     memory,
     beta,
-    timeBilling,
     usage,
     billing: isBillingSettingsAccessible({ previewEnabled: timeBilling, role }),
   };

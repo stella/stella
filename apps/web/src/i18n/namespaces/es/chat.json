@@ -1272,7 +1272,6 @@
       "fetchedFrom": "de {source}",
       "sources": "Fuentes",
       "toggleDescription": "Permitir que el modelo busque en la web pública y lea páginas para esta conversación.",
-      "toggleLabel": "Búsqueda web",
       "toggleOff": "Desactivar búsqueda web",
       "toggleOn": "Activar búsqueda web"
     },

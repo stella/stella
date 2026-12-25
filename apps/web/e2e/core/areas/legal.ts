@@ -1,11 +1,108 @@
 import type { WorkflowArea } from "./area";
 
-const tags = {} as const;
+const tags = {
+  statuteInTime: "@core-statute-in-time",
+  publicTools: "@core-public-tools",
+  caseLawSearch: "@core-case-law-search",
+  agentConnect: "@core-agent-connect",
+  researchToMatter: "@core-research-to-matter",
+} as const;
 
 export const legalArea = {
   tags,
-  required: {},
-  writes: {},
-  asks: {},
-  reads: {},
+  covers: {
+    [tags.statuteInTime]: {
+      screens: [
+        "/law/$country/statutes",
+        "/law/$country/statutes/$slug",
+        "/law/$country/statutes/$slug/v/$version",
+      ],
+    },
+    [tags.publicTools]: {
+      screens: ["/tools", "/tools/$slug"],
+    },
+    [tags.caseLawSearch]: {
+      screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
+    },
+    [tags.agentConnect]: {
+      screens: ["/consent", "/settings/account/connections"],
+    },
+    [tags.researchToMatter]: {
+      screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
+    },
+  },
+  required: {
+    [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
+    [tags.publicTools]: ["public-tool-page", "download"],
+    [tags.caseLawSearch]: ["search-case-law", "navigation", "decision"],
+    [tags.agentConnect]: [
+      "approve-oauth-consent",
+      "navigation",
+      "revoke-oauth-connection",
+      "navigation",
+      "oauth-connections",
+    ],
+    [tags.researchToMatter]: [
+      "annotate-decision",
+      "navigation",
+      "reader-annotations",
+      "create-research-column",
+      "run-research-answers",
+      "research-answers",
+      "matter-links",
+    ],
+  },
+  writes: {
+    "approve-oauth-consent": {
+      pattern: /^POST \/api\/auth\/oauth2\/consent$/u,
+      domain: null,
+    },
+    "revoke-oauth-connection": {
+      pattern: /^DELETE \/v1\/me\/oauth-connections\/(?<consentId>[^/]+)$/u,
+      domain: null,
+    },
+    "annotate-decision": {
+      pattern: /^POST \/v1\/reader\/annotations$/u,
+      domain: "legal-reader",
+    },
+    "create-research-column": {
+      pattern: /^POST \/v1\/case\/research\/columns$/u,
+      domain: "case-law",
+    },
+    "run-research-answers": {
+      pattern: /^POST \/v1\/case\/research\/answers\/run$/u,
+      domain: "case-law",
+    },
+  },
+  asks: {
+    "search-statutes": {
+      pattern: /^POST \/v1\/law\/statutes\/search$/u,
+    },
+    "public-tool-page": {
+      pattern: /^GET \/tools\/(?<toolSlug>[^/]+)$/u,
+    },
+    "search-case-law": {
+      pattern: /^POST \/v1\/case\/decisions\/search$/u,
+    },
+  },
+  reads: {
+    statute: {
+      pattern: /^GET \/v1\/law\/statutes\/by-slug\/(?<statuteSlug>[^/]+)$/u,
+    },
+    decision: {
+      pattern: /^GET \/v1\/case\/decisions\/by-slug\/(?<decisionSlug>[^/]+)$/u,
+    },
+    "oauth-connections": {
+      pattern: /^GET \/v1\/me\/oauth-connections$/u,
+    },
+    "reader-annotations": {
+      pattern: /^GET \/v1\/reader\/annotations$/u,
+    },
+    "research-answers": {
+      pattern: /^POST \/v1\/case\/research\/answers\/lookup$/u,
+    },
+    "matter-links": {
+      pattern: /^GET \/v1\/case\/matter-links\/(?<workspaceId>[^/]+)$/u,
+    },
+  },
 } as const satisfies WorkflowArea<typeof tags>;

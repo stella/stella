@@ -462,9 +462,12 @@
       "nativeTools": "Sisseehitatud tööriistad",
       "skills": "Oskused"
     },
-    "filterHint": "Filtreeritud: {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Loodud stella tiimi poolt",
+    "firstWords": {
+      "connection": "Programmiga {name}: ",
+      "lookup": "Otsi allikast „{name}“: "
+    },
     "installFailed": "Installimine ebaõnnestus",
     "installPack": "{count, plural, one {Installi # tööriist} other {Installi # tööriista}}",
     "installed": "{name} installitud",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# tööriist installitud} other {# tööriista installitud}}",
     "packPartial": "{installed} installitud, {failed} ebaõnnestus",
     "removed": "See tööriist pole enam saadaval.",
-    "sectionOthers": "Muud",
     "settings": {
       "packTitle": "Soovitatud pakett"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Vestluses seda ei pakuta. See vajab tööriista, mis seal pole saadaval: {tools}",
     "toolDescriptions": {
-      "anonymize": "Peidab klientide nimed, kontonumbrid, aadressid ja muud isikuandmed enne toimiku sisu jagamist AI-teenuse pakkujatega. Kliendi poolel pööratav; avatekst ei lahku kunagi teie tööruumist.",
-      "ares": "Tšehhi ettevõtete otsing IČO või ärinime järgi avalikust ARES-i registrist (majandusüksuste haldusregister, Tšehhi vaste äriregistrile).",
-      "boe": "Hispaania konsolideeritud õigusaktid, igapäevane ametlik väljaanne ja BORME (äriregistri väljaanne) Boletín Oficial del Estado ametlikust avaandmete API-st.",
-      "brreg": "Norra ettevõtete otsing organisasjonsnummeri või ärinime järgi Brreg Enhetsregisteret'i avalikust avatud API-st.",
-      "companiesHouse": "Ühendkuningriigi ettevõtete otsing Companies House'i registrinumbri või ärinime järgi Companies House'i avalike andmete API-st. Vajalik on tasuta API-võti.",
-      "createDocx": "Loob vestlusest Wordi dokumente koos vormingu, tabelite, päiste ja manustatud stiilidega. Tulemuse saab alla laadida ning seda Wordis, LibreOffice'is ja Pagesis muuta.",
-      "denue": "Mehhiko tegevuskohtade ja majandusüksuste otsing DENUE tegevuskoha ID, nime või ärinime järgi INEGI ametlikust DENUE API-st. DENUE on tegevuskohtade kataloog, mitte äriühinguõiguse register Registro Público de Comercio. Vajalik on tasuta INEGI API-tunnus.",
-      "edgar": "USA börsiettevõtete otsing Central Index Key (CIK) järgi SEC-i EDGAR-i esitiste API-st.",
-      "eru": "Tšehhi energeetikalitsentside otsing litsentsi numbri, omaniku IČO või nime või litsentsitud rajatise asukoha järgi Tšehhi energeetikaregulaatori avalikust litsentside registrist (informatiivne väljavõte).",
-      "gcis": "Taiwani ettevõtete otsing 統一編號 (tongbian, maksukohustuslase number) või ärinime järgi majandusministeeriumi (MoEA) portaali Commerce Industrial Services avaandmete API-st.",
-      "infosoud": "Tšehhi kohtuasjade otsing ja istungite kalender aadressilt infosoud.gov.cz. Otsi kohtuasja numbri, kohtu või poole järgi, et saada istungite ajad ja menetluse seis.",
-      "krs": "Poola ettevõtete otsing KRS-numbri järgi justiitsministeeriumi Krajowy Rejestr Sądowy (KRS) avatud API-st. Hõlmab registreid Rejestr Przedsiębiorców (äriühingud) ja Rejestr Stowarzyszeń (ühingud ja sihtasutused).",
-      "normattiva": "Itaalia konsolideeritud õigusaktid Normattiva ametlikust avaandmete API-st: otsing, artikli tekst valitud kuupäeval kehtinud redaktsioonis ja õigusaktide liigid.",
-      "orsr": "Slovakkia ettevõtete otsing IČO või ärinime järgi justiitsministeeriumi hallatava registri Obchodný register Slovenskej republiky JSON API-st.",
-      "prh": "Soome ettevõtete otsing Y-tunnuse või ärinime järgi asutuse Patentti- ja rekisterihallitus (PRH) avatud API-st AvoinData v3.",
-      "rechercheEntreprises": "Prantsuse ettevõtete otsing SIREN-i, SIRET-i või ärinime järgi avatud API-st recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Slovakkia otsing IČO või nime järgi Slovaki Vabariigi Statistikaameti hallatavas registris Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO). Hõlmab kõiki juriidilisi isikuid ja ettevõtjaid, sealhulgas füüsilisest isikust ettevõtjaid, ühinguid, sihtasutusi ja avalikke asutusi, kes äriregistris ei ole.",
-      "vies": "Üle-ELiline käibemaksukohustuslase numbri kontroll Euroopa Komisjoni käibemaksuteabe vahetamise süsteemi (VIES) REST API kaudu. Kinnitab, kas number on tarnija liikmesriigis registreeritud, ning tagastab registreeritud ettevõtja nime ja aadressi, kui liikmesriik need avaldab.",
-      "webSearch": "Otsib avalikust veebist ja loeb üksikuid lehti. Kui jurisdiktsioon on määratud, suunatakse päringud esmalt esmaallikatesse (kohtud, õigusaktide portaalid), muidu avatud veebi. Lubatakse iga vestluse jaoks eraldi."
+      "anonymize": "Peidab klientide nimed, kontonumbrid ja aadressid, enne kui midagi AI-teenuse pakkujale saadetakse, ning taastab need teie jaoks.",
+      "ares": "Leidke Tšehhi ettevõte riiklikust registrist nime või registrikoodi (IČO) järgi.",
+      "boe": "Leidke kehtivaid Hispaania seadusi ning riigi ametliku väljaande igapäevaseid numbreid ja ettevõtete teadaandeid.",
+      "brreg": "Leidke Norra ettevõte riiklikust registrist nime või registrikoodi (organisasjonsnummer) järgi.",
+      "companiesHouse": "Leidke Ühendkuningriigi ettevõte Companies House’i registrist nime või registrikoodi järgi. Vaja on tasuta võtit, mille väljastab register ise.",
+      "createDocx": "Teeb vastusest valmis Wordi dokumendi koos pealkirjade ja tabelitega, mida saate edasi muuta.",
+      "denue": "Leidke Mehhiko ettevõte riiklikust ettevõtete kataloogist nime või DENUE numbri järgi. Vaja on tasuta võtit, mille väljastab INEGI.",
+      "edgar": "Leidke USA börsiettevõte väärtpaberijärelevalve (SEC) andmetest numbri (CIK) järgi.",
+      "eru": "Vaadake, kellel on Tšehhi energeetikalitsents: otsige nime, registrikoodi või asukoha järgi.",
+      "gcis": "Leidke Taiwani ettevõte riiklikust registrist nime või maksunumbri (統一編號) järgi.",
+      "infosoud": "Vaadake, mis seisus on Tšehhi kohtuasi ja millal toimub istung: otsige kohtuasja numbri, kohtu või osapoole järgi.",
+      "krs": "Leidke Poola ettevõte, ühing või sihtasutus riiklikust registrist KRS-numbri järgi.",
+      "normattiva": "Leidke Itaalia seadusi ja lugege mis tahes artiklit valitud kuupäeval kehtinud sõnastuses.",
+      "orsr": "Leidke Slovakkia ettevõte äriregistrist nime või registrikoodi (IČO) järgi.",
+      "prh": "Leidke Soome ettevõte riiklikust registrist nime või registrikoodi (Y-tunnus) järgi.",
+      "rechercheEntreprises": "Leidke Prantsuse ettevõte riiklikust registrist nime või registrikoodi (SIREN või SIRET) järgi.",
+      "rpo": "Leidke Slovakkia ettevõte, füüsilisest isikust ettevõtja, ühing või avalik asutus nime või registrikoodi (IČO) järgi.",
+      "vies": "Kontrollige, kas ettevõtte ELi käibemaksukohustuslase number kehtib ja kellele see kuulub, kui riik seda avaldab.",
+      "webSearch": "Otsib teie küsimusele vastust avalikust veebist ja loeb leitud lehti."
     },
     "toolNames": {
       "anonymize": "Anonüümimine",
-      "createDocx": "Loo DOCX",
-      "eru": "ERÚ litsentside register",
-      "gcis": "GCIS-i äriregister",
-      "vies": "ELi käibemaksukohustuslase kontroll (VIES)",
+      "createDocx": "Loo Wordi dokument",
+      "eru": "Energeetikalitsentsid (ERÚ)",
+      "gcis": "Äriregister (GCIS)",
+      "vies": "ELi KMKR numbrid (VIES)",
       "webSearch": "Veebiotsing"
     },
-    "unavailable": "Veel pole saadaval"
+    "unavailable": "Veel pole saadaval",
+    "useInChat": "Kasuta vestluses",
+    "uses": {
+      "connection": {
+        "description": "Teenused, mida stella saab vestluses kasutada, kui olete need ühendanud.",
+        "title": "Teie muud programmid"
+      },
+      "document": {
+        "description": "Ettevalmistatud ülesanded lepingu, kirja või mis tahes muu dokumendi jaoks.",
+        "title": "Töö dokumendiga"
+      },
+      "lookup": {
+        "description": "Ametlikud registrid ja allikad, kust stella teie eest otsib. Öelge, keda või mida otsite.",
+        "title": "Teabe otsimine"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Kleepige token",
       "urlLabel": "MCP serveri URL",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Kasuta vestluses",
       "whatIsAnMcpServer": "Mis on MCP server?"
     },
     "playbooks": {
@@ -1680,7 +1696,6 @@
     "importFailed": "Kohalikku ajalugu ei saanud importida. See on endiselt selles seadmes alles.",
     "inForceFrom": "Jõustub {date}",
     "noRecent": "Hiljutisi tegevusi pole",
-    "noSignals": "Signaale veel pole",
     "prompt": "Mida otsite?",
     "recent": "Hiljutised",
     "recentCasesFilter": "Kohtulahendid",
@@ -1969,6 +1984,7 @@
     "diffRemoved": "Välja jäetud:",
     "emptyDocument": "Sellel redaktsioonil puudub tekst.",
     "emptyState": "Õigusakte ei leitud.",
+    "endNotStated": "lõppkuupäev märkimata",
     "expression": {
       "invalidWindow": "Väljaandja kuupäevad on vastuolulised",
       "promulgated": "Välja kuulutatud tekst",
@@ -1981,7 +1997,6 @@
     "leadingDecision": "Juhtiv lahend",
     "leadingDecisionsExplanation": "Iga lahendi esimene viide, järjestatud viite kaalukuse järgi: kaalutud saabuvad viited, arvestades kohtu taset, viite polaarsust ja vanust.",
     "noVersionInForce": "Valitud kuupäeval ei kehtinud ükski selle õigusakti redaktsioon.",
-    "endNotStated": "lõppkuupäev märkimata",
     "openEnded": "praeguseni",
     "outline": "Sisukord",
     "outlineJumpLabel": "Liigu sättele",

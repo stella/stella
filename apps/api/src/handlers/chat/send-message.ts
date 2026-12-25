@@ -288,6 +288,7 @@ import {
   getChatValidationTools,
   resolveRegisteredDocxEditMode,
 } from "@/api/handlers/chat/tools/chat-tools";
+import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import {
   buildConnectableMcpConnectorsSystemHint,
   buildExternalMcpSystemHint,
@@ -3982,6 +3983,13 @@ export const createSendMessage = (
               ? chatTools
               : restrictChatToolsToScope(chatTools, body.toolScope),
         });
+        const offer = await ChatTurnOffer.of({
+          connectorTools: externalMcpTools?.source,
+          consult: body.consult,
+          place: place.type,
+          sandboxRun,
+          tools: streamingTools,
+        });
 
         const promptSources = await loadTurnPromptSources({
           requestedSkills: {
@@ -4191,7 +4199,7 @@ export const createSendMessage = (
                   // A turn on a computer carries only what its harness ran.
                   toolCalls:
                     localRun === undefined
-                      ? { ownership: "cloud", tools: streamingTools }
+                      ? { ownership: "cloud", offer }
                       : { ownership: "harness" },
                   member: { recordAuditEvent, safeDb },
                   flushSearchRepairs: dependencies.flushSearchRepairs,
@@ -4286,8 +4294,7 @@ export const createSendMessage = (
                   scopedMatterIds: chatContext.scopedMatterIds,
                   thirdPartyBoundary,
                   threadId: body.threadId,
-                  tools: streamingTools,
-                  externalMcpToolSource: externalMcpTools?.source,
+                  offer,
                   systemSafe,
                   systemUntrusted,
                   userId: user.id,
@@ -5147,7 +5154,8 @@ type HydrateAssistantMessageRefsProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-const hydrateAssistantMessageRefs = ({
+/** `messages` as a run of `refRegistry` reads them: ids stand as its refs. */
+export const hydrateAssistantMessageRefs = ({
   messages,
   refRegistry,
   workspaceId,

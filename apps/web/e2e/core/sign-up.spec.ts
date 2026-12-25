@@ -65,7 +65,11 @@ test(
 
     const { session, user } = await readOrganizationSession(page.request);
     expect(await readOrganizationMembers(page.request)).toEqual([
-      { role: "owner", user: { email, id: user.id } },
+      {
+        id: expect.any(String),
+        role: "owner",
+        user: { email, id: user.id },
+      },
     ]);
     expect(await apiGet(page.request, "/me/professional-use")).toMatchObject({
       status: PROFESSIONAL_USE_STATUS.accepted,
@@ -75,7 +79,7 @@ test(
     await page.goto("/workspaces", { waitUntil: "commit" });
     await page
       .getByRole("main")
-      .getByRole("button", { name: "New matter", exact: true })
+      .getByRole("button", { name: "Create your first matter", exact: true })
       .click(ready);
     const dialog = page.getByRole("dialog", {
       name: "New matter",

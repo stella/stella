@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Tevékenységnapló exportálása",
     "auditArchiveRequestNew": "Tevékenységnapló újbóli exportálása",
     "auditArchiveWorking": "A tevékenységnapló archívumának előkészítése…",
-    "billingProfiles": "Számlázási profilok",
     "deleteDescription": "Véglegesen törli ezt a szervezetet és az adatait. Ez a művelet nem vonható vissza.",
     "deleteOrganization": "Szervezet törlése",
     "deleteRefusedSubscription": "Ennek a szervezetnek megújuló előfizetése van. Először mondja le a Csomag és használat oldalon, majd törölje a szervezetet.",
@@ -39,6 +38,7 @@
     "organizationId": "Szervezetazonosító",
     "organizationLeft": "Kilépett a szervezetből.",
     "planAndUsage": "Csomag és használat",
+    "timeAndBilling": "Idő és számlázás",
     "toolsDescription": "Engedélyezze vagy tiltsa le a beépített eszközöket a szervezet minden tagja számára."
   },
   "appearance": {
@@ -1257,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Állítsa be az idő kerekítését, a szerkesztési határidőket és a hónapok zárolását.",
-        "editWindow": "Szerkesztési határidő (nap)",
-        "editWindowHelp": "A nulla csak a munkavégzés napján engedélyezi a szerkesztést.",
+        "editWindow": "Hány napig módosítható még egy bejegyzés",
+        "editWindowHelp": "A munkavégzés napjától számítva. 0 esetén csak aznap.",
         "invalidEditWindow": "Adjon meg egy nulla vagy nagyobb egész számot a napok számához.",
         "invalidLockedMonth": "Válasszon egy már lezárult hónapot.",
         "invalidMinimumUnit": "Válasszon olyan időegységet, amely maradék nélkül osztja a 60 percet.",
-        "lockedThrough": "Zárolás eddig a hónapig",
-        "lockedThroughHelp": "Az ebben és a korábbi hónapokban rögzített bejegyzések nem szerkeszthetők.",
-        "minimumUnit": "Legkisebb időegység",
-        "minimumUnitHelp": "Az idő elszámolása ennyi perc többszöröseiben történik.",
-        "narrativeRequired": "Szöveges leírás megkövetelése",
-        "title": "Időelszámolási szabályok"
+        "lockedThrough": "Minden hónap lezárása eddig a hónapig (ezt is beleértve)",
+        "lockedThroughHelp": "Lezárt hónapban rögzített időt senki sem módosíthat.",
+        "minimumUnit": "Idő felkerekítése erre",
+        "minimumUnitHelp": "Minden bejegyzés ekkora egységekben kerül elszámolásra.",
+        "narrativeRequired": "Leírás megkövetelése",
+        "narrativeRequiredHelp": "A bejegyzés csak az elvégzett munka leírásával menthető.",
+        "title": "Idő rögzítése"
       },
       "timeZone": {
         "description": "A zárolt hónapok, a számlák dátuma és az esedékes munka ennek az időzónának a naptári napját követi. Amíg nincs kiválasztva, az elsődleges joghatóság határozza meg: Csehországban és Szlovákiában Europe/Prague, egyébként UTC.",

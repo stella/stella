@@ -246,24 +246,8 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
       `/workspaces/${world.workspace.id}/correspondence/${world.correspondenceId}`,
   },
   staticRoute("/time"),
-  staticRoute("/settings/organization/time-policy"),
-  staticRoute("/settings/organization/vat-rates", {
-    expectation: { kind: "settles" },
-  }),
   staticRoute("/settings/organization/number-series", {
     expectation: { kind: "settles" },
-  }),
-  staticRoute("/admin/time-policy", {
-    expectation: {
-      kind: "redirectsTo",
-      to: "/settings/organization/time-policy",
-    },
-  }),
-  staticRoute("/admin/vat-rates", {
-    expectation: {
-      kind: "redirectsTo",
-      to: "/settings/organization/vat-rates",
-    },
   }),
   staticRoute("/admin/number-series", {
     expectation: {

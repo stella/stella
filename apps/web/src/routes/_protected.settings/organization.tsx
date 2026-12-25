@@ -60,7 +60,7 @@ export const Route = createFileRoute("/_protected/settings/organization")({
 
     // Start the time-policy query before its child route chunk and loader,
     // alongside shell data; the child loader still owns critical error handling.
-    if (location.pathname === "/settings/organization/time-policy") {
+    if (location.pathname === "/settings/organization/billing") {
       detached(
         (async () => {
           if (

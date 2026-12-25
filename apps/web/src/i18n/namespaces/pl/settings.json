@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Eksportuj rejestr aktywności",
     "auditArchiveRequestNew": "Ponownie wyeksportuj rejestr aktywności",
     "auditArchiveWorking": "Przygotowywanie archiwum rejestru aktywności…",
-    "billingProfiles": "Profile rozliczeniowe",
     "deleteDescription": "Trwale usuniesz tę organizację i jej dane. Tej operacji nie można cofnąć.",
     "deleteOrganization": "Usuń organizację",
     "deleteRefusedSubscription": "Ta organizacja ma subskrypcję, która się odnawia. Najpierw anuluj ją w sekcji Plan i wykorzystanie, a następnie usuń organizację.",
@@ -39,6 +38,7 @@
     "organizationId": "ID organizacji",
     "organizationLeft": "Opuszczono organizację.",
     "planAndUsage": "Plan i wykorzystanie",
+    "timeAndBilling": "Czas i rozliczenia",
     "toolsDescription": "Włącz lub wyłącz wbudowane narzędzia dla wszystkich osób w tej organizacji."
   },
   "appearance": {
@@ -1257,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Ustaw zaokrąglanie czasu, terminy edycji i blokady miesięcy.",
-        "editWindow": "Termin edycji (dni)",
-        "editWindowHelp": "Zero pozwala na edycję tylko w dniu wykonania pracy.",
+        "editWindow": "Przez ile dni można jeszcze zmienić wpis",
+        "editWindowHelp": "Liczone od dnia wykonania pracy. Przy wartości 0 tylko tego samego dnia.",
         "invalidEditWindow": "Wprowadź całkowitą liczbę dni, równą zero lub większą.",
         "invalidLockedMonth": "Wybierz zakończony miesiąc.",
         "invalidMinimumUnit": "Wybierz jednostkę czasu, która dzieli 60 minut bez reszty.",
-        "lockedThrough": "Zablokowane do",
-        "lockedThroughHelp": "Wpisów z tego miesiąca i wcześniejszych miesięcy nie można edytować.",
-        "minimumUnit": "Minimalna jednostka czasu",
-        "minimumUnitHelp": "Czas jest rozliczany w wielokrotnościach tej liczby minut.",
+        "lockedThrough": "Zamknij wszystkie miesiące aż po",
+        "lockedThroughHelp": "Nikt nie może zmienić czasu zapisanego w zamkniętym miesiącu.",
+        "minimumUnit": "Zaokrąglaj czas w górę do",
+        "minimumUnitHelp": "Każdy wpis jest rozliczany w wielokrotnościach tej długości.",
         "narrativeRequired": "Wymagaj opisu",
-        "title": "Zasady ewidencji czasu"
+        "narrativeRequiredHelp": "Wpisu nie można zapisać bez opisu wykonanej pracy.",
+        "title": "Ewidencja czasu"
       },
       "timeZone": {
         "description": "Zablokowane miesiące, daty faktur i zadania z terminem są liczone według dnia kalendarzowego w tej strefie czasowej. Dopóki żadna nie zostanie wybrana, wynika z głównej jurysdykcji: Europe/Prague dla Czech i Słowacji, w pozostałych przypadkach UTC.",

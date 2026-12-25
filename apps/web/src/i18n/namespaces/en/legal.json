@@ -462,9 +462,12 @@
       "nativeTools": "Built-in tools",
       "skills": "Skills"
     },
-    "filterHint": "Filtered to {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Built by the stella team",
+    "firstWords": {
+      "connection": "With {name}: ",
+      "lookup": "Look up in {name}: "
+    },
     "installFailed": "Install failed",
     "installPack": "Install {count, plural, one {# tool} other {# tools}}",
     "installed": "Installed {name}",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# tool installed} other {# tools installed}}",
     "packPartial": "Installed {installed}, {failed} failed",
     "removed": "This tool is no longer available.",
-    "sectionOthers": "Others",
     "settings": {
       "packTitle": "Recommended pack"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Not offered in chat. It needs a tool that isn't available there: {tools}",
     "toolDescriptions": {
-      "anonymize": "Mask client names, account numbers, addresses, and other PII before sharing matter content with AI providers. Reversible on the client side; cleartext never leaves your workspace.",
-      "ares": "Czech business registry lookup by IČO or company name from the public ARES register (administrative register of economic subjects, Czech equivalent of a commercial registry).",
-      "boe": "Spanish consolidated legislation, daily gazette, and BORME (commercial registry gazette) from the official Boletín Oficial del Estado open-data API.",
-      "brreg": "Norwegian company lookup by organisasjonsnummer or company name from the public Brreg Enhetsregisteret open API.",
-      "companiesHouse": "UK company lookup by Companies House registration number or company name from the Companies House public data API. Requires a free API key.",
-      "createDocx": "Generate Word documents from chat with formatting, tables, headers, and embedded styling. Output is downloadable and editable in Word, LibreOffice, and Pages.",
-      "denue": "Mexican establishment and economic-unit lookup by DENUE establishment Id, name, or legal name from INEGI's official DENUE API. DENUE is an establishment directory, not the Registro Público de Comercio corporate-law register. Requires a free INEGI API token.",
-      "edgar": "US public-company lookup by Central Index Key (CIK) from the SEC's EDGAR submissions API.",
-      "eru": "Czech energy licence lookup by licence number, holder IČO or name, or licensed-facility location, from the public licence register of the Energy Regulatory Office (an informational extract).",
-      "gcis": "Taiwanese company lookup by 統一編號 (tongbian / tax ID) or company name from the Ministry of Economic Affairs (MoEA) Commerce Industrial Services Portal open data API.",
-      "infosoud": "Czech court case lookup and hearing calendar from infosoud.gov.cz. Search by case reference number, court, or party to pull hearing dates and case status.",
-      "krs": "Polish company lookup by KRS number from the Ministry of Justice's Krajowy Rejestr Sądowy (KRS) open API. Covers both Rejestr Przedsiębiorców (commercial companies) and Rejestr Stowarzyszeń (associations / foundations).",
-      "normattiva": "Italian consolidated legislation from the official Normattiva open-data API: search, article text as in force on a chosen date, and act types.",
-      "orsr": "Slovak company lookup by IČO or company name from the Obchodný register Slovenskej republiky JSON API operated by the Ministry of Justice.",
-      "prh": "Finnish company lookup by Y-tunnus or company name from the Patentti- ja rekisterihallitus (PRH) AvoinData v3 open API.",
-      "rechercheEntreprises": "French company lookup by SIREN, SIRET, or company name from the recherche-entreprises.api.gouv.fr open API (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Slovak lookup by IČO or name in the Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO) operated by the Statistical Office of the Slovak Republic. Covers every legal person and entrepreneur, including sole traders, associations, foundations, and public bodies outside the commercial register.",
-      "vies": "EU-wide VAT identification number validation via the European Commission's VAT Information Exchange System (VIES) REST API. Confirms whether a VAT number is registered in the supplier's member state and returns the registered trader name and address where the member state discloses them.",
-      "webSearch": "Search the public web and read individual pages. Queries hit primary sources first (courts, legislation portals) when a jurisdiction is set; falls back to the open web otherwise. Per-thread opt-in."
+      "anonymize": "Hides client names, account numbers and addresses before anything goes to an AI provider, and puts them back for you.",
+      "ares": "Look up a Czech company by its name or number (IČO) in the state register.",
+      "boe": "Find Spanish laws in force, the daily gazette and company notices in the official state gazette.",
+      "brreg": "Look up a Norwegian company by its name or number (organisasjonsnummer) in the state register.",
+      "companiesHouse": "Look up a UK company by its name or number at Companies House. Needs a free key from them.",
+      "createDocx": "Turns an answer into a finished Word document, with headings and tables, that you can keep editing.",
+      "denue": "Look up a Mexican business by its name or DENUE number in the national directory of businesses. Needs a free key from INEGI.",
+      "edgar": "Look up a US listed company by its number (CIK) at the SEC.",
+      "eru": "See who holds a Czech energy licence: search by name, company number or place.",
+      "gcis": "Look up a Taiwanese company by its name or tax number (統一編號) in the state register.",
+      "infosoud": "See where a Czech court case stands and when it will be heard: search by case number, court or party.",
+      "krs": "Look up a Polish company, association or foundation by its KRS number in the state register.",
+      "normattiva": "Find Italian laws, and read any article as it stood on a chosen date.",
+      "orsr": "Look up a Slovak company by its name or number (IČO) in the commercial register.",
+      "prh": "Look up a Finnish company by its name or number (Y-tunnus) in the state register.",
+      "rechercheEntreprises": "Look up a French company by its name or number (SIREN or SIRET) in the state register.",
+      "rpo": "Look up any Slovak company, sole trader, association or public body by its name or number (IČO).",
+      "vies": "Check that a company's EU VAT number is valid and, where the country shares it, whose it is.",
+      "webSearch": "Searches the public web for your question and reads the pages it finds."
     },
     "toolNames": {
       "anonymize": "Anonymise",
-      "createDocx": "Create DOCX",
-      "eru": "ERÚ licence register",
-      "gcis": "GCIS Company Registry",
-      "vies": "EU VIES VAT validation",
-      "webSearch": "Web Search"
+      "createDocx": "Create a Word document",
+      "eru": "Energy licences (ERÚ)",
+      "gcis": "Company register (GCIS)",
+      "vies": "EU VAT numbers (VIES)",
+      "webSearch": "Web search"
     },
-    "unavailable": "Not available yet"
+    "unavailable": "Not available yet",
+    "useInChat": "Use in chat",
+    "uses": {
+      "connection": {
+        "description": "Services stella can use in a chat once you connect them.",
+        "title": "Your other programs"
+      },
+      "document": {
+        "description": "Ready-made tasks for a contract, a letter or any other document.",
+        "title": "Work on a document"
+      },
+      "lookup": {
+        "description": "Official registers and sources stella checks for you. Say who or what you are looking for.",
+        "title": "Look something up"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Paste token",
       "urlLabel": "MCP server URL",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Use in chat",
       "whatIsAnMcpServer": "What is an MCP server?"
     },
     "playbooks": {
@@ -1680,7 +1696,6 @@
     "importFailed": "Local history could not be imported. It is still saved on this device.",
     "inForceFrom": "In force from {date}",
     "noRecent": "No recent activity",
-    "noSignals": "No signals yet",
     "prompt": "What are you looking for?",
     "recent": "Recent",
     "recentCasesFilter": "Cases",
@@ -1969,6 +1984,7 @@
     "diffRemoved": "Deleted:",
     "emptyDocument": "This version has no text available.",
     "emptyState": "No statutes found.",
+    "endNotStated": "end date not stated",
     "expression": {
       "invalidWindow": "Publisher dates inconsistent",
       "promulgated": "Text as promulgated",
@@ -1981,7 +1997,6 @@
     "leadingDecision": "Leading decision",
     "leadingDecisionsExplanation": "The first mention in each decision, ranked by citation authority: weighted incoming citations, adjusted for court rank, citation polarity and age.",
     "noVersionInForce": "No version of this act was in force on the selected date.",
-    "endNotStated": "end date not stated",
     "openEnded": "present",
     "outline": "Contents",
     "outlineJumpLabel": "Jump to a provision",

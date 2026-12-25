@@ -462,9 +462,12 @@
       "nativeTools": "Integrierte Tools",
       "skills": "Skills"
     },
-    "filterHint": "Gefiltert nach {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Vom stella-Team entwickelt",
+    "firstWords": {
+      "connection": "Mit {name}: ",
+      "lookup": "Suche in {name}: "
+    },
     "installFailed": "Installation fehlgeschlagen",
     "installPack": "{count, plural, one {# Tool installieren} other {# Tools installieren}}",
     "installed": "{name} installiert",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# Tool installiert} other {# Tools installiert}}",
     "packPartial": "{installed} installiert, {failed} fehlgeschlagen",
     "removed": "Dieses Tool ist nicht mehr verfügbar.",
-    "sectionOthers": "Weitere",
     "settings": {
       "packTitle": "Empfohlenes Paket"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Wird im Chat nicht angeboten. Benötigt ein Tool, das dort nicht verfügbar ist: {tools}",
     "toolDescriptions": {
-      "anonymize": "Maskiert Mandantennamen, Kontonummern, Adressen und andere personenbezogene Daten, bevor Akteninhalte mit KI-Anbietern geteilt werden. Auf Clientseite umkehrbar; der Klartext verlässt Ihren Arbeitsbereich nie.",
-      "ares": "Suche nach tschechischen Unternehmen per IČO oder Firmenname im öffentlichen ARES-Register (Verwaltungsregister der Wirtschaftssubjekte, tschechisches Pendant zum Handelsregister).",
-      "boe": "Spanische konsolidierte Rechtsvorschriften, tägliches Amtsblatt und BORME (Handelsregisterblatt) aus der offiziellen Open-Data-API des Boletín Oficial del Estado.",
-      "brreg": "Suche nach norwegischen Unternehmen per organisasjonsnummer oder Firmenname über die öffentliche offene API von Brreg Enhetsregisteret.",
-      "companiesHouse": "Suche nach britischen Unternehmen per Companies-House-Registernummer oder Firmenname über die öffentliche Daten-API von Companies House. Erfordert einen kostenlosen API-Schlüssel.",
-      "createDocx": "Erstellt Word-Dokumente direkt aus dem Chat mit Formatierung, Tabellen, Kopfzeilen und eingebetteten Formatvorlagen. Das Ergebnis lässt sich herunterladen und in Word, LibreOffice und Pages bearbeiten.",
-      "denue": "Suche nach mexikanischen Betriebsstätten und Wirtschaftseinheiten per DENUE-Betriebsstätten-ID, Name oder Firmenname über die offizielle DENUE-API von INEGI. DENUE ist ein Betriebsstättenverzeichnis, nicht das gesellschaftsrechtliche Register Registro Público de Comercio. Erfordert ein kostenloses INEGI-API-Token.",
-      "edgar": "Suche nach börsennotierten US-Unternehmen per Central Index Key (CIK) über die EDGAR-Submissions-API der SEC.",
-      "eru": "Suche nach tschechischen Energielizenzen per Lizenznummer, IČO oder Name des Inhabers oder Standort der lizenzierten Anlage im öffentlichen Lizenzregister der tschechischen Energieregulierungsbehörde (ein informativer Auszug).",
-      "gcis": "Suche nach taiwanischen Unternehmen per 統一編號 (tongbian, Steuer-ID) oder Firmenname über die Open-Data-API des Commerce Industrial Services Portal des Wirtschaftsministeriums (MoEA).",
-      "infosoud": "Suche nach tschechischen Gerichtsverfahren und Verhandlungskalender von infosoud.gov.cz. Suchen Sie nach Aktenzeichen, Gericht oder Partei, um Verhandlungstermine und den Verfahrensstand abzurufen.",
-      "krs": "Suche nach polnischen Unternehmen per KRS-Nummer über die offene API des Krajowy Rejestr Sądowy (KRS) des Justizministeriums. Umfasst das Rejestr Przedsiębiorców (Handelsgesellschaften) und das Rejestr Stowarzyszeń (Vereine und Stiftungen).",
-      "normattiva": "Italienische konsolidierte Rechtsvorschriften aus der offiziellen Open-Data-API von Normattiva: Suche, Artikeltext in der an einem gewählten Datum geltenden Fassung und Arten von Rechtsakten.",
-      "orsr": "Suche nach slowakischen Unternehmen per IČO oder Firmenname über die JSON-API des Obchodný register Slovenskej republiky, betrieben vom Justizministerium.",
-      "prh": "Suche nach finnischen Unternehmen per Y-tunnus oder Firmenname über die offene API AvoinData v3 von Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Suche nach französischen Unternehmen per SIREN, SIRET oder Firmenname über die offene API recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Slowakische Suche per IČO oder Name im Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO) des Statistischen Amts der Slowakischen Republik. Umfasst alle juristischen Personen und Unternehmer, darunter Einzelunternehmer, Vereine, Stiftungen und öffentliche Stellen außerhalb des Handelsregisters.",
-      "vies": "EU-weite Prüfung von Umsatzsteuer-Identifikationsnummern über die REST-API des VAT Information Exchange System (VIES) der Europäischen Kommission. Bestätigt, ob eine Nummer im Mitgliedstaat des Lieferanten registriert ist, und liefert Name und Anschrift des registrierten Unternehmens, sofern der Mitgliedstaat sie offenlegt.",
-      "webSearch": "Durchsucht das öffentliche Web und liest einzelne Seiten. Ist eine Rechtsordnung festgelegt, werden zuerst Primärquellen abgefragt (Gerichte, Rechtsportale), sonst das offene Web. Wird pro Unterhaltung aktiviert."
+      "anonymize": "Verbirgt Mandantennamen, Kontonummern und Adressen, bevor etwas an einen KI-Anbieter geht, und setzt sie für Sie wieder ein.",
+      "ares": "Sucht tschechische Unternehmen nach Name oder Nummer (IČO) im amtlichen Register.",
+      "boe": "Findet geltende Gesetze, die tägliche Ausgabe und Unternehmensbekanntmachungen im spanischen Staatsanzeiger.",
+      "brreg": "Sucht norwegische Unternehmen nach Name oder Nummer (organisasjonsnummer) im amtlichen Register.",
+      "companiesHouse": "Sucht britische Unternehmen nach Name oder Nummer bei Companies House. Dafür brauchen Sie einen kostenlosen Zugangsschlüssel von dort.",
+      "createDocx": "Macht aus einer Antwort ein fertiges Word-Dokument mit Überschriften und Tabellen, das Sie weiter bearbeiten können.",
+      "denue": "Sucht mexikanische Betriebe nach Name oder DENUE-Nummer im nationalen Betriebsverzeichnis. Dafür brauchen Sie einen kostenlosen Zugangsschlüssel von INEGI.",
+      "edgar": "Sucht börsennotierte US-Unternehmen nach ihrer Nummer (CIK) bei der SEC.",
+      "eru": "Zeigt, wer eine tschechische Energielizenz hat: Suche nach Name, Unternehmensnummer oder Ort.",
+      "gcis": "Sucht taiwanische Unternehmen nach Name oder Steuernummer (統一編號) im amtlichen Register.",
+      "infosoud": "Zeigt den Stand eines tschechischen Gerichtsverfahrens und die Verhandlungstermine: Suche nach Aktenzeichen, Gericht oder Partei.",
+      "krs": "Sucht polnische Unternehmen, Vereine und Stiftungen nach ihrer KRS-Nummer im amtlichen Register.",
+      "normattiva": "Findet italienische Gesetze und zeigt jeden Artikel in der Fassung, die am gewählten Tag galt.",
+      "orsr": "Sucht slowakische Unternehmen nach Name oder Nummer (IČO) im Handelsregister.",
+      "prh": "Sucht finnische Unternehmen nach Name oder Nummer (Y-tunnus) im amtlichen Register.",
+      "rechercheEntreprises": "Sucht französische Unternehmen nach Name oder Nummer (SIREN oder SIRET) im amtlichen Register.",
+      "rpo": "Sucht slowakische Unternehmen, Einzelunternehmer, Vereine und öffentliche Stellen nach Name oder Nummer (IČO).",
+      "vies": "Prüft, ob die Umsatzsteuer-ID eines Unternehmens in der EU gültig ist und, sofern das Land es mitteilt, wem sie gehört.",
+      "webSearch": "Sucht im öffentlichen Web nach Antworten auf Ihre Frage und liest die gefundenen Seiten."
     },
     "toolNames": {
       "anonymize": "Anonymisieren",
-      "createDocx": "DOCX erstellen",
-      "eru": "ERÚ-Lizenzregister",
-      "gcis": "GCIS-Unternehmensregister",
-      "vies": "EU-USt-IdNr.-Prüfung (VIES)",
+      "createDocx": "Word-Dokument erstellen",
+      "eru": "Energielizenzen (ERÚ)",
+      "gcis": "Unternehmensregister (GCIS)",
+      "vies": "EU-Umsatzsteuer-IDs (VIES)",
       "webSearch": "Websuche"
     },
-    "unavailable": "Noch nicht verfügbar"
+    "unavailable": "Noch nicht verfügbar",
+    "useInChat": "Im Chat verwenden",
+    "uses": {
+      "connection": {
+        "description": "Dienste, die stella im Chat nutzen kann, sobald Sie sie verbinden.",
+        "title": "Ihre anderen Programme"
+      },
+      "document": {
+        "description": "Vorbereitete Aufgaben für einen Vertrag, ein Schreiben oder jedes andere Dokument.",
+        "title": "An einem Dokument arbeiten"
+      },
+      "lookup": {
+        "description": "Amtliche Register und Quellen, in denen stella für Sie nachsieht. Sagen Sie einfach, wen oder was Sie suchen.",
+        "title": "Etwas nachschlagen"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Token einfügen",
       "urlLabel": "MCP-Server-URL",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Im Chat verwenden",
       "whatIsAnMcpServer": "Was ist ein MCP-Server?"
     },
     "playbooks": {
@@ -1680,7 +1696,6 @@
     "importFailed": "Der lokale Verlauf konnte nicht importiert werden. Er ist weiterhin auf diesem Gerät gespeichert.",
     "inForceFrom": "In Kraft ab {date}",
     "noRecent": "Noch keine kürzlichen Aktivitäten",
-    "noSignals": "Noch keine Signale",
     "prompt": "Wonach suchen Sie?",
     "recent": "Zuletzt verwendet",
     "recentCasesFilter": "Entscheidungen",
@@ -1969,6 +1984,7 @@
     "diffRemoved": "Gestrichen:",
     "emptyDocument": "Für diese Fassung ist kein Text verfügbar.",
     "emptyState": "Keine Rechtsvorschriften gefunden.",
+    "endNotStated": "Enddatum nicht angegeben",
     "expression": {
       "invalidWindow": "Widersprüchliche Daten des Herausgebers",
       "promulgated": "Verkündete Fassung",
@@ -1981,7 +1997,6 @@
     "leadingDecision": "Leitentscheidung",
     "leadingDecisionsExplanation": "Die erste Erwähnung in jeder Entscheidung, geordnet nach Zitiergewicht: gewichtete eingehende Zitate, angepasst an Gerichtsrang, Zitierpolarität und Alter.",
     "noVersionInForce": "Am gewählten Tag galt keine Fassung dieses Gesetzes.",
-    "endNotStated": "Enddatum nicht angegeben",
     "openEnded": "heute",
     "outline": "Inhalt",
     "outlineJumpLabel": "Zu einer Vorschrift springen",

@@ -357,7 +357,7 @@ test("without a seller the review step links to the billing profiles", async () 
   ).toBeDefined();
   expect(
     screen
-      .getByRole("link", { name: messages.admin.billingProfiles })
+      .getByRole("link", { name: messages.admin.timeAndBilling })
       .getAttribute("href"),
   ).toBe("/settings/organization/billing");
   expect(

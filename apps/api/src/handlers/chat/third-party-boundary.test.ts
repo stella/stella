@@ -109,6 +109,7 @@ const {
   prepareUnknownForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
   storedRestorationsOf,
+  withContinuedMessageParts,
 } = await import("@/api/handlers/chat/third-party-boundary");
 const { createStellaMcpToolSource } =
   await import("@/api/handlers/chat/tools/external-mcp-tools");
@@ -755,6 +756,108 @@ describe("chat third-party anonymization boundary", () => {
       );
       // Anonymized mode sends it prepared, or not at all.
       expect(providerViewOf(anonymized)).not.toContain(STORED_PART_VALUE);
+    }
+  });
+
+  test("the message a turn continues keeps every part the provider's copy leaves out, in its place", async () => {
+    // A stored call no anonymized provider reads back, among the parts.
+    const rawModeOnlyCall: ChatPart = {
+      type: "tool-call",
+      id: "call_check",
+      name: "counterparty_check",
+      arguments: JSON.stringify({ name: "Pekárna Lhota s.r.o." }),
+      state: "complete",
+    };
+    const continued: ChatMessage = {
+      id: "msg_continued",
+      role: "assistant",
+      parts: [...Object.values(STORED_PART_CENSUS), rawModeOnlyCall],
+    };
+    const earlier: ChatMessage = { ...continued, id: "msg_earlier" };
+    for (const boundary of [createRawBoundary(), createBoundary()]) {
+      // await-in-loop: each boundary keeps its own replacement state.
+      const prepared = (
+        await prepareMessagesForThirdParty({
+          boundary,
+          messages: [earlier, continued],
+        })
+      ).unwrap();
+      const [, sent] = prepared;
+      const [earlierInTurn, inTurn] = withContinuedMessageParts({
+        boundary,
+        continuedMessageId: continued.id,
+        messages: [earlier, continued],
+        prepared,
+        sendable: [earlier, continued],
+      });
+
+      expect(earlierInTurn).toBe(prepared.at(0));
+      expect(inTurn?.parts.map(({ type }) => type)).toEqual(
+        continued.parts.map(({ type }) => type),
+      );
+      const restored = inTurn?.parts.filter(
+        (part) => !sent?.parts.includes(part),
+      );
+      expect(restored).not.toBeEmpty();
+      expect(restored).toEqual(
+        continued.parts.filter((part) => restored?.includes(part)),
+      );
+      expect(sent?.parts).toEqual(
+        inTurn?.parts.filter((part) => !restored?.includes(part)),
+      );
+    }
+  });
+
+  test("a continued message no part of which the provider reads stays in its place for the turn", async () => {
+    const textMessage = (id: string, role: ChatMessage["role"]) =>
+      ({
+        id,
+        role,
+        parts: [{ type: "text", content: "Check this counterparty." }],
+      }) satisfies ChatMessage;
+    const continued: ChatMessage = {
+      id: "msg_continued",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-call",
+          id: "call_check",
+          name: "counterparty_check",
+          arguments: JSON.stringify({ name: "Pekárna Lhota s.r.o." }),
+          state: "complete",
+        },
+      ],
+    };
+    const before = [
+      textMessage("msg_first", "user"),
+      textMessage("msg_second", "assistant"),
+      textMessage("msg_third", "user"),
+    ];
+    const after = textMessage("msg_last", "user");
+    for (const [earlier, later] of [
+      [before, []],
+      [before, [after]],
+      [[], [after]],
+      [[], []],
+    ]) {
+      const messages = [...(earlier ?? []), continued, ...(later ?? [])];
+      const boundary = createBoundary();
+      // await-in-loop: each case keeps its own replacement state.
+      const prepared = (
+        await prepareMessagesForThirdParty({ boundary, messages })
+      ).unwrap();
+      const inTurn = withContinuedMessageParts({
+        boundary,
+        continuedMessageId: continued.id,
+        messages,
+        prepared,
+        sendable: messages,
+      });
+
+      expect(prepared.map(({ id }) => id)).not.toContain(continued.id);
+      expect(inTurn.map(({ id }) => id)).toEqual(messages.map(({ id }) => id));
+      expect(inTurn.filter(({ id }) => id !== continued.id)).toEqual(prepared);
+      expect(inTurn.find(({ id }) => id === continued.id)).toBe(continued);
     }
   });
 

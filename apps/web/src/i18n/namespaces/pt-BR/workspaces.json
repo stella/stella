@@ -730,12 +730,12 @@
     "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
     "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
-      "description": "Envie documentos para habilitar extração de tabelas, organização de documentos, edição no navegador e pesquisa neste caso.",
+      "description": "Coloque aqui os documentos deste caso para pesquisar neles, compará-los e revisá-los juntos.",
       "title": "Envie seus primeiros documentos"
     },
     "emptyGroup": "Este grupo não tem linhas.",
     "emptyMatters": {
-      "description": "Crie um caso para organizar documentos, contatos, tarefas e atividade da equipe em um só lugar.",
+      "description": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
       "title": "Crie seu primeiro caso"
     },
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
