@@ -454,6 +454,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Label` `variant`: `choice`, `choice-card`, `choice-row`, `default`, `muted`
 - `LandingBoxPending` `box`: `composer`, `search`
 - `LandingItemText` `iconTone`: `matter`, `muted`
+- `LandingLayout` `scrolls`: `columns`, `page`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
 - `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
