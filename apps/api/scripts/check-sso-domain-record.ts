@@ -32,7 +32,7 @@ await runScriptWithErrorOutput(async () => {
       resolveTxt: async (hostname) =>
         await Promise.resolve(hostname === recordName ? [[recordValue]] : []),
     })
-  ).unwrap();
+  ).unwrap("Checking the given TXT record failed");
   const verified = outcome.status === "verified";
   (
     await recordOrgSsoDomainCheck({
@@ -41,7 +41,7 @@ await runScriptWithErrorOutput(async () => {
       verified,
       checkedAt: new Date(),
     })
-  ).unwrap();
+  ).unwrap("Recording the domain check failed");
   process.stdout.write(`${outcome.status}\n`);
 });
 // Open database connections would keep the process alive.

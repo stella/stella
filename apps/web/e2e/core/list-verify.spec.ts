@@ -75,6 +75,9 @@ test(
         const { cookies } = await api.storageState();
         await page.context().clearCookies();
         await page.context().addCookies(cookies);
+        // Set before the page opens: a page that is already loading may keep
+        // sending its requests past an interception that starts later.
+        await loseFirstReply(page, `/v1/lists/${matter.id}/sample-case`);
         await page.goto(`/workspaces/${matter.id}/${viewId}`, {
           waitUntil: "commit",
         });
@@ -83,7 +86,6 @@ test(
           name: "Load sample case",
           exact: true,
         });
-        await loseFirstReply(page, `/v1/lists/${matter.id}/sample-case`);
         await loadSample.click(ready);
         await expect(
           page.getByRole("heading", {

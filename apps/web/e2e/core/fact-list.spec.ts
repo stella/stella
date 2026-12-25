@@ -194,11 +194,12 @@ test(
           name: /^Network error\./u,
         });
         await expect(replyMissing).toBeVisible(ready);
+        // The notice leaves by itself, so it is closed before the list is read.
+        await closeNotice(page, replyMissing, ready);
         await expect(
           recorded(APPROVED_FACT),
           "the accepted fact is in the list although its reply was lost",
         ).toHaveCount(1, ready);
-        await closeNotice(page, replyMissing, ready);
         await decide(WITNESS_FACT, "Accept");
         await decide(PAYMENT_FACT, "Decline");
 
