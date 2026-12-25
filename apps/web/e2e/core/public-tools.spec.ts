@@ -88,8 +88,9 @@ test(
     );
     const html = bytes.toString("utf-8");
     const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
-    expect(main, "the tool stands in the page's main part").toContain(
-      `${TOOL_HEADING}</h2>`,
+    // The name can stand in an element of its own inside the heading.
+    expect(main, "the tool stands in the page's main part").toMatch(
+      new RegExp(`<h2\\b[^>]*>(?:<[^>]+>)*${TOOL_HEADING}<`, "u"),
     );
   },
 );
