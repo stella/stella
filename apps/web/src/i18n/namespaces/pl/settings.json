@@ -47,15 +47,11 @@
     "calendarHijri": "Hidżra (Umm al-Kura)",
     "cool": "Chłodne",
     "dark": "Ciemny",
-    "flexoki": "Flexoki",
     "light": "Jasny",
-    "neutral": "Neutralny",
-    "nord": "Nord",
     "numbers": "Cyfry",
     "numbersAuto": "Automatycznie",
     "numbersEastern": "Wschodnie (٠١٢٣)",
     "numbersWestern": "Zachodnie (0123)",
-    "palette": "Paleta",
     "regionalFormat": "Format regionalny",
     "regionalFormatAuto": "Automatycznie",
     "system": "Systemowy",
@@ -945,6 +941,12 @@
       "knowhowGroupNameTaken": "Grupa o tej nazwie już istnieje.",
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
+      "lawSuggestions": {
+        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Używany jest do tego własny klucz AI Twojej organizacji.",
+        "title": "Sugestie przy zmianie prawa",
+        "unavailable": "Najpierw dodaj własny klucz AI swojej organizacji.",
+        "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
+      },
       "localRuns": {
         "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
         "title": "Uprawnienia czatu",

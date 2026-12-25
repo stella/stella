@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const fixturePath = "/src/components/fixtures/color-picker.fixture.html";
 
-test("popover presentation closes for presets and stays open for custom input", async ({
+test("a chosen colour closes the picker, and no other colour can be entered", async ({
   page,
 }) => {
   await page.goto(fixturePath);
@@ -25,21 +25,11 @@ test("popover presentation closes for presets and stays open for custom input", 
   await expect(trigger.getByRole("button")).toHaveCount(0);
   await trigger.click();
   await expect(popup).toBeVisible();
+  await expect(popup.getByRole("button")).toHaveCount(2);
+  await expect(popup.getByRole("textbox")).toHaveCount(0);
   await popup.getByRole("button", { name: "Blue" }).click();
   await expect(popup).toBeHidden();
   await expect(page.getByRole("status", { name: "Selected color" })).toHaveText(
     "3B82F6",
   );
-
-  await trigger.click();
-  await popup.getByRole("button", { name: "Custom color" }).click();
-  await expect(popup).toBeVisible();
-  const customHex = popup.getByRole("textbox", { name: "Custom hex color" });
-  await expect(customHex).toBeVisible();
-  await customHex.fill("112233");
-  await expect(page.getByRole("status", { name: "Selected color" })).toHaveText(
-    "112233",
-  );
-  await page.keyboard.press("Escape");
-  await expect(popup).toBeHidden();
 });

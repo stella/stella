@@ -2963,6 +2963,13 @@
       }
     },
     {
+      "id": "GET /v1/chat/local-runs/:runId/documents/:documentId/file",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Streams one stored file; its one write is the delivery audit row."
+      }
+    },
+    {
       "id": "POST /v1/chat/local-runs/:runId/browser-downloads",
       "reason": {
         "type": "awaits-write-harness"
@@ -4016,6 +4023,12 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/law-suggestions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/letterhead",
       "reason": {
         "type": "awaits-write-harness",
@@ -4030,6 +4043,12 @@
     },
     {
       "id": "POST /v1/organization-settings/local-runs/network",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/my-chat-run-on",
       "reason": {
         "type": "awaits-write-harness"
       }

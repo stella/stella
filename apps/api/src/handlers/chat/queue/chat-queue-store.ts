@@ -244,9 +244,13 @@ export const readChatQueueOnTx = async ({
   };
 };
 
-/** Whether a queued send runs on the sender's computer, as far as it says. */
-const waitsForComputer = ({ runTarget }: QueuedChatSend): boolean =>
-  runTarget?.kind !== CHAT_RUN_TARGET_KIND.cloud;
+/**
+ * Whether a queued send runs on the sender's computer, as far as it says: by
+ * the target it names, else by the place it was shown.
+ * `requestWaitsForComputerSql` is the same of a stored one.
+ */
+const waitsForComputer = ({ runTarget, shownPlace }: QueuedChatSend): boolean =>
+  (runTarget ?? shownPlace)?.kind !== CHAT_RUN_TARGET_KIND.cloud;
 
 /** Now, while the thread's queue waits for the computer; null otherwise. */
 const computerAwaySinceNowSql = (threadId: SafeId<"chatThread">) =>

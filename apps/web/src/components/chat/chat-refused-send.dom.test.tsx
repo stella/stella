@@ -4,12 +4,17 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
 
@@ -381,16 +386,18 @@ test("a send refused before it is stored leaves the page for the composer, and i
   expect(server.unexpected).toEqual([]);
 });
 
+const OPEN: ChatSendPlace = { type: "open", runTarget: CHAT_CLOUD_RUN_TARGET };
+
 test("a turn the session starts from what the thread holds waits for the send gate", async () => {
   const server = serve([
     stored(FIRST_ID, "user", "First question"),
     stored(FIRST_ANSWER_ID, "assistant", "First answer."),
   ]);
-  let canStart = false;
-  const ensureAvailable = mock(async () => await Promise.resolve(canStart));
+  let place: ChatSendPlace = { type: "held", reason: "ai-unavailable" };
+  const awaitPlace = mock(async () => await Promise.resolve(place));
   const live = await openChatThreadDomPage({
     organizationId: ORGANIZATION_ID,
-    sendGate: { ...OPEN_CHAT_SEND_GATE, ensureAvailable },
+    sendGate: { ...OPEN_CHAT_SEND_GATE, awaitPlace },
     threadId: THREAD_ID,
   });
   const starts = [
@@ -413,20 +420,85 @@ test("a turn the session starts from what the thread holds waits for the send ga
   ];
   for (const [index, start] of starts.entries()) {
     await act(start);
-    expect(ensureAvailable).toHaveBeenCalledTimes(index + 1);
+    expect(awaitPlace).toHaveBeenCalledTimes(index + 1);
   }
+  // An edit held for the chat's own choice names that, not a failed request.
+  place = { type: "held", reason: "choice-unsettled" };
+  await act(async () => {
+    expect(
+      await live
+        .session()
+        .editUserMessage(FIRST_ID, { attachments: [], html: "Edited" }),
+    ).toEqual({ type: "choice-unsettled" });
+  });
   expect(server.posted).toEqual([]);
   expect(live.session().messages.map(({ id }) => id)).toEqual([
     FIRST_ID,
     FIRST_ANSWER_ID,
   ]);
 
-  canStart = true;
+  place = OPEN;
   await act(async () => await live.session().resendLatestMessage());
   await waitFor(() =>
     expect(server.posted.map(intentOf)).toEqual([CHAT_TURN_INTENT.regenerate]),
   );
 });
+
+const STARTED_BY_SESSION: {
+  start: (
+    session: ReturnType<
+      Awaited<ReturnType<typeof openChatThreadDomPage>>["session"]
+    >,
+  ) => Promise<unknown>;
+  turn: string;
+}[] = [
+  {
+    start: async (session) => await session.resendLatestMessage(),
+    turn: "an answer again",
+  },
+  {
+    start: async (session) => await session.continuePausedTurn(),
+    turn: "a paused turn's next step",
+  },
+  {
+    start: async (session) =>
+      await session.editUserMessage(FIRST_ID, {
+        attachments: [],
+        html: "Edited",
+      }),
+    turn: "an edited message",
+  },
+];
+test.each(STARTED_BY_SESSION)(
+  "$turn runs where the send gate waited for",
+  async ({ start }) => {
+    const server = serve([
+      stored(FIRST_ID, "user", "First question"),
+      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+    ]);
+    const runTarget: ChatRunTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    };
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      sendGate: {
+        ...OPEN_CHAT_SEND_GATE,
+        awaitPlace: async () =>
+          await Promise.resolve({ type: "open", runTarget }),
+      },
+      threadId: THREAD_ID,
+    });
+    await act(async () => {
+      await start(live.session());
+    });
+    await waitFor(() => expect(server.posted).toHaveLength(1));
+    expect(forwardedPropsOf(server.posted.at(0))).toMatchObject({ runTarget });
+  },
+);
 
 type Session = Pick<
   ReturnType<Awaited<ReturnType<typeof openChatThreadDomPage>>["session"]>,
@@ -502,12 +574,12 @@ const openBehindGate = async () => {
     stored(FIRST_ID, "user", "First question"),
     stored(FIRST_ANSWER_ID, "assistant", "First answer."),
   ]);
-  const gate = Promise.withResolvers<boolean>();
+  const gate = Promise.withResolvers<ChatSendPlace>();
   const live = await openChatThreadDomPage({
     organizationId: ORGANIZATION_ID,
     sendGate: {
       ...OPEN_CHAT_SEND_GATE,
-      ensureAvailable: async () => await gate.promise,
+      awaitPlace: async () => await gate.promise,
     },
     threadId: THREAD_ID,
   });
@@ -530,7 +602,7 @@ test.each(
         withIt(chat.getSnapshot().messages),
         nextChatThreadTick(),
       );
-      gate.resolve(true);
+      gate.resolve(OPEN);
       await started;
     });
 
@@ -545,7 +617,7 @@ test.each(TURNS_FROM_THE_END)(
     const { gate, live, server } = await openBehindGate();
     await act(async () => {
       const clicks = [start(live.session()), start(live.session())];
-      gate.resolve(true);
+      gate.resolve(OPEN);
       await Promise.all(clicks);
     });
     expect(server.posted).toHaveLength(1);
@@ -558,11 +630,11 @@ test("a send gate that failed is asked again by the next retry", async () => {
     stored(FIRST_ID, "user", "First question"),
     stored(FIRST_ANSWER_ID, "assistant", "First answer."),
   ]);
-  const ensureAvailable = mock(async () => await Promise.resolve(true));
-  ensureAvailable.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const awaitPlace = mock(OPEN_CHAT_SEND_GATE.awaitPlace);
+  awaitPlace.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   const live = await openChatThreadDomPage({
     organizationId: ORGANIZATION_ID,
-    sendGate: { ...OPEN_CHAT_SEND_GATE, ensureAvailable },
+    sendGate: { ...OPEN_CHAT_SEND_GATE, awaitPlace },
     threadId: THREAD_ID,
   });
   const retry = async () => await live.session().resendLatestMessage();

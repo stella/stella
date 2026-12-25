@@ -212,7 +212,8 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "kept-for-owner",
   },
-  // The last Run on choice a new chat starts from: a preference.
+  // The last Run on choice from before the server kept it, handed over once
+  // (`handOverBrowserChoice`): a preference.
   {
     area: "local",
     prefix: "stella.chat.runOnPreference",

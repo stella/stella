@@ -7,25 +7,25 @@ export type { AnalysisHeading } from "@stll/legal-ast/analysis";
 // ── Color system ──────────────────────────────────────────
 //
 // Uses --option-* CSS variables from the design-system theme so colors
-// adapt to all theme palettes (neutral, nord, flexoki).
+// adapt to light and dark.
 
 type CoreAnalysisCategory =
   "facts" | "procedural-history" | "reasoning" | "holding";
 
 const CORE_CATEGORY_VAR: Record<CoreAnalysisCategory, string> = {
   facts: "--option-blue",
-  "procedural-history": "--option-amber",
+  "procedural-history": "--option-yellow",
   reasoning: "--option-violet",
-  holding: "--option-emerald",
+  holding: "--option-teal",
 };
 
 // Keep the core colors first in hash order so custom categories retain their colors.
 const OPTION_VARS = [
   ...Object.values(CORE_CATEGORY_VAR),
-  "--option-cyan",
   "--option-orange",
   "--option-indigo",
-  "--option-teal",
+  "--option-fuchsia",
+  "--option-purple",
 ] as const;
 
 const isCoreAnalysisCategory = (key: string): key is CoreAnalysisCategory =>

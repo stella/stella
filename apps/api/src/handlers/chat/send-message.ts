@@ -204,6 +204,7 @@ import type {
 import { openFileForLocalRun } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
+  refuseAnswerAgainOnComputer,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
   resolveLocalRunControl,
@@ -248,6 +249,7 @@ import {
 import {
   loadThread,
   readThreadValidationState,
+  refuseUnshownPlace,
 } from "@/api/handlers/chat/send-message-thread";
 import type { ChatThreadState } from "@/api/handlers/chat/send-message-thread";
 import {
@@ -3135,9 +3137,13 @@ export const createSendMessage = (
           workspaceId,
         }),
       );
+      yield* refuseUnshownPlace({
+        shown: requestedBody.shownPlace,
+        settled: validationThreadState.settledRunTarget,
+      });
       // Every decision below reads where the turn runs from here, so a send
-      // that names no target (the phone's, a queued one) runs where its
-      // thread runs, exactly as one that restates it.
+      // that names no target (the phone's) runs where its thread runs, exactly
+      // as one that restates it, and a queued one where the queue placed it.
       const body = {
         ...requestedBody,
         runTarget: (yield* Result.await(
@@ -3157,6 +3163,10 @@ export const createSendMessage = (
         body.runTarget,
         validationThreadState.writeAccess,
       );
+      yield* refuseAnswerAgainOnComputer({
+        answersAgain: answerAgain !== null,
+        runTarget: body.runTarget,
+      });
       // Before anything is written: a turn stella's models cannot answer
       // leaves nothing behind, and one on a computer goes on without them.
       const place = yield* Result.await(
@@ -3419,12 +3429,13 @@ export const createSendMessage = (
         });
         const held = yield* Result.await(
           holdSendWhileComputerAway({
-            body,
+            body: requestedBody,
             control: resolveLocalRunControl(dependencies.localRunRuntime),
             lifecycle,
             localRun,
             organizationId: session.activeOrganizationId,
             recordAuditEvent,
+            runTarget: body.runTarget,
             safeDb,
             serverStartedTurn: session.serverStartedTurn,
             threadSettings,

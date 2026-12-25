@@ -7,7 +7,6 @@ import { Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
-import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
@@ -40,6 +39,7 @@ import { ChatMessage } from "@/components/chat-message";
 import { useMessageEdit } from "@/components/chat-message-edit";
 import { ChatQueueList } from "@/components/chat-queue-list";
 import type { QueueThreadState } from "@/components/chat-queue-list";
+import { ChatRunsOn } from "@/components/chat-runs-on";
 import {
   ChatThreadViewOnlyFooter,
   ContinueInOwnChatButton,
@@ -60,6 +60,7 @@ import type { PagingState } from "@/components/retry-button";
 import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useAppReturn, useChatPlace } from "@/components/use-chat-place";
 import { useChatTurn } from "@/components/use-chat-turn";
 import type { LiveTurn } from "@/components/use-chat-turn";
 import { useMarkChatReadWhileOpen } from "@/components/use-mark-chat-read";
@@ -92,6 +93,7 @@ import {
   showsPendingInput,
 } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
+import type { ChatPlace } from "@/state/chat-place";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
 import {
@@ -102,7 +104,7 @@ import {
 import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
-const EMPTY_PAGE: ChatMessagesPage = {
+const EMPTY_PAGE: Omit<ChatMessagesPage, "place"> = {
   stored: false,
   entries: [],
   shown: new Set(),
@@ -112,7 +114,6 @@ const EMPTY_PAGE: ChatMessagesPage = {
   usedAnonymization: false,
   pendingInput: null,
   retry: null,
-  runTargetKind: CHAT_RUN_TARGET_KIND.cloud,
   // A chat this phone just started is the person's own, shared with no one.
   access: OWN_PRIVATE_ACCESS,
   authorship: { type: "owner" },
@@ -121,7 +122,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
 /**
  * Loads one thread's latest messages, and again on every pull to refresh. A
  * `fresh` thread is one this phone just named; the server creates it with
- * its first message, so there is nothing to load yet.
+ * its first message, so there is nothing to load yet but where it starts.
  */
 type ThreadProps = {
   /** Dictated text a new conversation's message starts with (`src/app/dictation.tsx`). */
@@ -148,6 +149,33 @@ export const ChatThreadView = (props: ThreadProps) => (
   />
 );
 
+type ReadThreadOptions = {
+  end: ReturnType<typeof useSession>["end"];
+  matterId: string | undefined;
+  source: AccessTokenSource;
+  threadId: string;
+};
+
+/** Reads the thread; a lost sign-in ends the session. */
+const readThread = async (
+  { end, ...thread }: ReadThreadOptions,
+  allowMissingThread = false,
+) => {
+  const result = await readChatThread({ ...thread, allowMissingThread, fetch });
+  if (Result.isError(result) && result.error._tag === "SignedOutError") {
+    end(thread.source);
+  }
+  return result;
+};
+
+/** Where a chat the server does not hold yet starts; null: not read. */
+const readStart = async (thread: ReadThreadOptions) => {
+  const result = await readThread(thread, true);
+  return Result.isOk(result) && result.value.place.type === "read"
+    ? result.value.place
+    : null;
+};
+
 const ThreadVisit = ({
   dictated,
   fresh,
@@ -161,16 +189,20 @@ const ThreadVisit = ({
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
+  const thread = { end, matterId, source, threadId };
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
-    const result = await readChatThread({ fetch, matterId, source, threadId });
-    if (Result.isError(result) && result.error._tag === "SignedOutError") {
-      end(source);
-    }
+    const result = await readThread(thread);
     return { loadedAt: epochMilliseconds(), result };
   };
   const [load, setLoad] = useState(async (): Promise<Load<ChatMessagesPage>> =>
     fresh
-      ? { loadedAt: epochMilliseconds(), result: Result.ok(EMPTY_PAGE) }
+      ? {
+          loadedAt: epochMilliseconds(),
+          result: Result.ok({
+            ...EMPTY_PAGE,
+            place: { type: "reading", start: readStart(thread) },
+          }),
+        }
       : await loadThread(),
   );
   const [refreshing, startRefresh] = useTransition();
@@ -391,6 +423,24 @@ const opensAsNewChat = ({
   cursor === null &&
   seat.type === "owner";
 
+/**
+ * The stored messages shown beside the live turn. A turn that resumes a paused
+ * message adds to it, so the stored message stays; any other live turn stands
+ * in for its stored copy, and for the failed answer it replaces, an edit for
+ * every message from the edited one.
+ */
+const shownBeside = (
+  entries: readonly ChatEntry[],
+  live: LiveTurn | null,
+): readonly ChatEntry[] =>
+  shownBeforeEdit(entries, live?.truncates).filter(
+    (entry) =>
+      entry.id === live?.continues ||
+      (entry.id !== live?.answer.messageId &&
+        entry.id !== live?.question?.id &&
+        entry.id !== live?.replaces),
+  );
+
 const ThreadMessages = ({
   firstPage,
   matterId,
@@ -423,15 +473,16 @@ const ThreadMessages = ({
     shared,
   } = useThreadSeat({ firstPage, source });
   const { accepted, commands } = useThreadDrafts();
-  const { cursor, entries, loadOlder, older, setEntries, showLatest } =
-    useLoadedMessages({
-      commands,
-      firstPage,
-      matterId,
-      onOlder: readOlder,
-      source,
-      threadId,
-    });
+  const messages = useLoadedMessages({
+    commands,
+    firstPage,
+    matterId,
+    onOlder: readOlder,
+    source,
+    threadId,
+  });
+  const { cursor, entries, loadOlder, older, place, setEntries, showLatest } =
+    messages;
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
   const [stored, setStored] = useState(firstPage.stored);
   const [pending, setPending] = useState(firstPage.pendingInput);
@@ -456,6 +507,9 @@ const ThreadMessages = ({
       setInputNotice(undefined);
       return true;
     },
+    onStartUnread: messages.readStartAgain,
+    place,
+    seat: seat.type,
     source,
     threadId,
   });
@@ -467,16 +521,9 @@ const ThreadMessages = ({
     source,
     threadId,
   });
-  // A turn that resumes a paused message adds to it, so the stored message
-  // stays; any other live turn stands in for its stored copy, and for the
-  // failed answer it replaces, an edit for every message from the edited one.
-  const shown = shownBeforeEdit(entries, live?.truncates).filter(
-    (entry) =>
-      entry.id === live?.continues ||
-      (entry.id !== live?.answer.messageId &&
-        entry.id !== live?.question?.id &&
-        entry.id !== live?.replaces),
-  );
+  const shown = shownBeside(entries, live);
+  const isNew = opensAsNewChat({ cursor, live, seat, shown, stored });
+  useAppReturn(isNew ? messages.readStartAnew : null);
   // Only the thread's latest answer is answered again, and only while no
   // turn runs.
   const retryFor = (entry: ChatEntry) =>
@@ -497,12 +544,6 @@ const ThreadMessages = ({
     />
   );
 
-  /**
-   * Answers what the paused turn waits for. When the server does not take
-   * the answer, the thread is read again: a turn answered elsewhere no
-   * longer waits for this one, and the run that answer started is followed;
-   * a turn still waiting keeps its card, which says the answer failed.
-   */
   /**
    * Reads the thread again and shows it as stored; `null` when it could not
    * be read (a lost sign-in ends the session).
@@ -536,7 +577,10 @@ const ThreadMessages = ({
     void showStoredThread();
   });
 
-  /** The server did not take an answer to `asked`: the thread says why. */
+  /**
+   * The server did not take an answer to `asked`: a turn answered elsewhere is
+   * followed, and one still waiting keeps its card, which says it failed.
+   */
   const answerRefused = (
     asked: Exclude<PendingInput, { type: "elsewhere" }>,
   ) => {
@@ -620,8 +664,8 @@ const ThreadMessages = ({
     turn,
   });
 
-  if (opensAsNewChat({ cursor, live, seat, shown, stored })) {
-    return <EmptyThreadLanding turn={turn} />;
+  if (isNew) {
+    return <EmptyThreadLanding place={place} turn={turn} />;
   }
 
   return (
@@ -711,6 +755,7 @@ const ThreadMessages = ({
         onSend={send}
         onSteer={steer}
         onSentByServer={followServerTurn}
+        place={place}
         queuedRightsOf={queuedRightsOf}
         seat={seat}
         personOf={personOf}
@@ -741,6 +786,7 @@ const ThreadBottom = ({
   onSend,
   onSteer,
   onSentByServer,
+  place,
   queuedRightsOf,
   questionPlaceholder,
   seat,
@@ -760,6 +806,7 @@ const ThreadBottom = ({
   onSend: ReturnType<typeof sendRoutingOf>["send"];
   onSteer: ReturnType<typeof sendRoutingOf>["steer"];
   onSentByServer: () => void;
+  place: ChatPlace;
   queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
   /** What the box asks for while a message answers a question. */
   questionPlaceholder: string | undefined;
@@ -822,6 +869,7 @@ const ThreadBottom = ({
           thread={queueThreadOf({ busy: turn.busy, steerOffered, waiting })}
           threadId={threadId}
         />
+        <ChatRunsOn place={place} seat={seat.type} />
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
@@ -842,8 +890,8 @@ const ThreadBottom = ({
 };
 
 /**
- * The thread's loaded messages, oldest first, and the cursor of the page
- * before them. `loadOlder` puts that page in front; `showLatest` shows the
+ * The thread's loaded messages, oldest first, the cursor of the page before
+ * them, and where its next message runs. `loadOlder` puts that page in front; `showLatest` shows the
  * latest page read again as the server holds it now: a message it no
  * longer holds leaves, and paging starts again from the page's cursor when
  * nothing loaded is known to come before it.
@@ -869,6 +917,10 @@ const useLoadedMessages = ({
   const [entries, setEntries] = useState(firstPage.entries);
   const [cursor, setCursor] = useState(firstPage.olderCursor);
   const [older, setOlder] = useState<PagingState>("idle");
+  const { place, readAgain, readAnew, setPlace } = useChatPlace({
+    first: firstPage.place,
+    readStart: async () => await readStart({ end, matterId, source, threadId }),
+  });
 
   const hearStored = (page: Pick<ChatMessagesPage, "shown">) => {
     commands.stored(page.shown);
@@ -888,6 +940,7 @@ const useLoadedMessages = ({
       return next.entries;
     });
     setCursor((current) => (standalone ? page.olderCursor : current));
+    setPlace(page.place);
   };
 
   const loadOlder = async () => {
@@ -917,7 +970,17 @@ const useLoadedMessages = ({
     setOlder("failed");
   };
 
-  return { cursor, entries, loadOlder, older, setEntries, showLatest };
+  return {
+    cursor,
+    entries,
+    loadOlder,
+    older,
+    place,
+    readStartAgain: readAgain,
+    readStartAnew: readAnew,
+    setEntries,
+    showLatest,
+  };
 };
 
 /** What the thread is doing, as Send now on a queued message reads it. */
@@ -1168,8 +1231,10 @@ const LiveTurnView = ({
 
 /** Centered greeting and composer for a brand-new conversation. */
 const EmptyThreadLanding = ({
+  place,
   turn,
 }: {
+  place: ChatPlace;
   turn: ReturnType<typeof useChatTurn>;
 }) => {
   const t = useTranslations("chat");
@@ -1185,14 +1250,17 @@ const EmptyThreadLanding = ({
             {t("greetingSubtitle")}
           </Text>
         </View>
-        <ChatComposer
-          busy={turn.busy}
-          canStop={turn.canStop}
-          onSend={turn.send}
-          onSteer={undefined}
-          onStop={turn.stop}
-          sendError={turn.sendError}
-        />
+        <View>
+          <ChatRunsOn place={place} seat="owner" />
+          <ChatComposer
+            busy={turn.busy}
+            canStop={turn.canStop}
+            onSend={turn.send}
+            onSteer={undefined}
+            onStop={turn.stop}
+            sendError={turn.sendError}
+          />
+        </View>
       </View>
     </View>
   );

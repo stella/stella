@@ -29,7 +29,7 @@ export const PREVIEW_MATTERS = {
   },
   lease: {
     id: "preview-matter-lease",
-    color: "--option-amber",
+    color: "--option-yellow",
     name: "Quayside warehouse lease",
   },
 } as const satisfies Record<string, PreviewMatter>;

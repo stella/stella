@@ -142,6 +142,15 @@ export const computerWaitSql = sql<ComputerWait>`(
 )`;
 
 /**
+ * Whether the stored send of queued message `q` runs on its sender's computer,
+ * as far as it says (`waitsForComputer` in the queue's store).
+ */
+const requestWaitsForComputerSql = sql`COALESCE(
+  q.request -> 'runTarget' ->> 'kind',
+  q.request -> 'shownPlace' ->> 'kind'
+) IS DISTINCT FROM ${CHAT_RUN_TARGET_KIND.cloud}`;
+
+/**
  * The CTE every statement that ends a thread's `computer-away` hold carries,
  * so no wait goes on counting without its hold. The waits are read from the
  * snapshot in which the hold still stands. `now()` is when the transaction
@@ -482,7 +491,7 @@ export const holdChatQueueOnTx = async ({
             computer_wait_ended_at = NULL
         FROM standing
         WHERE q.thread_id = standing.thread_id
-          AND q.request -> 'runTarget' ->> 'kind' IS DISTINCT FROM ${CHAT_RUN_TARGET_KIND.cloud}
+          AND ${requestWaitsForComputerSql}
           AND (
             standing.is_new
             OR q.computer_wait_started_at IS NULL

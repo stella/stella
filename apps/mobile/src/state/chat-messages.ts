@@ -19,9 +19,12 @@ import {
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_KIND,
+  CHAT_RUN_TARGET_SOURCE,
+  chatLastRunOnSchema,
   chatLocalRunReroutedModel,
-  type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -51,12 +54,19 @@ import type { ApiError } from "@/state/api-request";
 import { answerBlocks, messageText } from "@/state/chat-answer";
 import type { AnswerBlock } from "@/state/chat-answer";
 import type { ChatDraft, SentFile } from "@/state/chat-attachments";
+import { readCloudStart } from "@/state/chat-cloud-start";
 import { draftDocumentsOf } from "@/state/chat-documents";
 import type { ChatDraftDocument } from "@/state/chat-documents";
 import { storedTurnFailure } from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
 import { pendingInputOf } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
+import {
+  type ChatPlace,
+  PLACE_NOT_TAKEN,
+  type ReadChatPlace,
+  type UnreadChatPlace,
+} from "@/state/chat-place";
 import {
   chatThreadAccessSchema,
   chatThreadAuthorshipSchema,
@@ -153,6 +163,10 @@ const messagesPageSchema = v.object({
   usedAnonymization: v.optional(v.boolean(), false),
   /** Where the thread's turns run, read where a paused one is answered. */
   runTarget: v.optional(v.unknown()),
+  /** Whether the thread stores that, or the server would start it there. */
+  runTargetSource: v.optional(v.unknown()),
+  /** The member's last choice, which such a start was decided on. */
+  lastRunOn: v.optional(v.unknown()),
   /** How the reader reaches the thread: as its owner, or through a share. */
   access: chatThreadAccessSchema,
   /** Who wrote each message of the page, in a shared thread. */
@@ -275,8 +289,8 @@ export type ChatMessagesPage = {
   readonly pendingInput: PendingInput | null;
   /** On the thread's latest page, when its latest answer failed. */
   readonly retry: ChatRetry | null;
-  /** Where the thread's turns run: on stella's model path, or a computer. */
-  readonly runTargetKind: ChatRunTarget["kind"];
+  /** Where the thread's next message runs. */
+  readonly place: ChatPlace;
   /** How the reader reaches the thread: as its owner, or through a share. */
   readonly access: ChatThreadAccess;
   /**
@@ -444,6 +458,60 @@ const withAuthors = (
   });
 };
 
+const chatRunTargetSourceSchema = v.picklist(
+  Object.values(CHAT_RUN_TARGET_SOURCE),
+);
+
+/** A place this build cannot read is never shown as another one. */
+const placeOf = ({
+  runTarget,
+  runTargetSource,
+}: Pick<
+  v.InferOutput<typeof messagesPageSchema>,
+  "runTarget" | "runTargetSource"
+>): ReadChatPlace | UnreadChatPlace => {
+  // Servers up to the release before `runTargetSource`, self-hosted ones
+  // among them, name no source and run a message where the thread runs, the
+  // cloud when it names no place. Remove once no supported server predates it.
+  if (runTargetSource === undefined) {
+    const stored = v.safeParse(
+      v.optional(chatRunTargetSchema, CHAT_CLOUD_RUN_TARGET),
+      runTarget,
+    );
+    return stored.success
+      ? { type: "read", runTarget: stored.output, source: PLACE_NOT_TAKEN }
+      : { type: "unread" };
+  }
+  const target = v.safeParse(chatRunTargetSchema, runTarget);
+  const source = v.safeParse(chatRunTargetSourceSchema, runTargetSource);
+  return target.success && source.success
+    ? { type: "read", runTarget: target.output, source: source.output }
+    : { type: "unread" };
+};
+
+/** The computer a new chat's member last chose, when it starts in the cloud. */
+const passedOverComputer = (
+  place: ReadChatPlace | UnreadChatPlace,
+  lastRunOn: unknown,
+) => {
+  if (
+    place.type !== "read" ||
+    place.source === CHAT_RUN_TARGET_SOURCE.chat ||
+    place.runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud
+  ) {
+    return null;
+  }
+  const last = v.safeParse(chatLastRunOnSchema, lastRunOn);
+  return last.success && last.output.kind === CHAT_RUN_TARGET_KIND.local
+    ? last.output
+    : null;
+};
+
+/** The thread's latest page as a read returns it, its place known. */
+type ReadChatMessagesPage = ChatMessagesPage & {
+  readonly place: ReadChatPlace | UnreadChatPlace;
+};
+
 /**
  * A page as the thread shows it. Only the latest page can end on a turn
  * that waits. A waiting turn is still the thread's active one, so the page
@@ -451,7 +519,7 @@ const withAuthors = (
  */
 const toPage = (
   page: v.InferOutput<typeof messagesPageSchema>,
-): ChatMessagesPage => ({
+): ReadChatMessagesPage => ({
   // The server answers a thread it does not store with a 404.
   stored: true,
   entries: withAuthors(
@@ -465,10 +533,7 @@ const toPage = (
   activeTurnId: page.activeTurnId,
   activeTurnSteering: page.activeTurnSteering,
   usedAnonymization: page.usedAnonymization,
-  // A thread that never chose where it runs runs on stella's model path.
-  runTargetKind: v.is(chatRunTargetSchema, page.runTarget)
-    ? page.runTarget.kind
-    : CHAT_RUN_TARGET_KIND.cloud,
+  place: placeOf(page),
   pendingInput: pendingInputOf({
     message: page.messages.at(-1),
     runTarget: page.runTarget,
@@ -529,14 +594,23 @@ const threadPath = (threadId: string) =>
  * matter, without which the server refuses a matter's thread as out of scope.
  */
 export const messagesQuery = ({
+  allowMissingThread = false,
   before,
   matterId,
 }: {
+  /** Reads a thread the server does not hold yet as an empty one. */
+  readonly allowMissingThread?: boolean | undefined;
   readonly before?: string | undefined;
   readonly matterId: string | undefined;
 }): string => {
   const params = [
-    ...(before === undefined ? [] : [`before=${encodeURIComponent(before)}`]),
+    ...(allowMissingThread ? ["allowMissingThread=true"] : []),
+    // The phone offers no choice of where a chat runs, so a new one starts on
+    // the member's computer only as they chose elsewhere, or for want of a
+    // cloud model. Only the latest page says where.
+    ...(before === undefined
+      ? [`placeChoice=${CHAT_PLACE_CHOICE.none}`]
+      : [`before=${encodeURIComponent(before)}`]),
     ...(matterId === undefined
       ? []
       : [`workspaceId=${encodeURIComponent(matterId)}`]),
@@ -546,26 +620,40 @@ export const messagesQuery = ({
 
 /** A thread's latest messages. */
 export const readChatThread = async ({
+  allowMissingThread,
   fetch,
   matterId,
   source,
   threadId,
 }: {
+  readonly allowMissingThread?: boolean | undefined;
   readonly fetch: Fetch;
   readonly matterId: string | undefined;
   readonly source: AccessTokenSource;
   readonly threadId: string;
-}): Promise<Result<ChatMessagesPage, ApiError>> =>
+}): Promise<Result<ReadChatMessagesPage, ApiError>> =>
   await Result.gen(async function* () {
     const page = yield* Result.await(
       requestApi({
         fetch,
-        path: `${threadPath(threadId)}${messagesQuery({ matterId })}`,
+        path: `${threadPath(threadId)}${messagesQuery({ allowMissingThread, matterId })}`,
         schema: messagesPageSchema,
         source,
       }),
     );
-    return Result.ok(toPage(page));
+    const read = toPage(page);
+    const remembered = passedOverComputer(read.place, page.lastRunOn);
+    return Result.ok(
+      read.place.type === "unread" || remembered === null
+        ? read
+        : {
+            ...read,
+            place: {
+              ...read.place,
+              passedOver: readCloudStart({ fetch, remembered, source }),
+            },
+          },
+    );
   });
 
 /** The page of messages before `before`, the cursor a previous read returned. */

@@ -11,6 +11,7 @@ import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import { loadPDF } from "@/lib/pdf/pdf-loader";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { QueryOptionsInput } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type PDFDocumentPageKey = {
   fileId: string;
@@ -149,33 +150,39 @@ export const usePDFDocument = ({ key, context }: PDFDocumentOptionsInput) => {
     pageSource: key.pageSource,
   });
 
-  // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- keyed by file and buffer identity; a password change removes the query manually.
-  const { data } = useSuspenseQuery({
-    // Keep the worker, page cache, and its loader closures on one identity.
-    structuralSharing: false,
-    staleTime: STALE_TIME.INFINITE,
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-    queryKey,
-    // The viewer's error boundary owns retries: it resets this query and
-    // remounts, which loads the document on a fresh PDF worker.
-    retry: false,
-    queryFn: async (): Promise<PDFDocumentQueryData> => {
-      installPDFDocumentCleanup(queryClient);
-      const result = await loadPDF({
-        fileId: key.fileId,
-        buffer: context.buffer,
-        password: context.password,
-        pageSource: key.pageSource,
-      });
-      // Only an answer the viewer shows in place is cached as data. Any
-      // other failure rejects the query, so it holds an error that a
-      // boundary reset clears, never an infinitely fresh failed document.
-      if (Result.isError(result) && !isAnsweredInPlace(result.error)) {
-        return readQueryResult(Result.err(result.error));
-      }
-      return result;
-    },
-  });
+  const { data } = useSuspenseQuery(
+    resourceQueryOptions(
+      // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- keyed by file and buffer identity; a password change removes the query manually.
+      {
+        // Keep the worker, page cache, and its loader closures on one identity.
+        structuralSharing: false,
+        staleTime: STALE_TIME.INFINITE,
+        gcTime: STALE_TIME.FIVETEEN.MINUTES,
+        queryKey,
+        // The viewer's error boundary owns retries: it resets this query and
+        // remounts, which loads the document on a fresh PDF worker.
+        retry: false,
+        queryFn: async (): Promise<PDFDocumentQueryData> => {
+          installPDFDocumentCleanup(queryClient);
+          const result = await loadPDF({
+            fileId: key.fileId,
+            buffer: context.buffer,
+            password: context.password,
+            pageSource: key.pageSource,
+          });
+          // Only an answer the viewer shows in place is cached as data. Any
+          // other failure rejects the query, so it holds an error that a
+          // boundary reset clears, never an infinitely fresh failed document.
+          if (Result.isError(result) && !isAnsweredInPlace(result.error)) {
+            return readQueryResult(Result.err(result.error));
+          }
+          return result;
+        },
+      },
+      // Parsed from the bytes the key names.
+      { type: "independent" },
+    ),
+  );
 
   const refetch = () => {
     queryClient.removeQueries({ queryKey, exact: true });

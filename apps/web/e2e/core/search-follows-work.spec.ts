@@ -5,6 +5,7 @@ import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiWrite } from "../helpers/api";
 import { editContactRow } from "../helpers/contact-page";
 import { openGlobalSearch, searchTitles } from "../helpers/global-search";
+import { matterAgenda, openMatterInfo } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
@@ -173,7 +174,7 @@ test(
       });
 
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
-      await page.getByRole("button", { name: "Matter info" }).click(ready);
+      await openMatterInfo(page, ready);
       const matterName = page.getByRole("textbox", {
         name: "Name",
         exact: true,
@@ -187,14 +188,7 @@ test(
       expect(matterRenamed.ok()).toBe(true);
 
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
-      await page
-        .locator("section")
-        .filter({
-          has: page.getByRole("heading", {
-            name: "Upcoming agenda",
-            exact: true,
-          }),
-        })
+      await matterAgenda(page)
         .getByRole("button", { name: TASK, exact: true })
         .click(ready);
       const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -238,7 +232,7 @@ test(
 
       // The matter goes with its task; its client is then on no matter.
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
-      await page.getByRole("button", { name: "Matter info" }).click(ready);
+      await openMatterInfo(page, ready);
       await page
         .getByRole("button", { name: "Delete matter", exact: true })
         .click(ready);

@@ -772,6 +772,14 @@ const harnessReportSchema = v.variant("state", [
 export type DesktopRunnerHarnessReport = v.InferOutput<
   typeof harnessReportSchema
 >;
+/** The model a ready harness runs when none is named: the marked one, else its first. */
+export const defaultModelOf = <
+  TModel extends { isDefault?: boolean | undefined },
+>(
+  models: readonly TModel[],
+): TModel | undefined =>
+  models.find(({ isDefault }) => isDefault === true) ?? models.at(0);
+
 /** One harness report, for a consumer reading back reports it stored. */
 export const desktopRunnerHarnessReportSchema = harnessReportSchema;
 
@@ -828,11 +836,28 @@ const boundedAttachmentName = (name: string) => {
     .join("")}${suffix}`;
 };
 
+/** Names Windows keeps for devices, whatever extension follows. */
+const WINDOWS_DEVICE_NAME =
+  /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?=\.|$)/iu;
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
+/** Windows drops these from a name's end, so the file would not be found. */
+const FINAL_DOT_OR_SPACE = /[. ]$/u;
+
+/** The name as both macOS and Windows can create it. */
+const portableAttachmentName = (name: string) => {
+  const kept = boundedAttachmentName(
+    name
+      .replaceAll(CONTROL_CHARACTERS, "_")
+      .replace(WINDOWS_DEVICE_NAME, (device) => `_${device}`),
+  );
+  return kept.replace(FINAL_DOT_OR_SPACE, "_");
+};
+
 export const desktopRunnerAttachmentPath = (
   fileId: string,
   sanitizedFileName: string,
 ): string =>
-  `attachments/${fileId}/${boundedAttachmentName(sanitizedFileName)}`;
+  `attachments/${fileId}/${portableAttachmentName(sanitizedFileName)}`;
 
 /**
  * A file to copy before the run starts. The link is signed when the command is

@@ -51,7 +51,7 @@ use super::harness::{
   EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports,
   JournaledRun, NotForwarded, RunOutput, RunSink, ServedAccount,
 };
-use super::journal::SharedJournal;
+use super::journal::{AccountReports, SharedJournal};
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, DictatedJson, DictationOutcome, DictationWarm, DiffOutcome,
@@ -978,17 +978,18 @@ async fn journal(
 }
 
 /// Hand every background task count and every lost session of a kept
-/// process a holder reports to the journal, which the runner sends upstream.
+/// process a holder reports to the account it works for, whose runner sends
+/// them upstream.
 async fn relay_background(
-  journal: Arc<SharedJournal>,
+  account: AccountReports,
   mut reports: mpsc::UnboundedReceiver<KeptReport>,
 ) {
   while let Some(report) = reports.recv().await {
     match report {
       KeptReport::Background(BackgroundTasks { run_id, count }) => {
-        journal.report_background(run_id, count);
+        account.background(run_id, count);
       }
-      KeptReport::SessionLost(lost) => journal.report_session_lost(lost),
+      KeptReport::SessionLost(lost) => account.session_lost(lost),
     }
   }
 }
@@ -1436,7 +1437,11 @@ impl HarnessHost for SidecarHarnessHost {
     }
     match sidecar.watch_background() {
       Ok(reports) => {
-        tokio::spawn(relay_background(Arc::clone(&self.shared.journal), reports));
+        let kept = AccountReports::new(
+          account.namespace.to_owned(),
+          Arc::clone(&self.shared.journal),
+        );
+        tokio::spawn(relay_background(kept, reports));
       }
       Err(error) => {
         tracing::warn!(

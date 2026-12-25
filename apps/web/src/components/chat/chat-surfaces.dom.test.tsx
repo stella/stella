@@ -10,10 +10,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import type {
-  ChatLocalRunReadiness,
-  ChatLocalRunTarget,
-} from "@stll/api-contract/chat-run-target";
+import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -86,8 +83,6 @@ const {
   queuedChatSendStatus,
   settleQueuedChatSend,
 } = await import("@/features/chat/queued-chat-sends");
-const { rememberRunTarget, useChatRunOnPreferenceStore } =
-  await import("@/features/chat/run-on-preference-store");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { DockedChatStackProvider } =
@@ -182,6 +177,7 @@ const storedThread = (usedAnonymization: boolean) =>
     olderCursor: null,
     reasoningEffort: null,
     runTarget: { kind: "cloud", approvals: "ask" },
+    runTargetSource: "chat",
     threadExists: true,
     threadRevision: "2026-01-01T00:00:12.000Z",
     usedAnonymization,
@@ -194,6 +190,7 @@ const newThread = () =>
     ...storedThread(false),
     lastActivityAt: null,
     messages: [],
+    runTargetSource: "available",
     threadExists: false,
     threadRevision: null,
   }) satisfies ThreadResponse;
@@ -261,8 +258,8 @@ type ServeOptions = {
   thread: ServedThread;
   /** Whether the read that says if AI can run succeeds, at each read. */
   availability?: () => "read" | "failed" | Promise<"read" | "failed">;
-  /** The member's computers; the read stays open until they are known. */
-  computers?: Promise<ChatLocalRunReadiness>;
+  /** A new thread's read, which stays open until it is answered. */
+  newThreadRead?: Promise<ThreadResponse>;
   /** How the server answers a posted turn; it takes none unless told to. */
   answerTurn?: () => Promise<Response> | undefined;
 };
@@ -270,7 +267,7 @@ type ServeOptions = {
 const serve = ({
   thread,
   availability = () => "read",
-  computers,
+  newThreadRead,
   answerTurn = () => undefined,
 }: ServeOptions) => {
   globalThis.fetch = Object.assign(
@@ -278,7 +275,11 @@ const serve = ({
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
-        return Response.json(servedThread(thread));
+        return Response.json(
+          thread.type === "new"
+            ? await (newThreadRead ?? newThread())
+            : servedThread(thread),
+        );
       }
       if (/\/chat\/threads\/[^/]+\/queue$/u.test(pathname)) {
         if (request.method === "GET") {
@@ -308,9 +309,6 @@ const serve = ({
         (await availability()) === "read"
       ) {
         return Response.json(aiAvailableResponse());
-      }
-      if (pathname.endsWith("/chat/local-runners") && computers !== undefined) {
-        return Response.json(await computers);
       }
       if (pathname.endsWith("/v1/chat") && request.method === "POST") {
         turns.push(await request.json());
@@ -351,7 +349,6 @@ afterEach(() => {
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
-  useChatRunOnPreferenceStore.setState({ byOrganization: {} });
   // What a case left waiting or refused is not the next one's question.
   settleQueuedChatSend(threadRef, "sent");
   queueChatSend(threadRef, "");
@@ -722,33 +719,6 @@ const CODEX = {
   reasoningEffort: null,
 } as const satisfies ChatLocalRunTarget;
 
-/** The member's computer, not connected now: its last report names Codex. */
-const OFFLINE = {
-  status: "enabled",
-  maxApprovals: "ask",
-  runners: [
-    {
-      desktopId: "desktop-1",
-      appVersion: "0.9.123",
-      connected: false,
-      lastSeenAt: "2026-12-15T10:00:00.000Z",
-      linkedFolders: [],
-      harnesses: [
-        {
-          id: "codex",
-          state: "ready",
-          version: "0.50.0",
-          capabilities: ["approvals"],
-          approvalModes: ["ask"],
-          models: [
-            { id: CODEX.model, label: "GPT-5 Codex", reasoningEfforts: [] },
-          ],
-        },
-      ],
-    },
-  ],
-} as const satisfies ChatLocalRunReadiness;
-
 const QUESTION = "Which leases end in May?";
 const NEXT_QUESTION = "And which in June?";
 
@@ -759,9 +729,8 @@ const refusal = async () =>
   );
 
 test("a question asked into a new chat tab waits for the chat's place, and goes there once", async () => {
-  rememberRunTarget(user.activeOrganizationId, CODEX);
-  const computers = Promise.withResolvers<ChatLocalRunReadiness>();
-  serve({ thread: { type: "new" }, computers: computers.promise });
+  const read = Promise.withResolvers<ThreadResponse>();
+  serve({ thread: { type: "new" }, newThreadRead: read.promise });
   queueChatSend(threadRef, `<p>${QUESTION}</p>`);
   await openSurface(() => (
     <ChatTabPanel
@@ -770,14 +739,18 @@ test("a question asked into a new chat tab waits for the chat's place, and goes 
       tab={{ type: "chat", id: THREAD_ID, label: "", contextMatterIds: [] }}
     />
   ));
-  await testing.screen.findByRole("textbox");
   expect(queuedChatSendStatus(threadRef)).toBe("queued");
   expect(turns).toEqual([]);
 
-  computers.resolve(OFFLINE);
+  // The member chose no place; the server starts the chat on their computer.
+  read.resolve({
+    ...newThread(),
+    runTarget: CODEX,
+    runTargetSource: "available",
+  });
   await testing.waitFor(() => expect(turns).toHaveLength(1));
   expect(turns.at(0)).toMatchObject({
-    forwardedProps: { runTarget: { kind: "cloud", approvals: "ask" } },
+    forwardedProps: { runTarget: CODEX },
   });
 
   // The next turn is the next question: the first one went once.

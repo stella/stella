@@ -343,7 +343,6 @@
         "assignedOnly": "Solo le persone assegnate a questa pratica possono aprirla."
       },
       "description": "Chiunque possa aprire questa pratica potrà leggere i file qui presenti, anche le persone a cui SharePoint non consente di aprirli.",
-      "more": "e {count, plural, one {# altra persona} many {# altre persone} other {# altre persone}}",
       "readers": "Oltre a te:",
       "title": "Chi potrà leggere questi file?"
     },
@@ -562,6 +561,7 @@
     "hardDeadlineOverdue": "Termine perentorio scaduto",
     "linkEntity": "Collega elemento",
     "linkedEntities": "Elementi collegati",
+    "markDone": "Segna come completata",
     "myTasksTitle": "Le mie attività",
     "myWorkTitle": "Il mio lavoro",
     "newDeadline": "Nuova scadenza",
@@ -1100,6 +1100,7 @@
         "title": "Di cosa vuole tenere traccia?"
       }
     },
+    "matterActions": "Azioni sulla pratica",
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",
     "members": {
@@ -1176,9 +1177,7 @@
           "team": "Team della pratica"
         },
         "list": {
-          "actor": "Autore",
-          "dateTime": "Data e ora",
-          "provenance": "Origine"
+          "actor": "Autore"
         },
         "loading": "Caricamento…",
         "provenance": {
@@ -1232,13 +1231,12 @@
       "askAboutMatter": "Chiedi della pratica",
       "matterDetails": "Dettagli della pratica",
       "membersCount": "{count, plural, one {# membro} many {# membri} other {# membri}}",
-      "nextDeadline": "Prossima scadenza",
+      "noRecentDocuments": "Nessun documento è cambiato di recente",
       "noUpcomingTasks": "Nessuna attività in programma",
-      "openTasks": "Agenda aperta",
       "recentActivity": "Attività recente",
+      "runningWorkflows": "{count, plural, one {# flusso di lavoro in corso} many {# flussi di lavoro in corso} other {# flussi di lavoro in corso}}",
       "timeAndTeam": "Tempo e team",
       "timeThisWeek": "Tempo questa settimana",
-      "totalDocuments": "Documenti totali",
       "totalItems": "Elementi",
       "totalThisWeek": "Totale questa settimana",
       "upcomingTasks": "Prossimi impegni"

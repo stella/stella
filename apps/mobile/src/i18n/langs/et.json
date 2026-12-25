@@ -246,6 +246,13 @@
         "withdrawn": "Pole enam vaja: agent jätkas ilma selle sammuta."
       },
       "sessionNotResumed": "Teie arvutis töötav programmeerimisagent ei saanud pooleli jäänud kohast edasi minna, seega jätkas ta selle vestluse sõnumite põhjal.",
+      "stateLimitUntil": "Limiit täis kuni {time}",
+      "stateNeedsLogin": "Vaja sisse logida",
+      "stateNotInstalled": "Pole installitud",
+      "stateOffline": "Arvuti pole võrgus",
+      "stateOrganizationOff": "Teie organisatsioon on selle välja lülitanud",
+      "stateUnavailable": "Praegu pole saadaval",
+      "stateUnsupported": "Seda versiooni ei toetata",
       "status": {
         "failed": "Ebaõnnestus",
         "interrupted": "Peatatud",
@@ -347,6 +354,14 @@
       "finished": "Valmis",
       "needsYou": "Ootab teid",
       "openHint": "Avab vestluse"
+    },
+    "runOn": {
+      "checkFailed": "Teie arvutit ei õnnestunud kontrollida",
+      "chipLabel": "Töötab: {place}",
+      "cloud": "Pilv",
+      "localPlace": "Teie arvuti, {harness}",
+      "startedInCloud": "See uus vestlus algas pilves, sest {harness} pole teie arvutis saadaval ({state})",
+      "startedInCloudCheckFailed": "See uus vestlus algas pilves, sest teie arvutit ei õnnestunud kontrollida"
     },
     "runsLoadFailed": "Ei õnnestunud kontrollida, millised vestlused teid ootavad.",
     "scanDocument": "Skanni dokument",

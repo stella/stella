@@ -67,5 +67,6 @@ export const renderResultInputs = (
     NEEDS_EXPRESSION,
     () => inputs.needs,
   ).replace(PLAN_EXPRESSION, () => inputs.plan);
-  return `RUNNER_TEMP=$(mktemp -d)\n${inputsStep}${run}`;
+  // The script sets its own exit trap, so it runs in a subshell and the folder is removed after it.
+  return `RUNNER_TEMP=$(mktemp -d)\ntrap 'rm -rf "$RUNNER_TEMP"' EXIT\n(\n${inputsStep}${run}\n)`;
 };

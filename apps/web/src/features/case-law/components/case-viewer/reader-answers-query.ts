@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type {
   ReaderAnswer,
   ReaderAnswerStreamEvent,
@@ -19,6 +20,7 @@ import { apiUrl } from "@/lib/api-url";
 import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   consumeReaderAnswerStream,
@@ -35,72 +37,78 @@ export const readerAnswersOptions = ({
   organizationId,
   userId,
 }: ReaderAnswersKey) =>
-  queryOptions({
-    queryKey: ["reader-answers", organizationId, userId, decisionId],
-    queryFn: async ({ signal }): Promise<ReaderAnswer[]> => {
-      const queryDecisionId = toSafeId<"caseLawDecision">(decisionId);
-      const answers: ReaderAnswer[] = [];
-      const cursors = new Set<string>();
-      let cursor: string | undefined;
-      do {
-        const pageRequest = {
-          query: {
-            decisionId: queryDecisionId,
-            limit: 50,
-            ...(cursor === undefined ? {} : { cursor }),
-          },
-          fetch: { signal },
-        };
-        const fetched = await Result.tryPromise(async () =>
-          unwrapApiResponse(
-            // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- The next page cursor is known only after the preceding response.
-            await api.reader.answers.get(pageRequest),
-          ),
-        );
-        if (fetched.isErr()) {
-          // Preserve refused responses and programming failures; only the
-          // typed network branch becomes this query's request failure.
-          const { cause } = fetched.error;
-          const requestCause =
-            APIError.is(cause) && cause.transportKind === "network"
-              ? cause.cause
-              : cause;
-          const failure =
-            requestCause instanceof Error &&
-            !(
-              APIError.is(cause) &&
-              cause.transportKind === "network" &&
-              requestCause instanceof TypeError
-            )
-              ? requestCause
-              : new ReaderAnswerFailure({
-                  kind: "request",
-                  message: "Reader answer request failed",
-                  cause: requestCause,
-                });
-          return readQueryResult(Result.err(failure));
-        }
-        const page = fetched.value;
-        pushEach(answers, page.items);
-        cursor = page.nextCursor ?? undefined;
-        if (cursor !== undefined) {
-          if (cursors.has(cursor)) {
-            return readQueryResult(
-              Result.err(
-                new ReaderAnswerFailure({
-                  kind: "protocol",
-                  message: "Reader answer pagination did not advance",
-                }),
-              ),
-            );
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["reader-answers", organizationId, userId, decisionId],
+      queryFn: async ({ signal }): Promise<ReaderAnswer[]> => {
+        const queryDecisionId = toSafeId<"caseLawDecision">(decisionId);
+        const answers: ReaderAnswer[] = [];
+        const cursors = new Set<string>();
+        let cursor: string | undefined;
+        do {
+          const pageRequest = {
+            query: {
+              decisionId: queryDecisionId,
+              limit: 50,
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+            fetch: { signal },
+          };
+          const fetched = await Result.tryPromise(async () =>
+            unwrapApiResponse(
+              // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- The next page cursor is known only after the preceding response.
+              await api.reader.answers.get(pageRequest),
+            ),
+          );
+          if (fetched.isErr()) {
+            // Preserve refused responses and programming failures; only the
+            // typed network branch becomes this query's request failure.
+            const { cause } = fetched.error;
+            const requestCause =
+              APIError.is(cause) && cause.transportKind === "network"
+                ? cause.cause
+                : cause;
+            const failure =
+              requestCause instanceof Error &&
+              !(
+                APIError.is(cause) &&
+                cause.transportKind === "network" &&
+                requestCause instanceof TypeError
+              )
+                ? requestCause
+                : new ReaderAnswerFailure({
+                    kind: "request",
+                    message: "Reader answer request failed",
+                    cause: requestCause,
+                  });
+            return readQueryResult(Result.err(failure));
           }
-          cursors.add(cursor);
-        }
-      } while (cursor !== undefined);
-      return answers;
+          const page = fetched.value;
+          pushEach(answers, page.items);
+          cursor = page.nextCursor ?? undefined;
+          if (cursor !== undefined) {
+            if (cursors.has(cursor)) {
+              return readQueryResult(
+                Result.err(
+                  new ReaderAnswerFailure({
+                    kind: "protocol",
+                    message: "Reader answer pagination did not advance",
+                  }),
+                ),
+              );
+            }
+            cursors.add(cursor);
+          }
+        } while (cursor !== undefined);
+        return answers;
+      },
+      staleTime: 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CASE_LAW_DECISION],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: 0,
-  });
+  );
 
 type StreamReaderAnswerOptions = {
   path: string;

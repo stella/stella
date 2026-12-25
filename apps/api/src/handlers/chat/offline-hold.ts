@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_TARGET_KIND,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -27,6 +30,8 @@ import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type HoldSendWhileComputerAwayOptions = {
+  /** The send as the member made it, which is what waits: the place it was
+   *  shown, and a target only if it named one. */
   body: ChatSendRequest;
   control: DesktopRunnerControl;
   lifecycle: Pick<
@@ -37,6 +42,9 @@ type HoldSendWhileComputerAwayOptions = {
   localRun: object | undefined;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
+  /** Where the turn would run now: it decides whether to wait, and is not
+   *  kept with the message. */
+  runTarget: ChatRunTarget;
   safeDb: SafeDb;
   /** What the server sends by itself; it waits in the queue already. */
   serverStartedTurn: object | undefined;
@@ -74,6 +82,7 @@ export const holdSendWhileComputerAway = async ({
   localRun,
   organizationId,
   recordAuditEvent,
+  runTarget,
   safeDb,
   serverStartedTurn,
   threadSettings,
@@ -90,7 +99,7 @@ export const holdSendWhileComputerAway = async ({
   if (
     localRun === undefined ||
     serverStartedTurn !== undefined ||
-    body.runTarget?.kind !== CHAT_RUN_TARGET_KIND.local
+    runTarget.kind !== CHAT_RUN_TARGET_KIND.local
   ) {
     return Result.ok(null);
   }
@@ -101,7 +110,7 @@ export const holdSendWhileComputerAway = async ({
   const route = await routeLocalRun({
     control,
     owner: { organizationId, userId },
-    target: body.runTarget,
+    target: runTarget,
   });
   // A failed look-up is the turn's to report.
   if (Result.isError(route) || !routeWaitsForComputer(route.value)) {

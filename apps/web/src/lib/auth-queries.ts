@@ -275,23 +275,27 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
  * Acceptance is permanent; session-change broadcasts invalidate it explicitly.
  */
 export const professionalUseOptions = (userId: string | undefined) =>
-  queryOptions({
-    retry: BOOT_QUERY_RETRY,
-    queryKey: ["professional-use", userId],
-    queryFn:
-      userId === undefined
-        ? skipToken
-        : async ({ signal }) => {
-            const [{ api }, { unwrapApiResponse }] = await Promise.all([
-              import("@/lib/api"),
-              import("@/lib/errors/api"),
-            ]);
-            return unwrapApiResponse(
-              await api.me["professional-use"].get({ fetch: { signal } }),
-            );
-          },
-    staleTime: ({ state }) =>
-      state.data?.status === PROFESSIONAL_USE_STATUS.accepted
-        ? STALE_TIME.INFINITE
-        : 0,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      retry: BOOT_QUERY_RETRY,
+      queryKey: ["professional-use", userId],
+      queryFn:
+        userId === undefined
+          ? skipToken
+          : async ({ signal }) => {
+              const [{ api }, { unwrapApiResponse }] = await Promise.all([
+                import("@/lib/api"),
+                import("@/lib/errors/api"),
+              ]);
+              return unwrapApiResponse(
+                await api.me["professional-use"].get({ fetch: { signal } }),
+              );
+            },
+      staleTime: ({ state }) =>
+        state.data?.status === PROFESSIONAL_USE_STATUS.accepted
+          ? STALE_TIME.INFINITE
+          : 0,
+    }),
+    // Accepting it writes the answer here and signals the other tabs.
+    { type: "independent" },
+  );

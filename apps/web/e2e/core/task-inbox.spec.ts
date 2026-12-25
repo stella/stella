@@ -8,6 +8,7 @@ import {
 } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
 import { readEmailsTo } from "../helpers/mail-catcher";
+import { matterAgenda, matterAgendaHeading } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -57,9 +58,7 @@ test(
 
     // Owner assigns the task to the colleague through the matter inspector.
     await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
-    const upcoming = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Upcoming agenda", exact: true }),
-    });
+    const upcoming = matterAgenda(page);
     await upcoming
       .getByRole("button", { name: TASK_NAME, exact: true })
       .click(ready);
@@ -170,9 +169,7 @@ test(
 
       // Reload both browsers and verify completion plus preserved reassignment.
       await page.reload({ waitUntil: "commit" });
-      await expect(
-        page.getByRole("heading", { name: "Upcoming agenda", exact: true }),
-      ).toBeVisible(ready);
+      await expect(matterAgendaHeading(page)).toBeVisible(ready);
       await expect(
         upcoming.getByRole("button", { name: TASK_NAME, exact: true }),
       ).toHaveCount(0);

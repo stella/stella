@@ -1,6 +1,10 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
+} from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_STEERING } from "@stll/api-contract/chat-send-intent";
 import {
   registerDomEnvironment,
@@ -11,10 +15,16 @@ import {
   createAccessTokenSource,
   createSessionStore,
 } from "@/connection/session";
+import type { ReadChatPlace } from "@/state/chat-place";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
 const THREAD_ID = "00000000-0000-7000-8000-0000000000a1";
+const STORED_PLACE: ReadChatPlace = {
+  type: "read",
+  runTarget: CHAT_CLOUD_RUN_TARGET,
+  source: CHAT_RUN_TARGET_SOURCE.chat,
+};
 
 // The device's own modules, which only a phone has. The hook, the stream
 // reader and the providers above it are the app's.
@@ -137,6 +147,9 @@ const openTurn = async (onSettled: () => Promise<boolean>) => {
     show: (turn: ReturnType<typeof useChatTurn>) => void;
   }) => {
     const turn = useChatTurn({
+      onStartUnread: () => undefined,
+      place: STORED_PLACE,
+      seat: "owner",
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
       anonymized: false,

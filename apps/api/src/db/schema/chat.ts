@@ -349,7 +349,8 @@ export const chatThreads = p.pgTable(
     /**
      * The permission level of the thread's turns on stella's own models
      * (`ChatCloudRunTarget.approvals`): what chat may do in the member's
-     * browser without asking. Null is the default level, Ask.
+     * browser without asking. Null, with no local target, is a thread whose
+     * member chose no place: its turns run on stella's models at Ask.
      */
     chatCloudApprovals: p.text("chat_cloud_approvals", {
       enum: DESKTOP_RUNNER_APPROVAL_MODES,
