@@ -1,8 +1,8 @@
 {
   "route": "/admin/billing target",
-  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The page also holds the VAT rates, which had a page of their own: one request, beside the seller profiles.",
+  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The page also holds the VAT rates, which had a page of their own: one request, beside the seller profiles. The route starts its reads before the frame mounts, as the VAT rate and time rule pages did, and does not wait for them: they can finish before the frame's own reads begin, which counts as one more round.",
   "budget": {
-    "depth": 4,
+    "depth": 5,
     "requests": [
       "GET /api/auth/get-session",
       "GET /api/auth/organization/get-active-member-role",
