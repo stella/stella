@@ -23,8 +23,6 @@ import type { PermissionGrant } from "@/lib/organization/permissions/permission-
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export { rootKeys, sessionOptions } from "@/lib/auth-query-options";
-
 /**
  * The shell blocks on these, so their worst case is what a user stares
  * at before anything renders. The QueryClient sets no `retry`, i.e. the

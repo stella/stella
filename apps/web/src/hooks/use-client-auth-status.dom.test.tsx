@@ -17,8 +17,8 @@ const { renderHook, waitFor } = await import("@testing-library/react");
 const { resolveFeedbackChannel } =
   await import("@/components/feedback-dialog.logic");
 const { useClientAuthStatus } = await import("@/hooks/use-client-auth-status");
-const { professionalUseOptions, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -165,7 +165,9 @@ describe("client auth status", () => {
     queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
     queryClient.setQueryData(
       professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
-      { status: "required" },
+      {
+        status: "required",
+      },
     );
     const { result, unmount } = renderAuthStatus(queryClient);
     try {

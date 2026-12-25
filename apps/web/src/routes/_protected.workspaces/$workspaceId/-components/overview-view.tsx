@@ -58,7 +58,7 @@ import { detached } from "@/lib/detached";
 import { getDisplayName } from "@/lib/get-display-name";
 import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { queryView } from "@/lib/query-view.logic";
-import { routeQueryOptions } from "@/lib/react-query";
+import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import {
   DAY_AND_MONTH_FORMAT,
   WEEKDAY_INITIAL_FORMAT,
@@ -232,28 +232,26 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
   const timeSummaryView = queryView(
     useQuery({
-      ...routeQueryOptions(
-        timeEntrySummaryOptions(
-          workspaceId,
-          userId,
-          toISODate(weekStart),
-          toISODate(weekEnd),
-        ),
+      ...timeEntrySummaryOptions(
+        workspaceId,
+        userId,
+        toISODate(weekStart),
+        toISODate(weekEnd),
       ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
       enabled: timeBillingEnabled && !canReviewTimeEntries,
     }),
   );
 
   const teamTimeSummaryView = queryView(
     useQuery({
-      ...routeQueryOptions(
-        timeEntryTeamSummaryOptions(
-          workspaceId,
-          userId,
-          toISODate(weekStart),
-          toISODate(weekEnd),
-        ),
+      ...timeEntryTeamSummaryOptions(
+        workspaceId,
+        userId,
+        toISODate(weekStart),
+        toISODate(weekEnd),
       ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
       enabled: timeBillingEnabled && canReviewTimeEntries,
     }),
   );
@@ -272,14 +270,13 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
   const previousTimeSummaryView = queryView(
     useQuery({
-      ...routeQueryOptions(
-        timeEntrySummaryOptions(
-          workspaceId,
-          userId,
-          toISODate(prevWeekStart),
-          toISODate(prevWeekEnd),
-        ),
+      ...timeEntrySummaryOptions(
+        workspaceId,
+        userId,
+        toISODate(prevWeekStart),
+        toISODate(prevWeekEnd),
       ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
       enabled: timeBillingEnabled,
     }),
   );

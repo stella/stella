@@ -498,12 +498,15 @@ test.describe("global create actions", () => {
     // Only requests made after the Retry click list the matter: a background
     // refresh that listed it would remove the button before the click.
     let watchesClicks = false;
+    let listed = false;
     await page.route("**/v1/workspaces/navigation**", async (route) => {
-      const listed =
-        watchesClicks &&
-        (await page.evaluate(
+      // Asked only until the click: a later request can arrive while the page
+      // closes, when it no longer answers.
+      if (watchesClicks && !listed) {
+        listed = await page.evaluate(
           () => document.documentElement.dataset["retryClicked"] === "true",
-        ));
+        );
+      }
       const response = await route.fetch();
       const body: ApiOk<"v1/workspaces/navigation", "get"> =
         await response.json();

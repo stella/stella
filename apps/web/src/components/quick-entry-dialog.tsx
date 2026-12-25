@@ -40,13 +40,13 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { useCreateExpense } from "@/lib/workspaces/mutations/expenses";
 import { useCreateTimeEntry } from "@/lib/workspaces/mutations/time-entries";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { useQuickEntryStore } from "@/lib/workspaces/quick-entry-store";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type EntryStep =
   | { type: "time"; defaults: ManualTimeEntryValues; revision: number }

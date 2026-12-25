@@ -12,9 +12,9 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { jurisdictionChange } from "@/lib/jurisdictions";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   OrganizationJurisdictionsCardFrame,
   OrganizationJurisdictionsCardPending,

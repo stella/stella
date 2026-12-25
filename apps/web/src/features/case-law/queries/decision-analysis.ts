@@ -24,6 +24,7 @@ import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { STALE_TIME } from "@/lib/consts";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** Whose AI key the failed run called the provider with. */
 export type AnalysisFailureKey =
@@ -225,36 +226,43 @@ export const decisionAnalysisOptions = ({
   decisionUpdatedAt,
   retry = false,
 }: DecisionAnalysisKey & { retry?: boolean }) =>
-  queryOptions({
-    queryKey: ["case-law-decision-analysis", decisionId, { decisionUpdatedAt }],
-    meta: { retry },
-    queryFn: async ({ meta, signal }): Promise<AnalysisQueryResult> => {
-      const path: `/${string}` = `/case/decisions/${decisionId}/analysis`;
-      const response = await sessionFetch(
-        apiUrl(meta?.["retry"] === true ? `${path}?retry=true` : path),
-        {
-          signal,
-          timeoutMs: 15_000,
-        },
-      );
-      const data: unknown = await response.json();
-      return queryResultOf(parseAnalysisResponse(data));
-    },
-    // A finished analysis is asked again once its freshness ends, so one
-    // whose decision's text was withdrawn meanwhile is not held on screen.
-    refetchInterval: ({ state }) => {
-      if (state.data?.kind === "done") {
-        return DONE_ANALYSIS_FRESH_MS;
-      }
-      return isTerminalAnalysisResult(state.data) ? false : POLL_INTERVAL_MS;
-    },
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    // A run in flight or a failed one is asked again on the next poll or
-    // retry; a finished one after its freshness.
-    staleTime: ({ state }) =>
-      state.data?.kind === "done" ? DONE_ANALYSIS_FRESH_MS : 0,
-    // Held past the reader leaving the decision, so coming back to it draws
-    // the analysis without asking again.
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "case-law-decision-analysis",
+        decisionId,
+        { decisionUpdatedAt },
+      ],
+      meta: { retry },
+      queryFn: async ({ meta, signal }): Promise<AnalysisQueryResult> => {
+        const path: `/${string}` = `/case/decisions/${decisionId}/analysis`;
+        const response = await sessionFetch(
+          apiUrl(meta?.["retry"] === true ? `${path}?retry=true` : path),
+          {
+            signal,
+            timeoutMs: 15_000,
+          },
+        );
+        const data: unknown = await response.json();
+        return queryResultOf(parseAnalysisResponse(data));
+      },
+      // A finished analysis is asked again once its freshness ends, so one
+      // whose decision's text was withdrawn meanwhile is not held on screen.
+      refetchInterval: ({ state }) => {
+        if (state.data?.kind === "done") {
+          return DONE_ANALYSIS_FRESH_MS;
+        }
+        return isTerminalAnalysisResult(state.data) ? false : POLL_INTERVAL_MS;
+      },
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      // A run in flight or a failed one is asked again on the next poll or
+      // retry; a finished one after its freshness.
+      staleTime: ({ state }) =>
+        state.data?.kind === "done" ? DONE_ANALYSIS_FRESH_MS : 0,
+      // Held past the reader leaving the decision, so coming back to it draws
+      // the analysis without asking again.
+      gcTime: STALE_TIME.FIVETEEN.MINUTES,
+    }),
+    { type: "no-live-refresh" },
+  );

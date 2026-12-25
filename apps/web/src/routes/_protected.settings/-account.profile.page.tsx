@@ -50,7 +50,7 @@ import { createUserUpdateMutation } from "@/lib/account/update-user";
 import { forgetUserStorage } from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";

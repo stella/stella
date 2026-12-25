@@ -2,7 +2,7 @@ import { CancelledError, QueryClient } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 
 import { publicKnowledgeKeys } from "@/features/knowledge/public/public-knowledge-queries";
-import { rootKeys } from "@/lib/auth-queries";
+import { rootKeys } from "@/lib/auth-query-options";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import {
   installSessionCacheGuard,

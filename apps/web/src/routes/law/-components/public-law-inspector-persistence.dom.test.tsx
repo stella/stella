@@ -42,7 +42,7 @@ const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
