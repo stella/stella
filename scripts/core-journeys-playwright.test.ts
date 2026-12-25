@@ -544,6 +544,38 @@ const listedTests = (suite: ListedSuite): string[][] => [
   ...(suite.suites ?? []).flatMap(listedTests),
 ];
 
+/** The projects that the parts of core-journeys.yml select. */
+const selectedProjects = () => {
+  const { jobs } = v.parse(
+    v.object({
+      jobs: v.object({
+        journeys: v.object({
+          strategy: v.object({
+            matrix: v.object({
+              include: v.array(v.object({ select: v.string() })),
+            }),
+          }),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(
+      readFileSync(
+        path.join(root, ".github/workflows/core-journeys.yml"),
+        "utf-8",
+      ),
+    ),
+  );
+  return [
+    ...new Set(
+      jobs.journeys.strategy.matrix.include.flatMap(({ select }) =>
+        [...select.matchAll(/--project=(\S+)/gu)].flatMap(
+          ([, project]) => project ?? [],
+        ),
+      ),
+    ),
+  ].toSorted(compareCodeUnit);
+};
+
 // timeout: Playwright loads every web spec; the limit only catches a hang.
 test("the nightly command runs each registered journey once and nothing else", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "core-journeys-"));
@@ -571,7 +603,11 @@ test("the nightly command runs each registered journey once and nothing else", (
     expect(config.projects.map(({ name }) => name)).toEqual([
       "chromium",
       "core",
+      "core-flagged",
     ]);
+    expect(selectedProjects(), "the parts run each project").toEqual(
+      config.projects.map(({ name }) => name).toSorted(compareCodeUnit),
+    );
     // One line per listed test with all its tags, which Playwright lists
     // without their "@".
     expect(

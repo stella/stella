@@ -45,7 +45,26 @@ jobs:
       fail-fast: false
       matrix:
         # A part takes about 25 journeys, so that none runs over seven minutes.
-        part: [1, 2, 3, 4, 5]
+        include:
+          - part: 1
+            select: --project=chromium --project=core --shard=1/5
+            services: mail features legal ocr
+          - part: 2
+            select: --project=chromium --project=core --shard=2/5
+            services: mail features legal ocr
+          - part: 3
+            select: --project=chromium --project=core --shard=3/5
+            services: mail features legal ocr
+          - part: 4
+            select: --project=chromium --project=core --shard=4/5
+            services: mail features legal ocr
+          - part: 5
+            select: --project=chromium --project=core --shard=5/5
+            services: mail features legal ocr
+          # What the production build leaves out, in a build of its own.
+          - part: 6
+            select: --project=core-flagged
+            services: features collab
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
@@ -71,6 +90,15 @@ jobs:
           cp apps/api/.env.example apps/api/.env
           cp apps/web/.env.example apps/web/.env
 
+      - name: Turn on the web features of the flagged journeys
+        if: contains(matrix.select, 'core-flagged')
+        run: |
+          {
+            echo "VITE_COLLAB_URL=ws://localhost:3002"
+            echo "VITE_FEATURE_FOLIO_COLLAB=true"
+            echo "VITE_FEATURE_GOVERNED_WORKFLOW=true"
+          } >> "$GITHUB_ENV"
+
       - name: Build production web
         env:
           VITE_BETA_FEATURES_ENABLED: "true"
@@ -85,7 +113,7 @@ jobs:
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
         with:
-          journey-services: mail features legal ocr
+          journey-services: ${{ matrix.services }}
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -132,7 +160,7 @@ jobs:
         run: >-
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh"
           bun --filter @stll/web test:e2e:core --
-          --shard=${{ matrix.part }}/${{ strategy.job-total }}
+          ${{ matrix.select }}
           --reporter=list,blob
 
       # Uploaded before the second run, which clears the report directory.
@@ -184,6 +212,7 @@ jobs:
           name: core-journeys-server-logs-${{ matrix.part }}-attempt-${{ github.run_attempt }}
           path: |
             /tmp/api.log
+            /tmp/collab.log
             /tmp/web-core-journeys.log
           if-no-files-found: warn
           retention-days: 14
