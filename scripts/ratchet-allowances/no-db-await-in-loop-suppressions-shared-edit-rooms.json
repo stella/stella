@@ -2,5 +2,5 @@
   "metric": "no-db-await-in-loop-suppressions",
   "file": "apps/api/src/lib/folio-collab-rooms.ts",
   "delta": 1,
-  "reason": "The edit locks of a document are taken one after another in column order, the order an upload and a version withdrawal take them. One statement would guarantee no order."
+  "reason": "The edit locks of a document are taken one after another in column order, the order in which withdrawing a version takes them. One statement would guarantee no order."
 }
