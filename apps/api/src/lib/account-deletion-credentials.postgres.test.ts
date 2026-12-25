@@ -16,11 +16,11 @@ import {
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
-import { defineOwedWork, oweWork } from "@/api/lib/idempotency/owed-work";
+import { oweWork } from "@/api/lib/idempotency/owed-work";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 
 type Transaction = Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0];
 type TestTransaction = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
@@ -231,7 +231,7 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    test("takes tokens waiting to be revoked along and asks once more after the commit", async () => {
+    test("leaves the tokens for revocation, for a limited time", async () => {
       await withCredentialTables(databaseUrl, async ({ transaction }) => {
         const leaving = mintAuthProviderId<"user">();
         const staying = mintAuthProviderId<"user">();
@@ -257,42 +257,54 @@ if (!databaseUrl || !enabled) {
           });
           return connectionId;
         };
-        const gone = await waiting(leaving);
+        const connected = async (token: Buffer | null) => {
+          const id = createSafeId<"mcpUserConnection">();
+          await transaction(async (tx) => {
+            await tx.insert(mcpUserConnections).values({
+              id,
+              organizationId: mintAuthProviderId<"organization">(),
+              connectorId: createSafeId<"mcpConnector">(),
+              userId: leaving,
+              status: "connected",
+              accessTokenEncrypted: token,
+              accessTokenIv: token,
+            });
+          });
+          return id;
+        };
+        const live = await connected(Buffer.from([1, 2, 3]));
+        await connected(null);
+        const alreadyWaiting = await waiting(leaving);
         const kept = await waiting(staying);
-        const asked = Promise.withResolvers<string>();
-        let requests = 0;
-        const revocations = defineOwedWork(
-          "mcp_token_revocation",
-          async ({ payload }) => {
-            requests += 1;
-            asked.resolve(payload.connectionId);
-            return await Promise.resolve(Result.ok());
-          },
-        );
 
-        await withDeferredCommitEffects(
-          async () => {
+        await withLostCommitEffects(
+          async () =>
             await transaction(
               async (tx) =>
-                await deleteConnectedCredentialsAndOAuthState(
-                  tx,
-                  leaving,
-                  revocations,
-                ),
-            );
-            expect(requests).toBe(0);
-          },
-          () => true,
+                await deleteConnectedCredentialsAndOAuthState(tx, leaving),
+            ),
         );
 
-        expect(await asked.promise).toBe(gone);
-        expect(requests).toBe(1);
-        expect(
-          await transaction(
-            async (tx) =>
-              await tx.select({ sourceId: owedWork.sourceId }).from(owedWork),
-          ),
-        ).toEqual([{ sourceId: kept }]);
+        const { connections, rows } = await transaction(async (tx) => ({
+          connections: await tx.$count(mcpUserConnections),
+          rows: await tx
+            .select({
+              sourceId: owedWork.sourceId,
+              hours: sql<
+                number | null
+              >`round(extract(epoch FROM (${owedWork.payload} ->> 'keepUntil')::timestamptz - now()) / 3600)::int`,
+            })
+            .from(owedWork)
+            .orderBy(asc(owedWork.sourceId)),
+        }));
+        expect(connections).toBe(0);
+        expect(rows).toEqual(
+          [
+            { sourceId: live, hours: 24 },
+            { sourceId: alreadyWaiting, hours: 24 },
+            { sourceId: kept, hours: null },
+          ].toSorted((a, b) => (a.sourceId < b.sourceId ? -1 : 1)),
+        );
       });
     });
 

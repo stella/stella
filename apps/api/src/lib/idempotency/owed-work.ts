@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { and, eq, getColumns, type SQL, sql } from "drizzle-orm";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
@@ -62,6 +62,8 @@ const OWED_WORK_PAYLOADS = {
     refreshTokenIv: encryptedSchema,
     resourceUrl: v.nullable(v.string()),
     authorizationServerUrl: v.nullable(v.string()),
+    /** Set once the account is deleted: the row is removed then, tried or not. */
+    keepUntil: v.optional(v.string()),
   }),
   task_assigned: v.strictObject({
     /** Tells one write's news from the next one about the same assignment. */
@@ -301,38 +303,49 @@ export const startOwedWork = (work: OwedWork, key: OwedWorkKey): void => {
   });
 };
 
-/**
- * Takes the matching rows of one kind out for good, for a caller that may not
- * keep what they hold, and makes one last attempt at each after the commit.
- */
-export const endOwedWork = async (
-  tx: Pick<Transaction, "delete">,
-  work: OwedWork,
-  which: SQL,
+/** How long a row keeps a deleted account's tokens at most. */
+const DELETED_ACCOUNT_TOKENS_HOURS = 24;
+
+/** Gives the token revocations a deleted account leaves a last moment. */
+export const limitDeletedAccountRevocations = async (
+  tx: Pick<Transaction, "update">,
+  currentUserId: string,
 ): Promise<void> => {
-  // audit: skip - internal coordination; the write that ends the work is audited.
-  const rows = await tx
+  // audit: skip - internal coordination; the account's deletion is audited.
+  await tx
+    .update(owedWork)
+    .set({
+      payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${DELETED_ACCOUNT_TOKENS_HOURS}::int))`,
+    })
+    .where(
+      and(
+        eq(owedWork.kind, "mcp_token_revocation"),
+        sql`${owedWork.payload} ->> 'userId' = ${currentUserId}`,
+      ),
+    );
+};
+
+/** Removes the rows kept to their last moment, whatever was left to try. */
+const removeExpired = async (
+  db: Pick<SchedulerDb, "delete">,
+): Promise<number> => {
+  // audit: skip - removing an ended row is internal coordination.
+  const expired = await db
     .delete(owedWork)
-    .where(and(eq(owedWork.kind, work.kind), which))
-    .returning();
-  if (rows.length === 0) {
-    return;
+    .where(
+      and(
+        eq(owedWork.kind, "mcp_token_revocation"),
+        sql`(${owedWork.payload} ->> 'keepUntil')::timestamptz <= now()`,
+      ),
+    )
+    .returning({ kind: owedWork.kind });
+  for (const { kind } of expired) {
+    observeFailure(
+      new OwedWorkAbandonedError({ message: "The row's time was up" }),
+      { sink: DROPPED, ctx: { source: "owed-work", phase: kind } },
+    );
   }
-  afterCommit(() => {
-    // loss-ok: the caller may not keep what a further attempt would need
-    detached(async () => {
-      for (const row of rows) {
-        // db-await-in-loop: each attempt stands alone, one at a time
-        const outcome = await work.attempt(row, rootDb);
-        if (Result.isError(outcome)) {
-          observeFailure(outcome.error, {
-            sink: DROPPED,
-            ctx: { source: "owed-work", phase: row.kind },
-          });
-        }
-      }
-    }, "owed-work.end");
-  });
+  return expired.length;
 };
 
 /**
@@ -393,6 +406,7 @@ export const drainOwedWork = async ({
   signal,
 }: DrainOwedWorkOptions): Promise<Record<OwedWorkOutcome, number>> => {
   const outcomes: OwedWorkOutcome[] = [];
+  const expired = await removeExpired(db);
   const due = await db
     .select(getColumns(owedWork))
     .from(owedWork)
@@ -422,7 +436,7 @@ export const drainOwedWork = async ({
   return {
     done: count("done"),
     retried: count("retried"),
-    dropped: count("dropped"),
+    dropped: count("dropped") + expired,
     taken: count("taken"),
   };
 };

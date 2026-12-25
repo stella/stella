@@ -47,7 +47,10 @@ import {
 } from "@/api/lib/idempotency/owed-work";
 import type { DeletedMcpConnectionCredentials } from "@/api/lib/mcp-upstream/connections";
 import type { McpTokenRevocationOutcome } from "@/api/lib/mcp-upstream/revocation";
-import { createTokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
+import {
+  createTokenRevocationWork,
+  removeDeletedAccountConnections,
+} from "@/api/lib/mcp-upstream/token-revocation-work";
 import { logger } from "@/api/lib/observability/logger";
 import { createRootSafeDb, createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -68,6 +71,7 @@ import {
 } from "@/api/tests/helpers/owner-connection";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -635,6 +639,58 @@ test("one organization's backlog does not hold up another's work", async () => {
   });
 
   expect(ran).toEqual([oldest, other, second]);
+});
+
+test("a deleted account's tokens are revoked later, and leave when their time is up", async () => {
+  const connectorId = createSafeId<"mcpConnector">();
+  await testDb.insert(mcpConnectors).values({
+    id: connectorId,
+    slug: `deleted-${connectorId}`,
+    organizationId: ids.orgA,
+    displayName: "Registry",
+    description: "",
+    url: "https://mcp.example.test",
+    authType: "oauth2",
+  });
+  const asked: string[] = [];
+  const task = createOwedWorkTask({
+    mcp_token_revocation: defineOwedWork(
+      "mcp_token_revocation",
+      async ({ payload }) => {
+        asked.push(payload.connectionId);
+        return await Promise.resolve(Result.err(new TypeError("unreachable")));
+      },
+    ),
+  });
+  const connectionId = createSafeId<"mcpUserConnection">();
+  await testDb.insert(mcpUserConnections).values({
+    id: connectionId,
+    organizationId: ids.orgA,
+    connectorId,
+    userId: ids.userA1,
+    status: "connected",
+    accessTokenEncrypted: Buffer.from([1, 2]),
+    accessTokenIv: Buffer.from([3]),
+  });
+  await withLostCommitEffects(
+    async () =>
+      await testDb.transaction(async (tx) => {
+        await removeDeletedAccountConnections(testTransaction(tx), ids.userA1);
+      }),
+  );
+
+  await runDue(task);
+  expect(asked).toEqual([connectionId]);
+  expect(await owed(connectionId)).toEqual([
+    { kind: "mcp_token_revocation", attempts: 1 },
+  ]);
+
+  await testDb.update(owedWork).set({
+    payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() - interval '1 second')`,
+  });
+  await runDue(task);
+  expect(asked).toHaveLength(1);
+  expect(await owed(connectionId)).toEqual([]);
 });
 
 test("work that keeps failing is given up after its attempts", async () => {
