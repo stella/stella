@@ -24,6 +24,7 @@ import {
   getWorkspaceRealtimeQueryActions,
   organizationResourceQueryActions,
   resourceMutation,
+  WORKSPACE_REALTIME_QUERY_ACTION,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import {
@@ -347,4 +348,41 @@ test("a colleague's new name reaches the task rows and the item history that sho
   }).map(({ queryKey }) => hashKey(queryKey));
   expect(reached).toContain(hashKey(rows.queryKey));
   expect(reached).toContain(hashKey(history.queryKey));
+});
+
+test("the Inbox badge counts a signal announced while it is open", async () => {
+  const client = createClient();
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => Response.json({ count: 3 }), {
+      preconnect: () => undefined,
+    }),
+  );
+  const count = inboxCountOptions(ORGANIZATION, USER);
+  client.setQueryData(count.queryKey, { count: 2 });
+  const settled = deferred();
+  unsubscribes.push(
+    new QueryObserver(client, count).subscribe(({ data }) => {
+      if (data?.count === 3) {
+        settled.resolve();
+      }
+    }),
+  );
+  try {
+    applyWorkspaceRealtimeQueryActions(
+      client,
+      organizationResourceQueryActions({
+        queryClient: client,
+        organizationId: ORGANIZATION,
+        resources: [RESOURCE_TYPE.SIGNAL],
+        owner: captureSessionQueryOwner(client),
+      }).map((action) => ({
+        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+        ...action,
+      })),
+    );
+    await settled.promise;
+    expect(client.getQueryData(count.queryKey)?.count).toBe(3);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });

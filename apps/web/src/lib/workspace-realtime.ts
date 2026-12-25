@@ -1514,6 +1514,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.SELLER_PROFILE]: [],
   // Personal organization-level lists invalidate through their own mutations.
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: [],
+  // Only the Inbox's registered readers show signals.
+  [RESOURCE_TYPE.SIGNAL]: [],
   [RESOURCE_TYPE.STYLE_SET]: [],
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],

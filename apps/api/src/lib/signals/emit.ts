@@ -1,3 +1,4 @@
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { SIGNAL_KIND_ORIGIN } from "@stll/api-contract/signals";
 import type {
   SignalEvidence,
@@ -11,6 +12,7 @@ import { SIGNAL_EVENT_TYPE, signalEvents, signals } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 /**
  * A signal as a scout proposes it. `kind` fixes the origin (total map in
@@ -98,6 +100,12 @@ export const emitSignals = async ({
         type: SIGNAL_EVENT_TYPE.CREATED,
         actorUserId: row.createdByUserId,
       })),
+    );
+    // Delivered once the transaction commits. It names no signal: each open
+    // Inbox reads again what its own reader may see.
+    broadcastOrganizationResourceSetUpdated(
+      organizationId,
+      RESOURCE_TYPE.SIGNAL,
     );
   }
 

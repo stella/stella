@@ -109,10 +109,11 @@ export const entityViewRowsOptions = ({
     }),
     {
       resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
-      // A row names its assignees.
+      // A row names its assignees, and signals change through the
+      // organization.
       organizationReads: {
         organizationId,
-        resources: [RESOURCE_TYPE.USER],
+        resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.SIGNAL],
       },
       scope:
         scope.type === "matter"
