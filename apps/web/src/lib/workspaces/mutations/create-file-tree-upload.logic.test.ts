@@ -42,6 +42,8 @@ describe("dropped folder upload planning", () => {
       name: "eml",
       parentKey: samples.key,
     });
+    // Postgres stores the answer, which repeats the keys, as JSON.
+    expect(plan.directories.map(({ key }) => key)).toEqual(["0", "1", "2"]);
     expect(direct).toEqual({ file: directFile, parentKey: null });
     expect(nested).toEqual({ file: nestedFile, parentKey: eml.key });
   });

@@ -34,6 +34,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import {
   createTestHandlerContext,
+  NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
@@ -209,6 +210,29 @@ describe("bulk deletion of contacts with one that another record keeps", () => {
     },
   );
 });
+
+test.each(Object.entries(CLIENT_OF))(
+  "deleting only the client of %s is refused, unaudited, and keeps it",
+  async (_record, makeClient) => {
+    const clientId = await seedContact("Tomáš Horák");
+    await makeClient(clientId);
+    const answer = await deleteContact.handler(
+      createTestHandlerContext<Parameters<typeof deleteContact.handler>[0]>({
+        ...deletingScope(),
+        audit: NO_AUDIT,
+        params: { contactId: clientId },
+      }),
+    );
+    expect(answer).toEqual({
+      code: 409,
+      response: {
+        message:
+          "Reassign or delete this contact's matters and delete its invoices before deleting it. If an invoice cannot be deleted, the contact stays on record too.",
+      },
+    });
+    expect(await contactExists(clientId)).toBe(true);
+  },
+);
 
 // A skill bound to a contact goes with it, and the skill's signals too.
 describe("the open Inbox of a colleague", () => {

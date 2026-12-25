@@ -20,6 +20,7 @@ import {
   invoicePayments,
   invoices,
   timeEntries,
+  workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -679,6 +680,90 @@ describe("invoice document types", () => {
       ),
     ).toMatchObject({ code: 409 });
   });
+});
+
+test("a draft named by a credit note the person cannot open is not deleted, and nothing is audited", async () => {
+  const matter = await testDb.query.workspaces.findFirst({
+    where: { id: { eq: ids.wsA1 } },
+    columns: { clientId: true },
+  });
+  const clientId = matter?.clientId ?? panic("The matter has no client");
+  const closedMatterId = createSafeId<"workspace">();
+  await testDb.insert(workspaces).values({
+    id: closedMatterId,
+    organizationId: ids.orgA,
+    clientId,
+    name: "Second matter of the client",
+    reference: closedMatterId,
+  });
+  // Both bill the client across its matters. One line of a matter the person
+  // cannot open hides the whole credit note, so only its key is left to refuse.
+  const billing = async (
+    invoiceId: SafeId<"invoice">,
+    workspaceId: SafeId<"workspace">,
+  ) =>
+    await testDb.insert(invoiceLines).values({
+      organizationId: ids.orgA,
+      workspaceId,
+      invoiceId,
+      position: 1,
+      description: "Share purchase review",
+      quantity: "1",
+      unitPrice: cents(1000),
+      vatRateBps: 2100,
+      vatTreatment: "domestic_vat",
+      netAmount: cents(1000),
+      vatAmount: cents(210),
+      grossAmount: cents(1210),
+      source: "manual",
+    });
+  const across = {
+    workspaceId: null,
+    clientId,
+    status: INVOICE_STATUS.DRAFT,
+  };
+  const draftId = await seedOriginal(across);
+  await billing(draftId, ids.wsA1);
+  const creditId = await seedOriginal({
+    ...across,
+    documentType: "credit_note",
+    originalInvoiceId: draftId,
+  });
+  await billing(creditId, closedMatterId);
+  try {
+    const read = async () =>
+      await testDb
+        .select()
+        .from(invoices)
+        .where(inArray(invoices.id, [draftId, creditId]))
+        .orderBy(invoices.id);
+    const before = await read();
+    expect(before).toHaveLength(2);
+
+    const auditEvents: AuditEvent[] = [];
+    expect(
+      await deleteInvoice.handler(
+        contextFor(deleteInvoice.handler, {
+          params: { workspaceId: ids.wsA1, invoiceId: draftId },
+          body: {},
+          auditEvents,
+        }),
+      ),
+    ).toEqual({
+      code: 409,
+      response: {
+        code: "invoice_removal_blocked",
+        message: "Another record still references this invoice",
+        hint: "A credit note or a final invoice in a matter you cannot open refers to it; ask someone with access to that matter to remove the reference first.",
+      },
+    });
+    expect(auditEvents).toEqual([]);
+    expect(await read()).toEqual(before);
+  } finally {
+    await testDb.delete(invoices).where(eq(invoices.id, creditId));
+    await testDb.delete(invoices).where(eq(invoices.id, draftId));
+    await testDb.delete(workspaces).where(eq(workspaces.id, closedMatterId));
+  }
 });
 
 describe("credit notes that credit original lines", () => {

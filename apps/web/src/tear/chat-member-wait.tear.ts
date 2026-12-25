@@ -9,6 +9,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import {
@@ -37,7 +38,11 @@ type Act =
   | { op: "deliver"; read: Read; surface: "page" | "inspector" }
   | { op: "answer"; surface: "page" | "inspector" };
 
-const inspector = { allowMissingThread: true, getContextMatterIds: () => [] };
+const inspector = {
+  ...CLOUD_CHAT_SURFACE,
+  allowMissingThread: true,
+  getContextMatterIds: () => [],
+};
 
 type Trial = {
   client: QueryClient;

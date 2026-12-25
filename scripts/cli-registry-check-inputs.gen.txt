@@ -219,6 +219,7 @@ packages/mojibake/src/undeclared-charset.ts
 packages/money/src/cents.ts
 packages/money/src/format.ts
 packages/money/src/index.ts
+packages/money/src/minor-unit-amount.ts
 packages/parameter-store/src/read-parameter.ts
 packages/pdf-engine/image-header.ts
 packages/pdf-engine/image-pdf.ts

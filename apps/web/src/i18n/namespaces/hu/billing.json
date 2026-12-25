@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Opcionális felülírás; egyébként a szervezet nevéből jön létre.",
       "displayNamePersonHint": "Opcionális felülírás; egyébként az utó- és vezetéknévből jön létre.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Adjon meg egy 8 számjegyű IČO-t."
+      "invalidIco": "Adjon meg egy 8 számjegyű IČO-t.",
+      "personNameRequired": "Adjon meg vezeték- vagy utónevet."
     },
     "createOrganization": "\"{name}\" létrehozása szervezetként",
     "createPerson": "\"{name}\" létrehozása személyként",

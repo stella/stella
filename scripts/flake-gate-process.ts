@@ -190,6 +190,48 @@ export const runFlakeProcess = async ({
   };
 };
 
+type CpuLoadOptions = {
+  processes: number;
+  /** Each process ends itself after this long, whatever becomes of its owner. */
+  limitMs: number;
+  start?: typeof startBusyProcess;
+};
+
+const BUSY_LOOP =
+  "const end = performance.now() + Number(process.argv.at(-1)); while (performance.now() < end) {}";
+
+const startBusyProcess = (limitMs: number) =>
+  Bun.spawn([process.execPath, "-e", BUSY_LOOP, String(limitMs)], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+
+/** Keeps processors busy beside a trial until it is stopped. */
+export const startCpuLoad = async ({
+  processes,
+  limitMs,
+  start = startBusyProcess,
+}: CpuLoadOptions) => {
+  const busy: ReturnType<typeof start>[] = [];
+  const stop = async () => {
+    for (const child of busy) {
+      child.kill("SIGKILL");
+    }
+    await Promise.all(busy.map(async ({ exited }) => await exited));
+  };
+  const started = Result.try(() => {
+    while (busy.length < processes) {
+      busy.push(start(limitMs));
+    }
+  });
+  if (started.isErr()) {
+    await stop();
+    throw started.error;
+  }
+  return { stop };
+};
+
 const signalOwnedProcess = (pid: number, signal: NodeJS.Signals) => {
   const signalled = Result.try({
     try: () => process.kill(pid, signal),

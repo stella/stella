@@ -1,7 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import {
+  delayReactWork,
   drainReactScheduler,
   loadReactScheduler,
   registerDomEnvironment,
@@ -104,6 +106,31 @@ test("the drain waits for idle work enqueued several microtask hops later, and t
   await drainReactScheduler();
 
   expect(ran).toEqual(["effects", "idle follow-up", "second idle follow-up"]);
+});
+
+test("work that is late runs after the turn it was asked in, also when a fake clock came and went meanwhile", async () => {
+  const scheduler = loadReactScheduler();
+  const schedule = scheduler.unstable_scheduleCallback;
+  const ran: string[] = [];
+  delayReactWork();
+  try {
+    jest.useFakeTimers();
+    scheduler.unstable_scheduleCallback(
+      scheduler.unstable_NormalPriority,
+      () => {
+        ran.push("effects");
+      },
+    );
+    jest.useRealTimers();
+    await nextMacrotask();
+    expect(ran).toEqual([]);
+
+    await drainReactScheduler();
+    expect(ran).toEqual(["effects"]);
+  } finally {
+    jest.useRealTimers();
+    scheduler.unstable_scheduleCallback = schedule;
+  }
 });
 
 test("a microtask function taken under one window still runs after that window closed", async () => {
