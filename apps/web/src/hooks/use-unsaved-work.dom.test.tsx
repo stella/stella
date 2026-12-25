@@ -27,7 +27,8 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { getAnalytics } = await import("@/lib/analytics/provider");
-const { hasUnsavedWork, useUnsavedWork } = await import("./use-unsaved-work");
+const { hasUnsavedWork } = await import("./unsaved-work-registry");
+const { useUnsavedWork } = await import("./use-unsaved-work");
 
 afterEach(() => cleanup());
 afterAll(async () => await unregisterDomEnvironment());
@@ -60,6 +61,7 @@ const renderEditor = async (shouldBlockNavigation: () => Promise<boolean>) => {
       surface: "document-docx-editor",
       guard: "decide-navigation",
       isDirty: true,
+      onSessionChange: { type: "covered" },
       shouldBlockNavigation,
     });
     return null;

@@ -331,6 +331,22 @@ describe("renderOwnershipDocument", () => {
     ).toContain("call `.getState()` in `apps/api/src/`");
   });
 
+  test("renders the receiver of a member-call row that names one", () => {
+    expect(
+      renderOwnershipDocument([
+        entry({
+          enforcement: {
+            kind: "member-call",
+            method: "setActive",
+            on: "organization",
+            within: ["apps/web/src/"],
+            allowed: [],
+          },
+        }),
+      ]),
+    ).toContain("call `organization.setActive()` in `apps/web/src/`");
+  });
+
   test("renders a function-call row with its scope", () => {
     expect(
       renderOwnershipDocument([

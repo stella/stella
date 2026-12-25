@@ -34,6 +34,8 @@ import {
   useLatestCallback,
 } from "@stll/ui/effects";
 
+import { createUnconfirmedEdits } from "@/components/docx/unconfirmed-edits";
+import type { UnconfirmedEdits } from "@/components/docx/unconfirmed-edits";
 import { env } from "@/env";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -397,11 +399,20 @@ export const useFolioCollaborationRoom = ({
   const [connectionState, setState] =
     useKeyedState<FolioCollaborationRoomState>(connectionKey, ROOM_CONNECTING);
   const state = canConnect ? connectionState : ROOM_UNAVAILABLE;
+  const unconfirmedEditsRef = useRef<UnconfirmedEdits | null>(null);
   const [unsequenced, setUnsequenced] = useKeyedState(connectionKey, false);
   useUnsavedWork({
     surface: "docx-edit-session",
     guard: "unload",
     isDirty: unsequenced,
+    isDirtyNow: () => unconfirmedEditsRef.current?.isAny() === true,
+    onSessionChange: {
+      type: "save",
+      save: async () => {
+        await unconfirmedEditsRef.current?.confirmed();
+        return true;
+      },
+    },
   });
 
   useExternalSyncEffect(() => {
@@ -910,30 +921,10 @@ export const useFolioCollaborationRoom = ({
           );
         };
 
-        // Local batches the room has not sequenced yet. A durable cut waits
-        // for them, so the stored state holds every edit made before it.
-        let unsequencedBatches = 0;
-        const sequencedWaiters = new Map<
-          () => void,
-          ReturnType<typeof setTimeout>
-        >();
-        const whenLocalEditsSequenced = async (): Promise<void> => {
-          if (unsequencedBatches === 0) {
-            return;
-          }
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              sequencedWaiters.delete(resolve);
-              reject(
-                new CollaborationFlushError({
-                  message:
-                    "Timed out while the room sequenced this editor's edits.",
-                }),
-              );
-            }, COLLAB_FLUSH_TIMEOUT_MS);
-            sequencedWaiters.set(resolve, timer);
-          });
-        };
+        // A durable cut waits for these, so the stored state holds every edit
+        // made before it.
+        const unconfirmedEdits = createUnconfirmedEdits();
+        unconfirmedEditsRef.current = unconfirmedEdits;
         let seedAcknowledgementStarted = false;
         const collaboration: CanonicalRoomCollaboration = {
           snapshot: roomSnapshot,
@@ -964,16 +955,10 @@ export const useFolioCollaborationRoom = ({
                 if (disposed) {
                   return;
                 }
-                unsequencedBatches = event.batches;
-                setUnsequenced(unsequencedBatches > 0);
-                if (unsequencedBatches > 0) {
+                unconfirmedEdits.report(event.batches);
+                setUnsequenced(unconfirmedEdits.isAny());
+                if (unconfirmedEdits.isAny()) {
                   hasSessionChangesRef.current = true;
-                } else {
-                  for (const [resolve, timer] of sequencedWaiters) {
-                    clearTimeout(timer);
-                    resolve();
-                  }
-                  sequencedWaiters.clear();
                 }
                 return;
               case "localEditRefused":
@@ -1007,7 +992,7 @@ export const useFolioCollaborationRoom = ({
           },
         };
         const flushSnapshot = async () => {
-          await whenLocalEditsSequenced();
+          await unconfirmedEdits.confirmed();
           connectedProvider.flushPendingUpdates();
           const documentMutationRevisionAtRequest = mutationRevision.document;
           const localMutationRevisionAtRequest = mutationRevision.local;
@@ -1070,6 +1055,7 @@ export const useFolioCollaborationRoom = ({
 
     return () => {
       disposed = true;
+      unconfirmedEditsRef.current = null;
       generationRejoinAbortController.abort();
       seedReceiptAbortController.abort();
       for (const pending of pendingFlushes.values()) {
