@@ -1696,7 +1696,6 @@
     "importFailed": "Kohalikku ajalugu ei saanud importida. See on endiselt selles seadmes alles.",
     "inForceFrom": "Jõustub {date}",
     "noRecent": "Hiljutisi tegevusi pole",
-    "noSignals": "Signaale veel pole",
     "prompt": "Mida otsite?",
     "recent": "Hiljutised",
     "recentCasesFilter": "Kohtulahendid",

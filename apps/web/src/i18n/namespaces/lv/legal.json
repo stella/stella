@@ -1696,7 +1696,6 @@
     "importFailed": "Neizdevās importēt vietējo vēsturi. Tā joprojām ir saglabāta šajā ierīcē.",
     "inForceFrom": "Stājas spēkā {date}",
     "noRecent": "Vēl nav nesenu darbību",
-    "noSignals": "Signālu vēl nav",
     "prompt": "Ko jūs meklējat?",
     "recent": "Nesenie",
     "recentCasesFilter": "Nolēmumi",

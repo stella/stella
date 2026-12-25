@@ -5690,7 +5690,6 @@
   "lawHome.importFailed": "Local history could not be imported. It is still saved on this device.",
   "lawHome.inForceFrom": "In force from {date}",
   "lawHome.noRecent": "No recent activity",
-  "lawHome.noSignals": "No signals yet",
   "lawHome.prompt": "What are you looking for?",
   "lawHome.recent": "Recent",
   "lawHome.recentCasesFilter": "Cases",

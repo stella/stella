@@ -1696,7 +1696,6 @@
     "importFailed": "Místní historii se nepodařilo importovat. Zůstává uložená v tomto zařízení.",
     "inForceFrom": "Účinné od {date}",
     "noRecent": "Zatím žádná nedávná aktivita",
-    "noSignals": "Zatím žádné signály",
     "prompt": "Co hledáte?",
     "recent": "Nedávné",
     "recentCasesFilter": "Rozhodnutí",

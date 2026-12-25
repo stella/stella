@@ -1696,7 +1696,6 @@
     "importFailed": "Local history could not be imported. It is still saved on this device.",
     "inForceFrom": "In force from {date}",
     "noRecent": "No recent activity",
-    "noSignals": "No signals yet",
     "prompt": "What are you looking for?",
     "recent": "Recent",
     "recentCasesFilter": "Cases",

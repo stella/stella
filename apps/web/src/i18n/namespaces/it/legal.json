@@ -1696,7 +1696,6 @@
     "importFailed": "Impossibile importare la cronologia locale. È ancora salvata su questo dispositivo.",
     "inForceFrom": "In vigore dal {date}",
     "noRecent": "Nessuna attività recente",
-    "noSignals": "Nessuna segnalazione",
     "prompt": "Che cosa stai cercando?",
     "recent": "Recenti",
     "recentCasesFilter": "Decisioni",

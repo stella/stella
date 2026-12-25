@@ -1696,7 +1696,6 @@
     "importFailed": "Não foi possível importar o histórico local. Ele continua salvo neste dispositivo.",
     "inForceFrom": "Em vigor a partir de {date}",
     "noRecent": "Nenhuma atividade recente",
-    "noSignals": "Ainda não há sinais",
     "prompt": "O que você procura?",
     "recent": "Recentes",
     "recentCasesFilter": "Decisões",
