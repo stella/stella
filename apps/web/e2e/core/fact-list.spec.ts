@@ -114,7 +114,7 @@ test(
         });
         await openFacts();
         await page
-          .getByRole("button", { name: "Extract from documents", exact: true })
+          .getByRole("button", { name: "Fill in from documents", exact: true })
           .click(ready);
         const dialog = page.getByRole("dialog", {
           name: "Extract facts from documents",
