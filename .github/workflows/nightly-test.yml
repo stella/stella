@@ -5,9 +5,6 @@ defaults:
     shell: bash
 
 on:
-  schedule:
-    # 04:17 UTC daily, after nightly typecheck.
-    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -20,211 +17,39 @@ env:
   GIT_CONFIG_VALUE_1: "0"
   GIT_CONFIG_KEY_2: gc.autoDetach
   GIT_CONFIG_VALUE_2: "false"
-  # Disposable non-RDS databases: online index builds in migrate must not wait
-  # on EBS metrics or a wall-clock busy window.
   DB_LOAD_GATE_EBS_SIGNAL: disabled
   DB_LOAD_GATE_BUSY_WINDOWS: "[]"
 
 jobs:
-  sanctions-real-editions:
+  tests:
+    name: Tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-      - name: Prove fixture-edition screening completeness and latency
-        run: |
-          set -o pipefail
-          bun packages/sanctions/scripts/prove-real-editions.ts --generated --require-coverage 2>&1 | tee sanctions-real-editions.log
-      - name: Upload edition measurements
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sanctions-real-editions
-          path: sanctions-real-editions.log
-          if-no-files-found: warn
-          retention-days: 30
-
-  workspace-replay:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 34
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
-
-    env:
-      CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"name": "late 1", "slug": "late-1", "kind": "package", "package": "apps/web", "files": "src/boot-prefetch.dom.test.tsx src/components/ai-elements/message-response-streaming.dom.test.tsx src/components/ai-suggestions/file-chat-title-slot.dom.test.tsx src/components/app-sidebar-activity.dom.test.tsx src/components/auth/otp-panel.dom.test.tsx src/components/billing/expense-form.dom.test.tsx src/components/billing/time-entry-dates.dom.test.tsx src/components/breadcrumbs/app-breadcrumbs.routes.dom.test.ts src/components/chat-composer-draft.dom.test.tsx src/components/chat/browser-extension-chip.dom.test.tsx src/components/chat/chat-decision-citation.dom.test.tsx src/components/chat/chat-matter-picker.dom.test.tsx src/components/chat/chat-refused-send.dom.test.tsx src/components/chat/chat-selection-toolbar.dom.test.tsx src/components/chat/chat-thread-messages-answer-again.dom.test.tsx src/components/chat/chat-thread-messages-playbook.dom.test.tsx src/components/chat/composer-menu-header.dom.test.tsx src/components/chat/docked-composer-pending.dom.test.tsx src/components/chat/local-run-question-card.dom.test.tsx src/components/chat/skill-law-notices.dom.test.tsx src/components/chat/tool-call-step-digest.dom.test.tsx src/components/collection-empty.dom.test.tsx src/components/document-name-pattern-field.dom.test.tsx src/components/docx/docx-draft-agreement.dom.test.tsx src/components/docx/folio-release.dom.test.tsx src/components/docx/use-docx-editor-mode.dom.test.tsx src/components/docx/use-folio-collaboration-room.dom.test.tsx src/components/file-thumbnail.same-origin.dom.test.tsx src/components/inspector/audio-file-viewer.dom.test.tsx src/components/inspector/external-reference-preview.dom.test.tsx src/components/inspector/inspector-group-transfer.dom.test.tsx src/components/inspector/markdown-draft-leave-confirmation.dom.test.tsx src/components/inspector/playbook-query-section.dom.test.tsx src/components/inspector/skill-history/skill-note-list.dom.test.tsx src/components/inspector/use-desktop-pdf-sign.dom.test.tsx src/components/legal-reader/annotations/annotation-toolbar-copy.dom.test.tsx src/components/legal-reader/annotations/selection-anchor-contract.dom.test.tsx src/components/legal-reader/legal-reader-chat-binding.dom.test.tsx src/components/legal-reader/web-decision-reader.citations.dom.test.tsx src/components/member-combobox.dom.test.tsx src/components/organization/member-role-controls.dom.test.tsx src/components/pdf/pdf-selection-toolbar.dom.test.tsx src/components/public-law-ask.dom.test.ts src/components/query-view-feedback.dom.test.tsx src/components/render-storm-canary.dom.test.tsx src/components/route-provider-scope/route-provider-scope.dom.test.tsx src/components/setup/download-step.dom.test.tsx src/components/toast-behaviour.dom.test.tsx src/components/workspaces/bulk-add-columns.dom.test.tsx src/components/workspaces/kanban/use-kanban-drop-targets.dom.test.tsx src/components/workspaces/parties-section.dom.test.tsx src/components/workspaces/tasks/due-date-display.dom.test.tsx src/components/workspaces/visibility-section.dom.test.tsx src/features/avt/evidence-list-empty-state.dom.test.tsx src/features/avt/use-review-text.dom.test.tsx src/features/case-law/components/case-viewer/analysis/current-section.dom.test.tsx src/features/case-law/components/case-viewer/decision-text.provisions.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace.dom.test.tsx src/features/case-law/components/case-viewer/reader-answer-language-picker.dom.test.tsx src/features/case-law/components/decision-language-menu.dom.test.tsx src/features/case-law/open-decision-match.dom.test.tsx src/features/chat/chat-saves-shown-ahead.dom.test.tsx src/features/chat/stream-chunk-commit-budget.dom.test.tsx src/features/chat/user-message-edit-session.dom.test.tsx src/features/desktop/desktop-action-gate.dom.test.tsx src/features/knowledge/leave-confirm-dialog.dom.test.tsx src/features/knowledge/playbook-editor/use-playbook-save-queue.dom.test.tsx src/features/law-search-history/law-search-history-open.dom.test.tsx src/features/library/components/library-section-text.dom.test.tsx src/features/organization/components/citation-style-select.dom.test.tsx src/features/sharepoint/sync/sharepoint-save-dialog.dom.test.tsx src/features/statutes/components/provision-version-menu.dom.test.tsx src/features/time-timers/global-timer-content.dom.test.tsx src/hooks/use-inline-rename.dom.test.tsx src/hooks/use-text-submission.dom.test.tsx src/i18n/feature-catalog.dom.test.tsx src/lib/account/presentation-prefs/provider.dom.test.tsx src/lib/analytics/web-hang/web-hang-detector.dom.test.tsx src/lib/desktop-bridge-local-proof.dom.test.ts src/lib/files/api-file-source.dom.test.tsx src/lib/folio-ui-components.dom.test.tsx src/lib/keep-key-press-local.dom.test.tsx src/lib/pdf/pdf-browser-unsupported.dom.test.tsx src/lib/preload-error-recovery.dom.test.ts src/lib/workspaces/create-workspace.dom.test.tsx src/lib/workspaces/mutations/workspace-members.dom.test.tsx src/lib/workspaces/use-resource-query.dom.test.tsx src/route-shell-professional-use.dom.test.tsx src/routes/-app-frame-session.model.dom.test.tsx src/routes/-organization-settings-route.dom.test.ts src/routes/-root-route.dom.test.tsx src/routes/_protected.admin/-admission.dom.test.tsx src/routes/_protected.chat/-components/chat-thread-page.dom.test.tsx src/routes/_protected.contacts/-components/contact-editing.dom.test.tsx src/routes/_protected.inbox/-inbox.pending.dom.test.tsx src/routes/_protected.settings/-components/account/personal-data-export-card.dom.test.tsx src/routes/_protected.settings/-organization.ai-billing-feature-gate.dom.test.tsx src/routes/_protected.settings/organization/-components/members-invitations.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/dictation-vocabulary-card.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/profile-card.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/verification-decision-model-card.dom.test.tsx src/routes/_protected.time_.report/-components/report-page.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/monthly-report-dialog.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/bottom-row.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/flows/run-launcher.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/overview-time-read.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-refusal.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-document-loader.dom.test.tsx src/routes/_protected.workspaces/-components/alphabet-index.dom.test.tsx src/routes/auth/-components/social-link-hint.dom.test.ts src/routes/knowledge/-components/blueprint-gallery-sheet.dom.test.tsx src/routes/knowledge/-components/library-create-replay.dom.test.tsx src/routes/knowledge/-components/template-languages-field.dom.test.tsx src/routes/knowledge/-components/use-submitted-value.dom.test.tsx src/routes/knowledge/-member/skill-build/skill-build-files.dom.test.tsx src/routes/law/-components/public-law-shell.dom.test.tsx src/routes/law/-statute-detail-member-load.dom.test.tsx src/routes/tools/-tool-not-found.dom.test.tsx src/testing/dom-network-guard.dom.test.tsx"}, {"name": "late 2", "slug": "late-2", "kind": "package", "package": "apps/web", "files": "src/boot/early-click-replay.dom.test.ts src/components/ai-prompt-input/ai-prompt-query-state.dom.test.tsx src/components/ai-suggestions/prompt-bar-attachments.dom.test.tsx src/components/app-sidebar-context-menu.dom.test.tsx src/components/auth/password-sign-in-option.dom.test.tsx src/components/billing/invoice-composer.dom.test.tsx src/components/billing/time-entry-narrative-field.dom.test.tsx src/components/breadcrumbs/breadcrumb-query-state.dom.test.tsx src/components/chat-composer-links.dom.test.ts src/components/chat/chat-activity-part.dom.test.tsx src/components/chat/chat-draft-attachment-chips.dom.test.tsx src/components/chat/chat-message-actions.dom.test.tsx src/components/chat/chat-render-error-boundary.dom.test.tsx src/components/chat/chat-step-summary.dom.test.tsx src/components/chat/chat-thread-messages-computer-wait.dom.test.tsx src/components/chat/chat-thread-messages-step-disclosure.dom.test.tsx src/components/chat/composer-query-consumption.dom.test.tsx src/components/chat/generated-files-card.dom.test.tsx src/components/chat/markdown-selection.dom.test.tsx src/components/chat/spawn-subagents-card.dom.test.tsx src/components/chat/use-chat-composer-models.dom.test.tsx src/components/contact-search.dom.test.tsx src/components/docx-preview-zoom.dom.test.tsx src/components/docx/docx-draft-suggestions.dom.test.tsx src/components/docx/use-docx-anonymization.dom.test.tsx src/components/docx/use-docx-open-timing.dom.test.tsx src/components/docx/use-shown-document.dom.test.tsx src/components/inbox/signal-actions.dom.test.ts src/components/inspector/current-file-field-sync.dom.test.tsx src/components/inspector/file-tab-panel.dom.test.tsx src/components/inspector/inspector-pdf-error-fallback.dom.test.tsx src/components/inspector/markdown-file-viewer.dom.test.tsx src/components/inspector/recovery-drafts.dom.test.tsx src/components/inspector/skill-history/skill-revision-comparison.dom.test.tsx src/components/inspector/use-file-full-view-navigation.dom.test.tsx src/components/legal-reader/annotations/annotation-toolbar-menus.dom.test.tsx src/components/legal-reader/annotations/selection-anchor.dom.test.tsx src/components/legal-reader/margin-notes.dom.test.tsx src/components/legal-reader/web-reader-presentation.dom.test.tsx src/components/member-pickers.dom.test.tsx src/components/page-escape.dom.test.ts src/components/pdf/versions-sidebar.dom.test.tsx src/components/public-law-table/public-law-pager.dom.test.tsx src/components/quick-entry-dialog.dom.test.tsx src/components/require-ai-key.dom.test.tsx src/components/saved-searches.dom.test.tsx src/components/sidebar-entity-row.dom.test.tsx src/components/translate-document-dialog.dom.test.tsx src/components/workspaces/cell-metadata-flags.dom.test.tsx src/components/workspaces/matter-color-picker.dom.test.tsx src/components/workspaces/source-verification-action.dom.test.tsx src/components/workspaces/tasks/item-type-select.dom.test.tsx src/features/avt/add-fact-form.dom.test.tsx src/features/avt/graph/verification-graph.dom.test.tsx src/features/avt/use-start-verification.dom.test.tsx src/features/case-law/components/case-viewer/analysis/use-lazy-decision-analysis.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace-display-panel.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace.logic.dom.test.tsx src/features/case-law/components/case-viewer/reader-answer-markdown.dom.test.tsx src/features/case-law/components/top-bar-citations.dom.test.tsx src/features/case-law/queries/decisions-pages.dom.test.tsx src/features/chat/components/proxy-chat-link.dom.test.tsx src/features/chat/thread-reader-state.dom.test.tsx src/features/correspondence/attachment-filing-notice.dom.test.tsx src/features/desktop/desktop-connection-card.dom.test.tsx src/features/knowledge/playbook-editor/playbook-editor-lifecycle.dom.test.tsx src/features/knowledge/public/tools/tool-markdown.dom.test.tsx src/features/law-search-history/law-search-history-query.dom.test.tsx src/features/library/components/library-selection-bar.dom.test.tsx src/features/sharepoint/sharepoint-access-warning-dialog.dom.test.tsx src/features/sharepoint/sync/use-sharepoint-push-after-publish.dom.test.tsx src/features/statutes/components/statute-page-search.dom.test.tsx src/features/time-timers/global-timer.dom.test.tsx src/hooks/use-latest-callback.dom.test.tsx src/hooks/use-time-billing-preview.dom.test.tsx src/i18n/legacy-preferences-migration.dom.test.tsx src/lib/account/session-document.dom.test.tsx src/lib/anonymize/use-chat-anonymization-layer.dom.test.tsx src/lib/desktop-bridge.dom.test.ts src/lib/files/api-file-source.same-origin.dom.test.tsx src/lib/idempotency/compound-create-callers.dom.test.tsx src/lib/knowledge/built-in-skills.dom.test.tsx src/lib/pdf/pdf-first-page-preview.dom.test.ts src/lib/time-zone-picker.dom.test.tsx src/lib/workspaces/delete-matter-queries.dom.test.tsx src/lib/workspaces/overview-resource-refresh.dom.test.tsx src/lib/workspaces/use-workspace-view-params.dom.test.tsx src/route-shell-providers-legacy.dom.test.tsx src/routes/-app-frame-transition.dom.test.tsx src/routes/-protected-app/-components/chat-menu-content.dom.test.tsx src/routes/-route-pending-view.dom.test.tsx src/routes/_protected.admin/-redirect-targets.dom.test.tsx src/routes/_protected.chat/-components/chat-turn-announcer.dom.test.tsx src/routes/_protected.contacts/-components/contact-name-link.dom.test.tsx src/routes/_protected.settings/-account.beta.page.dom.test.tsx src/routes/_protected.settings/-components/account/security/sign-in-review-card.dom.test.tsx src/routes/_protected.settings/-organization.audit-logs.dom.test.tsx src/routes/_protected.settings/organization/-components/native-tools-list.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/document-types-card.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/settings-saves.dom.test.tsx src/routes/_protected.settings/organization/-components/sso/editable-settings.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-$viewId.route.pending.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader.dom.test.ts src/routes/_protected.workspaces/$workspaceId/-components/calendar/current-time-indicator.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/permission-gate.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-tracker.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop.dom.test.tsx src/routes/_protected.workspaces/-components/client-group-header.dom.test.tsx src/routes/auth/-components/social-recovery-panel.dom.test.tsx src/routes/knowledge/-components/catalogue/add-mcp-server-sheet.dom.test.tsx src/routes/knowledge/-components/skill-blind-tests/skill-blind-tests.dom.test.tsx src/routes/knowledge/-components/template-studio-edits.dom.test.tsx src/routes/knowledge/-components/use-text-field-save.dom.test.tsx src/routes/knowledge/-member/styles.page.dom.test.tsx src/routes/law/-law-coverage/coverage-page.dom.test.tsx src/routes/law/cases/-case-law-filter-notice.dom.test.tsx src/security/content-security-policy-stream.dom.test.tsx src/testing/network-globals-guard.dom.test.ts"}, {"name": "late 3", "slug": "late-3", "kind": "package", "package": "apps/web", "files": "src/components/action-admission-outcome.dom.test.tsx src/components/ai-rewrite-control.dom.test.tsx src/components/ai-suggestions/review-change-apply.dom.test.tsx src/components/app-sidebar-groups.dom.test.tsx src/components/auth/sign-in-dialog.dom.test.tsx src/components/billing/invoice-pdf-download-button.dom.test.tsx src/components/billing/time-entry-rate-access.dom.test.tsx src/components/breadcrumbs/chat-breadcrumb.dom.test.tsx src/components/chat-input-surface.logic.dom.test.ts src/components/chat/chat-answer-footer.dom.test.tsx src/components/chat/chat-draft-text.dom.test.ts src/components/chat/chat-model-selector.dom.test.tsx src/components/chat/chat-request-error.dom.test.tsx src/components/chat/chat-surfaces.dom.test.tsx src/components/chat/chat-thread-messages-empty-message.dom.test.tsx src/components/chat/chat-thread-messages-subagent.dom.test.tsx src/components/chat/composer-query-results.dom.test.tsx src/components/chat/legal-citation-link.dom.test.tsx src/components/chat/mcp-app-bridge-host-context.dom.test.ts src/components/chat/streamdown-mention-link.dom.test.tsx src/components/chat/use-tool-call-timing.dom.test.tsx src/components/context-menu-target.dom.test.ts src/components/docx/app-docx-editor.dom.test.tsx src/components/docx/docx-edit-surface.dom.test.tsx src/components/docx/use-docx-block-scroll.dom.test.tsx src/components/docx/use-docx-outline-depth.dom.test.tsx src/components/docx/use-sync-docx-suggestions.dom.test.tsx src/components/inbox/signal-card.dom.test.tsx src/components/inspector/docked-composer-focus.dom.test.tsx src/components/inspector/hidden-text-section.dom.test.tsx src/components/inspector/inspector-rail-flash.dom.test.tsx src/components/inspector/pane-width-storage.dom.test.tsx src/components/inspector/review-export-menu.dom.test.tsx src/components/inspector/skill-history/use-skill-history-actions.dom.test.tsx src/components/inspector/use-file-tab-rename.dom.test.tsx src/components/legal-reader/annotations/annotation-toolbar.dom.test.tsx src/components/legal-reader/citation-copy-options.dom.test.tsx src/components/legal-reader/reader-ai-label.dom.test.tsx src/components/letterhead/letterhead.dom.test.tsx src/components/menu-row-touch-size.dom.test.tsx src/components/pdf/annotations/document-marks.dom.test.tsx src/components/pending-approvals-nav-badge.dom.test.tsx src/components/public-law-table/public-law-table-empty.dom.test.tsx src/components/references/citation-chip.dom.test.tsx src/components/route-components.dom.test.tsx src/components/search-chat-preview.dom.test.tsx src/components/sidebar-user-menu.dom.test.tsx src/components/use-quick-entry-matter.dom.test.tsx src/components/workspaces/copy-to-matter-dialog.dom.test.tsx src/components/workspaces/matter-combobox.dom.test.tsx src/components/workspaces/table/mobile-table-orientation-gate.pending.dom.test.tsx src/components/workspaces/tasks/task-detail-panel.dom.test.tsx src/features/avt/anchor-facts-panel.dom.test.tsx src/features/avt/original-docx-paint.dom.test.ts src/features/avt/verification-view.dom.test.tsx src/features/case-law/components/case-viewer/decision-citation-box.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace-member-load.dom.test.tsx src/features/case-law/components/case-viewer/margin-citation-filter.dom.test.tsx src/features/case-law/components/case-viewer/reader-answer-navigation.dom.test.tsx src/features/case-law/components/top-bar-country.dom.test.tsx src/features/case-law/use-provision-placement-telemetry.dom.test.tsx src/features/chat/components/suggested-followups.dom.test.tsx src/features/chat/thread-shares/chat-thread-leave.dom.test.tsx src/features/correspondence/certified-email/certified-email-envelope.dom.test.tsx src/features/desktop/desktop-handoff-failure-toast.dom.test.tsx src/features/knowledge/playbook-editor/playbook-editor-page-leave.dom.test.tsx src/features/knowledge/skill-changes/skill-draft-review.dom.test.tsx src/features/library/components/book-copy-menu.dom.test.tsx src/features/library/use-edition-upload.dom.test.tsx src/features/sharepoint/sharepoint-first-use-import.dom.test.tsx src/features/statutes/components/citing-decision-item.dom.test.tsx src/features/statutes/components/statute-panel-notice.dom.test.tsx src/hooks/settle-open-work.dom.test.tsx src/hooks/use-reader-provision-mode.dom.test.tsx src/hooks/use-time-passed.dom.test.tsx src/i18n/provider.dom.test.tsx src/lib/analytics/posthog-sdk.dom.test.ts src/lib/anonymize/use-chat-anonymize.dom.test.tsx src/lib/dom-dataset.dom.test.ts src/lib/files/upload-entity-version.dom.test.tsx src/lib/idempotency/non-replay-callers.dom.test.tsx src/lib/mcp-oauth-channel.dom.test.tsx src/lib/pdf/pdf-viewport.dom.test.tsx src/lib/use-effective-shortcuts.dom.test.tsx src/lib/workspaces/dialog-return-focus.dom.test.tsx src/lib/workspaces/task-create-budget.dom.test.tsx src/lib/workspaces/workspace-refetch-budget.dom.test.tsx src/route-shell-providers.dom.test.tsx src/routes/-consent-refresh.dom.test.tsx src/routes/-protected-app/-components/exact-duplicate-upload-dialog.dom.test.tsx src/routes/-text-selection-drag-guard.dom.test.ts src/routes/_protected.chat/-components/chat-background-tasks.dom.test.tsx src/routes/_protected.chat/-components/new-chat-run-on.dom.test.tsx src/routes/_protected.contacts/-components/contact-row-actions.dom.test.tsx src/routes/_protected.settings/-account.profile.page.dom.test.tsx src/routes/_protected.settings/-components/account/sign-in-methods.dom.test.tsx src/routes/_protected.settings/-organization.connections.page.dom.test.tsx src/routes/_protected.settings/organization/-components/organization-danger-zone.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/sharepoint-card.dom.test.tsx src/routes/_protected.settings/organization/-components/sso/sso-active.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-details-sheet.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payment-replay.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/correspondence-drops.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-cells.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-hooks/use-view-column-layout.dom.test.tsx src/routes/_protected.workspaces/-hooks/use-matter-client-drop.dom.test.tsx src/routes/auth/-components/sso-organization-screens.dom.test.tsx src/routes/knowledge/-components/clause-detail.dom.test.tsx src/routes/knowledge/-components/skill-editor.dom.test.tsx src/routes/knowledge/-components/template-studio-fields.dom.test.tsx src/routes/knowledge/-member/clauses.page.dom.test.tsx src/routes/law/$country/courts/-court-browse-loader.dom.test.tsx src/routes/law/-law-home/law-database-status.dom.test.tsx src/routes/law/cases/-case-law-results-feedback.dom.test.tsx src/ssr-dehydration.dom.test.tsx src/testing/render-census-hook.dom.test.tsx"}, {"name": "late 4", "slug": "late-4", "kind": "package", "package": "apps/web", "files": "src/components/ai-actions-on-computer.dom.test.tsx src/components/ai-suggestions/accepted-suggestion.dom.test.tsx src/components/ai-suggestions/use-folio-document-blocks.dom.test.tsx src/components/auth/email-code-sign-in.dom.test.tsx src/components/auth/sign-in-query-state.dom.test.tsx src/components/billing/manual-time-entry-form.dom.test.tsx src/components/billing/time-suggestion-row.dom.test.tsx src/components/breadcrumbs/query-content.dom.test.tsx src/components/chat-long-paste-composer.dom.test.tsx src/components/chat/chat-citation-text.dom.test.tsx src/components/chat/chat-encrypted-refusal.dom.test.tsx src/components/chat/chat-open-desktop.dom.test.tsx src/components/chat/chat-rich-message-part.dom.test.tsx src/components/chat/chat-table-chart.dom.test.tsx src/components/chat/chat-thread-messages-failed-step.dom.test.tsx src/components/chat/chat-transcript-copy.dom.test.tsx src/components/chat/composer-submenu-search.dom.test.tsx src/components/chat/linked-citation-check.dom.test.tsx src/components/chat/needs-matter-card.dom.test.tsx src/components/chat/tool-approval-card.dom.test.tsx src/components/chat/user-message-edit.dom.test.tsx src/components/copy-control.dom.test.tsx src/components/docx/citation-check/citation-check-in-editor.dom.test.tsx src/components/docx/docx-editor-fit-transition.dom.test.tsx src/components/docx/use-docx-checkpoint-autosave.dom.test.tsx src/components/docx/use-docx-selection-menu.dom.test.tsx src/components/ended-matter-outside-views.dom.test.tsx src/components/inline-edit.dom.test.tsx src/components/inspector/document-citations.dom.test.tsx src/components/inspector/inspector-chat-navigation.dom.test.tsx src/components/inspector/inspector-tab-header.dom.test.tsx src/components/inspector/panel-tab-routes.dom.test.tsx src/components/inspector/similar-documents-section.dom.test.tsx src/components/inspector/skill-resource-panel.dom.test.tsx src/components/inspector/use-inspector-tab-persistence.dom.test.tsx src/components/legal-reader/annotations/orphaned-annotations-notice.dom.test.tsx src/components/legal-reader/cited-decision-card.dom.test.tsx src/components/legal-reader/reader-breadcrumb.dom.test.tsx src/components/matter-ref.dom.test.tsx src/components/name-length-limit.dom.test.tsx src/components/pdf/page-organizer-crop.dom.test.tsx src/components/provider-diagnostic-content.dom.test.tsx src/components/public-law-table/public-law-table-selection.dom.test.tsx src/components/references/decision-citation-chip.dom.test.tsx src/components/route-components.logic.dom.test.ts src/components/search-dialog.dom.test.tsx src/components/sidebar/sidebar-presentation.dom.test.ts src/components/versions/version-list.dom.test.tsx src/components/workspaces/create-property.dom.test.tsx src/components/workspaces/matter-duplicate.dom.test.tsx src/components/workspaces/table/select-row-content.dom.test.tsx src/components/workspaces/tasks/task-name-field.dom.test.tsx src/features/avt/claim-comments.dom.test.tsx src/features/avt/paragraph-scope.dom.test.tsx src/features/case-law/citation-check/citation-check-card.dom.test.tsx src/features/case-law/components/case-viewer/decision-comment-edit.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace-notices.dom.test.tsx src/features/case-law/components/case-viewer/paragraph-reference.dom.test.tsx src/features/case-law/components/case-viewer/use-decision-provision-anchors.dom.test.tsx src/features/case-law/decision-columns.dom.test.tsx src/features/chat/answer-edit/answer-edit-panel.dom.test.tsx src/features/chat/hooks/use-queued-chat-send.dom.test.tsx src/features/chat/thread-shares/chat-thread-share-button.dom.test.tsx src/features/correspondence/court-portal/delivery.dom.test.tsx src/features/inbox/components/law-change.dom.test.tsx src/features/knowledge/playbook-editor/playbook-pane-parking.dom.test.tsx src/features/knowledge/views/intelligence-library.dom.test.tsx src/features/library/components/contributors-field.dom.test.tsx src/features/library/use-library-selection.dom.test.tsx src/features/sharepoint/sharepoint-import-dialog.dom.test.tsx src/features/statutes/components/provision-citing-decisions.dom.test.tsx src/features/statutes/components/statute-version-changes.dom.test.tsx src/hooks/use-box-drag.dom.test.tsx src/hooks/use-sign-out.dom.test.tsx src/hooks/use-unsaved-work.dom.test.tsx src/lib/account/held-page-leave.dom.test.tsx src/lib/analytics/root-caught-error.dom.test.tsx src/lib/app-query-client.dom.test.ts src/lib/drag-and-drop/element-registration.dom.test.tsx src/lib/files/uploads-before-session-change.dom.test.tsx src/lib/idempotency/use-idempotent-mutation.dom.test.tsx src/lib/organization/feature-access/capability-actions.dom.test.tsx src/lib/persisted-state/registry.dom.test.ts src/lib/use-query-view-error.dom.test.tsx src/lib/workspaces/mutations/entities.dom.test.tsx src/lib/workspaces/use-matter-access.dom.test.tsx src/route-search-totality.dom.test.tsx src/router-redirect-context.dom.test.tsx src/routes/-frame-pending-view-markup.dom.test.tsx src/routes/-protected-app/-components/payment-retry-banner.dom.test.tsx src/routes/-time-billing-route-gates.dom.test.tsx src/routes/_protected.chat/-components/chat-history-page.dom.test.tsx src/routes/_protected.chat/-components/organization-setup-nudge.dom.test.tsx src/routes/_protected.contacts/-components/import-undo.dom.test.tsx src/routes/_protected.settings/-components/account/connections/browser-sites-group.dom.test.tsx src/routes/_protected.settings/-components/account/two-factor-card.dom.test.tsx src/routes/_protected.settings/-organization.members.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/ai-config-navigation.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/knowhow-groups.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/slug-card.dom.test.tsx src/routes/_protected.settings/organization/-components/sso/sso-provider-picker.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-today-marker.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/time-entry-form.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/list-item-activity-label.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout.pending.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/view-switcher-reorder.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-lists.page.dom.test.tsx src/routes/_protected.workspaces/-matters-page.dom.test.tsx src/routes/auth/-invitation-view.dom.test.tsx src/routes/knowledge/-components/clause-language-field.dom.test.tsx src/routes/knowledge/-components/skill-file-tree.dom.test.tsx src/routes/knowledge/-components/template-tags-dialog.dom.test.tsx src/routes/knowledge/-member/document-design-library.dom.test.tsx src/routes/law/-case-detail-inspector-seed.dom.test.tsx src/routes/law/-law-home/law-entry-box.dom.test.tsx src/routes/law/cases/-case-law-selection.dom.test.tsx src/ssr-error-serialization.dom.test.tsx"}, {"name": "late 5", "slug": "late-5", "kind": "package", "package": "apps/web", "files": "src/components/ai-elements/answer-table.dom.test.tsx src/components/ai-suggestions/chat-thread-card.dom.test.tsx src/components/ai-suggestions/use-review-actions.dom.test.tsx src/components/auth/handoff-confirmation-panel.dom.test.tsx src/components/auth/sso-sign-in.dom.test.tsx src/components/billing/matter-billing-saves.dom.test.tsx src/components/billing/week-navigator.dom.test.tsx src/components/browser-update-notice.dom.test.tsx src/components/chat/anonymization-preview.dom.test.tsx src/components/chat/chat-composer-action-button.dom.test.tsx src/components/chat/chat-image-attachment.dom.test.tsx src/components/chat/chat-queue.dom.test.tsx src/components/chat/chat-rich-message-part.storage-link.dom.test.tsx src/components/chat/chat-thread-citation-check.dom.test.tsx src/components/chat/chat-thread-messages-follow-ups.dom.test.tsx src/components/chat/chat-turn-duration.dom.test.tsx src/components/chat/connect-connector-card.dom.test.tsx src/components/chat/local-browser-site.dom.test.tsx src/components/chat/recorded-conversations.dom.test.tsx src/components/chat/tool-call-card.dom.test.tsx src/components/chat/user-message-edit.roundtrip.dom.test.ts src/components/create-organization-dialog.dom.test.tsx src/components/docx/citation-check/use-docx-citation-check.dom.test.tsx src/components/docx/docx-loading-shell.dom.test.tsx src/components/docx/use-docx-edit-opening.dom.test.tsx src/components/docx/use-docx-session-finish.dom.test.tsx src/components/entity-views/entity-view-toolbar-overflow.dom.test.tsx src/components/inspector/anonymization-facet.dom.test.tsx src/components/inspector/document-properties-section.dom.test.tsx src/components/inspector/inspector-find.dom.test.tsx src/components/inspector/inspector-tab-switcher.dom.test.tsx src/components/inspector/pdf-sign-action.owner.dom.test.tsx src/components/inspector/skill-history/proposal-panel.dom.test.tsx src/components/inspector/transcribe-recording.dom.test.tsx src/components/inspector/use-pane-width.dom.test.tsx src/components/legal-reader/annotations/reader-annotation-undo.dom.test.tsx src/components/legal-reader/collection-attribution/web-collection-attribution.dom.test.tsx src/components/legal-reader/reference-peek.dom.test.tsx src/components/matter-run-marks.dom.test.tsx src/components/notification-bell.dom.test.tsx src/components/pdf/page-organizer-sign.dom.test.tsx src/components/provision-version-basis.dom.test.tsx src/components/public-law-table/use-public-law-table-layout.dom.test.tsx src/components/references/reference-activation.dom.test.tsx src/components/route-document-title.dom.test.tsx src/components/selection-toolbar-actions.dom.test.tsx src/components/templates/use-template-fill-schema.dom.test.tsx src/components/viewer/recoverable-viewer-boundary.dom.test.tsx src/components/workspaces/editable-field.dom.test.tsx src/components/workspaces/matter-metadata-sheet.dom.test.tsx src/components/workspaces/table/use-table-state.dom.test.tsx src/components/workspaces/tasks/task-status-menu.dom.test.tsx src/features/avt/document-verification-status.dom.test.tsx src/features/avt/run-carry-over.dom.test.tsx src/features/case-law/components/case-law-results-summary.dom.test.tsx src/features/case-law/components/case-viewer/decision-paragraph-landing.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace-reader-answers.dom.test.tsx src/features/case-law/components/case-viewer/provisions-cited.dom.test.tsx src/features/case-law/components/case-viewer/use-reader-answers.dom.test.tsx src/features/case-law/decision-filter-facets.dom.test.tsx src/features/chat/answer-edit/answer-format-panel.dom.test.tsx src/features/chat/lib/start-new-thread-command-handoff.dom.test.ts src/features/chat/thread-shares/chat-thread-share-dialog.dom.test.tsx src/features/correspondence/data-box-envelope.dom.test.tsx src/features/inbox/components/signal-inspector-view.dom.test.tsx src/features/knowledge/playbook-editor/position-settings.dom.test.tsx src/features/knowledge/views/playbooks/playbooks-search.dom.test.tsx src/features/library/components/library-import-staging-dialog.dom.test.tsx src/features/my-week/my-week.dom.test.tsx src/features/sharepoint/sync/sharepoint-conflict-dialog.dom.test.tsx src/features/statutes/components/provision-history.dom.test.tsx src/features/style-sets/style-set-editor-dialog.dom.test.tsx src/hooks/use-client-auth-status.dom.test.tsx src/hooks/use-single-flight.dom.test.tsx src/i18n/client-document-presentation-boot.dom.test.tsx src/lib/account/mcp-handoff.dom.test.tsx src/lib/analytics/web-hang/client-bootstrap-crypto.dom.test.tsx src/lib/auth-client.dom.test.ts src/lib/errors/page-held.dom.test.tsx src/lib/files/use-entity-version-upload.dom.test.tsx src/lib/idempotency/use-idempotent-submit.dom.test.tsx src/lib/pdf/darkline-viewer.dom.test.ts src/lib/platform/reveal-disclosures.dom.test.tsx src/lib/user-events-sse.dom.test.tsx src/lib/workspaces/mutations/folder-create-intent.dom.test.tsx src/lib/workspaces/use-quick-entry-hotkey.dom.test.tsx src/route-shell-chat-composer.dom.test.tsx src/routes/-app-frame-bridge.dom.test.tsx src/routes/-invoice-link.dom.test.tsx src/routes/-protected-guard.dom.test.ts src/routes/-unsubscribe.page.dom.test.tsx src/routes/_protected.chat/-components/chat-landing-skill-rows.dom.test.tsx src/routes/_protected.contacts/-components/bulk-delete.dom.test.tsx src/routes/_protected.contacts/-components/person-details-fields.dom.test.tsx src/routes/_protected.settings/-components/account/connections/sharepoint-group.dom.test.tsx src/routes/_protected.settings/-components/settings-shell/settings-shell.dom.test.tsx src/routes/_protected.settings/-organization.role-read.dom.test.ts src/routes/_protected.settings/organization/-components/organization/ai-provider-rows.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/matter-numbering-card.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/time-policy-card.dom.test.tsx src/routes/_protected.settings/organization/-components/sso/sso-setup-wizard.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-write-guard.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/time-suggestions-lane.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.pending.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/list-source-action.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/view-switcher.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/invoices/-$invoiceId.dom.test.tsx src/routes/_protected.workspaces/-matters.pending.dom.test.tsx src/routes/auth/-professional-use.dom.test.tsx src/routes/knowledge/-components/clause-publication.dom.test.tsx src/routes/knowledge/-components/template-guidance-dialog.dom.test.tsx src/routes/knowledge/-components/template-writes.dom.test.tsx src/routes/knowledge/-member/library.page.dom.test.tsx src/routes/law/-components/public-law-hub.dom.test.tsx src/routes/law/-law-home/law-home.page.dom.test.tsx src/routes/law/cases/-case-search-navigation.dom.test.tsx src/ssr-query-dehydration.dom.test.tsx"}, {"name": "late 6", "slug": "late-6", "kind": "package", "package": "apps/web", "files": "src/components/ai-elements/message-fallback.dom.test.tsx src/components/ai-suggestions/file-chat-overlay-boundary.dom.test.tsx src/components/ai-suggestions/use-review-start-mode.dom.test.tsx src/components/auth/last-used-sign-in.dom.test.tsx src/components/billing/billing-arrangement-editor.dom.test.tsx src/components/billing/saved-time-narratives.dom.test.tsx src/components/blocking-form.dom.test.tsx src/components/catalogue/catalogue-badges.dom.test.tsx src/components/chat/ask-user-card.dom.test.tsx src/components/chat/chat-context-meter.dom.test.tsx src/components/chat/chat-link.dom.test.tsx src/components/chat/chat-ran-on-model.dom.test.tsx src/components/chat/chat-run-target-menu.dom.test.tsx src/components/chat/chat-thread-decision.dom.test.tsx src/components/chat/chat-thread-messages-markdown.dom.test.tsx src/components/chat/chat-turn-status.dom.test.tsx src/components/chat/docked-chat-stack.dom.test.tsx src/components/chat/local-run-limit-reminder.dom.test.tsx src/components/chat/request-secret-card.dom.test.tsx src/components/chat/tool-call-code-block.dom.test.tsx src/components/chip-scale.dom.test.tsx src/components/date-picker-popover.dom.test.tsx src/components/docx/docx-document-comments.dom.test.tsx src/components/docx/docx-suggestions-query-status.dom.test.tsx src/components/docx/use-docx-edit-session.dom.test.tsx src/components/docx/use-editable-document.dom.test.tsx src/components/file-thumbnail.dom.test.tsx src/components/inspector/anonymize-pdf.dom.test.tsx src/components/inspector/email-filing-notice.dom.test.tsx src/components/inspector/inspector-find.perf.dom.test.tsx src/components/inspector/inspector-title.dom.test.tsx src/components/inspector/pdf-sign-placement.dom.test.tsx src/components/inspector/skill-history/skill-note-editor.dom.test.tsx src/components/inspector/use-close-ended-matter-tabs.dom.test.tsx src/components/legal-citation-search.dom.test.ts src/components/legal-reader/annotations/reader-copy-menu.dom.test.tsx src/components/legal-reader/legal-reader-ai-chat.dom.test.tsx src/components/legal-reader/text-gap-reading.dom.test.tsx src/components/mcp-reconnect-button.dom.test.tsx src/components/organization/invite-member-dialog.dom.test.tsx src/components/pdf/pdf-selection-actions.dom.test.tsx src/components/proxied-icon.dom.test.tsx src/components/public-workspace-shell-member-load.dom.test.tsx src/components/registry-credential-setup.dom.test.tsx src/components/route-error-retry.dom.test.tsx src/components/selection-toolbar.logic.dom.test.ts src/components/theme-color.dom.test.tsx src/components/workspaces/ai-column-run-controls.dom.test.tsx src/components/workspaces/hooks/use-sync-justifications.dom.test.tsx src/components/workspaces/members-section.dom.test.tsx src/components/workspaces/table/workspace-table/workspace-table-layout-reads.dom.test.tsx src/components/workspaces/use-new-matter-visibility.dom.test.tsx src/features/avt/document-verifications.dom.test.tsx src/features/avt/use-claim-gap-actions.dom.test.tsx src/features/case-law/components/case-viewer/analysis/ai-headnotes.dom.test.tsx src/features/case-law/components/case-viewer/decision-reader-toggles.dom.test.tsx src/features/case-law/components/case-viewer/decision-workspace-reading-position.dom.test.tsx src/features/case-law/components/case-viewer/reader-answer-card.dom.test.tsx src/features/case-law/components/decision-filter-popover.dom.test.tsx src/features/case-law/decision-order.dom.test.tsx src/features/chat/answer-edit/answer-revision-history.dom.test.tsx src/features/chat/source-chips.dom.test.tsx src/features/chat/use-chat-turn-notifications.dom.test.tsx src/features/correspondence/edoreczenia.dom.test.tsx src/features/knowledge/knowledge-audience.dom.test.tsx src/features/knowledge/playbook-editor/position-sources-row.dom.test.tsx src/features/law-search-history/law-history-hydration.dom.test.tsx src/features/library/components/library-reading-canvas.dom.test.tsx src/features/my-week/use-my-week-actions.dom.test.tsx src/features/sharepoint/sync/sharepoint-link-status.dom.test.tsx src/features/statutes/components/provision-version-context.dom.test.tsx src/features/time-review/time-approvals-page.dom.test.tsx src/hooks/use-external-file-drop.dom.test.tsx src/hooks/use-stick-to-bottom.dom.test.tsx src/i18n/document-presentation.dom.test.tsx src/lib/account/owner-scoped-state.dom.test.tsx src/lib/analytics/web-hang/client-bootstrap.dom.test.tsx src/lib/contacts/mutations.dom.test.tsx src/lib/errors/session-expired.dom.test.tsx src/lib/folio-outline-rail.dom.test.tsx src/lib/idempotency/workflow-create-exclusions.dom.test.tsx src/lib/pdf/page-editor/clean-scan-run.dom.test.tsx src/lib/platform/schedule-idle.dom.test.tsx src/lib/workspace-sse.dom.test.tsx src/lib/workspaces/mutations/upload-failure-toast.dom.test.tsx src/lib/workspaces/use-resource-mutation.dom.test.tsx src/route-shell-law-hosts.dom.test.tsx src/routes/-app-frame-session.dom.test.tsx src/routes/-legal-lists-route-gates.dom.test.tsx src/routes/-root-pending.dom.test.tsx src/routes/-upload-unload-guard.dom.test.tsx src/routes/_protected.chat/-components/chat-thread-file-drop.dom.test.tsx src/routes/_protected.contacts/-components/client-invoice-composer.dom.test.tsx src/routes/_protected.contacts/-contacts-page.dom.test.tsx src/routes/_protected.settings/-components/account/memory/memory-row.dom.test.tsx src/routes/_protected.settings/-components/settings-shell/settings-shell.pending.dom.test.tsx src/routes/_protected.settings/organization/-components/audit-change-details.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/data-boxes-card.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/member-billing-access-cell.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/use-billing-draft-snapshot.dom.test.ts src/routes/_protected.settings/organization/-hooks/use-settings-mutation.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/matter-approval-view.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/billing/undated-draft-replay.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/flows/run-detail.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/metadata-cells.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-history.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending.dom.test.tsx src/routes/_protected.workspaces/$workspaceId/invoices/-new.page.dom.test.tsx src/routes/auth/-components/dev-quick-start-button.dom.test.tsx src/routes/auth/-two-factor.pending.dom.test.tsx src/routes/knowledge/-components/flow-editor.dom.test.tsx src/routes/knowledge/-components/template-guidance-fields.dom.test.tsx src/routes/knowledge/-components/use-clause-body-save.dom.test.tsx src/routes/knowledge/-member/member-templates-page.dom.test.tsx src/routes/law/-components/public-law-inspector-persistence.dom.test.tsx src/routes/law/-law-home/law-recent.dom.test.tsx src/routes/onboarding/-components/onboarding-refresh.dom.test.tsx src/ssr-response-stream.dom.test.tsx"}]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ matrix.services && 1 || 0 }}
           persist-credentials: false
+          submodules: true
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: false
           bun-version-file: "package.json"
 
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: |
-          cp apps/api/.env.example apps/api/.env
-          cp apps/web/.env.example apps/web/.env
-
-      - name: Build production web
-        env:
-          VITE_FEATURE_INBOX: "true"
-          VITE_PUBLIC_LAW_ENABLED: "true"
-          VITE_PUBLIC_TOOLS_ENABLED: "true"
-          VITE_WORKFLOWS_ENABLED: "true"
-        run: bun --filter @stll/web build
-
-      - name: Start docker stack and API server
-        id: e2e-stack
-        uses: ./.github/actions/setup-e2e-stack
-
-      - name: Login to GitHub Container Registry for browser images
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        continue-on-error: true
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Playwright Chromium
-        timeout-minutes: 10
-        if: steps.e2e-stack.outcome == 'success'
-        uses: ./.github/actions/setup-playwright
-
-      - name: Start production web server
-        if: steps.e2e-stack.outcome == 'success'
-        run: |
-          cd apps/web
-          NODE_ENV=production PORT=3000 nohup bun dist/runtime.js > /tmp/web-workspace-replay.log 2>&1 &
-          echo $! > /tmp/web-workspace-replay.pid
-
-      - name: Wait for production web server
-        id: web-ready
-        if: steps.e2e-stack.outcome == 'success'
-        run: |
-          for i in {1..60}; do
-            if curl --connect-timeout 2 --max-time 5 -sf http://localhost:3000/health > /dev/null 2>&1; then
-              echo "Production web up after ${i}s"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::Production web never came up"
-          tail -200 /tmp/web-workspace-replay.log || true
-          exit 1
-
-      - name: Configure flaky-test quarantine
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Explore workspace interactions
-        id: workspace-exploration
-        timeout-minutes: 15
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
-        env:
-          E2E_SOAK_SEED: ${{ github.run_id }}
-          E2E_SOAK_STEPS: "200"
-        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:soak
-
-      - name: Add replay instructions
-        if: failure() && steps.workspace-exploration.outcome == 'failure'
-        run: |
-          {
-            echo "## Workspace replay failure"
-            echo
-            echo "Download the workspace replay artifact, then run:"
-            echo
-            echo "\`E2E_SOAK_REPLAY=/absolute/path/to/workspace-replay.json bun --filter @stll/web test:e2e:soak\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload replay diagnostics
-        if: failure() && steps.workspace-exploration.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-workspace-replay-${{ github.run_id }}
-          path: apps/web/e2e/test-results/workspace-soak/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Check that jobs start after their writes commit
-        timeout-minutes: 1
-        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
-        run: bash scripts/ci/guard-committed-side-effects.sh
-
-      - name: Upload server logs
-        if: failure() && steps.e2e-stack.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-workspace-replay-server-logs-${{ github.run_id }}
-          path: |
-            /tmp/api.log
-            /tmp/web-workspace-replay.log
-          if-no-files-found: warn
-          retention-days: 14
-
-  full-test-plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      packages: read
-    outputs:
-      postgres: ${{ steps.images.outputs.postgres }}
-      valkey: ${{ steps.images.outputs.valkey }}
-      matrix: ${{ steps.plan.outputs.ci_tests_matrix }}
-      postgres_shards: ${{ steps.postgres-plan.outputs.postgres_shards }}
-      api-shards: ${{ steps.plan.outputs.api_test_shards }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Plan full test shards
-        id: plan
-        run: bun scripts/api-test-shard-plan.ts >> "$GITHUB_OUTPUT"
-
-      - name: Plan full Postgres suite
-        id: postgres-plan
-        run: bun scripts/ci-postgres-shard-plan.ts
-
-      - name: Login to GitHub Container Registry
+      - name: Log in to the test service registry
         id: registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        if: matrix.services
+        timeout-minutes: 2
         continue-on-error: true
         uses: ./.github/actions/docker-login
         with:
@@ -234,210 +59,22 @@ jobs:
 
       - name: Resolve available image sources
         id: images
+        if: matrix.services
         env:
-          CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && steps.registry.outcome == 'success' }}
+          CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
         run: bun scripts/ci-service-images.ts --resolve >> "$GITHUB_OUTPUT"
 
-      - name: Log out of GitHub Container Registry
-        if: always()
-        run: docker logout ghcr.io
-
-  full-test:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.full-test-plan.outputs.matrix) }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The same history the pull request shards check out.
-          fetch-depth: 0
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          # .npmrc references NPM_TOKEN, but this workflow can be manually
-          # dispatched on a branch ref. Do not expose the real token to
-          # branch-controlled install scripts.
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: |
-          cd ./apps/api
-          cp .env.example .env
-          cd ../web
-          cp .env.example .env
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Full test suite
-        env:
-          API_TEST_SHARD_COUNT: ${{ needs.full-test-plan.outputs.api-shards }}
-          SHARD: ${{ matrix.shard }}
-          TURBO_FORCE: "true"
-        run: |
-          read -r -a shard_args <<<"$(bun scripts/test-shards.ts --filters "$SHARD")"
-          API_TEST_SHARD=$(bun scripts/test-shards.ts --api-shard "$SHARD")
-          export API_TEST_SHARD
-          bun run test -- --concurrency=2 "${shard_args[@]}"
-
-  # The production client build is the remaining browser-CI setup hotspot.
-  # Profile it nightly rather than taxing every PR; retain TanStack Start's
-  # import-protection boundary and collect evidence for upgrades or upstream
-  # performance fixes.
-  web-build-profile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: cp apps/web/.env.example apps/web/.env
-
-      - name: Profile production web build
-        env:
-          TSR_IMPORT_PROTECTION_PERF: "1"
-          TSR_IMPORT_PROTECTION_PERF_FILE: ${{ github.workspace }}/web-build-profile/import-protection.json
-        run: |
-          set -o pipefail
-          profile_dir=web-build-profile
-          mkdir -p "$profile_dir"
-          started_at=$SECONDS
-          set +e
-          bun --filter @stll/web build 2>&1 | tee "$profile_dir/vite.log"
-          build_status=${PIPESTATUS[0]}
-          set -e
-          build_seconds=$((SECONDS - started_at))
-          {
-            echo "## Nightly web build profile"
-            echo
-            echo "| Metric | Value |"
-            echo "| --- | ---: |"
-            echo "| Build wall time | ${build_seconds}s |"
-            if [[ -f "$profile_dir/import-protection.json" ]]; then
-              jq -r '
-                "| Import-protection resolve calls | \(.counters["resolveId.calls"] // 0) |",
-                "| Import-protection transforms | \(.counters["transform.calls"] // 0) |",
-                "| Internal resolver calls | \(.counters["thisResolve.calls"] // 0) |",
-                "| Slowest internal resolve | \(.timings.thisResolve.maxMs // 0)ms |"
-              ' "$profile_dir/import-protection.json"
-            fi
-          } | tee "$profile_dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
-          exit "$build_status"
-
-      - name: Upload build profile
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-web-build-profile
-          path: web-build-profile/
-          if-no-files-found: error
-          retention-days: 30
-
-  # Marketing captures run on PRs that touch the captured surfaces too; this
-  # nightly pass additionally covers what a per-file allowlist cannot see
-  # (dependency upgrades, seed drift) against the whole default-branch runtime.
-  marketing-screenshots:
-    uses: ./.github/workflows/marketing-screenshots.yml
-    permissions:
-      # The check job polls the calling run's artifacts; a caller that grants
-      # less than the callee requests fails at startup, before any job runs.
-      actions: read
-      contents: read
-    with:
-      mode: check
-    # Explicit, not `inherit`: a check run never pushes, so it has no business
-    # receiving the release App key.
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-
-  # Postgres-backed API suites that gate on STELLA_RUN_POSTGRES_TESTS=true and a
-  # real DATABASE_URL and REDIS_URL. The plain `bun run test` above skips them
-  # (they no-op in the skip branch); the shared runner executes them here and in
-  # required PR CI against a service Postgres with migrations applied and a
-  # service Valkey. Failures are real
-  # regressions (pool isolation, JSONB persistence), so this job is kept
-  # separate from the network smoke canary below whose failures mean "upstream
-  # changed", not "we broke something".
-  postgres-suites:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.full-test-plan.outputs.postgres_shards) }}
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Start pinned test services
         id: test-services
+        if: matrix.services
         timeout-minutes: 6
         env:
-          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-          VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
+          POSTGRES_IMAGE: ${{ steps.images.outputs.postgres }}
+          VALKEY_IMAGE: ${{ steps.images.outputs.valkey }}
         run: bash scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry
-        if: always()
+        if: always() && matrix.services
         run: docker logout ghcr.io
 
       - name: Install dependencies
@@ -446,352 +83,82 @@ jobs:
         env:
           NPM_TOKEN: ""
 
-      - name: Configure test Postgres parity
+      - name: Prepare environment
+        if: ${{ !matrix.services }}
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          cp apps/web/.env.example apps/web/.env
+
+      - name: Prepare Postgres
+        if: matrix.kind == 'postgres'
+        env:
+          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
         run: |
           bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+          cd apps/api
+          bun run src/db/migrate.ts
+          bun scripts/postgres-test-maintenance.ts
 
-      - name: Apply migrations to service Postgres
-        working-directory: apps/api
+      - name: Run the tests
+        id: run
         env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-        # Exercises the shipped migrate entrypoint (Bun SQL + drizzle migrator),
-        # so the JSONB persistence suite runs against the real schema, including
-        # the case-law ingestion role/policy migrations.
-        run: bun run src/db/migrate.ts
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Run Postgres-gated API suites
-        working-directory: apps/api
-        env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-          REDIS_URL: redis://127.0.0.1:6379
-          CI_POSTGRES_TEST_SHARD: ${{ matrix.shard }}
-          # Clusters a suite starts for itself run the image the service
-          # container already pulled.
+          KIND: ${{ matrix.kind }}
+          PACKAGE: ${{ matrix.package }}
+          FILES: ${{ matrix.files }}
+          PATTERN: ${{ matrix.pattern }}
           STELLA_ISOLATED_POSTGRES_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
-        # Includes the full 20k/10k sanctions volume benchmark; required service
-        # CI selects its bounded correctness slice through the same runner.
-        run: bun run test:postgres
-
-  # The matter search scorecard with its last step (`GLOBAL_SEARCH_SCORE_FULL`).
-  matter-search-scale:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start pinned test services
-        id: test-services
-        timeout-minutes: 6
-        env:
-          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-        run: bash scripts/ci/start-service-containers.sh
-
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure test Postgres parity
         run: |
-          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+          read -r -a files <<< "$FILES"
+          mkdir -p "$RUNNER_TEMP/junit"
+          args=()
+          # The API runner writes its own reports into this folder; the others
+          # are asked for one.
+          export API_TEST_ARTIFACT_DIR="$RUNNER_TEMP/junit"
+          if [[ "$KIND:$PACKAGE" != package:apps/api ]]; then
+            args+=(--reporter=junit "--reporter-outfile=$RUNNER_TEMP/junit/tests.xml")
+          fi
+          if [[ -n "$PATTERN" ]]; then args+=("--test-name-pattern=$PATTERN"); fi
+          run() {
+            case "$KIND" in
+              postgres)
+                export DATABASE_URL=postgres://stella_owner:stella@127.0.0.1:5432/stella
+                export REDIS_URL=redis://127.0.0.1:6379
+                cd apps/api && bun run test:postgres --workers=4 "${args[@]}" "${files[@]}" ;;
+              valkey)
+                export REDIS_URL=redis://127.0.0.1:6379
+                cd apps/api && bun run test:valkey "${args[@]}" "${files[@]}" ;;
+              package)
+                # Outside turbo the script generates what it needs itself.
+                cd "$PACKAGE" && bun run test "${args[@]}" "${files[@]}" ;;
+              root)
+                bun test "${args[@]}" "${files[@]/#/./}" ;;
+            esac
+          }
+          status=0
+          (run) 2>&1 | tee "$RUNNER_TEMP/tests.log" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
-      - name: Apply migrations to service Postgres
-        working-directory: apps/api
+      - name: Pass and fail lines
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
         env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-        run: bun run src/db/migrate.ts
+          WANTED: ${{ matrix.files }}
+          STATUS: ${{ steps.run.outputs.status || '1' }}
+        run: |
+          status=0
+          python3 -I .github/proof/tests-verdict.py "$RUNNER_TEMP/tests.log" "$STATUS" "$WANTED" "$RUNNER_TEMP/junit" \
+            > "$RUNNER_TEMP/verdict.txt" || status=$?
+          cat "$RUNNER_TEMP/verdict.txt"
+          { echo '```'; cat "$RUNNER_TEMP/verdict.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
-      # The scorecard's committed baseline is what a pull request measures; only
-      # this job grows the office to 100,000 open documents.
-      - name: Measure the matter search at full size
-        working-directory: apps/api
-        env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-          STELLA_RUN_QUERY_PERF_TESTS: "true"
-          GLOBAL_SEARCH_SCORE_FULL: "true"
-          GLOBAL_SEARCH_SCORE_OUTPUT: ${{ runner.temp }}/matter-search-scale
-        run: bun scripts/run-perf-tests.ts src/tests/query-perf/global-search-score.test.ts
-
-      - name: Upload the measured numbers
-        if: ${{ !cancelled() }}
+      - name: Upload the log
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: matter-search-scale
-          path: ${{ runner.temp }}/matter-search-scale/
+          name: ${{ matrix.slug }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tests.log
+            ${{ runner.temp }}/verdict.txt
+            ${{ runner.temp }}/junit
           if-no-files-found: warn
-          retention-days: 30
-
-  # BullMQ-backed API suites that gate on STELLA_RUN_VALKEY_TESTS=true and a
-  # real REDIS_URL, run against the Valkey image the local stack pins.
-  valkey-suites:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start pinned test services
-        id: test-services
-        timeout-minutes: 6
-        env:
-          VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
-        run: bash scripts/ci/start-service-containers.sh
-
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Run Valkey-gated API suites
-        working-directory: apps/api
-        env:
-          REDIS_URL: redis://127.0.0.1:6379
-        run: bun run test:valkey
-
-  # Upstream-API drift canary for the CJEU adapter. Hits live Cellar SPARQL +
-  # EUR-Lex endpoints, so a failure most often means an upstream schema/endpoint
-  # changed, not a regression in our code. Isolated from the Postgres suites so
-  # a flaky external endpoint cannot mask a real DB regression, and vice versa.
-  smoke-suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Run live CJEU smoke suite
-        working-directory: apps/api
-        run: bun run test:smoke
-
-  migration-exact-base-upgrade:
-    needs: full-test-plan
-    # Scheduled workflows run on main; dispatches rehearse main too.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Resolve previous main state
-        timeout-minutes: 5
-        id: base
-        run: |
-          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags origin refs/heads/main
-          git checkout --detach FETCH_HEAD
-          base=$(git rev-list -1 --first-parent --before="$(date -u -d '24 hours ago' +%FT%TZ)" HEAD)
-          [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No main commit exists before the nightly window"; exit 1; }
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-          echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start pinned test services
-        id: test-services
-        timeout-minutes: 6
-        env:
-          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-          POSTGRES_CLEAN_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-        run: bash scripts/ci/start-service-containers.sh
-
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
-
-      - name: Install candidate dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure test Postgres parity
-        run: |
-          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
-          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres-clean }}" stella_owner
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Test exact-base rehearsal contracts
-        # The catalog test seeds the API test environment: its own process.
-        run: |
-          bun test scripts/migration-catalog.test.ts
-          bun test scripts/rehearse-exact-base-upgrade.test.ts
-
-      - name: Rehearse exact-base migration upgrade
-        timeout-minutes: 12
-        id: rehearsal
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-          CLEAN_DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5433/stella
-        run: bash scripts/rehearse-exact-base-upgrade.sh
-
-      - name: Report unavailable rehearsal
-        if: always() && steps.rehearsal.outcome == 'skipped'
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-          CANDIDATE_SHA: ${{ steps.base.outputs.candidate }}
-        run: |
-          {
-            echo "### Exact-base migration upgrade"
-            echo
-            echo "Verdict: infra failure (rehearsal could not start)."
-            echo "Base: $BASE_SHA; candidate: $CANDIDATE_SHA."
-            echo "Phase durations and rehearsal total: not run."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Every repository script test traced against its declared inputs in
-  # scripts/script-test-inputs.json. Pull requests run only the tests their
-  # diff selects, untraced, so a declaration that stops covering a test's
-  # reads fails here, through the scheduled-run alert, within a day.
-  script-test-declarations:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 57
-    permissions:
-      contents: read
-    env:
-      CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
-    steps:
-      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          submodules: true
-
-      - name: Fetch comparison blobs
-        timeout-minutes: 5
-        env:
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
-        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: |
-          cd ./apps/api
-          cp .env.example .env
-          cd ../web
-          cp .env.example .env
-
-      # The same generated sources the pull request check restores.
-      - name: Produce generated sources
-        run: |
-          bun scripts/ci-generated-sources.ts produce "$RUNNER_TEMP/generated-sources"
-          bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
-
-      - name: Trace repository script tests
-        timeout-minutes: 40
-        run: bun scripts/run-unlisted-script-tests.ts --verify-declarations --timeout 35000 --depth-timeout 120000
+          retention-days: 7
