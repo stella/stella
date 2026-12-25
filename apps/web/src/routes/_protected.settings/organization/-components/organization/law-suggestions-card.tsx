@@ -58,7 +58,7 @@ export const LawSuggestionsCard = ({ setting }: LawSuggestionsCardProps) => {
       });
     },
     onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"), {
+      notifyUserError(error, t("avt.save.failedTitle"), {
         description: userErrorFromThrown(error, t("common.somethingWentWrong")),
       });
     },

@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/agent-skills/law-publication-date";
 import {
   dropUnwantedDrafts,
+  lawWatchAuditBindings,
   startableJob,
   startLawSuggestionCall,
 } from "@/api/lib/agent-skills/law-suggestions";
@@ -54,7 +55,6 @@ import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
-import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
 type Job = typeof jobs.$inferSelect;
 type Options = {
@@ -66,20 +66,6 @@ type Options = {
   signalId?: SafeId<"signal">;
 };
 
-const auditBindings = (organizationId: Job["organizationId"]) =>
-  ({
-    organizationId,
-    userId: TENANT_SYSTEM_ACTOR.skillLawWatch,
-    workspaceId: null,
-    execution: {
-      performer: {
-        type: "service",
-        id: "skill-law-watch",
-        name: "Skill law watch",
-      },
-      trigger: { type: "system", source: "agentSkills.watchLawChanges" },
-    },
-  }) as const;
 const skillPredicate = (job: Job) =>
   and(
     eq(skills.id, job.skillId),
@@ -94,6 +80,21 @@ const claimed = (job: Job) =>
       ? isNull(jobs.proposalId)
       : eq(jobs.proposalId, job.proposalId),
   );
+
+/** Moves the lease of the try `job` was read at; undefined once another has it. */
+const moveLease = async (
+  tx: Transaction,
+  job: Job,
+  next: Pick<Job, "attempts" | "runAt">,
+) => {
+  // audit: skip - a lease is internal coordination. Drafting and publication audit their durable effects.
+  const [lease] = await tx
+    .update(jobs)
+    .set(next)
+    .where(claimed(job))
+    .returning();
+  return lease;
+};
 
 /** Lease one item. A crash or a failed model call leaves a bounded retry delay,
  * and a late worker cannot commit after another worker has reclaimed it. */
@@ -119,21 +120,10 @@ const claim = async ({ db, now, signalId }: Options) =>
       360,
       5 * 2 ** Math.min(candidate.attempts, 7),
     );
-    // audit: skip - a lease is internal coordination. Drafting and publication audit their durable effects.
-    const [lease] = await tx
-      .update(jobs)
-      .set({
-        attempts: candidate.attempts + 1,
-        runAt: new Date(now.getTime() + delayMinutes * 60_000),
-      })
-      .where(
-        and(
-          claimed(candidate),
-          sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
-        ),
-      )
-      .returning();
-    return lease;
+    return await moveLease(tx, candidate, {
+      attempts: candidate.attempts + 1,
+      runAt: new Date(now.getTime() + delayMinutes * 60_000),
+    });
   });
 
 const retire = async (tx: Transaction, job: Job) => {
@@ -148,20 +138,25 @@ const retire = async (tx: Transaction, job: Job) => {
 /** No model call started, so the try is given back and the job waits again. */
 const giveBack = async (job: Job, { db, now }: Pick<Options, "db" | "now">) => {
   await withAggregateTransaction(db, async (tx) => {
-    // audit: skip - a lease is internal coordination.
-    await tx
-      .update(jobs)
-      .set({ attempts: job.attempts - 1, runAt: now })
-      .where(claimed(job));
+    await moveLease(tx, job, { attempts: job.attempts - 1, runAt: now });
   });
 };
 
 const callStarter =
-  ({ organizationId }: Job, { db, now }: Pick<Options, "db" | "now">) =>
+  (
+    { organizationId, signalId, skillId }: Job,
+    { db, now }: Pick<Options, "db" | "now">,
+  ) =>
   async () =>
     await withAggregateTransaction(
       db,
-      async (tx) => await startLawSuggestionCall(tx, { organizationId, now }),
+      async (tx) =>
+        await startLawSuggestionCall(tx, {
+          organizationId,
+          signalId,
+          skillId,
+          now,
+        }),
     );
 
 /** Use live membership and the same binding reach as interactive review. */
@@ -201,7 +196,7 @@ const activate = async (
     : null;
   const authorized = reviewer !== null && (await mayEdit(job, reviewer));
   const recordAuditEvent = createBackgroundAuditRecorder(
-    auditBindings(job.organizationId),
+    lawWatchAuditBindings(job.organizationId),
   );
   return await withAggregateTransaction(db, async (tx) => {
     const skill = await lockSkillForPublication(tx, skillPredicate(job));
@@ -406,7 +401,7 @@ const draft = async (
   }
   return await withAggregateTransaction(db, async (tx) => {
     const recordAuditEvent = createBackgroundAuditRecorder(
-      auditBindings(organizationId),
+      lawWatchAuditBindings(organizationId),
     );
     const skill = await lockSkillForPublication(tx, skillPredicate(job));
     const [pin] = await tx

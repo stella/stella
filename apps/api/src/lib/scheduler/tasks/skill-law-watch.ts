@@ -36,7 +36,11 @@ import {
   lockSkillCitation,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { readCapped, readLeading } from "@/api/lib/db/read-bounded";
+import {
+  readBounded,
+  readCapped,
+  readLeading,
+} from "@/api/lib/db/read-bounded";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -206,22 +210,26 @@ export const processSkillLawChange = async (
         ),
       ),
     ];
+    const enabled = await readBounded(
+      tx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          since: organizationSettings.lawSuggestionsEnabledAt,
+        })
+        .from(organizationSettings)
+        .where(
+          and(
+            inArray(organizationSettings.organizationId, organizationIds),
+            lawSuggestionsRun(),
+          ),
+        ),
+      CITATION_PAGE,
+    );
+    if (enabled.type === "overflow") {
+      return panic("An organization has more than one settings row");
+    }
     const windows = new Map(
-      (
-        await tx
-          .select({
-            organizationId: organizationSettings.organizationId,
-            since: organizationSettings.lawSuggestionsEnabledAt,
-          })
-          .from(organizationSettings)
-          .where(
-            and(
-              inArray(organizationSettings.organizationId, organizationIds),
-              lawSuggestionsRun(),
-            ),
-          )
-          .limit(CITATION_PAGE)
-      ).map((row) => [row.organizationId, row.since] as const),
+      enabled.rows.map((row) => [row.organizationId, row.since] as const),
     );
     const pending: LawJob[] = [];
     const proposals = new Map<

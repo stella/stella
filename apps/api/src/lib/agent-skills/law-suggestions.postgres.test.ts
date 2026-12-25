@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 
@@ -8,11 +8,13 @@ import {
   agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
+  auditLogs,
   organizationSettings,
 } from "@/api/db/schema";
 import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
 import * as completion from "@/api/lib/ai-execution/customer-completion";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import * as admission from "@/api/lib/rate-limit/model-action-admission";
@@ -54,6 +56,26 @@ const jobsOf = async (
     })
     .from(agentSkillLawJobs)
     .where(eq(agentSkillLawJobs.organizationId, organizationId));
+
+/** What the watch did for the organization's signals, as its audit log says. */
+const signalEventsOf = async (
+  db: GatedTestDb,
+  organizationId: SafeId<"organization">,
+) =>
+  await db
+    .select({
+      action: auditLogs.action,
+      resourceId: auditLogs.resourceId,
+      metadata: auditLogs.metadata,
+    })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.organizationId, organizationId),
+        eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.SIGNAL),
+      ),
+    )
+    .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id));
 
 /** Runs one job and counts the model calls it starts. */
 const worker = (fixture: Fixture, failing = false) => {
@@ -300,6 +322,21 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           null,
           MAX_LAW_SUGGESTION_CALLS_PER_DAY,
         ]);
+        expect(await signalEventsOf(db, organizationId)).toEqual(
+          Array.from(
+            { length: MAX_LAW_SUGGESTION_CALLS_PER_DAY },
+            (_, index) => ({
+              action: AUDIT_ACTION.EXECUTE,
+              resourceId: signalId,
+              metadata: {
+                skillId: fixture.skillId,
+                operation: "law_suggestion",
+                day: "2098-02-01",
+                startedCalls: index + 1,
+              },
+            }),
+          ),
+        );
         expect(await usedUp("2098-02-01T23:59:59Z")).toBe(
           MAX_LAW_SUGGESTION_CALLS_PER_DAY,
         );
@@ -380,6 +417,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(await run(db, signalId, FIRST_DAY)).toBe("idle");
         expect(calls).toEqual([]);
         expect(await jobsOf(db, organizationId)).toEqual([]);
+        // Asked again, the dropped draft is not cancelled twice.
+        expect(await run(db, signalId, NEXT_DAY)).toBe("idle");
+        expect(await signalEventsOf(db, organizationId)).toEqual([
+          {
+            action: AUDIT_ACTION.CANCEL,
+            resourceId: signalId,
+            metadata: { skillId: fixture.skillId, operation: "law_suggestion" },
+          },
+        ]);
       });
     });
 

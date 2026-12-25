@@ -22,10 +22,12 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   type AuditRecorder,
+  recordAuditGroups,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
 /**
  * Model calls an organization's law suggestions may start in one UTC day,
@@ -81,33 +83,70 @@ export const lawSuggestionsUsedToday = async (
   return used === undefined ? null : MAX_LAW_SUGGESTION_CALLS_PER_DAY;
 };
 
+/** Who the audit log names for what the watch does in an organization. */
+export const lawWatchAuditBindings = (organizationId: SafeId<"organization">) =>
+  ({
+    organizationId,
+    userId: TENANT_SYSTEM_ACTOR.skillLawWatch,
+    workspaceId: null,
+    execution: {
+      performer: {
+        type: "service",
+        id: "skill-law-watch",
+        name: "Skill law watch",
+      },
+      trigger: { type: "system", source: "agentSkills.watchLawChanges" },
+    },
+  }) as const;
+
 /**
  * Drafts still waiting for a switch that is off now, or for an earlier
  * opt-in window than the current one. A job with a proposal is the wake-up
- * of an accepted change and is never among them.
+ * of an accepted change and is never among them. Each one is audited as
+ * cancelled.
  */
 export const dropUnwantedDrafts = async (tx: Transaction) => {
-  // audit: skip - a waiting draft is internal coordination; the switch's own change is audited.
-  await tx.delete(jobs).where(
-    and(
-      isNull(jobs.proposalId),
-      notExists(
-        tx
-          .select({ id: signals.id })
-          .from(signals)
-          .innerJoin(
-            settings,
-            eq(settings.organizationId, signals.organizationId),
-          )
-          .where(
-            and(
-              eq(signals.id, jobs.signalId),
-              sql`${signals.createdAt} >= ${settings.lawSuggestionsEnabledAt}::timestamptz`,
+  const dropped = await tx
+    .delete(jobs)
+    .where(
+      and(
+        isNull(jobs.proposalId),
+        notExists(
+          tx
+            .select({ id: signals.id })
+            .from(signals)
+            .innerJoin(
+              settings,
+              eq(settings.organizationId, signals.organizationId),
+            )
+            .where(
+              and(
+                eq(signals.id, jobs.signalId),
+                sql`${signals.createdAt} >= ${settings.lawSuggestionsEnabledAt}::timestamptz`,
+              ),
             ),
-          ),
+        ),
       ),
-    ),
-  );
+    )
+    .returning({
+      organizationId: jobs.organizationId,
+      signalId: jobs.signalId,
+      skillId: jobs.skillId,
+    });
+  await recordAuditGroups({
+    tx,
+    groups: dropped.map((draft) => ({
+      bindings: lawWatchAuditBindings(draft.organizationId),
+      events: [
+        {
+          action: AUDIT_ACTION.CANCEL,
+          resourceType: AUDIT_RESOURCE_TYPE.SIGNAL,
+          resourceId: draft.signalId,
+          metadata: { skillId: draft.skillId, operation: "law_suggestion" },
+        },
+      ],
+    })),
+  });
 };
 
 /**
@@ -143,20 +182,23 @@ export const startableJob = (db: Reader, now: Date) =>
     ),
   );
 
+type StartLawSuggestionCallOptions = {
+  organizationId: SafeId<"organization">;
+  signalId: SafeId<"signal">;
+  skillId: SafeId<"agentSkill">;
+  now: Date;
+};
+
 /**
- * Counts one model call before it starts. False when the organization's day
+ * Counts and audits one model call before it starts. False when the organization's day
  * is used up, or its switch or key is gone. One statement decides and counts,
  * so two workers cannot both take the last call; a crash after it costs a
  * counted call, never an uncounted one.
  */
 export const startLawSuggestionCall = async (
   tx: Transaction,
-  {
-    organizationId,
-    now,
-  }: { organizationId: SafeId<"organization">; now: Date },
+  { organizationId, signalId, skillId, now }: StartLawSuggestionCallOptions,
 ): Promise<boolean> => {
-  // audit: skip - the day's count is a spending limit; the draft audits its proposal.
   const [started] = await tx
     .insert(callDays)
     .select(
@@ -179,8 +221,27 @@ export const startLawSuggestionCall = async (
       },
       setWhere: sql`${callDays.day} < excluded.day OR (${callDays.day} = excluded.day AND ${callDays.startedCalls} < ${MAX_LAW_SUGGESTION_CALLS_PER_DAY})`,
     })
-    .returning({ startedCalls: callDays.startedCalls });
-  return started !== undefined;
+    .returning({ day: callDays.day, startedCalls: callDays.startedCalls });
+  if (started === undefined) {
+    return false;
+  }
+  await recordAuditGroups({
+    tx,
+    groups: [
+      {
+        bindings: lawWatchAuditBindings(organizationId),
+        events: [
+          {
+            action: AUDIT_ACTION.EXECUTE,
+            resourceType: AUDIT_RESOURCE_TYPE.SIGNAL,
+            resourceId: signalId,
+            metadata: { skillId, operation: "law_suggestion", ...started },
+          },
+        ],
+      },
+    ],
+  });
+  return true;
 };
 
 type UpdateLawSuggestionsOptions = {
