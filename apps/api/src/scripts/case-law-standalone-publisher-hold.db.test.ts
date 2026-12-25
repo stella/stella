@@ -208,9 +208,9 @@ test("the read-only health report uses HUDOC's recorded total without opening a 
   }));
   openDatabase.mockClear();
   try {
-    // The report captures its session at import time. Give this test its own
-    // module identity even when both report test files share a Bun process.
-    const reportModule = "./adapter-health.ts?standalone-publisher-hold";
+    // The report captures its session at import time. Give every run of this
+    // test its own module, also when one process runs it again.
+    const reportModule = `./adapter-health.ts?run=${Bun.randomUUIDv7()}`;
     const { buildReport } = v.parse(
       v.object({ buildReport: v.function() }),
       await import(reportModule),
