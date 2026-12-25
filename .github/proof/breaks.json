@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-chat-about-document",
+    "file": "apps/api/src/handlers/chat/document-passage-citations.ts",
+    "search": "if (locateDocumentPassage(source.text, quote) === null) {",
+    "replace": "if (quote.length === 0) {",
+    "expect": "a quote the document does not hold must not open it"
+  },
+  {
+    "tag": "@core-chat-creates-document",
+    "file": "apps/api/src/lib/chat/created-draft.ts",
+    "search": "      return { output: saved, status: \"saved\" };",
+    "replace": "      return {\n        locator: { partIndex, persistenceVersion },\n        status: \"ready\",\n      };",
+    "expect": "a save sent again answers with the stored document"
+  },
+  {
+    "tag": "@core-skill-proposal",
+    "file": "apps/api/src/handlers/skills/proposals/review.ts",
+    "search": "            proposal,",
+    "replace": "            proposal: { ...proposal, body: skill.body },",
+    "expect": "accepted skill proposal must be published into the skill body"
+  },
+  {
+    "tag": "@core-ai-settings",
+    "file": "apps/api/src/handlers/chat/third-party-boundary.ts",
+    "search": "          ? Promise.resolve([])\n          : loadAnonymizationGazetteerEntries({",
+    "replace": "          ? Promise.resolve([])\n          : Promise.resolve([]) ?? loadAnonymizationGazetteerEntries({",
+    "expect": "anonymized chat must not leak protected term"
+  },
+  {
+    "tag": "@core-memory",
+    "file": "apps/api/src/handlers/chat/memory-context.ts",
+    "search": "    if (\n      featureAccessSnapshot === undefined ||\n      !isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {",
+    "replace": "    if (\n      true ||\n      featureAccessSnapshot === undefined ||\n      !isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {",
+    "expect": "saved memory must be injected into a new chat"
+  }
+]
