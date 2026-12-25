@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { createSafeRootHandler } from "@/api/lib/api-handlers";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -15,10 +15,10 @@ const base = {
   effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
-  description: "Compile-only.",
   permissions: { template: ["create"] },
-  mcp: { type: "excluded", reason: "compile_only" },
-} as const;
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: { type: "internal", reason: "health_infra" },
+} satisfies HandlerConfig;
 
 const answer = async function* () {
   await Promise.resolve();
