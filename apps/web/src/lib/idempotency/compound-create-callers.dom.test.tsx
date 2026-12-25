@@ -284,7 +284,7 @@ const installViewBoundary = () => {
   return requests;
 };
 
-test("the real template picker creates its fresh view without a replay key", async () => {
+test("the real template picker creates its view under the key that names it", async () => {
   const requests = installViewBoundary();
   const created: string[] = [];
   const view = await renderProtected(
@@ -306,7 +306,8 @@ test("the real template picker creates its fresh view without a replay key", asy
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
     `/v1/views/${workspaceId}`,
   );
-  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+  // A repeated request names the same view.
+  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBe(created.at(0));
   expect(await requests.at(0)?.json()).toMatchObject({
     id: created.at(0),
     name: template.name,
@@ -314,7 +315,7 @@ test("the real template picker creates its fresh view without a replay key", asy
   });
 });
 
-test("the real view switcher creates the selected layout and stores an empty name without a replay key", async () => {
+test("the real view switcher creates the selected layout and stores an empty name under the key that names it", async () => {
   const requests = installViewBoundary();
   const created: string[] = [];
   const view = await renderProtected(
@@ -343,7 +344,8 @@ test("the real view switcher creates the selected layout and stores an empty nam
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
     `/v1/views/${workspaceId}`,
   );
-  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+  // A repeated request names the same view.
+  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBe(created.at(0));
   expect(await requests.at(0)?.json()).toMatchObject({
     id: created.at(0),
     name: "",
