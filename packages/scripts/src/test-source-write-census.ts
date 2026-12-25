@@ -522,6 +522,10 @@ export const filesToInspect = (root: string) =>
     ...new Bun.Glob(
       "{apps,packages}/*/src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
     ).scanSync({ cwd: root, onlyFiles: true }),
+    ...new Bun.Glob("scripts/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}").scanSync({
+      cwd: root,
+      onlyFiles: true,
+    }),
   ].filter(
     (file) =>
       /\.(?:test|spec|test-helpers|test-fixtures)\.[cm]?[jt]sx?$/u.test(file) ||

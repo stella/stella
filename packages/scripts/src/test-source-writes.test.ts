@@ -343,3 +343,27 @@ test("the census accepts source-shaped fixtures in isolated roots and paths esca
     [],
   );
 });
+
+test("the census inspects root scripts tests and rejects writes into app or package src trees", () => {
+  expect(filesToInspect(repositoryRoot)).toContain(
+    "scripts/bun-lint-decisions.test.ts",
+  );
+  expect(
+    inspectSourceWrites(
+      'const root = path.resolve(import.meta.dirname, ".."); const dir = await mkdtemp(path.join(root, "apps/desktop/src/lint-policy-")); await Bun.write(path.join(dir, "example.tsx"), "");',
+      "scripts/example.test.ts",
+    ),
+  ).toHaveLength(2);
+  expect(
+    inspectSourceWrites(
+      'const root = path.resolve(import.meta.dirname, ".."); await mkdir(path.join(root, "packages/ui/src/tmp"), { recursive: true });',
+      "scripts/example.test.ts",
+    ),
+  ).toHaveLength(1);
+  expect(
+    inspectSourceWrites(
+      'const dir = await mkdtemp(path.join(tmpdir(), "lint-policy-")); await mkdir(path.join(dir, "apps/desktop/src"), { recursive: true }); await Bun.write(path.join(dir, "apps/desktop/src/example.tsx"), "");',
+      "scripts/example.test.ts",
+    ),
+  ).toEqual([]);
+});
