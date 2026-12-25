@@ -116,6 +116,8 @@ type RunnerSessionContext = {
   readonly ringRun: (runId: string) => void;
   /** Tell the account its chats' background work here changed. */
   readonly announceBackgroundTasks: (owner: RunnerBinding) => void;
+  /** Tell the account a computer of theirs is ready to take waiting messages. */
+  readonly announceComputerReady: (owner: RunnerBinding) => void;
 };
 
 type RunnerSessionOptions = {
@@ -871,6 +873,9 @@ const onHello = async (
     protocol: hello.protocol,
     resume: claim.held.map(({ runId, ackSeq }) => ({ runId, ackSeq })),
   });
+  if (hello.harnesses.length > 0) {
+    context.announceComputerReady(state.binding);
+  }
   state.intervals.push(
     context.timers.setInterval(
       () => heartbeat(state),
@@ -983,6 +988,8 @@ const handleMessage = async (
       });
       if (!current) {
         close(state, DESKTOP_RUNNER_CLOSE.superseded);
+      } else {
+        state.context.announceComputerReady(binding);
       }
       return;
     }

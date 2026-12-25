@@ -1,15 +1,14 @@
+import { Result } from "better-result";
+
 import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
 
-import { rootDb } from "@/api/db/root";
+import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import { envBase } from "@/api/env-base";
 import type { HttpServer } from "@/api/http/context";
 import { detached } from "@/api/lib/analytics/capture";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { desktopKeyLiveness } from "@/api/lib/business-registries/desktop/liveness";
-import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import { releaseComputerAwayHoldsOnTx } from "@/api/lib/db/chat-queue-gate";
 import {
   createDesktopRunnerControl,
   type DesktopRunnerControl,
@@ -29,6 +28,8 @@ import {
   type DesktopRunnerGateway,
   desktopRunnerUnavailable,
 } from "@/api/lib/desktop-runner/gateway";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createRedisClient } from "@/api/lib/redis-client";
 import { broadcastToUser } from "@/api/lib/sse";
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
@@ -39,6 +40,11 @@ import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
  * organizations, so no member-scoped connection fits. Every query names the
  * account, organization and device key it acts for.
  */
+
+const COMPUTER_READY_RING_SINK = failureSink({
+  event: "chat.queue.computer_ready_ring_failed",
+  expected: [],
+});
 
 const INSTANCE_ID = `api:${process.pid}:${Bun.randomUUIDv7()}`;
 
@@ -94,31 +100,34 @@ export const startDesktopRunnerGateway = async () => {
         owner.organizationId,
         chatBackgroundTasksChangedRealtimeEvent(),
       );
-      // A computer of the member reported: messages queued for it while it
-      // was away may go now.
+    },
+    announceComputerReady: (owner) => {
+      // A computer of the member reported about its harnesses: ring each
+      // thread held as computer-away whose head belongs to this member so the
+      // drain decides whether it can go now. If this read fails, the 60 s
+      // sweep tries the same threads.
       detached(async () => {
-        const released = await withAggregateTransaction(
-          rootDb,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
+        const threads = await Result.tryPromise(
+          async () =>
+            await readComputerAwayThreadsOfSender({
               organizationId: owner.organizationId,
-              tx,
               userId: owner.userId,
             }),
         );
-        if (released.length > 0) {
-          await announceChatQueueChange({
-            ...owner,
-            // A thread that runs on a computer is shared to view only, and
-            // a view reader reads no queue: its owner alone follows it.
-            roles: [],
-            threadIds: released,
+        if (Result.isError(threads)) {
+          observeFailure(threads.error, {
+            sink: COMPUTER_READY_RING_SINK,
+            ctx: {
+              feature: "chat.queue",
+              organizationId: owner.organizationId,
+            },
           });
+          return;
         }
-        for (const threadId of released) {
+        for (const threadId of threads.value) {
           ringChatQueue(threadId);
         }
-      }, "chat-queue.computer-reported");
+      }, "chat-queue.computer-ready");
     },
     instanceId: INSTANCE_ID,
     authorize: authorizeRunnerWith(authorizeDesktopAccount),
