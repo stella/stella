@@ -84,11 +84,10 @@ const analysis = {
   ],
 } satisfies DecisionAnalysis;
 
-const clientWithAvailability = (available = true) => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+const answerAvailability = (
+  client: InstanceType<typeof QueryClient>,
+  available: boolean,
+) => {
   client.setQueryData(
     aiAvailabilityOptions({
       organizationId: user.activeOrganizationId,
@@ -106,6 +105,14 @@ const clientWithAvailability = (available = true) => {
       computerActionKinds: [],
     },
   );
+};
+
+const clientWithAvailability = (available = true) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  answerAvailability(client, available);
   return client;
 };
 
@@ -525,6 +532,26 @@ describe("shared lazy decision analysis", () => {
     await waitFor(() => expect(result.current.state.status).toBe("done"), {
       timeout: 5000,
     });
+  });
+
+  test("the analysis starts by itself once the gate's answer turns to yes", async () => {
+    const requests = respondToAnalysis(async () =>
+      Response.json({ status: "done", analysis }),
+    );
+    const client = clientWithAvailability(false);
+    const { result } = renderHook(() => useLazyDecisionAnalysis(eligible), {
+      wrapper: wrapperFor({ client }),
+    });
+    expect(result.current.state.status).toBe("idle");
+    expect(requests).toHaveLength(0);
+
+    // A press asks the server again, and its answer lands in the cache.
+    await act(async () => {
+      answerAvailability(client, true);
+    });
+
+    await waitFor(() => expect(result.current.state.status).toBe("done"));
+    expect(requests).toHaveLength(1);
   });
 
   test("a decision the server will never analyse offers no retry", async () => {

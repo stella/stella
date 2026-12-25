@@ -44,7 +44,7 @@ type UseCommandActionsResult = {
 
 export function useCommandActions(open: boolean): UseCommandActionsResult {
   const t = useTranslations();
-  const { capabilities, role } = useActionCapabilities("ai");
+  const { capabilities, role } = useActionCapabilities({ capability: "chat" });
   const user = useAuthenticatedUser();
   const previewEnabled = useTimeBillingChromeEnabled();
   const canCreateTimeEntry = usePermissions({ timeEntry: ["create"] });

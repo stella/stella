@@ -132,6 +132,7 @@ import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-
 import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
 import type { LETTERHEAD_NOT_APPLIED_CODE } from "./organization-letterhead";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action-codes";
+import type { PAGE_MEMBER_CHANGED_CODE } from "./page-member";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
   AI_MONEY_COLUMN_UNAVAILABLE_CODE,
@@ -296,6 +297,7 @@ export type DomainApiRefusalCode =
   | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
+  | typeof PAGE_MEMBER_CHANGED_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE

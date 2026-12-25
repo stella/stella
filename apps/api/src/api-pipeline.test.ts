@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
+import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
 
 import { apiPipeline } from "@/api/api-pipeline";
 import { env } from "@/api/env";
@@ -47,6 +51,30 @@ test("browser create requests admit their composed mutation headers", async () =
       expect(allowedHeaders).toContain(header.toLowerCase());
     }
   }
+});
+
+test("a browser page may name the member it shows", async () => {
+  await using server = serveForTest(
+    createHttpApp({ middleware: apiPipeline, routes: routes({}) }),
+  );
+  const response = await server.fetch(
+    new Request("http://localhost/v1/workspaces", {
+      method: "OPTIONS",
+      headers: {
+        Origin: new URL(env.FRONTEND_URL).origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": [
+          PAGE_ORGANIZATION_HEADER,
+          PAGE_USER_HEADER,
+        ].join(","),
+      },
+    }),
+  );
+  const allowed = response.headers
+    .get("Access-Control-Allow-Headers")
+    ?.toLowerCase();
+  expect(allowed).toContain(PAGE_USER_HEADER);
+  expect(allowed).toContain(PAGE_ORGANIZATION_HEADER);
 });
 
 test("a browser chat send may name its command for its retries", async () => {

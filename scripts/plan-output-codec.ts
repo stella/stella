@@ -28,6 +28,17 @@ const isStringArray = (value: unknown): value is string[] =>
 export const encodePlanFileList = (files: readonly string[]): string =>
   encodeJson(files);
 
+/**
+ * The longest encoded test selection each plan output carries. Jobs receive
+ * all plan outputs in one environment variable, and a list of all test files
+ * grows with the repository. A longer selection names most of its suite: the
+ * plan runs the full suite instead.
+ */
+export const PLAN_SELECTION_LIMITS = {
+  api: 40 * 1024,
+  postgres: 16 * 1024,
+} as const;
+
 export const decodePlanFileList = (value: string): string[] => {
   const decoded = decodeJson(value);
   if (!isStringArray(decoded)) {
