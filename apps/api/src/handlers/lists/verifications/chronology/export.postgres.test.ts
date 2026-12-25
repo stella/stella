@@ -286,7 +286,7 @@ if (!databaseUrl || !runPostgres) {
                 for (const event of events) {
                   audited.push({
                     action: event.action,
-                    operation: event.metadata?.["operation"],
+                    operation: event.metadata?.operation,
                   });
                 }
               }),

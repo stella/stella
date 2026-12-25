@@ -1,5 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
+import type { LegalListItemOperation } from "@stll/api-contract/audit-log";
 import type { ListItemType } from "@stll/api-contract/entity-options";
 
 import { legalListFactDetails } from "@/api/db/schema";
@@ -15,7 +17,6 @@ import {
   DATED_LIST_ITEM_TYPES,
   occurredOnColumns,
 } from "@/api/lib/lists/fact-details";
-import { LIST_ITEM_DATE_OPERATION } from "@/api/lib/lists/item-operations";
 
 export const FACT_DETAIL_FIELDS = [
   "occurredOn",
@@ -67,7 +68,7 @@ type WriteItemDetailsArgs<TField extends FactDetailField> = {
   fields: readonly TField[];
   /** A field left out keeps its stored value. */
   sent: Partial<Pick<FactDetailValues, TField>>;
-  operation: string;
+  operation: LegalListItemOperation;
 };
 
 /** The one write of an item's detail row, with its audit entry. */
@@ -180,5 +181,5 @@ export const writeItemDate = async ({
     itemTypes: DATED_LIST_ITEM_TYPES,
     fields: DATE_FIELDS,
     sent: occurredOnColumns(occurredOn),
-    operation: LIST_ITEM_DATE_OPERATION,
+    operation: LEGAL_LIST_ITEM_OPERATION.occurredOnSet,
   });
