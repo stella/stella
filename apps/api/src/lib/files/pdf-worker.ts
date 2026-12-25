@@ -6,7 +6,7 @@
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|glyph-pages|pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|glyph-pages|pages|thumbnail|visible|render
  *         [type budget | page limit]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON;
  *   `text-pages` takes how many opening pages to read, every page without it)
@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/files/pdf-page-text";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
+import { writeVisiblePdf } from "@/api/lib/files/pdf-visible-worker";
 import { LIMITS } from "@/api/lib/limits";
 import { writeWorkerStdout } from "@/api/lib/subprocess";
 
@@ -51,6 +52,7 @@ import {
   PDF_WORKER_TOO_LARGE_EXIT_CODE,
   pdfGlyphSelectionSchema,
   pdfWorkerOperationSchema,
+  VISIBLE_PDF_COPY_ARGUMENT,
 } from "./pdf-worker-protocol";
 
 // stdout carries the answer; a decoder library that logs must not corrupt
@@ -72,7 +74,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-pages, layout-pages, verification-pages, mark-pages, glyph-pages, pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, layout-pages, verification-pages, mark-pages, glyph-pages, pages, thumbnail, visible or render\n",
   );
   process.exit(64);
 }
@@ -163,6 +165,14 @@ if (
   } catch (error) {
     refuse(error);
   }
+}
+
+if (operationName === PDF_WORKER_OPERATION.visible) {
+  await writeVisiblePdf(
+    new Uint8Array(await Bun.stdin.arrayBuffer()),
+    process.argv.at(3) === VISIBLE_PDF_COPY_ARGUMENT,
+  );
+  process.exit(0);
 }
 
 const opened = await openDarklineDocument(

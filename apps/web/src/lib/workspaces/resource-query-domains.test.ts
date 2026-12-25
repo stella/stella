@@ -1,5 +1,7 @@
 import {
+  hashKey,
   type InferDataFromTag,
+  InfiniteQueryObserver,
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
@@ -8,20 +10,23 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
+  type ResourceType,
 } from "@stll/api-contract";
+import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { deferred } from "@stll/test-kit";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { roleOptions } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
-import { inboxCountOptions } from "@/lib/inbox/queries";
+import { inboxCountOptions, inboxSignalOptions } from "@/lib/inbox/queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   getWorkspaceRealtimeQueryActions,
   organizationResourceQueryActions,
   resourceMutation,
+  WORKSPACE_REALTIME_QUERY_ACTION,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import {
@@ -29,11 +34,23 @@ import {
   workspacesRouteOptions,
 } from "@/lib/workspaces/queries";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
+import { entityViewRowsOptions } from "@/lib/workspaces/queries/entity-views";
+import { legalListActivityOptions } from "@/lib/workspaces/queries/legal-lists";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ORGANIZATION = MEMBER_SESSION.session.activeOrganizationId;
 const USER = MEMBER_SESSION.user.id;
+const INBOX_LAYOUT = {
+  version: 1,
+  type: "table",
+  filters: [],
+  sorts: [],
+  hiddenProperties: [],
+  calculations: [],
+  columnOrder: [],
+  columnPinning: [],
+} as const satisfies Parameters<typeof entityViewRowsOptions>[0]["layout"];
 const clients: { client: QueryClient; uninstall: () => void }[] = [];
 const unsubscribes: (() => void)[] = [];
 const createClient = ({ authenticated = true } = {}) => {
@@ -305,4 +322,206 @@ test("a mutation missing its initial owner cannot gain projection authority afte
     complete.resolve();
     await write;
   }
+});
+
+test("a colleague's new name reaches the task rows and the item history that show it", () => {
+  const client = createClient();
+  const matter = "workspace-one";
+  const rows = entityViewRowsOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+    scope: { type: "matter", matterId: matter },
+    layout: {
+      version: 1,
+      type: "table",
+      filters: [],
+      sorts: [],
+      hiddenProperties: [],
+      calculations: [],
+      columnOrder: [],
+      columnPinning: [],
+    },
+    inboxView: SIGNAL_VIEW.OPEN,
+  });
+  const history = legalListActivityOptions({
+    workspaceId: matter,
+    listId: "list-one",
+    itemEntityId: "item-one",
+    viewer: { organizationId: ORGANIZATION, userId: USER },
+  });
+  for (const { queryKey, meta } of [rows, history]) {
+    client.getQueryCache().build(client, { queryKey, meta });
+  }
+  const reached = organizationResourceQueryActions({
+    queryClient: client,
+    organizationId: ORGANIZATION,
+    resources: [RESOURCE_TYPE.USER],
+    owner: captureSessionQueryOwner(client),
+  }).map(({ queryKey }) => hashKey(queryKey));
+  expect(reached).toContain(hashKey(rows.queryKey));
+  expect(reached).toContain(hashKey(history.queryKey));
+});
+
+test("the Inbox badge counts a signal announced while it is open", async () => {
+  const client = createClient();
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => Response.json({ count: 3 }), {
+      preconnect: () => undefined,
+    }),
+  );
+  const count = inboxCountOptions(ORGANIZATION, USER);
+  client.setQueryData(count.queryKey, { count: 2 });
+  const settled = deferred();
+  unsubscribes.push(
+    new QueryObserver(client, count).subscribe(({ data }) => {
+      if (data?.count === 3) {
+        settled.resolve();
+      }
+    }),
+  );
+  try {
+    applyWorkspaceRealtimeQueryActions(
+      client,
+      organizationResourceQueryActions({
+        queryClient: client,
+        organizationId: ORGANIZATION,
+        resources: [RESOURCE_TYPE.SIGNAL],
+        owner: captureSessionQueryOwner(client),
+      }).map((action) => ({
+        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+        ...action,
+      })),
+    );
+    await settled.promise;
+    expect(client.getQueryData(count.queryKey)?.count).toBe(3);
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+test.each([
+  { scope: { type: "organization" } },
+  { scope: { type: "matter", matterId: "workspace-one" } },
+] as const)(
+  "the open $scope.type rows are read again when a signal is announced",
+  async ({ scope }) => {
+    const client = createClient();
+    let reads = 0;
+    const settled = deferred();
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          reads += 1;
+          return Response.json({
+            items: [],
+            nextCursor: null,
+            total: reads,
+          });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const rows = entityViewRowsOptions({
+      organizationId: ORGANIZATION,
+      userId: USER,
+      scope,
+      layout: {
+        version: 1,
+        type: "table",
+        filters: [],
+        sorts: [],
+        hiddenProperties: [],
+        calculations: [],
+        columnOrder: [],
+        columnPinning: [],
+      },
+      inboxView: SIGNAL_VIEW.OPEN,
+    });
+    try {
+      await client.infiniteQuery(rows);
+      expect(reads).toBe(1);
+      unsubscribes.push(
+        new InfiniteQueryObserver(client, rows).subscribe(({ isFetching }) => {
+          if (reads === 2 && !isFetching) {
+            settled.resolve();
+          }
+        }),
+      );
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        organizationResourceQueryActions({
+          queryClient: client,
+          organizationId: ORGANIZATION,
+          resources: [RESOURCE_TYPE.SIGNAL],
+          owner: captureSessionQueryOwner(client),
+        }).map((action) => ({
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          ...action,
+        })),
+      );
+      await settled.promise;
+      expect(reads).toBe(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  },
+);
+
+/** The Inbox reads that an announcement of the organization reaches. */
+const inboxReadsReachedBy = (resources: readonly ResourceType[]) => {
+  const client = createClient();
+  const inbox = {
+    rows: entityViewRowsOptions({
+      organizationId: ORGANIZATION,
+      userId: USER,
+      scope: { type: "organization" },
+      layout: INBOX_LAYOUT,
+      inboxView: SIGNAL_VIEW.OPEN,
+    }),
+    badge: inboxCountOptions(ORGANIZATION, USER),
+    signal: inboxSignalOptions(ORGANIZATION, USER, "signal-one"),
+  };
+  for (const { queryKey, meta } of Object.values(inbox)) {
+    client.getQueryCache().build(client, { queryKey, meta });
+  }
+  const reached = new Set(
+    organizationResourceQueryActions({
+      queryClient: client,
+      organizationId: ORGANIZATION,
+      resources,
+      owner: captureSessionQueryOwner(client),
+    }).map(({ queryKey }) => hashKey(queryKey)),
+  );
+  return Object.entries(inbox)
+    .filter(([, { queryKey }]) => reached.has(hashKey(queryKey)))
+    .map(([read]) => read);
+};
+
+test.each([
+  { change: "a signal or a deleted skill", resource: RESOURCE_TYPE.SIGNAL },
+  { change: "a deleted matter", resource: RESOURCE_TYPE.WORKSPACE },
+])(
+  "$change reaches the Inbox rows, its badge and an open signal",
+  ({ resource }) => {
+    expect(inboxReadsReachedBy([resource])).toEqual([
+      "rows",
+      "badge",
+      "signal",
+    ]);
+  },
+);
+
+test("a skill's text, drafts, files and comments cause no Inbox read", () => {
+  const skillSets = Object.values(RESOURCE_TYPE).filter((type) =>
+    type.startsWith(RESOURCE_TYPE.AGENT_SKILL),
+  );
+  expect(skillSets).toContain(RESOURCE_TYPE.AGENT_SKILL_COMMENT);
+  expect(inboxReadsReachedBy(skillSets)).toEqual([]);
+});
+
+test("a member who leaves reaches the Inbox rows and the signal that name them", () => {
+  expect(inboxReadsReachedBy([RESOURCE_TYPE.ORGANIZATION])).toEqual([
+    "rows",
+    "signal",
+  ]);
 });

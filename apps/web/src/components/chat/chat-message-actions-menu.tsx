@@ -173,6 +173,7 @@ const ChatMessageActions = ({
   const fork = useIdempotentMutation({
     idempotencyScope: `chat.${threadRef.threadId}.${message.id}.fork`,
     mutationFn: forkUpToMessage,
+    meta: { showsAhead: [] },
     onMutate: ({ destination }) => {
       if (destination === "inspector") {
         sidePanelChat.begin();

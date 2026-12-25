@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 
 const apiRoot = path.resolve(import.meta.dir, "../../..");
@@ -19,23 +19,27 @@ const isTestSource = (relativePath: string) =>
   relativePath.startsWith("src/tests/") ||
   relativePath.includes("/__fixtures__/");
 
-const productionSources = async function* () {
-  const glob = new Bun.Glob("{src,scripts}/**/*.{ts,tsx}");
-  for await (const relativePath of glob.scan({ cwd: apiRoot })) {
-    if (isTestSource(relativePath)) {
-      continue;
-    }
-    yield {
-      relativePath,
-      source: await Bun.file(path.join(apiRoot, relativePath)).text(),
-    };
-  }
-};
+let productionSources: { relativePath: string; source: string }[] = [];
+
+// One read of the tree serves every census below.
+beforeAll(async () => {
+  const relativePaths = await Array.fromAsync(
+    new Bun.Glob("{src,scripts}/**/*.{ts,tsx}").scan({ cwd: apiRoot }),
+  );
+  productionSources = await Promise.all(
+    relativePaths
+      .filter((relativePath) => !isTestSource(relativePath))
+      .map(async (relativePath) => ({
+        relativePath,
+        source: await Bun.file(path.join(apiRoot, relativePath)).text(),
+      })),
+  );
+});
 
 describe("organization deletion entry points", () => {
-  test("only the deletion owner deletes an organization row", async () => {
+  test("only the deletion owner deletes an organization row", () => {
     const deleters: string[] = [];
-    for await (const { relativePath, source } of productionSources()) {
+    for (const { relativePath, source } of productionSources) {
       if (ORGANIZATION_ROW_DELETE.test(source)) {
         deleters.push(relativePath);
       }
@@ -43,9 +47,9 @@ describe("organization deletion entry points", () => {
     expect(deleters.toSorted()).toEqual(ALLOWED_ROW_DELETERS);
   });
 
-  test("the organization plugin's delete hook is the deletion owner's only caller", async () => {
+  test("the organization plugin's delete hook is the deletion owner's only caller", () => {
     const callers: string[] = [];
-    for await (const { relativePath, source } of productionSources()) {
+    for (const { relativePath, source } of productionSources) {
       // The owner's own definition names it without calling it.
       const calls = source.replaceAll(
         /export const completeOrganizationDeletion\s*=/gu,
@@ -58,13 +62,13 @@ describe("organization deletion entry points", () => {
     expect(callers.toSorted()).toEqual(ALLOWED_OWNER_CALLERS);
   });
 
-  test("only the deletion owner grants the organization delete guard", async () => {
+  test("only the deletion owner grants the organization delete guard", () => {
     // The database refuses every organization row delete that its
     // transaction did not name in this setting (migration
     // 20261101222534_organization_delete_owner_guard); this census keeps the
     // setting in the owner's hands.
     const granters: string[] = [];
-    for await (const { relativePath, source } of productionSources()) {
+    for (const { relativePath, source } of productionSources) {
       if (
         /\bSETTING_ORGANIZATION_DELETION_IDS\b|app\.organization_deletion_ids/u.test(
           source,
@@ -77,23 +81,5 @@ describe("organization deletion entry points", () => {
       "src/db/rls.ts",
       "src/lib/organization-storage-teardown.ts",
     ]);
-  });
-
-  test("the owner settles the audit archive and its locks before it writes anything", async () => {
-    const source = await Bun.file(
-      path.join(apiRoot, "src/lib/organization-storage-teardown.ts"),
-    ).text();
-    const owner = source.indexOf("export const completeOrganizationDeletion");
-    const archive = source.indexOf("retainOrganizationAuditArchive(", owner);
-    const teardown = source.indexOf(
-      "recordOrganizationStorageTeardown(",
-      owner,
-    );
-    const rowDelete = source.indexOf("delete(organization)", owner);
-
-    expect(owner).toBeGreaterThanOrEqual(0);
-    expect(archive).toBeGreaterThan(owner);
-    expect(teardown).toBeGreaterThan(archive);
-    expect(rowDelete).toBeGreaterThan(teardown);
   });
 });

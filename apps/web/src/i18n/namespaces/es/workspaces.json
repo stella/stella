@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Volver a la vista previa",
       "evidence": "Justificación",
+      "hiddenText": {
+        "heading": "Texto oculto",
+        "hide": "Ocultar texto",
+        "noneFound": "No se ha encontrado texto oculto. Esta comprobación no indica si el documento es auténtico.",
+        "notChecked": {
+          "encrypted": "No se ha podido comprobar si este archivo tiene texto oculto porque está protegido con contraseña. Suba una copia sin contraseña.",
+          "tooComplex": "No se ha podido comprobar si este archivo tiene texto oculto porque es demasiado complejo. Compare las respuestas de IA con las propias páginas.",
+          "unfinished": "No se ha podido comprobar si este archivo tiene texto oculto porque la comprobación tardó demasiado. Compare las respuestas de IA con las propias páginas.",
+          "unreadable": "No se ha podido comprobar si este archivo tiene texto oculto porque no se pudo leer su contenido. Vuelva a subir el archivo o pida otra copia."
+        },
+        "notYetChecked": "Aún no se ha comprobado si hay texto oculto.",
+        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "reasons": {
+          "clipped": "Cortado por el borde de un marco",
+          "covered": "Tapado por otro elemento",
+          "layerOff": "En una capa desactivada",
+          "noContrast": "Del mismo color que el fondo",
+          "notDrawn": "Guardado en el archivo, pero no dibujado en la página",
+          "outsidePage": "Fuera del borde de la página",
+          "tooSmall": "Demasiado pequeño para leerlo"
+        },
+        "unlisted": "{count, plural, one {# fragmento más no aparece en la lista.} many {# de fragmentos más no aparecen en la lista.} other {# fragmentos más no aparecen en la lista.}}"
+      },
       "incorrectPassword": "Contraseña incorrecta. Inténtelo de nuevo.",
       "nextPage": "Página siguiente",
       "pageEditor": {

@@ -1,10 +1,14 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import {
+  workspaceAcceptsWrites,
+  type WorkspaceStatus,
+} from "@stll/api-contract/workspace-status";
 import type { PermissionInput } from "@stll/permissions";
 
 import { member } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -48,6 +52,47 @@ export const authorizeOrganizationReplay = async ({
     }
     return Result.ok(undefined);
   });
+
+type MatterReplayAuthorizationOptions = {
+  getWorkspaceAccess: (
+    workspaceId: SafeId<"workspace">,
+  ) => Promise<{ status: WorkspaceStatus } | null>;
+  workspaceId: SafeId<"workspace">;
+  /** The refusal the handler gives for a matter out of the caller's reach. */
+  refusal: HandlerError;
+};
+
+/** For organization creates that read from one matter named in the request. */
+export const authorizeMatterReplay = async ({
+  getWorkspaceAccess,
+  workspaceId,
+  refusal,
+}: MatterReplayAuthorizationOptions) => {
+  const workspace = await getWorkspaceAccess(workspaceId);
+  return workspaceAcceptsWrites(workspace?.status)
+    ? Result.ok(undefined)
+    : Result.err(refusal);
+};
+
+/**
+ * For organization creates whose request also names matters or their documents:
+ * `check` repeats the handler's own access checks. It runs before the receipt
+ * is looked up, so a refusal never says whether the key was used.
+ */
+export const authorizeOrganizationReplayWith =
+  <Context extends OrganizationReplayAuthorizationOptions>(
+    check: (
+      context: Context,
+    ) => Promise<Result<unknown, HandlerError | SafeDbError>>,
+  ) =>
+  async (
+    context: Context,
+  ): Promise<Result<void, HandlerError | SafeDbError>> => {
+    const membership = await authorizeOrganizationReplay(context);
+    return membership.isErr()
+      ? membership
+      : (await check(context)).map(() => undefined);
+  };
 
 type OrganizationPermissionReplayOptions =
   OrganizationReplayAuthorizationOptions & {

@@ -349,6 +349,7 @@ export const TAGGED_FAILURE_REASON = {
   HarnessSteerError: "tagged_failure",
   HealthCheckError: "tagged_failure",
   HeavyWorkSlotError: "tagged_failure",
+  HiddenTextNotRemovedError: "tagged_failure",
   HostedCustomerErasureTerminalError: "tagged_failure",
   // Fetched markup that builds more DOM than its reader budgets for.
   HtmlAllocationBudgetExceeded: "publisher_resource_limit",
@@ -455,6 +456,7 @@ export const TAGGED_FAILURE_REASON = {
   MissingFilePropertyError: "tagged_failure",
   MissingOrgClaimError: "tagged_failure",
   ModelDispatchAdmissionSettledError: "tagged_failure",
+  ModelPdfCancelledError: "tagged_failure",
   ModelRunCapError: "tagged_failure",
   NalusRateLimitedError: "tagged_failure",
   NalusResponseError: "tagged_failure",
@@ -493,6 +495,7 @@ export const TAGGED_FAILURE_REASON = {
   PayloadBudgetError: "tagged_failure",
   PdfEngineError: "tagged_failure",
   PdfFirstPageError: "tagged_failure",
+  PdfHiddenTextFindingsError: "tagged_failure",
   PdfRenderError: "tagged_failure",
   PdfRenderInputError: "tagged_failure",
   PdfRevisionAppendError: "tagged_failure",

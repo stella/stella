@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { createTestClock } from "@stll/test-kit";
 
 import { ACCOUNT_ERASURE_USER_SETTING } from "@/api/db/account-erasure-policies";
@@ -32,6 +33,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 // timeout: Account deletion runs every erasure step against real PostgreSQL.
@@ -203,14 +205,26 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
       if (Result.isError(otp)) {
         panic(otp.error.message);
       }
+      using colleague = openOrganizationTab({
+        organizationId,
+        userId: retainedOwnerId,
+      });
       const deletion = await verifyAndDeleteUser(
         brandPersistedUserId(targetUserId),
         targetEmail,
         otp.value,
       );
+      const announced = await colleague.announcementsOf(
+        RESOURCE_TYPE.ORGANIZATION,
+      );
+      const signalsAnnounced = await colleague.announcementsOf(
+        RESOURCE_TYPE.SIGNAL,
+      );
       if (Result.isError(deletion)) {
         panic(deletion.error.message);
       }
+      expect(announced).toBe(1);
+      expect(signalsAnnounced).toBe(1);
 
       const deletedAccount = (
         await rootDb

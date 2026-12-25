@@ -420,17 +420,6 @@ const clauseCategories = api["clause-categories"];
 const useClauseCategoryOps = (): CategoryOps => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const createCategory = resourceMutation({
-    mutation: "createClauseCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (name: string) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.categories.create", async (request) =>
-          clauseCategories.put({ name }, request),
-        ),
-      ),
-  });
   const renameCategory = resourceMutation({
     mutation: "renameClauseCategory",
     queryClient,
@@ -457,7 +446,26 @@ const useClauseCategoryOps = (): CategoryOps => {
   });
 
   return useCategoryOps({
-    create: async (name) => await createCategory(name),
+    create: async (name, replay) =>
+      await resourceMutation({
+        mutation: "createClauseCategory",
+        queryClient,
+        scope: { type: "organization" },
+        mutationFn: async (body: { name: string }) =>
+          unwrapApiResponse(
+            await invokeCapability(
+              "clauses.categories.create",
+              async (request) =>
+                clauseCategories.put(body, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
+            ),
+          ),
+      })({ name }),
     rename: renameCategory,
     remove: deleteCategory,
     saveFailedTitle: t("clauses.saveFailed"),
