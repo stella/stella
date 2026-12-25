@@ -159,6 +159,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   ...Object.keys(envOnlineIndexServerSchema),
   "DB_HOST",
   "DB_NAME",
+  "DB_PASSWORD_SECRET_ARN",
   "DB_PORT",
   "DB_USER",
   "DEBUG_UNREDACTED_ERRORS",
@@ -267,6 +268,8 @@ const EXAMPLE_VALUES: Record<string, string> = {
   DB_HOST: "localhost",
   DB_NAME: "stella",
   DB_PASSWORD: "",
+  DB_PASSWORD_SECRET_ARN:
+    "arn:aws:secretsmanager:eu-west-1:123456789012:secret:database-login",
   DB_PORT: "5432",
   DB_SSLMODE: "require",
   DB_USER: "postgres",
@@ -524,6 +527,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Postgres database name used with the component settings when DATABASE_URL is unset.",
   DB_PASSWORD:
     "Postgres password used with the component settings when DATABASE_URL is unset.",
+  DB_PASSWORD_SECRET_ARN:
+    "AWS Secrets Manager secret holding the database username and password. When set, new connections read the password from it, so a changed password needs no restart.",
   DB_PORT:
     "Postgres port used with the component settings when DATABASE_URL is unset.",
   DB_SSLMODE:
@@ -955,6 +960,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DB_LOAD_GATE_START_FLOOR: ENV_CREDENTIAL_KIND.notCredential,
   DB_NAME: ENV_CREDENTIAL_KIND.notCredential,
   DB_PASSWORD: ENV_CREDENTIAL_KIND.credential,
+  DB_PASSWORD_SECRET_ARN: ENV_CREDENTIAL_KIND.notCredential,
   DB_PORT: ENV_CREDENTIAL_KIND.notCredential,
   DB_SSLMODE: ENV_CREDENTIAL_KIND.notCredential,
   DB_USER: ENV_CREDENTIAL_KIND.notCredential,
