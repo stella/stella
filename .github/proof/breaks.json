@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-invoice-client-link",
+    "file": "apps/api/src/lib/billing/invoice-send-revocation.ts",
+    "search": "      AND ${invoiceSends.revokedAt} IS NULL\n",
+    "replace": "      AND ${invoiceSends.revokedAt} IS NULL\n      AND ${invoiceSends.firstViewedAt} IS NULL\n",
+    "expect": "an opened link can still be revoked"
+  },
+  {
+    "tag": "@core-draft-invoice-edit",
+    "file": "apps/api/src/handlers/invoices/lines/delete.ts",
+    "search": "if (line.timeEntryId) {",
+    "replace": "if (line.timeEntryId && line.expenseId) {",
+    "expect": "the removed time can be billed again"
+  },
+  {
+    "tag": "@core-time-timer",
+    "file": "apps/api/src/lib/billing/time-timers.ts",
+    "search": "FLOOR(EXTRACT(EPOCH FROM (${now.toISOString()}",
+    "replace": "0 * FLOOR(EXTRACT(EPOCH FROM (${now.toISOString()}",
+    "expect": "the paused timer keeps the time worked"
+  },
+  {
+    "tag": "@core-client-invoice",
+    "file": "apps/web/src/components/billing/invoice-composer.tsx",
+    "search": "client-invoices.${client.clientId}.create",
+    "replace": "client-invoices.${client.clientId}.create.${String(Date.now())}",
+    "expect": "the repeated invoice is sent as the same request"
+  },
+  {
+    "tag": "@core-rates-and-codes",
+    "file": "apps/api/src/lib/billing/rate-selection.ts",
+    "search": "for (const rateTableId of rateTableIds) {",
+    "replace": "for (const rateTableId of rateTableIds.toReversed()) {",
+    "expect": "the matter's own table prices its time"
+  },
+  {
+    "tag": "@core-billing-settings",
+    "file": "apps/api/src/lib/billing/time-entry-insert.ts",
+    "search": "policy.timeMinimumUnitMinutes,",
+    "replace": "1,",
+    "expect": "the policy's unit, the hourly rate and the VAT rate make the total"
+  }
+]
