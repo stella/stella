@@ -55,7 +55,7 @@ test(
     const row = (value: string) =>
       page.locator(`[data-anonymization-canonical="${value}"]`);
     const detected = page.getByRole("button", { name: /^Email address/u });
-    const openText = async (letter: typeof first) => {
+    const openLetter = async (letter: typeof first) => {
       const search = new URLSearchParams({
         entity: letter.entityId,
         field: letter.fieldId,
@@ -64,18 +64,12 @@ test(
         `${matterPath}/${matter.viewId}/document?${search.toString()}`,
         { waitUntil: "commit" },
       );
-    };
-    const openRules = async () => {
       await page
         .getByRole("tab", { name: "Anonymization", exact: true })
         .click(ready);
       await expect(
         page.getByText(/^\d+ match(?:es)? highlighted in this document\.$/u),
       ).toBeVisible(ready);
-    };
-    const openLetter = async (letter: typeof first) => {
-      await openText(letter);
-      await openRules();
     };
 
     // The reply to the added term is lost; adding it again keeps one term.
@@ -154,13 +148,8 @@ test(
       .getByRole("button", { name: "Delete term", exact: true })
       .click(ready);
     await expect(row(CODE_NAME)).toHaveCount(0, ready);
-    // The pane beside the text stays on the letter it showed last.
-    await openText(first);
-    await page
-      .getByRole("navigation", { name: "Inspector", exact: true })
-      .getByRole("button", { name: `${LETTERS[0]}.docx`, exact: true })
-      .click(ready);
-    await openRules();
+    // Opening the first letter again brings its own rules forward.
+    await openLetter(first);
     await detected.click(ready);
     await expect(
       row(MAILBOX).getByRole("button", { name: "Ignore scope", exact: true }),
