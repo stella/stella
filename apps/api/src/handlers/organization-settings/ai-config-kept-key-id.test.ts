@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { expect, mock, spyOn, test } from "bun:test";
 
+import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
+
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -94,7 +96,7 @@ const save = async (body: SaveContext["body"]) => {
 
 test("a save that keeps every key keeps their ids", async () => {
   const saved = await save({
-    providers: stored.providers.map(({ provider }) => ({ provider })),
+    providers: ORGANIZATION_AI_PROVIDERS.map((provider) => ({ provider })),
   });
   expect(saved).toEqual(stored);
 });
@@ -144,7 +146,9 @@ test("a server whose key is removed keeps no id", async () => {
     "safeOutboundFetchStreamWithHeadersTimeout",
   ).mockImplementation(async () =>
     Result.ok({
-      body: new Response(JSON.stringify({ data: [{ id: "local-chat" }] })).body,
+      body: new Blob([
+        JSON.stringify({ data: [{ id: "local-chat" }] }),
+      ]).stream(),
       headers: new Headers({ "content-type": "application/json" }),
       ok: true,
       status: 200,
