@@ -163,9 +163,11 @@ describe("session document restoration", () => {
     }
   });
 
-  test("a sign-out in another tab ends the page, and nothing on it asks", async () => {
+  const leftBySignOutElsewhere = async (
+    surface: Parameters<typeof holdUnsavedWork>[0],
+  ) => {
     const queryClient = installOwner("member-one");
-    const releaseWork = holdUnsavedWork("chat-draft");
+    const releaseWork = holdUnsavedWork(surface);
     const left = Promise.withResolvers<{ asked: boolean; hidden: boolean }>();
     const stop = installSessionChangeListener(queryClient, {
       listen: (onSignal) => {
@@ -186,12 +188,20 @@ describe("session document restoration", () => {
       },
     });
     try {
-      expect(await left.promise).toEqual({ asked: false, hidden: true });
+      return await left.promise;
     } finally {
       stop();
       releaseWork();
       queryClient.clear();
     }
+  };
+
+  test("a sign-out in another tab ends the page, and nothing on it asks", async () => {
+    const left = { asked: false, hidden: true };
+    expect(await leftBySignOutElsewhere("chat-draft")).toEqual(left);
+    document.documentElement.hidden = false;
+    setLeavePhase("idle");
+    expect(await leftBySignOutElsewhere("file-upload")).toEqual(left);
   });
 
   test("the subscription ends when removed", () => {

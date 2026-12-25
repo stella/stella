@@ -12,6 +12,7 @@ import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import type { ReadDirty } from "@/hooks/unsaved-work-registry";
 import { isLeavingHeldPage } from "@/lib/account/page-document";
+import { isSessionPageOver } from "@/lib/account/session-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -45,8 +46,10 @@ type UnsavedWorkSurface =
 const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
   surface !== "file-upload";
 
+/** An upload has nothing left to go on with once its session is over. */
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
-  isAskedBeforeSessionChange(surface) && isOpenWorkLeft();
+  isOpenWorkLeft() &&
+  (isAskedBeforeSessionChange(surface) || isSessionPageOver());
 
 /** Whoever leaves a held page is asked once about all of its work
  *  (`page-document-install.ts`). */
