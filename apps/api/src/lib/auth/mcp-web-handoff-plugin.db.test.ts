@@ -99,6 +99,7 @@ const fixture = {
 const makeAuth = (
   handoffService = service,
   socialProviders?: BetterAuthOptions["socialProviders"],
+  databaseHooks?: BetterAuthOptions["databaseHooks"],
 ) =>
   betterAuth({
     baseURL,
@@ -107,6 +108,7 @@ const makeAuth = (
     advanced: { database: { generateId: () => Bun.randomUUIDv7() } },
     emailAndPassword: { enabled: true },
     ...(socialProviders ? { socialProviders } : {}),
+    ...(databaseHooks ? { databaseHooks } : {}),
     session: {
       freshAge: 0,
       cookieCache: { enabled: true },
@@ -602,6 +604,48 @@ describe("MCP link sign-in", () => {
       })
       .where(eq(account.id, "handoff-credential"));
   });
+  test.each(["text", "click"] as const)(
+    "hooks of a session created by a %s link run once the link is committed",
+    async (kind) => {
+      const order: string[] = [];
+      const hookAuth = makeAuth(
+        {
+          ...service,
+          consume: async (options) => {
+            const consumed = await service.consume(options);
+            order.push("committed");
+            return consumed;
+          },
+        },
+        undefined,
+        {
+          session: {
+            create: {
+              after: async () => {
+                order.push("session hook");
+              },
+            },
+          },
+        },
+      );
+      const code = await mint(kind);
+      const response = await sendAuthRequest(
+        hookAuth,
+        new Request(`${baseURL}/api/auth/mcp-handoff/redeem`, {
+          method: "POST",
+          headers: { origin: baseURL, "content-type": "application/json" },
+          body: JSON.stringify({
+            code,
+            path: "/law/example",
+            confirmation: "confirmed",
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(cookieOf(response)).toContain("session_token=");
+      expect(order).toEqual(["committed", "session hook"]);
+    },
+  );
   test("email OTP completion from a handoff cookie creates an ordinary session", async () => {
     const handedOff = await redeem(await mint("click"), {
       confirmation: "confirmed",

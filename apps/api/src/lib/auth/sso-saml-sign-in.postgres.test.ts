@@ -124,6 +124,7 @@ const samlFixture = async (
       cert: idp.certificatePem,
       domains: [domain],
       urls: ssoProviderUrls,
+      recordAuditEvent: async () => await Promise.resolve(),
     })
   ).unwrap();
   (

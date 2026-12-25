@@ -169,7 +169,21 @@ test("keeps a reference that is no XML entity as written, and reads paths with `
     line: undefined,
     ms: undefined,
     skipped: false,
+    failure: undefined,
   });
+});
+
+test("an error beside a time limit counts as an error, whichever comes first", () => {
+  const limit = '<failure type="TimeoutError" message="test timed out" />';
+  const error = '<failure type="AssertionError" message="expected 1" />';
+  const failureOf = (...failures: readonly string[]) =>
+    parseJunitTestCases(
+      `<testsuite name="a.test.ts"><testcase name="t">${failures.join("")}</testcase></testsuite>`,
+    ).map(({ failure }) => failure);
+
+  expect(failureOf(limit)).toEqual(["timeout"]);
+  expect(failureOf(limit, error)).toEqual(["error"]);
+  expect(failureOf(error, limit)).toEqual(["error"]);
 });
 
 test("an isolated run reports every file in one report, and a file without tests not at all", async () => {

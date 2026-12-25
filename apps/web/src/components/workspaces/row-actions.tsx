@@ -2088,9 +2088,6 @@ const CreateSubfolderMenuItem = ({
           });
           onSubfolderCreated(data.entityId, entity.entityId);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -2154,7 +2151,6 @@ const CreateFolderFromSelectionMenuItem = ({
         }),
     );
     if (Result.isError(created)) {
-      notifyUserError(created.error, t("errors.actionFailed"));
       return;
     }
     stellaToast.add({ title: t("success.folderCreated"), type: "success" });

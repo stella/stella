@@ -7,6 +7,7 @@ import { Panic, panic, Result } from "better-result";
 import {
   AGENT_INPUT_REFUSAL_REASON,
   readFlatEntryAsBatch,
+  wordSchemaRefusal,
 } from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
@@ -72,7 +73,10 @@ import {
 } from "@/api/mcp/input-normalization";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
-import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
+import {
+  boundaryInputSchema,
+  type BoundaryTool,
+} from "@/api/mcp/opaque-cursor-markers";
 import {
   getServedMcpToolDefinition,
   getStaticMcpToolHandler,
@@ -106,6 +110,7 @@ import {
   searchIndexUnavailableResult,
   serializeToolResult,
   structuredErrorResult,
+  wordToolResponse,
 } from "@/api/mcp/tool-utils";
 import {
   authorizeMcpToolContext,
@@ -259,11 +264,6 @@ const confirmationGate = ({
         }),
       };
 };
-
-const undeclaredArgumentMessage = ({ key, suggestion }: UndeclaredArgument) =>
-  suggestion === undefined
-    ? `Unknown parameter: ${key}`
-    : `Unknown parameter: ${key} (did you mean ${suggestion}?)`;
 
 export const isDocumentsMcpCapabilityAllowed = (
   args: Record<string, unknown>,
@@ -580,28 +580,37 @@ const staticToolReferenceRefusal = async ({
 const undeclaredToolArgumentsResult = ({
   args,
   inputSchema,
-  toolName,
 }: {
   args: Record<string, unknown>;
   inputSchema: McpToolInputSchema;
-  toolName: string;
 }): InternalToolErrorResult | undefined => {
   const unknownArgs = findUndeclaredArguments({ args, inputSchema });
   if (unknownArgs === undefined) {
     return undefined;
   }
-  const keys = unknownArgs.undeclared.map((entry) => entry.key);
+  const [first, ...rest] = unknownArgs.undeclared;
+  if (first === undefined) {
+    return undefined;
+  }
+  const worded = wordSchemaRefusal(inputSchema, [
+    {
+      path: first.key,
+      unknownKey: first.key,
+      parentPath: "",
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    },
+    ...rest.map((entry) => ({
+      path: entry.key,
+      unknownKey: entry.key,
+      parentPath: "",
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    })),
+  ]);
   return structuredErrorResult({
     code: "validation_error",
-    message: `Unknown parameter${keys.length === 1 ? "" : "s"}: ${keys.join(", ")}`,
-    issues: refusalIssues(
-      unknownArgs.undeclared.map((entry) => ({
-        path: entry.key,
-        message: undeclaredArgumentMessage(entry),
-        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-      })),
-    ),
-    hint: `Remove ${keys.map((key) => `'${key}'`).join(", ")}. ${toolName} accepts only: ${unknownArgs.declared.join(", ")}.`,
+    message: worded.message,
+    issues: worded.issues,
+    hint: worded.hint,
   });
 };
 
@@ -638,7 +647,6 @@ const readToolArguments = ({
   const undeclared = undeclaredToolArgumentsResult({
     args: callArgs,
     inputSchema,
-    toolName,
   });
   if (undeclared !== undefined) {
     return { type: "refused", result: undeclared };
@@ -872,12 +880,15 @@ const dispatchCurrentMcpToolCall = async ({
             gate.approval === "confirmed"
               ? bindApprovedMcpAuditContext(admission.context)
               : admission.context;
-          const response = await runToolWithRealtime({
-            args: normalizedArgs,
-            context: executionContext,
-            handler,
-            toolName,
-          });
+          const response = wordToolResponse(
+            await runToolWithRealtime({
+              args: normalizedArgs,
+              context: executionContext,
+              handler,
+              toolName,
+            }),
+            boundaryInputSchema(staticTool),
+          );
           const finalized = await finalizeToolEgress(
             {
               context: executionContext,

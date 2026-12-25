@@ -26,6 +26,8 @@ export type JunitTestCase = {
   /** How long it ran, in milliseconds. */
   readonly ms: number | undefined;
   readonly skipped: boolean;
+  /** Why it failed: it ran out of time, or anything else. */
+  readonly failure: "timeout" | "error" | undefined;
 };
 
 // XML names are case-sensitive: `&AMP;` is no entity, and stays as written.
@@ -86,9 +88,17 @@ const numberAttribute = (
   return Number.isFinite(value) ? value : undefined;
 };
 
+/**
+ * Whether a failure is the test's own time limit. The message counts too: code
+ * under test may throw an error named `TimeoutError`, which is a real answer.
+ */
+const ranOutOfTime = (attributes: string): boolean =>
+  attribute(attributes, "type") === "TimeoutError" &&
+  attribute(attributes, "message") === "test timed out";
+
 // Bun escapes `<` and `>` inside attribute values and text, so every literal
 // `<` starts a tag and every literal `>` ends one.
-const TAG = /<(\/?)(testsuite|testcase|skipped)\b([^>]*)>/gu;
+const TAG = /<(\/?)(testsuite|testcase|skipped|failure|error)\b([^>]*)>/gu;
 
 export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
   const cases: JunitTestCase[] = [];
@@ -120,6 +130,7 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         line: numberAttribute(rest, "line"),
         ms: seconds === undefined ? undefined : seconds * 1000,
         skipped: false,
+        failure: undefined,
       };
       if (selfClosing) {
         cases.push(testCase);
@@ -127,7 +138,14 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         open = testCase;
       }
     } else if (open !== undefined && closing === "") {
-      open = { ...open, skipped: true };
+      if (tag === "skipped") {
+        open = { ...open, skipped: true };
+      } else if (!ranOutOfTime(rest)) {
+        open = { ...open, failure: "error" };
+      } else {
+        // An error the test also reported says more than its time limit.
+        open = { ...open, failure: open.failure ?? "timeout" };
+      }
     }
   }
   return cases;

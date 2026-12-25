@@ -31,7 +31,11 @@ import {
   replayRegistryLookup,
   replayResponses,
 } from "@/api/mcp/__fixtures__/external-source/replay";
-import { handleCourtProceedingTool } from "@/api/mcp/court-proceeding-tool";
+import {
+  COURT_PROCEEDING_DEFINITION,
+  handleCourtProceedingTool,
+} from "@/api/mcp/court-proceeding-tool";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
@@ -41,6 +45,7 @@ import {
 } from "@/api/mcp/static-tool-definitions";
 import { requiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
+import { wordToolResponse } from "@/api/mcp/tool-utils";
 import { parseProvenance } from "@/api/tests/fixture-provenance";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
@@ -408,12 +413,15 @@ describe("external-source output contracts", () => {
       "30 Cdo 161/24",
       "30 Cdo 161/0000",
     ]) {
-      const result = await handleCourtProceedingTool(
-        {
-          args: { source: { ...INFO_SOUD_LOOKUP_ARGS.source, file_number } },
-          context,
-        },
-        { infoSoudClient: client },
+      const result = wordToolResponse(
+        await handleCourtProceedingTool(
+          {
+            args: { source: { ...INFO_SOUD_LOOKUP_ARGS.source, file_number } },
+            context,
+          },
+          { infoSoudClient: client },
+        ),
+        boundaryInputSchema(COURT_PROCEEDING_DEFINITION),
       );
       expect(result).toMatchObject({
         status: "error",

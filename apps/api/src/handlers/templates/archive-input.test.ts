@@ -14,9 +14,19 @@ import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createScopedDbMock,
+  createSelectQueryMock,
+} from "@/api/tests/scoped-db-mock";
 
 const { safeDb, scopedDb } = createScopedDbMock({});
+/** An upload is refused for its bytes only once its sender is a member. */
+const asMember = {
+  safeDb,
+  scopedDb: createScopedDbMock({
+    select: () => createSelectQueryMock([{ id: "member" }]),
+  }).scopedDb,
+};
 
 test("archive entry validation returns a client response before parsing", async () => {
   const bytes = new TextEncoder().encode("Invalid document.");
@@ -59,8 +69,7 @@ test("archive entry validation returns a client response before parsing", async 
   const uploaded = await uploadSkill.handler(
     createTestHandlerContext<Parameters<typeof uploadSkill.handler>[0]>({
       audit: NO_AUDIT,
-      safeDb,
-      scopedDb,
+      ...asMember,
       memberRole: sessionMemberRole("member"),
       body: {
         scope: "private",

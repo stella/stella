@@ -19,7 +19,7 @@ import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
 testPostgresWriteWorkflow(
   uploadSkill,
-  "a member cannot install a pack for the team, and their own install stores its files without archiver metadata, in use at once",
+  "a member cannot install a pack for the team, and their own install, also when it is sent twice, stores its files once without archiver metadata, in use at once",
   async (verify, databaseUrl) => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const {
@@ -49,6 +49,9 @@ testPostgresWriteWorkflow(
             session: { activeOrganizationId: organizationId },
             user: { id: userId },
             memberRole: sessionMemberRole("member"),
+            request: new Request("https://example.test/v1/skills/upload", {
+              method: "POST",
+            }),
             body: {
               scope,
               file: new File([buffer], "filing-review.zip", {
@@ -129,7 +132,8 @@ testPostgresWriteWorkflow(
               message: "Only admins and owners can install team skills",
             },
           },
-          retry: upload("private"),
+          retry: () => upload("private"),
+          replay: "stored-response",
           seededIds: [neighbor],
           created: (id) => ({
             skills: new Set([

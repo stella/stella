@@ -179,7 +179,19 @@ export const workspaceUpdateRefetchFilters = (
   },
 ];
 
-export const useUpdateWorkspace = () => {
+type MatterUpdateFailure = {
+  error: unknown;
+  message: string;
+  update: WorkspaceUpdate;
+};
+
+/**
+ * Reports its own failure once: in the field `showInPlace` puts it in, or as a
+ * notice when that answers false, as it does once the field is gone.
+ */
+export const useUpdateWorkspace = (
+  showInPlace: (failure: MatterUpdateFailure) => boolean = () => false,
+) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -221,12 +233,14 @@ export const useUpdateWorkspace = () => {
         await router.invalidate();
       }
     },
-    onError: (error) => {
+    onError: (error, { update }) => {
       analytics.captureError(error, {
         fingerprintKey: "useUpdateWorkspace:failure",
         scope: { type: "handler", handlerId: "useUpdateWorkspace:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"), {
+        showInPlace: (message) => showInPlace({ error, message, update }),
+      });
     },
   });
 };
