@@ -397,6 +397,7 @@ const ExportReportDialogBody = ({
     if (selectedBuiltinKey === null) {
       return;
     }
+    const owner = storageOwner();
     const result = await Result.tryPromise(
       async () =>
         await customizeSubmit.run({
@@ -411,6 +412,9 @@ const ExportReportDialogBody = ({
         }),
     );
 
+    if (!isCurrentStorageOwner(owner)) {
+      return;
+    }
     if (Result.isError(result)) {
       analytics.captureError(result.error, ERROR_CAPTURE.customize);
       notifyUserError(result.error, t("common.unexpectedError"));

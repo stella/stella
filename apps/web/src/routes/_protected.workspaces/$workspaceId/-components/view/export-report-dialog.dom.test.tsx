@@ -28,6 +28,8 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { assignUserStorage, releaseUserStorage } =
+  await import("@/lib/account/user-scoped-storage");
 const { ExportReportControl } = await import("./export-report-dialog");
 
 const WORKSPACE = "019086ce-4321-7000-8000-000000000001";
@@ -53,6 +55,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => cleanup());
   globalThis.fetch = originalFetch;
+  releaseUserStorage();
   mock.restore();
 });
 afterAll(async () => {
@@ -198,4 +201,19 @@ test("a copy still being made is not requested again from the reopened dialog", 
   await waitFor(() => expect(report.path()).toBe("/knowledge/templates"));
   expect(report.copies).toHaveLength(2);
   expect(report.copies.at(1)).toEqual(report.copies.at(0));
+});
+
+test("a copy answered after the account changed neither tells nor opens anything", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const report = await openExport(async () => await answer.promise);
+  await report.copy();
+  await waitFor(() => expect(report.copies).toHaveLength(1));
+
+  assignUserStorage("another-member");
+  await act(async () =>
+    answer.resolve(Response.json({ templateId: TEMPLATE })),
+  );
+  await report.copyIsOffered();
+  expect(toast).not.toHaveBeenCalled();
+  expect(report.path()).toBe("/");
 });
