@@ -11,7 +11,9 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
+import { SNAPSHOT_BUILDER_PATH } from "../apps/api/scripts/test-db-snapshot-inputs";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 import {
   analyzeModule,
   API_ALL_RULES,
@@ -20,7 +22,9 @@ import {
   API_SHARD_SECONDS,
   API_TEST_RUNNER_ENTRYPOINTS,
   buildImportGraph,
+  readSnapshotInputs,
   selectApiTestImpact,
+  SNAPSHOT_MODULES,
 } from "./api-test-impact";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
 import { workflowJobSteps } from "./workflow-steps";
@@ -1250,6 +1254,269 @@ test("a declared input with a known reader selects only the tests that import it
     expect(selectApiTestImpact({ root, changed: [rollout] }).mode).toBe("all");
   });
 });
+
+const SNAPSHOT_TEST = "src/snapshot-user.test.ts";
+
+/** A test that opens the snapshot, and a builder with one module of its own. */
+const writeSnapshotUser = (write: (file: string, text: string) => void) => {
+  const [cache, ...others] = SNAPSHOT_MODULES;
+  for (const file of others) {
+    write(
+      file,
+      'import { readFileSync } from "node:fs"; export const read = (repositoryRoot: string) => readFileSync(repositoryRoot);',
+    );
+  }
+  write(
+    cache ?? "",
+    others.map((file) => `import "../../../${file}";`).join("\n"),
+  );
+  write(`apps/api/${SNAPSHOT_TEST}`, `import "../../../${cache ?? ""}";`);
+  write(
+    SNAPSHOT_BUILDER_PATH,
+    'import "../src/schema"; import "../../../packages/example/src/feature"; import "../../../scripts/statements";',
+  );
+  write("apps/api/src/schema.ts", "export const schema = 1;");
+  write("scripts/statements.ts", "export const statements = 1;");
+  write("scripts/other.ts", "export const other = 1;");
+};
+
+test("a change selects the tests that use the snapshot only when the snapshot is built from it", () => {
+  withRepository((root, write) => {
+    writeSnapshotUser(write);
+    for (const changed of [
+      "apps/api/src/schema.ts",
+      "packages/example/src/feature.ts",
+      "scripts/statements.ts",
+    ]) {
+      expect(readSnapshotInputs(root)?.has(changed), changed).toBe(true);
+      const selection = selectApiTestImpact({ root, changed: [changed] });
+      expect(selection.mode, changed).toBe("selected");
+      expect(selection.files, changed).toContain(SNAPSHOT_TEST);
+    }
+    for (const changed of ["apps/web/src/screen.tsx", "scripts/other.ts"]) {
+      expect(
+        selectApiTestImpact({ root, changed: [changed] }).mode,
+        changed,
+      ).toBe("none");
+    }
+  });
+});
+
+test("a snapshot whose inputs cannot be listed may read any file", () => {
+  withRepository((root, write) => {
+    writeSnapshotUser(write);
+    write(SNAPSHOT_BUILDER_PATH, 'import "./missing";');
+    expect(readSnapshotInputs(root)).toBeUndefined();
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/src/screen.tsx"] }),
+    ).toEqual({ mode: "selected", files: [SNAPSHOT_TEST], shards: 1 });
+  });
+});
+
+test.each([
+  ["an empty list", () => []],
+  [
+    "a package of another checkout",
+    (root: string) => [path.join(root, "bun.lock"), "/elsewhere/packages/a.ts"],
+  ],
+])("%s is no list of snapshot inputs", (_, list) => {
+  expect(readSnapshotInputs("/checkout", list)).toBeUndefined();
+});
+
+const FILE_MODULES = /^(?:node:)?(?:fs|fs\/promises|child_process)$|^bun$/u;
+const NOT_A_FILE_READ = new Set([
+  "Bun.randomUUIDv7",
+  "Bun.Transpiler",
+  "Bun.version",
+  "constants",
+  "mkdirSync",
+  "renameSync",
+  "rmSync",
+  "utimesSync",
+  "writeFileSync",
+]);
+
+/**
+ * Where a module may read a file or start a process that does, as the
+ * top-level declaration and the name used there, once per use.
+ */
+const fileReads = (file: string, source: string): string[] => {
+  const { program } = parseSource(file, source);
+  const names = new Set(["require", "Bun"]);
+  for (const node of program.body) {
+    if (
+      node.type === "ImportDeclaration" &&
+      FILE_MODULES.test(node.source.value)
+    ) {
+      for (const specifier of node.specifiers) {
+        names.add(specifier.local.name);
+      }
+    }
+  }
+  const uses: string[] = [];
+  walk(program, (node, ancestors) => {
+    if (node.type === "ImportDeclaration") {
+      return "skip-children";
+    }
+    let used: string | undefined;
+    if (node.type === "ImportExpression") {
+      used = "import";
+    } else if (node.type === "Identifier" && names.has(node.name)) {
+      const parent = ancestors.at(-1);
+      used =
+        node.name === "Bun" &&
+        parent?.type === "MemberExpression" &&
+        parent.object === node &&
+        parent.property.type === "Identifier"
+          ? `Bun.${parent.property.name}`
+          : node.name;
+    }
+    if (used !== undefined && !NOT_A_FILE_READ.has(used)) {
+      const owner = ancestors.find(
+        (ancestor) =>
+          ancestor.type === "VariableDeclarator" ||
+          ancestor.type === "FunctionDeclaration" ||
+          ancestor.type === "ClassDeclaration",
+      );
+      const name =
+        owner !== undefined && "id" in owner && owner.id?.type === "Identifier"
+          ? owner.id.name
+          : "module";
+      uses.push(`${name}: ${used}`);
+    }
+    return undefined;
+  });
+  return uses;
+};
+
+test("file reads are found however the reader is imported", () => {
+  expect(
+    fileReads(
+      "module.ts",
+      `import * as files from "node:fs/promises";
+      import { readFileSync as read, writeFileSync } from "fs";
+      const one = () => { const inner = read("a"); writeFileSync("b", inner); };
+      function two() { return files.readFile("a"); }
+      export const three = async () => await import("node:fs");
+      const four = () => [Bun.file("a"), Bun.version, Bun["file"]("a")];
+      Bun.spawn(["a"]);`,
+    ),
+  ).toEqual([
+    "one: read",
+    "two: files",
+    "three: import",
+    "four: Bun.file",
+    "four: Bun",
+    "module: Bun.spawn",
+  ]);
+});
+
+const readTracked = (file: string) =>
+  readFileSync(path.resolve(import.meta.dir, "..", file), "utf-8");
+
+// The selector takes no notice of what these modules read. A new read belongs
+// in `snapshotInputPaths` when it is a repository file, then in this list.
+test("the snapshot modules read only what the snapshot inputs list", () => {
+  const reads: Record<string, string[]> = {};
+  for (const file of SNAPSHOT_MODULES) {
+    const source = readTracked(file);
+    const { computedImports, reach } = analyzeModule(file, source);
+    expect(computedImports, file).toBe(false);
+    expect(reach === "all" ? [] : [...reach], file).toEqual([]);
+    reads[file] = fileReads(file, source);
+  }
+  expect(reads).toEqual({
+    "apps/api/scripts/test-db-snapshot-cache.ts": [
+      "snapshotKey: realpathSync",
+      "snapshotKey: readFileSync",
+      "snapshotDigest: createReadStream",
+      "snapshotMatchesDigest: readFileSync",
+      "stale: statSync",
+      "stale: readFileSync",
+      "releaseLock: readFileSync",
+      "prune: readdirSync",
+      "prune: statSync",
+      "prune: statSync",
+      "prune: readdirSync",
+      "prune: statSync",
+      "prune: statSync",
+      "prune: readdirSync",
+      "prune: statSync",
+      "prune: readdirSync",
+      "acquireCachedSnapshot: accessSync",
+      "acquireCachedSnapshot: statSync",
+      "acquireCachedSnapshot: statSync",
+    ],
+    "apps/api/scripts/test-db-snapshot-inputs.ts": [
+      "snapshotInputPaths: realpathSync",
+      "snapshotInputPaths: realpathSync",
+      "snapshotInputPaths: readFileSync",
+      "snapshotInputPaths: Bun.resolveSync",
+      "snapshotInputPaths: statSync",
+      "snapshotInputPaths: statSync",
+      "snapshotInputPaths: readdirSync",
+      "snapshotInputPaths: statSync",
+      "snapshotInputPaths: readdirSync",
+    ],
+    "apps/api/src/tests/pglite-direct-snapshot.ts": [
+      "buildSnapshot: Bun.spawn",
+    ],
+  });
+});
+
+// The builder runs in its own process, outside the graph of the test that
+// starts it, so a read of another app there would select nothing.
+test("no module the snapshot is built with reaches another app or an unnamed module", () => {
+  const graph = buildImportGraph(path.resolve(import.meta.dir, ".."), [
+    SNAPSHOT_BUILDER_PATH,
+  ]);
+  expect([...graph.failed]).toEqual([]);
+  expect(graph.reaches.size).toBeGreaterThan(10);
+  const reaching = [...graph.reaches].flatMap(([file, reach]) => {
+    if (SNAPSHOT_MODULES.has(file)) {
+      return [];
+    }
+    const found = reach === "all" ? ["all"] : [...reach];
+    if (graph.computedImports.has(file)) {
+      found.push("computed import");
+    }
+    return found.length === 0 ? [] : [{ file, found }];
+  });
+  expect(reaching).toEqual([]);
+});
+
+// timeout: Two walks over the real repository graph, like the tests above.
+test("a real snapshot input selects every test that uses the snapshot", () => {
+  const repositoryRoot = path.resolve(import.meta.dir, "..");
+  const inputs = readSnapshotInputs(repositoryRoot) ?? new Set<string>();
+  const changed = [...inputs].find(
+    (file) =>
+      file.startsWith("packages/") &&
+      !Object.values(API_ALL_RULES).some((rule) => rule.test(file)),
+  );
+  if (changed === undefined) {
+    expect.unreachable("a snapshot input outside the full-suite rules");
+  }
+  const tests = listApiTestPaths(path.join(repositoryRoot, "apps/api"));
+  const graph = buildImportGraph(
+    repositoryRoot,
+    tests.map((file) => `apps/api/${file}`),
+  );
+  for (const file of SNAPSHOT_MODULES) {
+    expect(graph.reaches.has(file), file).toBe(true);
+  }
+  const users = tests.filter((file) =>
+    [...graph.closure(`apps/api/${file}`)].some((module) =>
+      SNAPSHOT_MODULES.has(module),
+    ),
+  );
+  expect(users.length).toBeGreaterThan(100);
+  const selection = selectApiTestImpact({ changed: [changed] });
+  if (selection.mode !== "all") {
+    const selected = new Set(selection.files);
+    expect(users.filter((file) => !selected.has(file))).toEqual([]);
+  }
+}, 120_000);
 
 // timeout: builds the import graph of every API test once.
 test("every declared input reader is an API test input no other module of an API test names", () => {
