@@ -34,6 +34,7 @@ import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import { installTableStoreReconcile } from "@/lib/workspaces/table-store";
 import { parseRouteSearch, stringifyRouteSearch } from "@/route-search-params";
 import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
+import { loadHydratingFrame } from "@/routes/-knowledge-public-frame.lazy";
 import { routeTree } from "@/routeTree.gen";
 import { getRequestSsrOptions } from "@/security/ssr-options";
 import { requestDehydrationPredicate } from "@/ssr-dehydration";
@@ -94,6 +95,10 @@ export function getRouter() {
       // painted from the router's context; the hydrating matches take the
       // same snapshot, before any match is built.
       router.options.context.presentationPrefs = snapshot.prefs;
+      const [hydratingRoutes] = router.getMatchedRoutes(
+        router.latestLocation.pathname,
+      );
+      await loadHydratingFrame(hydratingRoutes);
     },
     defaultPreload: "intent",
     // A scalar param reaches its schema as the URL's text, never as a number

@@ -13,6 +13,7 @@ import {
   createToolEntryJsonLd,
 } from "@/lib/public-tools-seo";
 import { routeSearchSchema } from "@/route-search-params";
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { routePresentation } from "@/routes/-route-presentation";
 import { ToolEntryPage } from "@/routes/knowledge/-public/tool-entry.page";
 import { ToolEntryPending } from "@/routes/knowledge/-public/tool-entry.pending";
@@ -32,6 +33,7 @@ const searchSchema = routeSearchSchema({
  */
 export const Route = createFileRoute("/knowledge/tools_/$entry")({
   staticData: {
+    appFrame: APP_FRAME_SCOPE.published,
     presentation: routePresentation(
       { type: "knowledge-detail", detail: "tool" },
       {

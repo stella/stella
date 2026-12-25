@@ -57,7 +57,10 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
-import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import {
+  DeclineInspectorPaneContext,
+  useRouteInspectorReservation,
+} from "@/components/inspector/route-inspector-entry";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
@@ -265,12 +268,13 @@ const ProtectedAppFrameInner = ({
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
-  const routeOpensInspector = useLeafRouteInspectorEntry() === "opens-page-tab";
+  const { decline: declineInspectorPane, reserved: reservedForPage } =
+    useRouteInspectorReservation();
   const hasInspectorTabs = useInspectorTabsStore(
     (state) => state.tabs.length > 0,
   );
   const reserveInspectorPane =
-    reserveRestoredPane || (routeOpensInspector && !hasInspectorTabs);
+    reserveRestoredPane || (reservedForPage && !hasInspectorTabs);
   const inspectorPaneOpen = useInspectorTabsStore(
     (state) => state.tabs.length > 0 && !state.minimized,
   );
@@ -342,7 +346,9 @@ const ProtectedAppFrameInner = ({
                   skipToContentLabel={t("common.skipToContent")}
                   topBar={() => <ProtectedContent />}
                 >
-                  {children}
+                  <DeclineInspectorPaneContext value={declineInspectorPane}>
+                    {children}
+                  </DeclineInspectorPaneContext>
                 </WorkspaceFrame>
                 {/* Above both the outlet and the inspector: the DOCX editor
                     moves between their two slots instead of being rebuilt

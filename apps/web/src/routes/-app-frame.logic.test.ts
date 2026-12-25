@@ -12,16 +12,11 @@ import type { AppFrameAudience } from "@/routes/-app-frame.logic";
 
 import { APP_FRAME_SCOPE } from "./-app-frame-scope";
 
-const PROTECTED = ["__root__", "/_protected", "/_protected/chat/"];
-const KNOWLEDGE = ["__root__", "/knowledge", "/knowledge/templates"];
-const PUBLIC_LAW = ["__root__", "/law", "/law/"];
-
 describe("selectAppFrame", () => {
   test("signed-in routes get the member frame once their guard has a user", () => {
     expect(
       selectAppFrame({
         scope: APP_FRAME_SCOPE.member,
-        routeIds: PROTECTED,
         hasRouteUser: true,
         publicKnowledge: true,
       }),
@@ -30,7 +25,6 @@ describe("selectAppFrame", () => {
     expect(
       selectAppFrame({
         scope: APP_FRAME_SCOPE.member,
-        routeIds: PROTECTED,
         hasRouteUser: false,
         publicKnowledge: true,
       }),
@@ -38,14 +32,12 @@ describe("selectAppFrame", () => {
   });
 
   test("a frameless route that only redirects into the app shows the member frame's skeleton", () => {
-    const ROOT = ["__root__", "/"];
     const frameFor = (
       redirectScope:
         (typeof APP_FRAME_SCOPE)[keyof typeof APP_FRAME_SCOPE] | undefined,
     ) =>
       selectAppFrame({
         scope: APP_FRAME_SCOPE.none,
-        routeIds: ROOT,
         hasRouteUser: false,
         publicKnowledge: true,
         redirectScope,
@@ -63,7 +55,6 @@ describe("selectAppFrame", () => {
       expect(
         selectAppFrame({
           scope: APP_FRAME_SCOPE.member,
-          routeIds: PROTECTED,
           hasRouteUser: true,
           publicKnowledge: true,
           audience,
@@ -76,7 +67,6 @@ describe("selectAppFrame", () => {
     expect(
       selectAppFrame({
         scope: APP_FRAME_SCOPE.knowledge,
-        routeIds: KNOWLEDGE,
         hasRouteUser: true,
         publicKnowledge: false,
       }),
@@ -84,7 +74,6 @@ describe("selectAppFrame", () => {
     expect(
       selectAppFrame({
         scope: APP_FRAME_SCOPE.knowledge,
-        routeIds: KNOWLEDGE,
         hasRouteUser: false,
         publicKnowledge: false,
         audience: "anonymous",
@@ -96,7 +85,6 @@ describe("selectAppFrame", () => {
     expect(
       selectAppFrame({
         scope: APP_FRAME_SCOPE.knowledge,
-        routeIds: KNOWLEDGE,
         hasRouteUser: false,
         publicKnowledge: true,
       }),
@@ -107,7 +95,6 @@ describe("selectAppFrame", () => {
     const frame = (audience: AppFrameAudience) =>
       selectAppFrame({
         scope: APP_FRAME_SCOPE.knowledge,
-        routeIds: KNOWLEDGE,
         hasRouteUser: false,
         publicKnowledge: true,
         audience,
@@ -124,7 +111,6 @@ describe("selectAppFrame", () => {
       expect(
         selectAppFrame({
           scope: APP_FRAME_SCOPE.none,
-          routeIds: PUBLIC_LAW,
           hasRouteUser: false,
           publicKnowledge,
           audience: "member",
@@ -209,47 +195,42 @@ describe("visitorChanged", () => {
   });
 });
 
-describe("pages that show the same to every visitor", () => {
-  const CATALOGUE_ENTRIES = [
-    ["__root__", "/knowledge", "/knowledge/tools_/$entry"],
-    ["__root__", "/knowledge", "/knowledge/tools_/contribute"],
-    [
-      "__root__",
-      "/knowledge",
-      "/knowledge/templates_/catalogue/$packId/$templateId",
-    ],
-  ];
+describe("published pages", () => {
+  const publishedFrame = (
+    audience: AppFrameAudience,
+    openedBeforeSession: boolean,
+  ) =>
+    selectAppFrame({
+      scope: APP_FRAME_SCOPE.published,
+      hasRouteUser: false,
+      publicKnowledge: true,
+      audience,
+      openedBeforeSession,
+    });
 
-  test("render inside a neutral frame while the visitor is unknown", () => {
-    for (const routeIds of CATALOGUE_ENTRIES) {
-      expect(
-        selectAppFrame({
-          scope: APP_FRAME_SCOPE.knowledge,
-          routeIds,
-          hasRouteUser: false,
-          publicKnowledge: true,
-          audience: "checking",
-        }),
-      ).toBe("neutral");
-      expect(
-        selectAppFrame({
-          scope: APP_FRAME_SCOPE.knowledge,
-          routeIds,
-          hasRouteUser: false,
-          publicKnowledge: true,
-          audience: "anonymous",
-        }),
-      ).toBe("public");
-    }
+  test("show the page before the visitor is known", () => {
+    expect(publishedFrame("checking", true)).toBe("published");
   });
 
-  test("a section page still shows only the skeleton", () => {
+  test("keep the page a member opened, and the next one is in their frame", () => {
+    expect(publishedFrame("member", true)).toBe("published");
+    expect(publishedFrame("member", false)).toBe("member");
+  });
+
+  test.each([true, false])(
+    "are the visitors' without an account (opened before the session: %s)",
+    (openedBeforeSession) => {
+      expect(publishedFrame("anonymous", openedBeforeSession)).toBe("public");
+      expect(publishedFrame("unavailable", openedBeforeSession)).toBe("public");
+    },
+  );
+
+  test("follow the sign-in guard with Knowledge behind it", () => {
     expect(
       selectAppFrame({
-        scope: APP_FRAME_SCOPE.knowledge,
-        routeIds: KNOWLEDGE,
+        scope: APP_FRAME_SCOPE.published,
         hasRouteUser: false,
-        publicKnowledge: true,
+        publicKnowledge: false,
         audience: "checking",
       }),
     ).toBe("checking");
@@ -257,6 +238,13 @@ describe("pages that show the same to every visitor", () => {
 
   test("the neutral frame names no visitor", () => {
     expect(frameVisitor("neutral", MEMBER_A)).toBeNull();
+  });
+
+  test("the frame names the member once known, so another visitor resets it", () => {
+    expect(frameVisitor("published", undefined)).toBeNull();
+    expect(frameVisitor("published", MEMBER_A)).toBe(
+      frameVisitor("member", MEMBER_A),
+    );
   });
 });
 

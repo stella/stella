@@ -15,6 +15,7 @@ import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
@@ -75,7 +76,7 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
     role,
   });
   if (!canCreateSkills) {
-    return <ToolEntryNotFound />;
+    return <NewSkillUnavailable />;
   }
   return (
     <BuildThread
@@ -83,6 +84,12 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
       canManageTeam={hasOrganizationManagementAccess(role)}
     />
   );
+};
+
+/** For a member who may not create skills: no chat opens beside it. */
+const NewSkillUnavailable = () => {
+  useDeclineInspectorPane();
+  return <ToolEntryNotFound />;
 };
 
 type BuildPageProps = { canManageTeam: boolean; organizationId: string };

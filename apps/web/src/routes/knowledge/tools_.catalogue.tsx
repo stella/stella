@@ -5,6 +5,7 @@ import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues"
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { pageTitle } from "@/lib/page-title";
 import { createPublicToolsHead } from "@/lib/public-tools-seo";
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { routePresentation } from "@/routes/-route-presentation";
 import { ToolsCataloguePage } from "@/routes/knowledge/-public/tools-catalogue.page";
 import { ToolsCataloguePending } from "@/routes/knowledge/-public/tools-catalogue.pending";
@@ -12,6 +13,7 @@ import { ToolsCataloguePending } from "@/routes/knowledge/-public/tools-catalogu
 /** The published tools' list: the same for every visitor, members included. */
 export const Route = createFileRoute("/knowledge/tools_/catalogue")({
   staticData: {
+    appFrame: APP_FRAME_SCOPE.published,
     presentation: routePresentation({
       type: "label",
       labelKey: "knowledge.sections.tools.title",
