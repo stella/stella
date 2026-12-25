@@ -177,15 +177,5 @@ describe("public legislation route boundary", () => {
         .filter((route) => route.definition.access !== "public")
         .map((route) => `${route.method} ${route.path}`),
     ).toEqual([]);
-    const source = await Bun.file(routesFile).text();
-    for (const token of [
-      "authenticateMember",
-      "authenticateSession",
-      "authorizeWorkspace",
-      "validateAuth",
-      "permissions:",
-    ]) {
-      expect(source).not.toContain(token);
-    }
   });
 });

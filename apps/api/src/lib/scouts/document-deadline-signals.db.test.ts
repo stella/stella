@@ -19,6 +19,8 @@ import type { rootDb } from "@/api/db/root";
 import {
   documentProcessingRuns,
   extractedContent,
+  SCOUT_RUN_STATUS,
+  scoutRuns,
   signals,
   workspaceMembers,
 } from "@/api/db/schema";
@@ -69,6 +71,7 @@ beforeAll(async () => {
 const clear = async () => {
   const { ids, testDb } = fixture;
   await testDb.delete(signals).where(eq(signals.organizationId, ids.orgA));
+  await testDb.delete(scoutRuns).where(eq(scoutRuns.organizationId, ids.orgA));
   await testDb
     .delete(extractedContent)
     .where(eq(extractedContent.entityId, ids.entityA1));
@@ -192,6 +195,21 @@ const settledAs = async (runId: SafeId<"documentProcessingRun">) => {
   return row;
 };
 
+/** What the census of scout runs says about the searches of this test. */
+const recordedRuns = async () =>
+  await fixture.testDb
+    .select({
+      emittedCount: scoutRuns.emittedCount,
+      error: scoutRuns.error,
+      status: scoutRuns.status,
+    })
+    .from(scoutRuns)
+    .where(eq(scoutRuns.organizationId, fixture.ids.orgA));
+
+const refusedAs = (error: string) => [
+  { emittedCount: 0, error, status: SCOUT_RUN_STATUS.FAILED },
+];
+
 const inbox = async (by: "lawyer" | "owner" | "stranger" = "owner") => {
   const { items } = await shownBy(
     listSignals,
@@ -217,6 +235,9 @@ describe("a deadline stated in a processed document", () => {
       errorCode: null,
       status: "succeeded",
     });
+    expect(await recordedRuns()).toEqual([
+      { emittedCount: 1, error: null, status: SCOUT_RUN_STATUS.SUCCEEDED },
+    ]);
     expect(await inbox()).toEqual(FOUND);
     expect(await inbox("lawyer")).toEqual(FOUND);
     expect(await inbox("stranger")).toEqual([]);
@@ -278,6 +299,7 @@ describe("a deadline stated in a processed document", () => {
       errorCode: "not_permitted",
       status: "cancelled",
     });
+    expect(await recordedRuns()).toEqual(refusedAs("not_permitted"));
     expect(await inbox()).toEqual([]);
   });
 
@@ -296,6 +318,7 @@ describe("a deadline stated in a processed document", () => {
       errorCode: "source_superseded",
       status: "cancelled",
     });
+    expect(await recordedRuns()).toEqual(refusedAs("source_superseded"));
     expect(await inbox()).toEqual([]);
   });
 
@@ -317,6 +340,7 @@ describe("a deadline stated in a processed document", () => {
       errorCode: null,
       status: "running",
     });
+    expect(await recordedRuns()).toEqual(refusedAs("claim_lost"));
     expect(await inbox()).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import config from "../oxlint.config.ts";
 import { parseSource } from "../packages/scripts/src/syntax-tree.ts";
 import { OXLINT_CONFIGURATION_CACHE_INPUTS } from "./code-check-affected";
 import { lintModuleClosure } from "./oxlint-module-closure.ts";
@@ -14,11 +15,9 @@ const TURBO_PATH = "turbo.json";
 const ROOT_PREFIX = "$TURBO_ROOT$/";
 
 const registeredLocalPlugins = (): string[] =>
-  [
-    ...read(CONFIG_PATH).matchAll(
-      /["'](\.\/\.oxlint-plugins\/[^"']+\.[cm]?ts)["']/gu,
-    ),
-  ].flatMap(([, plugin]) => (plugin === undefined ? [] : [plugin]));
+  config.jsPlugins
+    .map((plugin) => (typeof plugin === "string" ? plugin : plugin.specifier))
+    .filter((specifier) => specifier.startsWith("./.oxlint-plugins/"));
 
 const read = (file: string) =>
   readFileSync(path.join(REPO_ROOT, file), "utf-8");

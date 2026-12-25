@@ -141,6 +141,7 @@ test("unhandled identifiers survive malformed optional siblings", () => {
 });
 
 test("every dispatch payload read survives the stored projection", async () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of every field dispatch reads; a run shows only the fields its event reached
   const source = await Bun.file(
     new URL("../../handlers/hosted-usage-webhook/dispatch.ts", import.meta.url),
   ).text();

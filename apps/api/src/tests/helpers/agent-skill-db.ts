@@ -11,7 +11,7 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { type SkillBinding, UNBOUND } from "@/api/lib/agent-skills/binding";
 import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
@@ -21,11 +21,9 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 /**
@@ -46,7 +44,7 @@ type SkillHandlerContextOptions = {
   body?: unknown;
   params?: unknown;
   query?: unknown;
-  /** Left out, a handler that opens it fails. */
+  /** Left out, the same caller's scope as `safeDb`. */
   scopedDb?: ScopedDb;
 };
 
@@ -65,7 +63,9 @@ export const skillHandlerContext = <TContext>({
     auditEvents.push(...events);
   });
   return createTestHandlerContext<TContext>({
-    scopedDb: NO_DB,
+    scopedDb: driverScopedDb(
+      createScopedDb(testDb, workspaceIds, organizationId, userId),
+    ),
     ...fields,
     memberRole: sessionMemberRole(role),
     audit: recordAuditEvent,

@@ -14,6 +14,8 @@ import {
 import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -65,13 +67,22 @@ export const useCreateOwnSkill = ({
     mutation: "uploadSkillPack",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (pack: File) =>
+    mutationFn: async ({
+      body,
+      replay,
+    }: {
+      body: { file: File; scope: "private" };
+      replay: IdempotentRequest;
+    }) =>
       await invokeCapability("skills.upload", async (request) => {
         const { id, name, skippedFiles } = unwrapApiResponse(
-          await api.skills.upload.post(
-            { file: pack, scope: "private" },
-            request,
-          ),
+          await api.skills.upload.post(body, {
+            ...request,
+            headers: {
+              "Idempotency-Key": replay.headers["Idempotency-Key"],
+              ...request.headers,
+            },
+          }),
         );
         return { skill: { id, name }, skippedFiles };
       }),
@@ -94,9 +105,16 @@ export const useCreateOwnSkill = ({
       ),
   });
 
+  const submit = useIdempotentSubmit();
   const creating = useSingleFlight();
   const storeSkill = async (pack: File) => {
-    const saved = stored ?? (await storePack(pack));
+    const saved =
+      stored ??
+      (await submit.run({
+        operation: "skills.upload",
+        body: { file: pack, scope: "private" as const },
+        send: async (body, replay) => await storePack({ body, replay }),
+      }));
     onStored(saved);
     const { skill, skippedFiles } = saved;
     const thread = checks.length === 0 ? null : createCheckThread();
