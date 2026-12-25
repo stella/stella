@@ -1463,6 +1463,13 @@ type ProcessLegislationDocumentOptions = {
   corpus?: LegislationCorpusDependencies | undefined;
   /** Test seam; production writes through the object-storage client. */
   writeSourceRaw?: WriteRawSourcePayload | undefined;
+  /**
+   * `served` states that every deployed reader names the places a statute's
+   * text marks as missing (`InlineTextGap`). A reader older than the mark
+   * shows its bare sign, and the writer cannot see which reader is deployed,
+   * so a document that marks one is refused until its caller states it.
+   */
+  textGaps?: "served" | undefined;
 };
 
 type AllocatedObservation = Pick<
@@ -1575,6 +1582,25 @@ const reclaimUnusedUpload = async ({
   }
 };
 
+/** See `ProcessLegislationDocumentOptions.textGaps`; stops before any write. */
+const assertTextGapsServed = (
+  revision: LegislationRevision,
+  textGaps: ProcessLegislationDocumentOptions["textGaps"],
+): void => {
+  if (textGaps !== "served" && revision.marksMissingText) {
+    panic(
+      "A legislation observation marks missing text before its caller states that readers show it",
+      { eli: revision.input.eli },
+    );
+  }
+  if (revision.hasMismatchedTextGapSigns) {
+    panic(
+      "A legislation observation marks missing text whose fulltext sign count does not match its blocks",
+      { eli: revision.input.eli },
+    );
+  }
+};
+
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
  * over the corpus payload plus all persisted metadata: an unchanged
@@ -1595,6 +1621,7 @@ export const processLegislationDocument = async (
     } = legislationCorpusDependencies(),
     writeSourceRaw = writeRawSourcePayload,
     observation,
+    textGaps,
   }: ProcessLegislationDocumentOptions & {
     observation: LegislationObservation;
   },
@@ -1627,6 +1654,7 @@ export const processLegislationDocument = async (
       },
     );
   }
+  assertTextGapsServed(revision, textGaps);
   const amendmentObservation = revision.amendmentObservation;
   reportRejectedAmendments(revision);
   const stated = statedClassification(revisionInput);

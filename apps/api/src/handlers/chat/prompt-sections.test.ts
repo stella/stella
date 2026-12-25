@@ -471,6 +471,10 @@ const statuteTexts = (fulltexts: readonly string[]): string[] =>
                     partial: omittedProvisionCount > 0,
                     provisions: [],
                     text: "",
+                    textGaps: {
+                      here: omittedProvisionCount,
+                      elsewhere: omittedProvisionCount,
+                    },
                   },
                   status: longestIn(legislationDocuments.status),
                   title: LONGEST_NAME,

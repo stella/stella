@@ -2,6 +2,7 @@
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: node types and predicates now come from @stll/html/nodes; the whitespace walk and rendering are unchanged.
 // parser-output-unchanged: adds `renderHtmlWhiteSpace` and `isHtmlBlock`, which read a parsed document; `collapseHtmlWhitespace` is unchanged, and only the Polish courts reader calls the new functions.
+// parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
 import { panic } from "better-result";
 
 import { inlineStyleValue } from "@stll/case-law-parsers/inline-style";
@@ -47,6 +48,11 @@ const collapseRun = (
       }
       case "page-anchor": {
         out.push(inline);
+        break;
+      }
+      case "gap": {
+        out.push(inline);
+        state.afterSpace = false;
         break;
       }
       case "bold":

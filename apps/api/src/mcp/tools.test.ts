@@ -86,6 +86,9 @@ import {
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import type { InlineTextGap } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
@@ -182,12 +185,14 @@ import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { buildProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import type {
   readVersionBlocks,
   VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
+import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { LIMITS } from "@/api/lib/limits";
 import {
   remainingRequestBudgetMs,
@@ -7761,6 +7766,703 @@ describe("OpenAI-compatible MCP tools", () => {
         "query holds no word to match.",
       );
       expect(resolveStatuteExpressionMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a statute whose source prints words stella does not hold", () => {
+    const PICTURE_MARK =
+      "[stella: text missing here (picture), see source_url]";
+    const FORMULA_MARK =
+      "[stella: text missing here (formula), see source_url]";
+    const picture = textGapInline({
+      kind: "picture",
+      file: "https://example.test/89-2012/fee.png",
+    });
+    const heading = (anchorId: string, text: string): Block => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level: 3,
+      plainText: text,
+      type: "heading",
+    });
+    const marked = (
+      anchorId: string,
+      [before, after]: readonly [string, string],
+      gap: InlineTextGap,
+    ): Block => ({
+      anchorId,
+      id: anchorId,
+      inlines: [
+        { type: "text", text: before },
+        gap,
+        { type: "text", text: after },
+      ],
+      plainText: `${before}${OBJECT_SIGN}${after}`,
+      type: "paragraph",
+    });
+    const blocks: Block[] = [
+      heading(PROVISION_ANCHOR, "\u00a7 1729"),
+      marked(`${PROVISION_ANCHOR}-odst_1`, ["The fee is ", " a day."], picture),
+      {
+        anchorId: `${PROVISION_ANCHOR}-odst_2`,
+        id: "b-3",
+        inlines: [{ type: "text", text: LONG_PROVISION_BODY }],
+        plainText: LONG_PROVISION_BODY,
+        type: "paragraph",
+      },
+      heading("par_1730", "\u00a7 1730"),
+      marked(
+        "par_1730-odst_1",
+        ["The rate is ", " of the fee."],
+        textGapInline({ kind: "formula" }),
+      ),
+    ];
+    const PICTURE_PLACE = {
+      kind: "picture",
+      anchor: `${PROVISION_ANCHOR}-odst_1`,
+      fileUrl: "https://example.test/89-2012/fee.png",
+    };
+    const FORMULA_PLACE = { kind: "formula", anchor: "par_1730-odst_1" };
+
+    type StatedText = {
+      text?: string | null;
+      textComplete?: boolean;
+      textGaps?: unknown;
+    };
+
+    beforeEach(() => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        asOf: "2020-01-01",
+        id: STATUTE_ID,
+      });
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      listStatuteVersionsHandlerMock.mockResolvedValue(
+        createStatuteVersionsPage(),
+      );
+      readLegislationProvisionVersionsMock.mockResolvedValue([
+        createProvisionVersionRow(),
+      ]);
+      readVersionBlocksMock.mockResolvedValue(structureOf(blocks));
+    });
+
+    const call = async (
+      toolName: McpCallToolName,
+      args: Record<string, unknown>,
+    ) =>
+      parseToolPayload(
+        await handleMcpToolCall({ args, context: createContext(), toolName }),
+      );
+
+    test("read_statute marks each place in the window that holds it and counts the rest", async () => {
+      const pages: StatedText[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = asTestRaw<{
+          nextCursor: string | null;
+          statute: StatedText;
+        }>(
+          await call("read_statute", {
+            eli: STATUTE_ELI,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        );
+        pages.push(page.statute);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+
+      expect(pages).toHaveLength(2);
+      expect(pages.map(({ text }) => text ?? "").join("")).toBe(
+        [
+          "\u00a7 1729",
+          `The fee is ${PICTURE_MARK} a day.`,
+          LONG_PROVISION_BODY,
+          "\u00a7 1730",
+          `The rate is ${FORMULA_MARK} of the fee.`,
+        ].join("\n\n"),
+      );
+      expect(
+        pages.map(({ textComplete, textGaps }) => ({ textComplete, textGaps })),
+      ).toEqual([
+        {
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 1,
+            places: [
+              { where: "here", ...PICTURE_PLACE },
+              { where: "elsewhere", ...FORMULA_PLACE },
+            ],
+          },
+        },
+        {
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 1,
+            places: [
+              { where: "here", ...FORMULA_PLACE },
+              { where: "elsewhere", ...PICTURE_PLACE },
+            ],
+          },
+        },
+      ]);
+    });
+
+    test("read_statute_provisions says whether the words are missing in the part read or beside it", async () => {
+      const { items } = asTestRaw<{ items: StatedText[] }>(
+        await call("read_statute_provisions", {
+          items: [
+            { anchor: "par_1730", eli: STATUTE_ELI },
+            { anchor: `${PROVISION_ANCHOR}-odst_2`, eli: STATUTE_ELI },
+            { anchor: "par_9999", eli: STATUTE_ELI },
+          ],
+        }),
+      );
+
+      expect(items).toMatchObject([
+        {
+          status: "found",
+          text: expect.stringContaining(FORMULA_MARK),
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 0,
+            places: [{ where: "here", ...FORMULA_PLACE }],
+          },
+        },
+        {
+          status: "found",
+          text: expect.not.stringContaining("[stella:"),
+          textComplete: false,
+          textGaps: {
+            here: 0,
+            elsewhere: 1,
+            places: [{ where: "elsewhere", ...PICTURE_PLACE }],
+          },
+        },
+        {
+          // The act was read, and what it lacks may be the provision itself.
+          status: "provision_not_found",
+          basis: { completeness: "partial" },
+          textComplete: false,
+          textGaps: { here: 0, elsewhere: 2 },
+        },
+      ]);
+    });
+
+    test("read_provision_history marks the version that lacks the words, and no other", async () => {
+      resolveStatuteWorkVersionMock.mockResolvedValue({
+        type: "expression",
+        asOf: null,
+        id: STATUTE_ID,
+      });
+      const version = {
+        country: "CZE",
+        slug: "89-2012-sb-obcansky-zakonik",
+        sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
+        allowsDerivedAi: true,
+        status: "found",
+        wordingChange: "unknown",
+        governingText: [],
+        ...PROVISION_LABEL,
+      };
+      readProvisionHistoryHandlerMock.mockResolvedValue({
+        items: [
+          {
+            ...version,
+            documentId: STATUTE_ID,
+            text: `The fee is ${OBJECT_SIGN} a day.`,
+            gaps: [
+              {
+                kind: "picture",
+                at: "The fee is ".length,
+                anchorId: `${PROVISION_ANCHOR}-odst_1`,
+              },
+            ],
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
+          },
+          {
+            ...version,
+            documentId: STATUTE_PRIOR_ID,
+            text: "The fee is 5 a day.",
+            versionValidFrom: "2012-03-22",
+            versionValidTo: "2013-12-31",
+          },
+        ],
+        nextCursor: null,
+      });
+
+      const { items } = asTestRaw<{ items: StatedText[] }>(
+        await call("read_provision_history", {
+          anchor: PROVISION_ANCHOR,
+          eli: STATUTE_ELI,
+        }),
+      );
+
+      expect(
+        items.map(({ text, textComplete, textGaps }) => ({
+          text,
+          textComplete,
+          textGaps,
+        })),
+      ).toEqual([
+        {
+          text: `The fee is ${PICTURE_MARK} a day.`,
+          textComplete: false,
+          textGaps: {
+            here: 1,
+            elsewhere: 0,
+            places: [
+              {
+                where: "here",
+                kind: "picture",
+                anchor: `${PROVISION_ANCHOR}-odst_1`,
+              },
+            ],
+          },
+        },
+        {
+          text: "The fee is 5 a day.",
+          textComplete: undefined,
+          textGaps: undefined,
+        },
+      ]);
+    });
+
+    test("search_legislation passes a bare sign in an excerpt through unchanged", async () => {
+      searchLegislationHandlerMock.mockResolvedValue({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        items: [
+          {
+            documentId: STATUTE_ID,
+            effectiveDate: "2014-01-01",
+            wordingCheck: "dated_wording",
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
+            eli: STATUTE_ELI,
+            country: "CZE",
+            documentType: "act",
+            headline: `the <mark>fee</mark> is ${OBJECT_SIGN} a day`,
+            language: "cs",
+            match: { type: LEGISLATION_SEARCH_MATCH_TYPES[0] },
+            score: 1.5,
+            slug: "89-2012-sb-obcansky-zakonik",
+            sourceUrl: "https://example.test/89-2012",
+            status: "in_force",
+            title: STATUTE_TITLE,
+          },
+        ],
+        nextCursor: null,
+        total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+      });
+
+      const { results } = asTestRaw<{ results: { snippet: string }[] }>(
+        await call("search_legislation", { country: "CZE", query: "fee" }),
+      );
+      expect(results.map(({ snippet }) => snippet)).toEqual([
+        `the fee is ${OBJECT_SIGN} a day`,
+      ]);
+    });
+
+    test("fetch marks the same places and counts them beside the text", async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        status: "current",
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      const page = asTestRaw<{ text: string; metadata: StatedText }>(
+        await call("fetch", { id: `statute:${STATUTE_ELI}` }),
+      );
+      expect(page.text).toContain(`The fee is ${PICTURE_MARK} a day.`);
+      expect(page.text).not.toContain(OBJECT_SIGN);
+      expect(page.metadata).toMatchObject({
+        textComplete: false,
+        textGaps: { here: 1, elsewhere: 1 },
+      });
+    });
+
+    const gaplessCases: readonly {
+      name: string;
+      blocks: Block[] | null;
+      fulltext: string;
+      expectedProvisionText: string | null;
+      phraseQuery: string | null;
+      expectedDefinedTerm: string | null;
+    }[] = [
+      {
+        name: "no sign",
+        blocks: [
+          {
+            id: "part1",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 1,
+            inlines: [{ type: "text", text: "ČÁST PRVNÍ" }],
+            plainText: "ČÁST PRVNÍ",
+          },
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729" }],
+            plainText: "§ 1729",
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              {
+                type: "text",
+                text: "The fee is 5 a day (dále jen „sazba“).",
+              },
+            ],
+            plainText: "The fee is 5 a day (dále jen „sazba“).",
+          },
+        ],
+        fulltext: "ČÁST PRVNÍ\n§ 1729\nThe fee is 5 a day (dále jen „sazba“).",
+        expectedProvisionText: "§ 1729\nThe fee is 5 a day (dále jen „sazba“).",
+        phraseQuery: "fee is",
+        expectedDefinedTerm: "sazba",
+      },
+      {
+        name: "an image inline",
+        blocks: [
+          {
+            id: "part1",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 1,
+            inlines: [{ type: "text", text: "ČÁST PRVNÍ " }, IMAGE_PLACEHOLDER],
+            plainText: `ČÁST PRVNÍ ${OBJECT_SIGN}`,
+          },
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729 " }, IMAGE_PLACEHOLDER],
+            plainText: `§ 1729 ${OBJECT_SIGN}`,
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              { type: "text", text: "The fee is " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " a day (dále jen „sazba " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: "“)." },
+            ],
+            plainText: `The fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+          },
+        ],
+        fulltext: `ČÁST PRVNÍ ${OBJECT_SIGN}\n§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        expectedProvisionText: `§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        phraseQuery: "is a",
+        expectedDefinedTerm: `sazba ${OBJECT_SIGN}`,
+      },
+      {
+        name: "a sign the publisher prints",
+        blocks: [
+          {
+            id: "part1",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 1,
+            inlines: [{ type: "text", text: `ČÁST PRVNÍ ${OBJECT_SIGN}` }],
+            plainText: `ČÁST PRVNÍ ${OBJECT_SIGN}`,
+          },
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: `§ 1729 ${OBJECT_SIGN}` }],
+            plainText: `§ 1729 ${OBJECT_SIGN}`,
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              {
+                type: "text",
+                text: `The fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+              },
+            ],
+            plainText: `The fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+          },
+        ],
+        fulltext: `ČÁST PRVNÍ ${OBJECT_SIGN}\n§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        expectedProvisionText: `§ 1729 ${OBJECT_SIGN}\nThe fee is ${OBJECT_SIGN} a day (dále jen „sazba ${OBJECT_SIGN}“).`,
+        phraseQuery: "is a",
+        expectedDefinedTerm: `sazba ${OBJECT_SIGN}`,
+      },
+      {
+        name: "fulltext with more signs than the blocks",
+        blocks: [
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729" }],
+            plainText: "§ 1729",
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [{ type: "text", text: "The fee is 5 a day." }],
+            plainText: "The fee is 5 a day.",
+          },
+        ],
+        fulltext: `§ 1729\nThe fee is ${OBJECT_SIGN} a day.`,
+        expectedProvisionText: "§ 1729\nThe fee is 5 a day.",
+        phraseQuery: "fee is",
+        expectedDefinedTerm: null,
+      },
+      {
+        name: "fulltext with fewer signs than the blocks",
+        blocks: [
+          {
+            id: "h1",
+            anchorId: PROVISION_ANCHOR,
+            type: "heading",
+            level: 3,
+            inlines: [{ type: "text", text: "§ 1729" }],
+            plainText: "§ 1729",
+          },
+          {
+            id: "p1",
+            anchorId: `${PROVISION_ANCHOR}-odst_1`,
+            type: "paragraph",
+            inlines: [
+              { type: "text", text: "The fee is " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " and " },
+              IMAGE_PLACEHOLDER,
+              { type: "text", text: " a day." },
+            ],
+            plainText: `The fee is ${OBJECT_SIGN} and ${OBJECT_SIGN} a day.`,
+          },
+        ],
+        fulltext: `§ 1729\nThe fee is ${OBJECT_SIGN} a day.`,
+        expectedProvisionText: `§ 1729\nThe fee is ${OBJECT_SIGN} and ${OBJECT_SIGN} a day.`,
+        phraseQuery: "is and",
+        expectedDefinedTerm: null,
+      },
+      {
+        name: "no blocks at all",
+        blocks: null,
+        fulltext: `The fee is ${OBJECT_SIGN} a day.`,
+        expectedProvisionText: null,
+        phraseQuery: null,
+        expectedDefinedTerm: null,
+      },
+    ];
+    test.each(gaplessCases)(
+      "acts without a gap node answer unchanged ($name)",
+      async ({
+        blocks: caseBlocks,
+        expectedDefinedTerm,
+        expectedProvisionText,
+        fulltext,
+        phraseQuery,
+      }) => {
+        readPublicLegislationHandlerMock.mockResolvedValue({
+          ...createStatuteReadResult(),
+          status: "current",
+          documentAst:
+            caseBlocks === null
+              ? null
+              : { ...createStatuteAst(), blocks: caseBlocks },
+          fulltext,
+        });
+        if (caseBlocks !== null) {
+          readVersionBlocksMock.mockResolvedValue(structureOf(caseBlocks));
+        }
+
+        const readPage = asTestRaw<{ statute: StatedText }>(
+          await call("read_statute", { eli: STATUTE_ELI }),
+        );
+        expect(readPage.statute.text).toBe(fulltext);
+        expect(readPage.statute).not.toHaveProperty("textComplete");
+        expect(readPage.statute).not.toHaveProperty("textGaps");
+
+        const fetched = asTestRaw<{ text: string; metadata: StatedText }>(
+          await call("fetch", { id: `statute:${STATUTE_ELI}` }),
+        );
+        expect(fetched.text).toBe(fulltext);
+        expect(fetched.metadata).not.toHaveProperty("textComplete");
+        expect(fetched.metadata).not.toHaveProperty("textGaps");
+
+        searchLegislationHandlerMock.mockResolvedValue({
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+          items: [
+            {
+              country: "CZE",
+              documentId: STATUTE_ID,
+              documentType: "zákon",
+              effectiveDate: "2014-01-01",
+              wordingCheck: "date_unchecked",
+              versionValidFrom: "2014-01-01",
+              versionValidTo: null,
+              eli: STATUTE_ELI,
+              headline: fulltext,
+              language: "cs",
+              match: { type: "strict" },
+              score: 1,
+              slug: "89-2012-sb-obcansky-zakonik",
+              sourceUrl: "https://example.test/89-2012",
+              status: "in_force",
+              title: STATUTE_TITLE,
+            },
+          ],
+          nextCursor: null,
+          total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+        });
+        const snippetSearch = asTestRaw<{ results: { snippet: string }[] }>(
+          await call("search_legislation", { country: "CZE", query: "fee" }),
+        );
+        expect(snippetSearch.results.at(0)?.snippet).toBe(fulltext);
+
+        if (caseBlocks !== null) {
+          const { items } = asTestRaw<{
+            items: (StatedText & { headingPath?: string[] })[];
+          }>(
+            await call("read_statute_provisions", {
+              items: [{ anchor: PROVISION_ANCHOR, eli: STATUTE_ELI }],
+            }),
+          );
+          const item = items.at(0);
+          expect(item?.text).toBe(expectedProvisionText);
+          const expectedHeadingPath = caseBlocks
+            .filter((block) => block.type === "heading")
+            .map((block) => block.plainText);
+          expect(item?.headingPath).toEqual(expectedHeadingPath);
+          expect(item).not.toHaveProperty("textComplete");
+          expect(item).not.toHaveProperty("textGaps");
+
+          const searched = asTestRaw<{
+            statute: StatedText & {
+              matches?: { hitCount: number; provisions: { anchor: string }[] };
+            };
+          }>(
+            await call("read_statute", {
+              eli: STATUTE_ELI,
+              query: phraseQuery ?? "fee",
+            }),
+          );
+          expect(searched.statute.matches?.hitCount).toBeGreaterThan(0);
+          expect(searched.statute).not.toHaveProperty("textComplete");
+          expect(searched.statute).not.toHaveProperty("textGaps");
+
+          const preview = buildProvisionPreview({
+            anchor: PROVISION_ANCHOR,
+            blocks: caseBlocks,
+            citedAnchor: undefined,
+            day: "2020-01-01",
+            version: {
+              country: "CZE",
+              id: toSafeId<"legislationDocument">(STATUTE_ID),
+              language: "cs",
+            },
+          });
+          const ancestorHeadings = caseBlocks.filter(
+            (block) =>
+              block.type === "heading" && block.anchorId !== PROVISION_ANCHOR,
+          );
+          expect(preview.headings.map(({ text }) => text)).toEqual(
+            ancestorHeadings.map(({ plainText }) => plainText),
+          );
+          expect(preview.heading?.gaps).toBeUndefined();
+          expect(preview.blocks.every(({ gaps }) => gaps === undefined)).toBe(
+            true,
+          );
+
+          if (expectedDefinedTerm !== null && expectedProvisionText !== null) {
+            const terms = statuteTermFields({
+              blocks: caseBlocks,
+              language: "cs",
+              provisionAnchor: PROVISION_ANCHOR,
+              text: expectedProvisionText,
+            });
+            expect(terms.definesTerms?.map(({ term }) => term)).toEqual([
+              expectedDefinedTerm,
+            ]);
+          }
+        }
+
+        resolveStatuteWorkVersionMock.mockResolvedValue({
+          type: "expression",
+          asOf: null,
+          id: STATUTE_ID,
+        });
+        readProvisionHistoryHandlerMock.mockResolvedValue({
+          items: [
+            {
+              country: "CZE",
+              slug: "89-2012-sb-obcansky-zakonik",
+              sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
+              allowsDerivedAi: true,
+              status: "found",
+              wordingChange: "unknown",
+              governingText: [],
+              ...PROVISION_LABEL,
+              documentId: STATUTE_ID,
+              text: fulltext,
+              versionValidFrom: "2014-01-01",
+              versionValidTo: null,
+            },
+          ],
+          nextCursor: null,
+        });
+        const history = asTestRaw<{ items: StatedText[] }>(
+          await call("read_provision_history", {
+            anchor: PROVISION_ANCHOR,
+            eli: STATUTE_ELI,
+          }),
+        );
+        expect(history.items.at(0)?.text).toBe(fulltext);
+        expect(history.items.at(0)).not.toHaveProperty("textComplete");
+        expect(history.items.at(0)).not.toHaveProperty("textGaps");
+      },
+    );
+
+    test("read_statute without query states gaps when text is withheld", async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        allowsDerivedAi: false,
+        status: "current",
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      const page = asTestRaw<{ statute: StatedText }>(
+        await call("read_statute", { eli: STATUTE_ELI }),
+      );
+      expect(page.statute.text).toBeNull();
+      expect(page.statute).toMatchObject({
+        textComplete: false,
+        textGaps: {
+          here: 0,
+          elsewhere: 2,
+          places: [
+            { where: "elsewhere", ...PICTURE_PLACE },
+            { where: "elsewhere", ...FORMULA_PLACE },
+          ],
+        },
+      });
     });
   });
 

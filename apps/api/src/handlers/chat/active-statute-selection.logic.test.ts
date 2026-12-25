@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
 
@@ -116,6 +118,37 @@ describe("statute provision selection", () => {
     expect(selection.provisions).toHaveLength(4);
   });
 
+  test("marks missing words where they are missing, and counts those it left out", () => {
+    const marked = (anchorId: string): Block => ({
+      type: "paragraph",
+      id: anchorId,
+      anchorId,
+      plainText: `The rate is ${OBJECT_SIGN} of the fee.`,
+      inlines: [
+        { type: "text", text: "The rate is " },
+        textGapInline({ kind: "formula" }),
+        { type: "text", text: " of the fee." },
+      ],
+    });
+    const blocks = [
+      heading("par_1", "Section 1"),
+      marked("par_1-odst_1"),
+      ...act(3, 400).slice(2),
+      heading("par_9", "Section 9"),
+      marked("par_9-odst_1"),
+    ];
+    const select = (maxChars: number) =>
+      selectStatuteProvisions({ annotatedAnchorIds: [], blocks, maxChars });
+
+    const whole = select(10_000);
+    expect(whole.textGaps).toEqual({ here: 2, elsewhere: 0 });
+    expect(whole.text).toContain(
+      "The rate is [stella: text missing here (formula), see source_url] of the fee.",
+    );
+    expect(whole.text).not.toContain(OBJECT_SIGN);
+    expect(select(600).textGaps).toEqual({ here: 1, elsewhere: 1 });
+  });
+
   test("takes a prefix of the act when it does not, and flags the cut", () => {
     const blocks = act(40, 400);
     const selection = selectStatuteProvisions({
@@ -221,6 +254,22 @@ describe("statute provision selection", () => {
     expect(short?.clipped).toBe(false);
     expect(long?.text.length).toBeGreaterThan(200);
     expect(selection.text.length).toBeLessThanOrEqual(400);
+  });
+
+  test("literal marker text in a statute does not skew textGaps counts", () => {
+    const blocks = [
+      heading("par_1", "Section 1"),
+      paragraph(
+        "par_1-odst_1",
+        "Example: [stella: text missing here, see source_url] in prose.",
+      ),
+    ];
+    const selection = selectStatuteProvisions({
+      annotatedAnchorIds: [],
+      blocks,
+      maxChars: 1000,
+    });
+    expect(selection.textGaps).toEqual({ here: 0, elsewhere: 0 });
   });
 });
 

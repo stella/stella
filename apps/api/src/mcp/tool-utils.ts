@@ -1005,6 +1005,8 @@ export const invalidCursorResult = ({
 };
 
 export type TextWindowResult = {
+  /** Where the window opens in the whole text. */
+  start: number;
   text: string;
   charCount: number;
   nextCursor: string | null;
@@ -1086,7 +1088,8 @@ const decodeTextWindowOffset = (
  * Return a `maxChars` window of `text` starting at the offset encoded in
  * `cursor` (absent cursor = start). `nextCursor` is the opaque cursor for the
  * next window, or null when the window reaches the end. Callers paginate long
- * content by passing the returned `nextCursor` back as `cursor`.
+ * content by passing the returned `nextCursor` back as `cursor`. The size may
+ * depend on where the window opens.
  */
 export const windowTextByCursor = ({
   cursor,
@@ -1094,7 +1097,7 @@ export const windowTextByCursor = ({
   text,
 }: {
   cursor: string | undefined;
-  maxChars: number;
+  maxChars: number | ((start: number) => number);
   text: string;
 }): TextWindowResult | InternalToolErrorResult => {
   const offset = decodeTextWindowOffset(cursor);
@@ -1105,10 +1108,11 @@ export const windowTextByCursor = ({
   const { start, end, nextOffset } = resolveTextWindowBounds({
     text,
     offset,
-    size: maxChars,
+    size: typeof maxChars === "number" ? maxChars : maxChars(offset),
   });
 
   return {
+    start,
     text: text.slice(start, end),
     charCount: text.length,
     nextCursor:

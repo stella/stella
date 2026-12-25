@@ -67,6 +67,7 @@ const inlineWithWordHyphens = (inline: Inline): Inline => {
       return text === inline.text ? inline : { ...inline, text };
     }
     case "line-break":
+    case "gap":
       return inline;
     case "page-anchor": {
       const label = normalizeWordHyphens(inline.label);

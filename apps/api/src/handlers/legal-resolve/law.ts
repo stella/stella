@@ -86,6 +86,7 @@ import {
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { versionStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
+import { servedText } from "@/api/lib/legal-search/statute-text-gaps";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -989,7 +990,13 @@ const createLawResolver =
             document.wordingCheck === "date_unchecked"
               ? "date_unchecked"
               : versionStandingOn(document, legalDay),
-          blocks: preview.blocks,
+          // Clients of an earlier release draw this text as it is, so it
+          // states its gaps itself.
+          blocks: preview.blocks.map(({ gaps = [], text, ...block }) => ({
+            ...block,
+            text: servedText({ gaps, text }),
+            ...(gaps.length === 0 ? {} : { textComplete: false as const }),
+          })),
         },
       };
     };

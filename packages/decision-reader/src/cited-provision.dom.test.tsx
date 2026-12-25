@@ -10,6 +10,7 @@ import type { PublicCountry } from "@stll/api-contract/public-country-capability
 import type { Block } from "@stll/legal-ast/document-ast";
 import { section72aSubsection1Blocks } from "@stll/legal-ast/fixtures/cz-141-1961-section-72a";
 import { section128Subsection2Blocks } from "@stll/legal-ast/fixtures/sk-300-2005-section-128";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import {
   E_SBIRKA_ANCHORS,
   SLOV_LEX_ANCHORS,
@@ -24,6 +25,7 @@ import type {
   CitedProvisionTarget,
   ProvisionPreviewData,
 } from "./reader-types";
+import { SourceLinkPolicyProvider } from "./source-link-policy";
 
 const CZECH_JURISDICTION = "CZE" satisfies PublicCountry;
 const SLOVAK_JURISDICTION = "SVK" satisfies PublicCountry;
@@ -200,6 +202,50 @@ describe("a cited provision's wording", () => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
     await GlobalRegistrator.unregister();
   });
+  test("missing words are named in the quoted wording, and never by a link to the decision's publisher", async () => {
+    const before = "The fee is ";
+    const container = await mount(
+      <SourceLinkPolicyProvider urls={["https://courts.example.gov/1"]}>
+        <CitedProvisionExpansion
+          citations={[citation]}
+          full={{ isPending: false, whole: null }}
+          onToggleFull={() => undefined}
+          placement="inline"
+          showsFull={false}
+          wordings={[
+            {
+              target: citation,
+              wording: {
+                ...wording,
+                blocks: [
+                  {
+                    anchorId: "par_72a-odst_1",
+                    id: "b1",
+                    text: `${before}${OBJECT_SIGN} a day.`,
+                    gaps: [
+                      {
+                        kind: "separate-file",
+                        at: before.length,
+                        file: "https://files.example.gov/fee.pdf",
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ]}
+        />
+      </SourceLinkPolicyProvider>,
+    );
+    const quoted = wordingOf(await openCard(container));
+
+    expect(
+      quoted.querySelector("[data-reader-gap] [data-reader-chrome]")
+        ?.textContent,
+    ).toBe(" [Separate file] ");
+    expect(quoted.querySelector("a")).toBeNull();
+  });
+
   for (const placement of ["inline", "gutter"] as const) {
     test(`${placement} wording and independent actions do not activate the disclosure`, async () => {
       let fullRequests = 0;

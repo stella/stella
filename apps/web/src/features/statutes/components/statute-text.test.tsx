@@ -8,6 +8,7 @@ import { IntlProvider } from "use-intl";
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
@@ -369,6 +370,17 @@ describe("StatuteText", () => {
 
     expect(markup).toContain("First paragraph.");
     expect(markup).toContain("Second paragraph.");
+  });
+
+  test("leaves flat fulltext fallback unchanged when there are no parsed blocks", () => {
+    const markup = renderStatute({
+      blocks: [],
+      fulltext: `First ${OBJECT_SIGN} paragraph.`,
+    });
+
+    expect(markup).not.toContain('data-reader-gap=""');
+    expect(markup).not.toContain(messages.statutes.textGap.other);
+    expect(markup).toContain(`First ${OBJECT_SIGN} paragraph.`);
   });
 
   test("says so when neither a parsed document nor plain text exists", () => {

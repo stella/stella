@@ -5,10 +5,14 @@ import type {
   HeadingBlock,
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
+import { plainTextOf } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
+import { blockGaps, textGapInline } from "@stll/legal-ast/text-gap";
 
 import {
+  headingFromPreview,
   prepareStatuteReader,
   provisionCitationCountByBlockAnchor,
   statuteLandingAnchorIds,
@@ -111,6 +115,78 @@ describe("statute reader blocks", () => {
       title: "kterým se upravují některé otázky",
     });
     expect(prepared.blocks.map((block) => block.anchorId)).toEqual(["par-1"]);
+  });
+
+  test("a title with missing words keeps the publisher's own heading, mark included", () => {
+    const before = "67 ZÁKON ze dne 19. února 2013, kterým se ";
+    const title: HeadingBlock = {
+      ...heading("masthead", 1, `${before}${OBJECT_SIGN}`),
+      role: "decision-title",
+      inlines: [...inlineText(before), textGapInline({ kind: "characters" })],
+    };
+    const prepared = prepareStatuteReader({
+      blocks: [title, heading("par-1", 1, "§ 1")],
+      statuteTitle: "67/2013 Sb., kterým se upravují některé otázky",
+    });
+
+    expect(prepared.masthead).toBeNull();
+    expect(prepared.blocks.at(0)?.anchorId).toBe("masthead");
+    expect(prepared.blocks.flatMap(blockGaps)).toEqual([
+      { kind: "characters" },
+    ]);
+  });
+
+  test("an issuer line with missing words keeps the publisher's own blocks, mark included", () => {
+    const firstTitle: HeadingBlock = {
+      ...heading("masthead-1", 1, "67 ZÁKON ze dne 19. února 2013"),
+      role: "decision-title",
+    };
+    const issuer: Block = {
+      anchorId: "issuer",
+      id: "issuer",
+      type: "paragraph",
+      inlines: [
+        ...inlineText("Parlament se usnesl "),
+        textGapInline({ kind: "characters" }),
+      ],
+      plainText: `Parlament se usnesl ${OBJECT_SIGN}`,
+    };
+    const secondTitle: HeadingBlock = {
+      ...heading("masthead-2", 1, "kterým se upravují některé otázky"),
+      role: "decision-title",
+    };
+    const prepared = prepareStatuteReader({
+      blocks: [firstTitle, issuer, secondTitle, heading("par-1", 1, "§ 1")],
+      statuteTitle: "67/2013 Sb., kterým se upravují některé otázky",
+    });
+
+    expect(prepared.masthead).toBeNull();
+    expect(prepared.blocks.map((block) => block.anchorId)).toContain("issuer");
+    expect(prepared.blocks.flatMap(blockGaps)).toEqual([
+      { kind: "characters" },
+    ]);
+  });
+
+  test("a previewed heading breaks its lines around a mark and keeps it", () => {
+    const text = `§ 5\nRate ${OBJECT_SIGN}\nand term`;
+    const drawn = headingFromPreview({
+      anchorId: "par_5",
+      gaps: [{ kind: "formula", at: text.indexOf(OBJECT_SIGN) }],
+      id: "h5",
+      level: 2,
+      text,
+    });
+
+    expect(plainTextOf(drawn.inlines)).toBe(text);
+    expect(drawn.inlines.map(({ type }) => type)).toEqual([
+      "text",
+      "line-break",
+      "text",
+      "gap",
+      "text",
+      "line-break",
+      "text",
+    ]);
   });
 
   test("known source footnotes regain linked superscript references", () => {

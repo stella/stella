@@ -15,6 +15,8 @@ import {
   anchorListDesignator,
 } from "./statute-anchor-scheme.js";
 import type { StatuteAnchorScheme } from "./statute-anchor-scheme.js";
+import { inlinesOfTextWithGaps } from "./text-gap.js";
+import type { GapInText } from "./text-gap.js";
 
 /**
  * A statute paragraph with the list depth its anchor states, unless the
@@ -64,8 +66,16 @@ export const statuteListMarkerEnd = (
   return match === null ? null : match[0].length;
 };
 
-/** One block of a provision read: its text without kinds or formatting. */
-export type PreviewBlock = { anchorId: string; id: string; text: string };
+/**
+ * One block of a provision read: its text without kinds or formatting, and
+ * where in it words are missing.
+ */
+export type PreviewBlock = {
+  anchorId: string;
+  id: string;
+  text: string;
+  gaps?: readonly GapInText[] | undefined;
+};
 
 /**
  * A provision read's block as a paragraph the reader can render. The read
@@ -75,12 +85,13 @@ export type PreviewBlock = { anchorId: string; id: string; text: string };
  */
 export const paragraphFromPreview = ({
   anchorId,
+  gaps = [],
   id,
   text,
 }: PreviewBlock): ParagraphBlock => ({
   anchorId,
   id,
-  inlines: [{ text, type: "text" }],
+  inlines: inlinesOfTextWithGaps({ gaps, text }),
   plainText: text,
   type: "paragraph",
 });
