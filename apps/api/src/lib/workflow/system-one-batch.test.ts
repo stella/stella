@@ -6,7 +6,7 @@ import type { FolioAIBlock } from "@stll/folio-core/server";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
-import { labelPdfForModel } from "@/api/lib/files/darkline-page-editor";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import type { AnswerOutcome } from "@/api/lib/workflow/decisions/answer-questions";
@@ -190,9 +190,8 @@ describe("sourcesFromPreparedFiles", () => {
         `${import.meta.dir}/../search/__fixtures__/mixed-3pages.pdf`,
       ).arrayBuffer(),
     );
-    const labeled = await labelPdfForModel(content, (index) =>
-      batesStamp("F0", index),
-    );
+    const modelPdf = (await ModelPdf.read(content)).unwrap();
+    const labeled = await modelPdf.labelled((index) => batesStamp("F0", index));
     const pdfFile: PreparedPdfFile = {
       kind: "pdf",
       fileFieldId: fieldId,

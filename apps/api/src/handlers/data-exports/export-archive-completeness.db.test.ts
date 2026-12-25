@@ -460,6 +460,7 @@ const TABLE_CLASSIFICATIONS = {
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,
+  pdfHiddenTextChecks: FORMAT_SCOPE_EXCLUSION,
   pdfSigningSessions: FORMAT_SCOPE_EXCLUSION,
   pendingUploads: FORMAT_SCOPE_EXCLUSION,
   playbookDefinitionVersions: FORMAT_SCOPE_EXCLUSION,
