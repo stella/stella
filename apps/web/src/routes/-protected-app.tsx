@@ -717,11 +717,8 @@ function WorkspaceInspectorSidePanel({
         }}
         open={sheetOpen}
       >
-        {/* The sheet's default edge width leaves the page peeking past the
-            backdrop, as the sidebar sheet does, so a tap outside dismisses
-            it from either edge. */}
         <SheetPopup
-          className="h-dvh md:hidden"
+          className="h-dvh w-full max-w-none md:hidden"
           showCloseButton={false}
           side="inline-end"
           style={routeMatterChromeStyle}
