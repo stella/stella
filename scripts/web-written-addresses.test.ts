@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 
+import { webWriteSources } from "./web-write-sources";
 import {
   addressReaches,
   ANY_TEXT,
+  RECEIVERS,
   writtenAddresses,
 } from "./web-written-addresses";
 
@@ -77,9 +79,87 @@ test.each<[string, string, string?]>([
   ["a path outside the version", 'send(browserApiRootUrl("/health"));'],
   ["an imported path", `show(\`\${browserApiBaseUrl()}\${MCP_HTTP_PATH}\`);`],
   ["another server", 'open("https://models.example.com/v1/notes/1");'],
-  ["a base handed on alone", "client(browserApiBaseUrl());"],
+  [
+    "a base compared",
+    "const base = browserApiBaseUrl(); if (base === undefined) stop();",
+  ],
+  [
+    "a base trimmed before a whole path",
+    `show(\`\${browserApiBaseUrl().replace(/\\/$/u, "")}/mcp?a=1\`);`,
+  ],
+  [
+    "a base handed to one of the receivers",
+    'import { sessionReadUrl } from "@/boot-prefetch"; send(sessionReadUrl(browserApiBaseUrl()));',
+  ],
+  [
+    "a URL object given its query",
+    'const url = new URL(apiUrl("/labels?")); url.searchParams.set("a", b); send(url.href);',
+  ],
+  ["a name that only looks like the mount", 'open("/apiary/" + path);'],
 ])("%s does not reach it", (...[, text, route]) => {
   expect(reaches(text, route)).toBe(false);
+});
+
+test.each([
+  ["to a function", "client(browserApiBaseUrl());"],
+  ["to a function beside a path", "postTo(browserApiBaseUrl(), path);"],
+  ["to a method", "http.post(browserApiBaseUrl());"],
+  ["into an object", "const options = { base: browserApiBaseUrl() };"],
+  ["into a list", 'send([browserApiBaseUrl(), path].join("/"));'],
+  ["to concat", "send(browserApiBaseUrl().concat(path));"],
+  ["out of a helper", "const root = () => browserApiBaseUrl();"],
+  ["out of the module", "export const root = browserApiBaseUrl();"],
+  ["out of the module later", "const a = browserApiBaseUrl(); export { a };"],
+  ["as a function", "const root = browserApiBaseUrl;"],
+  ["into a name with two values", "let root = browserApiBaseUrl(); root = a;"],
+  ["through a constant", "const root = browserApiBaseUrl(); send(root, path);"],
+  ["with only a slash", `send(\`\${browserApiBaseUrl()}/\`, path);`],
+  ["behind a branch in an address", `send(\`\${f(browserApiBaseUrl())}/x\`);`],
+  ["to a namesake of a receiver", "sessionReadUrl(browserApiBaseUrl());"],
+  ["straight from the setting", "client(env.VITE_API_URL);"],
+  ["straight from the browser's setting", "client(env.VITE_BROWSER_API_URL);"],
+  ["from a setting named in text", 'client(env["VITE_API_URL"]);'],
+  ["from a setting before a path", `send(\`\${env.VITE_API_URL}\${path}\`);`],
+  ["from a setting taken out", "const { VITE_API_URL } = env;"],
+  ["from a setting taken out anew", "const { VITE_API_URL: at } = env;"],
+  ["by its mount", 'send("/api/" + path);'],
+])("a base that goes %s may reach every route", (_, text) => {
+  expect(reaches(text)).toBe(true);
+  expect(reaches(text, "/v1/any/other/route")).toBe(true);
+});
+
+test.each([
+  ["path", "const u = new URL(browserApiBaseUrl()); u.pathname = path;"],
+  ["whole", 'const u = new URL(apiUrl("/labels")); u.href = path;'],
+  ["path by a function", 'send(new URL(apiUrl("/labels")));'],
+  ["path from outside", 'export const at = new URL(apiUrl("/labels"));'],
+  ["text", 'send(apiUrl("/labels").replace("labels", area));'],
+  ["text later", 'const u = apiUrl("/labels"); send(u.replace("labels", a));'],
+])("an address whose %s may change reaches every route", (_, text) => {
+  expect(reaches(text)).toBe(true);
+});
+
+test("an address too long to read may reach every route", () => {
+  const choice = `\${a ? "x" : "y"}`;
+  expect(
+    reaches(`send(\`\${browserApiBaseUrl()}/x${choice.repeat(8)}\`);`),
+  ).toBe(true);
+});
+
+test("the app still hands a base to each receiver", () => {
+  const { sources } = webWriteSources();
+  const unused = [...RECEIVERS.keys()].filter((receiver) => {
+    const [name = ""] = receiver.split(" of ");
+    const others = new Map(RECEIVERS);
+    others.delete(receiver);
+    return !sources.some(
+      (source) =>
+        source.text.includes(name) &&
+        !writtenAddresses([source]).has(ANY_TEXT) &&
+        writtenAddresses([source], others).has(ANY_TEXT),
+    );
+  });
+  expect(unused).toEqual([]);
 });
 
 test("text nothing could read reaches every route, a parameter one segment", () => {

@@ -253,7 +253,7 @@ export const fetchPublicSitemapDecisions = async ({
   const response =
     publicCaseLawPageCountryFromParam(shard.country) === null
       ? null
-      : await fetchImpl(url, { signal });
+      : await fetchImpl(url.href, { signal });
   if (response === null || !response.ok) {
     throw response === null
       ? new SitemapNotFoundError({

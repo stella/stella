@@ -8,7 +8,6 @@ import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
-import { browserAuthBaseUrl } from "@/lib/api-url";
 import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organization.sso.pending";
 
 /*
@@ -21,9 +20,6 @@ import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organi
 
 /** The query the SSO settings page reads and every mutation refreshes. */
 export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
-
-/** The origin Better Auth answers on in this deployment. */
-export const ssoAuthOrigin = (): string => browserAuthBaseUrl();
 
 /** The web app's public origin, which serves the sign-in page. */
 export const ssoAppOrigin = (): string => env.VITE_PUBLIC_APP_URL;
