@@ -137,9 +137,14 @@ export const readComputerAwayThreadsOfSenderOnTx = async ({
     .from(chatQueueHolds)
     .innerJoin(
       chatQueuedMessages,
-      eq(
-        chatQueuedMessages.id,
-        nextQueuedMessageIdSql(chatQueueHolds.threadId),
+      and(
+        // The sender's few threads first: which message is next is read of
+        // those alone.
+        eq(chatQueuedMessages.threadId, chatQueueHolds.threadId),
+        eq(
+          chatQueuedMessages.id,
+          nextQueuedMessageIdSql(chatQueueHolds.threadId),
+        ),
       ),
     )
     .where(

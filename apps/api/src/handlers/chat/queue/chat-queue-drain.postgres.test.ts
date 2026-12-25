@@ -87,8 +87,9 @@ import {
   holdChatQueueOnTx,
   readActiveChatTurnStatusOnTx,
   releaseChatQueueOnTx,
+  releaseQueueForMessageOnTx,
   removeQueuedChatMessageOnTx,
-  resetComputerWaitsOnTx,
+  resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -336,17 +337,18 @@ const waitsOf = async (threadId: SafeId<"chatThread">) =>
 
 /** The member's Resume, or Send now of one message. */
 const memberSends = async (
-  threadId: SafeId<"chatThread">,
+  { threadId, userId }: Pick<Fixture, "threadId" | "userId">,
   messageId?: SafeId<"chatMessage">,
 ) => {
   await withAggregateTransaction(db, async (tx) => {
     await lockChatThreadForTurnOnTx({ threadId, tx });
-    await resetComputerWaitsOnTx({
-      threadId,
-      tx,
-      ...(messageId === undefined ? {} : { messageId }),
-    });
-    await releaseChatQueueOnTx({ threadId, tx });
+    if (messageId === undefined) {
+      expect(await resumeChatQueueOnTx({ threadId, tx, userId })).toBe(
+        "resumed",
+      );
+      return;
+    }
+    await releaseQueueForMessageOnTx({ messageId, threadId, tx });
   });
 };
 
@@ -1748,7 +1750,7 @@ if (!databaseUrl || !enabled) {
         expect(await holdRowOf(fixture.threadId)).toEqual(expiredHoldOf(id));
 
         // The member resumes on day 4 and waits another day.
-        await memberSends(fixture.threadId);
+        await memberSends(fixture);
         await drainer.drain(fixture.threadId);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
@@ -1794,7 +1796,7 @@ if (!databaseUrl || !enabled) {
         await daysPass(fixture.threadId, WAIT_DAYS + 1);
         await drainer.sweepComputerAway();
 
-        await memberSends(fixture.threadId, id);
+        await memberSends(fixture, id);
         await drainer.drain(fixture.threadId);
         await daysPass(fixture.threadId, WAIT_DAYS - 0.1);
         await drainer.sweepComputerAway();
@@ -1823,7 +1825,7 @@ if (!databaseUrl || !enabled) {
           });
         });
         await daysPass(fixture.threadId, 2);
-        await memberSends(fixture.threadId);
+        await memberSends(fixture);
         await drainer.drain(fixture.threadId);
         await daysPass(fixture.threadId, WAIT_DAYS - 0.1);
         await drainer.sweepComputerAway();
@@ -1908,7 +1910,7 @@ if (!databaseUrl || !enabled) {
         );
 
         // Only the member's click lets it go.
-        await memberSends(fixture.threadId);
+        await memberSends(fixture);
         await drainer.drain(fixture.threadId);
         expect(sent).toEqual([other, expired]);
       } finally {
@@ -1995,7 +1997,7 @@ if (!databaseUrl || !enabled) {
           await daysPass(fixture.threadId, WAIT_DAYS + 1);
 
           await Promise.all([
-            memberSends(fixture.threadId),
+            memberSends(fixture),
             drainer.drain(fixture.threadId),
           ]);
           await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });

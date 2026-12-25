@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import {
   CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
@@ -209,19 +210,18 @@ export const releaseRefusalOfPassedMessageOnTx = async ({
 };
 
 /**
- * Forget the waits of the messages a member's click sends (`messageId`, or
- * the thread's whole queue): an expired one may go again, and the next time
- * one waits for the computer it waits the full time. The caller holds the
- * thread lock.
+ * Forget the waits of the messages of `which` that a member's click sends: an
+ * expired one may go again, and the next time one waits for the computer it
+ * waits the full time. The caller holds the thread lock.
  */
-export const resetComputerWaitsOnTx = async ({
-  messageId,
+const resetComputerWaitsOnTx = async ({
   threadId,
   tx,
+  which,
 }: {
-  messageId?: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
+  which: SQL;
 }): Promise<void> => {
   const reset = replayWrite(chatQueuedMessages, {
     computerWaitStartedAt: null,
@@ -234,14 +234,67 @@ export const resetComputerWaitsOnTx = async ({
     .update(chatQueuedMessages)
     .set(reset.set)
     .where(
-      and(
-        eq(chatQueuedMessages.threadId, threadId),
-        messageId === undefined
-          ? undefined
-          : eq(chatQueuedMessages.id, messageId),
-        reset.setWhere,
-      ),
+      and(eq(chatQueuedMessages.threadId, threadId), which, reset.setWhere),
     );
+};
+
+/**
+ * Send now's release of the queue: `messageId`, which the caller has moved
+ * first, goes whatever it waited; the others keep their waits. The caller
+ * holds the thread lock.
+ */
+export const releaseQueueForMessageOnTx = async ({
+  messageId,
+  threadId,
+  tx,
+}: {
+  messageId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<void> => {
+  await resetComputerWaitsOnTx({
+    threadId,
+    tx,
+    which: eq(chatQueuedMessages.id, messageId),
+  });
+  await releaseChatQueueOnTx({ threadId, tx });
+};
+
+/**
+ * Resume the queue as `userId`: release its hold and start the waits of their
+ * own messages again. Another member's message that expired goes only on that
+ * member's click, so a queue left with those alone stays held and answers
+ * `others-expired`.
+ *
+ * While a message still waits its turn, Resume sends that one, as the queue's
+ * notice says, and an expired one keeps its own Send now; it lets expired
+ * messages go when nothing else is left. The caller holds the thread lock.
+ */
+export const resumeChatQueueOnTx = async ({
+  threadId,
+  tx,
+  userId,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+}): Promise<"resumed" | "others-expired"> => {
+  const state = await readQueueHeadHoldAndActiveOnTx({ threadId, tx });
+  const own = sql`${chatQueuedMessages.userId} = ${userId}`;
+  await resetComputerWaitsOnTx({
+    threadId,
+    tx,
+    which:
+      state?.head.computerWait === "expired"
+        ? own
+        : sql`${own} AND ${computerWaitSql} <> 'expired'`,
+  });
+  // Still held by expired messages: none of them was this member's.
+  if ((await readExpiredChatQueueHoldOnTx({ threadId, tx })) !== null) {
+    return "others-expired";
+  }
+  await releaseChatQueueOnTx({ threadId, tx });
+  return "resumed";
 };
 
 /**
@@ -607,7 +660,10 @@ const readQueueHeadHoldAndActiveOnTx = async ({
   }
   const hold = (
     await tx
-      .select({ reason: chatQueueHolds.reason })
+      .select({
+        reason: chatQueueHolds.reason,
+        refusalCode: chatQueueHolds.refusalCode,
+      })
       .from(chatQueueHolds)
       .where(eq(chatQueueHolds.threadId, threadId))
       .limit(1)
@@ -649,9 +705,10 @@ export const readChatQueueGateOnTx = async ({
 };
 
 /**
- * The hold of a queue left with expired messages alone while the thread is
- * free, whether or not the drain has stored it yet; null for any other queue.
- * A hold stored for another reason stands.
+ * The hold of a queue left with expired messages alone, whether or not the
+ * drain has stored it yet and whether or not a turn runs: that turn's end
+ * sends none of them. Null for any other queue, and while a hold stored for
+ * another reason stands.
  */
 export const readExpiredChatQueueHoldOnTx = async ({
   threadId,
@@ -660,9 +717,15 @@ export const readExpiredChatQueueHoldOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<ReturnType<typeof expiredComputerWaitHold> | null> => {
-  const state = await readDrainableChatQueueHeadOnTx({ threadId, tx });
-  return state.type !== "not-due" && state.head.computerWait === "expired"
-    ? expiredComputerWaitHold(state.head.id)
+  const state = await readQueueHeadHoldAndActiveOnTx({ threadId, tx });
+  if (state === null || state.head.computerWait !== "expired") {
+    return null;
+  }
+  const { head, hold } = state;
+  return hold === undefined ||
+    hold.reason === CHAT_QUEUE_HOLD_REASON.computerAway ||
+    hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+    ? expiredComputerWaitHold(head.id)
     : null;
 };
 

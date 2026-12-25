@@ -18,7 +18,8 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import { assertProperty } from "@stll/property-testing";
+import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -27,6 +28,7 @@ import {
   chatQueuedMessages,
   chatQueueHolds,
   chatThreads,
+  chatThreadShares,
   chatTurns,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -46,8 +48,10 @@ import resumeChatQueue from "@/api/handlers/chat/queue/resume";
 import sendQueuedChatMessageNow from "@/api/handlers/chat/queue/send-now";
 import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { unwrapStatus } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import {
   admitMemberMessageOnTx,
   type ChatQueueHoldWrite,
@@ -56,10 +60,10 @@ import {
   holdDueChatQueueOnTx,
   readChatQueueGateOnTx,
   readDrainableChatQueueHeadOnTx,
-  releaseChatQueueOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
+  releaseQueueForMessageOnTx,
   removeQueuedChatMessageOnTx,
-  resetComputerWaitsOnTx,
+  resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { readComputerAwayThreadsOfSenderOnTx } from "@/api/lib/db/chat-queue-system";
@@ -91,6 +95,9 @@ const ON_COMPUTER: ChatRunTarget = {
 let testDb: TestDatabase;
 let ids: TestIds;
 let memberDb: ScopedDb;
+/** The chat's owner, and a colleague it is shared with to work in. */
+type Writer = "owner" | "colleague";
+let writers: Record<Writer, { db: ScopedDb; userId: SafeId<"user"> }>;
 const asMember = async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
   await memberDb(run);
 const threadIds: SafeId<"chatThread">[] = [];
@@ -102,6 +109,15 @@ beforeAll(async () => {
   memberDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
+  writers = {
+    owner: { db: memberDb, userId: ids.userA1 },
+    colleague: {
+      db: driverScopedDb(
+        createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
+      ),
+      userId: ids.userA2,
+    },
+  };
 });
 
 afterAll(async () => {
@@ -230,10 +246,11 @@ const newChat = async () => {
     );
   };
   const resume = async () => {
-    await asMember(async (tx) => {
-      await resetComputerWaitsOnTx({ threadId, tx });
-      await releaseChatQueueOnTx({ threadId, tx });
-    });
+    const resumed = await asMember(
+      async (tx) =>
+        await resumeChatQueueOnTx({ threadId, tx, userId: ids.userA1 }),
+    );
+    expect(resumed).toBe("resumed");
   };
   /** The queue's own hold, written as the turn or the refusal behind it does. */
   const heldBy = async (
@@ -254,7 +271,7 @@ const newChat = async () => {
     });
   };
   /** A message the member sends while their computer is away. */
-  const sendWhileAway = async () => {
+  const sendWhileAway = async (by: Writer = "owner") => {
     const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
     const stored = await storeQueuedSend({
       heldSend: {
@@ -266,26 +283,45 @@ const newChat = async () => {
       },
       organizationId: ids.orgA,
       recordAuditEvent: async () => undefined,
-      safeDb: toSafeDbMock(memberDb),
+      safeDb: toSafeDbMock(writers[by].db),
       send: sendOf(id, ON_COMPUTER),
       threadId,
       uploadedFiles: [],
-      userId: ids.userA1,
+      userId: writers[by].userId,
       workspaceId: null,
     });
     return { id, stored };
   };
+  /** Moved to the cloud, as sharing to work in together requires. */
+  const shareToWorkIn = async () => {
+    await testDb
+      .update(chatThreads)
+      .set(storedChatRunTarget(CHAT_CLOUD_RUN_TARGET))
+      .where(eq(chatThreads.id, threadId));
+    await testDb.insert(chatThreadShares).values({
+      id: toSafeId<"chatThreadShare">(Bun.randomUUIDv7()),
+      organizationId: ids.orgA,
+      threadId,
+      targetKind: "member",
+      userId: ids.userA2,
+      role: "cowork",
+      invitedByUserId: ids.userA1,
+    });
+  };
   /** A message the member queues, as behind a turn that runs. */
-  const queueAsMember = async (runTarget: ChatRunTarget = ON_COMPUTER) => {
+  const queueAsMember = async (
+    runTarget: ChatRunTarget = ON_COMPUTER,
+    by: Writer = "owner",
+  ) => {
     const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
     const stored = await storeQueuedSend({
       organizationId: ids.orgA,
       recordAuditEvent: async () => undefined,
-      safeDb: toSafeDbMock(memberDb),
+      safeDb: toSafeDbMock(writers[by].db),
       send: sendOf(id, runTarget),
       threadId,
       uploadedFiles: [],
-      userId: ids.userA1,
+      userId: writers[by].userId,
       workspaceId: null,
     });
     expect(stored.isOk()).toBe(true);
@@ -330,9 +366,9 @@ const newChat = async () => {
       );
   };
   /** A message the member sends while it is connected: its turn starts now. */
-  const sendWhileConnected = async () => {
+  const sendWhileConnected = async (by: Writer = "owner") => {
     const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
-    const admission = await asMember(
+    const admission = await writers[by].db(
       async (tx) =>
         await admitMemberMessageOnTx({ messageId: id, threadId, tx }),
     );
@@ -364,9 +400,11 @@ const newChat = async () => {
     if (next.type === "not-due") {
       return null;
     }
-    const { computerWait, id, request, revision } = next.head;
+    const { computerWait, id, request, revision, userId } = next.head;
+    const asSender =
+      userId === ids.userA1 ? writers.owner.db : writers.colleague.db;
     const holdFor = async (write: ChatQueueHoldWrite) => {
-      const held = await asMember(
+      const held = await asSender(
         async (tx) =>
           await holdDueChatQueueOnTx({
             allowComputerAway: next.type === "computer-away",
@@ -388,7 +426,7 @@ const newChat = async () => {
     }
     if (next.type === "computer-away") {
       expect(
-        await asMember(
+        await asSender(
           async (tx) =>
             await releaseComputerAwayHoldOfHeadOnTx({
               head: { id, revision },
@@ -398,7 +436,7 @@ const newChat = async () => {
         ),
       ).toBe("released");
     }
-    const taken = await asMember(
+    const taken = await asSender(
       async (tx) =>
         await takeQueuedChatMessageOnTx({ id, revision, threadId, tx }),
     );
@@ -407,15 +445,18 @@ const newChat = async () => {
     return id;
   };
   /** What the queue's routes are called with, on message `messageId`. */
-  const routeContext = (messageId?: SafeId<"chatMessage">) => ({
+  const routeContext = ({
+    by = "owner",
+    messageId,
+  }: { by?: Writer; messageId?: SafeId<"chatMessage"> } = {}) => ({
     params: { messageId, threadId },
     memberRole: sessionMemberRole("owner"),
     recordAuditEvent: async () => undefined,
     request: new Request("http://localhost/v1/chat/threads"),
     route: "/v1/chat/threads/:threadId/queue/:messageId" satisfies ApiRoutePath,
-    safeDb: toSafeDbMock(memberDb),
+    safeDb: toSafeDbMock(writers[by].db),
     session: { activeOrganizationId: ids.orgA },
-    user: { id: ids.userA1 },
+    user: { id: writers[by].userId },
   });
   const queued = async () =>
     (
@@ -432,8 +473,9 @@ const newChat = async () => {
     id: SafeId<"chatMessage">,
     runTarget: ChatRunTarget,
     expectedRevision = 0,
+    by: Writer = "owner",
   ) => {
-    const edited = await asMember(
+    const edited = await writers[by].db(
       async (tx) =>
         await replaceQueuedChatMessageOnTx({
           expectedRevision,
@@ -463,6 +505,7 @@ const newChat = async () => {
     sendWhileAway,
     sendWhileConnected,
     sentByItself,
+    shareToWorkIn,
     shown,
     startTurn,
     take,
@@ -470,6 +513,28 @@ const newChat = async () => {
     waitedDays,
   };
 };
+
+const expectDone = (answer: unknown) => {
+  expect(answer).toEqual({});
+};
+
+const expectOthersQueued = (answer: unknown) => {
+  expect(unwrapStatus(answer)).toMatchObject({
+    code: 403,
+    value: { code: CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender },
+  });
+};
+
+/** What the route answers when a member resumes the chat's queue. */
+const resumeAs = async (
+  chat: Awaited<ReturnType<typeof newChat>>,
+  writer: Writer,
+) =>
+  await resumeChatQueue.handler(
+    asTestRaw<Parameters<typeof resumeChatQueue.handler>[0]>(
+      chat.routeContext({ by: writer }),
+    ),
+  );
 
 const WAITED_OUT_DAYS = CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS / DAY_IN_MS;
 const A_MINUTE = 60_000 / DAY_IN_MS;
@@ -658,12 +723,11 @@ describe("a message whose wait expired", () => {
     const other = await chat.queue();
     await chat.hold(CHAT_QUEUE_HOLD_REASON.computerAway);
     await asMember(async (tx) => {
-      await resetComputerWaitsOnTx({
+      await releaseQueueForMessageOnTx({
         messageId: chat.message,
         threadId: chat.threadId,
         tx,
       });
-      await releaseChatQueueOnTx({ threadId: chat.threadId, tx });
     });
     await chat.hold(CHAT_QUEUE_HOLD_REASON.computerAway);
 
@@ -673,6 +737,52 @@ describe("a message whose wait expired", () => {
     await chat.hold(CHAT_QUEUE_HOLD_REASON.member);
     expect(await chat.waitedDays(chat.message)).toBe(1);
     expect(await chat.waitedDays(other)).toBe(1);
+  });
+});
+
+describe("a resumed queue", () => {
+  test("sends no colleague's expired message, also once edited to run on stella", async () => {
+    const chat = await expiredChat();
+    await chat.edit(chat.message, CHAT_CLOUD_RUN_TARGET);
+    await chat.shareToWorkIn();
+
+    expectOthersQueued(await resumeAs(chat, "colleague"));
+    expect((await chat.shown()).hold).toMatchObject({
+      queuedMessageId: chat.message,
+      refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+    });
+    expect(await chat.drain(true)).toBeNull();
+
+    // Of two, a member's own goes and the other's stays.
+    await chat.queueAsMember(ON_COMPUTER, "colleague");
+    expect(await chat.drain(false)).toBeNull();
+    await chat.daysPass(WAITED_OUT_DAYS + 1);
+    expect(await chat.drain(false)).toBeNull();
+    expectDone(await resumeAs(chat, "owner"));
+    expect(await chat.drain(true)).toBe(chat.message);
+    await chat.endTurn();
+    expect((await chat.shown()).items).toMatchObject([
+      { refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired },
+    ]);
+  });
+
+  test("sends the next message after a failed turn, not the expired one before it", async () => {
+    const chat = await expiredChat();
+    const { id } = await chat.sendWhileConnected();
+    await chat.startTurn(id);
+    // While it runs, the queue says the expired message does not follow it.
+    expect((await chat.shown()).hold).toMatchObject({
+      refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+    });
+    const next = await chat.queueAsMember();
+    expect((await chat.shown()).hold).toBeNull();
+    await chat.endTurn();
+    await chat.heldBy(CHAT_QUEUE_HOLD_REASON.turnFailed, next);
+
+    await chat.resume();
+
+    expect(await chat.sentByItself()).toEqual([next]);
+    expect(await chat.queued()).toEqual([chat.message]);
   });
 });
 
@@ -1044,19 +1154,21 @@ test("removing a queued message with its files takes the legal-hold fence before
 });
 
 type QueueOperation =
-  | { type: "send"; on: ChatRunTarget["kind"] }
-  | { type: "queue"; on: ChatRunTarget["kind"] }
+  | { type: "send" | "queue"; by: Writer; on: ChatRunTarget["kind"] }
   | { type: "time"; tenths: number }
-  | { type: "connect" | "leave" | "turn-ends" | "pause" | "resume" }
+  | { type: "connect" | "leave" | "turn-ends" | "pause" }
+  | { type: "resume"; by: Writer }
+  | { type: "share" }
   | { type: "edit"; slot: number; on: ChatRunTarget["kind"] }
   | { type: "move"; slot: number; before: number | null }
   | { type: "remove" | "send-now"; slot: number };
 
 const slot = fc.integer({ min: 0, max: 5 });
+const by = fc.constantFrom<Writer>("owner", "owner", "colleague");
 const on = fc.constantFrom<ChatRunTarget["kind"]>("local", "local", "cloud");
 const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
-  { weight: 4, arbitrary: fc.record({ type: fc.constant("send"), on }) },
-  { weight: 4, arbitrary: fc.record({ type: fc.constant("queue"), on }) },
+  { weight: 4, arbitrary: fc.record({ type: fc.constant("send"), by, on }) },
+  { weight: 4, arbitrary: fc.record({ type: fc.constant("queue"), by, on }) },
   {
     weight: 5,
     // No sum of these is three days to the tenth, where the time a test
@@ -1076,10 +1188,11 @@ const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
         "turn-ends",
         "turn-ends",
         "pause",
-        "resume",
       ),
     }),
   },
+  { weight: 2, arbitrary: fc.record({ type: fc.constant("resume"), by }) },
+  { weight: 1, arbitrary: fc.record({ type: fc.constant("share") }) },
   { weight: 2, arbitrary: fc.record({ type: fc.constant("edit"), slot, on }) },
   {
     weight: 2,
@@ -1103,19 +1216,26 @@ const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
 const queueStart = fc.constantFrom<QueueOperation[]>(
   [],
   [
-    { type: "send", on: "local" },
+    { type: "send", by: "owner", on: "local" },
     { type: "time", tenths: 31 },
   ],
   [
-    { type: "send", on: "local" },
+    { type: "send", by: "owner", on: "local" },
+    { type: "share" },
+    { type: "queue", by: "colleague", on: "local" },
+    { type: "time", tenths: 31 },
+  ],
+  [
+    { type: "send", by: "owner", on: "local" },
     { type: "time", tenths: 12 },
-    { type: "send", on: "local" },
+    { type: "send", by: "owner", on: "local" },
     { type: "time", tenths: 12 },
     { type: "time", tenths: 7 },
   ],
 );
 
 type ModelMessage = {
+  by: Writer;
   id: SafeId<"chatMessage">;
   on: ChatRunTarget["kind"];
   revision: number;
@@ -1124,14 +1244,15 @@ type ModelMessage = {
 };
 
 /**
- * What the member may rely on, said without positions, holds or clocks: a
- * message whose time is up is out of the way until they click, and the
- * others go in order.
+ * What a member may rely on, said without positions, holds or clocks: a
+ * message whose time is up is out of the way until its sender clicks, and
+ * the others go in order.
  */
 type QueueModel = {
   computer: "connected" | "away";
   hold: "none" | "member" | "computer-away" | "expired";
   queue: ModelMessage[];
+  seats: "owner-only" | "shared";
   sent: SafeId<"chatMessage">[];
   turn: "none" | "running";
 };
@@ -1164,10 +1285,6 @@ const settleModel = (model: QueueModel): SafeId<"chatMessage"> | null => {
   return next.id;
 };
 
-const expectDone = (answer: unknown) => {
-  expect(answer).toEqual({});
-};
-
 const applyToBoth = async (
   chat: Awaited<ReturnType<typeof newChat>>,
   model: QueueModel,
@@ -1176,27 +1293,58 @@ const applyToBoth = async (
   const { threadId } = chat;
   const target = (kind: ChatRunTarget["kind"]) =>
     kind === "local" ? ON_COMPUTER : CHAT_CLOUD_RUN_TARGET;
-  const joins = (id: SafeId<"chatMessage">, kind: ChatRunTarget["kind"]) => {
-    model.queue.push({ id, on: kind, revision: 0, waited: 0 });
+  const hasRoomFor = (sender: Writer) =>
+    model.queue.filter((message) => message.by === sender).length <
+    CHAT_QUEUE_PER_SENDER_LIMIT;
+  const joinsQueue = async (
+    sender: Writer,
+    kind: ChatRunTarget["kind"],
+  ): Promise<void> => {
+    const id = await chat.queueAsMember(target(kind), sender);
+    model.queue.push({ by: sender, id, on: kind, revision: 0, waited: 0 });
   };
+  if (
+    "by" in operation &&
+    operation.by === "colleague" &&
+    model.seats === "owner-only"
+  ) {
+    return;
+  }
   switch (operation.type) {
+    case "share":
+      if (model.seats === "owner-only") {
+        await chat.shareToWorkIn();
+        model.seats = "shared";
+      }
+      return;
     case "send": {
-      if (model.queue.length >= CHAT_QUEUE_PER_SENDER_LIMIT) {
+      if (!hasRoomFor(operation.by)) {
         return;
       }
       // Refused behind a running turn, a client queues it instead.
       if (model.turn === "running") {
-        joins(await chat.queueAsMember(target(operation.on)), operation.on);
+        await joinsQueue(operation.by, operation.on);
         return;
       }
-      if (operation.on === "local" && model.computer === "away") {
-        const { id, stored } = await chat.sendWhileAway();
+      // A chat shared to work in runs in the cloud.
+      if (
+        operation.on === "local" &&
+        model.computer === "away" &&
+        model.seats === "owner-only"
+      ) {
+        const { id, stored } = await chat.sendWhileAway(operation.by);
         expect(stored.isOk()).toBe(true);
-        joins(id, operation.on);
+        model.queue.push({
+          by: operation.by,
+          id,
+          on: operation.on,
+          revision: 0,
+          waited: 0,
+        });
         model.hold = "none";
         return;
       }
-      const { admission, id } = await chat.sendWhileConnected();
+      const { admission, id } = await chat.sendWhileConnected(operation.by);
       expect(admission).toBe("admitted");
       await chat.startTurn(id);
       model.hold = "none";
@@ -1204,8 +1352,8 @@ const applyToBoth = async (
       return;
     }
     case "queue":
-      if (model.queue.length < CHAT_QUEUE_PER_SENDER_LIMIT) {
-        joins(await chat.queueAsMember(target(operation.on)), operation.on);
+      if (hasRoomFor(operation.by)) {
+        await joinsQueue(operation.by, operation.on);
         model.hold = model.hold === "expired" ? "none" : model.hold;
       }
       return;
@@ -1239,25 +1387,43 @@ const applyToBoth = async (
         model.hold = "member";
       }
       return;
-    case "resume":
-      expectDone(
-        await resumeChatQueue.handler(
-          asTestRaw<Parameters<typeof resumeChatQueue.handler>[0]>(
-            chat.routeContext(),
-          ),
-        ),
-      );
-      model.hold = "none";
+    case "resume": {
+      // One that still goes by itself goes first; a member lets go only of
+      // their own expired messages, and is told when none left is theirs.
+      const isLeftWithExpired =
+        model.queue.length > 0 && model.queue.every(hasExpired);
+      const answer = await resumeAs(chat, operation.by);
       for (const message of model.queue) {
-        message.waited = 0;
+        if (
+          message.by === operation.by &&
+          (isLeftWithExpired || !hasExpired(message))
+        ) {
+          message.waited = 0;
+        }
       }
+      if (
+        isLeftWithExpired &&
+        model.hold !== "member" &&
+        model.queue.every(hasExpired)
+      ) {
+        expectOthersQueued(answer);
+        return;
+      }
+      expectDone(answer);
+      model.hold = "none";
       return;
+    }
     case "edit": {
       const message = model.queue.at(operation.slot);
       if (message === undefined) {
         return;
       }
-      await chat.edit(message.id, target(operation.on), message.revision);
+      await chat.edit(
+        message.id,
+        target(operation.on),
+        message.revision,
+        message.by,
+      );
       message.revision += 1;
       message.on = operation.on;
       if (operation.on === "cloud" && !hasExpired(message)) {
@@ -1313,7 +1479,7 @@ const applyToBoth = async (
       expectDone(
         await sendQueuedChatMessageNow.handler(
           asTestRaw<Parameters<typeof sendQueuedChatMessageNow.handler>[0]>(
-            chat.routeContext(message.id),
+            chat.routeContext({ by: message.by, messageId: message.id }),
           ),
         ),
       );
@@ -1347,13 +1513,18 @@ const expectShownAsModel = async (
       id: message.id,
     })),
   );
-  switch (model.hold) {
+  // The end of a turn sends no expired message, so the queue says so before.
+  const isLeftWithExpired =
+    model.queue.length > 0 && model.queue.every(hasExpired);
+  const shownHold =
+    model.hold === "none" && isLeftWithExpired ? "expired" : model.hold;
+  switch (shownHold) {
     case "none":
       expect(hold).toBeNull();
       return;
     case "member":
     case "computer-away":
-      expect(hold?.reason).toBe(model.hold);
+      expect(hold?.reason).toBe(shownHold);
       return;
     case "expired":
       // Nothing but expired messages is left, and it names the first.
@@ -1364,45 +1535,50 @@ const expectShownAsModel = async (
       });
       return;
     default:
-      model.hold satisfies never;
+      shownHold satisfies never;
       panic("Unhandled model hold");
   }
 };
 
 // timeout: generated runs of up to 25 steps, each several database round trips.
-test("an expired message blocks nobody, whatever happens to its queue", async () => {
-  await assertProperty(
-    "an expired message blocks nobody, whatever happens to its queue",
-    fc.asyncProperty(
-      queueStart,
-      fc.array(queueOperation, { minLength: 8, maxLength: 20 }),
-      async (start, operations) => {
-        const chat = await newChat();
-        const model: QueueModel = {
-          computer: "away",
-          hold: "none",
-          queue: [],
-          sent: [],
-          turn: "none",
-        };
-        const sent: SafeId<"chatMessage">[] = [];
-        for (const operation of [...start, ...operations]) {
-          // db-await-in-loop: each step is checked against the model before the next
-          await applyToBoth(chat, model, operation);
-          const expected = settleModel(model);
-          // db-await-in-loop: each step is checked against the model before the next
-          const started = await chat.drain(model.computer === "connected");
-          expect(started).toBe(expected);
-          if (started !== null) {
-            sent.push(started);
+test(
+  "an expired message blocks nobody, whatever happens to its queue",
+  async () => {
+    await assertProperty(
+      "an expired message blocks nobody, whatever happens to its queue",
+      fc.asyncProperty(
+        queueStart,
+        fc.array(queueOperation, { minLength: 8, maxLength: 20 }),
+        async (start, operations) => {
+          const chat = await newChat();
+          const model: QueueModel = {
+            computer: "away",
+            hold: "none",
+            queue: [],
+            seats: "owner-only",
+            sent: [],
+            turn: "none",
+          };
+          const sent: SafeId<"chatMessage">[] = [];
+          for (const operation of [...start, ...operations]) {
+            // db-await-in-loop: each step is checked against the model before the next
+            await applyToBoth(chat, model, operation);
+            const expected = settleModel(model);
+            // db-await-in-loop: each step is checked against the model before the next
+            const started = await chat.drain(model.computer === "connected");
+            expect(started).toBe(expected);
+            if (started !== null) {
+              sent.push(started);
+            }
+            // db-await-in-loop: each step is checked against the model before the next
+            await expectShownAsModel(chat, model);
           }
-          // db-await-in-loop: each step is checked against the model before the next
-          await expectShownAsModel(chat, model);
-        }
-        expect(sent).toEqual(model.sent);
-        expect(new Set(sent).size).toBe(sent.length);
-      },
-    ),
-    { numRuns: 12 },
-  );
-}, 240_000);
+          expect(sent).toEqual(model.sent);
+          expect(new Set(sent).size).toBe(sent.length);
+        },
+      ),
+      { numRuns: 12 },
+    );
+  },
+  propertyTestTimeout(240_000),
+);
