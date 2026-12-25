@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,6 +8,7 @@ import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 
 import {
   libraryEditions,
+  libraryIngestionJobs,
   libraryRevisionParts,
   libraryRevisions,
   librarySections,
@@ -191,6 +192,22 @@ const openLibrary = async (
       )
       .where(eq(libraryEditions.id, editionId))
       .orderBy(librarySections.sectionIndex);
+  const editionBeingRead = async () => {
+    const [running] = await testDb
+      .select({ editionId: libraryRevisions.editionId })
+      .from(libraryRevisions)
+      .innerJoin(
+        libraryEditions,
+        eq(libraryEditions.id, libraryRevisions.editionId),
+      )
+      .where(
+        and(
+          eq(libraryEditions.workId, workId),
+          eq(libraryRevisions.parseStatus, "processing"),
+        ),
+      );
+    return running?.editionId ?? panic("No reading is recorded");
+  };
   const readAgainInput = (
     editionId: SafeId<"libraryEdition">,
     {
@@ -347,20 +364,7 @@ const openLibrary = async (
      * whose reading is recorded as running.
      */
     askWhileRead: async () => {
-      const [running] = await testDb
-        .select({ editionId: libraryRevisions.editionId })
-        .from(libraryRevisions)
-        .innerJoin(
-          libraryEditions,
-          eq(libraryEditions.id, libraryRevisions.editionId),
-        )
-        .where(
-          and(
-            eq(libraryEditions.workId, workId),
-            eq(libraryRevisions.parseStatus, "processing"),
-          ),
-        );
-      const { editionId } = running ?? panic("No reading is recorded");
+      const editionId = await editionBeingRead();
       const asked = context({
         role: "owner",
         method: "GET",
@@ -545,6 +549,38 @@ const openLibrary = async (
     unlist: async (editionId: SafeId<"libraryEdition">, name: string) => {
       const revisionId = await revisionOf(editionId, 2);
       await unlistFile(revisionId, await listedFile(revisionId, name));
+    },
+    /** The book whose reading is recorded as running. */
+    editionBeingRead,
+    /** What the newest revision and its job say of their reading. */
+    latest: async (editionId: SafeId<"libraryEdition">) => {
+      const [newest] = await testDb
+        .select({
+          id: libraryRevisions.id,
+          status: libraryRevisions.parseStatus,
+          errorCode: libraryRevisions.errorCode,
+          job: libraryIngestionJobs.status,
+          attempts: libraryIngestionJobs.attemptCount,
+        })
+        .from(libraryRevisions)
+        .innerJoin(
+          libraryIngestionJobs,
+          eq(libraryIngestionJobs.revisionId, libraryRevisions.id),
+        )
+        .where(eq(libraryRevisions.editionId, editionId))
+        .orderBy(desc(libraryRevisions.revisionNumber))
+        .limit(1);
+      const { id, ...reading } = newest ?? panic("The book has no revision");
+      const files = await testDb
+        .select({ name: librarySourceFiles.filename })
+        .from(libraryRevisionParts)
+        .innerJoin(
+          librarySourceFiles,
+          eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+        )
+        .where(eq(libraryRevisionParts.revisionId, id))
+        .orderBy(libraryRevisionParts.ordinal);
+      return { ...reading, files: files.map(({ name }) => name) };
     },
     /** What a reader of the edition is shown, in order. */
     read: async (editionId: SafeId<"libraryEdition">) => {

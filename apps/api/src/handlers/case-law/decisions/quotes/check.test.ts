@@ -169,7 +169,9 @@ test("quotation anchors prefer the primary and never combine two editions", () =
   expect(
     verify(read, "Costs are awarded. ... Rehearing was denied.").verified,
   ).toBe(false);
-  expect(verify(read, "Other edition").verified).toBe(false);
+  expect(
+    verify(read, "Further text of this decision from the source").verified,
+  ).toBe(false);
 });
 
 test("an absent quote is not_found and unreadable text is cannot_verify", () => {

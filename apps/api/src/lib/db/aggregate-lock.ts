@@ -1036,6 +1036,44 @@ const assertContentFenceBeforeChatRow = (
   }
 };
 
+const WORKSPACE_ROW_KEY_PREFIX = `${JSON.stringify(["row", getTableName(workspaces)]).slice(0, -1)},`;
+
+/**
+ * One order for a chat: its row, then its messages, then the matter's row.
+ *
+ * Every write of a turn, a revision or a queue change holds the chat's row
+ * before it writes a message, and a stored message references its matter, so
+ * its insert waits for a transaction that holds the matter `FOR UPDATE`. A
+ * transaction that needs both a matter and a chat therefore takes the chat
+ * first. `NO KEY UPDATE` lets that reference through and is not refused.
+ */
+export const assertChatRowBeforeMatterRows = (
+  tx: object,
+  threadId: SafeId<"chatThread">,
+): void => {
+  const history = histories.get(tx);
+  if (history === undefined) {
+    return;
+  }
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level.chatRows.has(threadId)) {
+      return;
+    }
+  }
+  if (
+    allHeldLocks(history).some(
+      ({ key, mode }) =>
+        mode === "update" && key.startsWith(WORKSPACE_ROW_KEY_PREFIX),
+    )
+  ) {
+    panic("Take the chat's row before the matter row");
+  }
+};
+
 /** Postgres prints a uuid in lower case; the key hashes that text. */
 const matterKeyId = (workspaceId: SafeId<"workspace">): string =>
   workspaceId.toLowerCase();
@@ -5380,6 +5418,8 @@ export const lockChatThreadSettings = async (
       .for("update")
   ).at(0);
   if (locked !== undefined) {
+    // The predicate may name the chat by more than its id, so the row says it.
+    assertChatRowBeforeMatterRows(tx, locked.id);
     lockHistory(tx).chatRows.add(locked.id);
   }
   return locked;
@@ -5416,12 +5456,45 @@ export const lockChatThreadForTurnOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<boolean> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
   const rows = await tx
     .select({ id: chatThreads.id })
     .from(chatThreads)
     .where(eq(chatThreads.id, threadId))
     .for("update");
   return retainChatRow({ rows, threadId, tx });
+};
+
+type LockChatThreadsOptions = {
+  threadIds: readonly SafeId<"chatThread">[];
+  tx: Transaction;
+};
+
+/**
+ * Lock the chats a write to a matter also changes, in one order for every
+ * caller. Call it before the matter's row (`assertChatRowBeforeMatterRows`).
+ * A chat the caller cannot see is not locked; the caller's own read of it
+ * decides what that means.
+ */
+export const lockChatThreadsBeforeMatterOnTx = async ({
+  threadIds,
+  tx,
+}: LockChatThreadsOptions): Promise<void> => {
+  const ids = [...new Set(threadIds)];
+  for (const threadId of ids) {
+    assertChatRowBeforeMatterRows(tx, threadId);
+  }
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, ids))
+    .orderBy(asc(chatThreads.id))
+    .limit(ids.length)
+    .for("update");
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
+  }
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
@@ -7094,6 +7167,7 @@ export const lockChatThreadWithLegalHoldFence = async ({
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
 }): Promise<boolean> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
   const rows = executedRows(
     await tx.execute(
       sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,

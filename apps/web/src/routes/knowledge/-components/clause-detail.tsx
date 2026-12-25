@@ -1371,7 +1371,13 @@ const VariantRow = ({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button size="icon-xs" variant="ghost" />}
+              render={
+                <Button
+                  aria-label={t("common.actions")}
+                  size="icon-xs"
+                  variant="ghost"
+                />
+              }
             >
               <MoreHorizontalIcon />
             </DropdownMenuTrigger>
