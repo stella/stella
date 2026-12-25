@@ -83,15 +83,36 @@ type LawRecentProps = {
 /** The selected jurisdiction's history: what was searched and opened there. */
 export const LawRecent = ({
   country,
+  onEdit,
   onSearch,
-}: LawRecentProps & { country: LawHistoryCountry }) => {
+}: LawRecentProps & {
+  country: LawHistoryCountry;
+  /** The reader removes an entry or clears the list. */
+  onEdit: () => void;
+}) => {
   const [filter, setFilter] = useState<LawRecentFilter>("all");
   const history = useLawHistory({ filter, country });
   return (
     <LawRecentList
       key={country}
       onSearch={onSearch}
-      history={history}
+      history={{
+        ...history,
+        clear: {
+          ...history.clear,
+          mutate: (owner, options) => {
+            onEdit();
+            history.clear.mutate(owner, options);
+          },
+        },
+        remove: {
+          ...history.remove,
+          mutate: (entry) => {
+            onEdit();
+            history.remove.mutate(entry);
+          },
+        },
+      }}
       filter={filter}
       onFilterChange={setFilter}
     />

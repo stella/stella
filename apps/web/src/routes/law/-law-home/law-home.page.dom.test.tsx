@@ -86,48 +86,61 @@ afterAll(async () => {
 });
 
 type LawHomeState = {
-  history: "none" | "one-search";
-  shelf: "acts" | "empty" | "failed";
+  history: "none" | "one-search" | "unread";
+  reader?: "member" | "visitor" | "unknown";
+  shelf: "acts" | "empty" | "failed" | "failed-refresh" | "unread";
 };
 
-const mount = async ({ history, shelf }: LawHomeState) => {
+const historyKey = lawHistoryKeys.list({
+  scope: HISTORY_SCOPE,
+  filter: "all",
+  country: COUNTRY,
+});
+
+const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false } },
   });
-  client.setQueryData(sessionOptions.queryKey, {
-    ...MEMBER_SESSION,
-    session: {
-      ...MEMBER_SESSION.session,
-      activeOrganizationId: HISTORY_SCOPE.organizationId,
-    },
-  });
+  if (reader === "visitor") {
+    client.setQueryData(sessionOptions.queryKey, null);
+  }
+  if (reader === "member") {
+    client.setQueryData(sessionOptions.queryKey, {
+      ...MEMBER_SESSION,
+      session: {
+        ...MEMBER_SESSION.session,
+        activeOrganizationId: HISTORY_SCOPE.organizationId,
+      },
+    });
+  }
   client.setQueryData(lawHistoryKeys.import(HISTORY_SCOPE), null);
-  client.setQueryData(
-    lawHistoryKeys.list({
-      scope: HISTORY_SCOPE,
-      filter: "all",
-      country: COUNTRY,
-    }),
-    history === "none"
-      ? []
-      : [
-          {
-            country: COUNTRY,
-            firstUsedAt: "2026-01-01T12:00:00Z",
-            lastUsedAt: "2026-01-02T12:00:00Z",
-            useCount: 1,
-            kind: "search",
-            id: toSafeId<"searchHistoryEntry">("law-home-search"),
-            query: RECENT_QUERY,
-          },
-        ],
-  );
+  if (history !== "unread") {
+    client.setQueryData(
+      historyKey,
+      history === "none"
+        ? []
+        : [
+            {
+              country: COUNTRY,
+              firstUsedAt: "2026-01-01T12:00:00Z",
+              lastUsedAt: "2026-01-02T12:00:00Z",
+              useCount: 1,
+              kind: "search",
+              id: toSafeId<"searchHistoryEntry">("law-home-search"),
+              query: RECENT_QUERY,
+            },
+          ],
+    );
+  }
   client.setQueryData(latestDecisionsOptions(COUNTRY).queryKey, {
     country: COUNTRY,
     courts: [],
   });
   const { queryKey } = legislationShelfOptions(COUNTRY);
-  if (shelf === "failed") {
+  if (shelf === "failed-refresh") {
+    client.setQueryData(queryKey, EMPTY_SHELF);
+  }
+  if (shelf === "failed" || shelf === "failed-refresh") {
     const failed = client.query({
       queryKey,
       queryFn: async () => {
@@ -135,7 +148,7 @@ const mount = async ({ history, shelf }: LawHomeState) => {
       },
     });
     expect(await rejectionOf(failed)).toBeInstanceOf(TypeError);
-  } else {
+  } else if (shelf !== "unread") {
     client.setQueryData(queryKey, shelf === "acts" ? SHELF : EMPTY_SHELF);
   }
 
@@ -168,11 +181,9 @@ const mount = async ({ history, shelf }: LawHomeState) => {
   await waitFor(() =>
     expect(screen.getByText(messages.lawHome.topCourts)).toBeTruthy(),
   );
-  return {
-    columns: container?.querySelectorAll(
-      "[data-slot=landing-columns] > section",
-    ).length,
-  };
+  const countColumns = () =>
+    container?.querySelectorAll("[data-slot=landing-columns] > section").length;
+  return { client, columns: countColumns(), countColumns };
 };
 
 test("shows what moved in the law and what the reader searched for", async () => {
@@ -196,9 +207,47 @@ test("leaves out the columns that have nothing to say", async () => {
   expect(screen.queryByText(messages.lawHome.recent)).toBeNull();
 });
 
-test("a failed read of the law's changes says so instead of disappearing", async () => {
-  const { columns } = await mount({ history: "none", shelf: "failed" });
+test.each([{ reader: "visitor" }, { reader: "unknown" }] as const)(
+  "never shows a history loading to a reader without one: $reader",
+  async ({ reader }) => {
+    const { columns } = await mount({
+      history: "unread",
+      reader,
+      shelf: "empty",
+    });
+    expect(columns).toBe(1);
+    expect(screen.queryByText(messages.lawHome.recent)).toBeNull();
+  },
+);
+
+test("keeps the column whose last entry the reader removes", async () => {
+  const { client, countColumns } = await mount({
+    history: "one-search",
+    shelf: "empty",
+  });
+  expect(countColumns()).toBe(2);
+  await act(async () => {
+    screen.getByRole("button", { name: messages.common.remove }).click();
+    client.setQueryData(historyKey, []);
+  });
+  await waitFor(() =>
+    expect(screen.getByText(messages.lawHome.noRecent)).toBeTruthy(),
+  );
+  expect(countColumns()).toBe(2);
+});
+
+test("holds the signals' place while they load", async () => {
+  const { columns } = await mount({ history: "none", shelf: "unread" });
   expect(columns).toBe(2);
   expect(screen.getByText(messages.lawHome.signals)).toBeTruthy();
-  expect(screen.getByText(messages.common.loadFailed)).toBeTruthy();
 });
+
+test.each([{ shelf: "failed" }, { shelf: "failed-refresh" }] as const)(
+  "a read of the law's changes that fails says so: $shelf",
+  async ({ shelf }) => {
+    const { columns } = await mount({ history: "none", shelf });
+    expect(columns).toBe(2);
+    expect(screen.getByText(messages.lawHome.signals)).toBeTruthy();
+    expect(screen.getByText(messages.common.loadFailed)).toBeTruthy();
+  },
+);

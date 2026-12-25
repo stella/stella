@@ -128,13 +128,23 @@ export function LawHomePage() {
     importStatus: historyImport,
     list: history,
     record: historyRecord,
+    scope: historyOwner,
   } = useLawHistory({ filter: "all", country: scope });
+  const hasHistory = history.status === "ready" && history.entries.length > 0;
+  // A reader who removes entries keeps the column for the visit: the last one
+  // must not take away the list they are working in.
+  const [historyEditedIn, setHistoryEditedIn] = useState<typeof scope | null>(
+    null,
+  );
   // Nothing searched or opened here yet: the column has nothing to say, so
-  // the others take its room. A failed read or import still says so.
+  // the others take its room. A failed read or import still says so. Only a
+  // known reader has a history, so nobody else sees one load.
   const isHistoryUnused =
-    history.status === "ready" &&
-    history.entries.length === 0 &&
-    historyImport.type !== "error";
+    historyOwner === null ||
+    (history.status === "ready" &&
+      !hasHistory &&
+      historyEditedIn !== scope &&
+      historyImport.type !== "error");
   const countryParam = toCaseLawCountryParam(scope);
   // The results page reads this jurisdiction's stored excerpt length too, so
   // the lookup below and the list it falls back to share one cached result set.
@@ -241,9 +251,12 @@ export function LawHomePage() {
             .slice(0, ACTS_PER_SHELF_SIDE)
             .map((item) => ({ item, side: "enteringIntoForce" as const })),
         ];
+  const hasShelfFailed =
+    shelfView.type === "error" ||
+    (shelfView.type === "items" && shelfView.refetchError !== undefined);
   const hasNoSignals =
     shelfView.type === "empty" ||
-    (shelfView.type === "items" && signalRows.length === 0);
+    (shelfView.type === "items" && signalRows.length === 0 && !hasShelfFailed);
   const signalLine = (
     side: "enteringIntoForce" | "recentlyInForce",
     validFrom: string | null,
@@ -257,11 +270,12 @@ export function LawHomePage() {
       : t("lawHome.inForceFrom", { date });
   };
   const signalRowsOf = (actsCountry: string) => {
-    if (shelfView.type === "error") {
-      return <LandingEmpty>{t("common.loadFailed")}</LandingEmpty>;
-    }
     if (signalRows.length === 0) {
-      return <LandingRowsPending label={t("common.loading")} />;
+      return hasShelfFailed ? (
+        <LandingEmpty>{t("common.loadFailed")}</LandingEmpty>
+      ) : (
+        <LandingRowsPending label={t("common.loading")} />
+      );
     }
     return signalRows.map(({ item, side }) => (
       <Link
@@ -313,7 +327,11 @@ export function LawHomePage() {
       }
       recent={
         isHistoryUnused ? null : (
-          <LawRecent country={scope} onSearch={rerunSearch} />
+          <LawRecent
+            country={scope}
+            onEdit={() => setHistoryEditedIn(scope)}
+            onSearch={rerunSearch}
+          />
         )
       }
       topCourts={{
