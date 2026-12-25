@@ -19,6 +19,7 @@ const tags = {
   factList: "@core-fact-list",
   listBuild: "@core-list-build",
   listVerify: "@core-list-verify",
+  listDates: "@core-list-dates",
   columnReview: "@core-column-review",
   workHandover: "@core-work-handover",
   inboxSignals: "@core-inbox-signals",
@@ -169,6 +170,9 @@ export const mattersArea = {
       "list-items",
       "item-sources",
     ],
+    // The reply to the first corrected day is lost on purpose; the second
+    // one counts.
+    [tags.listDates]: ["date-list-item", "navigation", "list-items"],
     // The replies to the first sample and the first repeated check are lost on
     // purpose; the later ones count.
     [tags.listVerify]: [
@@ -309,6 +313,17 @@ export const mattersArea = {
       pattern:
         /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/generation-candidates\/reject$/u,
       domain: "lists",
+    },
+    "date-list-item": {
+      pattern: /^PATCH \/v1\/lists\/(?<workspaceId>[^/]+)\/items$/u,
+      domain: "lists",
+      body: v.pipe(
+        v.object({ listId: identifier, itemEntityId: identifier }),
+        v.transform(({ listId, itemEntityId }) => ({
+          listId,
+          factId: itemEntityId,
+        })),
+      ),
     },
     "update-fact-details": {
       pattern: /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)\/item-fact-details$/u,
