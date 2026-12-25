@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { AiActionIcon, GitPullRequestIcon } from "@stll/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -192,9 +193,9 @@ const SkillReviewPanel = ({
         />
       )}
       <section className={cn(proposals.length > 0 && "border-t")}>
-        <h3 className="text-muted-foreground px-3 pt-3 text-xs font-medium">
+        <Heading className="mx-3 mt-3" level={3} tone="muted" variant="note">
           {t("common.notes")}
-        </h3>
+        </Heading>
         {review.views.comments.type === "items" ? null : (
           <div className="px-3 py-2">
             <QueryViewFeedback view={review.views.comments} />

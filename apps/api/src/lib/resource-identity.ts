@@ -403,7 +403,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   entityLink: { type: "non_resource", reason: "association" },
   folioCollabContribution: { type: "non_resource", reason: "association" },
   folioCollabPublication: { type: "non_resource", reason: "workflow" },
-  signal: { type: "non_resource", reason: "workflow" },
+  signal: { type: "resource", resourceType: RESOURCE_TYPE.SIGNAL },
   legalHold: { type: "non_resource", reason: "policy" },
   signalEvent: { type: "non_resource", reason: "event" },
   skillBlindTest: { type: "non_resource", reason: "job" },

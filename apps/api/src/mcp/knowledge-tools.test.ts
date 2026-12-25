@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -7,10 +8,16 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { type ClauseBody, isClauseBody } from "@/api/lib/clauses/types";
+import type { startWorkflow } from "@/api/lib/workflow-queue";
+import { extractionStartIdentity } from "@/api/lib/workflow/extraction-start-authority";
 import type { MaterializePlaybookRunResult } from "@/api/lib/workflow/materialize-playbook-run";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  allowExtractionStart,
+  refuseExtractionStart,
+} from "@/api/tests/helpers/extraction-start-authority";
 import {
   mcpToolHandler,
   uncheckedMcpToolName,
@@ -19,7 +26,7 @@ import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const materializePlaybookRunMock = mock();
-const startWorkflowMock = mock();
+const startWorkflowMock = mock<typeof startWorkflow>();
 // The two database reads `openPlaybookRun` makes around the materializer. The
 // opener itself, and the pin resolution inside it, stay real: they are what
 // this suite checks the tool for.
@@ -289,9 +296,11 @@ const createClauseDetailScopedDb =
     );
 
 const createContext = ({
+  authorizeStart = allowExtractionStart,
   memberRole = "owner",
   scopedDb = createClauseScopedDb([]),
 }: {
+  authorizeStart?: typeof allowExtractionStart;
   memberRole?: AuthorizedMcpRequestContext["memberRole"];
   scopedDb?: AuthorizedMcpRequestContext["scopedDb"];
 } = {}): AuthorizedMcpRequestContext =>
@@ -306,6 +315,7 @@ const createContext = ({
     recordAuditEvent: mock<AuditRecorder>(async () => undefined),
     testDependencies: {
       materializePlaybookRun: materializePlaybookRunMock,
+      authorizeExtractionStart: authorizeStart,
       startWorkflow: startWorkflowMock,
       loadLatestApprovedVersion: loadLatestApprovedVersionMock,
       createPlaybookTableRuns: createPlaybookTableRunsMock,
@@ -1349,9 +1359,14 @@ describe("MCP knowledge tools", () => {
     });
 
     expect(startWorkflowMock).toHaveBeenCalledTimes(1);
-    expect(startWorkflowMock.mock.calls.at(0)?.[0]).toMatchObject({
-      propertyIds: [toSafeId<"property">("p1"), toSafeId<"property">("p2")],
+    const started =
+      startWorkflowMock.mock.calls.at(0)?.at(0) ??
+      panic("No workflow was started");
+    expect(extractionStartIdentity(started.authority)).toMatchObject({
       workspaceId: MATTER_ID,
+    });
+    expect(started).toMatchObject({
+      propertyIds: [toSafeId<"property">("p1"), toSafeId<"property">("p2")],
     });
   });
 
@@ -1421,6 +1436,26 @@ describe("MCP knowledge tools", () => {
       expect(startWorkflowMock).not.toHaveBeenCalled();
     },
   );
+
+  test("run_playbook opens no column for a person who may not start an extraction", async () => {
+    const result = await handleMcpToolCall({
+      args: { matter_id: MATTER_ID, playbook_id: PLAYBOOK_ID },
+      context: createContext({
+        authorizeStart: refuseExtractionStart,
+        scopedDb: createPlaybookScopedDb({
+          id: PLAYBOOK_ID,
+          name: "Playbook",
+          positions: positionsSaying("Any content"),
+          scope: null,
+        }),
+      }),
+      toolName: "run_playbook",
+    });
+    expect(result.isError).toBe(true);
+    expect(materializePlaybookRunMock).not.toHaveBeenCalled();
+    expect(createPlaybookTableRunsMock).not.toHaveBeenCalled();
+    expect(startWorkflowMock).not.toHaveBeenCalled();
+  });
 
   test("run_playbook forwards the real unresolved-scope refusal before materialization", async () => {
     loadLatestApprovedVersionMock.mockResolvedValue(null);

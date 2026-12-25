@@ -91,6 +91,7 @@ import {
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
 import {
@@ -178,47 +179,6 @@ const INSPECTOR_FACET_BY_PANE = {
   review: "preview",
   margin: "playbook",
 } as const satisfies Record<DocumentPane, FileFacet | undefined>;
-
-type InspectorFileOpenLifecycleProps = {
-  entityId: string;
-  fieldId: string;
-  fileLabel: string;
-  mimeType: string;
-  pdfFileId: string | null;
-  propertyId: string;
-  workspaceId: string;
-  /** Which facet the tab should open on; the tab's own default otherwise. */
-  facet?: FileFacet | undefined;
-};
-
-const InspectorFileOpenLifecycle = ({
-  entityId,
-  facet,
-  fieldId,
-  fileLabel,
-  mimeType,
-  pdfFileId,
-  propertyId,
-  workspaceId,
-}: InspectorFileOpenLifecycleProps) => {
-  const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
-  useMountEffect(() => {
-    openFileForEntity({
-      id: fieldId,
-      entityId,
-      label: fileLabel,
-      fileName: fileLabel,
-      workspaceId,
-      mimeType,
-      pdfFileId,
-      propertyId,
-      metadataLane: "expanded",
-      ...(facet === undefined ? {} : { facet }),
-    });
-  });
-
-  return null;
-};
 
 /** Scrolls the PDF viewer to the cited page when the route's
  *  `justification`/`justificationPage` search params change. The peek
@@ -461,6 +421,12 @@ function RouteComponentInner({
     surface: "document-docx-editor",
     guard: "decide-navigation",
     isDirty: docxUnlocked,
+    // The side panel goes with the session too, so the editor is not handed
+    // over to it. The page itself stays until the session has changed.
+    onSessionChange: {
+      type: "save",
+      save: async () => (await docxActionsRef.current?.leave()) ?? false,
+    },
     shouldBlockNavigation: leaveDocxBeforeNavigation,
   });
   const [docxLatestVersionDialogOpen, setDocxLatestVersionDialogOpen] =

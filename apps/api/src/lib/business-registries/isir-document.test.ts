@@ -485,12 +485,18 @@ describe("readIsirDocument", () => {
       });
     });
 
-    test("reads what was filled into a form", async () => {
+    test.each([
+      ["a page that shows all its text", ""],
+      [
+        "a page that hides some",
+        " 1 g BT /F1 14 Tf 50 500 Td (Text in the colour of the paper) Tj ET",
+      ],
+    ])("reads what was filled into a form, on %s", async (_page, hidden) => {
       const bytes = pdfObjects([
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R /Annots [5 0 R] >>",
-        pdfStream("BT /F1 14 Tf 50 700 Td (Name of the debtor) Tj ET"),
+        pdfStream(`BT /F1 14 Tf 50 700 Td (Name of the debtor) Tj ET${hidden}`),
         "<< /Type /Annot /Subtype /Widget /FT /Tx /T (debtor) /V (Bohdana Testovaci) /P 3 0 R /Rect [50 650 250 674] /AP << /N 6 0 R >> >>",
         pdfStream(
           "BT /F1 14 Tf 2 5 Td (Bohdana Testovaci) Tj ET",
@@ -506,7 +512,9 @@ describe("readIsirDocument", () => {
 
     test("counts a page's images, inside nested forms too", async () => {
       const text = "Received by the court";
-      const image = deflateSync(Buffer.alloc(1000 * 1000)).toString("latin1");
+      const image = deflateSync(Buffer.alloc(1000 * 1000, 0xff)).toString(
+        "latin1",
+      );
       const bytes = pdfObjects([
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",

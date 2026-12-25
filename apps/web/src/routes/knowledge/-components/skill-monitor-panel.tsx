@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { maxOf } from "@stll/collections";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
@@ -108,9 +109,9 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
         <QueryViewFeedback view={monitorView} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-foreground text-sm font-semibold">
+            <Heading level={2} variant="label">
               {tMonitor("heading")}
-            </h2>
+            </Heading>
             {data && (
               <p className="text-muted-foreground text-xs">
                 {shortDateLabel(data.windowStart, locale)} –{" "}

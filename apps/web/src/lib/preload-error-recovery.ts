@@ -4,6 +4,8 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Temporal } from "@stll/time";
 
+import { isTypedTextHeld } from "@/hooks/typed-text";
+import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { detached } from "@/lib/detached";
 import { ViewerWorkerError } from "@/lib/pdf/pdf-errors";
@@ -73,6 +75,7 @@ export type FailedChunkLoadClassification =
 
 type StaleDeploymentReloadOutcome =
   | { type: "started" }
+  | { type: "refused-open-work" }
   | { type: "refused-cooldown" }
   | { type: "refused-storage" };
 
@@ -142,11 +145,15 @@ const recordReloadAt = (timestamp: number): boolean =>
     .unwrapOr(false);
 
 /**
- * Reload the page for a fresh build unless one was attempted within the
- * cooldown or the guard cannot be recorded. Refusal outcomes tell callers to
+ * Reload the page for a fresh build unless it holds unsaved work, one was
+ * attempted within the cooldown or the guard cannot be recorded. Refusal outcomes tell callers to
  * render their actionable failure state instead of waiting for navigation.
  */
 const reloadForStaleDeployment = (): StaleDeploymentReloadOutcome => {
+  // A code load nobody asked for must not take unsaved text with it.
+  if (hasUnsavedWork() || isTypedTextHeld()) {
+    return { type: "refused-open-work" };
+  }
   const last = readReloadAt();
   if (last === null) {
     return { type: "refused-storage" };

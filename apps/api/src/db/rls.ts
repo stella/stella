@@ -777,6 +777,19 @@ const workspaceOrganizationCheck = sql`(
   ${workspaceCheck} AND ${organizationCheck}
 )`;
 
+/** Lets a worker write a table through the owner connection. */
+export const ownerPolicy = (table: string) => {
+  const isOwner = sql.raw(
+    `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.${table}'::regclass)`,
+  );
+  return p.pgPolicy(`${table}_owner`, {
+    for: "all",
+    to: "public",
+    using: isOwner,
+    withCheck: isOwner,
+  });
+};
+
 /**
  * Workspace policies for tables that also persist an organization
  * discriminator. Requiring both scopes in every command prevents a valid

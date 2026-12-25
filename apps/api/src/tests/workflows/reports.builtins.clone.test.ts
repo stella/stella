@@ -90,14 +90,15 @@ testRlsWriteWorkflow(
           code: 400,
           response: { message: "Unknown built-in report template: missing" },
         },
-        retry: input("lawyer"),
+        retry: () => input("lawyer"),
+        replay: "stored-response",
         seededIds: [],
         createdResponse: {
           idKey: "templateId",
           expected: (templateId) => ({ templateId }),
         },
         created: (id) => ({
-          own: [{ id, name: builtin.name }],
+          own: [{ id, name: `${builtin.name} (copy)` }],
           elsewhere: [],
           documents: [{ id, sizeBytes: bytes.byteLength }],
           files: [Bun.hash(bytes)],

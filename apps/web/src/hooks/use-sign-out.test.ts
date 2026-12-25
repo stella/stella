@@ -33,7 +33,8 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { signOutAndRelease } = await import("@/hooks/use-sign-out");
+const { leaveOpenWork } = await import("@/hooks/settle-open-work");
+const { signOutAndRelease } = await import("@/lib/account/session-change");
 const { SESSION_CHANNEL_NAME } = await import("@/lib/account/session-signal");
 const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
@@ -49,6 +50,8 @@ afterAll(() => {
 });
 
 const areas = () => ({ local: memoryStorage, session: null });
+const signOut = async () =>
+  await leaveOpenWork(async (left) => await signOutAndRelease(left, areas()));
 
 const otherTabInbox = () => {
   const received: unknown[] = [];
@@ -83,7 +86,7 @@ describe("signing out", () => {
       answer = respond;
       const otherTab = otherTabInbox();
 
-      await Result.tryPromise(async () => await signOutAndRelease(areas()));
+      await Result.tryPromise(signOut);
       await settle();
 
       expect(otherTab.received).toEqual([expect.objectContaining({ change })]);
@@ -101,10 +104,13 @@ describe("signing out", () => {
     answer = refuse;
     const otherTab = otherTabInbox();
 
-    const result = await signOutAndRelease(areas());
+    const outcome = await signOut();
     await settle();
 
-    expect(result.error).not.toBeNull();
+    expect(outcome).toMatchObject({
+      type: "ran",
+      result: { error: { status: 503 } },
+    });
     expect(storageOwner()).toEqual({ kind: "visitor" });
     expect([...local.keys()]).toEqual(["law_search_history:u:user-a"]);
     expect(otherTab.received).toHaveLength(1);

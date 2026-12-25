@@ -15,7 +15,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockOwnedContactsForBulkDelete } from "@/api/lib/db/aggregate-lock";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { announceContactSetChanged } from "@/api/lib/resource-realtime";
+import {
+  announceContactSetChanged,
+  announceSignalSetChanged,
+} from "@/api/lib/resource-realtime";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   flushSearchRepairsAfterCommit,
@@ -218,6 +221,8 @@ const bulkDeleteContacts = createSafeRootHandler(
     });
     if (txResult.outcomes.some(({ status }) => status === "deleted")) {
       announceContactSetChanged(organizationId);
+      // The skills bound to a client go with it, and their law signals too.
+      announceSignalSetChanged(organizationId);
     }
     return Result.ok({ outcomes: txResult.outcomes });
   },

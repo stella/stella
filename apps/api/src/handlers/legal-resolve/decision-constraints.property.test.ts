@@ -245,8 +245,11 @@ describe("court constraints hold for every identity country", () => {
     );
   });
 
-  test("every court of every identity country resolves from each of its aliases and codes", async () => {
-    for (const country of IDENTITY_COUNTRY_CODES) {
+  // One test per country: the directories hold hundreds of courts between them,
+  // and the coverage test above holds the countries to the identity surface.
+  test.each(IDENTITY_COUNTRY_CODES)(
+    "every court of every identity country resolves from each of its aliases and codes: %s",
+    async (country) => {
       const [docket] = IDENTITY_COUNTRIES[country].dockets;
       for (const court of courtsOf(country)) {
         const decision = decisionAt(country, court, docket);
@@ -271,8 +274,8 @@ describe("court constraints hold for every identity country", () => {
           }
         }
       }
-    }
-  });
+    },
+  );
 
   test("an alias two courts answer to never resolves either court's decision", async () => {
     const decision = decisionAt(

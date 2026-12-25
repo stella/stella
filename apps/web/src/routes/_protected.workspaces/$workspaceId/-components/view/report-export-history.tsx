@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -195,12 +196,14 @@ export const ReportExportHistory = ({
       aria-labelledby="report-export-history-heading"
       className="border-t pt-4"
     >
-      <h3
-        className="mb-2 text-sm font-medium"
+      <Heading
+        className="mb-2"
+        level={3}
+        variant="label"
         id="report-export-history-heading"
       >
         {t("common.history")}
-      </h3>
+      </Heading>
       {content}
       {hasNextPage && (
         <Button

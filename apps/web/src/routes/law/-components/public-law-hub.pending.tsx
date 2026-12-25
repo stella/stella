@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 
 /**
  * The shell every public law hub page shares, and its loading pieces. The hub
@@ -36,9 +37,9 @@ export const PublicLawHubLayout = ({
  */
 const PublicLawHubHeaderPending = () => (
   <header className="flex flex-col gap-1">
-    <h1 className="text-lg font-semibold">
+    <Heading level={1} variant="title">
       <FaceLabelPending className="w-56 max-w-full" />
-    </h1>
+    </Heading>
     <div className="text-muted-foreground text-sm">
       <FaceLabelPending className="w-80 max-w-full" />
     </div>

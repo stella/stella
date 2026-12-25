@@ -8,6 +8,7 @@ import {
   DocumentTooLargeError,
   WorkflowIntegrationError,
 } from "@/api/lib/errors/tagged-errors";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
 import type { AnswerShape } from "@/api/lib/workflow/ai-answer-schema";
@@ -26,6 +27,8 @@ import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { requestBudgetBytesForTask } from "@/api/lib/workflow/request-budget";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+
+const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
 
 const organizationId = toSafeId<"organization">("organization-1");
 const userId = toSafeId<"user">("user-1");
@@ -187,7 +190,7 @@ describe("resolveClauseAnswerShapes", () => {
     fileFieldId: toSafeId<"field">("pdf_field"),
     fileId: "pdf",
     simplifiedName: "F1",
-    content: new Uint8Array(),
+    content: modelPdf,
     mimeType: "application/pdf",
     pageCount: 1,
   } as const satisfies PreparedInputFile;

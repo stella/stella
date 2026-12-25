@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon, ListChecksIcon, PlusIcon } from "@stll/ui/icons";
 import { List, ListItemSkeleton } from "@stll/ui/list-shell";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -118,9 +119,9 @@ export const ListDetailPending = () => (
     busy
     heading={
       <>
-        <h2 className="min-w-0 text-2xl font-light">
+        <Heading className="min-w-0" level={2} variant="title">
           <FaceLabelPending className="w-40" />
-        </h2>
+        </Heading>
         <p className="text-sm">
           <FaceLabelPending className="w-32" />
         </p>

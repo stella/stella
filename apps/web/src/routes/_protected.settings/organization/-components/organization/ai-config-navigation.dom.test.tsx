@@ -10,11 +10,20 @@ import {
 } from "@stll/ai-catalog";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { getModelOptionsForRole } from "@/components/ai-config-role-models.logic";
 import messages from "@/i18n/langs/en.json";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 // One row per model role, plus the decision row.
@@ -47,6 +56,8 @@ let previewDefaults: OrganizationAIConfig["defaultModels"] | undefined;
 const previewRequests: { providers: unknown }[] = [];
 const ORGANIZATION = "byok-navigation-fixture";
 let sessionOrganization = ORGANIZATION;
+/** The organizations named by the writes the server refused to run. */
+const refusedWrites: string[] = [];
 let auxiliaryFailure: { path: string; message: string } | undefined;
 let organizationSettings = {
   aiInstructions: "",
@@ -190,14 +201,28 @@ globalThis.fetch = Object.assign(
         })),
       });
     }
-    requests.push({
-      method,
-      url,
-      body,
-      headers: new Headers(
-        init?.headers ?? (input instanceof Request ? input.headers : undefined),
-      ),
-    });
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    const pageOrganization = headers.get(PAGE_ORGANIZATION_HEADER);
+    if (
+      method !== "GET" &&
+      pageOrganization !== null &&
+      pageOrganization !== sessionOrganization
+    ) {
+      refusedWrites.push(pageOrganization);
+      return Response.json(
+        {
+          code: PAGE_MEMBER_CHANGED_CODE,
+          message: "Another organization is open",
+        },
+        {
+          status: 412,
+          headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED_FOR_PAGE },
+        },
+      );
+    }
+    requests.push({ method, url, body, headers });
     if (pathname.endsWith("/auth/get-session")) {
       return Response.json({
         session: { userId: "user", activeOrganizationId: sessionOrganization },
@@ -305,8 +330,9 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIConfigForm } = await import("./ai-config-card");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { sessionOptions } = await import("@/lib/auth-query-options");
+const { setPageHost } = await import("@/lib/account/page-document");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
   stellaToast.dismiss();
@@ -315,7 +341,9 @@ afterEach(() => {
     client.clear();
   }
   clients.length = 0;
+  setPageHost(null);
   requests.length = 0;
+  refusedWrites.length = 0;
   settingsFailure = undefined;
   auxiliaryFailure = undefined;
   sessionOrganization = ORGANIZATION;
@@ -363,6 +391,8 @@ const mount = async (
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
+  // The session read claims the page for its member.
+  setPageHost(testPageHost());
   await client.query(sessionOptions);
   const SettingsRoute = () => {
     const [currentReadState, setReadState] = useState(readState);
@@ -1935,6 +1965,7 @@ test("page Save refuses writes after the session organization changes and retain
   sessionOrganization = "another-organization";
   savePage();
   await screen.findAllByRole("alert");
+  expect(new Set(refusedWrites)).toEqual(new Set([ORGANIZATION]));
   await waitFor(() => {
     const save = screen.getByRole("button", {
       name: messages.common.saveChanges,

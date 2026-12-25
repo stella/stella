@@ -116,7 +116,8 @@ export class PdfFixture {
     this.files.set(name, bytes);
   }
   // Retain WinAnsi widths for Latin text. Map additional Central European
-  // characters through ToUnicode rather than losing them in a byte string.
+  // characters through ToUnicode rather than losing them in a byte string, and
+  // name their shapes, so that the page draws the letters its text holds.
   encode(text: string) {
     let out = "";
     for (const letter of text) {
@@ -134,9 +135,18 @@ export class PdfFixture {
   }
   bytes(info?: string) {
     const objects = ["", ""];
+    const shapes = Array.from(
+      this.extra,
+      ([char, code]) =>
+        // Glyph names take capital digits only.
+        `${code} /uni${hex(char.codePointAt(0) ?? panic("Empty glyph")).toUpperCase()}`,
+    );
+    const encoding = this.extra.size
+      ? `<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [${shapes.join(" ")}] >>`
+      : "/WinAnsiEncoding";
     for (const font of ["Helvetica", "Helvetica-Bold", "Courier"]) {
       objects.push(
-        `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding ${this.extra.size ? "/ToUnicode 6 0 R" : ""} >>`,
+        `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding ${encoding} ${this.extra.size ? "/ToUnicode 6 0 R" : ""} >>`,
       );
     }
     if (this.extra.size) {

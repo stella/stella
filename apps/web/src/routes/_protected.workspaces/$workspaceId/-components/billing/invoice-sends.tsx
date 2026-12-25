@@ -31,6 +31,7 @@ import {
   FieldLabel,
 } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { MailIcon, SendIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
@@ -431,7 +432,9 @@ export const InvoiceSendsSection = ({
     <section className="rounded-lg border">
       <div className="flex items-center gap-2 border-b px-4 py-3">
         <MailIcon className="text-muted-foreground size-4" />
-        <h3 className="text-sm font-medium">{t("historyTitle")}</h3>
+        <Heading level={3} variant="label">
+          {t("historyTitle")}
+        </Heading>
       </div>
       <InvoiceSendsBody
         sendControl={sendControl}

@@ -8,6 +8,7 @@ import {
   ReaderNoteTargets,
 } from "@stll/decision-reader/document-ast-text";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { Heading } from "@stll/ui/heading";
 
 import { useFormatter } from "@/i18n/formatting-context";
 
@@ -63,10 +64,10 @@ export const LibrarySectionText = ({
       </ReaderNoteTargets>
       {notes.length > 0 ? (
         <section className="mt-6 flex flex-col gap-3 border-t pt-6">
-          <h2 className="text-muted-foreground font-sans text-xs font-semibold tracking-wide uppercase">
+          <Heading level={2} tone="muted" variant="note">
             {t("internalLibrary.footnotesHeading")} (
             {format.number(notes.length)})
-          </h2>
+          </Heading>
           <div className="flex flex-col gap-2.5" role="list">
             {notes.map((note) => (
               <div key={note.noteId} data-reader-note="" role="listitem">

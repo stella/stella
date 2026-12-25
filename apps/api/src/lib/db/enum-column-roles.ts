@@ -776,6 +776,12 @@ export const ENUM_COLUMN_ROLES = {
     sanctions_monitoring_mode: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
   },
+  pdf_hidden_text_checks: {
+    entity_feature_gate: ATTRIBUTE,
+    not_checked_reason: ATTRIBUTE,
+    // The latest reading's result; any may follow any other.
+    outcome: ATTRIBUTE,
+  },
   pdf_signing_sessions: {
     close_reason: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
@@ -946,6 +952,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   user_professional_use_acceptances: {
     source: ATTRIBUTE,
+  },
+  waiting_extraction_starts: {
+    service_tier: ATTRIBUTE,
   },
   work_obligation_events: {
     entity_feature_gate: ATTRIBUTE,

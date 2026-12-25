@@ -2348,7 +2348,7 @@ type ReconciliationPhaseResult = {
  * therefore always begins or resumes a pass, and each worker's phase set
  * owns its memo, so no two workers share a rest.
  */
-export type RepairPassMemo = {
+type RepairPassMemo = {
   /** Epoch milliseconds of the latest finished pass, or null if none. */
   completedAt: () => number | null;
   recordCompleted: (completedAt: number) => void;
@@ -3502,7 +3502,7 @@ export const handleDocumentProcessingFailure = ({
 /** Fields the structure census reads per tick; each costs no file read. */
 const STRUCTURE_CENSUS_PAGE_SIZE = 50;
 /** Queued structure runs handed to the queue per tick; each may read a file. */
-export const STRUCTURE_DISPATCH_LIMIT = 25;
+const STRUCTURE_DISPATCH_LIMIT = 25;
 /**
  * The census looks back this far for files whose structure went missing
  * after upload; older files are the history backfill's
@@ -3515,7 +3515,7 @@ type StructureCensusCursor = { value: SafeId<"field"> | null };
 /** Records the description census reads per tick; each costs no file read. */
 const DESCRIPTION_CENSUS_PAGE_SIZE = 50;
 /** Queued description runs handed to the description worker per tick; each is one model call. */
-export const DESCRIPTION_DISPATCH_LIMIT = 25;
+const DESCRIPTION_DISPATCH_LIMIT = 25;
 /**
  * Between description census passes. Short, so a matter that just became
  * active is described within minutes; each pass is bounded by its page and

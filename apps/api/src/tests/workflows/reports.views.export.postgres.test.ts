@@ -11,6 +11,7 @@ import exportReport from "@/api/handlers/reports/views/export";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as queue from "@/api/lib/report-export-enqueue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withMatterWrite } from "@/api/tests/helpers/matter-write-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -87,8 +88,11 @@ testPostgresWriteWorkflow(
               ...options,
             },
           });
-        const enqueue = spyOn(queue, "enqueueReportExport").mockResolvedValue(
-          undefined,
+        const enqueue = spyOn(queue, "enqueueReportExport").mockImplementation(
+          committedEnqueue(
+            "enqueueReportExport",
+            async () => await Promise.resolve(),
+          ),
         );
         try {
           await verify({

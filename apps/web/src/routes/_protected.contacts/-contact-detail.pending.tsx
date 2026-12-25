@@ -5,6 +5,7 @@ import { useParams } from "@tanstack/react-router";
 import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 
@@ -146,7 +147,9 @@ export const ContactDetailHeader = ({
   <div className="flex flex-wrap items-center gap-3">
     <div className="flex min-w-0 items-center gap-2">
       {icon}
-      <h1 className="text-xl font-bold">{name}</h1>
+      <Heading level={1} variant="title">
+        {name}
+      </Heading>
       <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-xs">
         {badge}
       </span>

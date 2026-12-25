@@ -28,6 +28,7 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   AlertTriangleIcon,
@@ -2462,9 +2463,9 @@ export const TemplateForm = ({
             itself, so the header would be redundant chrome. */}
             {file !== undefined && (
               <div className="mb-6 flex items-center justify-between">
-                <h2 className="text-lg font-semibold">
+                <Heading level={2} variant="section">
                   {t("templates.fillForm")}
-                </h2>
+                </Heading>
                 <Button onClick={onBack} variant="ghost">
                   {t("templates.uploadDifferent")}
                 </Button>

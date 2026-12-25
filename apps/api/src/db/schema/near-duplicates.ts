@@ -10,6 +10,7 @@ import {
 import {
   bytea,
   organization,
+  ownerPolicy,
   safeOrganizationId,
   safeUuid,
   safeWorkspaceId,
@@ -20,19 +21,6 @@ import { workspaces } from "./contacts";
 import { entities, entityVersions } from "./entities";
 
 const SIGNATURE_BYTES = SIGNATURE_LENGTH * 4;
-
-// The extraction worker writes through the owner connection.
-const ownerPolicy = (table: string) => {
-  const isOwner = sql.raw(
-    `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.${table}'::regclass)`,
-  );
-  return p.pgPolicy(`${table}_owner`, {
-    for: "all",
-    to: "public",
-    using: isOwner,
-    withCheck: isOwner,
-  });
-};
 
 /**
  * MinHash signature of a document version's extracted text, seeded per
