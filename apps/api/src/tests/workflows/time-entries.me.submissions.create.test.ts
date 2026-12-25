@@ -31,13 +31,12 @@ testRlsWriteWorkflow(
     const ready = await draft("intern");
     const blank = await draft("intern", { narrative: " " });
     const earlier = await draft("intern");
+    const dayBefore = Temporal.PlainDate.from(WORK_DAY)
+      .subtract({ days: 1 })
+      .toString();
     await testDb
       .update(timeEntries)
-      .set({
-        dateWorked: Temporal.PlainDate.from(WORK_DAY)
-          .subtract({ days: 1 })
-          .toString(),
-      })
+      .set({ dateWorked: dayBefore })
       .where(eq(timeEntries.id, earlier.id));
     const colleague = dayOf(await draft("lawyer"));
     const input = (
@@ -58,6 +57,7 @@ testRlsWriteWorkflow(
       });
     const read = async () => ({
       own: await day("intern"),
+      ownDayBefore: await day("intern", dayBefore),
       colleague: await day("lawyer"),
       events: await entryEvents(),
     });
@@ -74,7 +74,12 @@ testRlsWriteWorkflow(
     ]);
     await verify({
       read,
-      before: { own: dayOf(ready, blank), colleague, events: new Set() },
+      before: {
+        own: dayOf(ready, blank),
+        ownDayBefore: dayOf(earlier),
+        colleague,
+        events: new Set(),
+      },
       refused: input("2020-01-01"),
       refusal: {
         code: 400,
@@ -91,6 +96,7 @@ testRlsWriteWorkflow(
           { ...ready, status: "submitted" },
           blank,
         ),
+        ownDayBefore: dayOf(earlier),
         colleague,
         events: new Set([
           {

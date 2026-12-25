@@ -1,4 +1,6 @@
 import { spyOn } from "bun:test";
+import { eq } from "drizzle-orm";
+import { deepStrictEqual } from "node:assert";
 
 import { accountExports } from "@/api/db/schema";
 import requestExport from "@/api/handlers/account-exports/create";
@@ -57,7 +59,8 @@ testRlsWriteWorkflow(
       const read = async () => ({
         own: await latest(owner),
         colleague: await latest(lawyer),
-        queued: new Set(queue.mock.calls.flat()),
+        // The queue holds one job for each export ID it is handed.
+        jobs: new Set(queue.mock.calls.flat()),
         requests: await db.$count(accountExports),
         events: await accountEvents(owner),
       });
@@ -67,7 +70,7 @@ testRlsWriteWorkflow(
         before: {
           own: { latest: null },
           colleague,
-          queued: new Set(),
+          jobs: new Set(),
           requests: spent.length,
           events: [],
         },
@@ -96,13 +99,19 @@ testRlsWriteWorkflow(
         created: (id) => ({
           own: { latest: { id, status: "requested" } },
           colleague,
-          queued: new Set([id]),
+          jobs: new Set([id]),
           requests: spent.length + 1,
           events: [
             { eventType: "account.data_export.requested", resourceId: id },
           ],
         }),
       });
+      const [stored] = await db
+        .select({ id: accountExports.id })
+        .from(accountExports)
+        .where(eq(accountExports.userId, owner.userId));
+      // Each of the two requests hands the export over once.
+      deepStrictEqual(queue.mock.calls, [[stored?.id], [stored?.id]]);
     });
   },
 );

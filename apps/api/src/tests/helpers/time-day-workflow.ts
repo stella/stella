@@ -25,7 +25,7 @@ export const timeDays = ({
   ids,
   testDb,
 }: Actors) => {
-  const day = async (by: Timekeeper) => {
+  const day = async (by: Timekeeper, date = WORK_DAY) => {
     const { items, ...totals } = await shownBy(
       listMyDay,
       v.object({
@@ -49,7 +49,7 @@ export const timeDays = ({
         by,
         method: "GET",
         route: "/v1/time-entries/me",
-        query: { date: WORK_DAY },
+        query: { date },
       }),
     );
     return { ...totals, entries: new Set(items) };

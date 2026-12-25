@@ -1,8 +1,6 @@
 import { setSystemTime } from "bun:test";
 import * as v from "valibot";
 
-import { dbClock } from "@stll/test-kit/db";
-
 import { invoiceSends } from "@/api/db/schema";
 import listSends from "@/api/handlers/invoices/sends/list";
 import revokeSend from "@/api/handlers/invoices/sends/revoke";
@@ -26,6 +24,7 @@ testRlsWriteWorkflow(
       id: createSafeId<"invoiceSend">(),
       recipients: [recipient],
     });
+    const revokedAt = "2026-12-01T09:00:00.000Z";
     const target = send("ucetni@example.test");
     const other = send("reditel@example.test");
     await testDb.insert(invoiceSends).values(
@@ -38,7 +37,7 @@ testRlsWriteWorkflow(
         replyTo: "fakturace@example.test",
         tokenHash: row.id.replaceAll("-", "").padEnd(64, "0"),
         deliveryStatus: "pending" as const,
-        expiresAt: dbClock.fromNow(86_400_000),
+        expiresAt: new Date(Date.parse(revokedAt) + 30 * 86_400_000),
       })),
     );
     await testDb.update(invoiceSends).set({ deliveryStatus: "delivered" });
@@ -87,7 +86,6 @@ testRlsWriteWorkflow(
       linkStatus: "active",
       revokedAt: null,
     });
-    const revokedAt = "2026-12-01T09:00:00.000Z";
     // The second attempt comes a day later and must keep the first time.
     const attempts = [revokedAt, "2026-12-02T09:00:00.000Z"].values();
     setSystemTime(new Date(revokedAt));

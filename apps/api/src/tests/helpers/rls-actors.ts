@@ -88,7 +88,12 @@ export const expectNoChange = async <Input>(
   { input, value }: { input: Input; value: unknown },
 ) => {
   const before = await read();
-  deepStrictEqual((await answerOf(await subject.handler(input))).value, value);
+  const answer = await answerOf(await subject.handler(input));
+  ok(
+    answer.code === undefined || answer.code < 300,
+    `the repeated request answered ${answer.code}`,
+  );
+  deepStrictEqual(answer.value, value);
   deepStrictEqual(await read(), before, "a repeated request changed state");
 };
 
