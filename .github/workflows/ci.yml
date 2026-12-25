@@ -5377,7 +5377,7 @@ jobs:
       # The recorder uses this exact setup, build artifact, seed and browser.
       # Its nested browser check makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 18
+        timeout-minutes: 21
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5570,7 +5570,7 @@ jobs:
       # still stopping a stack that never comes up. Its nested browser check
       # makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 18
+        timeout-minutes: 21
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:

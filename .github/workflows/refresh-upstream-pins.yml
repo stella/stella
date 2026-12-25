@@ -220,7 +220,7 @@ jobs:
           bun scripts/refresh-upstream-pins.ts apply --plan "$RUNNER_TEMP/plan.json"
 
       - name: Download regenerated files
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-

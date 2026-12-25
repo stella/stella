@@ -187,7 +187,7 @@ jobs:
           persist-credentials: false
 
       - name: Download the stand-in computer
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-

@@ -421,7 +421,7 @@ jobs:
 
       - name: Download rebuilt WebAssembly
         if: steps.wasm.outputs.ids != ''
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
