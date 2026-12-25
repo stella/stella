@@ -97,8 +97,8 @@ describe("CappedItems", () => {
     expect(shownMatters(view)).toBe(LIMIT * 2 - 1);
     const less = view.getByRole("button", { name: "Show less" });
     // Under the last row, where reading ends.
-    expect(less.closest("li")).toBe(
-      view.getByText("Matter 5").parentElement?.lastElementChild,
+    expect(view.getByText("Matter 5").nextElementSibling?.contains(less)).toBe(
+      true,
     );
     fireEvent.click(less);
     expect(shownMatters(view)).toBe(LIMIT);
