@@ -7,6 +7,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { wholeAnnotationSql } from "@/api/lib/legal-search/reader-annotations/group";
+import { announceAnnotationChange } from "@/api/lib/legal-search/reader-annotations/realtime";
 import {
   requireAnnotationColor,
   requireAnnotationStyle,
@@ -89,17 +90,25 @@ export const updateReaderAnnotationRows = async ({
     id: { id: annotationId, organizationId, userId },
     tx,
   });
+  const wholeAnnotation = wholeAnnotationSql({
+    annotationId,
+    organizationId,
+    reach,
+    userId,
+  });
+  // Only a change of who sees the mark leaves the returned row without it.
+  const before =
+    body.change === "visibility"
+      ? await tx
+          .select({ visibility: legalReaderAnnotations.visibility })
+          .from(legalReaderAnnotations)
+          .where(wholeAnnotation)
+          .limit(1)
+      : [];
   const mutatedRows = await tx
     .update(legalReaderAnnotations)
     .set({ ...changesFor(body), updatedAt: new Date() })
-    .where(
-      wholeAnnotationSql({
-        annotationId,
-        organizationId,
-        reach,
-        userId,
-      }),
-    )
+    .where(wholeAnnotation)
     .returning(ANNOTATION_TARGET_RETURNING);
   const first = mutatedRows.at(0);
   if (first !== undefined) {
@@ -112,6 +121,12 @@ export const updateReaderAnnotationRows = async ({
         ? {}
         : { workspaceId: subject.workspaceId }),
       metadata: { ...subject.metadata, change: body.change },
+    });
+    announceAnnotationChange({
+      visibilities: [...before, first].map((row) =>
+        requireAnnotationVisibility(row.visibility),
+      ),
+      workspaceId: first.workspaceId,
     });
   }
   return mutatedRows;

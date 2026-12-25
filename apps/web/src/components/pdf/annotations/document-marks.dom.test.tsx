@@ -4,6 +4,10 @@ import type { ReactNode, RefObject } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -49,6 +53,10 @@ const { documentAnnotationsOptions } =
   await import("@/components/pdf/annotations/document-annotations-query");
 const { useDocumentMarks } =
   await import("@/components/pdf/annotations/use-document-marks");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 
@@ -695,6 +703,65 @@ const StoredMarks = ({ surface }: { surface: MarkSurface }) => {
     </>
   );
 };
+
+test.each(MARK_SURFACES)(
+  "a mark shared elsewhere appears on the $surface while the file is open",
+  async ({ surface }) => {
+    const { placement: _placement, ...row } = markOn({
+      fieldId: DOCUMENT.fieldId,
+      id: toSafeId<"legalReaderAnnotation">(
+        "0199a3c4-5b6d-7e8f-9a0b-000000001005",
+      ),
+    });
+    const methods: string[] = [];
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          methods.push(new Request(input, init).method);
+          return Response.json({ items: [row], limit: 100, nextCursor: null });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const client = new QueryClient();
+    client.setQueryData(
+      documentAnnotationsOptions({
+        ...DOCUMENT,
+        viewer: {
+          organizationId: READER.activeOrganizationId,
+          userId: READER.id,
+        },
+      }).queryKey,
+      [],
+    );
+    const view = render(
+      <Providers client={client}>
+        <AuthenticatedUserProvider user={READER}>
+          <StoredMarks surface={surface} />
+        </AuthenticatedUserProvider>
+      </Providers>,
+    );
+    expect(
+      view.queryByRole("button", { name: messages.common.delete }) === null,
+    ).toBe(true);
+    act(() => {
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        getWorkspaceRealtimeQueryActions(
+          resourceSetUpdatedRealtimeEvent(
+            RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
+          ),
+          { queryClient: client, workspaceId: DOCUMENT.workspaceId },
+        ),
+      );
+    });
+    expect(
+      await view.findByRole("button", { name: messages.common.delete }),
+    ).toBeTruthy();
+    expect(methods).toEqual(["GET"]);
+    client.clear();
+  },
+);
 
 test.each(MARK_SURFACES)(
   "a comment whose delete failed is back on the $surface, with a message that says so",

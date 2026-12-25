@@ -18,7 +18,7 @@ const config = {
   effect: "write",
   contract: "patch",
   realtime: noResourceSetUpdates(
-    "Document marks refresh through the document's own mark query; no listed resource set changes",
+    "The writers of marks announce a change to a shared one where the rows change",
   ),
   description:
     "Change one of the user's highlights or comments on a matter document: " +

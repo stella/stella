@@ -289,7 +289,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     reason: "subresource",
   },
   legalListSection: { type: "non_resource", reason: "subresource" },
-  legalReaderAnnotation: { type: "non_resource", reason: "subresource" },
+  legalReaderAnnotation: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
+  },
   // Passage-bound conversations and their messages have no portable ResourceRef.
   legalReaderAnswer: { type: "non_resource", reason: "subresource" },
   legalReaderAnswerMessage: { type: "non_resource", reason: "subresource" },
