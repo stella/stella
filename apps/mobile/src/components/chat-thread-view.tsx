@@ -74,6 +74,7 @@ import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { createChatFileDocuments } from "@/state/chat-file-save";
 import {
   prependOlderPage,
   readChatThread,
@@ -160,6 +161,9 @@ const ThreadVisit = ({
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
+  const [fileDocuments] = useState(() =>
+    createChatFileDocuments({ fetch, source, threadId }),
+  );
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
     const result = await readChatThread({ fetch, matterId, source, threadId });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
@@ -174,6 +178,7 @@ const ThreadVisit = ({
   );
   const [refreshing, startRefresh] = useTransition();
   const reload = () => {
+    fileDocuments.forget();
     startRefresh(() => {
       setLoad(loadThread());
     });
@@ -201,7 +206,7 @@ const ThreadVisit = ({
       shareId={fresh ? shareId : undefined}
     >
       <ThreadMatter value={matterId}>
-        <ThreadSteps value={{ source, threadId, links, fresh }}>
+        <ThreadSteps value={{ source, threadId, links, fileDocuments, fresh }}>
           <Suspense fallback={<Loader style={styles.fill} />}>
             <LoadedThread
               load={load}

@@ -54,6 +54,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/desktop/src/activity/**/*.ts",
   "apps/desktop/src/activity/**/*.tsx",
   "apps/api/src/handlers/mobile-updates/**/*.ts",
+  "apps/mobile/src/app/chat-file/**/*.{ts,tsx}",
   "apps/mobile/src/app/matter/**/*.{ts,tsx}",
   "apps/mobile/src/connection/**/*.{ts,tsx}",
   "apps/mobile/src/i18n/**/*.{ts,tsx}",
