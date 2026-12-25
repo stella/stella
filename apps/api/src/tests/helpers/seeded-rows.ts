@@ -2,6 +2,9 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // Statement triggers name the tables a case wrote, so putting the rows back
 // costs what the case changed rather than a scan of the whole schema.
+// Within a table only rows that differ are written: the embedded database keeps
+// every dead copy in memory. A table without a primary key can hold equal rows,
+// which that comparison cannot count, so it is emptied and written whole.
 // `replica` keeps triggers and foreign keys out of the restore itself.
 const CAPTURE_SEEDED_ROWS = `
   CREATE SCHEMA seeded_rows;
@@ -32,10 +35,23 @@ const CAPTURE_SEEDED_ROWS = `
           FROM pg_attribute
           WHERE attrelid = target AND attnum > 0
             AND NOT attisdropped AND attgenerated = '';
-        EXECUTE format('DELETE FROM %s', target);
+        IF NOT EXISTS (
+          SELECT FROM pg_index WHERE indrelid = target AND indisprimary
+        ) THEN
+          EXECUTE format('DELETE FROM %s', target);
+        END IF;
         EXECUTE format(
-          'INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM seeded_rows.%I',
-          target, stored_columns, stored_columns, 'rows_' || target::oid
+          'DELETE FROM %s AS now_row WHERE NOT EXISTS (
+             SELECT FROM seeded_rows.%I AS seeded_row
+             WHERE seeded_row::text = now_row::text)',
+          target, 'rows_' || target::oid
+        );
+        EXECUTE format(
+          'INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE
+           SELECT %s FROM seeded_rows.%I AS seeded_row WHERE NOT EXISTS (
+             SELECT FROM %s AS now_row
+             WHERE now_row::text = seeded_row::text)',
+          target, stored_columns, stored_columns, 'rows_' || target::oid, target
         );
       END LOOP;
       DELETE FROM seeded_rows.written;
