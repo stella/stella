@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Späť do náhľadu",
       "evidence": "Odôvodnenie",
+      "hiddenText": {
+        "heading": "Skrytý text",
+        "hide": "Skryť text",
+        "noneFound": "Nenašiel sa žiadny skrytý text. Táto kontrola neukazuje, či je dokument pravý.",
+        "notChecked": {
+          "encrypted": "Skrytý text v tomto súbore nemožno skontrolovať, pretože je chránený heslom. Nahrajte kópiu bez hesla.",
+          "tooComplex": "Skrytý text v tomto súbore nemožno skontrolovať, pretože je príliš zložitý. Odpovede AI porovnajte priamo so stranami dokumentu.",
+          "unfinished": "Skrytý text v tomto súbore sa nepodarilo skontrolovať, pretože kontrola trvala príliš dlho. Odpovede AI porovnajte priamo so stranami dokumentu.",
+          "unreadable": "Skrytý text v tomto súbore nemožno skontrolovať, pretože sa nepodarilo prečítať jeho obsah. Nahrajte súbor znova alebo si vyžiadajte inú kópiu."
+        },
+        "notYetChecked": "Kontrola skrytého textu ešte neprebehla.",
+        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "reasons": {
+          "clipped": "Orezaný okrajom rámika",
+          "covered": "Prekrytý iným prvkom",
+          "layerOff": "Vo vypnutej vrstve",
+          "noContrast": "Rovnaká farba ako pozadie",
+          "notDrawn": "Uložený v súbore, ale na strane nevykreslený",
+          "outsidePage": "Mimo okraja strany",
+          "tooSmall": "Príliš malý na čítanie"
+        },
+        "unlisted": "{count, plural, one {# ďalší úsek nie je v zozname.} few {# ďalšie úseky nie sú v zozname.} many {# ďalšieho úseku nie je v zozname.} other {# ďalších úsekov nie je v zozname.}}"
+      },
       "incorrectPassword": "Nesprávne heslo. Skúste znova.",
       "nextPage": "Nasledujúca strana",
       "pageEditor": {

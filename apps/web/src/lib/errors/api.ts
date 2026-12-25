@@ -471,6 +471,7 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
     "chat.sendErrorDocumentUnsupported",
   [CHAT_INPUT_REFUSAL_CODE.imageInvalid]: "chat.sendErrorImageInvalid",
   [CHAT_INPUT_REFUSAL_CODE.imageUnsupported]: "chat.sendErrorImageUnsupported",
+  [CHAT_INPUT_REFUSAL_CODE.pdfHiddenText]: "chat.sendErrorPdfHiddenText",
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 

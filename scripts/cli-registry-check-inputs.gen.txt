@@ -218,6 +218,7 @@ packages/money/src/index.ts
 packages/parameter-store/src/read-parameter.ts
 packages/pdf-engine/image-header.ts
 packages/pdf-engine/image-pdf.ts
+packages/pdf-engine/letters-shown.ts
 packages/pdf-engine/lines.ts
 packages/pdf-engine/page-editor.ts
 packages/pdf-engine/png-pixels.ts

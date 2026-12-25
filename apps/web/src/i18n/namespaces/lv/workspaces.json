@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Atgriezties priekšskatījumā",
       "evidence": "Pamatojums",
+      "hiddenText": {
+        "heading": "Slēpts teksts",
+        "hide": "Paslēpt tekstu",
+        "noneFound": "Slēpts teksts nav atrasts. Šī pārbaude neparāda, vai dokuments ir īsts.",
+        "notChecked": {
+          "encrypted": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tas ir aizsargāts ar paroli. Augšupielādējiet kopiju bez paroles.",
+          "tooComplex": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tas ir pārāk sarežģīts. Salīdziniet AI atbildes ar pašām lappusēm.",
+          "unfinished": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo pārbaude ilga pārāk ilgi. Salīdziniet AI atbildes ar pašām lappusēm.",
+          "unreadable": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tā saturu neizdevās nolasīt. Augšupielādējiet failu vēlreiz vai palūdziet citu kopiju."
+        },
+        "notYetChecked": "Slēpts teksts vēl nav pārbaudīts.",
+        "onPage": "{page}. lappusē ir teksts, kas nav redzams. stella to neizmanto AI atbildēs. Programmēšanas aģents jūsu datorā to tomēr lasa.",
+        "onPages": "{count, plural, zero {# lappusēs ir teksts, kas nav redzams.} one {# lappusē ir teksts, kas nav redzams.} other {# lappusēs ir teksts, kas nav redzams.}} stella to neizmanto AI atbildēs. Programmēšanas aģents jūsu datorā to tomēr lasa.",
+        "reasons": {
+          "clipped": "Nogriezts pie rāmja malas",
+          "covered": "Aizsegts ar citu elementu",
+          "layerOff": "Izslēgtā slānī",
+          "noContrast": "Tādā pašā krāsā kā fons",
+          "notDrawn": "Saglabāts failā, bet lappusē nav attēlots",
+          "outsidePage": "Ārpus lappuses malas",
+          "tooSmall": "Pārāk mazs, lai izlasītu"
+        },
+        "unlisted": "{count, plural, zero {Vēl # fragmentu nav sarakstā.} one {Vēl # fragments nav sarakstā.} other {Vēl # fragmenti nav sarakstā.}}"
+      },
       "incorrectPassword": "Nepareiza parole. Lūdzu, mēģiniet vēlreiz.",
       "nextPage": "Nākamā lappuse",
       "pageEditor": {

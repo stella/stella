@@ -137,6 +137,7 @@ import {
 import type { MboxParseError } from "@/api/lib/files/mbox";
 import type { P7mParseError } from "@/api/lib/files/p7m";
 import { partMediaType } from "@/api/lib/files/part-media-type";
+import { scanVisiblePdf } from "@/api/lib/files/pdf-visible-text";
 import {
   PST_OPERATION_MAX_MS,
   pstBytesFile,
@@ -247,6 +248,37 @@ const extractPdfMarkdown = async (
     }
     throw error;
   }
+};
+
+/**
+ * Pages the PDFs inside one file may have checked, all together: they share the
+ * outer file's time limit with everything else. One worker reads one file.
+ */
+let containedPagesLeft = 60;
+
+/**
+ * `extractPdfMarkdown` for a PDF inside another file, without the text its
+ * pages do not show. The parent checks a PDF that is the file itself. One the
+ * check cannot read, or that is too long for it here, is read as it is.
+ */
+const extractContainedPdfMarkdown: typeof extractPdfMarkdown = async (
+  pdfBytes,
+) => {
+  const scan = await scanVisiblePdf(pdfBytes, {
+    maxPages: containedPagesLeft,
+  });
+  if (scan.isOk()) {
+    containedPagesLeft -= scan.value.pageCount;
+  }
+  if (scan.isErr() || scan.value.pages.size === 0) {
+    return await extractPdfMarkdown(pdfBytes);
+  }
+  return scan.value.scannedPages.length > 0
+    ? { status: "ocr-required" }
+    : {
+        status: "ok",
+        text: normalizeExtractedText(scan.value.texts.join("\n\n")),
+      };
 };
 
 /**
@@ -682,7 +714,10 @@ const extract = async ({
   let text: string | null = null;
 
   if (normalizedMimeType === PDF_MIME_TYPE) {
-    const pdf = await extractPdfMarkdown(fileBytes);
+    const pdf =
+      nestingDepth > 0
+        ? await extractContainedPdfMarkdown(fileBytes)
+        : await extractPdfMarkdown(fileBytes);
     text = pdf.status === "ok" ? pdf.text : null;
   } else if (normalizedMimeType === DOCX_MIME_TYPE) {
     const [documentText, reviewer] = await Promise.all([
@@ -802,7 +837,7 @@ const readEmbeddedPayload = async (
   mimeType: string,
 ): Promise<{ text: string | null; format: PreviewTextFormat } | null> => {
   if (mimeType === PDF_MIME_TYPE) {
-    const pdf = await extractPdfMarkdown(bytes);
+    const pdf = await extractContainedPdfMarkdown(bytes);
     return {
       text: pdf.status === "ok" ? pdf.text : null,
       format: "markdown",
