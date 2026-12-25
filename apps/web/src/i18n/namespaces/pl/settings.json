@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Grupa o tej nazwie już istnieje.",
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
+      "legalPractice": "Praktyka prawna",
+      "letterheadHint": "Nagłówki i stopki z pliku DOCX, także dla pierwszej strony. Istniejące dokumenty pozostają bez zmian.",
       "localRuns": {
         "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
         "title": "Co czat może zrobić bez pytania",
         "updated": "Uprawnienia czatu zostały zaktualizowane"
       },
+      "logo": "Logo organizacji",
       "logoInvalid": "Wybierz obraz PNG, JPEG lub WebP o rozmiarze do 5 MB.",
       "matterNumbering": "Numeracja spraw",
       "matterNumberingDescription": "Skonfiguruj sposób generowania numerów referencyjnych nowych spraw",
@@ -977,7 +980,7 @@
       "pastInvitations": "Poprzednie zaproszenia",
       "pendingInvitations": "Oczekujące zaproszenia",
       "practiceJurisdictions": "Jurysdykcje",
-      "practiceJurisdictionsDescription": "Wybierz jurysdykcje, które są dla Ciebie istotne.",
+      "practiceJurisdictionsDescription": "Kraje, z których prawem pracujesz. Główny jest podany jako pierwszy.",
       "promptCaching": {
         "description": "Techniczna nazwa to cache'owanie promptów. Po włączeniu stella dodaje znaczniki cache, dzięki czemu powtarzające się zapytania AI dotyczące tego samego dokumentu lub wątku kosztują ~10× mniej i kończą się szybciej. Cache'owane prompty pozostają u dostawcy AI do 5 minut i są ograniczone do Twojej organizacji. Po wyłączeniu stella przestaje wysyłać znaczniki cache, ale dostawcy mogą nadal cache'ować oportunistycznie; tylko umowa Zero Data Retention z dostawcą całkowicie wyłącza cache'owanie po stronie serwera.",
         "summary": "Powtarzane pytania o jeden dokument kosztują mniej i kończą się szybciej. Dostawca AI przechowuje kontekst do 5 minut.",
@@ -1283,7 +1286,7 @@
         "title": "Ewidencja czasu"
       },
       "timeZone": {
-        "description": "Zablokowane miesiące, daty faktur i zadania z terminem są liczone według dnia kalendarzowego w tej strefie czasowej. Dopóki żadna nie zostanie wybrana, wynika z głównej jurysdykcji: Europe/Prague dla Czech i Słowacji, w pozostałych przypadkach UTC.",
+        "description": "Dzień kalendarzowy dla zablokowanych miesięcy, dat faktur i zadań z terminem.",
         "followJurisdiction": "Zgodnie z główną jurysdykcją",
         "followingJurisdiction": "Zgodnie z główną jurysdykcją ({timeZone})",
         "title": "Strefa czasowa",

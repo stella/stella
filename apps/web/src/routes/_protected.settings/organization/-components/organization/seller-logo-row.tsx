@@ -13,7 +13,6 @@ import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { sendSellerLogoCommand } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { OrganizationProfileLogoRow } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
@@ -91,7 +90,7 @@ export const SellerLogoRow = ({
 
   return (
     <div className="flex flex-col gap-2">
-      <OrganizationProfileLogoRow>
+      <div className="flex items-center gap-3">
         <div className="bg-muted text-muted-foreground flex size-12 shrink-0 items-center justify-center rounded-lg">
           {logoFormat === null ? (
             <ImageOffIcon aria-hidden className="size-5" />
@@ -154,7 +153,7 @@ export const SellerLogoRow = ({
             />
           )}
         </div>
-      </OrganizationProfileLogoRow>
+      </div>
       {mutation.error !== null && mutation.variables.type === "upload" && (
         <SellerProfileRefusal error={mutation.error} />
       )}

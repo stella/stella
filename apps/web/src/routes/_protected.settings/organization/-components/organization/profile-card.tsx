@@ -9,7 +9,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { Button } from "@stll/ui/button";
-import { Field, FieldError, FieldLabel } from "@stll/ui/field";
+import { Field, FieldError } from "@stll/ui/field";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -34,8 +34,9 @@ import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   ORGANIZATION_LOGO_CLASS,
-  OrganizationProfileCardFrame,
-  OrganizationProfileLogoRow,
+  ORGANIZATION_NAME_LABEL_ID,
+  OrganizationLogoRow,
+  OrganizationNameRow,
 } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
 
 const getNameOnlySchema = () => v.pick(getOrganizationSchema(), ["name"]);
@@ -133,38 +134,11 @@ export const OrganizationProfileCard = () => {
   const formErrors = useSelector(form.store, (s) => toFormErrors(s.fieldMeta));
 
   return (
-    <OrganizationProfileCardFrame>
-      <Form
-        errors={formErrors}
-        onSubmit={(e) => {
-          e.preventDefault();
-          detached(form.handleSubmit(), "profile-card.submit");
-        }}
-      >
-        <OrganizationProfileLogoRow>
-          <UserIdentityAvatar
-            className={ORGANIZATION_LOGO_CLASS}
-            image={data.logo}
-            name={data.name}
-          />
-          {canChange ? (
+    <>
+      <OrganizationLogoRow
+        actions={
+          canChange ? (
             <>
-              <Button
-                loading={updateMutation.isPending}
-                onClick={() => {
-                  openFilePicker({
-                    accept: ORGANIZATION_LOGO_ACCEPT,
-                    onPick: ([file]) => {
-                      detached(uploadLogo(file), "profile-card.upload-logo");
-                    },
-                  });
-                }}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {t("settings.organization.uploadLogo")}
-              </Button>
               {data.logo ? (
                 <Button
                   disabled={updateMutation.isPending}
@@ -182,59 +156,100 @@ export const OrganizationProfileCard = () => {
                   {t("common.remove")}
                 </Button>
               ) : null}
-            </>
-          ) : null}
-        </OrganizationProfileLogoRow>
-        <form.Field name="name">
-          {(field) => (
-            <Field name={field.name}>
-              <FieldLabel>{t("common.organizationName")}</FieldLabel>
-              <Input
-                disabled={!canChange}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder={t("auth.organizationNamePlaceholder")}
-                required
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
-        <form.Subscribe
-          selector={(s) => ({
-            isSubmitting: s.isSubmitting,
-            isDirty: s.isDirty,
-            canSubmit: s.canSubmit,
-          })}
-        >
-          {({ isSubmitting, isDirty, canSubmit }) => {
-            const resolveProfileSaveDisabledReason = () => {
-              if (!canChange) {
-                return t("errors.api.forbidden");
-              }
-              if (isSubmitting) {
-                return t("common.saving");
-              }
-              if (!isDirty) {
-                return t("common.noChangesToSave");
-              }
-              return t("templates.validationErrors");
-            };
-            return (
               <Button
-                className="self-start"
-                disabled={!canChange || !isDirty || !canSubmit}
-                disabledReason={resolveProfileSaveDisabledReason()}
-                loading={isSubmitting}
-                type="submit"
+                loading={updateMutation.isPending}
+                onClick={() => {
+                  openFilePicker({
+                    accept: ORGANIZATION_LOGO_ACCEPT,
+                    onPick: ([file]) => {
+                      detached(uploadLogo(file), "profile-card.upload-logo");
+                    },
+                  });
+                }}
+                size="sm"
+                type="button"
+                variant="ghost"
               >
-                {t("common.saveChanges")}
+                {t("settings.organization.uploadLogo")}
               </Button>
-            );
+            </>
+          ) : null
+        }
+        logo={
+          <UserIdentityAvatar
+            className={ORGANIZATION_LOGO_CLASS}
+            image={data.logo}
+            name={data.name}
+          />
+        }
+      />
+      <OrganizationNameRow>
+        <Form
+          density="compact"
+          errors={formErrors}
+          onSubmit={(e) => {
+            e.preventDefault();
+            // Enter on an unchanged name has nothing to save.
+            if (form.state.isDirty) {
+              detached(form.handleSubmit(), "profile-card.submit");
+            }
           }}
-        </form.Subscribe>
-      </Form>
-    </OrganizationProfileCardFrame>
+        >
+          <form.Field name="name">
+            {(field) => (
+              <Field name={field.name}>
+                <Input
+                  aria-labelledby={ORGANIZATION_NAME_LABEL_ID}
+                  disabled={!canChange}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  placeholder={t("auth.organizationNamePlaceholder")}
+                  required
+                  value={field.state.value}
+                />
+                <FieldError />
+              </Field>
+            )}
+          </form.Field>
+          <form.Subscribe
+            selector={(s) => ({
+              isSubmitting: s.isSubmitting,
+              isDirty: s.isDirty,
+              canSubmit: s.canSubmit,
+            })}
+          >
+            {({ isSubmitting, isDirty, canSubmit }) =>
+              isDirty && (
+                <div className="flex justify-end gap-2">
+                  <Button
+                    disabled={isSubmitting}
+                    disabledReason={t("common.saving")}
+                    onClick={() => form.reset()}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    disabled={!canSubmit}
+                    disabledReason={
+                      isSubmitting
+                        ? t("common.saving")
+                        : t("templates.validationErrors")
+                    }
+                    loading={isSubmitting}
+                    size="sm"
+                    type="submit"
+                  >
+                    {t("common.saveChanges")}
+                  </Button>
+                </div>
+              )
+            }
+          </form.Subscribe>
+        </Form>
+      </OrganizationNameRow>
+    </>
   );
 };

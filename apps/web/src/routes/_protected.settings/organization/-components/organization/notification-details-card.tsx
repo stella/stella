@@ -2,41 +2,24 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { RowsSection, ToggleRow } from "@stll/ui/rows";
-import type { RowState } from "@stll/ui/rows";
+import { Switch } from "@stll/ui/switch";
 
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
-import { OrganizationNotificationDetailsCardPending } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card.pending";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
+import {
+  NOTIFICATION_DETAILS_ROW_IDS,
+  OrganizationNotificationDetailsCardPending,
+  OrganizationNotificationDetailsRow,
+} from "@/routes/_protected.settings/organization/-components/organization/notification-details-card.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
-
-const rowState = ({
-  canEdit,
-  failed,
-  readOnlyReason,
-  saving,
-}: {
-  canEdit: boolean;
-  failed: Omit<Extract<RowState, { type: "error" }>, "type"> | null;
-  readOnlyReason: string;
-  saving: boolean;
-}): RowState => {
-  if (failed !== null) {
-    return { type: "error", ...failed };
-  }
-  if (!canEdit) {
-    return { type: "disabled", reason: readOnlyReason };
-  }
-  return saving ? { type: "pending" } : { type: "ready" };
-};
 
 /**
  * Whether notification emails and push alerts leave out what they are about,
@@ -87,48 +70,35 @@ export const OrganizationNotificationDetailsCard = () => {
     case "empty":
       return null;
     case "error":
+      return <SettingsFeedbackRow view={view} />;
     case "items":
       break;
     default:
       view satisfies never;
       return panic("Unhandled organization settings query state");
   }
-  const stored =
-    view.type === "items" ? view.items.notificationDetailsHidden : false;
   // While a change saves, the switch shows the value asked for.
-  const hidden = mutation.isPending ? mutation.variables : stored;
-  const state = rowState({
-    canEdit,
-    failed:
-      view.type === "error"
-        ? {
-            message: t("errors.actionFailed"),
-            recovery: {
-              label: t("common.retry"),
-              onRecover: () => {
-                detached(
-                  view.retry(),
-                  "organization-notification-details.refetch",
-                );
-              },
-            },
-          }
-        : null,
-    readOnlyReason: t("settings.organization.desktopAIActions.adminOnly"),
-    saving: mutation.isPending,
-  });
+  const hidden = mutation.isPending
+    ? mutation.variables
+    : view.items.notificationDetailsHidden;
 
   return (
-    <RowsSection>
-      <ToggleRow
+    <OrganizationNotificationDetailsRow>
+      <Switch
+        aria-describedby={NOTIFICATION_DETAILS_ROW_IDS.description}
+        aria-labelledby={NOTIFICATION_DETAILS_ROW_IDS.label}
         checked={hidden}
-        description={t("settings.organization.notificationDetails.description")}
-        onChange={(next) => {
+        disabled={!canEdit || mutation.isPending}
+        disabledReason={
+          canEdit
+            ? t("common.saving")
+            : t("settings.organization.desktopAIActions.adminOnly")
+        }
+        id={NOTIFICATION_DETAILS_ROW_IDS.control}
+        onCheckedChange={(next) => {
           mutation.mutate(next);
         }}
-        state={state}
-        title={t("settings.organization.notificationDetails.title")}
       />
-    </RowsSection>
+    </OrganizationNotificationDetailsRow>
   );
 };

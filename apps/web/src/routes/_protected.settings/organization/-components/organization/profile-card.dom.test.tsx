@@ -157,6 +157,17 @@ const renameThroughCard = async (
     const field = await nameField();
     expect(field.value).toBe(SAVED_NAME);
     expect(requests).toEqual([READ]);
+    const saveButton = () =>
+      screen.queryByRole("button", { name: messages.common.saveChanges });
+    // A name that is not changed offers nothing to save, and cancelling a
+    // change brings the saved name back.
+    expect(saveButton()).toBeNull();
+    fireEvent.change(field, { target: { value: NEW_NAME } });
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    );
+    await waitFor(() => expect(field.value).toBe(SAVED_NAME));
+    expect(saveButton()).toBeNull();
 
     fireEvent.change(field, { target: { value: NEW_NAME } });
     const save = screen.getByRole("button", {

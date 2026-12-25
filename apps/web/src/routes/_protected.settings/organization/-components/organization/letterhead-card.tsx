@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 
-import { LetterheadSettingsSection } from "@/components/letterhead/letterhead-settings-section";
+import { LetterheadSettingsRow } from "@/components/letterhead/letterhead-settings-row";
 import { useLetterheadStatus } from "@/components/letterhead/use-letterhead-status";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
@@ -119,7 +119,7 @@ export const OrganizationLetterheadCard = () => {
 
   return (
     <>
-      <LetterheadSettingsSection
+      <LetterheadSettingsRow
         status={status}
         failed={failed}
         canEdit={canEdit}

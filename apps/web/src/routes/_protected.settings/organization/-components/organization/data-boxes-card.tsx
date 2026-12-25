@@ -10,9 +10,9 @@ import {
 import { Button } from "@stll/ui/button";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { BlockingForm } from "@/components/blocking-form";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -22,8 +22,9 @@ import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { allCorrespondenceQueryRoot } from "@/lib/resource-query-roots.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 import {
-  OrganizationDataBoxesCardFrame,
+  AddDataBoxRow,
   OrganizationDataBoxesCardPending,
 } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
@@ -120,7 +121,7 @@ export const OrganizationDataBoxesCard = () => {
     return <OrganizationDataBoxesCardPending />;
   }
   if (view.type !== "items") {
-    return <QueryViewFeedback view={view} />;
+    return <SettingsFeedbackRow view={view} />;
   }
   const { boxIds } = view.items;
   const pending = add.isPending || remove.isPending;
@@ -135,78 +136,81 @@ export const OrganizationDataBoxesCard = () => {
   };
 
   return (
-    <OrganizationDataBoxesCardFrame
-      feedback={<QueryViewFeedback view={view} />}
-    >
-      {boxIds.length > 0 && (
-        <ul className="divide-y">
-          {boxIds.map((boxId) => (
-            <li
-              className="flex min-h-11 items-center justify-between gap-2"
-              key={boxId}
+    <>
+      <SettingsFeedbackRow view={view} />
+      {boxIds.map((boxId) => (
+        <SettingsRow
+          key={boxId}
+          title={
+            <bdi className="font-mono" dir="ltr">
+              {boxId}
+            </bdi>
+          }
+        >
+          {canEdit && (
+            <Button
+              aria-label={t("settings.organization.dataBoxes.remove", {
+                address: boxId,
+              })}
+              disabled={pending}
+              disabledReason={t("common.saving")}
+              onClick={() => remove.mutate(boxId)}
+              size="icon-sm"
+              tooltip={t("settings.organization.dataBoxes.remove", {
+                address: boxId,
+              })}
+              variant="ghost"
             >
-              <bdi className="font-mono text-sm" dir="ltr">
-                {boxId}
-              </bdi>
-              {canEdit && (
-                <Button
-                  aria-label={t("settings.organization.dataBoxes.remove", {
-                    address: boxId,
-                  })}
-                  className="min-h-11"
-                  disabled={pending}
-                  disabledReason={t("common.saving")}
-                  onClick={() => remove.mutate(boxId)}
-                  size="sm"
-                  tooltip={t("settings.organization.dataBoxes.remove", {
-                    address: boxId,
-                  })}
-                  variant="ghost"
-                >
-                  <Trash2Icon className="size-4" />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+              <Trash2Icon className="size-4" />
+            </Button>
+          )}
+        </SettingsRow>
+      ))}
+      {!canEdit && boxIds.length === 0 && (
+        <SettingsRow title={t("common.none")} />
       )}
       {canEdit && (
-        <BlockingForm
-          density="compact"
-          layout="inline"
-          busy={pending}
-          validate={validateBoxId}
-          onSubmit={submitBoxId}
+        <AddDataBoxRow
+          problem={
+            invalid ? (
+              <p className="text-destructive text-xs" id={errorId}>
+                {t("settings.organization.dataBoxes.invalid")}
+              </p>
+            ) : undefined
+          }
         >
-          <Input
-            aria-describedby={invalid ? errorId : undefined}
-            aria-invalid={invalid}
-            aria-label={t("contacts.communication.dataBoxPlaceholder")}
-            className="max-w-48 font-mono"
-            dir="ltr"
-            maxLength={DATA_BOX_ID_LENGTH}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setInvalid(false);
-            }}
-            placeholder={t("contacts.communication.dataBoxPlaceholder")}
-            value={draft}
-          />
-          <Button
-            disabled={pending}
-            disabledReason={t("common.saving")}
-            type="submit"
+          <BlockingForm
+            density="compact"
+            layout="inline"
+            busy={pending}
+            validate={validateBoxId}
+            onSubmit={submitBoxId}
           >
-            <PlusIcon />
-            {t("common.add")}
-          </Button>
-        </BlockingForm>
+            <Input
+              aria-describedby={invalid ? errorId : undefined}
+              aria-invalid={invalid}
+              aria-label={t("contacts.communication.dataBoxPlaceholder")}
+              className="w-36 font-mono"
+              dir="ltr"
+              maxLength={DATA_BOX_ID_LENGTH}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setInvalid(false);
+              }}
+              value={draft}
+            />
+            <Button
+              disabled={pending}
+              disabledReason={t("common.saving")}
+              type="submit"
+              variant="ghost"
+            >
+              <PlusIcon />
+              {t("common.add")}
+            </Button>
+          </BlockingForm>
+        </AddDataBoxRow>
       )}
-      {invalid && (
-        <p className="text-destructive text-xs" id={errorId}>
-          {t("settings.organization.dataBoxes.invalid")}
-        </p>
-      )}
-    </OrganizationDataBoxesCardFrame>
+    </>
   );
 };

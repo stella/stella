@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Selle nimega rühm on juba olemas.",
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
+      "legalPractice": "Õiguspraktika",
+      "letterheadHint": "DOCX-faili päised ja jalused, sh esimese lehe omad. Olemasolevad dokumendid ei muutu.",
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
         "title": "Mida vestlus tohib küsimata teha",
         "updated": "Vestluse õigused on uuendatud"
       },
+      "logo": "Organisatsiooni logo",
       "logoInvalid": "Valige kuni 5 MB suurune PNG-, JPEG- või WebP-pilt.",
       "matterNumbering": "Toimikute nummerdamine",
       "matterNumberingDescription": "Seadistage, kuidas uute toimikute viitenumbreid genereeritakse",
@@ -977,7 +980,7 @@
       "pastInvitations": "Varasemad kutsed",
       "pendingInvitations": "Ootel kutsed",
       "practiceJurisdictions": "Jurisdiktsioonid",
-      "practiceJurisdictionsDescription": "Valige teile asjakohased jurisdiktsioonid.",
+      "practiceJurisdictionsDescription": "Riigid, mille õigusega töötate. Peamine on esimene.",
       "promptCaching": {
         "description": "Tehniline nimetus on promptide vahemällu salvestamine. Sisselülitamisel lisab stella vahemälu markerid, et korduvad AI-päringud sama dokumendi või lõime kohta maksaksid ~10× vähem ja lõpeksid kiiremini. Vahemällu salvestatud promptid jäävad AI teenusepakkuja juurde kuni 5 minutiks ning on piiratud teie organisatsiooniga. Väljalülitamisel ei saada stella enam vahemälu markereid, kuid teenusepakkujad võivad endiselt oportunistlikult vahemällu salvestada; ainult Zero Data Retention leping teenusepakkujaga lülitab serveripoolse vahemälu täielikult välja.",
         "summary": "Korduvad küsimused ühe dokumendi kohta maksavad vähem ja lõpevad kiiremini. AI teenusepakkuja säilitab konteksti kuni 5 minutit.",
@@ -1283,7 +1286,7 @@
         "title": "Ajaarvestus"
       },
       "timeZone": {
-        "description": "Lukustatud kuud, arvete kuupäevad ja tähtajaline töö järgivad selle ajavööndi kalendripäeva. Kuni ühtegi pole valitud, määrab selle peamine jurisdiktsioon: Tšehhi ja Slovakkia puhul Europe/Prague, muidu UTC.",
+        "description": "Kalendripäev lukustatud kuude, arvete kuupäevade ja tähtajalise töö jaoks.",
         "followJurisdiction": "Järgi peamist jurisdiktsiooni",
         "followingJurisdiction": "Järgi peamist jurisdiktsiooni ({timeZone})",
         "title": "Ajavöönd",

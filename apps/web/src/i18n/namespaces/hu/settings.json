@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
+      "legalPractice": "Joggyakorlat",
+      "letterheadHint": "Egy DOCX-fájl élőfejei és élőlábai, az első oldalé is. A meglévő dokumentumok nem változnak.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Mit tehet a csevegés kérdés nélkül",
         "updated": "Csevegési engedélyek frissítve"
       },
+      "logo": "A szervezet logója",
       "logoInvalid": "Válasszon legfeljebb 5 MB méretű PNG-, JPEG- vagy WebP-képet.",
       "matterNumbering": "Ügyszámozás",
       "matterNumberingDescription": "Beállíthatja, hogyan generálódjanak az új ügyek hivatkozási számai",
@@ -977,7 +980,7 @@
       "pastInvitations": "Korábbi meghívók",
       "pendingInvitations": "Függőben lévő meghívók",
       "practiceJurisdictions": "Joghatóságok",
-      "practiceJurisdictionsDescription": "Válassza ki az Önre vonatkozó joghatóságokat.",
+      "practiceJurisdictionsDescription": "Országok, amelyek jogával dolgozik. Az elsődleges áll az első helyen.",
       "promptCaching": {
         "description": "Ennek szakmai neve prompt-gyorsítótárazás. Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy szálra vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
         "summary": "Az egy dokumentumról ismételten feltett kérdések kevesebbe kerülnek és gyorsabbak. Az AI-szolgáltató legfeljebb 5 percig őrzi meg a kontextust.",
@@ -1283,7 +1286,7 @@
         "title": "Idő rögzítése"
       },
       "timeZone": {
-        "description": "A zárolt hónapok, a számlák dátuma és az esedékes munka ennek az időzónának a naptári napját követi. Amíg nincs kiválasztva, az elsődleges joghatóság határozza meg: Csehországban és Szlovákiában Europe/Prague, egyébként UTC.",
+        "description": "A zárolt hónapok, a számlák dátuma és az esedékes munka naptári napja.",
         "followJurisdiction": "Az elsődleges joghatóság szerint",
         "followingJurisdiction": "Az elsődleges joghatóság szerint ({timeZone})",
         "title": "Időzóna",

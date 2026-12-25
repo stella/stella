@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Eine Gruppe mit diesem Namen ist bereits vorhanden.",
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
+      "legalPractice": "Rechtspraxis",
+      "letterheadHint": "Kopf- und Fußzeilen aus einer DOCX-Datei, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
         "title": "Was der Chat ohne Nachfrage tun darf",
         "updated": "Chat-Berechtigungen aktualisiert"
       },
+      "logo": "Logo der Organisation",
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
       "matterNumbering": "Aktennummerierung",
       "matterNumberingDescription": "Konfigurieren Sie, wie neue Aktenzeichen erzeugt werden",
@@ -977,7 +980,7 @@
       "pastInvitations": "Frühere Einladungen",
       "pendingInvitations": "Ausstehende Einladungen",
       "practiceJurisdictions": "Jurisdiktionen",
-      "practiceJurisdictionsDescription": "Wählen Sie die für Sie relevanten Jurisdiktionen aus.",
+      "practiceJurisdictionsDescription": "Länder, mit deren Recht Sie arbeiten. Das primäre steht an erster Stelle.",
       "promptCaching": {
         "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Thread ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
         "summary": "Wiederholte Fragen zu einem Dokument kosten weniger und sind schneller beantwortet. Ihr KI-Anbieter behält den Kontext bis zu 5 Minuten.",
@@ -1283,7 +1286,7 @@
         "title": "Zeiterfassung"
       },
       "timeZone": {
-        "description": "Gesperrte Monate, Rechnungsdaten und fällige Arbeit richten sich nach dem Kalendertag in dieser Zeitzone. Solange keine gewählt ist, gilt die primäre Jurisdiktion: Europe/Prague für Tschechien und die Slowakei, sonst UTC.",
+        "description": "Der Kalendertag für gesperrte Monate, Rechnungsdaten und fällige Arbeit.",
         "followJurisdiction": "Der Hauptjurisdiktion folgen",
         "followingJurisdiction": "Der Hauptjurisdiktion folgen ({timeZone})",
         "title": "Zeitzone",

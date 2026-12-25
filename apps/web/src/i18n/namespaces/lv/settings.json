@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
+      "legalPractice": "Juridiskā prakse",
+      "letterheadHint": "Galvenes un kājenes no DOCX faila, tostarp pirmajai lappusei. Esošie dokumenti nemainās.",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Ko tērzēšana drīkst darīt, nejautājot",
         "updated": "Tērzēšanas atļaujas atjauninātas"
       },
+      "logo": "Organizācijas logotips",
       "logoInvalid": "Izvēlieties PNG, JPEG vai WebP attēlu, kas nepārsniedz 5 MB.",
       "matterNumbering": "Lietu numerācija",
       "matterNumberingDescription": "Konfigurējiet, kā tiek ģenerēti jauno lietu atsauces numuri",
@@ -977,7 +980,7 @@
       "pastInvitations": "Iepriekšējie uzaicinājumi",
       "pendingInvitations": "Gaidošie uzaicinājumi",
       "practiceJurisdictions": "Jurisdikcijas",
-      "practiceJurisdictionsDescription": "Atlasiet jums atbilstošās jurisdikcijas.",
+      "practiceJurisdictionsDescription": "Valstis, ar kuru tiesībām strādājat. Galvenā norādīta pirmā.",
       "promptCaching": {
         "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai sarunu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
         "summary": "Atkārtoti jautājumi par vienu dokumentu maksā mazāk un tiek atbildēti ātrāk. AI pakalpojumu sniedzējs glabā kontekstu līdz 5 minūtēm.",
@@ -1283,7 +1286,7 @@
         "title": "Laika uzskaite"
       },
       "timeZone": {
-        "description": "Bloķētie mēneši, rēķinu datumi un termiņā veicamais darbs seko šīs laika joslas kalendārajai dienai. Kamēr neviena nav izvēlēta, to nosaka galvenā jurisdikcija: Europe/Prague Čehijai un Slovākijai, citos gadījumos UTC.",
+        "description": "Kalendārā diena bloķētajiem mēnešiem, rēķinu datumiem un termiņā veicamajam darbam.",
         "followJurisdiction": "Atbilstoši galvenajai jurisdikcijai",
         "followingJurisdiction": "Atbilstoši galvenajai jurisdikcijai ({timeZone})",
         "title": "Laika josla",

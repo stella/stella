@@ -4,26 +4,31 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { ChevronsUpDownIcon } from "@stll/ui/icons";
+import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+
 import { JurisdictionPicker } from "@/features/organization/components/jurisdiction-picker";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { jurisdictionChange } from "@/lib/jurisdictions";
+import { countryName, jurisdictionChange } from "@/lib/jurisdictions";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 import {
-  OrganizationJurisdictionsCardFrame,
   OrganizationJurisdictionsCardPending,
+  OrganizationJurisdictionsRow,
 } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const OrganizationJurisdictionsCard = () => {
   const t = useTranslations();
+  const format = useFormatter();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
@@ -80,38 +85,61 @@ export const OrganizationJurisdictionsCard = () => {
     return <OrganizationJurisdictionsCardPending />;
   }
   if (settingsView.type !== "items") {
-    return <QueryViewFeedback view={settingsView} />;
+    return <SettingsFeedbackRow view={settingsView} />;
   }
 
+  const title = t("settings.organization.practiceJurisdictions");
+  // The primary country leads, as the row's line says.
+  const chosen = format.list(
+    [
+      ...selected.filter(({ isPrimary }) => isPrimary),
+      ...selected.filter(({ isPrimary }) => !isPrimary),
+    ].map(({ countryCode }) => countryName(countryCode, format.displayName)),
+  );
   return (
-    <OrganizationJurisdictionsCardFrame
-      feedback={<QueryViewFeedback view={settingsView} />}
-    >
-      <JurisdictionPicker
-        disabled={!canEdit}
-        disabledReason={t("errors.api.forbidden")}
-        onChange={(next) => {
-          const generation = selectionGenerationRef.current + 1;
-          selectionGenerationRef.current = generation;
-          const change = jurisdictionChange({ from: selected, to: next });
-          setImmediateSelected(next);
-          startSelectionTransition(async () => {
-            applyOptimisticSelection(next);
-            // The error toast is surfaced via the mutation's `onError`.
-            // Settling as a Result lets the transition resolve, and React
-            // reverts `optimisticSelected` to the server value.
-            const result = await Result.tryPromise({
-              try: async () => await updateMutation.mutateAsync(change),
-              catch: (error) => error,
-            });
-            result.unwrapOr(undefined);
-            if (selectionGenerationRef.current === generation) {
-              setImmediateSelected(null);
-            }
-          });
-        }}
-        selected={selected}
-      />
-    </OrganizationJurisdictionsCardFrame>
+    <>
+      <SettingsFeedbackRow view={settingsView} />
+      <OrganizationJurisdictionsRow>
+        <Popover>
+          <PopoverTrigger
+            appearance="field"
+            aria-label={`${title}: ${chosen === "" ? t("common.none") : chosen}`}
+          >
+            <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
+              {chosen === "" ? t("common.none") : chosen}
+            </span>
+            <ChevronsUpDownIcon />
+          </PopoverTrigger>
+          <PopoverPopup align="end" className="w-80">
+            <JurisdictionPicker
+              surface="popup"
+              disabled={!canEdit}
+              disabledReason={t("errors.api.forbidden")}
+              onChange={(next) => {
+                const generation = selectionGenerationRef.current + 1;
+                selectionGenerationRef.current = generation;
+                const change = jurisdictionChange({ from: selected, to: next });
+                setImmediateSelected(next);
+                startSelectionTransition(async () => {
+                  applyOptimisticSelection(next);
+                  // The error toast is surfaced via the mutation's `onError`.
+                  // Settling as a Result lets the transition resolve, and React
+                  // reverts `optimisticSelected` to the server value.
+                  const result = await Result.tryPromise({
+                    try: async () => await updateMutation.mutateAsync(change),
+                    catch: (error) => error,
+                  });
+                  result.unwrapOr(undefined);
+                  if (selectionGenerationRef.current === generation) {
+                    setImmediateSelected(null);
+                  }
+                });
+              }}
+              selected={selected}
+            />
+          </PopoverPopup>
+        </Popover>
+      </OrganizationJurisdictionsRow>
+    </>
   );
 };

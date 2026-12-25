@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Grupė tokiu pavadinimu jau yra.",
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
+      "legalPractice": "Teisinė praktika",
+      "letterheadHint": "DOCX failo puslapinės antraštės ir poraštės, įskaitant pirmojo puslapio. Esami dokumentai nesikeičia.",
       "localRuns": {
         "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: programavimo agentas, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
         "title": "Ką pokalbis gali daryti neklausdamas",
         "updated": "Pokalbio leidimai atnaujinti"
       },
+      "logo": "Organizacijos logotipas",
       "logoInvalid": "Pasirinkite iki 5 MB dydžio PNG, JPEG arba WebP paveikslėlį.",
       "matterNumbering": "Bylų numeravimas",
       "matterNumberingDescription": "Nustatykite, kaip generuojami naujų bylų numeriai",
@@ -977,7 +980,7 @@
       "pastInvitations": "Ankstesni kvietimai",
       "pendingInvitations": "Laukiantys kvietimai",
       "practiceJurisdictions": "Jurisdikcijos",
-      "practiceJurisdictionsDescription": "Pasirinkite jums aktualias jurisdikcijas.",
+      "practiceJurisdictionsDescription": "Šalys, su kurių teise dirbate. Pagrindinė nurodoma pirma.",
       "promptCaching": {
         "description": "Techninis pavadinimas – užklausų talpyklavimas. Įjungus stella prideda talpyklos žymes, kad pakartotinės DI užklausos dėl to paties dokumento ar gijos kainuotų ~10× pigiau ir baigtųsi greičiau. Talpyklavime saugomos užklausos lieka pas DI teikėją iki 5 minučių ir yra ribotos jūsų organizacijai. Išjungus stella nustoja siųsti talpyklos žymes, tačiau teikėjai vis tiek gali talpyklavti oportunistiškai; tik Zero Data Retention sutartis su teikėju visiškai išjungia talpyklavimą serverio pusėje.",
         "summary": "Pakartotiniai klausimai apie tą patį dokumentą kainuoja mažiau ir atsakomi greičiau. DI teikėjas kontekstą saugo iki 5 minučių.",
@@ -1283,7 +1286,7 @@
         "title": "Laiko apskaita"
       },
       "timeZone": {
-        "description": "Užrakinti mėnesiai, sąskaitų datos ir terminuoti darbai vadovaujasi šios laiko juostos kalendorine diena. Kol jokia nepasirinkta, ji nustatoma pagal pagrindinę jurisdikciją: Europe/Prague Čekijai ir Slovakijai, kitais atvejais UTC.",
+        "description": "Kalendorinė diena užrakintiems mėnesiams, sąskaitų datoms ir terminuotiems darbams.",
         "followJurisdiction": "Pagal pagrindinę jurisdikciją",
         "followingJurisdiction": "Pagal pagrindinę jurisdikciją ({timeZone})",
         "title": "Laiko juosta",

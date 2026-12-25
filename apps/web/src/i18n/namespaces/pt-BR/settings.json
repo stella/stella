@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Já existe um grupo com esse nome.",
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
+      "legalPractice": "Prática jurídica",
+      "letterheadHint": "Cabeçalhos e rodapés de um arquivo DOCX, incluindo a primeira página. Os documentos existentes não mudam.",
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "O que o chat pode fazer sem perguntar",
         "updated": "Permissões do chat atualizadas"
       },
+      "logo": "Logotipo da organização",
       "logoInvalid": "Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.",
       "matterNumbering": "Numeração de casos",
       "matterNumberingDescription": "Configure como os novos números de referência de casos são gerados",
@@ -977,7 +980,7 @@
       "pastInvitations": "Convites anteriores",
       "pendingInvitations": "Convites pendentes",
       "practiceJurisdictions": "Jurisdições",
-      "practiceJurisdictionsDescription": "Selecione as jurisdições relevantes para você.",
+      "practiceJurisdictionsDescription": "Países com cujo direito você trabalha. O principal aparece primeiro.",
       "promptCaching": {
         "description": "O termo técnico é cache de prompts. Quando ativado, a stella adiciona marcadores de cache para que solicitações de IA repetidas sobre o mesmo documento ou thread custem ~10× menos e terminem mais rápido. Os prompts em cache permanecem com o provedor de IA por até 5 minutos, restritos à sua organização. Ao desativar, a stella para de enviar marcadores de cache, mas os provedores ainda podem cachear oportunisticamente; apenas um contrato Zero Data Retention com o provedor desativa totalmente o cache do lado do servidor.",
         "summary": "Perguntas repetidas sobre um mesmo documento custam menos e terminam antes. Seu provedor de IA mantém o contexto por até 5 minutos.",
@@ -1283,7 +1286,7 @@
         "title": "Registro de tempo"
       },
       "timeZone": {
-        "description": "Meses bloqueados, datas de fatura e trabalho com prazo seguem o dia do calendário neste fuso horário. Enquanto nenhum for escolhido, ele segue a jurisdição principal: Europe/Prague para a Tchéquia e a Eslováquia, UTC nos demais casos.",
+        "description": "O dia do calendário para meses bloqueados, datas de fatura e trabalho com prazo.",
         "followJurisdiction": "Seguir a jurisdição principal",
         "followingJurisdiction": "Seguir a jurisdição principal ({timeZone})",
         "title": "Fuso horário",

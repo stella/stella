@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { IdentifierPanel } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
+import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 
 type OrganizationSlugCardProps = {
   slug: string;
@@ -77,7 +77,7 @@ export const OrganizationSlugCard = ({
 
   return (
     <>
-      <IdentifierPanel
+      <IdentifierRow
         action={
           canChange && (
             <Button
@@ -87,7 +87,8 @@ export const OrganizationSlugCard = ({
                 mutation.reset();
                 setOpen(true);
               }}
-              variant="outline"
+              size="sm"
+              variant="ghost"
             >
               {t("settings.organization.slug.change")}
             </Button>

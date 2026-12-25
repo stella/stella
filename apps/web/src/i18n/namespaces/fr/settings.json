@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Un groupe porte déjà ce nom.",
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
+      "legalPractice": "Pratique juridique",
+      "letterheadHint": "En-têtes et pieds de page d’un fichier DOCX, y compris pour la première page. Les documents existants restent inchangés.",
       "localRuns": {
         "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
         "title": "Ce que la conversation peut faire sans demander",
         "updated": "Autorisations de la conversation mises à jour"
       },
+      "logo": "Logo de l’organisation",
       "logoInvalid": "Choisissez une image PNG, JPEG ou WebP de 5 Mo maximum.",
       "matterNumbering": "Numérotation des dossiers",
       "matterNumberingDescription": "Configurez la génération des nouveaux numéros de référence des dossiers",
@@ -977,7 +980,7 @@
       "pastInvitations": "Invitations passées",
       "pendingInvitations": "Invitations en attente",
       "practiceJurisdictions": "Juridictions",
-      "practiceJurisdictionsDescription": "Sélectionnez les juridictions qui vous concernent.",
+      "practiceJurisdictionsDescription": "Pays dont vous appliquez le droit. Le principal figure en premier.",
       "promptCaching": {
         "description": "Le terme technique est la mise en cache des prompts. Lorsqu'activé, stella ajoute des marqueurs de cache afin que les requêtes IA répétées sur le même document ou fil de discussion coûtent ~10× moins et s'achèvent plus vite. Les prompts mis en cache restent chez le fournisseur d'IA jusqu'à 5 minutes, limités à votre organisation. La désactivation empêche stella d'envoyer des marqueurs de cache, mais les fournisseurs peuvent toujours mettre en cache de manière opportuniste ; seul un contrat Zero Data Retention avec le fournisseur désactive entièrement la mise en cache côté serveur.",
         "summary": "Les questions répétées sur un même document coûtent moins et aboutissent plus vite. Votre fournisseur d’IA conserve le contexte jusqu’à 5 minutes.",
@@ -1283,7 +1286,7 @@
         "title": "Saisie du temps"
       },
       "timeZone": {
-        "description": "Les mois verrouillés, les dates de facture et le travail à échéance suivent le jour calendaire de ce fuseau horaire. Tant qu’aucun n’est choisi, il découle de la juridiction principale : Europe/Prague pour la Tchéquie et la Slovaquie, UTC sinon.",
+        "description": "Le jour calendaire des mois verrouillés, des dates de facture et du travail à échéance.",
         "followJurisdiction": "Suivre la juridiction principale",
         "followingJurisdiction": "Suivre la juridiction principale ({timeZone})",
         "title": "Fuseau horaire",

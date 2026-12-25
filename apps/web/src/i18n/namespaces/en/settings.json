@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "A group with this name already exists.",
       "knowhowGroups": "Knowhow groups",
       "knowhowGroupsEmpty": "No groups yet.",
+      "legalPractice": "Legal practice",
+      "letterheadHint": "Headers and footers from a DOCX file, including the first page. Existing documents stay unchanged.",
       "localRuns": {
         "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
         "title": "What chat may do without asking",
         "updated": "Chat permissions updated"
       },
+      "logo": "Organization logo",
       "logoInvalid": "Choose a PNG, JPEG or WebP image up to 5 MB.",
       "matterNumbering": "Matter numbering",
       "matterNumberingDescription": "Configure how new matter reference numbers are generated",
@@ -977,7 +980,7 @@
       "pastInvitations": "Past invitations",
       "pendingInvitations": "Pending invitations",
       "practiceJurisdictions": "Jurisdictions",
-      "practiceJurisdictionsDescription": "Select the jurisdictions relevant to you.",
+      "practiceJurisdictionsDescription": "Countries whose law you work with. The primary one comes first.",
       "promptCaching": {
         "description": "This is known as prompt caching. When on, stella adds cache markers so repeated AI requests over the same document or thread cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
         "summary": "Repeat questions about one document cost less and finish sooner. Your AI provider keeps the context for up to 5 minutes.",
@@ -1283,7 +1286,7 @@
         "title": "Recording time"
       },
       "timeZone": {
-        "description": "Locked months, invoice dates and due work follow the calendar day in this time zone. Until one is chosen, it follows the primary jurisdiction: Europe/Prague for Czechia and Slovakia, UTC otherwise.",
+        "description": "The calendar day for locked months, invoice dates and due work.",
         "followJurisdiction": "Follow the primary jurisdiction",
         "followingJurisdiction": "Follow the primary jurisdiction ({timeZone})",
         "title": "Time zone",

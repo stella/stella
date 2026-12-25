@@ -13,7 +13,7 @@ import {
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
 import { OrganizationCitationStyleCard } from "@/routes/_protected.settings/organization/-components/organization/citation-style-card";
 import { OrganizationDataBoxesCard } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card";
-import { IdentifierPanel } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
+import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCard } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card";
 import { OrganizationLetterheadCard } from "@/routes/_protected.settings/organization/-components/organization/letterhead-card";
 import { OrganizationNotificationDetailsCard } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card";
@@ -60,8 +60,10 @@ export function OrganizationGeneralPage() {
       letterhead={<OrganizationLetterheadCard key={activeOrganizationId} />}
       notificationDetails={<OrganizationNotificationDetailsCard />}
       organizationId={
-        <IdentifierPanel
-          action={<CopyControl text={organization.id} variant="outline" />}
+        <IdentifierRow
+          action={
+            <CopyControl size="sm" text={organization.id} variant="ghost" />
+          }
           description={t("settings.organization.organizationIdHint")}
           title={t("admin.organizationId")}
           value={organization.id}

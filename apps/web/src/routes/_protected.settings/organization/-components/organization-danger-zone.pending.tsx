@@ -29,9 +29,7 @@ export const OrganizationDangerZoneSection = ({
     title="settings.account.dangerZone"
     tone="destructive"
   >
-    <SettingsPanel>
-      <div className="flex flex-col gap-5">{children}</div>
-    </SettingsPanel>
+    {children}
   </SettingsSectionPending>
 );
 
@@ -44,12 +42,14 @@ export const OrganizationDangerZoneRow = ({
   /** The action's button, or its face. */
   action: ReactNode;
 }) => (
-  <div className="flex flex-wrap items-center justify-between gap-3">
-    <p className="text-muted-foreground text-sm">
-      <PendingText barClassName="w-96 max-w-full" id={description} />
-    </p>
-    {action}
-  </div>
+  <SettingsPanel>
+    <div className="flex flex-wrap items-center justify-end gap-3">
+      <p className="text-muted-foreground min-w-48 flex-1 text-sm text-pretty">
+        <PendingText barClassName="w-96 max-w-full" id={description} />
+      </p>
+      {action}
+    </div>
+  </SettingsPanel>
 );
 
 /**

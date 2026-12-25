@@ -955,11 +955,14 @@
       "knowhowGroupNameTaken": "Esiste già un gruppo con questo nome.",
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
+      "legalPractice": "Attività legale",
+      "letterheadHint": "Intestazioni e piè di pagina di un file DOCX, inclusa la prima pagina. I documenti esistenti non cambiano.",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
         "title": "Cosa può fare la chat senza chiedere",
         "updated": "Permessi della chat aggiornati"
       },
+      "logo": "Logo dell’organizzazione",
       "logoInvalid": "Scegli un’immagine PNG, JPEG o WebP fino a 5 MB.",
       "matterNumbering": "Numerazione pratiche",
       "matterNumberingDescription": "Configura come vengono generati i numeri di riferimento delle nuove pratiche",
@@ -977,7 +980,7 @@
       "pastInvitations": "Inviti passati",
       "pendingInvitations": "Inviti in sospeso",
       "practiceJurisdictions": "Giurisdizioni di esercizio",
-      "practiceJurisdictionsDescription": "Seleziona le giurisdizioni di tuo interesse.",
+      "practiceJurisdictionsDescription": "Paesi con il cui diritto lavori. Il principale compare per primo.",
       "promptCaching": {
         "description": "Il termine tecnico è cache dei prompt. Quando è attiva, stella aggiunge marcatori di cache così le richieste AI ripetute sullo stesso documento o thread costano circa 10 volte meno e finiscono più velocemente. I prompt in cache restano presso il provider AI per un massimo di 5 minuti, limitati alla tua organizzazione. Disattivandola, stella smette di inviare marcatori di cache, ma i provider potrebbero comunque usare la cache in modo opportunistico; solo un contratto di Zero Data Retention con il provider disabilita completamente la cache lato server.",
         "summary": "Le domande ripetute sullo stesso documento costano meno e finiscono prima. Il provider AI conserva il contesto fino a 5 minuti.",
@@ -1283,7 +1286,7 @@
         "title": "Registrazione del tempo"
       },
       "timeZone": {
-        "description": "I mesi bloccati, le date delle fatture e le scadenze di lavoro seguono il giorno di calendario di questo fuso orario. Finché non ne viene scelto uno, si segue la giurisdizione principale: Europe/Prague per Cechia e Slovacchia, UTC negli altri casi.",
+        "description": "Il giorno di calendario per i mesi bloccati, le date delle fatture e le scadenze di lavoro.",
         "followJurisdiction": "Segui la giurisdizione principale",
         "followingJurisdiction": "Segui la giurisdizione principale ({timeZone})",
         "title": "Fuso orario",

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ClientOnly } from "@tanstack/react-router";
@@ -13,6 +13,7 @@ import type {
 } from "@stll/api-contract/library-contributors";
 import { organizationStyleChoices } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { SettingsSection } from "@stll/ui/settings";
 import { TextMark } from "@stll/ui/text-mark";
 
 import { useCopyControl } from "@/components/copy-control";
@@ -34,8 +35,14 @@ import { BookCitation } from "@/features/library/components/library-reader-inspe
 import { LibrarySelectionBar } from "@/features/library/components/library-selection-bar";
 import { TitlePageDetailsCard } from "@/features/library/components/title-page-proposal";
 import { rowsOf } from "@/features/library/contributors.logic";
-import { OrganizationCitationStyleCardFrame } from "@/features/organization/components/citation-style-card.pending";
-import { CitationStyleSelect } from "@/features/organization/components/citation-style-select";
+import {
+  CITATION_STYLE_LABEL_ID,
+  OrganizationCitationStyleRow,
+} from "@/features/organization/components/citation-style-card.pending";
+import {
+  CitationStyleExample,
+  CitationStyleSelect,
+} from "@/features/organization/components/citation-style-select";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { resolveActionCapabilities } from "@/lib/organization/feature-access/action-capabilities.logic";
@@ -331,25 +338,28 @@ const CAPABILITIES = capabilitiesWith(true);
 const WITHOUT_AI = capabilitiesWith(false);
 
 const StyleSetting = ({ country }: { country: string }) => {
-  const t = useTranslations();
   const [stored, setStored] = useState<ReleasedCitationStyleId | null>(null);
+  const exampleId = useId();
+  const { choices, style } = organizationStyleChoices({
+    organization: stored,
+    practiceJurisdictions: [{ countryCode: country, isPrimary: true }],
+  });
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">
-        {t("settings.organization.citationStyle.title")}
-      </h2>
-      <OrganizationCitationStyleCardFrame>
+    <SettingsSection>
+      <OrganizationCitationStyleRow
+        example={<CitationStyleExample id={exampleId} style={style} />}
+      >
         <CitationStyleSelect
-          {...organizationStyleChoices({
-            organization: stored,
-            practiceJurisdictions: [{ countryCode: country, isPrimary: true }],
-          })}
+          choices={choices}
           disabled={false}
           disabledReason=""
+          exampleId={exampleId}
+          labelledBy={CITATION_STYLE_LABEL_ID}
           onChange={setStored}
+          style={style}
         />
-      </OrganizationCitationStyleCardFrame>
-    </section>
+      </OrganizationCitationStyleRow>
+    </SettingsSection>
   );
 };
 

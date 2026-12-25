@@ -117,6 +117,9 @@ test(
       method: "POST",
       path: "/v1/organization-settings/practice-jurisdictions",
     };
+    const openCountries = async () =>
+      await page.getByRole("button", { name: /^Jurisdictions:/u }).click(ready);
+    await openCountries();
     for (const name of ["Germany", "Czechia"]) {
       await search.fill(name, ready);
       await saved(
@@ -132,6 +135,7 @@ test(
       page.getByText(newHandle, { exact: true }),
       "the page shows the handle the firm took",
     ).toBeVisible(ready);
+    await openCountries();
     await expect(country("Germany")).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -163,10 +167,9 @@ test(
 
     // 3. The letterhead goes on the next new document without being asked for.
     const letterheadPath = "/v1/organization-settings/letterhead";
-    const letterhead = page.getByRole("region", {
-      name: "Organization letterhead",
-      exact: true,
-    });
+    const letterhead = page
+      .getByRole("listitem")
+      .filter({ hasText: "Organization letterhead" });
     await expect(letterhead.getByRole("status")).toHaveText("None", ready);
     await saved({ method: "POST", path: letterheadPath }, async () => {
       const [chooser] = await Promise.all([
