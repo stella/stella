@@ -231,6 +231,35 @@
                 "historical_record"
               ],
               "type": "string"
+            },
+            "textComplete": {
+              "examples": [false],
+              "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
+              "type": "boolean"
+            },
+            "textGaps": {
+              "type": "object",
+              "properties": {
+                "here": {
+                  "type": "number"
+                },
+                "elsewhere": {
+                  "type": "number"
+                },
+                "places": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "placesOmitted": {
+                  "examples": [true],
+                  "type": "boolean"
+                }
+              },
+              "required": ["here", "elsewhere", "places"],
+              "description": "Places with missing words: here, in the text of this answer, each marked [stella: text missing here ...]; elsewhere, in the rest of the section (read_statute: of the act). fileUrl: the missing part's own file."
             }
           },
           "required": ["kind", "charCount", "source", "truncated"]
@@ -3163,6 +3192,13 @@
             },
             "text": {
               "type": "string"
+            },
+            "gaps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
             }
           },
           "required": ["id", "anchorId", "level", "text"]
@@ -3180,6 +3216,13 @@
               },
               "text": {
                 "type": "string"
+              },
+              "gaps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
               }
             },
             "required": ["id", "anchorId", "text"]
@@ -3713,6 +3756,35 @@
             "text": {
               "type": ["string", "null"]
             },
+            "textComplete": {
+              "examples": [false],
+              "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
+              "type": "boolean"
+            },
+            "textGaps": {
+              "type": "object",
+              "properties": {
+                "here": {
+                  "type": "number"
+                },
+                "elsewhere": {
+                  "type": "number"
+                },
+                "places": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "placesOmitted": {
+                  "examples": [true],
+                  "type": "boolean"
+                }
+              },
+              "required": ["here", "elsewhere", "places"],
+              "description": "Places with missing words: here, in the text of this answer, each marked [stella: text missing here ...]; elsewhere, in the rest of the section (read_statute: of the act). fileUrl: the missing part's own file."
+            },
             "textWithheldReason": {
               "type": "string"
             },
@@ -3942,6 +4014,15 @@
               },
               "text": {
                 "type": "string"
+              },
+              "textComplete": {
+                "examples": [false],
+                "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
+                "type": "boolean"
+              },
+              "textGaps": {
+                "type": "object",
+                "additionalProperties": true
               },
               "governingText": {
                 "type": "array",
@@ -4224,6 +4305,15 @@
               },
               "text": {
                 "type": "string"
+              },
+              "textComplete": {
+                "examples": [false],
+                "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
+                "type": "boolean"
+              },
+              "textGaps": {
+                "type": "object",
+                "additionalProperties": true
               },
               "governingText": {
                 "type": "array",

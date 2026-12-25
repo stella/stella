@@ -2,7 +2,7 @@ import type { StreamChunk, UIMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect } from "bun:test";
 
-import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
+import type { StreamedTurnEnd } from "@/api/handlers/chat/stream-chat";
 import {
   processServerChatStream,
   toChatMessage,
@@ -42,7 +42,7 @@ type Processed = {
   /** What the turn's log and viewers receive. */
   emitted: PublicStreamChunk[];
   settled: SettledAnswer[];
-  finished: StreamChatFinishEvent | undefined;
+  finished: StreamedTurnEnd | undefined;
   released: PersistableChatMessage | undefined;
 };
 
@@ -64,7 +64,7 @@ export const processTurn = async ({
   source,
 }: {
   abortSignal?: AbortSignal;
-  /** The released answer an adopted read continues; none for a new turn. */
+  /** The stored answer the read continues; none for a new turn. */
   initialMessages: ChatMessage[];
   source: AsyncIterable<PublicStreamChunk>;
 }): Promise<Processed> => {

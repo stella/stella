@@ -212,8 +212,73 @@
     "email": "E-mail",
     "empty": "Prázdne",
     "emptyScreen": {
-      "letUsKnowAt": "Dajte nám vedieť na",
-      "needHelp": "Potrebujete pomoc?"
+      "example": "Ukážka",
+      "scenes": {
+        "clauses": {
+          "before": "Dodávateľ dodá tovar do 30 dní od objednávky.",
+          "courts": {
+            "name": "Riešenie sporov",
+            "text": "Všetky spory rozhodujú súdy v Brne."
+          },
+          "liability": {
+            "text": "Celková zodpovednosť dodávateľa za škodu je obmedzená na 15 % ceny."
+          },
+          "secrecy": {
+            "name": "Dôvernosť",
+            "text": "Každá strana zachová dôvernosť informácií druhej strany počas piatich rokov."
+          }
+        },
+        "contacts": {
+          "amira": "Advokátka protistrany v spise Vltava",
+          "eva": "Klientka v spisoch Meridian a Harbour a na 3 faktúrach",
+          "lukas": "Svedok v spise Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Celková <hit>zodpovednosť dodávateľa za škodu je obmedzená</hit> na 15 % ceny.",
+            "notice": "Ktorákoľvek strana môže zmluvu vypovedať <hit>s trojmesačnou výpovednou dobou</hit>."
+          },
+          "cap": "Obmedzenie zodpovednosti",
+          "nda": {
+            "cap": "Pri porušení mlčanlivosti <hit>zodpovednosť nie je obmedzená</hit>.",
+            "notice": "Dohodu o mlčanlivosti možno vypovedať <hit>s výpovednou dobou 30 dní</hit>."
+          },
+          "notice": "Výpovedná doba",
+          "search": "Hľadať v dokumentoch"
+        },
+        "invoices": {
+          "call": "Telefonát s klientom",
+          "draft": "Spísanie odvolania",
+          "number": "Faktúra {number}",
+          "review": "Kontrola zmluvy"
+        },
+        "matters": {
+          "deadline": "Podať odvolanie",
+          "deadlineWhen": "Lehota do {date}",
+          "documentsMore": "a {count, plural, one {ďalší # dokument} few {ďalšie # dokumenty} many {ďalšieho # dokumentu} other {ďalších # dokumentov}}",
+          "invoicePaid": "Uhradené {date}",
+          "invoices": "Faktúry",
+          "time": "Čas",
+          "timeThisMonth": "Vykázané tento mesiac"
+        },
+        "templates": {
+          "client": "Kto je klient?",
+          "fee": "Ako klient platí?",
+          "feeFixed": "Paušálne",
+          "feeHourly": "Hodinovo",
+          "fixed": "Klient platí paušálnu odmenu <amount></amount>.",
+          "hourly": "Klient platí <amount></amount> za každú hodinu práce.",
+          "parties": "Túto zmluvu uzatvára klient <client></client>.",
+          "title": "Zmluva o poskytovaní služieb"
+        },
+        "workflows": {
+          "approve": "Schváliť",
+          "compare": "3 ustanovenia sa líšia od vášho štandardu",
+          "read": "NDA je prečítaná",
+          "saved": "Uložené do spisu",
+          "yourTurn": "Vaše schválenie"
+        }
+      }
     },
     "enterConfirmationPhrase": "Zadajte potvrdzovaciu frázu.",
     "enterContactMethod": "Zadajte kontaktné údaje.",

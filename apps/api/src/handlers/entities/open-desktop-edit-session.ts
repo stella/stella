@@ -36,6 +36,7 @@ import {
   createDesktopEditSessionToken,
   hashDesktopEditSessionToken,
 } from "@/api/lib/desktop-edit-sessions";
+import { readHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
 import {
   lockDesktopEditTarget,
   presignDesktopEditDownloadFromFileId,
@@ -66,6 +67,8 @@ type OpenDesktopEditSessionResponse = {
   fileType: DesktopEditFileType;
   lastCheckpointAt: string | null;
   resumedFromCheckpoint: boolean;
+  /** AI suggestions whose text the resumed draft already holds. */
+  heldSuggestions: Awaited<ReturnType<typeof readHeldSuggestions>>;
   sessionId: SafeId<"desktopEditSession">;
   sessionToken: string;
   tookOverExistingSession: boolean;
@@ -338,6 +341,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
       fileType: existingSession.fileType,
       lastCheckpointAt: existingSession.checkpointUpdatedAt.toISOString(),
       resumedFromCheckpoint: true,
+      heldSuggestions: await readHeldSuggestions(tx, existingSession),
       sessionId: existingSession.id,
       sessionToken,
       tookOverExistingSession: true,
@@ -375,6 +379,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
     fileType: existingSession.fileType,
     lastCheckpointAt: null,
     resumedFromCheckpoint: false,
+    heldSuggestions: [],
     sessionId: existingSession.id,
     sessionToken,
     tookOverExistingSession: true,
@@ -632,6 +637,7 @@ export const openDesktopEditSessionHandler = async function* ({
           fileType: currentTarget.fileType,
           lastCheckpointAt: null,
           resumedFromCheckpoint: false,
+          heldSuggestions: [],
           sessionId,
           sessionToken,
           tookOverExistingSession: false,

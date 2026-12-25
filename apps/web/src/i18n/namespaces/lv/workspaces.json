@@ -438,6 +438,7 @@
       "sent": "Pašreizējā versija saglabāta pakalpojumā SharePoint vai OneDrive.",
       "status": {
         "accessLost": "Microsoft konts, kas uztur šo dokumentu aktuālu, vairs nevar atvērt failu.",
+        "checkMissed": "Pēdējā pārbaudē failu neizdevās nolasīt, tāpēc dokuments var nebūt aktuāls. stella mēģinās vēlreiz.",
         "inSync": "Sinhronizēts",
         "nobody": "Netiek pārbaudīts",
         "notInSharepoint": "Pašreizējā versija vēl nav pakalpojumā SharePoint vai OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Lietai ar daudziem failiem tas var aizņemt vairākas minūtes. Varat turpināt darbu.",
     "emptyArchivedMatters": "Nav arhivētu lietu",
     "emptyDocuments": {
-      "description": "Augšupielādējiet dokumentus, lai iespējotu tabulu izguvi, dokumentu kārtošanu, rediģēšanu pārlūkā un meklēšanu šajā lietā.",
+      "description": "Ievietojiet šeit šīs lietas dokumentus, lai tajos kopā meklētu, tos salīdzinātu un pārskatītu.",
       "title": "Augšupielādējiet pirmos dokumentus"
     },
     "emptyGroup": "Šajā grupā nav rindu.",
     "emptyMatters": {
-      "description": "Izveidojiet lietu, lai vienuviet organizētu dokumentus, kontaktpersonas, uzdevumus un komandas aktivitātes.",
+      "description": "Viss par viena klienta lietu vienuviet: dokumenti, termiņi, laiks un rēķini.",
       "title": "Izveidojiet pirmo lietu"
     },
     "entitiesCount": "{count, plural, zero {# vienumu} one {# vienums} other {# vienumi}}",

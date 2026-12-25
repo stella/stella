@@ -19,6 +19,9 @@ import { browserAuthBaseUrl } from "@/lib/api-url";
  * running it. It is sent once more when the same member is signed in, in the
  * same organization; otherwise the refusal stands. The caller's signal and time
  * limit cover the whole of it, as they do one request.
+ *
+ * It follows no redirect: a request with the cookie does not go on to storage.
+ * A file the API stores is read with `fetchStoredFileByLink`.
  */
 
 type SendRequest = typeof fetchWithTimeout;
@@ -85,6 +88,7 @@ const readSignedInMember = async (): Promise<PageMember | null> => {
     `${sessionReadUrl(browserAuthBaseUrl())}?disableCookieCache=true`,
     {
       credentials: "include",
+      redirect: "error",
       timeout: { type: "total", ms: AUTH_REQUEST_TIMEOUT_MS },
     },
   );
@@ -156,7 +160,11 @@ const close = async ({ body }: Response): Promise<void> => {
 const sendForMember =
   (send: SendRequest): SendRequest =>
   async (input, init) => {
-    const request = { credentials: "include" as const, ...init };
+    const request = {
+      credentials: "include" as const,
+      ...init,
+      redirect: "error" as const,
+    };
     const sender = request.credentials === "omit" ? null : readPageMember();
     // A stream is read once, so it is never sent again.
     if (sender === null || request.body instanceof ReadableStream) {

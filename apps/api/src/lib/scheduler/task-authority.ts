@@ -303,6 +303,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "flow-run-orphan-reconcile.ts",
     "Hands stalled flow runs back to their queue.",
   ),
+  "flows.reconcileSchedules": platform(
+    "flow-schedule-reconcile.ts",
+    "Writes and removes the scheduler rows of flows from what each flow says; starts no run.",
+  ),
   "emailDeliverability.receive": platform(
     "email-deliverability-receive.ts",
     "Applies the mail provider's bounce and complaint events to the accounts whose addresses they name; stores only whether each address is deliverable.",

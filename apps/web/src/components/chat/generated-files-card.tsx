@@ -23,6 +23,7 @@ import {
   fileTypeLabelKey,
   GENERATED_FILES_COLLAPSE_LIMIT,
   parseDownloadFileName,
+  savedFileName,
   splitFileNameForTruncation,
 } from "@/components/chat/generated-files-card.logic";
 import { DocumentIcon } from "@/components/document-icon";
@@ -36,7 +37,10 @@ import {
   USER_FILE_RENDITION,
   userFileOf,
 } from "@/lib/files/api-file-source";
-import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
+import {
+  fetchAuthenticatedDownload,
+  fetchStoredFileByLink,
+} from "@/lib/files/storage-fetch";
 import { downloadFile } from "@/lib/utils";
 
 const FALLBACK_ZIP_NAME = "stella-files.zip";
@@ -106,16 +110,17 @@ const downloadDataUrlFile = ({
     notifyUserError(decoded.error, errorTitle);
     return;
   }
-  downloadFile(new Blob([decoded.value], { type: mimeType }), fileName);
+  downloadFile(
+    new Blob([decoded.value], { type: mimeType }),
+    savedFileName(fileName, mimeType),
+  );
 };
 
-const fetchAndDownloadUrl = async ({
+const downloadZip = async ({
   url,
-  fallbackFileName,
   errorTitle,
 }: {
   url: string;
-  fallbackFileName: string;
   errorTitle: string;
 }): Promise<void> => {
   const downloadResult = await fetchAuthenticatedDownload({ url });
@@ -125,7 +130,7 @@ const fetchAndDownloadUrl = async ({
   }
   const fileName = parseDownloadFileName(
     downloadResult.value.contentDisposition,
-    fallbackFileName,
+    FALLBACK_ZIP_NAME,
   );
   downloadFile(downloadResult.value.blob, fileName);
 };
@@ -149,11 +154,13 @@ const downloadSingleGeneratedFile = async ({
     });
     return;
   }
-  await fetchAndDownloadUrl({
-    url: item.contentUrl,
-    fallbackFileName: item.title,
-    errorTitle,
-  });
+  const file = await fetchStoredFileByLink(item.contentUrl);
+  if (Result.isError(file)) {
+    notifyUserError(file.error, errorTitle);
+    return;
+  }
+  // Storage answers no file name a page can read.
+  downloadFile(file.value, savedFileName(item.title, item.mimeType));
 };
 
 type SecondaryLineOptions = {
@@ -234,9 +241,8 @@ export const GeneratedFilesCard = ({
         errorTitle: t("chat.generatedFiles.downloadFailed"),
       });
     } else if (threadId !== undefined && messageId !== undefined) {
-      await fetchAndDownloadUrl({
+      await downloadZip({
         url: chatMessageFilesZipUrl(threadId, messageId),
-        fallbackFileName: FALLBACK_ZIP_NAME,
         errorTitle: t("chat.generatedFiles.downloadFailed"),
       });
     }

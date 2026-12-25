@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { expect, test } from "bun:test";
@@ -10,49 +9,11 @@ import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
+import { fakeReaderAdapters } from "../tests/reader-adapters";
 import { BlockRenderer } from "./document-ast-text";
 import { ReaderPresentationProvider } from "./reader-adapters";
-import type { ReaderPresentationAdapters } from "./reader-adapters";
 
-const messages = {
-  "statutes.diffRemoved": "Removed",
-  "statutes.diffInserted": "Inserted",
-  "common.copyLink": "Copy link",
-  "common.copied": "Copied",
-  "common.back": "Back",
-  "caseLaw.viewer.legalSentence": "Legal sentence",
-  "caseLaw.viewer.abstract": "Abstract",
-  "folio.comment": "Comment",
-  "legalReader.annotations.highlight": "Highlight",
-  "caseLaw.reader.headMatter": "Head matter",
-  "caseLaw.reader.imagePlaceholder": "[Image]",
-  "caseLaw.reader.otherEdition": "Other edition",
-  "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
-  "caseLaw.notesFilter.ai": "AI",
-  "common.court": "Court",
-  "statutes.wordingVersionUnknown": "Wording version unknown",
-  "common.openInSidePanel": "Open in side panel",
-  "common.openInStella": "Open in stella",
-  "inspector.external.openOriginal": "Open original",
-  "caseLaw.citation.notInStella": "Not in stella yet",
-  "statutes.provisionTextUnavailable": "Text not available",
-  "common.loading": "Loading",
-  "statutes.showCitedPartOnly": "Show cited part only",
-  "statutes.showFullProvision": "Show full provision",
-  "aiDisclosure.caseLaw": "Generated disclosure",
-  sourceAttribution: (
-    source: string,
-    link: (children: ReactNode) => ReactNode,
-  ): ReactNode => link(source),
-  dissentByline: (names: readonly string[]) => names.join(", "),
-  provisionPartTextUnavailable: (label: string) => `${label} unavailable`,
-  provisionEffectiveFrom: (date: string) => date,
-  openWithQuote: (label: string, quote: string) => `${label}: “${quote}”`,
-  formatValidityDate: (date: string | null) => date,
-  provisionActText: ({ statuteTitle }: { statuteTitle: string }) =>
-    statuteTitle,
-  formatLabelList: (labels: readonly string[]) => labels.join(", "),
-} satisfies ReaderPresentationAdapters["messages"];
+const { messages } = fakeReaderAdapters;
 
 const renderBlocks = (blocks: readonly Block[]): string =>
   renderToStaticMarkup(

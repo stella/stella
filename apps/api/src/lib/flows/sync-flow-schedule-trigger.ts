@@ -18,8 +18,8 @@ import { reconcileCommittedFlowSchedule } from "@/api/lib/scheduler/jobs";
  *
  * Each reconciliation reads current committed state under the scheduler-owned
  * per-definition fence. Once successful reconcilers settle, the job matches the
- * definition. This remains post-commit best effort: errors are captured, and a
- * failed reconcile needs a later write to repair it.
+ * definition. This is the fast way after a commit: errors are captured, and
+ * the scheduled `flows.reconcileSchedules` repairs what it leaves behind.
  */
 export const syncFlowScheduleTrigger = async ({
   id,

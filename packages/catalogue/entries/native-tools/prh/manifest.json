@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "prh",
   "displayName": "PRH AvoinData",
-  "description": "Finnish company lookup by Y-tunnus or company name from the Patentti- ja rekisterihallitus (PRH) AvoinData v3 open API.",
+  "description": "Look up a Finnish company by its name or number (Y-tunnus) in the state register.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

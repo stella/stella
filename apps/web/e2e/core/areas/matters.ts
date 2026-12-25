@@ -125,7 +125,7 @@ export const mattersArea = {
     [tags.matterLifecycle]: { screens: ["/workspaces"] },
     [tags.taskInbox]: { screens: ["/inbox"] },
     [tags.matterReport]: { queues: ["report-exports"] },
-    [tags.firmSetup]: { screens: ["/settings/organization/vat-rates"] },
+    [tags.firmSetup]: { screens: ["/settings/organization/billing"] },
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {

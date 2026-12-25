@@ -23,6 +23,7 @@ import {
   SHAREPOINT_FILE_LINK_FAILURE,
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
 } from "@stll/api-contract/sharepoint";
@@ -43,6 +44,7 @@ import {
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { recordUnchangedLinkedCopy } from "@/api/handlers/sharepoint/file-links";
+import { recordLastCheck } from "@/api/handlers/sharepoint/sync/record-link-change";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -140,17 +142,25 @@ const TAGS = {
 type RunPollOptions = {
   /** When the runner got to the slot; the slot itself when on time. */
   claimedAt?: Date;
+  /** Ends the run early, as a server that shuts down does. */
+  signal?: AbortSignal;
+  /** The task to run, when not the one on the plain test database. */
+  task?: ReturnType<typeof createSharepointSyncPollTask>;
 };
 
 /** Runs the poll at `due` and answers the counts it logged. */
 const runPoll = async (
   fetch: typeof globalThis.fetch,
   due: Date,
-  { claimedAt = due }: RunPollOptions = {},
+  {
+    claimedAt = due,
+    signal = new AbortController().signal,
+    task = poll,
+  }: RunPollOptions = {},
 ) => {
   const reported: unknown[] = [];
   await withOutboundTestFetch(fetch, async () => {
-    await poll(
+    await task(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
         dueAt: DueSlot.of({ nextRunAt: due, lockedAt: claimedAt }),
@@ -163,7 +173,7 @@ const runPoll = async (
           },
         },
         runId: createSafeId<"schedulerJobRun">(),
-        signal: new AbortController().signal,
+        signal,
       }),
     );
   });
@@ -247,6 +257,7 @@ const readLink = async (linkId: SafeId<"sharepointFileLink">) => {
       status: sharepointFileLinks.status,
       remoteEtag: sharepointFileLinks.remoteEtag,
       remoteCtag: sharepointFileLinks.remoteCtag,
+      webUrl: sharepointFileLinks.webUrl,
       remoteContentHash: sharepointFileLinks.remoteContentHash,
       syncedVersionId: sharepointFileLinks.syncedVersionId,
       seenEtag: sharepointFileLinks.seenEtag,
@@ -1021,6 +1032,36 @@ describe("checks that miss", () => {
     });
   });
 
+  test("a run that ends during a read counts no miss against the link", async () => {
+    const linkId = await seedEditedLink("01LEASE");
+    const run = new AbortController();
+    let cutOff = 0;
+
+    await runPoll(
+      Object.assign(
+        async (...request: Parameters<typeof fetch>) => {
+          const [input] = request;
+          const url = input instanceof Request ? input.url : String(input);
+          if (!url.includes("01LEASE")) {
+            return await graph.fetch(...request);
+          }
+          cutOff += 1;
+          run.abort();
+          throw new DOMException("The run ended", "AbortError");
+        },
+        { preconnect: graph.fetch.preconnect },
+      ),
+      at(0),
+      { signal: run.signal },
+    );
+
+    expect(cutOff).toBe(1);
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      checkFailures: 0,
+    });
+  });
+
   test("a link Graph keeps failing waits longer each time, up to an hour, and is back on the interval once read", async () => {
     const linkId = await seedEditedLink("01LEASE");
     graph.refuseItem(DRIVE_ID, "01LEASE", { status: 500 });
@@ -1048,6 +1089,196 @@ describe("checks that miss", () => {
       nextCheckAt: new Date(due.getTime() + INTERVAL),
       checkFailures: 0,
     });
+  });
+
+  // The keeper asks for a check while the background one waits for Microsoft.
+  test.each([
+    {
+      late: "that missed",
+      arrange: () => {
+        graph.refuseItem(DRIVE_ID, "01LEASE", { status: 500 });
+      },
+      etagAfter: TAGS.original.eTag,
+      before: 0,
+      meanwhile: SHAREPOINT_LINK_LAST_CHECK.read,
+      stays: 0,
+    },
+    {
+      late: "that found the file as it was",
+      arrange: () => {
+        graph.put(DRIVE_ID, "01LEASE", TAGS.original);
+      },
+      etagAfter: TAGS.original.eTag,
+      before: 2,
+      meanwhile: SHAREPOINT_LINK_LAST_CHECK.missed,
+      stays: 2,
+    },
+    {
+      late: "that found the file renamed",
+      arrange: () => {
+        graph.put(DRIVE_ID, "01LEASE", TAGS.renamed);
+      },
+      etagAfter: TAGS.renamed.eTag,
+      before: 2,
+      meanwhile: SHAREPOINT_LINK_LAST_CHECK.missed,
+      stays: 2,
+    },
+  ])(
+    "a late check $late leaves what the keeper's own check recorded",
+    async ({ arrange, before, etagAfter, meanwhile, stays }) => {
+      const linkId = await seedLink({ itemId: "01LEASE" });
+      await testDb
+        .update(sharepointFileLinks)
+        .set({ checkFailures: before })
+        .where(eq(sharepointFileLinks.id, linkId));
+      const { entityId, generation } = await readLink(linkId);
+      arrange();
+      let recorded = false;
+      const answerLate: typeof globalThis.fetch = Object.assign(
+        async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          if (!recorded) {
+            recorded = true;
+            await testDb.transaction(async (tx) => {
+              await recordLastCheck({
+                tx: testTransaction(tx),
+                link: { id: linkId, entityId, generation },
+                workspaceId: ids.wsA1,
+                userId: ids.userA1,
+                lastCheck: meanwhile,
+                recordAuditEvent: async () => undefined,
+              });
+            });
+          }
+          return await graph.fetch(input, init);
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+
+      await runPoll(answerLate, at(0));
+
+      expect(recorded).toBe(true);
+      // The claim alone schedules it: neither backed off nor forgotten.
+      expect(await readLink(linkId)).toMatchObject({
+        checkFailures: stays,
+        nextCheckAt: at(1),
+        remoteEtag: TAGS.original.eTag,
+      });
+
+      graph.refuseItem(DRIVE_ID, "01LEASE", null);
+      const readsBefore = itemReads(graph).length;
+      await runPoll(graph.fetch, at(1));
+      expect(itemReads(graph)).toHaveLength(readsBefore + 1);
+      expect(await readLink(linkId)).toMatchObject({
+        checkFailures: 0,
+        nextCheckAt: at(2),
+        remoteEtag: etagAfter,
+      });
+    },
+  );
+
+  // The keeper asks for a check right after the background one pulled.
+  test.each([
+    {
+      pull: "that wrote a version",
+      file: TAGS.edited,
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      versions: 2,
+    },
+    {
+      pull: "that found the same content",
+      file: {
+        eTag: TAGS.edited.eTag,
+        cTag: null,
+        bytes: fakeGraphBytes(TAGS.original.cTag),
+      },
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      versions: 1,
+    },
+    {
+      pull: "that could not take the file",
+      file: { ...TAGS.edited, size: FILE_SIZE_LIMIT_BYTES.document + 1 },
+      status: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+      versions: 1,
+    },
+  ])(
+    "a check that misses after a pull $pull stays on the link",
+    async ({ file, status, versions }) => {
+      const linkId = await seedLink({ itemId: "01LEASE" });
+      graph.put(DRIVE_ID, "01LEASE", file);
+      await testDb
+        .update(sharepointFileLinks)
+        .set({ checkFailures: 2 })
+        .where(eq(sharepointFileLinks.id, linkId));
+      let recorded = false;
+      const missOncePulled = async () => {
+        const link = await readLink(linkId);
+        // The check's write, then the pull's.
+        if (recorded || link.generation !== 2) {
+          return;
+        }
+        await testDb.transaction(async (tx) => {
+          recorded = await recordLastCheck({
+            tx: testTransaction(tx),
+            link: { id: linkId, ...link },
+            workspaceId: ids.wsA1,
+            userId: ids.userA1,
+            lastCheck: SHAREPOINT_LINK_LAST_CHECK.missed,
+            recordAuditEvent: async () => undefined,
+          });
+        });
+      };
+      // Runs the member's check as soon as the pull's transaction commits.
+      const observed = new Proxy(testDb, {
+        get: (target, key, receiver): unknown => {
+          const value: unknown = Reflect.get(target, key, receiver);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (key !== "transaction") {
+            return value.bind(target);
+          }
+          return async (...args: unknown[]) => {
+            const result: unknown = await Reflect.apply(value, target, args);
+            await missOncePulled();
+            return result;
+          };
+        },
+      });
+
+      await runPoll(graph.fetch, at(0), {
+        task: createSharepointSyncPollTask({
+          database: applicationRoleDatabase(observed),
+          clock: () => 0,
+        }),
+      });
+
+      expect(recorded).toBe(true);
+      const link = await readLink(linkId);
+      expect(link).toMatchObject({
+        status,
+        checkFailures: 2,
+        nextCheckAt: at(1),
+      });
+      expect(await versionCount(link.entityId)).toBe(versions);
+    },
+  );
+
+  test("a file moved in SharePoint takes its new address with its new tags", async () => {
+    const linkId = await seedLink({ itemId: "01LEASE" });
+    graph.put(DRIVE_ID, "01LEASE", { ...TAGS.renamed, name: "moved.txt" });
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.renamed.eTag,
+      remoteCtag: TAGS.renamed.cTag,
+      webUrl: "https://contoso.sharepoint.com/moved.txt",
+    });
+    expect(downloads(graph)).toBe(0);
   });
 
   test("a file whose download keeps failing backs off like one the check cannot read", async () => {

@@ -233,6 +233,8 @@ type BrowserEditorOptions = {
   approvals?: "refused" | "taken";
   /** The edit session opens once this settles. */
   sessionOpens?: Promise<null>;
+  /** Saves are answered once this settles. */
+  savesAnswered?: Promise<null>;
   /** The comment whose reply waits for approval in the document's chat. */
   replyAskedFor?: number;
 };
@@ -249,6 +251,7 @@ const openBrowserEditor = async (
     canUnlock = true,
     draft,
     replyAskedFor,
+    savesAnswered,
     sessionOpens,
   }: BrowserEditorOptions = {},
 ) => {
@@ -303,6 +306,7 @@ const openBrowserEditor = async (
           resumedFromCheckpoint: draft !== undefined,
           downloadUrl: draft === undefined ? DOWNLOAD_URL : DRAFT_URL,
           fileName: "letter.docx",
+          heldSuggestions: [],
         });
       }
       if (pathname.endsWith("/checkpoint")) {
@@ -310,6 +314,7 @@ const openBrowserEditor = async (
         uploads.push(
           file instanceof File ? file : panic("The upload has no file"),
         );
+        await savesAnswered;
         return Response.json({ rotatedSessionToken: "renewed" });
       }
       return Response.json({ message: "Not found" }, { status: 404 });
@@ -425,6 +430,8 @@ const openBrowserEditor = async (
         panic("The browser editor did not upload the document")
       );
     },
+    leave: async () => await hostActionsRef.current?.leave(),
+    uploads,
     setMode,
     registration,
     sessionsOpened,
@@ -1068,6 +1075,27 @@ describe("a change asked for while the document is locked", () => {
     expect(
       (await savedComments(opened)).comments.map(({ text }) => text),
     ).toEqual([...source.comments.map(({ text }) => text), "Mine"]);
+  });
+
+  test("the document takes no edits from beside it while its last save is on the way", async () => {
+    const { bytes } = await commentedDocument();
+    const answer = Promise.withResolvers<null>();
+    const opened = await openBrowserEditor(bytes, "editing", {
+      savesAnswered: answer.promise,
+    });
+    await addComment(opened, "Mine");
+    let left = Promise.resolve<boolean | undefined>(undefined);
+    act(() => {
+      left = opened.leave();
+    });
+    await waitFor(() => expect(opened.uploads.length).toBeGreaterThan(0));
+    expect(opened.registration().editable).toBe(false);
+    await act(async () => {
+      answer.resolve(null);
+      // The server of this test does not finish a session.
+      expect(await left).toBe(false);
+    });
+    await waitFor(() => expect(opened.registration().editable).toBe(true));
   });
 
   test("a reply is not made in the document the person moved to", async () => {

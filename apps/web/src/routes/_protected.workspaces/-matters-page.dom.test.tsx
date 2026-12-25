@@ -315,15 +315,43 @@ describe("matters page empty states", () => {
     expect(unexpected).toEqual([]);
   });
 
-  test("a blank search over no matters shows the first-use screen, not a miss", async () => {
+  test("before the first matter there is nothing to search, sort or create twice", async () => {
     serve([]);
     const ui = await openMatters();
     await testing.waitFor(() =>
       expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true),
     );
 
-    await type(ui, "   ");
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("searchbox").length).toBe(0),
+    );
+    expect(
+      ui.queryAllByRole("button", { name: messages.common.newMatter }).length,
+    ).toBe(0);
+    expect(emptyStateKind(ui)).toBeNull();
+    expect(unexpected).toEqual([]);
+  });
 
+  test("with only archived matters the toolbar stays, as the way to them", async () => {
+    serve([{ ...LEASE, status: "archived" }]);
+    const ui = await openMatters();
+    await testing.waitFor(() =>
+      expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true),
+    );
+    await testing.waitFor(() =>
+      expect(
+        listRequests.some(
+          (url) => url.searchParams.get("status") === "archived",
+        ),
+      ).toBe(true),
+    );
+    await testing.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(inputValue(searchBox(ui))).toBe("");
+    // A blank search is no search: still the first-use screen, not a miss.
+    await type(ui, "   ");
     expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
     expect(ui.container.textContent.includes(MISS_PREFIX)).toBe(false);

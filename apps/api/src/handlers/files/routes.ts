@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/file-parts";
 import { MARKED_PDF_EXPORT_MODES } from "@stll/api-contract/marked-pdf-export";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { linkDeliveryQuerySchema } from "@stll/api-contract/storage-link";
 
 import { readDocumentProperties } from "@/api/handlers/files/document-properties";
 import {
@@ -468,12 +469,15 @@ export const ocrExportEndpoint = createSafeHandler(
     permissions: { workspace: ["read"] },
     mcp: { type: "internal", reason: "upload_mechanics" },
     access: "read",
-    query: v.object({ format: v.picklist(OCR_EXPORT_FORMATS) }),
+    query: v.object({
+      ...linkDeliveryQuerySchema.entries,
+      format: v.picklist(OCR_EXPORT_FORMATS),
+    }),
     params: workspaceParams({ fieldId: resourceIdSchema("field") }),
   } satisfies WorkspaceHandlerConfig,
   async function* ({
     params: { fieldId },
-    query: { format },
+    query: { delivery, format },
     scopedDb,
     session,
     user,
@@ -484,6 +488,7 @@ export const ocrExportEndpoint = createSafeHandler(
       Result.tryPromise(
         async () =>
           await readOcrExport({
+            delivery,
             readSessionAuthority: ownerSyntheticSessionAuthorityReader,
             fieldId,
             format,

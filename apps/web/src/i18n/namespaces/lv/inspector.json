@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Pieņemt izmaiņas",
       "acceptFinding": "Pieņemt secinājumu",
+      "acceptedInDraft": "Pieņemts melnrakstā, vēl nav pabeigts",
+      "acceptedInOthersDraft": "Pieņemts cita cilvēka melnrakstā, vēl nav pabeigts",
       "addNote": "Pievienot komentāru pretpusei",
       "addNotePlaceholder": "Ko pretpusei vajadzētu redzēt",
       "addNoteSubmit": "Pievienot komentāru",
@@ -729,6 +731,7 @@
       "checks": "Tiek pārbaudīts:",
       "commentFailed": "Komentāru neizdevās pievienot",
       "completePositionIssues": "Ievadiet jautājumu katrai atlasītajai pozīcijai.",
+      "continueDraft": "Turpināt rediģēšanu",
       "decidedCount": "{count, number} izlemti",
       "decision": "Lēmums",
       "decisionFailed": "Lēmumu neizdevās saglabāt",

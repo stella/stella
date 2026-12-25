@@ -462,9 +462,12 @@
       "nativeTools": "Sempre disponibili",
       "skills": "Skill"
     },
-    "filterHint": "Filtrato per {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Creato dal team di stella",
+    "firstWords": {
+      "connection": "Con {name}: ",
+      "lookup": "Cerca in {name}: "
+    },
     "installFailed": "Installazione non riuscita",
     "installPack": "Installa {count, plural, one {# strumento} many {# strumenti} other {# strumenti}}",
     "installed": "Installato {name}",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# strumento installato} many {# strumenti installati} other {# strumenti installati}}",
     "packPartial": "Installati {installed}, {failed} non riusciti",
     "removed": "Questo strumento non è più disponibile.",
-    "sectionOthers": "Altri",
     "settings": {
       "packTitle": "Pacchetto consigliato"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Non offerta in chat. Richiede uno strumento che lì non è disponibile: {tools}",
     "toolDescriptions": {
-      "anonymize": "Oscura nomi dei clienti, numeri di conto, indirizzi e altri dati personali prima di condividere i contenuti di una pratica con i provider AI. Reversibile lato client; il testo in chiaro non lascia mai il tuo ambiente.",
-      "ares": "Ricerca nel registro delle imprese ceco per IČO o ragione sociale dal registro pubblico ARES (registro amministrativo dei soggetti economici, equivalente ceco del registro delle imprese).",
-      "boe": "Legislazione consolidata spagnola, gazzetta quotidiana e BORME (gazzetta del registro delle imprese) dall’API di open data ufficiale del Boletín Oficial del Estado.",
-      "brreg": "Ricerca di imprese norvegesi per organisasjonsnummer o ragione sociale dall’API aperta pubblica Brreg Enhetsregisteret.",
-      "companiesHouse": "Ricerca di imprese del Regno Unito per numero di registrazione Companies House o ragione sociale dall’API di dati pubblici di Companies House. Richiede una chiave API gratuita.",
-      "createDocx": "Genera documenti Word dalla chat con formattazione, tabelle, intestazioni e stili incorporati. Il risultato è scaricabile e modificabile in Word, LibreOffice e Pages.",
-      "denue": "Ricerca di stabilimenti e unità economiche messicane per Id dello stabilimento DENUE, nome o ragione sociale dall’API DENUE ufficiale di INEGI. DENUE è un elenco di stabilimenti, non il registro societario Registro Público de Comercio. Richiede un token API INEGI gratuito.",
-      "edgar": "Ricerca di società quotate statunitensi per Central Index Key (CIK) dall’API delle comunicazioni (submissions) di EDGAR della SEC.",
-      "eru": "Ricerca di licenze energetiche ceche per numero di licenza, IČO o nome del titolare, o ubicazione dell’impianto autorizzato, dal registro pubblico delle licenze dell’Ufficio per la regolazione dell’energia (estratto informativo).",
-      "gcis": "Ricerca di imprese di Taiwan per 統一編號 (tongbian / codice fiscale) o ragione sociale dall’API di open data del portale Commerce Industrial Services del Ministero degli Affari economici (MoEA).",
-      "infosoud": "Ricerca di cause presso i tribunali cechi e calendario delle udienze da infosoud.gov.cz. Cerca per numero di causa, autorità giudiziaria o parte per ottenere date delle udienze e stato della causa.",
-      "krs": "Ricerca di imprese polacche per numero KRS dall’API aperta Krajowy Rejestr Sądowy (KRS) del Ministero della Giustizia. Copre sia il Rejestr Przedsiębiorców (società commerciali) sia il Rejestr Stowarzyszeń (associazioni / fondazioni).",
-      "normattiva": "Normativa italiana consolidata dall’API open-data ufficiale di Normattiva: ricerca, testo dell’articolo vigente alla data scelta e tipi di atto.",
-      "orsr": "Ricerca di imprese slovacche per IČO o ragione sociale dall’API JSON dell’Obchodný register Slovenskej republiky gestito dal Ministero della Giustizia.",
-      "prh": "Ricerca di imprese finlandesi per Y-tunnus o ragione sociale dall’API aperta AvoinData v3 del Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Ricerca di imprese francesi per SIREN, SIRET o ragione sociale dall’API aperta recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Ricerca slovacca per IČO o nome nel Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO), gestito dall’Ufficio statistico della Repubblica slovacca. Copre ogni persona giuridica e imprenditore, inclusi ditte individuali, associazioni, fondazioni ed enti pubblici esterni al registro delle imprese.",
-      "vies": "Convalida dei numeri di partita IVA in tutta l’UE tramite l’API REST del sistema VIES (VAT Information Exchange System) della Commissione europea. Conferma se una partita IVA è registrata nello Stato membro del fornitore e restituisce nome e indirizzo dell’operatore registrato, dove lo Stato membro li rende disponibili.",
-      "webSearch": "Cerca nel web pubblico e leggi singole pagine. Se è impostata una giurisdizione, le query interrogano prima le fonti primarie (tribunali, portali legislativi); altrimenti ripiegano sul web aperto. Attivazione per singola conversazione."
+      "anonymize": "Nasconde nomi dei clienti, numeri di conto e indirizzi prima di qualsiasi invio a un provider AI, poi li ripristina per te.",
+      "ares": "Cerca un’impresa ceca per nome o numero (IČO) nel registro ufficiale.",
+      "boe": "Trova nella gazzetta ufficiale spagnola le leggi in vigore, le edizioni quotidiane e gli annunci sulle società.",
+      "brreg": "Cerca un’impresa norvegese per nome o numero (organisasjonsnummer) nel registro ufficiale.",
+      "companiesHouse": "Cerca un’impresa del Regno Unito per nome o numero presso Companies House. Serve una chiave di accesso gratuita, rilasciata da Companies House.",
+      "createDocx": "Trasforma una risposta in un documento Word completo, con titoli e tabelle, che puoi continuare a modificare.",
+      "denue": "Cerca un’impresa messicana per nome o numero DENUE nell’elenco nazionale delle imprese. Serve una chiave di accesso gratuita dell’INEGI.",
+      "edgar": "Cerca una società quotata statunitense per numero (CIK) presso la SEC.",
+      "eru": "Mostra chi ha una licenza energetica ceca: ricerca per nome, numero dell’impresa o luogo.",
+      "gcis": "Cerca un’impresa di Taiwan per nome o codice fiscale (統一編號) nel registro ufficiale.",
+      "infosoud": "Mostra a che punto è una causa davanti a un tribunale ceco e quando si terrà l’udienza: ricerca per numero di causa, autorità giudiziaria o parte.",
+      "krs": "Cerca un’impresa, un’associazione o una fondazione polacca per numero KRS nel registro ufficiale.",
+      "normattiva": "Trova le leggi italiane e mostra ogni articolo nel testo vigente alla data scelta.",
+      "orsr": "Cerca un’impresa slovacca per nome o numero (IČO) nel registro delle imprese.",
+      "prh": "Cerca un’impresa finlandese per nome o numero (Y-tunnus) nel registro ufficiale.",
+      "rechercheEntreprises": "Cerca un’impresa francese per nome o numero (SIREN o SIRET) nel registro ufficiale.",
+      "rpo": "Cerca un’impresa, una ditta individuale, un’associazione o un ente pubblico in Slovacchia per nome o numero (IČO).",
+      "vies": "Verifica se la partita IVA di un’impresa dell’UE è valida e, se il paese lo comunica, a chi appartiene.",
+      "webSearch": "Cerca sul web pubblico la risposta alla tua domanda e legge le pagine che trova."
     },
     "toolNames": {
       "anonymize": "Anonimizza",
-      "createDocx": "Crea DOCX",
-      "eru": "Registro delle licenze ERÚ",
-      "gcis": "Registro delle imprese GCIS",
-      "vies": "Convalida IVA EU VIES",
+      "createDocx": "Crea un documento Word",
+      "eru": "Licenze energetiche (ERÚ)",
+      "gcis": "Registro delle imprese (GCIS)",
+      "vies": "Partite IVA UE (VIES)",
       "webSearch": "Ricerca web"
     },
-    "unavailable": "Non ancora disponibile"
+    "unavailable": "Non ancora disponibile",
+    "useInChat": "Usa in chat",
+    "uses": {
+      "connection": {
+        "description": "I servizi che stella può usare in una chat dopo che li hai collegati.",
+        "title": "Gli altri tuoi programmi"
+      },
+      "document": {
+        "description": "Attività già pronte per un contratto, una lettera o qualsiasi altro documento.",
+        "title": "Lavora su un documento"
+      },
+      "lookup": {
+        "description": "Registri e fonti ufficiali che stella consulta per te. Basta dire chi o che cosa cerchi.",
+        "title": "Cerca un’informazione"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Incolla il token",
       "urlLabel": "URL del server MCP",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Usa in chat",
       "whatIsAnMcpServer": "Che cos’è un server MCP?"
     },
     "playbooks": {
@@ -1680,7 +1696,6 @@
     "importFailed": "Impossibile importare la cronologia locale. È ancora salvata su questo dispositivo.",
     "inForceFrom": "In vigore dal {date}",
     "noRecent": "Nessuna attività recente",
-    "noSignals": "Nessuna segnalazione",
     "prompt": "Che cosa stai cercando?",
     "recent": "Recenti",
     "recentCasesFilter": "Decisioni",
@@ -1950,6 +1965,7 @@
     "compareMovedTo": "Spostata in {provision}",
     "compareMovedToElsewhere": "Spostata altrove",
     "compareNoChanges": "Il testo è identico in entrambe le versioni.",
+    "compareNoChangesTextMissing": "Non è stata trovata alcuna differenza, ma in almeno una delle versioni manca una parte del testo.",
     "compareNoLongerPresent": "Questa disposizione non è più presente in questa versione. È stata abrogata o rinumerata.",
     "compareProvisionNeither": "Nessuna delle due versioni contiene questa disposizione.",
     "compareProvisionTitle": "Modifiche a {provision} tra le versioni",
@@ -1969,6 +1985,7 @@
     "diffRemoved": "Soppresso:",
     "emptyDocument": "Per questa versione non è disponibile alcun testo.",
     "emptyState": "Nessuna norma trovata.",
+    "endNotStated": "data di fine non indicata",
     "expression": {
       "invalidWindow": "Date dell’editore incoerenti",
       "promulgated": "Testo come promulgato",
@@ -1981,7 +1998,6 @@
     "leadingDecision": "Decisione di riferimento",
     "leadingDecisionsExplanation": "La prima menzione in ciascuna decisione, ordinata per autorevolezza della citazione: citazioni ricevute ponderate, corrette in base al grado dell’autorità giudiziaria, alla polarità della citazione e all’anzianità.",
     "noVersionInForce": "Alla data selezionata non era in vigore alcuna versione di questo atto.",
-    "endNotStated": "data di fine non indicata",
     "openEnded": "oggi",
     "outline": "Indice",
     "outlineJumpLabel": "Vai a una disposizione",
@@ -2027,6 +2043,24 @@
       "neverInForce": "Mai entrata in vigore",
       "repealed": "Abrogata",
       "unknown": "Stato non chiaro"
+    },
+    "textGap": {
+      "amendsOtherAct": "Questo passaggio modificava soltanto un altro atto. La banca dati ufficiale qui lo omette.",
+      "characters": "Alcuni caratteri del file ufficiale non sono leggibili, perciò questo passaggio è omesso.",
+      "formula": "Qui c'è una formula che non si può mostrare correttamente come semplice testo.",
+      "leftOut": "La banca dati ufficiale dichiara di non riportare questa parte.",
+      "noteOnly": "La banca dati ufficiale riporta qui solo una nota e nessun testo.",
+      "nothingPrinted": "La banca dati ufficiale riporta solo il nome di questa parte. Non sappiamo perché il testo manchi.",
+      "openFile": "Apri il file ufficiale",
+      "openOfficialText": "Apri il testo ufficiale",
+      "other": "Qui manca una parte del testo.",
+      "page": "Si trova a pagina {page} del PDF ufficiale.",
+      "picture": "Qui c'è un'immagine (per esempio una figura, una formula o una tabella) che non mostriamo.",
+      "printedElsewhere": "Questa parte non è riportata qui. La banca dati ufficiale rinvia a un numero della gazzetta ufficiale.",
+      "separateFile": "La banca dati ufficiale offre questa parte solo come file separato.",
+      "table": "Qui c'è una tabella che non è stato possibile leggere in modo affidabile, perciò non la mostriamo.",
+      "titlePageOnly": "La banca dati ufficiale contiene solo il frontespizio di questo atto.",
+      "unclearBoundary": "Non è stato possibile stabilire con certezza dove questo articolo inizi o finisca, perciò non ne mostriamo il testo."
     },
     "title": "Normativa",
     "validity": "In vigore dal {from} al {to}",

@@ -5,6 +5,8 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { BROWSE_WEB_TOOL_NAME } from "@stll/api-contract/browser-control";
+import type { BrowserExtensionCapability } from "@stll/api-contract/browser-control";
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -176,11 +178,10 @@ const orgAIConfig = {
   decision: null,
 } satisfies OrgAIConfig;
 
-type InterruptResume = {
-  interruptId: string;
-  payload: unknown;
-  status: "resolved";
-}[];
+type InterruptResume = (
+  | { interruptId: string; payload: unknown; status: "resolved" }
+  | { interruptId: string; status: "cancelled" }
+)[];
 
 export type ApprovalCall = Extract<ChatPart, { type: "tool-call" }> & {
   approval: { id: string; needsApproval: boolean };
@@ -224,6 +225,10 @@ const CORS_SAFELISTED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
   "last-modified",
   "pragma",
 ]);
+/** The conversation the runtime gives a thread's browsing sub-agent. */
+const browsingThreadIdOf = (threadId: SafeId<"chatThread">) =>
+  `${threadId}:${BROWSE_WEB_TOOL_NAME}`;
+
 /** The API origin the web modules call, which `setup-env.ts` sets. */
 const webApiOrigin = () =>
   process.env["VITE_API_URL"] ?? panic("setup-env.ts sets VITE_API_URL");
@@ -299,6 +304,7 @@ export type HarnessModel = Pick<
   | "restore"
   | "script"
   | "stalled"
+  | "startTurn"
   | "takeFindings"
   | "takeRequests"
 >;
@@ -322,6 +328,7 @@ export const createApprovalHarness = ({
   compactMessages = compactMessagesForContext,
   beforeTurnSettles,
   boundaryAnonymizer,
+  browserExtension,
   failingApprovalNames = [],
   grantableApprovalConnectorId,
   ids,
@@ -365,6 +372,14 @@ export const createApprovalHarness = ({
         threadId: SafeId<"chatThread">;
       }) => Promise<void>)
     | undefined;
+  /**
+   * What the page reports of the member's stella extension, in place of what
+   * it finds in this process, which has no browser. A turn offers the browser
+   * tool only to a connected one; a step the page lets through still meets no
+   * extension here, and is answered as disconnected. Read at every request:
+   * a chat goes on from other devices.
+   */
+  browserExtension?: (() => BrowserExtensionCapability) | undefined;
   /**
    * Names the approval-gated tool fails on once approved: its run throws,
    * as a write that the far side rejects does. It still counts in
@@ -625,6 +640,7 @@ export const createApprovalHarness = ({
       }
       const turnBudget = turnBudgets.get(props.threadId);
       const localRun = localRunOf?.(props.threadId);
+      provider.startTurn(props.threadId, props.offer);
       return await streamChat({
         ...props,
         ...(turnBudget === undefined ? {} : { turnBudget }),
@@ -692,6 +708,13 @@ export const createApprovalHarness = ({
       Object.assign(body.forwardedProps, { contextMatterIds });
       if (body.data !== undefined) {
         Object.assign(body.data, { contextMatterIds });
+      }
+    }
+    if (browserExtension !== undefined) {
+      const reported = browserExtension();
+      Object.assign(body.forwardedProps, { browserExtension: reported });
+      if (body.data !== undefined) {
+        Object.assign(body.data, { browserExtension: reported });
       }
     }
     if (user?.context !== undefined) {
@@ -1828,8 +1851,13 @@ export const createApprovalHarness = ({
             }
           : await observeSettledThread(threadId);
       const offered = offeredInteractionsOf(snapshot);
-      const { changedToolResults, unconsumedScripts, unscriptedCalls } =
-        provider.takeFindings(threadId);
+      const {
+        changedToolResults,
+        unconsumedScripts,
+        unscriptedCalls,
+        offerMismatches,
+      } = provider.takeFindings(threadId);
+      const browsing = provider.takeFindings(browsingThreadIdOf(threadId));
       const requests = clientFindings.splice(0);
       const refusals = requests.filter(
         ({ oracle }) => oracle === CHAT_ORACLE.clientRequestsAccepted,
@@ -1864,9 +1892,14 @@ export const createApprovalHarness = ({
         ...unsettled,
         ...(view === "fresh" ? persistedViolationsOf(snapshot) : []),
         ...violationsOf(CHAT_ORACLE.providerScriptsConsumed, [
-          ...unconsumedScripts.map((script) => ({ unconsumed: script })),
-          ...unscriptedCalls.map((call) => ({ unscripted: call })),
+          ...[...unconsumedScripts, ...browsing.unconsumedScripts].map(
+            (script) => ({ unconsumed: script }),
+          ),
+          ...[...unscriptedCalls, ...browsing.unscriptedCalls].map((call) => ({
+            unscripted: call,
+          })),
         ]),
+        ...violationsOf(CHAT_ORACLE.providerOfferStorable, offerMismatches),
         ...violationsOf(
           CHAT_ORACLE.providerPrefixStable,
           provider.promptLedgerOf(threadId).takeBreaks(),
@@ -2091,6 +2124,13 @@ export const createApprovalHarness = ({
     /** Queues the model's runs for `threadId`'s next requests, one each. */
     script: (threadId: SafeId<"chatThread">, ...runs: ScriptedRun[]) => {
       provider.script(threadId, ...runs);
+    },
+    /** Queues the model calls of the next runs that browse for `threadId`. */
+    scriptBrowsing: (
+      threadId: SafeId<"chatThread">,
+      ...runs: ScriptedRun[]
+    ) => {
+      provider.script(browsingThreadIdOf(threadId), ...runs);
     },
     send,
     sendContext,

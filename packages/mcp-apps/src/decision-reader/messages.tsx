@@ -19,6 +19,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
       provisionPartTextUnavailable:
         messages["statutes.provisionPartTextUnavailable"],
       openWithQuote: messages["legalReader.annotations.openWithQuote"],
+      textGapPage: messages["statutes.textGap.page"],
     },
   });
   return {
@@ -32,6 +33,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
       }),
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),
     openWithQuote: (label, quote) => t("openWithQuote", { label, quote }),
+    textGapPage: (page) => t("textGapPage", { page }),
     provisionPartTextUnavailable: (provisionLabel) =>
       t("provisionPartTextUnavailable", { provisionLabel }),
     provisionActText: ({ statuteTitle }) => statuteTitle,

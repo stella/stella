@@ -1387,6 +1387,81 @@ const removeRawModeOnlyToolParts = (messages: ChatMessage[]): ChatMessage[] => {
   return kept;
 };
 
+/** `messages` with only the parts the boundary's provider may read back, each
+ *  still as stored. */
+const providerVisibleMessagesOf = (
+  boundary: ChatThirdPartyBoundary,
+  messages: ChatMessage[],
+): ChatMessage[] => {
+  const modelVisibleMessages = removeProviderInvisibleParts(messages);
+  return boundary.type === "raw"
+    ? modelVisibleMessages
+    : removeRawModeOnlyToolParts(modelVisibleMessages);
+};
+
+type WithContinuedMessagePartsOptions = {
+  boundary: ChatThirdPartyBoundary;
+  /** The message the turn continues, as `messages` holds it. */
+  continuedMessageId: string | undefined;
+  /** The turn's messages as it was accepted with them. */
+  messages: readonly ChatMessage[];
+  /** `sendable` as `prepareMessagesForThirdParty` left them. */
+  prepared: ChatMessage[];
+  /** What of `messages` was prepared, each part the very one `messages`
+   *  holds. */
+  sendable: readonly ChatMessage[];
+};
+
+/**
+ * The prepared messages, with every part the provider never reads back in the
+ * message the turn continues, at its stored place: a sub-agent's run, an
+ * app's page, a file the answer handed over, a call nobody answered. A
+ * message with no other part is put back whole, where it stood. A continuation
+ * adds to that message, so what the turn shows and stores starts from all of
+ * it. Never for a provider: the parts put back are not prepared for one.
+ */
+export const withContinuedMessageParts = ({
+  boundary,
+  continuedMessageId,
+  messages,
+  prepared,
+  sendable,
+}: WithContinuedMessagePartsOptions): ChatMessage[] => {
+  const continued = messages.find(({ id }) => id === continuedMessageId);
+  if (continued === undefined) {
+    return prepared;
+  }
+  if (prepared.every(({ id }) => id !== continued.id)) {
+    const earlierIds = new Set(
+      messages.slice(0, messages.indexOf(continued)).map(({ id }) => id),
+    );
+    return prepared.toSpliced(
+      prepared.findLastIndex(({ id }) => earlierIds.has(id)) + 1,
+      0,
+      continued,
+    );
+  }
+  const sent = new Set(
+    providerVisibleMessagesOf(
+      boundary,
+      sendable.filter(({ id }) => id === continued.id),
+    ).flatMap(({ parts }) => parts),
+  );
+  return prepared.map((message) => {
+    if (message.id !== continued.id) {
+      return message;
+    }
+    const preparedParts = message.parts.values();
+    const parts = continued.parts.map((part) =>
+      sent.has(part)
+        ? (preparedParts.next().value ??
+          panic("Preparing a message for a provider lost one of its parts"))
+        : part,
+    );
+    return { ...message, parts };
+  });
+};
+
 export const prepareMessagesForThirdParty = async ({
   boundary,
   messages,
@@ -1394,14 +1469,11 @@ export const prepareMessagesForThirdParty = async ({
   boundary: ChatThirdPartyBoundary;
   messages: ChatMessage[];
 }): Promise<Result<ChatMessage[], BoundaryRefusal>> => {
-  const modelVisibleMessages = removeProviderInvisibleParts(messages);
+  const providerVisibleMessages = providerVisibleMessagesOf(boundary, messages);
 
   if (boundary.type === "raw") {
-    return Result.ok(modelVisibleMessages);
+    return Result.ok(providerVisibleMessages);
   }
-
-  const providerVisibleMessages =
-    removeRawModeOnlyToolParts(modelVisibleMessages);
 
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary,

@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Accepter la modification",
       "acceptFinding": "Accepter le constat",
+      "acceptedInDraft": "Accepté dans un brouillon, pas encore finalisé",
+      "acceptedInOthersDraft": "Accepté dans le brouillon d’une autre personne, pas encore finalisé",
       "addNote": "Ajouter un commentaire pour la contrepartie",
       "addNotePlaceholder": "Ce que la contrepartie doit voir",
       "addNoteSubmit": "Ajouter le commentaire",
@@ -729,6 +731,7 @@
       "checks": "Point vérifié :",
       "commentFailed": "Impossible d’ajouter le commentaire",
       "completePositionIssues": "Saisissez un point à examiner pour chaque position sélectionnée.",
+      "continueDraft": "Reprendre le brouillon",
       "decidedCount": "{count, number} décidé",
       "decision": "Décision",
       "decisionFailed": "Impossible d’enregistrer votre décision",

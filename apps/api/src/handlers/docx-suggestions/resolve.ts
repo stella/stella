@@ -5,6 +5,16 @@ import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
+import {
+  holdOwnBrowserEditSession,
+  lockSuggestionStates,
+} from "@/api/lib/docx/suggestion-draft";
+import {
+  moveSuggestion,
+  refuseDecision,
+  SUGGESTION_REFUSAL,
+} from "@/api/lib/docx/suggestion-state";
+import type { SuggestionDecision } from "@/api/lib/docx/suggestion-state";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { tResolveDocxSuggestionBody } from "./schemas";
@@ -13,10 +23,14 @@ import { tResolveDocxSuggestionBody } from "./schemas";
  * Resolve a pending suggestion to accepted or rejected, recording who
  * resolved it and when (the audit trail). `entity update` permission.
  *
- * The `status = 'pending'` precondition lives in the `WHERE` clause and the
- * affected-row count is the source of truth (per the check-then-act rule),
- * so two concurrent resolves cannot both win and an already-resolved row is
- * a no-op `{ updated: false }` rather than a silent double-write.
+ * The row is locked before its state is read, so two concurrent resolves
+ * cannot both win and an already-resolved row is refused with its reason
+ * rather than silently written twice.
+ *
+ * An acceptance that names its open browser edit session only links the row to
+ * that session: it becomes `accepted` with the version that holds its text.
+ * Once the session's stored draft holds the text, only a save without it
+ * opens the suggestion to another decision.
  *
  * When the row came from a document review, the same write resolves the
  * finding behind it: accepting a redline here and accepting the finding in the
@@ -31,9 +45,14 @@ const resolveDocxSuggestion = createSafeHandler(
       "Record a decision on one pending redline suggestion: accepted (with " +
       "the mode the change was applied in) or rejected. This records the " +
       "decision only and does not edit the document file, so accept a " +
-      "suggestion only once its change is in the document. A suggestion that " +
-      "is no longer pending answers { updated: false } and is left as it is; " +
-      "a linked document-review finding takes the same decision.",
+      "suggestion only once its change is in the document. An acceptance " +
+      "that names the caller's open edit session stays pending until that " +
+      "edit is finished with the change in it. A suggestion left as " +
+      "it is answers { updated: false } with the reason: not_found, decided " +
+      "(no longer pending), applied_by_other (someone else is applying it), " +
+      "held_in_draft (its change is saved in the caller's unfinished edit; " +
+      "continue that edit to take it out) or session_ended. A linked " +
+      "document-review finding takes the same decision.",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: {
@@ -62,52 +81,95 @@ const resolveDocxSuggestion = createSafeHandler(
     // Apply-mode is carried only on an acceptance (required there by the
     // discriminated body); a rejection stores none.
     const appliedMode = body.status === "accepted" ? body.appliedMode : null;
+    const editSessionId =
+      body.status === "accepted" ? body.editSessionId : undefined;
 
-    const updated = yield* Result.await(
-      safeDb(async (tx) => {
+    const decision = yield* Result.await(
+      safeDb(async (tx): Promise<SuggestionDecision> => {
+        const now = new Date();
+        if (
+          editSessionId !== undefined &&
+          !(await holdOwnBrowserEditSession({
+            tx,
+            workspaceId,
+            entityId: params.entityId,
+            userId: user.id,
+            editSessionId,
+            now,
+          }))
+        ) {
+          return refuseDecision(SUGGESTION_REFUSAL.sessionEnded);
+        }
+        const row = (
+          await lockSuggestionStates({
+            tx,
+            where: and(
+              eq(docxSuggestions.id, params.suggestionId),
+              eq(docxSuggestions.entityId, params.entityId),
+              eq(docxSuggestions.workspaceId, workspaceId),
+            ),
+            limit: 1,
+            now,
+          })
+        ).at(0);
+        if (row === undefined) {
+          return refuseDecision(SUGGESTION_REFUSAL.notFound);
+        }
+        const move = moveSuggestion(
+          row.state,
+          body.status === "accepted"
+            ? { type: "accept", userId: user.id, sessionId: editSessionId }
+            : { type: "reject", userId: user.id },
+        );
+        if (move.type === "refused") {
+          return refuseDecision(move.reason);
+        }
+        if (move.type === "kept") {
+          return { updated: true };
+        }
+
         // audit: skip — the audit trail is the row itself: this write records
         // resolvedByUserId + resolvedAt (who resolved it, when). A separate
         // audit_log row would duplicate that with no added accountability. The
         // linked review finding is different: a reviewer decision is audited
-        // wherever it is taken, which the sync below does.
-        const rows = await tx
+        // wherever it is taken, which the sync below does. A row applied in an
+        // open edit session is only linked to it: nothing is decided until the
+        // session is finished, which records the acceptance.
+        await tx
           .update(docxSuggestions)
-          .set({
-            status: body.status,
-            appliedMode,
-            resolvedByUserId: user.id,
-            resolvedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(docxSuggestions.id, params.suggestionId),
-              eq(docxSuggestions.entityId, params.entityId),
-              eq(docxSuggestions.workspaceId, workspaceId),
-              eq(docxSuggestions.status, "pending"),
-            ),
+          .set(
+            move.type === "decided"
+              ? {
+                  status: move.status,
+                  appliedMode,
+                  resolvedByUserId: user.id,
+                  resolvedAt: now,
+                  editSessionId: null,
+                  draftHeldAt: null,
+                }
+              : { appliedMode, editSessionId, draftHeldAt: null },
           )
-          .returning({
-            id: docxSuggestions.id,
-            originReviewFindingId: docxSuggestions.originReviewFindingId,
-          });
+          .where(eq(docxSuggestions.id, row.id));
+        if (move.type !== "decided") {
+          return { updated: true };
+        }
 
         await syncReviewFindingsForSuggestions({
           tx,
           workspaceId,
-          findingIds: rows.flatMap((row) =>
+          findingIds:
             row.originReviewFindingId === null
               ? []
               : [row.originReviewFindingId],
-          ),
-          status: body.status,
+          status: move.status,
           userId: user.id,
           recordAuditEvent,
         });
-        return rows;
+        return { updated: true };
       }),
     );
 
-    return Result.ok({ updated: updated.length > 0 });
+    return Result.ok(decision);
   },
 );
 

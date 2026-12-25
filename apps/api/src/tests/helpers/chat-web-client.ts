@@ -42,6 +42,10 @@ const WEB_CHAT_UI_TOOLS_URL = new URL(
   "../../../../web/src/components/chat/chat-ui-tools.ts",
   import.meta.url,
 ).href;
+const WEB_CHAT_SUBAGENT_PARTS_URL = new URL(
+  "../../../../web/src/components/chat/chat-subagent-parts.logic.ts",
+  import.meta.url,
+).href;
 const WEB_CHAT_USER_ACTIONS_URL = new URL(
   "../../../../web/src/components/chat/chat-user-actions.ts",
   import.meta.url,
@@ -209,6 +213,11 @@ type WebChatModules = {
     message: { content: string | ContentPart[]; id: string },
     options?: { body?: { sendMode?: ChatSendMode | undefined } | undefined },
   ) => Promise<void>;
+  /** `chat-subagent-parts.logic.ts`: a message's parts, with those of each
+   *  sub-agent run that waits on the user. */
+  withWaitingSubagentRunParts: (
+    parts: UIMessage["parts"],
+  ) => UIMessage["parts"];
 };
 
 const hasFunction = <TName extends string>(
@@ -228,6 +237,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   }
   const runtime: unknown = await import(WEB_CHAT_RUNTIME_URL);
   const uiTools: unknown = await import(WEB_CHAT_UI_TOOLS_URL);
+  const subagentParts: unknown = await import(WEB_CHAT_SUBAGENT_PARTS_URL);
   const userActions: unknown = await import(WEB_CHAT_USER_ACTIONS_URL);
   const replay: unknown = await import(WEB_CHAT_REPLAY_URL);
   const queries: unknown = await import(WEB_CHAT_QUERIES_URL);
@@ -270,7 +280,8 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     !hasFunction(uiTools, "sanitizeRunningToolCalls") ||
     !hasFunction(uiTools, "isApprovalPart") ||
     !hasFunction(uiTools, "getAwaitedAssistantMessageId") ||
-    !hasFunction(uiTools, "isOpaquePersistedChatToolCallPart")
+    !hasFunction(uiTools, "isOpaquePersistedChatToolCallPart") ||
+    !hasFunction(subagentParts, "withWaitingSubagentRunParts")
   ) {
     return panic("The web chat modules no longer export the chat runtime");
   }
@@ -299,6 +310,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     resetChatRequestStateForTests: runtime.resetChatRequestStateForTests,
     sanitizeRunningToolCalls: uiTools.sanitizeRunningToolCalls,
     sendThreadChatMessage: runtime.sendThreadChatMessage,
+    withWaitingSubagentRunParts: subagentParts.withWaitingSubagentRunParts,
   });
   return loadedWebChat;
 };
@@ -326,7 +338,8 @@ export type LiveCard =
  * call is `complete` (`ask-user-card.tsx:164`). Either card offers its
  * controls only on the answer the page still waits on
  * (`getAwaitedAssistantMessageId`, the `isAwaitingUser` prop of both cards):
- * a later user message withdraws them. The web predicates are called, not
+ * a later user message withdraws them. A suspended sub-agent run shows the
+ * cards of its own calls the same way. The web predicates are called, not
  * copied.
  */
 export const cardsOf = (
@@ -335,6 +348,7 @@ export const cardsOf = (
     | "getAwaitedAssistantMessageId"
     | "isApprovalPart"
     | "isOpaquePersistedChatToolCallPart"
+    | "withWaitingSubagentRunParts"
   >,
   messages: readonly UIMessage[],
 ): LiveCard[] => {
@@ -342,7 +356,7 @@ export const cardsOf = (
   return messages.flatMap(({ id, parts }) =>
     id !== awaited
       ? []
-      : parts.flatMap((part): LiveCard[] => {
+      : web.withWaitingSubagentRunParts(parts).flatMap((part): LiveCard[] => {
           if (
             part.type !== "tool-call" ||
             web.isOpaquePersistedChatToolCallPart(part)

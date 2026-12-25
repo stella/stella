@@ -438,6 +438,7 @@
       "sent": "Versión actual guardada en SharePoint u OneDrive.",
       "status": {
         "accessLost": "La cuenta de Microsoft que mantiene este documento actualizado ya no puede abrir el archivo.",
+        "checkMissed": "La última comprobación no pudo leer el archivo, así que este documento puede no estar actualizado. stella lo volverá a intentar.",
         "inSync": "Sincronizado",
         "nobody": "Sin comprobar",
         "notInSharepoint": "La versión actual aún no está en SharePoint ni en OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Puede tardar varios minutos si el asunto tiene muchos archivos. Puedes seguir trabajando.",
     "emptyArchivedMatters": "No hay asuntos archivados",
     "emptyDocuments": {
-      "description": "Suba documentos para habilitar la extracción de tablas, la organización de documentos, la edición en el navegador y la búsqueda en este asunto.",
+      "description": "Los documentos de este asunto, juntos aquí para buscar en ellos, compararlos y revisarlos.",
       "title": "Suba sus primeros documentos"
     },
     "emptyGroup": "Este grupo no tiene filas.",
     "emptyMatters": {
-      "description": "Cree un asunto para organizar documentos, contactos, tareas y actividad del equipo en un solo lugar.",
+      "description": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
       "title": "Cree su primer asunto"
     },
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",

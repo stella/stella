@@ -1,8 +1,8 @@
 {
   "route": "/admin/billing target",
-  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The page also holds the VAT rates, which had a page of their own: one request, beside the seller profiles. The route starts its reads before the frame mounts, as the VAT rate and time rule pages did, and does not wait for them: they can finish before the frame's own reads begin, which counts as one more round.",
   "budget": {
-    "depth": 4,
+    "depth": 5,
     "requests": [
       "GET /api/auth/get-session",
       "GET /api/auth/organization/get-active-member-role",
@@ -20,6 +20,7 @@
       "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
       "GET /v1/time-timers",
+      "GET /v1/vat-rates",
       "GET /v1/workspaces/navigation"
     ],
     "requestCounts": {
@@ -39,6 +40,7 @@
       "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
       "GET /v1/time-timers": 1,
+      "GET /v1/vat-rates": 1,
       "GET /v1/workspaces/navigation": 1
     },
     "dbQueries": {
@@ -56,6 +58,7 @@
       "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 6,
       "GET /v1/time-timers": 5,
+      "GET /v1/vat-rates": 5,
       "GET /v1/workspaces/navigation": 5
     },
     "responseSizes": {
@@ -73,6 +76,7 @@
       "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,
       "GET /v1/time-timers": 1024,
+      "GET /v1/vat-rates": 1024,
       "GET /v1/workspaces/navigation": 1024
     }
   }

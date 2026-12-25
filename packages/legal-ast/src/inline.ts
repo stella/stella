@@ -5,6 +5,8 @@ import * as v from "valibot";
 // parser-output-unchanged: [case-law-citations] Only BOE emits the new image marker. Existing citation text and offsets are unchanged.
 // parser-output-unchanged: Only the new BOE parser emits inline image markers. Existing text nodes have no kind.
 // parser-output-unchanged: the citation target identifier bound keeps its value 32 under its own name.
+// parser-output-unchanged: a statute's text may mark a place where words are missing; no parser writes the kind yet and decisions refuse it, so stored output is unchanged.
+// parser-output-unchanged: [case-law-citations] the gap kind is written for statutes only; citation extraction reads decisions, which refuse it.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [pl-nsa] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [at-courts] registered replay fixture fields are unchanged by numeric index normalization.
@@ -44,12 +46,61 @@ import type {
   ReporterCitationIdentifier,
 } from "./decision-identifier.js";
 
+/**
+ * The one character that stands where something the text cannot carry is
+ * printed: a picture, or words that are missing (`InlineTextGap`).
+ */
+export const OBJECT_SIGN = "\uFFFC";
+
 /** One object replacement character keeps search offsets independent of the reader locale. */
 export const IMAGE_PLACEHOLDER = {
   type: "text",
   kind: "image",
-  text: "\uFFFC",
+  text: OBJECT_SIGN,
 } as const;
+
+/**
+ * What is missing at a gap in a statute's text. A closed list: a reader says
+ * its own sentence for each kind, in its own language, and no sentence is
+ * ever stored. A stored kind this reader does not know reads as `other`, so
+ * a gap is never lost to an older reader.
+ */
+export const TEXT_GAP_KINDS = [
+  /** A figure, formula or table the source prints as a picture. */
+  "picture",
+  /** A table that could not be read reliably. */
+  "table",
+  /** A formula that plain text cannot show correctly. */
+  "formula",
+  /** Characters of the source file that cannot be read. */
+  "characters",
+  /** An article whose beginning or end is not certain. */
+  "unclear-boundary",
+  /** A part the source offers only as a file of its own. */
+  "separate-file",
+  /** A part the source states that it does not print. */
+  "left-out",
+  /** Words that only changed another act, left out by the source. */
+  "amends-other-act",
+  /** A part the source refers to another publication for. */
+  "printed-elsewhere",
+  /** The source prints a note in place of the text. */
+  "note-only",
+  /** The source prints a name and no text, without a reason. */
+  "nothing-printed",
+  /** The source holds only the title page of the whole act. */
+  "title-page-only",
+  "other",
+] as const;
+
+export type TextGapKind = (typeof TEXT_GAP_KINDS)[number];
+
+const isTextGapKind = (kind: string): kind is TextGapKind =>
+  TEXT_GAP_KINDS.some((known) => known === kind);
+
+/** The kind a reader shows for one it was handed: its own, or `other`. */
+export const readableTextGapKind = (kind: string): TextGapKind =>
+  isTextGapKind(kind) ? kind : "other";
 
 export type InlineText = {
   kind?: typeof IMAGE_PLACEHOLDER.kind | undefined;
@@ -187,6 +238,30 @@ export type InlinePageAnchor = {
   href?: string | undefined;
 };
 
+/** What is known about words missing at one place of a statute's text. */
+export type TextGap = {
+  kind: TextGapKind;
+  /**
+   * The address of the missing part itself, where it has one of its own. The
+   * act's official text is the document's address and is not repeated here,
+   * with one exception: a part on a known page of that PDF is linked to the
+   * page (`#page=390`), which the document's address does not name.
+   */
+  file?: string | undefined;
+  /** The page of the official file the missing part stands on. */
+  page?: number | undefined;
+};
+
+/**
+ * A place where a statute's text lacks words its source has.
+ *
+ * It nests exactly one {@link OBJECT_SIGN}, so the gap takes one character on
+ * every text axis in every language, the words on either side are never
+ * joined across it, and a reader that does not declare the kind still keeps
+ * the sign. Build one with `textGapInline` (`text-gap.ts`).
+ */
+export type InlineTextGap = TextGap & { type: "gap"; children: Inline[] };
+
 export type Inline =
   | InlineText
   | InlineBold
@@ -197,7 +272,8 @@ export type Inline =
   | InlineLink
   | InlineCitation
   | InlineLineBreak
-  | InlinePageAnchor;
+  | InlinePageAnchor
+  | InlineTextGap;
 
 /** The inline kinds that nest children. */
 export type InlineWithChildren = Extract<Inline, { children: Inline[] }>;
@@ -220,6 +296,7 @@ const INLINE_NESTS_CHILDREN = {
   subscript: true,
   link: true,
   citation: true,
+  gap: true,
 } as const satisfies Record<Inline["type"], boolean>;
 
 export const hasInlineChildren = (
@@ -347,29 +424,57 @@ const textInlineSchema = v.pipe(
   imagePlaceholderTextCheck,
 );
 
+/** The single plain sign a gap nests; any other content is a writer's defect. */
+const textGapChildrenSchema: v.GenericSchema<Inline[]> = v.strictTuple([
+  v.object({ type: v.literal("text"), text: v.literal(OBJECT_SIGN) }),
+]);
+
+const textGapFieldEntries = {
+  type: v.literal("gap"),
+  // A pattern rather than a URL check, so the rule also reads in JSON Schema.
+  file: v.optional(v.pipe(v.string(), v.regex(/^https:\/\/[^\s/]\S*$/u))),
+  page: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  children: textGapChildrenSchema,
+};
+
+/** Every inline kind but a gap, over the children a container may nest. */
+const inlineBranches = (children: v.GenericSchema<Inline[]>) =>
+  [
+    textInlineSchema,
+    v.object({ type: v.literal("bold"), children }),
+    v.object({ type: v.literal("italic"), children }),
+    v.object({ type: v.literal("underline"), children }),
+    v.object({ type: v.literal("superscript"), children }),
+    v.object({ type: v.literal("subscript"), children }),
+    v.object({
+      type: v.literal("link"),
+      href: v.string(),
+      children,
+    }),
+    v.object({ ...citationFieldEntries, children }),
+    v.object({
+      ...legislationCitationFieldEntries,
+      children,
+    }),
+    v.object({ type: v.literal("line-break") }),
+    v.object({
+      type: v.literal("page-anchor"),
+      label: v.string(),
+      href: v.optional(v.string()),
+    }),
+  ] as const;
+
 export const inlineSchema: v.GenericSchema<Inline> = v.variant("type", [
-  textInlineSchema,
-  v.object({ type: v.literal("bold"), children: inlineChildrenSchema }),
-  v.object({ type: v.literal("italic"), children: inlineChildrenSchema }),
-  v.object({ type: v.literal("underline"), children: inlineChildrenSchema }),
-  v.object({ type: v.literal("superscript"), children: inlineChildrenSchema }),
-  v.object({ type: v.literal("subscript"), children: inlineChildrenSchema }),
-  v.object({
-    type: v.literal("link"),
-    href: v.string(),
-    children: inlineChildrenSchema,
-  }),
-  v.object({ ...citationFieldEntries, children: inlineChildrenSchema }),
-  v.object({
-    ...legislationCitationFieldEntries,
-    children: inlineChildrenSchema,
-  }),
-  v.object({ type: v.literal("line-break") }),
-  v.object({
-    type: v.literal("page-anchor"),
-    label: v.string(),
-    href: v.optional(v.string()),
-  }),
+  ...inlineBranches(inlineChildrenSchema),
+  v.object({ ...textGapFieldEntries, kind: v.picklist(TEXT_GAP_KINDS) }),
+]);
+
+/**
+ * An inline of a text that marks no missing words: a decision, a book. Only a
+ * statute's stored document may hold a gap, so no other contract declares one.
+ */
+export const gaplessInlineSchema: v.GenericSchema<Inline> = v.variant("type", [
+  ...inlineBranches(v.array(v.lazy(() => gaplessInlineSchema))),
 ]);
 
 const inlineArraySchema = v.array(v.lazy(() => inlineSchema));
@@ -529,6 +634,14 @@ const persistedInlineSchema: v.GenericSchema<unknown, DegradedInline> = v.union(
         label: v.string(),
         href: v.optional(v.string()),
       }),
+      v.object({
+        ...textGapFieldEntries,
+        // A newer writer's kind still says that words are missing.
+        kind: v.pipe(
+          v.string(),
+          v.transform((kind): TextGapKind => readableTextGapKind(kind)),
+        ),
+      }),
     ]),
     degradedInlineSchema,
   ],
@@ -553,8 +666,21 @@ export const persistedInlineArraySchema: v.GenericSchema<unknown, Inline[]> =
  */
 const rawInlineShape = v.object({
   type: v.string(),
+  kind: v.optional(v.unknown()),
   children: v.optional(v.unknown()),
 });
+
+/**
+ * The type a raw inline is reported by when this reader does not read it as
+ * written: its `type`, or `gap-<kind>` for a gap of an undeclared kind.
+ */
+const rawInlineType = ({
+  kind,
+  type,
+}: v.InferOutput<typeof rawInlineShape>): string =>
+  type === "gap" && typeof kind === "string" && !isTextGapKind(kind)
+    ? `${type}-${kind}`
+    : type;
 
 export const rawInlineTypes = (raw: unknown): string[] => {
   const nodes = v.safeParse(v.array(v.unknown()), raw);
@@ -568,7 +694,7 @@ export const rawInlineTypes = (raw: unknown): string[] => {
       continue;
     }
     pushEach(types, [
-      node.output.type,
+      rawInlineType(node.output),
       ...rawInlineTypes(node.output.children),
     ]);
   }

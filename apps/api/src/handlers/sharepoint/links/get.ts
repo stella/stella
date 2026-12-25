@@ -22,7 +22,9 @@ const config = {
     "sharepoint.imports.create: the file it came from, its mode (snapshot " +
     "or synced), who keeps a synced file up to date, and what the last " +
     "check found (in_sync, remote_ahead, remote_unavailable, access_lost, " +
-    "pull_failed with its failureCode). Returns link: null for a document without a link.",
+    "pull_failed with its failureCode). lastCheck missed means the last " +
+    "check could not read the file, so an in_sync document may be out of " +
+    "date. Returns link: null for a document without a link.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

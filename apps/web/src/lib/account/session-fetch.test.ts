@@ -321,6 +321,24 @@ test("a visitor's request, and one without the cookie, keep their refusal", asyn
   expect(anonymous.sessionReads()).toBe(0);
 });
 
+test("a request with the session follows no redirect, whatever its caller asks", async () => {
+  const redirects: (RequestRedirect | undefined)[] = [];
+  globalThis.fetch = Object.assign(
+    async (_input: string | URL | Request, init?: RequestInit) => {
+      redirects.push(init?.redirect);
+      return Response.json(null);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  for (const member of [null, ADA]) {
+    setPageMember(member);
+    for (const send of [sessionFetch, sessionChangeFetch]) {
+      await send(`${ORIGIN}/stored`, { redirect: "follow", timeout: TIMEOUT });
+    }
+  }
+  expect(redirects).toEqual(["error", "error", "error", "error"]);
+});
+
 test("a refusal the server did not mark is left alone", async () => {
   setPageMember(ADA);
   let requests = 0;

@@ -40,7 +40,7 @@ export const EntryNameEditor = ({
       onCommit={() => {
         onClose();
         const typed = draft.trim();
-        if (typed !== "" && typed !== openedWith) {
+        if (typed !== "" && typed !== openedWith.trim()) {
           onRename(typed);
         }
       }}

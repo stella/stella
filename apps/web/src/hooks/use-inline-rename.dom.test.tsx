@@ -119,3 +119,55 @@ describe("committing an inline rename", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 });
+
+describe("an inline rename whose value changes elsewhere meanwhile", () => {
+  /** Opens on `openedWith`, takes `drafts`, and is left after a rename. */
+  const leaveAfterRename = async (
+    openedWith: string,
+    drafts: readonly string[],
+    leave: "commit" | "unmount",
+  ) => {
+    const onCommit = mock<Options["onCommit"]>(() => undefined);
+    const { result, rerender, unmount } = renderHook(
+      ({ initial }) =>
+        useInlineRename({ initial, onCommit, commitOnUnmount: true }),
+      { initialProps: { initial: openedWith } },
+    );
+    act(() => {
+      result.current.startEditing();
+    });
+    for (const draft of drafts) {
+      act(() => {
+        result.current.setDraft(draft);
+      });
+    }
+    rerender({ initial: "Signed contract" });
+    if (leave === "commit") {
+      await act(async () => {
+        await result.current.commit();
+      });
+      expect(result.current.state).toEqual({ mode: "view" });
+    }
+    unmount();
+    return onCommit.mock.calls.map(([value]) => value);
+  };
+
+  const expectOnlyChangedText = async (leave: "commit" | "unmount") => {
+    expect(await leaveAfterRename("Contract", [], leave)).toEqual([]);
+    expect(await leaveAfterRename(" Contract ", [], leave)).toEqual([]);
+    expect(
+      await leaveAfterRename("Contract", ["Lease", "Contract"], leave),
+    ).toEqual([]);
+    expect(await leaveAfterRename("Contract", ["Lease"], leave)).toEqual([
+      "Lease",
+    ]);
+  };
+
+  test("commits only text that was changed", async () => {
+    await expectOnlyChangedText("commit");
+  });
+
+  test("leaves the page sending only text that was changed", async () => {
+    await expectOnlyChangedText("unmount");
+  });
+});

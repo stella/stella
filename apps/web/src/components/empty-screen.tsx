@@ -2,25 +2,25 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
-import { CircleHelpIcon } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
-import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
 
 import type { GuideAnchorProps } from "@/features/guides/guide-anchor";
 
-const SUPPORT_EMAIL = "hello@stll.app";
+type EmptyScreenProps = GuideAnchorProps &
+  Pick<EmptyScreenShellProps, "description" | "preview"> & {
+    secondaryAction?: ReactNode;
+    label: string;
+    icon: LucideIcon;
+    onClick: NonNullable<ComponentProps<typeof Button>["onClick"]>;
+    disabledReason?: string | undefined;
+  };
 
-type EmptyScreenProps = GuideAnchorProps & {
-  secondaryAction?: ReactNode;
-  label: string;
-  description: string;
-  icon: LucideIcon;
-  onClick: NonNullable<ComponentProps<typeof Button>["onClick"]>;
-  disabledReason?: string | undefined;
-};
-
-/** The first-use instruction is itself the action. */
+/**
+ * A page before its first record: what the page is for, what it looks like in
+ * use, and the one action that starts it.
+ */
 export const EmptyScreen = ({
   secondaryAction,
   label,
@@ -28,51 +28,69 @@ export const EmptyScreen = ({
   icon: Icon,
   onClick,
   disabledReason,
+  preview,
   "data-guide-anchor": guideAnchorId,
-}: EmptyScreenProps) => {
+}: EmptyScreenProps) => (
+  <EmptyScreenShell description={description} preview={preview}>
+    <Button
+      data-guide-anchor={guideAnchorId}
+      disabled={disabledReason !== undefined}
+      disabledReason={disabledReason}
+      onClick={onClick}
+    >
+      <Icon />
+      {label}
+    </Button>
+    {secondaryAction}
+  </EmptyScreenShell>
+);
+
+type EmptyScreenShellProps = {
+  /** What starts the page: a button, or a short form that takes a name. */
+  children: ReactNode;
+  /** One sentence for someone who has never seen the page: what it holds and
+   *  what that is worth to them. */
+  description: string;
+  /** The page as it looks in use, from `empty-screen-scenes`. */
+  preview: ReactNode;
+};
+
+/**
+ * The frame of a first-use screen. The scene is marked as an example, since
+ * its entries stand where the reader's own records will. It answers a press,
+ * and nothing in it is saved or leaves the page.
+ */
+export const EmptyScreenShell = ({
+  children,
+  description,
+  preview,
+}: EmptyScreenShellProps) => {
   const t = useTranslations("common.emptyScreen");
-  const help = t("needHelp");
   return (
-    <section className="flex min-w-0 flex-wrap items-center justify-center gap-1 px-2 py-12">
-      <h2 className="min-w-0">
-        <Button
-          data-guide-anchor={guideAnchorId}
-          disabled={disabledReason !== undefined}
-          disabledReason={disabledReason}
-          onClick={onClick}
-          variant="outline"
-        >
-          <Icon />
-          {label}
-        </Button>
+    <section
+      className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-10"
+      data-slot="empty-screen"
+    >
+      <h2 className="mx-auto max-w-lg text-center text-xl font-light tracking-tight text-balance">
+        {description}
       </h2>
-      {secondaryAction}
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button
-              aria-label={help}
-              size="icon"
-              tooltip={help}
-              variant="muted"
-            />
-          }
+      <div
+        aria-label={t("example")}
+        className="bg-muted relative isolate h-112 overflow-hidden rounded-2xl sm:h-96"
+        role="group"
+      >
+        {preview}
+        <Badge
+          aria-hidden="true"
+          className="absolute start-3 top-3"
+          tone="media"
         >
-          <CircleHelpIcon />
-        </PopoverTrigger>
-        <PopoverPanel aria-label={help} className="w-72">
-          <p>{description}</p>
-          <p className="text-muted-foreground">
-            {t("letUsKnowAt")}{" "}
-            <a
-              className="underline underline-offset-2"
-              href={`mailto:${SUPPORT_EMAIL}`}
-            >
-              {SUPPORT_EMAIL}
-            </a>
-          </p>
-        </PopoverPanel>
-      </Popover>
+          {t("example")}
+        </Badge>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
+        {children}
+      </div>
     </section>
   );
 };

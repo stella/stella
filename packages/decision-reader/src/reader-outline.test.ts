@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { READER_BREADCRUMB_CLEARANCE } from "./reader-landing";
 import type { AnchorScrollContainer } from "./reader-outline";
@@ -541,4 +543,27 @@ test.each([
   expect(
     statuteOutlineFromHeadings([block], "raised").map((entry) => entry.label),
   ).toEqual([label]);
+});
+
+test("outline marks only known gaps with an ellipsis and leaves other signs intact", () => {
+  const gapHeading: HeadingBlock = {
+    type: "heading",
+    id: "h-gap",
+    anchorId: "par_1",
+    level: 3,
+    inlines: [{ type: "text", text: "§ 1 " }, textGapInline({ kind: "table" })],
+    plainText: `§ 1 ${OBJECT_SIGN}`,
+  };
+  const imageHeading: HeadingBlock = {
+    type: "heading",
+    id: "h-img",
+    anchorId: "par_2",
+    level: 3,
+    inlines: [{ type: "text", text: "§ 2 " }, IMAGE_PLACEHOLDER],
+    plainText: `§ 2 ${OBJECT_SIGN}`,
+  };
+
+  expect(
+    outlineFromHeadings([gapHeading, imageHeading]).map(({ label }) => label),
+  ).toEqual(["§ 1 […]", `§ 2 ${OBJECT_SIGN}`]);
 });

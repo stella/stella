@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Priimti pakeitimą",
       "acceptFinding": "Priimti išvadą",
+      "acceptedInDraft": "Priimta juodraštyje, dar nebaigta",
+      "acceptedInOthersDraft": "Priimta kito asmens juodraštyje, dar nebaigta",
       "addNote": "Pridėti komentarą priešingai šaliai",
       "addNotePlaceholder": "Ką turėtų matyti priešinga šalis",
       "addNoteSubmit": "Pridėti komentarą",
@@ -729,6 +731,7 @@
       "checks": "Tikrinama:",
       "commentFailed": "Nepavyko pridėti komentaro",
       "completePositionIssues": "Įveskite klausimą kiekvienai pasirinktai pozicijai.",
+      "continueDraft": "Tęsti redagavimą",
       "decidedCount": "{count, number} nuspręsta",
       "decision": "Sprendimas",
       "decisionFailed": "Nepavyko įrašyti sprendimo",

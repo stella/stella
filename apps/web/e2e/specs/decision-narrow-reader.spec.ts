@@ -8,6 +8,7 @@ import {
   DOCKED_CHAT_LEGAL_ROUTES,
   installDockedLegalFixtures,
 } from "../helpers/docked-chat-legal-fixtures";
+import { readPresentationPrefsCookie } from "../helpers/presentation-prefs";
 import { expect, test } from "../helpers/test";
 
 // A decision opened from an assistant's link lands in that assistant's
@@ -125,6 +126,15 @@ for (const viewport of NARROW_VIEWPORTS) {
       await page.getByRole("button", { name: "Zoom in" }).click();
       await expect.poll(async () => readerTextScale(page)).toBeGreaterThan(1);
       const enlarged = await readerTextScale(page);
+      // The page shows the size before it is stored; leaving in between
+      // would test the timing, not the device's memory.
+      await expect
+        .poll(
+          async () =>
+            (await readPresentationPrefsCookie(page.context(), page.url()))
+              ?.prefs.readerTextScale,
+        )
+        .toBe(enlarged);
 
       await openDecision(page);
       await expect.poll(async () => readerTextScale(page)).toBe(enlarged);

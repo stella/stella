@@ -318,7 +318,6 @@ const WorkspaceKanbanColumnHeading = ({
   const headingRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
-  const [editValue, setEditValue] = useState(column.label);
   const columnValue = column.value;
   const canEdit = columnValue !== null;
   const { closestEdge, isDragging } = useKanbanColumnDrag({
@@ -329,14 +328,6 @@ const WorkspaceKanbanColumnHeading = ({
     onDrop: onReorder,
     reorderEnabled: canEdit,
   });
-
-  const commitRename = () => {
-    setEditing(false);
-    const value = editValue.trim();
-    if (columnValue !== null && value && value !== column.label) {
-      onRename?.(columnValue, value);
-    }
-  };
 
   return (
     <div
@@ -395,20 +386,11 @@ const WorkspaceKanbanColumnHeading = ({
         }
         title={
           <KanbanColumnTitle
-            editValue={editValue}
             editing={editing}
-            onCancel={() => {
-              setEditing(false);
-              setEditValue(column.label);
-            }}
-            onChange={setEditValue}
-            onCommit={commitRename}
-            onStartEditing={
-              canEdit && onRename
-                ? () => {
-                    setEditValue(column.label);
-                    setEditing(true);
-                  }
+            onEditingChange={setEditing}
+            onRename={
+              columnValue !== null && onRename
+                ? (name) => onRename(columnValue, name)
                 : undefined
             }
             title={column.label}

@@ -94,12 +94,12 @@ export const LandingLayout = ({
               rows, so a long list in one column never pushes another's
               heading out of view. They never shrink below a heading and a
               couple of rows: when a grown hero leaves less than that, the
-              page scrolls instead of the columns collapsing. The width goes
-              to the columns that are there; a column on its own is as wide
-              as the box above it. */}
+              page scrolls instead of the columns collapsing. One or two
+              columns stand exactly under the box and share its edges; only
+              three need more room than it has. */}
             <div
               data-slot="landing-columns"
-              className="flex w-full shrink-0 flex-col gap-8 pb-6 @2xl:min-h-48 @2xl:flex-1 @2xl:flex-row @2xl:justify-center"
+              className="flex w-full max-w-2xl shrink-0 flex-col gap-8 pb-6 has-[>:nth-child(3)]:max-w-none @2xl:min-h-48 @2xl:flex-1 @2xl:flex-row"
             >
               {children}
             </div>
@@ -277,7 +277,7 @@ type LandingSectionProps = {
  *  the same ring room as the hero box, since the viewport clips a flush row's
  *  focus ring; the heading takes the same inset so the labels stay aligned. */
 export const LandingSection = ({ children, heading }: LandingSectionProps) => (
-  <section className="flex min-h-0 min-w-0 flex-col @2xl:max-w-2xl @2xl:flex-1 @2xl:basis-0">
+  <section className="flex min-h-0 min-w-0 flex-col @2xl:flex-1 @2xl:basis-0">
     <div className="mb-3 shrink-0 px-1">{heading}</div>
     <LandingScroll className="@2xl:min-h-0 @2xl:flex-1" scrollFade>
       <div className={cn(LANDING_ROWS_CLASS, "px-1 pt-1 pb-4")}>{children}</div>
