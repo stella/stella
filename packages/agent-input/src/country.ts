@@ -348,10 +348,50 @@ const expectedWith = (options: CountryOptions): string => {
     : `a country code, one of ${admitted.join(", ")}`;
 };
 
+const PREFERRED_LOCALE_BY_REGION = new Map<
+  string,
+  (typeof NAME_LOCALES)[number]
+>([
+  ["AT", "de"],
+  ["CZ", "cs"],
+  ["DE", "de"],
+  ["HU", "hu"],
+  ["PL", "pl"],
+  ["SK", "sk"],
+]);
+
+const nonEnglishNameFor = (
+  alpha2: string,
+  englishName: string,
+): string | undefined => {
+  const preferred = PREFERRED_LOCALE_BY_REGION.get(alpha2);
+  const nonEnglish = NAME_LOCALES.filter((locale) => locale !== "en");
+  const locales =
+    preferred === undefined
+      ? nonEnglish
+      : [preferred, ...nonEnglish.filter((locale) => locale !== preferred)];
+  for (const locale of locales) {
+    const candidate = new Intl.DisplayNames([locale], {
+      type: "region",
+      style: "long",
+      fallback: "none",
+    }).of(alpha2);
+    if (candidate !== undefined && candidate !== englishName) {
+      return candidate;
+    }
+  }
+  return undefined;
+};
+
 const exampleCountryFor = (
   admitted: readonly string[] | undefined,
   spelling: CountrySpelling | undefined,
-): { alpha3: string; alpha2: string; name: string } => {
+): {
+  alpha3: string;
+  alpha2: string;
+  name: string;
+  nonEnglishName: string | undefined;
+} => {
   const firstIso = admitted?.find(
     (code) => code !== SUPRANATIONAL_REGION && code !== COUNCIL_OF_EUROPE_CODE,
   );
@@ -364,10 +404,20 @@ const exampleCountryFor = (
         fallback: "none",
       });
       const name = display.of(value.alpha2) ?? value.alpha3;
-      return { alpha3: value.alpha3, alpha2: value.alpha2, name };
+      return {
+        alpha3: value.alpha3,
+        alpha2: value.alpha2,
+        name,
+        nonEnglishName: nonEnglishNameFor(value.alpha2, name),
+      };
     }
   }
-  return { alpha3: "CZE", alpha2: "CZ", name: "Czechia" };
+  return {
+    alpha3: "CZE",
+    alpha2: "CZ",
+    name: "Czechia",
+    nonEnglishName: nonEnglishNameFor("CZ", "Czechia"),
+  };
 };
 
 const fullCountryCodePhrase = ({
@@ -417,7 +467,11 @@ export const countrySpellingPhrase = ({
   const ex = exampleCountryFor(admitted, spelling);
   if (style === "full") {
     const codePhrase = fullCountryCodePhrase({ ex, includesEu, spelling });
-    return `${codePhrase}; the country's name in English or in a language the corpus serves ("${ex.name}") is read as well.`;
+    const names =
+      ex.nonEnglishName === undefined
+        ? `"${ex.name}"`
+        : `"${ex.name}", "${ex.nonEnglishName}"`;
+    return `${codePhrase}; the country's name in English or in a language the corpus serves (${names}) is read as well.`;
   }
   const codePart =
     spelling === "alpha-2"

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { parseSync } from "oxc-parser";
 import * as v from "valibot";
 
 import {
@@ -32,16 +33,21 @@ import {
   ALL_MCP_TOOL_DEFINITIONS,
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
-import { wordToolValidationError } from "@/api/mcp/tool-utils";
+import {
+  valibotDefaultMessage,
+  wordToolValidationError,
+} from "@/api/mcp/tool-utils";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const FORBIDDEN_VALIDATOR_WORDING = [
-  "Invalid key",
-  "Invalid type",
-  "Expected",
-  "received",
+  "Invalid key:",
+  "Invalid type:",
+  "Invalid length:",
+  "Invalid input:",
+  "but received",
+  "Received ",
   "undefined",
 ] as const;
 
@@ -86,14 +92,16 @@ const readEnvelope = (
   };
 };
 
-const createDispatchContext = (): McpRequestResources =>
-  asTestRaw<McpRequestResources>({
+const createDispatchContext = (): McpRequestResources => {
+  const workspaceId = createSafeId<"workspace">();
+  return asTestRaw<McpRequestResources>({
     organizationId: toSafeId<"organization">("org_refusal_test"),
     userId: toSafeId<"user">("user_refusal_test"),
     userEmail: "test@example.com",
     memberRole: "owner",
     grantedScopes: ALL_SCOPES,
-    accessibleWorkspaceIds: [createSafeId<"workspace">()],
+    accessibleWorkspaceIds: [workspaceId],
+    accessibleWorkspaceIdSet: new Set([workspaceId]),
     workspaceStatusById: new Map(),
     recordAuditEvent: async () => undefined,
     testDependencies: {
@@ -123,6 +131,7 @@ const createDispatchContext = (): McpRequestResources =>
       }) => new Map(workspaceIds.map((id) => [id, []])),
     },
   });
+};
 
 const syntheticValidValue = (node: unknown, depth = 5): unknown => {
   if (!isRecord(node) || depth <= 0) {
@@ -347,6 +356,117 @@ describe("generated refusals through real dispatch over every served tool and au
   const audiences: readonly McpMode[] = MCP_MODES;
 
   test("every served tool across all audiences refuses missing, wrong-type, empty-string, out-of-range, and unknown arguments cleanly", async () => {
+    // Explicit per-tool exemptions for non-validation dispatch gates in this
+    // test environment. Every other (mode, tool, kind) MUST return
+    // `validation_error` and pass `assertCleanRefusal`; no silent skips.
+    const EXEMPT_TOOL_GATES: Readonly<
+      Record<string, { code: string; reason: string }>
+    > = {
+      search_memory: {
+        code: "unknown_tool",
+        reason: "FEATURE_MEMORY disabled in default test env",
+      },
+      list_time_entries: {
+        code: "unknown_tool",
+        reason: "FEATURE_TIME_BILLING disabled in default test env",
+      },
+      save_time_entry: {
+        code: "unknown_tool",
+        reason: "FEATURE_TIME_BILLING disabled in default test env",
+      },
+      delete_time_entry: {
+        code: "unknown_tool",
+        reason: "FEATURE_TIME_BILLING disabled in default test env",
+      },
+      resolve_rate: {
+        code: "unknown_tool",
+        reason: "FEATURE_TIME_BILLING disabled in default test env",
+      },
+      list_invoices: {
+        code: "unknown_tool",
+        reason: "FEATURE_TIME_BILLING disabled in default test env",
+      },
+      create_organization: {
+        code: "not_found",
+        reason: "organizations.create capability unavailable in test env",
+      },
+      prepare_file_comparison_from_links: {
+        code: "permission_denied",
+        reason: "third-party egress gate runs before handler validation",
+      },
+      lookup_business_registry: {
+        code: "permission_denied",
+        reason: "third-party egress gate runs before handler validation",
+      },
+      check_counterparty: {
+        code: "permission_denied",
+        reason: "third-party egress gate runs before handler validation",
+      },
+      lookup_court_proceeding: {
+        code: "permission_denied",
+        reason: "third-party egress gate runs before handler validation",
+      },
+      delete_document: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      delete_matter: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      delete_contact: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      delete_task: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      delete_clause: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      delete_reader_annotation: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      remove_matter_member: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+      submit_feedback: {
+        code: "confirmation_required",
+        reason: "confirm:true gate runs before handler validation",
+      },
+    };
+    const FEATURE_DISABLED_CODES = new Set(["feature_disabled", "not_found"]);
+
+    const unexpectedNonValidation: string[] = [];
+    const assertRefusalOrExempt = ({
+      caseKey,
+      envelope,
+      expectedPaths,
+      toolName,
+    }: {
+      caseKey: string;
+      envelope: ToolErrorEnvelope;
+      expectedPaths: readonly string[];
+      toolName: string;
+    }): boolean => {
+      if (envelope.code === "validation_error") {
+        assertCleanRefusal(envelope, expectedPaths, caseKey);
+        return true;
+      }
+      const gate = EXEMPT_TOOL_GATES[toolName];
+      if (gate !== undefined && gate.code === envelope.code) {
+        return false;
+      }
+      unexpectedNonValidation.push(
+        `${caseKey} => ${envelope.code}: ${envelope.message}`,
+      );
+      return false;
+    };
+
     const counts = {
       tools: 0,
       missingAll: 0,
@@ -380,12 +500,20 @@ describe("generated refusals through real dispatch over every served tool and au
           [unknownKey]: "x",
         });
         const unknownEnv = readEnvelope(unknownRes);
-        if (unknownEnv.code === "validation_error") {
-          assertCleanRefusal(
-            unknownEnv,
-            [unknownKey],
-            `${mode}:${tool.name} unknown key`,
-          );
+
+        // Tools behind a disabled feature flag refuse with feature_disabled / not_found at gate.
+        if (FEATURE_DISABLED_CODES.has(unknownEnv.code)) {
+          continue;
+        }
+
+        if (
+          assertRefusalOrExempt({
+            caseKey: `${mode}:${tool.name}:unknownKey`,
+            envelope: unknownEnv,
+            expectedPaths: [unknownKey],
+            toolName: tool.name,
+          })
+        ) {
           counts.unknownKey += 1;
         }
 
@@ -396,27 +524,30 @@ describe("generated refusals through real dispatch over every served tool and au
           [dottedKey]: "x",
         });
         const dottedEnv = readEnvelope(dottedRes);
-        if (dottedEnv.code === "validation_error") {
-          assertCleanRefusal(
-            dottedEnv,
-            [dottedKey],
-            `${mode}:${tool.name} dotted unknown key`,
-          );
+        if (
+          assertRefusalOrExempt({
+            caseKey: `${mode}:${tool.name}:dottedUnknownKey`,
+            envelope: dottedEnv,
+            expectedPaths: [dottedKey],
+            toolName: tool.name,
+          })
+        ) {
           expect(dottedEnv.message).toBe("Unknown parameter: `foo.bar`.");
           counts.dottedUnknownKey += 1;
-        }
-
-        // Skip tools whose feature flag is off in this test environment (dispatch refuses with feature_disabled).
-        if (unknownEnv.code !== "validation_error") {
-          continue;
         }
 
         // 3. Leave out all required arguments at once.
         if (required.length > 0) {
           const res = await dispatchRaw(mode, tool.name, {});
           const env = readEnvelope(res);
-          if (env.code === "validation_error") {
-            assertCleanRefusal(env, required, `${mode}:${tool.name} {}`);
+          if (
+            assertRefusalOrExempt({
+              caseKey: `${mode}:${tool.name}:missingAll`,
+              envelope: env,
+              expectedPaths: required,
+              toolName: tool.name,
+            })
+          ) {
             counts.missingAll += 1;
           }
         }
@@ -426,8 +557,14 @@ describe("generated refusals through real dispatch over every served tool and au
           const { [key]: _omitted, ...rest } = baseValidArgs;
           const res = await dispatchRaw(mode, tool.name, rest);
           const env = readEnvelope(res);
-          if (env.code === "validation_error") {
-            assertCleanRefusal(env, [key], `${mode}:${tool.name} omit ${key}`);
+          if (
+            assertRefusalOrExempt({
+              caseKey: `${mode}:${tool.name}:missing:${key}`,
+              envelope: env,
+              expectedPaths: [key],
+              toolName: tool.name,
+            })
+          ) {
             counts.missingOne += 1;
           }
         }
@@ -440,12 +577,14 @@ describe("generated refusals through real dispatch over every served tool and au
             [key]: wrongTypeValue(propSchema),
           });
           const env = readEnvelope(res);
-          if (env.code === "validation_error") {
-            assertCleanRefusal(
-              env,
-              [key],
-              `${mode}:${tool.name} wrong type ${key}`,
-            );
+          if (
+            assertRefusalOrExempt({
+              caseKey: `${mode}:${tool.name}:wrongType:${key}`,
+              envelope: env,
+              expectedPaths: [key],
+              toolName: tool.name,
+            })
+          ) {
             counts.wrongType += 1;
           }
         }
@@ -466,12 +605,14 @@ describe("generated refusals through real dispatch over every served tool and au
               [key]: "",
             });
             const env = readEnvelope(res);
-            if (env.code === "validation_error") {
-              assertCleanRefusal(
-                env,
-                [key],
-                `${mode}:${tool.name} empty string ${key}`,
-              );
+            if (
+              assertRefusalOrExempt({
+                caseKey: `${mode}:${tool.name}:emptyString:${key}`,
+                envelope: env,
+                expectedPaths: [key],
+                toolName: tool.name,
+              })
+            ) {
               counts.emptyString += 1;
             }
           }
@@ -502,12 +643,14 @@ describe("generated refusals through real dispatch over every served tool and au
               [key]: bad,
             });
             const env = readEnvelope(res);
-            if (env.code === "validation_error") {
-              assertCleanRefusal(
-                env,
-                [key],
-                `${mode}:${tool.name} out of range ${key}`,
-              );
+            if (
+              assertRefusalOrExempt({
+                caseKey: `${mode}:${tool.name}:outOfRange:${key}`,
+                envelope: env,
+                expectedPaths: [key],
+                toolName: tool.name,
+              })
+            ) {
               counts.outOfRange += 1;
             }
           }
@@ -515,6 +658,7 @@ describe("generated refusals through real dispatch over every served tool and au
       }
     }
 
+    expect(unexpectedNonValidation).toEqual([]);
     expect(counts.tools).toBeGreaterThan(100);
     expect(counts.unknownKey).toBeGreaterThan(50);
     expect(counts.dottedUnknownKey).toBeGreaterThan(50);
@@ -559,7 +703,7 @@ describe("generated refusals through real dispatch over every served tool and au
     }
   });
 
-  test("every partialCheck declared on served tools surfaces its declared sentence in message or hint", () => {
+  test("every partialCheck declared on served tools (including nested schemas) surfaces its declared sentence in message or hint", () => {
     const partialCheckMessages: {
       toolName: string;
       schema: Record<string, unknown>;
@@ -571,29 +715,36 @@ describe("generated refusals through real dispatch over every served tool and au
       toolName: string,
       jsonSchema: Record<string, unknown>,
       valibotNode: unknown,
+      prefix: string,
+      seen: Set<unknown>,
     ): void => {
-      if (!isRecord(valibotNode)) {
+      if (!isRecord(valibotNode) || seen.has(valibotNode)) {
         return;
       }
+      seen.add(valibotNode);
       if (
         valibotNode["type"] === "partial_check" &&
         typeof valibotNode["message"] === "string"
       ) {
         const rawPath = valibotNode["path"];
-        const firstPath =
+        const localPath =
           isUnknownArray(rawPath) && isUnknownArray(rawPath[0])
             ? rawPath[0].map(String).join(".")
             : "";
+        let fullPath = localPath;
+        if (prefix.length > 0) {
+          fullPath = localPath.length === 0 ? prefix : `${prefix}.${localPath}`;
+        }
         partialCheckMessages.push({
           toolName,
           schema: jsonSchema,
           message: valibotNode["message"],
-          path: firstPath,
+          path: fullPath,
         });
       }
       if (isUnknownArray(valibotNode["pipe"])) {
         for (const item of valibotNode["pipe"]) {
-          collectPartialChecks(toolName, jsonSchema, item);
+          collectPartialChecks(toolName, jsonSchema, item, prefix, seen);
         }
       }
       if (isRecord(valibotNode["advertisedSchema"])) {
@@ -601,6 +752,37 @@ describe("generated refusals through real dispatch over every served tool and au
           toolName,
           jsonSchema,
           valibotNode["advertisedSchema"],
+          prefix,
+          seen,
+        );
+      }
+      if (isRecord(valibotNode["wrapped"])) {
+        collectPartialChecks(
+          toolName,
+          jsonSchema,
+          valibotNode["wrapped"],
+          prefix,
+          seen,
+        );
+      }
+      if (isRecord(valibotNode["entries"])) {
+        for (const [key, entry] of Object.entries(valibotNode["entries"])) {
+          const nextPrefix = prefix.length === 0 ? key : `${prefix}.${key}`;
+          collectPartialChecks(toolName, jsonSchema, entry, nextPrefix, seen);
+        }
+      }
+      if (isUnknownArray(valibotNode["options"])) {
+        for (const option of valibotNode["options"]) {
+          collectPartialChecks(toolName, jsonSchema, option, prefix, seen);
+        }
+      }
+      if (isRecord(valibotNode["item"])) {
+        collectPartialChecks(
+          toolName,
+          jsonSchema,
+          valibotNode["item"],
+          prefix,
+          seen,
         );
       }
     };
@@ -611,6 +793,8 @@ describe("generated refusals through real dispatch over every served tool and au
           tool.name,
           boundaryInputSchema(tool),
           tool.inputSchemaSource,
+          "",
+          new Set(),
         );
       }
     }
@@ -648,6 +832,180 @@ describe("generated refusals through real dispatch over every served tool and au
     }
   });
 
+  test("valibotDefaultMessage matches the exact default wording of every action used in served schemas", () => {
+    const discoveredActionTypes = new Set<string>();
+    const collectActions = (node: unknown, seen: Set<unknown>): void => {
+      if (!isRecord(node) || seen.has(node)) {
+        return;
+      }
+      seen.add(node);
+      if (
+        (node["kind"] === "validation" || node["kind"] === "transformation") &&
+        typeof node["type"] === "string"
+      ) {
+        discoveredActionTypes.add(node["type"]);
+      }
+      if (isUnknownArray(node["pipe"])) {
+        for (const item of node["pipe"]) {
+          collectActions(item, seen);
+        }
+      }
+      for (const field of ["advertisedSchema", "wrapped", "item", "value"]) {
+        if (isRecord(node[field])) {
+          collectActions(node[field], seen);
+        }
+      }
+      if (isRecord(node["entries"])) {
+        for (const entry of Object.values(node["entries"])) {
+          collectActions(entry, seen);
+        }
+      }
+      if (isUnknownArray(node["options"])) {
+        for (const option of node["options"]) {
+          collectActions(option, seen);
+        }
+      }
+    };
+    for (const tool of ALL_MCP_TOOL_DEFINITIONS) {
+      if ("inputSchemaSource" in tool) {
+        collectActions(tool.inputSchemaSource, new Set());
+      }
+    }
+
+    const probeMinLen = 3;
+    const probeMaxLen = 2;
+    const probeBound = 5;
+    // Real default Valibot issues for every schema & validation action used across served schemas.
+    const defaultTriggers: Readonly<
+      Record<string, () => v.SafeParseResult<v.GenericSchema>>
+    > = {
+      string: () => v.safeParse(v.string(), 1),
+      number: () => v.safeParse(v.number(), "x"),
+      boolean: () => v.safeParse(v.boolean(), "x"),
+      array: () => v.safeParse(v.array(v.string()), "x"),
+      object: () => v.safeParse(v.object({ a: v.string() }), "x"),
+      object_missing_key: () => v.safeParse(v.object({ a: v.string() }), {}),
+      strict_object_extra_key: () =>
+        v.safeParse(v.strictObject({ a: v.string() }), { a: "x", extra: 1 }),
+      picklist: () => v.safeParse(v.picklist(["a", "b"]), "c"),
+      literal: () => v.safeParse(v.literal("a"), "b"),
+      union: () => v.safeParse(v.union([v.string(), v.number()]), true),
+      variant: () =>
+        v.safeParse(v.variant("type", [v.object({ type: v.literal("a") })]), {
+          type: "b",
+        }),
+      record: () => v.safeParse(v.record(v.string(), v.string()), 1),
+      check: () =>
+        v.safeParse(
+          v.pipe(
+            v.string(),
+            v.check(() => false),
+          ),
+          "x",
+        ),
+      partial_check: () =>
+        v.safeParse(
+          v.pipe(
+            v.object({ a: v.string() }),
+            v.partialCheck([["a"]], () => false),
+          ),
+          { a: "x" },
+        ),
+      regex: () => v.safeParse(v.pipe(v.string(), v.regex(/^\d+$/u)), "abc"),
+      non_empty: () => v.safeParse(v.pipe(v.string(), v.nonEmpty()), ""),
+      min_length: () =>
+        v.safeParse(v.pipe(v.string(), v.minLength(probeMinLen)), "a"),
+      max_length: () =>
+        v.safeParse(v.pipe(v.string(), v.maxLength(probeMaxLen)), "abc"),
+      length: () =>
+        v.safeParse(v.pipe(v.string(), v.length(probeMaxLen)), "abc"),
+      min_value: () =>
+        v.safeParse(v.pipe(v.number(), v.minValue(probeBound)), 1),
+      max_value: () =>
+        v.safeParse(v.pipe(v.number(), v.maxValue(probeBound)), 10),
+      integer: () => v.safeParse(v.pipe(v.number(), v.integer()), 1.5),
+      safe_integer: () =>
+        v.safeParse(
+          v.pipe(v.number(), v.safeInteger()),
+          Number.MAX_SAFE_INTEGER + 1,
+        ),
+      finite: () =>
+        v.safeParse(v.pipe(v.number(), v.finite()), Number.POSITIVE_INFINITY),
+      uuid: () => v.safeParse(v.pipe(v.string(), v.uuid()), "not-a-uuid"),
+      url: () => v.safeParse(v.pipe(v.string(), v.url()), "not-a-url"),
+      email: () => v.safeParse(v.pipe(v.string(), v.email()), "not-an-email"),
+      iso_date: () => v.safeParse(v.pipe(v.string(), v.isoDate()), "bad"),
+      iso_date_time: () =>
+        v.safeParse(v.pipe(v.string(), v.isoDateTime()), "bad"),
+      iso_timestamp: () =>
+        v.safeParse(v.pipe(v.string(), v.isoTimestamp()), "bad"),
+      starts_with: () =>
+        v.safeParse(v.pipe(v.string(), v.startsWith("a")), "b"),
+      ends_with: () => v.safeParse(v.pipe(v.string(), v.endsWith("a")), "b"),
+      trimmed: () => v.safeParse(v.pipe(v.string(), v.trimmed()), " a "),
+      min_bytes: () => v.safeParse(v.pipe(v.string(), v.minBytes(5)), "a"),
+      max_bytes: () => v.safeParse(v.pipe(v.string(), v.maxBytes(1)), "abc"),
+      max_entries: () =>
+        v.safeParse(v.pipe(v.record(v.string(), v.string()), v.maxEntries(1)), {
+          a: "1",
+          b: "2",
+        }),
+      min_entries: () =>
+        v.safeParse(v.pipe(v.record(v.string(), v.string()), v.minEntries(2)), {
+          a: "1",
+        }),
+    };
+
+    // Every validation action actually used on served schemas must be covered above.
+    const nonFailingTransforms = new Set([
+      "transform",
+      "trim",
+      "to_lower_case",
+      "to_upper_case",
+      "normalize",
+      "raw_transform",
+      "strip_directional_controls",
+    ]);
+    for (const actionType of discoveredActionTypes) {
+      if (nonFailingTransforms.has(actionType)) {
+        continue;
+      }
+      expect(
+        defaultTriggers[actionType],
+        `Served schema action "${actionType}" must have a default-message test case`,
+      ).toBeDefined();
+    }
+
+    for (const [name, run] of Object.entries(defaultTriggers)) {
+      const parsed = run();
+      expect(parsed.success, `${name} should fail`).toBe(false);
+      if (!parsed.success) {
+        const issue = parsed.issues[0];
+        expect(valibotDefaultMessage(issue), `${name} default wording`).toBe(
+          issue.message,
+        );
+      }
+    }
+
+    // Custom messages must differ from valibotDefaultMessage.
+    const customCheck = v.safeParse(
+      v.pipe(
+        v.string(),
+        v.check(
+          () => false,
+          "Expected a valid birth date from 1900 through today",
+        ),
+      ),
+      "x",
+    );
+    expect(customCheck.success).toBe(false);
+    if (!customCheck.success) {
+      expect(valibotDefaultMessage(customCheck.issues[0])).not.toBe(
+        customCheck.issues[0].message,
+      );
+    }
+  });
+
   test("discriminated union unknown key narrows accepted properties to the active branch", async () => {
     const result = await dispatchRaw("default", "resolve_law_citation", {
       country: "CZE",
@@ -667,32 +1025,251 @@ describe("generated refusals through real dispatch over every served tool and au
     expect(env.hint).not.toContain("`number`");
   });
 
-  test("no MCP or chat tool refusal reads raw Valibot issue.message outside extractValibotIssues", () => {
+  test("no MCP or chat tool refusal reads raw Valibot issue.message or v.summarize outside extractValibotIssues (recursive AST scan)", () => {
+    const walkTsFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          out.push(...walkTsFiles(full));
+        } else if (
+          entry.isFile() &&
+          entry.name.endsWith(".ts") &&
+          !entry.name.endsWith(".test.ts") &&
+          entry.name !== "tool-utils.ts" &&
+          entry.name !== "surface-vocabulary.ts"
+        ) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+
+    const isValibotSafeParse = (node: unknown): boolean => {
+      if (!isRecord(node) || node["type"] !== "CallExpression") {
+        return false;
+      }
+      const callee = node["callee"];
+      if (!isRecord(callee)) {
+        return false;
+      }
+      if (callee["type"] === "Identifier") {
+        return (
+          callee["name"] === "safeParse" || callee["name"] === "safeParseAsync"
+        );
+      }
+      return (
+        callee["type"] === "MemberExpression" &&
+        isRecord(callee["property"]) &&
+        (callee["property"]["name"] === "safeParse" ||
+          callee["property"]["name"] === "safeParseAsync")
+      );
+    };
+
+    const isValibotSummarize = (node: unknown): boolean => {
+      if (!isRecord(node) || node["type"] !== "CallExpression") {
+        return false;
+      }
+      const callee = node["callee"];
+      if (!isRecord(callee)) {
+        return false;
+      }
+      if (callee["type"] === "Identifier") {
+        return callee["name"] === "summarize";
+      }
+      return (
+        callee["type"] === "MemberExpression" &&
+        isRecord(callee["property"]) &&
+        callee["property"]["name"] === "summarize"
+      );
+    };
+
+    const readsMessageOnIdentifier = (
+      node: unknown,
+      identName: string,
+    ): boolean => {
+      if (!isRecord(node)) {
+        return false;
+      }
+      if (
+        node["type"] === "MemberExpression" &&
+        isRecord(node["object"]) &&
+        node["object"]["type"] === "Identifier" &&
+        node["object"]["name"] === identName &&
+        isRecord(node["property"]) &&
+        node["property"]["name"] === "message"
+      ) {
+        return true;
+      }
+      for (const value of Object.values(node)) {
+        if (isUnknownArray(value)) {
+          if (value.some((item) => readsMessageOnIdentifier(item, identName))) {
+            return true;
+          }
+        } else if (readsMessageOnIdentifier(value, identName)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const destructuresMessage = (param: unknown): boolean => {
+      if (!isRecord(param) || param["type"] !== "ObjectPattern") {
+        return false;
+      }
+      const props = param["properties"];
+      return (
+        isUnknownArray(props) &&
+        props.some(
+          (prop) =>
+            isRecord(prop) &&
+            isRecord(prop["key"]) &&
+            prop["key"]["name"] === "message",
+        )
+      );
+    };
+
+    const isBaseIssueAnnotation = (param: unknown): boolean => {
+      if (!isRecord(param) || !isRecord(param["typeAnnotation"])) {
+        return false;
+      }
+      return JSON.stringify(param["typeAnnotation"]).includes('"BaseIssue"');
+    };
+
     const dirs = [
       path.resolve(import.meta.dir),
       path.resolve(import.meta.dir, "../handlers/chat/tools"),
     ];
     const violations: string[] = [];
+
     for (const dir of dirs) {
-      for (const file of readdirSync(dir)) {
-        if (
-          !file.endsWith(".ts") ||
-          file.endsWith(".test.ts") ||
-          file === "tool-utils.ts" ||
-          file === "surface-vocabulary.ts"
-        ) {
-          continue;
-        }
-        const full = path.join(dir, file);
+      for (const full of walkTsFiles(dir)) {
         const content = readFileSync(full, "utf-8");
-        if (
-          /parsed\.issues\s*\.\s*(?:map|slice|at)\([^)]*\.message\b/u.test(
-            content,
-          ) ||
-          /v\.BaseIssue[\s\S]{0,300}\bissue\.message\b/u.test(content)
-        ) {
-          violations.push(full.slice(process.cwd().length + 1));
-        }
+        const parsed = parseSync(full, content);
+        const safeParseVars = new Set<string>();
+        const rel = full.slice(process.cwd().length + 1);
+
+        const paramReadsMessage = (param: unknown, body: unknown): boolean =>
+          destructuresMessage(param) ||
+          (isRecord(param) &&
+            param["type"] === "Identifier" &&
+            typeof param["name"] === "string" &&
+            readsMessageOnIdentifier(body, param["name"]));
+
+        const touchesIssuesOf = (
+          node: unknown,
+          vars: ReadonlySet<string>,
+        ): string | undefined => {
+          const serialized = JSON.stringify(node);
+          if (!serialized.includes('"issues"')) {
+            return undefined;
+          }
+          return [...vars].find((varName) =>
+            serialized.includes(`"${varName}"`),
+          );
+        };
+
+        const checkNode = (node: Record<string, unknown>): void => {
+          if (
+            node["type"] === "VariableDeclarator" &&
+            isRecord(node["id"]) &&
+            node["id"]["type"] === "Identifier" &&
+            typeof node["id"]["name"] === "string"
+          ) {
+            const init = node["init"];
+            const unwrapped =
+              isRecord(init) && init["type"] === "AwaitExpression"
+                ? init["argument"]
+                : init;
+            if (isValibotSafeParse(unwrapped)) {
+              safeParseVars.add(node["id"]["name"]);
+            }
+          }
+          if (isValibotSummarize(node)) {
+            violations.push(`${rel}: v.summarize(...)`);
+          }
+          if (
+            (node["type"] === "ArrowFunctionExpression" ||
+              node["type"] === "FunctionExpression" ||
+              node["type"] === "FunctionDeclaration") &&
+            isUnknownArray(node["params"])
+          ) {
+            for (const param of node["params"]) {
+              if (
+                isBaseIssueAnnotation(param) &&
+                paramReadsMessage(param, node["body"])
+              ) {
+                violations.push(`${rel}: BaseIssue.message`);
+              }
+            }
+          }
+          if (
+            node["type"] === "MemberExpression" &&
+            isRecord(node["property"]) &&
+            node["property"]["name"] === "message"
+          ) {
+            const varName = touchesIssuesOf(node["object"], safeParseVars);
+            if (varName !== undefined) {
+              violations.push(`${rel}: ${varName}.issues[].message`);
+            }
+          }
+          if (
+            node["type"] === "CallExpression" &&
+            isRecord(node["callee"]) &&
+            node["callee"]["type"] === "MemberExpression" &&
+            isUnknownArray(node["arguments"]) &&
+            touchesIssuesOf(node["callee"]["object"], safeParseVars) !==
+              undefined
+          ) {
+            const fn = node["arguments"][0];
+            if (
+              isRecord(fn) &&
+              (fn["type"] === "ArrowFunctionExpression" ||
+                fn["type"] === "FunctionExpression") &&
+              isUnknownArray(fn["params"]) &&
+              paramReadsMessage(fn["params"][0], fn["body"])
+            ) {
+              violations.push(`${rel}: safeParse.issues callback .message`);
+            }
+          }
+          if (
+            node["type"] === "ForOfStatement" &&
+            isRecord(node["left"]) &&
+            touchesIssuesOf(node["right"], safeParseVars) !== undefined
+          ) {
+            const decl =
+              node["left"]["type"] === "VariableDeclaration" &&
+              isUnknownArray(node["left"]["declarations"])
+                ? node["left"]["declarations"][0]
+                : node["left"];
+            if (
+              paramReadsMessage(
+                isRecord(decl) ? decl["id"] : undefined,
+                node["body"],
+              )
+            ) {
+              violations.push(`${rel}: for-of safeParse.issues .message`);
+            }
+          }
+        };
+
+        const visit = (node: unknown): void => {
+          if (!isRecord(node)) {
+            return;
+          }
+          checkNode(node);
+          for (const value of Object.values(node)) {
+            if (isUnknownArray(value)) {
+              for (const item of value) {
+                visit(item);
+              }
+            } else {
+              visit(value);
+            }
+          }
+        };
+
+        visit(parsed.program);
       }
     }
     expect(violations).toEqual([]);
@@ -700,7 +1277,7 @@ describe("generated refusals through real dispatch over every served tool and au
 });
 
 describe("property test: hinted values pass normalizeAgentInput and real Valibot validators", () => {
-  test("enum, admitted country, and numeric bound hints are accepted by Valibot", () => {
+  test("every listed enum value, every admitted country, and both numeric bounds are accepted by Valibot", () => {
     assertProperty(
       "mcp.generated-refusals.valibot-acceptance",
       fc.property(
@@ -764,21 +1341,41 @@ describe("property test: hinted values pass normalizeAgentInput and real Valibot
           const supportedMatch = /Supported:\s*([A-Z, ]+)\./u.exec(
             refusal.hint,
           );
-          const country = (supportedMatch?.[1] ?? "").split(",")[0]?.trim();
+          const listedCountries = (supportedMatch?.[1] ?? "")
+            .split(",")
+            .map((code) => code.trim())
+            .filter((code) => code.length > 0);
+          expect(listedCountries.length).toBe(countries.length);
+
           const rangeMatch = /(\d+)\.\.(\d+)/u.exec(refusal.hint);
-          const limit = Number(rangeMatch?.[1]);
+          const listedLimits = [
+            Number(rangeMatch?.[1]),
+            Number(rangeMatch?.[2]),
+          ];
+
           const enumSection = /`kind`:[\s\S]*?(?=`country`:)/u.exec(
             refusal.hint,
           )?.[0];
-          const kind = /"([^"]+)"/u.exec(enumSection ?? "")?.[1];
+          const listedKinds = [
+            ...(enumSection ?? "").matchAll(/"([^"]+)"/gu),
+          ].map((match) => match[1]);
+          expect(listedKinds.length).toBe(enums.length);
 
-          const normalized = normalizeAgentInput({
-            schema: jsonSchema,
-            value: { kind, country, limit },
-          });
-          expect(normalized.ok).toBe(true);
-          if (normalized.ok) {
-            expect(v.safeParse(validator, normalized.value).success).toBe(true);
+          for (const kind of listedKinds) {
+            for (const country of listedCountries) {
+              for (const limit of listedLimits) {
+                const normalized = normalizeAgentInput({
+                  schema: jsonSchema,
+                  value: { kind, country, limit },
+                });
+                expect(normalized.ok).toBe(true);
+                if (normalized.ok) {
+                  expect(v.safeParse(validator, normalized.value).success).toBe(
+                    true,
+                  );
+                }
+              }
+            }
           }
         },
       ),
@@ -859,7 +1456,7 @@ describe("exact refusal envelopes for the four reference examples", () => {
     expect(readEnvelope(result)).toEqual({
       code: "validation_error",
       message: "Unrecognised: `country`.",
-      hint: 'country: Set `country` on search_case_law to an ISO 3166-1 code, or EU, alpha-3 or alpha-2 ("CZE", "CZ", "EU"); the country\'s name in English or in a language the corpus serves ("Czechia") is read as well. Admitted: CZE, EU, HUN, POL, SVK.',
+      hint: 'country: Set `country` on search_case_law to an ISO 3166-1 code, or EU, alpha-3 or alpha-2 ("CZE", "CZ", "EU"); the country\'s name in English or in a language the corpus serves ("Czechia", "Česko") is read as well. Admitted: CZE, EU, HUN, POL, SVK.',
       issues: [
         {
           path: "country",

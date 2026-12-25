@@ -3115,7 +3115,8 @@ describe("OpenAI-compatible MCP tools", () => {
         },
         {
           date: { date_of_birth: { precision: "year", year: 2099 } },
-          message: "Unrecognised: `subject.date_of_birth`.",
+          message:
+            "Unrecognised: `subject.date_of_birth` (Expected a valid birth date from 1900 through today).",
         },
       ])("rejects a future birth date in either input form", async (input) => {
         const result = await callSanctions(
@@ -3274,7 +3275,7 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         path: "id",
         reason: "unrecognized",
-        message: "Unrecognised value for `id`.",
+        message: "Expected an id returned by search.",
       },
     ]);
     expect(error["hint"]).toContain("resources/read");
@@ -16769,7 +16770,7 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           path: "dateOfBirth",
           reason: "unrecognized",
-          message: "Unrecognised value for `dateOfBirth`.",
+          message: "Expected a valid birth date from 1900 through today.",
         },
       ],
     });

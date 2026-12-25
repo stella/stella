@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   AGENT_INPUT_REFUSAL_REASON,
+  capHintParts,
   formatRefusalMessage,
   wordSchemaRefusal,
 } from "@stll/agent-input";
@@ -710,13 +711,20 @@ const issuesAt = async ({
       const issuePath = joinDot(path, v.getDotPath(issue) ?? "");
       if (isUnknownKeyIssue(issue)) {
         const rel = relativePartPath(issuePath, part);
+        const rawKeys = (issue.path ?? [])
+          .map((item) => item.key)
+          .filter(
+            (key): key is string | number =>
+              typeof key === "string" || typeof key === "number",
+          )
+          .map(String);
+        const unknownKey = rawKeys.at(-1) ?? rel;
+        const parentPath = rawKeys.slice(0, -1).join(".");
         const worded = wordSchemaRefusal(advertised, [
           {
             path: rel,
-            unknownKey: rel.split(".").at(-1) ?? rel,
-            parentPath: rel.includes(".")
-              ? rel.slice(0, rel.lastIndexOf("."))
-              : "",
+            unknownKey,
+            parentPath,
             reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
         ]);
@@ -882,16 +890,12 @@ const validatePart = async ({
   const [firstRemoved, ...restRemoved] = removedIssues;
   if (firstRemoved !== undefined) {
     const advertisedSchema = isRecord(advertised) ? advertised : {};
-    const toUnknownInput = (entry: McpValidationIssue) => {
-      const rel = relativePartPath(entry.path, part);
-      const lastDot = rel.lastIndexOf(".");
-      return {
-        path: rel,
-        unknownKey: lastDot === -1 ? rel : rel.slice(lastDot + 1),
-        parentPath: lastDot === -1 ? "" : rel.slice(0, lastDot),
-        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-      };
-    };
+    const toUnknownInput = (entry: (typeof removedIssues)[number]) => ({
+      path: relativePartPath(entry.path, part),
+      unknownKey: entry.unknownKey,
+      parentPath: relativePartPath(entry.parentPath, part),
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    });
     const worded = wordSchemaRefusal(advertisedSchema, [
       toUnknownInput(firstRemoved),
       ...restRemoved.map(toUnknownInput),
@@ -2643,9 +2647,15 @@ const validateInvokeInput = async ({
       status: "invalid" as const,
       result: structuredErrorResult({
         code: "validation_error",
-        message: "Capability input failed validation",
+        message: formatRefusalMessage(projectionIssues),
         issues: projectionIssues,
-        hint: "Fix the fields named in issues[] and retry.",
+        hint: capHintParts(
+          projectionIssues.map((issue) =>
+            issue.path.length > 0
+              ? `\`${issue.path}\`: ${issue.message}`
+              : issue.message,
+          ),
+        ),
       }),
     };
   }
@@ -2658,28 +2668,41 @@ const validateInvokeInput = async ({
   // A fileless call omits the file field; the field is optional, so the
   // route still accepts the body without it, and sending it is a typo.
   const filelessField = filelessOnlyField(entry.transport);
-  const filelessIssues =
+  const filelessValidation: PartValidation | undefined =
     filelessField !== undefined &&
     isRecord(input.body) &&
     input.body[filelessField] !== undefined
-      ? [
-          {
-            path: prefixPartPath("body", filelessField),
-            message: `Unknown parameter: ${filelessField}`,
-            reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-          },
-        ]
-      : [];
+      ? (() => {
+          const worded = wordSchemaRefusal(
+            isRecord(advertised.body) ? advertised.body : {},
+            [
+              {
+                path: filelessField,
+                unknownKey: filelessField,
+                parentPath: "",
+                reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+              },
+            ],
+          );
+          return {
+            ok: false as const,
+            issues: worded.issues.map((issue) => ({
+              ...issue,
+              path: prefixPartPath("body", issue.path),
+            })),
+            hint: worded.hint,
+          };
+        })()
+      : undefined;
   const validations: readonly [PartValidation, PartValidation, PartValidation] =
     [
-      filelessIssues.length > 0
-        ? { ok: false, issues: filelessIssues }
-        : await validatePart({
-            advertised: advertised.body,
-            part: "body",
-            schema: config.body,
-            value: input.body,
-          }),
+      filelessValidation ??
+        (await validatePart({
+          advertised: advertised.body,
+          part: "body",
+          schema: config.body,
+          value: input.body,
+        })),
       await validatePart({
         advertised: advertised.params,
         allowedRemovedPaths: isWorkspace ? ["params.workspaceId"] : [],
@@ -2708,10 +2731,7 @@ const validateInvokeInput = async ({
         code: "validation_error",
         message: formatRefusalMessage(issues),
         issues,
-        hint:
-          clarificationHints.length > 0
-            ? clarificationHints.join(" ")
-            : "Fix the fields named in issues[] and retry.",
+        hint: capHintParts(clarificationHints),
       }),
     };
   }

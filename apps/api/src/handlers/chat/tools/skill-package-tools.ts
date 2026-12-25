@@ -31,6 +31,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import {
   type AuthorizedMemberRole,
@@ -160,7 +161,10 @@ const readPackageInput = (
   // The model's arguments are read here, where the id brands.
   const parsed = v.safeParse(packageInputSchema, raw);
   if (!parsed.success) {
-    const worded = wordSchemaRefusal({}, extractValibotIssues(parsed.issues));
+    const worded = wordSchemaRefusal(
+      { ...toJsonSchema(packageInputSchema, { errorMode: "ignore" }) },
+      extractValibotIssues(parsed.issues),
+    );
     return Result.err(
       new ChatToolError({
         kind: "invalid-input",

@@ -718,6 +718,19 @@ const formatIssueMessage = (
   root: Record<string, unknown>,
   issue: RefusalInputIssue,
 ): string => {
+  if (issue.reason === AGENT_INPUT_REFUSAL_REASON.unknownParameter) {
+    const { unknownKey, nearest, declared } = unknownParameterDetails(
+      root,
+      issue,
+    );
+    if (nearest !== undefined) {
+      return `Unknown parameter \`${unknownKey}\`; did you mean \`${nearest}\`?`;
+    }
+    if (declared.length > 0) {
+      return `Unknown parameter \`${unknownKey}\`. Accepted: ${formatCappedList(declared, (k) => `\`${k}\``)}.`;
+    }
+    return `Unknown parameter \`${unknownKey}\`; no parameters are accepted here.`;
+  }
   if (
     issue.declaredMessage !== undefined &&
     issue.declaredMessage.trim().length > 0
@@ -730,19 +743,6 @@ const formatIssueMessage = (
       return issue.path.length > 0
         ? `Missing required argument ${target}.`
         : "Missing required input.";
-    case AGENT_INPUT_REFUSAL_REASON.unknownParameter: {
-      const { unknownKey, nearest, declared } = unknownParameterDetails(
-        root,
-        issue,
-      );
-      if (nearest !== undefined) {
-        return `Unknown parameter \`${unknownKey}\`; did you mean \`${nearest}\`?`;
-      }
-      if (declared.length > 0) {
-        return `Unknown parameter \`${unknownKey}\`. Accepted: ${formatCappedList(declared, (k) => `\`${k}\``)}.`;
-      }
-      return `Unknown parameter \`${unknownKey}\`; no parameters are accepted here.`;
-    }
     case AGENT_INPUT_REFUSAL_REASON.wrongType:
       return `Wrong type for ${target}.`;
     case AGENT_INPUT_REFUSAL_REASON.outOfRange:
@@ -823,15 +823,13 @@ const formatIssueHint = (
 
 const refusalIssueTarget = (issue: RefusalInputIssue): string => {
   const declared =
+    issue.reason !== AGENT_INPUT_REFUSAL_REASON.unknownParameter &&
     issue.declaredMessage !== undefined &&
     issue.declaredMessage.trim().length > 0
       ? issue.declaredMessage.trim().replace(/[.!?]+$/u, "")
       : undefined;
   if (issue.path.length > 0) {
-    if (
-      issue.reason === AGENT_INPUT_REFUSAL_REASON.conflict &&
-      declared !== undefined
-    ) {
+    if (declared !== undefined) {
       return `\`${issue.path}\` (${declared})`;
     }
     return `\`${issue.path}\``;
@@ -865,7 +863,7 @@ export const formatRefusalMessage = (
     .join(" ");
 };
 
-const capHintParts = (parts: readonly string[]): string => {
+export const capHintParts = (parts: readonly string[]): string => {
   const kept: string[] = [];
   let length = 0;
   for (const [index, part] of parts.entries()) {

@@ -84,7 +84,11 @@ export {
   withModelPlaceholdersOmitted,
   withOptionalsNullable,
 } from "./null-optionals";
-export { formatRefusalMessage, wordSchemaRefusal } from "./refusal";
+export {
+  capHintParts,
+  formatRefusalMessage,
+  wordSchemaRefusal,
+} from "./refusal";
 export type {
   RefusalInputIssue,
   RefusalInputIssues,
