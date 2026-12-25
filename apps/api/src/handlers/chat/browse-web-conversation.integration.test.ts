@@ -12,6 +12,8 @@ import {
   BROWSER_EXTENSION_STATUS,
 } from "@stll/api-contract/browser-control";
 import type { BrowserControlCommand } from "@stll/api-contract/browser-control";
+import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -37,6 +39,7 @@ import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { partsAtAnyDepth } from "@/api/tests/helpers/chat-thread-invariants";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
+import { connectWebExtension } from "@/api/tests/helpers/chat-web-extension";
 import { pageResult } from "@/api/tests/helpers/subagent-part-fixtures";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -143,22 +146,23 @@ const BROWSE: ScriptedTurn = {
 };
 
 const ABSENT = { type: BROWSER_CONTROL_TARGET_METADATA.absent } as const;
-const CLICK: ScriptedTurn = {
-  arguments: JSON.stringify({
-    action: "click",
-    page: { revision: "revision-1", url: "https://example.com/" },
-    target: {
-      context: ABSENT,
-      href: ABSENT,
-      name: "Submit",
-      ref: "e:0:0.1",
-      role: "button",
-    },
-  } satisfies BrowserControlCommand),
-  toolCallId: STEP_CALL,
+const CLICK_COMMAND = {
+  action: "click",
+  page: { revision: "revision-1", url: "https://example.com/" },
+  target: {
+    context: ABSENT,
+    href: ABSENT,
+    name: "Submit",
+    ref: "e:0:0.1",
+    role: "button",
+  },
+} as const satisfies BrowserControlCommand;
+const clickAs = (toolCallId: string): ScriptedTurn => ({
+  arguments: JSON.stringify(CLICK_COMMAND),
+  toolCallId,
   toolName: BROWSER_CONTROL_TOOL_NAME,
   type: "tool-call",
-};
+});
 
 /** The call by that id as `messages` show it, a sub-agent's calls included. */
 const callIn = (messages: WebChatClient["messages"], toolCallId: string) =>
@@ -226,10 +230,16 @@ const answerStep = async (
 const askUntilStep = async (
   harness: ChatHarness,
   threadId: SafeId<"chatThread">,
+  approvals: DesktopRunnerApprovalMode = "ask",
 ) => {
-  const client = await harness.openWebClient(threadId);
+  const client = await harness.openWebClient(threadId, {
+    context: {
+      getActiveSkill: () => undefined,
+      getRunTarget: () => ({ approvals, kind: CHAT_RUN_TARGET_KIND.cloud }),
+    },
+  });
   harness.script(threadId, [BROWSE]);
-  harness.scriptBrowsing(threadId, [CLICK]);
+  harness.scriptBrowsing(threadId, [clickAs(STEP_CALL)]);
   await client.sendUserMessage(Bun.randomUUIDv7(), "What is the fee?");
   await harness.expectSoundWebClient({ client, threadId });
   return client;
@@ -316,7 +326,9 @@ describe("a turn that browses", () => {
           harness.script(threadId, [answerOf("I could not send the form.")]);
           expect(
             await answerStep(harness, threadId, { approved: true }),
-          ).toEqual({ type: "completed" });
+          ).toEqual({
+            type: "completed",
+          });
         }
 
         const page = await harness.openWebClient(threadId);
@@ -391,6 +403,98 @@ test("a consult is offered no tool, and the next turn is", async () => {
     await client.sendUserMessage(Bun.randomUUIDv7(), "Look it up");
     await expectSoundWithOtherRequests(harness, { client, threadId });
     client.dispose();
+  });
+});
+
+/** Runs `run` on a page whose browser has the extension: every command it
+ *  gets reads the page it leaves. */
+const withExtension = async (
+  run: (commands: readonly BrowserControlCommand[]) => Promise<void>,
+) => {
+  let reads = 0;
+  const { commands, disconnect } = await connectWebExtension(() => {
+    reads += 1;
+    return pageResult(`poplatky-${reads}`);
+  });
+  try {
+    await run(commands);
+  } finally {
+    disconnect();
+  }
+};
+
+describe("a browser step on the page that shows it", () => {
+  // The card asks the member, or answers by the level itself; either answer
+  // goes the same way. Plan lets the step through to the page, which says
+  // that it does not run it.
+  test.each([
+    { approvals: "ask", approved: true, runs: true },
+    { approvals: "ask", approved: false, runs: false },
+    { approvals: "auto", approved: true, runs: true },
+    { approvals: "plan", approved: true, runs: false },
+  ] as const)(
+    "is answered there ($approvals, approved: $approved)",
+    async ({ approvals, approved, runs }) => {
+      await withExtension(async (commands) => {
+        await withChat(async ({ harness, threadId }) => {
+          const page = await askUntilStep(harness, threadId, approvals);
+          harness.scriptBrowsing(threadId, [answerOf(FEE)]);
+          harness.script(threadId, [answerOf("The court asks for a fee.")]);
+          await page.approve(STEP_CALL, approved);
+
+          await harness.expectSoundWebClient({ client: page, threadId });
+          expect(commands).toEqual(runs ? [CLICK_COMMAND] : []);
+          expect(callIn(page.messages, STEP_CALL)).toMatchObject([
+            { approved, state: approved ? "complete" : "error" },
+          ]);
+          const { metadata } = await harness.lastAssistant(threadId);
+          expect(metadata?.turnOutcome).toEqual({ type: "completed" });
+          page.dispose();
+        });
+      });
+    },
+  );
+});
+
+test("a chat whose earlier page read is stored shortened opens, goes on and is answered", async () => {
+  await withExtension(async (commands) => {
+    await withChat(async ({ harness, threadId }) => {
+      const page = await askUntilStep(harness, threadId);
+      harness.scriptBrowsing(threadId, [clickAs("call-second-step")]);
+      await page.approve(STEP_CALL, true);
+      harness.scriptBrowsing(threadId, [answerOf(FEE)]);
+      harness.script(threadId, [answerOf("The court asks for a fee.")]);
+      await page.approve("call-second-step", true);
+      await harness.expectSoundWebClient({ client: page, threadId });
+      page.dispose();
+
+      const { parts } = await harness.lastAssistant(threadId);
+      const outputs = partsAtAnyDepth(parts).flatMap((part): unknown[] =>
+        part.type === "tool-call" && part.name === BROWSER_CONTROL_TOOL_NAME
+          ? [part.output]
+          : [],
+      );
+      // The run returned its answer, so no page read stays whole.
+      expect(outputs).toMatchObject([
+        { status: "superseded" },
+        { status: "superseded" },
+      ]);
+
+      const reopened = await harness.openWebClient(threadId);
+      harness.script(threadId, [
+        { ...BROWSE, toolCallId: "call-browse-again" },
+      ]);
+      harness.scriptBrowsing(threadId, [clickAs("call-third-step")]);
+      await reopened.sendUserMessage(Bun.randomUUIDv7(), "And the deadline?");
+      harness.scriptBrowsing(threadId, [answerOf("It is 15 days.")]);
+      harness.script(threadId, [answerOf("You have 15 days.")]);
+      await reopened.approve("call-third-step", true);
+      await harness.expectSoundWebClient({ client: reopened, threadId });
+      expect(commands).toHaveLength(3);
+      const { metadata } = await harness.lastAssistant(threadId);
+      expect(metadata?.turnOutcome).toEqual({ type: "completed" });
+      reopened.dispose();
+    });
   });
 });
 
