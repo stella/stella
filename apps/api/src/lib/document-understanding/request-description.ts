@@ -8,7 +8,17 @@
  * then waits for nothing, so a failing file is not retried on every request.
  */
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { documentProcessingRuns } from "@/api/db/schema";
 import type { DocumentProcessingStatus } from "@/api/db/schema";
@@ -281,9 +291,10 @@ type ReleaseNextDescriptionRunOptions = {
 };
 
 /**
- * Make the member's longest waiting description due now that a place on their
+ * Make the member's newest waiting description due now that a place on their
  * computer is free, and return it to be handed to the queue; null when none
- * waits.
+ * waits. The newest first, because someone waits for its answer; an older one
+ * still comes due at its own time.
  */
 export const releaseNextDescriptionRun = async ({
   database,
@@ -307,7 +318,7 @@ export const releaseNextDescriptionRun = async ({
     .from(documentProcessingRuns)
     .where(waiting)
     .orderBy(
-      asc(documentProcessingRuns.createdAt),
+      desc(documentProcessingRuns.createdAt),
       asc(documentProcessingRuns.id),
     )
     .limit(1);

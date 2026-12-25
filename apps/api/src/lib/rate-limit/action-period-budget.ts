@@ -205,6 +205,15 @@ if KEYS[3] then
 end
 `;
 
+// Gives a phase's action back to its count; a phase already given back, or one
+// whose period ended, changes nothing. KEYS[1] is the period hash.
+export const RETURN_PERIOD_SCRIPT = `
+if redis.call("HDEL", KEYS[1], ARGV[1]) == 1 then
+  redis.call("HINCRBY", KEYS[1], "count", -1)
+end
+return 1
+`;
+
 // Checked when admitting a new phase, never while renewing already-admitted work.
 export const ACTION_SERVICE_DEADLINE_EXPIRED = -4;
 export const ACTION_SERVICE_DEADLINE_SCRIPT = `

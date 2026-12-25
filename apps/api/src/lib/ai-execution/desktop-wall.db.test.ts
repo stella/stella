@@ -134,8 +134,11 @@ import { readDocumentUnderstandingRecords } from "@/api/lib/document-understandi
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
+import { RETURN_PERIOD_SCRIPT } from "@/api/lib/rate-limit/action-period-budget";
+import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -901,6 +904,7 @@ const forgetDescription = async () => {
 const descriptionDependencies = (
   deps: ProofCompletionDeps,
   signal: AbortSignal,
+  overrides: Partial<DescriptionRunDependencies> = {},
 ): DescriptionRunDependencies => ({
   createAdmitter: () => async (work) =>
     await Result.tryPromise({
@@ -928,16 +932,60 @@ const descriptionDependencies = (
   placeDeps: deps,
   recordDescription: recordDocumentDescription,
   rlsDatabase: applicationRoleDatabase(testDb),
+  ...overrides,
 });
+
+/**
+ * The real admission of a description, over a store that keeps the period
+ * count as the scripts do; `action-period-budget.valkey.test.ts` runs them.
+ */
+const countedActions = () => {
+  const phases = new Set<string>();
+  let drawn = 0;
+  const redis = {
+    send: async (_command: string, args: string[]): Promise<unknown> => {
+      const phase = args.at(-1) ?? "";
+      if (args.at(0) === RETURN_PERIOD_SCRIPT) {
+        phases.delete(phase);
+      } else if (args.at(1) === "3") {
+        drawn += 1;
+        phases.add(phase);
+      }
+      return await Promise.resolve(1);
+    },
+  };
+  const createAdmitter: DescriptionRunDependencies["createAdmitter"] = (
+    options,
+  ) =>
+    createModelActionAdmitter({
+      ...options,
+      admit: async (admission) =>
+        await withActionAdmission({
+          ...admission,
+          enabled: true,
+          serviceBudgetsEnabled: false,
+          policy: {
+            organizationConcurrency: 20,
+            userConcurrency: 20,
+            leaseMs: 120_000,
+          },
+          periodPolicy: { periodMs: DAY_MS, limit: 100 },
+          costRecorder: null,
+          redis,
+        }),
+    });
+  return { createAdmitter, counted: () => phases.size, drawn: () => drawn };
+};
 
 /** One description run of `entityA1`'s file, asked for by the member. */
 const describeFile = async (
   deps: ProofCompletionDeps,
   signal: AbortSignal = new AbortController().signal,
+  overrides: Partial<DescriptionRunDependencies> = {},
 ) =>
   await executeDescriptionRun({
     database: asTestRaw<RootDatabase>(testDb),
-    dependencies: descriptionDependencies(deps, signal),
+    dependencies: descriptionDependencies(deps, signal, overrides),
     run: {
       entityId: ids.entityA1,
       entityVersionId: ids.entityVersionA1,
@@ -2605,6 +2653,80 @@ describe("an action a member waits for, answered from text", () => {
       await dropRuns(await computer.runs());
     });
   }
+
+  test("documents.describe: a run that found the computer full gives its action back, and draws one when it runs", async () => {
+    withoutKey();
+    await setPolicy("preferred");
+    organization.status = ORG_AI_CONFIG_STATUS.ownKeyRequired;
+    const runBell = createLocalRunBell();
+    const bell = createComputerBell();
+    const binding = await connectComputer();
+    const computer = serveComputer(
+      binding,
+      {
+        type: "answer",
+        text: OWNED_KIND_ANSWERS["documents.describe"]("A lease."),
+      },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const actions = countedActions();
+    // Every run passed its first look at the computer before any starts.
+    const together = (count: number): ProofCompletionDeps => {
+      const all = Promise.withResolvers<undefined>();
+      let arrived = 0;
+      return (safeDb) => {
+        const base = deps(safeDb);
+        return {
+          ...base,
+          control: {
+            ...base.control,
+            startCompletionRun: async (run) => {
+              arrived += 1;
+              if (arrived === count) {
+                all.resolve(undefined);
+              }
+              await all.promise;
+              return await base.control.startCompletionRun(run);
+            },
+          },
+        };
+      };
+    };
+    const describeAtOnce = async (count: number) => {
+      await forgetDescription();
+      const atOnce = together(count);
+      const outcomes = await Promise.all(
+        Array.from({ length: count }, async () =>
+          (
+            await describeFile(atOnce, undefined, {
+              createAdmitter: actions.createAdmitter,
+            })
+          ).unwrap("The description run settles"),
+        ),
+      );
+      return outcomes.map(({ type }) => type).toSorted();
+    };
+    try {
+      expect(await describeAtOnce(4)).toEqual([
+        "computer_busy",
+        "computer_busy",
+        "described",
+        "described",
+      ]);
+      expect(actions.drawn()).toBe(4);
+      expect(actions.counted()).toBe(2);
+      // The two that waited are claimed again.
+      expect(await describeAtOnce(2)).toEqual(["described", "described"]);
+      expect(actions.counted()).toBe(4);
+      expect(cloud.dispatches).toBe(0);
+    } finally {
+      organization.status = ORG_AI_CONFIG_STATUS.ok;
+      await computer.stop();
+      await disconnect(binding.desktopId);
+    }
+  });
 
   test("entities.suggest-placements: the computer is chosen before any description is asked for", async () => {
     testState.setConfig("USE_MOCK_AI", true);

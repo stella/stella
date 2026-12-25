@@ -310,6 +310,10 @@ const unreadDescription = (textChars: number): DocumentDescription => ({
   execution: null,
 });
 
+/** Another run took the last place on the member's computer. */
+const isComputerBusy = (error: unknown): boolean =>
+  error instanceof ActionUnavailableError && error.reason.type === "busy";
+
 export const executeDescriptionRun = async ({
   database,
   dependencies = DEFAULT_DEPENDENCIES,
@@ -428,6 +432,8 @@ export const executeDescriptionRun = async ({
     userId,
     organizationStateDb: writeDb,
     actionKind: "documents.describe",
+    // The run asks again later and draws its action then.
+    notStarted: isComputerBusy,
   })(
     async ({ admission }) =>
       await dependencies.describe(
@@ -489,11 +495,7 @@ export const executeDescriptionRun = async ({
     if (ActionAdmissionError.is(error) && error.reason === "feature_disabled") {
       return Result.ok({ type: "switched_off" });
     }
-    // Another run took the last place since the check above.
-    if (
-      error instanceof ActionUnavailableError &&
-      error.reason.type === "busy"
-    ) {
+    if (isComputerBusy(error)) {
       return Result.ok({ type: "computer_busy" });
     }
     // Any other refusal or a failed generation fails the attempt, which

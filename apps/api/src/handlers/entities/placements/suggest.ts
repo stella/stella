@@ -900,9 +900,9 @@ const config = {
     "and entities.rename. With suggestMatter it also proposes a matter name " +
     "and the client's name and type, read from the documents, for turning " +
     "a personal matter into a client matter. It requests a description, as " +
-    "the caller, of each eligible file that lacks one, on the caller's own " +
-    "computer or as one metered AI action each, and waits briefly for them; " +
-    "coverage says which files were judged by name alone.",
+    "the caller, of each eligible file that lacks one, and waits briefly for " +
+    "them: each is one AI action, on the caller's own computer or in the " +
+    "cloud. coverage says which files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

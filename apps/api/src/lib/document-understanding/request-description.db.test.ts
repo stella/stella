@@ -264,6 +264,29 @@ describe("a member's description that waits for their computer", () => {
     expect(await release(ids.userA1)).toBeNull();
   });
 
+  test("the newest request goes first, and an older one still comes due at its own time", async () => {
+    const waiting = { errorCode: COMPUTER_BUSY_CODE, nextAttemptAt: LATER };
+    const older = await insertedRun(requestOf("A"));
+    await setRun(older, {
+      ...waiting,
+      createdAt: new Date(NOW.getTime() - 120_000),
+    });
+    const newer = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      ...requestOf("A"),
+      ...waiting,
+      id: newer,
+      kind: "description",
+      processorVersion: DOCUMENT_DESCRIPTION_VERSION + 1,
+      requestSource: "manual",
+      createdAt: NOW,
+    });
+    expect(await release(ids.userA1)).toBe(newer);
+    expect((await storedRun(older))?.nextAttemptAt).toEqual(LATER);
+    expect(await release(ids.userA1)).toBe(older);
+    expect(await release(ids.userA1)).toBeNull();
+  });
+
   test("one that waits for something else is not handed over", async () => {
     const runId = await insertedRun(requestOf("A"));
     await setRun(runId, { errorCode: "text_pending", nextAttemptAt: LATER });
