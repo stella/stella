@@ -250,9 +250,9 @@ describe.skipIf(!runPostgresTests)("version writes and the projection", () => {
               userId,
             );
             const counting: ScopedDb = async (run) =>
-              await scopedDb(run).catch(async (error: unknown) => {
+              await scopedDb(run).catch((error: unknown) => {
                 refused.push(error);
-                return await Promise.reject(error);
+                throw error;
               });
             const noted = Promise.allSettled([
               writer === "word count"
