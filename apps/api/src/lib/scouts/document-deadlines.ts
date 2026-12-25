@@ -495,6 +495,9 @@ const settleRun = async ({
     .where(currentClaimWhere(run, new Date()));
 };
 
+/** A run left settled, or the failure its queue job reports. */
+type SettledObservation = Result<void, DocumentDeadlineScoutError>;
+
 type RejectDeadlineObservationOptions = {
   db: DeadlineScoutDb;
   run: ClaimedRun;
@@ -505,7 +508,7 @@ const rejectDeadlineObservation = async ({
   db,
   run,
   error,
-}: RejectDeadlineObservationOptions): Promise<never> => {
+}: RejectDeadlineObservationOptions): Promise<SettledObservation> => {
   await settleRun({
     db,
     run,
@@ -514,11 +517,13 @@ const rejectDeadlineObservation = async ({
       status: deadlineScoutFailureStatus(run.deadlineScoutAttemptCount, error),
     },
   });
-  throw new DocumentDeadlineScoutError({
-    code: DEADLINE_SCOUT_ERROR_CODE.OBSERVATION_FAILED,
-    message: "Document deadline observation failed",
-    cause: error,
-  });
+  return Result.err(
+    new DocumentDeadlineScoutError({
+      code: DEADLINE_SCOUT_ERROR_CODE.OBSERVATION_FAILED,
+      message: "Document deadline observation failed",
+      cause: error,
+    }),
+  );
 };
 
 type SkipDeadlineScanOptions = {
@@ -551,7 +556,7 @@ const settleFailedObservation = async ({
   run,
   admission,
   error,
-}: SettleFailedObservationOptions): Promise<void> => {
+}: SettleFailedObservationOptions): Promise<SettledObservation> => {
   switch (admission.type) {
     case "period_exhausted":
       await skipDeadlineScan({
@@ -560,7 +565,7 @@ const settleFailedObservation = async ({
         runId: run.id,
         skippedUntil: admission.skippedUntil,
       });
-      return;
+      return Result.ok(undefined);
     case "admitted":
       return await rejectDeadlineObservation({ db, run, error });
     default:
@@ -579,7 +584,7 @@ const settleStoredRun = async ({
   db,
   run,
   verdict,
-}: SettleStoredRunOptions): Promise<void> => {
+}: SettleStoredRunOptions): Promise<SettledObservation> => {
   switch (verdict) {
     case "accepted":
       await settleRun({
@@ -587,7 +592,7 @@ const settleStoredRun = async ({
         run,
         settlement: { errorCode: null, status: "succeeded" },
       });
-      return;
+      return Result.ok(undefined);
     case "not_permitted":
       await settleRun({
         db,
@@ -597,7 +602,7 @@ const settleStoredRun = async ({
           status: "cancelled",
         },
       });
-      return;
+      return Result.ok(undefined);
     case "source_superseded":
       await settleRun({
         db,
@@ -607,15 +612,17 @@ const settleStoredRun = async ({
           status: "cancelled",
         },
       });
-      return;
+      return Result.ok(undefined);
     case "claim_lost":
       // Whoever holds the claim now settles the run; this worker's result is
       // discarded, which the queue's failure capture records.
-      throw new DocumentDeadlineScoutError({
-        code: DEADLINE_SCOUT_ERROR_CODE.CLAIM_LOST,
-        message: "Document deadline claim ended before its result was stored",
-        cause: undefined,
-      });
+      return Result.err(
+        new DocumentDeadlineScoutError({
+          code: DEADLINE_SCOUT_ERROR_CODE.CLAIM_LOST,
+          message: "Document deadline claim ended before its result was stored",
+          cause: undefined,
+        }),
+      );
     default:
       verdict satisfies never;
       return panic("Unhandled deadline store verdict");
@@ -777,15 +784,16 @@ export const runDocumentDeadlineScout = async ({
     }),
   );
 
-  if (Result.isError(observed)) {
-    await settleFailedObservation({
-      db,
-      run,
-      admission: scan.admission,
-      error: observed.error,
-    });
-    return;
+  const settled = Result.isError(observed)
+    ? await settleFailedObservation({
+        db,
+        run,
+        admission: scan.admission,
+        error: observed.error,
+      })
+    : await settleStoredRun({ db, run, verdict: verdict() });
+  if (Result.isError(settled)) {
+    // The queue records a failed job only from a rejection.
+    throw settled.error;
   }
-
-  await settleStoredRun({ db, run, verdict: verdict() });
 };

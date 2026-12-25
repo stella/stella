@@ -310,7 +310,9 @@ describe("a deadline stated in a processed document", () => {
           .set({ deadlineScoutClaimedAt: sql`now() + interval '1 second'` })
           .where(eq(documentProcessingRuns.id, runId)),
     });
-    expect(outcome.isErr()).toBe(true);
+    expect(outcome).toMatchObject({
+      error: { cause: { code: "claim_lost" } },
+    });
     expect(await settledAs(runId)).toEqual({
       errorCode: null,
       status: "running",
