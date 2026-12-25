@@ -59,10 +59,7 @@ globalThis.fetch = Object.assign(
         entityVersionId: ENTITY_VERSION_ID,
       });
     }
-    if (
-      url.includes("/playbooks") ||
-      url.includes("/document-reviews/sources")
-    ) {
+    if (url.includes("/playbooks")) {
       return Response.json({ items: [], nextCursor: null });
     }
     const partLink = PART_LINK.exec(url);
