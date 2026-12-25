@@ -71,7 +71,7 @@ export const emailArea = {
     },
     // The link names the person and the kind of email; no session is involved.
     unsubscribe: {
-      pattern: /^POST \/v1\/public\/email-unsubscribe\/[^/]+$/u,
+      pattern: /^POST \/public\/email-unsubscribe\/[^/]+$/u,
       domain: null,
     },
   },
