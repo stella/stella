@@ -6,6 +6,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import {
   linkClauseBodySchema,
   linkClauseHandler,
@@ -18,6 +19,7 @@ const linkTemplateClauseParamsSchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay" },
   description:
     "Link a clause from the library into a template, optionally pinning one " +
     "of its variants and naming the clause slot it fills. The link records " +
@@ -59,6 +61,7 @@ const linkTemplateClause = createSafeRootHandler(
     );
     return Result.ok(result);
   },
+  { authorize: authorizeOrganizationReplay },
 );
 
 export default linkTemplateClause;

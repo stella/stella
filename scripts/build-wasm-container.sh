@@ -11,7 +11,7 @@ set -euo pipefail
 # Official images pinned by digest. The Rust tag must match
 # rust-toolchain.toml and the Bun tag the root packageManager; both are checked
 # below. bun formats the generated glue as the last build step.
-readonly rust_image="docker.io/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85"
+readonly rust_image="docker.io/library/rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d"
 readonly bun_image="docker.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d"
 readonly platform="linux/amd64"
 

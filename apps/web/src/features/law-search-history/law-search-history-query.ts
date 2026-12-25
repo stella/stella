@@ -10,6 +10,7 @@ import { useMatch } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { SafeId } from "@stll/api-contract/safe-id";
 import {
   searchHistoryEntryMatch,
@@ -36,6 +37,8 @@ import {
 } from "@/lib/law-search-history/law-search-history.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceQuery } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type HistoryInput = Parameters<(typeof api)["search-history"]["post"]>[0];
 type SearchRecordInput = Extract<HistoryInput, { kind: "search" }>;
@@ -136,32 +139,36 @@ const localLawHistoryImportOptions = (
   queryClient: QueryClient,
 ) => {
   const scope = resolveLawHistoryOwner(keyScope);
-  return queryOptions({
-    queryKey: lawHistoryKeys.import(scope ?? keyScope),
-    enabled: scope !== null,
-    retry: shouldRetryAPIRequest,
-    staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      if (scope === null) {
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: lawHistoryKeys.import(scope ?? keyScope),
+      enabled: scope !== null,
+      retry: shouldRetryAPIRequest,
+      staleTime: Infinity,
+      queryFn: async ({ signal }) => {
+        if (scope === null) {
+          return null;
+        }
+        await importLocalLawHistory({
+          scope: { userId: scope.userId, organizationId: scope.organizationId },
+          signal,
+          isCurrentScope: () => {
+            const current = queryClient.getQueryData(sessionOptions.queryKey);
+            return (
+              current?.user.id === scope.userId &&
+              current.session.activeOrganizationId === scope.organizationId
+            );
+          },
+        });
+        await queryClient.invalidateQueries({
+          queryKey: lawHistoryKeys.lists(scope),
+        });
         return null;
-      }
-      await importLocalLawHistory({
-        scope: { userId: scope.userId, organizationId: scope.organizationId },
-        signal,
-        isCurrentScope: () => {
-          const current = queryClient.getQueryData(sessionOptions.queryKey);
-          return (
-            current?.user.id === scope.userId &&
-            current.session.activeOrganizationId === scope.organizationId
-          );
-        },
-      });
-      await queryClient.invalidateQueries({
-        queryKey: lawHistoryKeys.lists(scope),
-      });
-      return null;
-    },
-  });
+      },
+    }),
+    // Hands the entries this browser kept to the account, once.
+    { type: "independent" },
+  );
 };
 
 type HistoryWrite = { scope: LawHistoryOwner } & (
@@ -302,7 +309,12 @@ const useLawHistoryState = ({ filter, country }: LawHistoryList) => {
   );
   const importView = queryView(importQuery);
   useQueryViewError(importView, "useLawHistory:query-2");
-  const query = useQuery({
+  const query = useResourceQuery({
+    // The person's own list. The page keeps it current after each entry.
+    resourceReads: {
+      resources: [RESOURCE_TYPE.USER],
+      scope: { type: "user", userId: userId ?? "" },
+    },
     queryKey: lawHistoryKeys.list({
       scope: scope ?? keyScope,
       filter,

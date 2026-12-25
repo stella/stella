@@ -63,7 +63,7 @@ import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import {
   applyChatModelChange,
   localRunnersOptions,
-  removeUnshownDraftStarts,
+  refreshUnshownChatStarts,
 } from "@/features/chat/queries";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import {
@@ -623,9 +623,14 @@ export const useChatComposerModels = ({
       return created;
     })();
   thread.queryKey = queryKey;
-  thread.start = startAsRead({ read: stored, runOn, start: thread.start });
+  const start = startAsRead({ read: stored, runOn, start: thread.start });
+  // A read from before something it depends on changed is on its way again:
+  // it is shown until then, and the new one decides.
+  if (queryClient.getQueryState(queryKey)?.isInvalidated !== true) {
+    thread.start = start;
+  }
   const anonymized = useChatAnonymized(threadRef);
-  const passedOver = passedOverComputer(thread.start);
+  const passedOver = passedOverComputer(start);
   const runnersView = queryView(
     useQuery({
       ...localRunnersOptions(activeOrganizationId),
@@ -641,16 +646,16 @@ export const useChatComposerModels = ({
     desired ??
     (stored === undefined
       ? undefined
-      : choiceOf(stored, { start: thread.start, anonymized }));
+      : choiceOf(stored, { start, anonymized }));
   // Before the first read the row shows no place, with its menus and model
   // chip pending, and a send waits for that read (`awaitRunTarget`).
   const choiceTarget = useEffectiveRunTarget(
     activeOrganizationId,
     runOn === "choice"
-      ? targetOf({ owner, start: thread.start, anonymized }, stored)
+      ? targetOf({ owner, start, anonymized }, stored)
       : undefined,
   );
-  const placeOfChoice = isPlaceRead({ desired, start: thread.start, stored })
+  const placeOfChoice = isPlaceRead({ desired, start, stored })
     ? choiceTarget
     : null;
   const runTarget = runOn === "choice" ? placeOfChoice : CHAT_CLOUD_RUN_TARGET;
@@ -740,9 +745,12 @@ export const useChatComposerModels = ({
     });
     if (update !== null) {
       detached(rememberLastRunOn(update), "chat-composer.remember-run-on");
-      // A draft read before this pick, and shown by no composer
+      // A new chat read before this pick, and shown by no composer
       // now, starts from it when it is opened again.
-      removeUnshownDraftStarts(queryClient, activeOrganizationId);
+      detached(
+        refreshUnshownChatStarts(queryClient, activeOrganizationId),
+        "chat-composer.refresh-starts",
+      );
     }
     // Picking the member's computer while none is connected
     // opens stella desktop now, so it is ready by the send.

@@ -40,8 +40,10 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
     preconnect: originalFetch.preconnect,
   });
 
-  const { documentReviewPartiesOptions } =
-    await import("./document-review-queries");
+  const {
+    documentReviewCachedPartiesOptions,
+    documentReviewPartiesDetectOptions,
+  } = await import("./document-review-queries");
   const queryClient = new QueryClient();
   const target = {
     workspaceId: "matter",
@@ -50,7 +52,7 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
   };
 
   const cachedAnswer = await queryClient.query(
-    documentReviewPartiesOptions(target, "cached"),
+    documentReviewCachedPartiesOptions(target),
   );
   expect(cachedAnswer.type).toBe("not-detected");
   expect(requestBodies).toEqual([
@@ -61,13 +63,15 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
   ]);
 
   const detectedAnswer = await queryClient.query(
-    documentReviewPartiesOptions(target, "detect"),
+    documentReviewPartiesDetectOptions(target, queryClient),
   );
   expect(detectedAnswer.type).toBe("cached");
   expect(
     detectedAnswer.type === "cached" ? detectedAnswer.parties : [],
   ).toEqual([{ role: "Buyer", name: "Buyer Ltd." }]);
-  await queryClient.query(documentReviewPartiesOptions(target, "detect"));
+  await queryClient.query(
+    documentReviewPartiesDetectOptions(target, queryClient),
+  );
 
   expect(requestBodies).toHaveLength(2);
   expect(requestBodies.at(1)).toEqual({
@@ -78,9 +82,9 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
 
   const failedDetection = await rejectionOf(
     queryClient.query(
-      documentReviewPartiesOptions(
+      documentReviewPartiesDetectOptions(
         { ...target, entityId: "document-with-error" },
-        "detect",
+        queryClient,
       ),
     ),
   );
@@ -117,8 +121,10 @@ test("the launcher reuses a positive cached read and still detects after not-det
     preconnect: originalFetch.preconnect,
   });
 
-  const { documentReviewPartiesDetectOptions, documentReviewPartiesOptions } =
-    await import("./document-review-queries");
+  const {
+    documentReviewCachedPartiesOptions,
+    documentReviewPartiesDetectOptions,
+  } = await import("./document-review-queries");
   const queryClient = new QueryClient();
   const positive = {
     workspaceId: "matter",
@@ -127,8 +133,8 @@ test("the launcher reuses a positive cached read and still detects after not-det
   };
   const negative = { ...positive, entityId: "fresh-doc" };
 
-  await queryClient.query(documentReviewPartiesOptions(positive, "cached"));
-  await queryClient.query(documentReviewPartiesOptions(negative, "cached"));
+  await queryClient.query(documentReviewCachedPartiesOptions(positive));
+  await queryClient.query(documentReviewCachedPartiesOptions(negative));
   expect(requestBodies).toHaveLength(2);
 
   const reused = await queryClient.query(
@@ -162,12 +168,12 @@ test("returning to a detection left running shows its answer", async () => {
   globalThis.fetch = Object.assign(fetchMock, {
     preconnect: originalFetch.preconnect,
   });
-  const { documentReviewPartiesOptions } =
+  const { documentReviewPartiesDetectOptions } =
     await import("./document-review-queries");
   const queryClient = new QueryClient();
-  const detection = documentReviewPartiesOptions(
+  const detection = documentReviewPartiesDetectOptions(
     { workspaceId: "matter", entityId: "left-doc", fileFieldId: "file" },
-    "detect",
+    queryClient,
   );
 
   const leave = new QueryObserver(queryClient, detection).subscribe(

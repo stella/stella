@@ -728,6 +728,33 @@ test("a new chat keeps its start until its first send, whatever a later read wou
   expect(result.current.getRunTarget()).toEqual(CODEX);
 });
 
+test("a new chat opened on a read from before its settings changed starts where the new read says", async () => {
+  serve({ computers: codexReady });
+  const { result, queryClient, queryKey } = renderNewChat(
+    startsOn(CODEX, "available"),
+  );
+  // Before the first render that holds it, the read is out of date.
+  const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
+    if (query.state.data !== undefined && !query.state.isInvalidated) {
+      unsubscribe();
+      query.invalidate();
+    }
+  });
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
+
+  act(() => {
+    queryClient.setQueryData(queryKey, startsOn(IN_CLOUD, "available"));
+  });
+  await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
+  expect(result.current.getRunTarget()).toEqual(IN_CLOUD);
+
+  // Read anew, it stands as any start does.
+  act(() => {
+    queryClient.setQueryData(queryKey, startsOn(CODEX, "available"));
+  });
+  expect(result.current.runTarget).toEqual(IN_CLOUD);
+});
+
 const CODEX_HIGH: ChatLocalRunTarget = { ...CODEX, reasoningEffort: "high" };
 
 test("a new chat whose remembered computer is offline starts in the cloud and says why", async () => {

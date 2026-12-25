@@ -14,8 +14,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 const previousFetch = globalThis.fetch;
 
 const { waitFor } = await import("@testing-library/react");
-const { QueryClient } = await import("@tanstack/react-query");
-const { chatDraftMetaOptions, chatThreadOptions } =
+const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
+const { chatDraftMetaOptions, chatThreadOptions, refreshUnshownChatStarts } =
   await import("@/features/chat/queries");
 const { browserStorage } = await import("@/lib/account/browser-storage");
 const { assignUserStorage, userStorageKey } =
@@ -136,6 +136,63 @@ test("a chat with a place of its own waits for no choice", async () => {
   await openThread(organization);
   expect(asked).toEqual(["read"]);
   expect(remembered()).toContain(organization);
+});
+
+test("a pick has every unopened new chat ask again where it starts, and no other", async () => {
+  const organization = Bun.randomUUIDv7();
+  const otherOrganization = Bun.randomUUIDv7();
+  const client = new QueryClient();
+  const open = async (activeOrganizationId: string) => {
+    const options = chatThreadOptions({
+      activeOrganizationId,
+      context: { allowMissingThread: true },
+      key: { scope: "global", threadId: createChatThreadId() },
+    });
+    await client.query(options);
+    return { options, state: () => client.getQueryState(options.queryKey) };
+  };
+  serve();
+  const [unopened, shown, elsewhere] = [
+    await open(organization),
+    await open(organization),
+    await open(otherOrganization),
+  ];
+  serve({ runTargetSource: "chat" });
+  const stored = await open(organization);
+  const hide = new QueryObserver(client, {
+    ...shown.options,
+    enabled: false,
+  }).subscribe(() => undefined);
+
+  await refreshUnshownChatStarts(client, organization);
+
+  expect(
+    [unopened, shown, elsewhere, stored].map(
+      ({ state }) => state()?.isInvalidated,
+    ),
+  ).toEqual([true, false, false, false]);
+  hide();
+});
+
+test("a draft opened again asks again where it starts", async () => {
+  const organization = Bun.randomUUIDv7();
+  const client = new QueryClient();
+  const options = chatDraftMetaOptions({
+    activeOrganizationId: organization,
+    threadRef: { scope: "global", threadId: createChatThreadId() },
+  });
+  const asked = serve();
+  for (const reads of [1, 2]) {
+    const close = new QueryObserver(client, options).subscribe(() => undefined);
+    await waitFor(() =>
+      expect(client.getQueryData(options.queryKey)).toBeDefined(),
+    );
+    expect(asked).toHaveLength(reads);
+    close();
+    await waitFor(() =>
+      expect(client.getQueryData(options.queryKey)).toBeUndefined(),
+    );
+  }
 });
 
 test("each organization's choice is handed over by its own chat", async () => {

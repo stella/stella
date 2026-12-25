@@ -606,15 +606,6 @@ const PER_USER_THREAD_QUERY_SEGMENTS: ReadonlySet<unknown> = new Set([
   "tool-grants",
 ]);
 
-/** Whether a query key is a draft's metadata (`chatKeys.draftMeta`). */
-export const matchesChatDraftMetaKey = (
-  queryKey: readonly unknown[],
-  activeOrganizationId: string,
-): boolean =>
-  queryKey.at(0) === "chat" &&
-  queryKey.at(1) === activeOrganizationId &&
-  queryKey.at(-1) === "draftMeta";
-
 /**
  * Whether a query key is any server-read cache entry for `threadId` in
  * `activeOrganizationId`, across scopes (`global` / `workspace`) and all

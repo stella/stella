@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pushEach } from "@stll/collections";
@@ -30,6 +30,7 @@ import type {
   EntityOverlay,
   FileAnonymization,
 } from "@/lib/pdf/anonymization-types";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** How a finished run ended: its terms were committed, or there was no text
  *  to look for them in. */
@@ -117,52 +118,60 @@ export const useFileAnonymizationPipeline = ({
     entityId,
     enabled,
   });
-  useQuery({
-    enabled: enabled && pipelineStatus !== "error" && policy !== null,
-    queryFn:
-      policy === null
-        ? skipToken
-        : async ({ signal }) => {
-            const result = await runPipeline({
-              workspaceId,
-              fieldId,
-              policy,
-              signal,
-            });
-            if (signal.aborted) {
-              return "cancelled";
-            }
-            if (Result.isError(result)) {
-              captureQueryError(result.error, {
-                fingerprintKey: "useFileAnonymizationPipeline.queryFn:failure",
-                scope: {
-                  type: "handler",
-                  handlerId: "useFileAnonymizationPipeline.queryFn:failure",
-                },
-              });
-            }
-            return readQueryResult(result);
+  useQuery(
+    resourceQueryOptions(
+      queryOptions({
+        enabled: enabled && pipelineStatus !== "error" && policy !== null,
+        queryFn:
+          policy === null
+            ? skipToken
+            : async ({ signal }) => {
+                const result = await runPipeline({
+                  workspaceId,
+                  fieldId,
+                  policy,
+                  signal,
+                });
+                if (signal.aborted) {
+                  return "cancelled";
+                }
+                if (Result.isError(result)) {
+                  captureQueryError(result.error, {
+                    fingerprintKey:
+                      "useFileAnonymizationPipeline.queryFn:failure",
+                    scope: {
+                      type: "handler",
+                      handlerId: "useFileAnonymizationPipeline.queryFn:failure",
+                    },
+                  });
+                }
+                return readQueryResult(result);
+              },
+        queryKey: [
+          "file-anonymization",
+          {
+            fieldId,
+            entityId,
+            mimeType: normalizedMimeType,
+            retry,
+            workspaceId,
+            policy,
           },
-    queryKey: [
-      "file-anonymization",
-      {
-        fieldId,
-        entityId,
-        mimeType: normalizedMimeType,
-        retry,
-        workspaceId,
-        policy,
-      },
-    ],
-    // The cached outcome cannot restore the viewer's single overlay slot.
-    // Re-entering a policy must scan again, even if it succeeded before.
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retryOnMount: false,
-    retry: false,
-  });
+        ],
+        // The cached outcome cannot restore the viewer's single overlay slot.
+        // Re-entering a policy must scan again, even if it succeeded before.
+        staleTime: 0,
+        gcTime: 0,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        retryOnMount: false,
+        retry: false,
+      }),
+      // Runs the recognition model over the whole file; a new policy or a retry
+      // has a key of its own.
+      { type: "no-live-refresh" },
+    ),
+  );
 };
 
 const runPipelineAndCommit = async ({
