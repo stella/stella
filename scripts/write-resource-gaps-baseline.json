@@ -106,11 +106,6 @@
     "kind": "reason",
     "reason": "The timers.changed user event tells the owner's devices of the timer; the declaration announces its time entry."
   },
-  "createAdvanceInvoice missing time_entry POST /invoices/:/:/lines": {
-    "kind": "announced-before",
-    "announcedBy": "PUT /invoices/:",
-    "reason": "The line of an advance bills no time."
-  },
   "resolveSharepointConflict missing entity_version POST /sharepoint/links/:/:": {
     "kind": "other-kind",
     "of": "comparison",

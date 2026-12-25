@@ -10,7 +10,7 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDbError } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { BILLING_STATUS, expenses, timeEntries } from "@/api/db/schema";
-import { invoiceExpenseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { invoiceWorkRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
@@ -208,7 +208,7 @@ const createInvoiceLine = createSafeHandler(
     permissions: withBillingRead({ invoice: ["update"] }),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
-    realtime: invoiceExpenseRealtimeUpdates,
+    realtime: invoiceWorkRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",

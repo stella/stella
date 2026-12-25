@@ -203,12 +203,6 @@ export const invoiceNumberRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.NUMBER_SERIES,
 ]);
 
-/** An invoice line that bills an expense. */
-export const invoiceExpenseRealtimeUpdates = organizationResourceSetUpdates([
-  RESOURCE_TYPE.INVOICE,
-  RESOURCE_TYPE.EXPENSE,
-]);
-
 export const kanbanPlacementRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
   RESOURCE_TYPE.FIELD,
