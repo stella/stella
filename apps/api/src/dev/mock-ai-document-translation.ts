@@ -5,6 +5,8 @@
 
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import type {
   dispositionSchema,
   formattedTranslationSchema,
@@ -73,7 +75,7 @@ export const mockTranslatedRows = (
   const rows = request.slice(start + FORMATTED_ROWS.length);
   return {
     items: [...rows.matchAll(FORMATTED_ROW)].map(({ groups }) => ({
-      n: Number(groups?.["ordinal"]),
+      n: parseIntegerToken(groups?.["ordinal"]).unwrap(),
       spans: v
         .parse(inlineSchema, JSON.parse(groups?.["inline"] ?? "[]"))
         .flatMap((token) => (token.type === "text" ? [token] : []))

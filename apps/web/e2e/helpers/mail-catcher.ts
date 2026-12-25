@@ -16,17 +16,22 @@ const emailSchema = v.object({
   Attachments: v.array(v.unknown()),
 });
 
-const read = async (
+type ReadOptions<Schema extends v.GenericSchema> = {
+  path: string;
+  params?: Record<string, string>;
+  schema: Schema;
+};
+
+const read = async <Schema extends v.GenericSchema>(
   request: APIRequestContext,
-  path: string,
-  params: Record<string, string> = {},
+  { path, params = {}, schema }: ReadOptions<Schema>,
 ) => {
   const response = await request.get(`${MAIL_CATCHER_ORIGIN}/api/v1/${path}`, {
     params,
     timeout: API_REQUEST_TIMEOUT_MS,
   });
   expect(response.ok(), await response.text()).toBe(true);
-  return await response.json();
+  return v.parse(schema, await response.json());
 };
 
 /** Every email one address has received. */
@@ -34,13 +39,15 @@ export const readEmailsTo = async (
   request: APIRequestContext,
   address: string,
 ) => {
-  const { messages } = v.parse(
-    foundSchema,
-    await read(request, "search", { query: `to:"${address}"` }),
-  );
+  const { messages } = await read(request, {
+    path: "search",
+    params: { query: `to:"${address}"` },
+    schema: foundSchema,
+  });
   return await Promise.all(
-    messages.map(async ({ ID }) =>
-      v.parse(emailSchema, await read(request, `message/${ID}`)),
+    messages.map(
+      async ({ ID }) =>
+        await read(request, { path: `message/${ID}`, schema: emailSchema }),
     ),
   );
 };

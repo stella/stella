@@ -22,7 +22,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 const TEMPLATE = "Letter of authority";
 const CATEGORY = "Court letters";
 const SENTENCE = "Authority is given by";
-const CLIENT = "Birchwood Example Ltd";
+const CLIENT = "Birchwood Joinery Ltd";
 
 test(
   "a template written from nothing through a failed create is filed and fills a document",
