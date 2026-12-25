@@ -212,7 +212,9 @@ let prefillFails = false;
 /** Holds the reply to a save until the test lets it go. */
 let holdSave: Promise<null> | undefined;
 /** How the next saves are answered, in order; any later one succeeds. */
-const saveReplies: ("lost" | "gateway" | "in-progress" | "refused")[] = [];
+const saveReplies: (
+  "lost" | "gateway" | "unreadable" | "in-progress" | "refused"
+)[] = [];
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
 const requestKeys: (string | null)[] = [];
@@ -255,6 +257,10 @@ globalThis.fetch = Object.assign(
           throw new TypeError("Failed to fetch");
         case "gateway":
           return new Response("Bad gateway", { status: 502 });
+        case "unreadable":
+          return new Response("{", {
+            headers: { "Content-Type": "application/json" },
+          });
         case "in-progress":
           return Response.json(
             { code: IDEMPOTENCY_IN_PROGRESS_CODE, message: "Still running" },
@@ -960,9 +966,9 @@ test("after a lost reply the chosen work stays and is sent again as the same req
   expect(new Set(requestKeys).size).toBe(1);
 });
 
-test("after a gateway answer the chosen work stays and is sent again as the same request", async () => {
+const expectSameRequestAfter = async (reply: "gateway" | "unreadable") => {
   servedAfterSave = allBilledData;
-  saveReplies.push("gateway");
+  saveReplies.push(reply);
   await mount();
   await screen.findByRole("heading", { name: FIRST_NAME });
   await openIssueStep();
@@ -975,6 +981,14 @@ test("after a gateway answer the chosen work stays and is sent again as the same
   expect(new Set(requests.map((body) => JSON.stringify(body))).size).toBe(1);
   expect(requestKeys.at(0)).toBeTruthy();
   expect(new Set(requestKeys).size).toBe(1);
+};
+
+test("after a gateway answer the chosen work stays and is sent again as the same request", async () => {
+  await expectSameRequestAfter("gateway");
+});
+
+test("after an unreadable answer the chosen work stays and is sent again as the same request", async () => {
+  await expectSameRequestAfter("unreadable");
 });
 
 test("a refused invoice shows the work that is left", async () => {
@@ -1027,4 +1041,32 @@ test("another currency after a lost reply shows the client's current work", asyn
   expect(
     screen.queryByRole("combobox", { name: messages.common.currency }),
   ).toBeNull();
+});
+
+test("the same day chosen again after a lost reply keeps the chosen work", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("lost");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  const pickPeriodStart = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByLabelText(messages.billing.clientComposer.periodStart),
+      );
+    });
+    const day = await screen.findByRole("gridcell", { name: /12/u });
+    await act(async () => {
+      fireEvent.click(day);
+    });
+  };
+  await pickPeriodStart();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await pickPeriodStart();
+  await saveDraft(2);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  expect(new Set(requestKeys).size).toBe(1);
 });
