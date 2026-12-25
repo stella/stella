@@ -234,11 +234,11 @@ const TIMING = {
 const clock = { now: Date.now() };
 
 /** The real credential check over the test database. */
-const isKeyLive: DesktopKeyLiveness = async (key) =>
+const isKeyLive: DesktopKeyLiveness = async (key, at) =>
   // SAFETY: PGlite and Bun SQL expose the same Drizzle select API.
   await desktopKeyLiveness(
     asTestRaw<Parameters<typeof desktopKeyLiveness>[0]>(db),
-  )(key);
+  )(key, at);
 /** The real feature decision over the test database. */
 const isRunnerEnabled: RunnerFeatureAccess = async (account) =>
   await runnerFeatureAccess({
@@ -2259,6 +2259,28 @@ describe("runs whose access ended", () => {
     await kept.desktop.close();
   });
 
+  test("a sweep ends open runs once the credential's inactivity window ends", async () => {
+    const { account, credential } = await newMember();
+    const { desktop, runId } = await computerAtWork(account, credential);
+    const before = clock.now;
+    try {
+      // Past the credential's inactivity window, without revoking it.
+      clock.now += 365 * DAY_MS;
+      await first.gateway.sweep();
+      expect(await runState(runId, account)).toMatchObject({
+        state: "lost",
+        lostReason: "computer_unlinked",
+      });
+      await desktop.receive("run.cancel", ofRun(runId));
+      expect(await desktop.closed).toEqual({
+        code: DESKTOP_RUNNER_CLOSE.credentialRevoked.code,
+        reason: DESKTOP_RUNNER_CLOSE.credentialRevoked.reason,
+      });
+    } finally {
+      clock.now = before;
+    }
+  });
+
   test("a computer let go while agents were off connects again once they are back on, and is not told that another socket took over", async () => {
     const { account, credential } = await newMember();
     const { desktop, desktopId, runId } = await computerAtWork(
@@ -2651,10 +2673,15 @@ describe("what one run may store", () => {
     await desktop.close();
     await first.gateway.sweep();
     expect((await runState(runId))?.state).toBe("finished");
-    clock.now += DESKTOP_RUNNER_LIMITS.endedRunRetentionMs + 1;
-    await first.gateway.sweep();
-    expect(await runState(runId)).toBeNull();
-    expect(await storedSeqs(runId)).toEqual([]);
+    const before = clock.now;
+    try {
+      clock.now += DESKTOP_RUNNER_LIMITS.endedRunRetentionMs + 1;
+      await first.gateway.sweep();
+      expect(await runState(runId)).toBeNull();
+      expect(await storedSeqs(runId)).toEqual([]);
+    } finally {
+      clock.now = before;
+    }
   });
 });
 

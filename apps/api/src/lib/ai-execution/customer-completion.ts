@@ -258,15 +258,16 @@ const isOpenRun = ({ state }: RunView) =>
 
 /**
  * What the reason a lost run ended with says about the computer. A member who
- * turned their agents off, or unlinked the computer, reads that rather than
- * that the computer stopped answering.
+ * turned their agents off reads that rather than that the computer stopped
+ * answering; an unlinked computer reports `lost` so the copy stays true when
+ * another computer is still connected.
  */
 const LOST_RUN_GAP = {
   not_reached: { type: "not_reached" },
   computer_relinked: { type: "lost" },
   turned_off_by_member: { type: "feature_off" },
   access_removed: { type: "lost" },
-  computer_unlinked: { type: "not_connected" },
+  computer_unlinked: { type: "lost" },
 } as const satisfies Record<DesktopRunnerLostReason, ComputerGap>;
 
 /** Why a finished or refused run gave no answer; null while it may still. */

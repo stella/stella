@@ -364,7 +364,7 @@ const endedAccess = async ({
   binding,
   context,
 }: SessionState): Promise<DesktopRunnerClose | null> => {
-  if (!(await context.isKeyLive(binding))) {
+  if (!(await context.isKeyLive(binding, context.now()))) {
     return DESKTOP_RUNNER_CLOSE.credentialRevoked;
   }
   return (await context.isRunnerEnabled(binding))

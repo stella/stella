@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/desktop-runner/run-access.ts",
-  "delta": 1,
-  "reason": "endRunsWithoutAccess ends open runs per computer under the account capacity lock because each computer can have a distinct access-loss reason"
-}

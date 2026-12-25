@@ -24,7 +24,7 @@ import {
 } from "@/api/lib/desktop-runner/states";
 import {
   type DesktopRunnerDb,
-  endRunnerAccess,
+  endRunnersAccess,
   type RunnerIdentity,
   type RunOwner,
 } from "@/api/lib/desktop-runner/store";
@@ -141,6 +141,7 @@ type ComputerAccess = Awaited<ReturnType<typeof computersWithOpenRuns>>[number];
 /** Why a computer's runs may no longer go on; null while they may. */
 const accessLossOf = (
   computer: ComputerAccess,
+  now: Date,
 ): DesktopRunnerAccessLoss | null => {
   const { enrolledFeatureIds, identity, organizationId, userId } = computer;
   const snapshot = buildFeatureAccessSnapshot({
@@ -164,13 +165,16 @@ const accessLossOf = (
       ? "turned_off_by_member"
       : "access_removed";
   }
-  return isDesktopKeyLive(computer, computer.key) ? null : "computer_unlinked";
+  return isDesktopKeyLive(computer, computer.key, now)
+    ? null
+    : "computer_unlinked";
 };
 
 type ReadOwnersOptions = {
   /** The last computer of the page before; null for the first page. */
   after: RunnerIdentity | null;
   limit: number;
+  now: Date;
 };
 
 type OwnersWithoutRunAccess = {
@@ -185,12 +189,12 @@ type OwnersWithoutRunAccess = {
  */
 export const readOwnersWithoutRunAccess = async (
   db: Pick<DesktopRunnerDb, "select">,
-  { after, limit }: ReadOwnersOptions,
+  { after, limit, now }: ReadOwnersOptions,
 ): Promise<OwnersWithoutRunAccess> => {
   const computers = await computersWithOpenRuns(db, { after, limit });
   const owners = new Map<string, RunOwner>();
   for (const computer of computers) {
-    if (accessLossOf(computer) !== null) {
+    if (accessLossOf(computer, now) !== null) {
       const { organizationId, userId } = computer;
       owners.set(`${organizationId}:${userId}`, { organizationId, userId });
     }
@@ -239,21 +243,39 @@ export const endRunsWithoutAccess = async ({
       owner,
       limit: COMPUTERS_PER_ACCOUNT,
     });
-    const lost: Awaited<ReturnType<typeof endRunnerAccess>>[] = [];
+    const byLoss: Record<DesktopRunnerAccessLoss, RunnerIdentity[]> = {
+      turned_off_by_member: [],
+      access_removed: [],
+      computer_unlinked: [],
+    };
     for (const computer of computers) {
-      const loss = accessLossOf(computer);
+      const loss = accessLossOf(computer, now);
       if (loss !== null) {
-        // db-await-in-loop: one account's few computers, each with its own reason
-        lost.push(await endRunnerAccess(tx, { runner: computer, loss, now }));
+        byLoss[loss].push(computer);
       }
     }
-    return lost;
+    const turnedOff = await endRunnersAccess(tx, {
+      runners: byLoss.turned_off_by_member,
+      loss: "turned_off_by_member",
+      now,
+    });
+    const removed = await endRunnersAccess(tx, {
+      runners: byLoss.access_removed,
+      loss: "access_removed",
+      now,
+    });
+    const unlinked = await endRunnersAccess(tx, {
+      runners: byLoss.computer_unlinked,
+      loss: "computer_unlinked",
+      now,
+    });
+    return [turnedOff, removed, unlinked];
   });
-  for (const { holder, runIds } of ended) {
+  for (const { holders, runIds } of ended) {
     for (const runId of runIds) {
       runBell?.ring(runId);
     }
-    if (holder !== null) {
+    for (const holder of holders) {
       doorbell.ring(holder);
     }
   }

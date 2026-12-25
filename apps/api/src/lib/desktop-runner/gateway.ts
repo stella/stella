@@ -239,7 +239,11 @@ const createAccessRounds = ({
   return async (now: Date) => {
     const page = await Result.tryPromise(
       async () =>
-        await readOwnersWithoutRunAccess(db, { after, limit: EXPIRY_BATCH }),
+        await readOwnersWithoutRunAccess(db, {
+          after,
+          limit: EXPIRY_BATCH,
+          now,
+        }),
     );
     if (page.isErr()) {
       // The next round reads the same page again.

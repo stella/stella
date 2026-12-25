@@ -834,7 +834,7 @@ describe("with no usable cloud model", () => {
           lostReason: "computer_unlinked",
         },
       },
-      "not_connected",
+      "lost",
     ],
     [
       {

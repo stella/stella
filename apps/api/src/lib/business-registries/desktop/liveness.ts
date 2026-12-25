@@ -34,6 +34,7 @@ type StoredDesktopKey = Pick<
 export const isDesktopKeyLive = (
   { userId, organizationId, deviceJkt }: Omit<DesktopKey, "keyId">,
   stored: StoredDesktopKey,
+  now: Date,
 ): boolean => {
   if (
     stored?.enabled !== true ||
@@ -49,7 +50,7 @@ export const isDesktopKeyLive = (
     metadata.output.deviceJkt === deviceJkt &&
     metadata.output.organizationId === organizationId &&
     Temporal.Instant.from(metadata.output.inactivityExpiresAt)
-      .epochMilliseconds > Temporal.Now.instant().epochMilliseconds
+      .epochMilliseconds > now.getTime()
   );
 };
 
@@ -63,11 +64,14 @@ export const DESKTOP_KEY_LIVENESS_COLUMNS = {
 };
 
 /** Whether a desktop credential still authorizes what it opened. */
-export type DesktopKeyLiveness = (key: DesktopKey) => Promise<boolean>;
+export type DesktopKeyLiveness = (
+  key: DesktopKey,
+  now: Date,
+) => Promise<boolean>;
 
 export const desktopKeyLiveness =
   (db: Pick<Transaction, "select">): DesktopKeyLiveness =>
-  async (desktopKey: DesktopKey) => {
+  async (desktopKey: DesktopKey, now: Date) => {
     const [stored] = await db
       .select(DESKTOP_KEY_LIVENESS_COLUMNS)
       .from(apikey)
@@ -78,5 +82,5 @@ export const desktopKeyLiveness =
         ),
       )
       .limit(1);
-    return isDesktopKeyLive(desktopKey, stored ?? null);
+    return isDesktopKeyLive(desktopKey, stored ?? null, now);
   };

@@ -678,48 +678,78 @@ export const releaseRevokedRunners = async (
     );
 };
 
+const anyOf = (conditions: readonly (SQL | undefined)[]): SQL | undefined => {
+  let combined: SQL | undefined;
+  for (const condition of conditions) {
+    if (condition === undefined) {
+      continue;
+    }
+    combined = combined === undefined ? condition : or(combined, condition);
+  }
+  return combined;
+};
+
+type EndRunnersAccessOptions = {
+  runners: readonly RunnerIdentity[];
+  loss: DesktopRunnerAccessLoss;
+  now: Date;
+};
+
+/**
+ * End every open run of computers whose access ended for the same reason, in
+ * whatever state each run is, and disconnect those computers so nothing more
+ * is routed to them. Returns the runs that ended, and their latest sockets:
+ * rung, each closes with why (`session.ts`).
+ */
+export const endRunnersAccess = async (
+  tx: Transaction,
+  { runners: identities, loss, now }: EndRunnersAccessOptions,
+): Promise<{ runIds: string[]; holders: RunHolder[] }> => {
+  if (identities.length === 0) {
+    return { runIds: [], holders: [] };
+  }
+  const ofRunners = anyOf(identities.map(boundTo));
+  const open = await tx
+    .select({ runId: runs.runId })
+    .from(runs)
+    .where(and(ofRunners, inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES)));
+  const runIds = await loseRuns(tx, {
+    ids: open.map(({ runId }) => runId),
+    of: ofRunners,
+    lostReason: loss,
+    now,
+  });
+  // audit: skip - runner socket bookkeeping; what ended the access audits itself
+  const holders = await tx
+    .update(runner)
+    .set({ connection: "disconnected" })
+    .where(
+      and(anyOf(identities.map(runnerKey)), ne(runner.connection, "retired")),
+    )
+    .returning({
+      sessionId: runner.sessionId,
+      instanceId: runner.instanceId,
+    });
+  return { runIds, holders };
+};
+
 type EndRunnerAccessOptions = {
   runner: RunnerIdentity;
   loss: DesktopRunnerAccessLoss;
   now: Date;
 };
 
-/**
- * End every open run of a computer whose access ended, in whatever state it
- * is, and disconnect the computer so nothing more is routed to it. Returns
- * the runs that ended, and the computer's latest socket: rung, it closes with
- * why (`session.ts`).
- */
+/** End every open run of one computer whose access ended. */
 export const endRunnerAccess = async (
   tx: Transaction,
   { runner: identity, loss, now }: EndRunnerAccessOptions,
 ): Promise<{ runIds: string[]; holder: RunHolder | null }> => {
-  // One computer holds few open runs.
-  const open = await tx
-    .select({ runId: runs.runId })
-    .from(runs)
-    .where(
-      and(
-        boundTo(identity),
-        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
-      ),
-    );
-  const runIds = await loseRuns(tx, {
-    ids: open.map(({ runId }) => runId),
-    of: boundTo(identity),
-    lostReason: loss,
+  const { runIds, holders } = await endRunnersAccess(tx, {
+    runners: [identity],
+    loss,
     now,
   });
-  // audit: skip - runner socket bookkeeping; what ended the access audits itself
-  const [holder] = await tx
-    .update(runner)
-    .set({ connection: "disconnected" })
-    .where(and(runnerKey(identity), ne(runner.connection, "retired")))
-    .returning({
-      sessionId: runner.sessionId,
-      instanceId: runner.instanceId,
-    });
-  return { runIds, holder: holder ?? null };
+  return { runIds, holder: holders.at(0) ?? null };
 };
 
 /**
