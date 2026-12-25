@@ -4,6 +4,7 @@ import {
   isGuardedBy,
   journeysBuiltWith,
   mayReach,
+  registeredPhoneDelivery,
   serverOnlyResources,
   uncalledWrites,
 } from "./journey-free-surfaces";
@@ -66,6 +67,35 @@ test("a call reaches a route only with its method and as many segments", () => {
   expect(mayReach("POST /v1/notes", route)).toBe(false);
   expect(mayReach("POST /v1/notes/:/:", route)).toBe(false);
   expect(mayReach("POST /v1/labels/:", route)).toBe(false);
+});
+
+const queue = "push-notifications";
+const worker = "@/api/lib/push/push-delivery-worker";
+const delivery = `
+  import { initPushDeliveryWorker } from "${worker}";
+  import { testPhoneDelivery } from "@/api/tests/helpers/phone-delivery";
+  testPhoneDelivery("${queue}", "a phone is alerted", initPushDeliveryWorker,
+    async (sentTo, databaseUrl) => {
+      await run(databaseUrl, async () => { const { body } = await sentTo(token); });
+    }, "STELLA_RUN_POSTGRES_TESTS");
+`;
+const registered = (source: string) =>
+  registeredPhoneDelivery({ file: "delivery.test.ts", source, queue, worker });
+
+test("a phone delivery names its queue, starts its worker and reads what the phone got", () => {
+  expect(registered(delivery)).toBe(true);
+});
+
+test.each([
+  ["another queue", `"${queue}"`, '"timer-activity-updates"'],
+  ["another worker", worker, "@/api/lib/push/timer-activity-worker"],
+  ["a helper of its own", "@/api/tests/helpers/phone-delivery", "./own"],
+  ["nothing read from the phone", "await sentTo(token)", "{ body: 1 }"],
+  ["a second statement", "testPhoneDelivery(", "prepare(); testPhoneDelivery("],
+])("a phone delivery with %s closes no queue", (_, from, to) => {
+  const changed = delivery.replaceAll(from, () => to);
+  expect(changed).not.toBe(delivery);
+  expect(registered(changed)).toBe(false);
 });
 
 const SWITCH = "VITE_NEW_PAGES";

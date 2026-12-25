@@ -5,6 +5,8 @@
 //   `apps/web/src/routes/-redirect-routes.dom.test.tsx` opens each one.
 // - A resource none of whose writes the web app calls, once each of its writes
 //   has a registered server workflow test.
+// - A queue whose worker sends to phones, once a test registered with
+//   `testPhoneDelivery` follows a write to the message the phone receives.
 // - A page the build of the journeys does not serve: the older tools pages,
 //   while that build has the public Knowledge pages on.
 
@@ -14,6 +16,7 @@ import * as v from "valibot";
 
 import { regExpEscape } from "@stll/text-normalize";
 
+import { QUEUE_AUTHORITY } from "../apps/api/src/lib/member-run-queues";
 import { webRedirects, webScreens } from "../apps/web/e2e/core/screens";
 import {
   type Node,
@@ -27,6 +30,10 @@ import { webWriteSources } from "./web-write-sources";
 import { registeredWorkflow, workflowTest } from "./workflow-registration";
 
 const ROOT = path.resolve(import.meta.dir, "..");
+const PHONE_GATEWAY = "@/api/lib/push/apns-client";
+const PHONE_TESTS = "apps/api/src/tests/phone-deliveries";
+const PHONE_HELPER = "@/api/tests/helpers/phone-delivery";
+const PHONE_REGISTER = "testPhoneDelivery";
 const JOURNEYS = ".github/workflows/core-journeys.yml";
 const ROUTES = "apps/web/src/routes/";
 /** The switch that moves the tools pages, and the guard of their old address. */
@@ -160,6 +167,91 @@ export const serverOnlyResources = ({
     .filter(([, ids]) => ids.every((id) => uncalled.has(id) && tested(id)))
     .map(([resource]) => resource);
 
+type PhoneTest = {
+  file: string;
+  source: string;
+  queue: string;
+  worker: string;
+};
+
+/**
+ * Whether the file registers the delivery of `queue`: one call, on the worker
+ * the queue is drained by, whose scenario awaits what the phone was sent.
+ */
+export const registeredPhoneDelivery = ({
+  file,
+  source,
+  queue,
+  worker,
+}: PhoneTest) => {
+  const { program } = parseSource(file, source);
+  const imported = new Map<string, string>();
+  const statements = program.body.filter((node) => {
+    if (node.type !== "ImportDeclaration") {
+      return true;
+    }
+    for (const specifier of node.specifiers) {
+      if (node.importKind !== "type") {
+        imported.set(specifier.local.name, node.source.value);
+      }
+    }
+    return false;
+  });
+  const [statement] = statements;
+  if (
+    statements.length !== 1 ||
+    statement?.type !== "ExpressionStatement" ||
+    statement.expression.type !== "CallExpression" ||
+    statement.expression.callee.type !== "Identifier" ||
+    statement.expression.callee.name !== PHONE_REGISTER ||
+    imported.get(PHONE_REGISTER) !== PHONE_HELPER
+  ) {
+    return false;
+  }
+  const [name, , starter, scenario] = statement.expression.arguments;
+  if (
+    name?.type !== "Literal" ||
+    name.value !== queue ||
+    starter?.type !== "Identifier" ||
+    imported.get(starter.name) !== worker ||
+    scenario?.type !== "ArrowFunctionExpression"
+  ) {
+    return false;
+  }
+  const sentTo = scenario.params.at(0);
+  let received = false;
+  walk(scenario.body, (node) => {
+    received ||=
+      node.type === "AwaitExpression" &&
+      node.argument.type === "CallExpression" &&
+      node.argument.callee.type === "Identifier" &&
+      sentTo?.type === "Identifier" &&
+      node.argument.callee.name === sentTo.name;
+  });
+  return received;
+};
+
+/** The queues that end on a phone and whose delivery a test follows there. */
+const phoneQueues = () =>
+  Object.entries(QUEUE_AUTHORITY)
+    .filter(([queue, { worker }]) => {
+      const file = `${PHONE_TESTS}/${queue}.postgres.test.ts`;
+      const source = read(file);
+      return (
+        source !== undefined &&
+        read(worker)?.includes(`from "${PHONE_GATEWAY}"`) === true &&
+        registeredPhoneDelivery({
+          file,
+          source,
+          queue,
+          worker: worker
+            .replace("apps/api/src/", "@/api/")
+            .replace(/\.ts$/u, ""),
+        })
+      );
+    })
+    .map(([queue]) => queue);
+
 const switches = v.optional(v.record(v.string(), v.unknown()), {});
 const journeyBuild = v.object({
   env: switches,
@@ -254,5 +346,6 @@ export const journeyFreeSurfaces = (catalog: string) => [
     catalog,
     uncalled: webUncalledWrites(catalog),
   }).map((resource) => `write:${resource}`),
+  ...phoneQueues().map((queue) => `queue:${queue}`),
   ...unservedScreens().map((screen) => `screen:${screen}`),
 ];

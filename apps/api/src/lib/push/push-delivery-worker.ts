@@ -25,6 +25,7 @@ import type {
   ApnsAlert,
   ApnsClient,
   ApnsOutcome,
+  ApnsTransport,
 } from "@/api/lib/push/apns-client";
 import { readApnsCredentials } from "@/api/lib/push/apns-config";
 import { createApnsProviderToken } from "@/api/lib/push/apns-provider-token";
@@ -322,13 +323,16 @@ const reportRejections = (
  * always drains; with APNs unconfigured nothing is enqueued, and a job left
  * over from a configured deploy is dropped rather than sent.
  */
-export const initPushDeliveryWorker = ({ db }: BullMqWorkerContext) => {
+export const initPushDeliveryWorker = (
+  { db }: BullMqWorkerContext,
+  openTransport: () => ApnsTransport = createHttp2ApnsTransport,
+) => {
   const credentials = readApnsCredentials();
   const client =
     credentials === null
       ? null
       : createApnsClient({
-          transport: createHttp2ApnsTransport(),
+          transport: openTransport(),
           providerToken: createApnsProviderToken({ credentials }),
         });
   const deps = client === null ? null : createDeliveryDeps(db, client);

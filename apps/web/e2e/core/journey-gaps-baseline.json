@@ -1,8 +1,6 @@
 {
   "queue:bilingual-translation-runs": "documents",
-  "queue:push-notifications": "access",
   "queue:style-set-package-cleanup": "documents",
-  "queue:timer-activity-updates": "money",
   "queue:workflow-flex": "matters",
   "screen:/knowledge": "documents",
   "write:invoices.entries": "money",
