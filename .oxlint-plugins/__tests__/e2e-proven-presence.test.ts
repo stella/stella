@@ -100,3 +100,31 @@ test.each([
 ])("accepts a named status and other checks: %s", async (body) => {
   expect(await unnamedRefusals(body)).toEqual([]);
 });
+
+const emptyListPasses = async (body: string) =>
+  await lintSingleRule(
+    "no-empty-list-pass",
+    `${DECLARATIONS}\nexport const spec = async () => {\n${body}\n};`,
+    { plugin: PLUGIN },
+  );
+
+test.each([
+  "expect(row.items.every((item: any) => item.open)).toBe(true);",
+  "expect(row.items.every((item: any) => item.open)).not.toBe(false);",
+  "expect(row.items.every((item: any) => item.open)).toBeTruthy();",
+  "expect(row.items.some((item: any) => item.open)).toBe(false);",
+  'expect((await apiGet(request, "/tasks")).some(Boolean), "gone").toEqual(false);',
+  "expect(row.items.some((item: any) => item.open)).not.toBeTruthy();",
+])("rejects a check that an empty list passes: %s", async (body) => {
+  expect(await emptyListPasses(body)).toEqual([3]);
+});
+
+test.each([
+  "expect(row.items.every((item: any) => item.open)).toBe(false);",
+  "expect(row.items.some((item: any) => item.open)).toBe(true);",
+  "expect(row.items.some((item: any) => item.open)).not.toBe(false);",
+  "expect(row.items.map((item: any) => item.open)).toEqual([true]);",
+  "expect(row.items.includes(heading)).toBe(false);",
+])("accepts a check that an empty list fails: %s", async (body) => {
+  expect(await emptyListPasses(body)).toEqual([]);
+});

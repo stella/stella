@@ -1,6 +1,6 @@
 // Passive regression fixture for the rules of `e2e-proven-presence`:
-// `no-absence-before-render`, `no-assertion-behind-visibility` and
-// `no-unnamed-refusal`.
+// `no-absence-before-render`, `no-assertion-behind-visibility`,
+// `no-unnamed-refusal` and `no-empty-list-pass`.
 
 type Locator = { isVisible: () => Promise<boolean> };
 type Matchers = {
@@ -12,6 +12,7 @@ declare const page: {
 };
 declare const heading: Locator;
 declare const row: Locator;
+declare const links: { isOutdated: boolean }[];
 declare const response: { ok: () => boolean; status: () => number };
 declare const expect: {
   (locator: Locator): Matchers;
@@ -60,4 +61,18 @@ export const refusedByName = (): void => {
   // expect-clean: e2e-proven-presence/no-unnamed-refusal
   expect(response.status()).toBe(403);
   expect(response.ok()).toBe(true);
+};
+
+export const passedByAnEmptyList = (): void => {
+  // MUST flag: no link at all is "every link is current".
+  // oxlint-disable-next-line e2e-proven-presence/no-empty-list-pass -- fixture: an empty list passes
+  expect(links.every(({ isOutdated }) => !isOutdated)).toBe(true);
+  // oxlint-disable-next-line e2e-proven-presence/no-empty-list-pass -- fixture: an empty list passes
+  expect(links.some(({ isOutdated }) => isOutdated)).toBe(false);
+};
+
+export const refusedByAnEmptyList = (): void => {
+  // expect-clean: e2e-proven-presence/no-empty-list-pass
+  expect(links.length).toBe(1);
+  expect(links.some(({ isOutdated }) => !isOutdated)).toBe(true);
 };
