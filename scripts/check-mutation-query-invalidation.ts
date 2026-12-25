@@ -25,10 +25,13 @@ import { BASELINE_PATHS } from "./baseline-paths";
 import { guardEnforcesLine } from "./guard-rollouts.ts";
 import {
   generateMutationQueryCensus,
+  installedQueryLibrary,
   type MutationQueryCensus,
+  queryLibraryGaps,
+  READER_INPUTS,
+  type ReaderInput,
   RESOURCE_MUTATION_WRITES,
   revisionTree,
-  ROUTE_READER_HELPERS,
 } from "./mutation-query-census.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -51,22 +54,6 @@ const SHOWS_AHEAD_GUARD = "save-shows-ahead";
 const MUTATION_FORWARDER =
   "apps/web/src/lib/idempotency/use-idempotent-mutation.ts";
 const READER_PRIMITIVES = new Set(["queryOptions", "infiniteQueryOptions"]);
-const READER_EXECUTORS = new Set([
-  ...READER_PRIMITIVES,
-  ...ROUTE_READER_HELPERS,
-  "useQuery",
-  "useSuspenseQuery",
-  "useInfiniteQuery",
-  "useSuspenseInfiniteQuery",
-  "fetchQuery",
-  "prefetchQuery",
-  "ensureQueryData",
-  "fetchInfiniteQuery",
-  "prefetchInfiniteQuery",
-  "query",
-  "infiniteQuery",
-  "ensureInfiniteQueryData",
-]);
 const READER_SPREAD_OVERRIDES = new Set([
   "enabled",
   "select",
@@ -75,6 +62,7 @@ const READER_SPREAD_OVERRIDES = new Set([
   "networkMode",
   "placeholderData",
   "initialData",
+  "initialDataUpdatedAt",
   "refetchInterval",
   "refetchIntervalInBackground",
   "refetchOnMount",
@@ -274,6 +262,8 @@ type ModuleIndex = {
   /** Where each comment ending at an offset starts. */
   commentStarts: ReadonlyMap<number, number>;
   imports: ImportMap;
+  /** Modules it loads with `import()`. */
+  dynamicImports: Set<string>;
   bindings: Binding[];
 };
 
@@ -413,8 +403,13 @@ const accessName = (node: Node): string => {
     ? `#${node.property.name}`
     : node.property.name;
 };
-const calleeOf = (call: CallExpression): Node => bare(call.callee);
-const argumentsOf = (call: CallExpression): Node[] =>
+/** A call, or the construction of a reader such as `new QueryObserver`. */
+type CallNode = CallExpression | Extract<Node, { type: "NewExpression" }>;
+type IdentifierNode = Extract<Node, { type: "Identifier" }>;
+const isCallNode = (node: Node): node is CallNode =>
+  node.type === "CallExpression" || node.type === "NewExpression";
+const calleeOf = (call: CallNode): Node => bare(call.callee);
+const argumentsOf = (call: CallNode): Node[] =>
   call.arguments.map((argument) => bare(argument));
 
 type Member = ObjectExpression["properties"][number];
@@ -554,11 +549,15 @@ const indexSource = ({ file, text }: Source): ModuleIndex => {
       parsed.comments.map((comment) => [comment.end, comment.start]),
     ),
     imports: new Map(),
+    dynamicImports: new Set(),
     bindings: [],
   };
   moduleOfNode.set(source, module);
   for (const node of parents.keys()) {
     moduleOfNode.set(node, module);
+    if (node.type === "ImportExpression" && isStringLiteral(node.source)) {
+      module.dynamicImports.add(node.source.value);
+    }
   }
   const { imports, bindings } = module;
   const visit = (node: Node) => {
@@ -721,7 +720,7 @@ const hasExactProperties = (object: Node, keys: readonly string[]): boolean => {
   );
 };
 
-const callName = (call: CallExpression) => {
+const callName = (call: CallNode) => {
   const callee = unwrap(calleeOf(call));
   if (callee.type === "Identifier") {
     return callee.name;
@@ -806,7 +805,7 @@ const importedFrom = (
 
 const canonicalCall = (
   module: ModuleIndex,
-  call: CallExpression,
+  call: CallNode,
   exportName: string,
 ): boolean =>
   importedFrom(
@@ -1221,7 +1220,7 @@ const mutationContracts = (
 type DeclaredMutation = MutationQueryCensus["declaredMutations"][number];
 
 type MutationContractErrorArgs = {
-  call: CallExpression;
+  call: CallNode;
   entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
 };
@@ -1496,36 +1495,39 @@ const validateTaggedSpreadOverrides = ({
   if (value.type !== "ObjectExpression") {
     return "unresolved";
   }
+  // The declared options bring their own key and function only if nothing else
+  // in the literal can stand in for them, before or after the spread.
   let tagged = false;
+  let hasOwnOptions = false;
   for (const property of value.properties) {
-    if (isSpreadMember(property)) {
-      const spread = spreadArgument(property);
-      if (tagged) {
-        if (isReaderOverrideSpread(spread)) {
-          continue;
-        }
-        return "invalid";
-      }
-      const nested = validateTaggedSpreadOverrides({
-        module,
-        expression: spread,
-        reference: property,
-        isTaggedSpread,
-        seen: new Set(seen),
-      });
-      if (nested === "invalid") {
-        return "invalid";
-      }
-      tagged = nested === "tagged" || isTaggedSpread(spread, property);
+    if (!isSpreadMember(property)) {
+      hasOwnOptions ||=
+        isComputedMember(property) ||
+        !READER_SPREAD_OVERRIDES.has(memberName(property) ?? "");
       continue;
     }
-    if (
-      tagged &&
-      (isComputedMember(property) ||
-        !READER_SPREAD_OVERRIDES.has(memberName(property) ?? ""))
-    ) {
+    const spread = spreadArgument(property);
+    if (isReaderOverrideSpread(spread)) {
+      continue;
+    }
+    const nested = validateTaggedSpreadOverrides({
+      module,
+      expression: spread,
+      reference: property,
+      isTaggedSpread,
+      seen: new Set(seen),
+    });
+    if (nested === "invalid") {
       return "invalid";
     }
+    if (!tagged && (nested === "tagged" || isTaggedSpread(spread, property))) {
+      tagged = true;
+    } else {
+      hasOwnOptions = true;
+    }
+  }
+  if (tagged && hasOwnOptions) {
+    return "invalid";
   }
   return tagged ? "tagged" : "untagged";
 };
@@ -1588,7 +1590,7 @@ const mutationOptionsShape = ({
 
 const hasNestedMutationHelper = (
   module: ModuleIndex,
-  call: CallExpression,
+  call: CallNode,
 ): boolean => {
   const nestedHelpers = new Set<CallExpression>();
   const visit = (node: Node) => {
@@ -1697,7 +1699,7 @@ const validateResourceMutationHook = ({
   contracts,
 }: {
   module: ModuleIndex;
-  call: CallExpression;
+  call: CallNode;
   entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
 }): string | undefined => {
@@ -1730,10 +1732,29 @@ const validateResourceMutationHook = ({
     : validateResourceMutationContract({ resource, entry, contracts });
 };
 
+const callIndexes = new WeakMap<ModuleIndex, Map<number, CallNode[]>>();
+/** A module's calls by the offset they start at, outermost first. */
+const callsByStart = (module: ModuleIndex): Map<number, CallNode[]> => {
+  const cached = callIndexes.get(module);
+  if (cached) {
+    return cached;
+  }
+  const calls = new Map<number, CallNode[]>();
+  const visit = (node: Node) => {
+    if (isCallNode(node)) {
+      calls.set(node.start, [...(calls.get(node.start) ?? []), node]);
+    }
+    forEachChild(node, visit);
+  };
+  visit(module.source);
+  callIndexes.set(module, calls);
+  return calls;
+};
+
 const findCall = (
   module: ModuleIndex,
   location: { line: number; column: number; callee: string },
-): CallExpression | undefined => {
+): CallNode | undefined => {
   const starts = lineStarts(module.text);
   if (location.line < 1 || location.line > starts.length) {
     return undefined;
@@ -1758,19 +1779,12 @@ const findCall = (
     // The compiler asserts a position within its line.
     return panic("Debug Failure. False expression.");
   }
-  let result: CallExpression | undefined;
-  const visit = (node: Node) => {
-    if (
-      node.type === "CallExpression" &&
-      node.start === start &&
-      textOf(calleeOf(node)).replace(/\s+/gu, " ").trim() === location.callee
-    ) {
-      result = node;
-    }
-    forEachChild(node, visit);
-  };
-  visit(module.source);
-  return result;
+  return callsByStart(module)
+    .get(start)
+    ?.findLast(
+      (call) =>
+        textOf(calleeOf(call)).replace(/\s+/gu, " ").trim() === location.callee,
+    );
 };
 
 const declaredMutationFindings = (
@@ -1839,7 +1853,7 @@ const enclosingFunctionName = (node: Node): string | undefined => {
 
 const wrappedReaderCall = (
   module: ModuleIndex,
-  reader: CallExpression,
+  reader: CallNode,
   names: ReadonlySet<string>,
 ): boolean => {
   for (
@@ -2131,9 +2145,10 @@ const forwardsReaderOptions = ({
   const value = unwrap(expression);
   if (value.type === "Identifier") {
     const parameterBinding = localBinding(module, value.name, reference);
+    // A default or a rest would read options the caller did not give.
     if (
-      parameterName(parameter) !== undefined &&
-      value.name === parameterName(parameter)?.name &&
+      parameter.type === "Identifier" &&
+      value.name === parameter.name &&
       parameterBinding !== undefined &&
       parameterBinding.scope === parentOf(parameter) &&
       !hasBindingPropertyMutation(module, parameterBinding)
@@ -2270,15 +2285,16 @@ const wrapperForwardsReaderOptions = ({
     if (isFunctionLike(node) && node !== functionLike) {
       return;
     }
-    if (node.type !== "CallExpression") {
+    if (!isCallNode(node)) {
       forEachChild(node, visit);
       return;
     }
-    const name = callName(node);
-    if (name && READER_EXECUTORS.has(name)) {
-      const options = argumentsOf(node).at(0);
+    const input = READER_INPUTS.get(callName(node) ?? "");
+    if (input) {
+      const options = argumentsOf(node).at(input.argument);
       readerForwards.push(
-        parameter !== undefined &&
+        input.shape === "options" &&
+          parameter !== undefined &&
           parameterName(parameter) !== undefined &&
           options !== undefined &&
           forwardsReaderOptions({
@@ -2490,9 +2506,138 @@ const isTaggedReaderValue = ({
   });
 };
 
+type ListedReaderOptionsArgs = {
+  module: ModuleIndex;
+  expression: Node;
+  reference: Node;
+};
+
+/** Whether a constant is named only where it is read, so nothing adds to it. */
+const isReadOnce = (module: ModuleIndex, binding: Binding): boolean =>
+  new Set(
+    (identifiersOf(module).get(binding.name) ?? [])
+      .filter((node) => {
+        const parent = parentOf(node);
+        const isPropertyName =
+          (parent?.type === "Property" &&
+            parent.key === node &&
+            !parent.computed &&
+            !parent.shorthand) ||
+          (parent !== undefined &&
+            isPropertyAccess(parent) &&
+            accessObject(parent) !== node);
+        return (
+          !isPropertyName &&
+          !(parent?.type === "VariableDeclarator" && parent.id === node) &&
+          localBinding(module, node.name, node) === binding
+        );
+      })
+      // A shorthand property is one use, though its key and value are two nodes.
+      .map((node) => node.start),
+  ).size === 1;
+
+/**
+ * Every options expression a list of queries can hold: written out, spread,
+ * chosen by a condition, or built by an inline `map` or `flatMap`. A list made
+ * in another way is not followed.
+ */
+const listedReaderOptions = ({
+  module,
+  expression,
+  reference,
+}: ListedReaderOptionsArgs):
+  { expression: Node; reference: Node }[] | undefined => {
+  const value = unwrap(expression);
+  const listed = (parts: readonly Node[]) => {
+    const lists = parts.map((part) =>
+      listedReaderOptions({ module, expression: part, reference: part }),
+    );
+    return lists.every((list) => list !== undefined) ? lists.flat() : undefined;
+  };
+  if (value.type === "Identifier") {
+    const resolved = unchangedOptionsBinding({
+      module,
+      identifier: value,
+      reference,
+    });
+    return resolved && isReadOnce(module, resolved.binding)
+      ? listedReaderOptions({ module, ...resolved })
+      : undefined;
+  }
+  if (value.type === "ConditionalExpression") {
+    return listed([value.consequent, value.alternate]);
+  }
+  if (value.type === "ArrayExpression") {
+    const lists = value.elements
+      .filter((element) => element !== null)
+      .map((element) =>
+        element.type === "SpreadElement"
+          ? listed([element.argument])
+          : [{ expression: bare(element), reference: element }],
+      );
+    return lists.every((list) => list !== undefined) ? lists.flat() : undefined;
+  }
+  if (value.type !== "CallExpression") {
+    return undefined;
+  }
+  const callee = calleeOf(value);
+  const build = argumentsOf(value).at(0);
+  if (!isPropertyAccess(callee) || !build || !isFunctionValue(build)) {
+    return undefined;
+  }
+  const returned = returnedExpressions(build);
+  switch (accessName(callee)) {
+    case "map":
+      return returned?.map((item) => ({ expression: item, reference: item }));
+    case "flatMap":
+      return returned && listed(returned);
+    default:
+      return undefined;
+  }
+};
+
+type ReadsDeclaredListArgs = {
+  module: ModuleIndex;
+  call: CallNode;
+  input: ReaderInput;
+  names: ReadonlySet<string>;
+  modules: ReadonlyMap<string, ModuleIndex>;
+};
+
+/** Whether each query a list reader is given declares what it reads. */
+const readsDeclaredList = ({
+  module,
+  call,
+  input,
+  names,
+  modules,
+}: ReadsDeclaredListArgs): boolean => {
+  const argument = argumentsOf(call).at(input.argument);
+  let list = argument;
+  if (input.shape === "queries") {
+    list =
+      argument !== undefined && hasExactProperty(argument, "queries")
+        ? objectProperty(argument, "queries")
+        : undefined;
+  }
+  return (
+    list !== undefined &&
+    listedReaderOptions({ module, expression: list, reference: call })?.every(
+      (options) =>
+        isTaggedReaderValue({
+          module,
+          ...options,
+          names,
+          modules,
+          seen: new Set(),
+        }),
+    ) === true
+  );
+};
+
 const hasNestedReaderHelper = (
   module: ModuleIndex,
-  call: CallExpression,
+  call: CallNode,
 ): boolean => {
   let found = false;
   const visit = (node: Node) => {
@@ -2543,7 +2688,7 @@ const validateResourceQueryHook = ({
   contracts,
 }: {
   module: ModuleIndex;
-  call: CallExpression;
+  call: CallNode;
   names: ReadonlySet<string>;
   contracts: ReadonlySet<string>;
 }): { status: "valid" } | { status: "invalid"; reason: string } => {
@@ -2595,13 +2740,13 @@ type ReaderState =
       status: "valid";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: CallExpression;
+      call: CallNode;
     }
   | {
       status: "invalid";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: CallExpression;
+      call: CallNode;
       reason: string;
     }
   | {
@@ -2609,13 +2754,13 @@ type ReaderState =
       status: "forwarding";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: CallExpression;
+      call: CallNode;
     }
   | {
       status: "legacy";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex | undefined;
-      call: CallExpression | undefined;
+      call: CallNode | undefined;
       /** The function a call runs, whose own reads may all be declared. */
       runs?: RunFunction;
     };
@@ -2630,72 +2775,132 @@ type ReaderStatesArgs = {
     line: number;
     column: number;
     callee: string;
-  }) => CallExpression | undefined;
+  }) => CallNode | undefined;
 };
+const identifierIndexes = new WeakMap<
+  ModuleIndex,
+  Map<string, IdentifierNode[]>
+>();
+/** A module's identifiers by name, those of its imports left out. */
+const identifiersOf = (
+  module: ModuleIndex,
+): ReadonlyMap<string, IdentifierNode[]> => {
+  const cached = identifierIndexes.get(module);
+  if (cached) {
+    return cached;
+  }
+  const identifiers = new Map<string, IdentifierNode[]>();
+  const visit = (node: Node) => {
+    if (node.type === "ImportDeclaration") {
+      return;
+    }
+    if (node.type === "Identifier") {
+      const named = identifiers.get(node.name);
+      if (named) {
+        named.push(node);
+      } else {
+        identifiers.set(node.name, [node]);
+      }
+    }
+    forEachChild(node, visit);
+  };
+  visit(module.source);
+  identifierIndexes.set(module, identifiers);
+  return identifiers;
+};
+
+type ModuleUses = {
+  /** The names other modules import from a module, one by one. */
+  importers: ReadonlyMap<
+    ModuleIndex,
+    readonly { module: ModuleIndex; local: string; imported: string }[]
+  >;
+  /** Modules taken hold of as a whole: a namespace import, a re-export or an
+   *  `import()`. What becomes of their exports is not followed. */
+  opened: ReadonlySet<ModuleIndex>;
+};
+
+const moduleUses = (modules: ReadonlyMap<string, ModuleIndex>): ModuleUses => {
+  const importers = new Map<
+    ModuleIndex,
+    { module: ModuleIndex; local: string; imported: string }[]
+  >();
+  const opened = new Set<ModuleIndex>();
+  const open = (module: ModuleIndex, specifier: string) => {
+    const owner = importedModule(module, specifier, modules);
+    if (owner) {
+      opened.add(owner);
+    }
+  };
+  for (const module of modules.values()) {
+    for (const [local, { module: specifier, imported }] of module.imports) {
+      if (imported === "*") {
+        open(module, specifier);
+        continue;
+      }
+      const owner = importedModule(module, specifier, modules);
+      if (owner) {
+        const uses = importers.get(owner) ?? [];
+        uses.push({ module, local, imported });
+        importers.set(owner, uses);
+      }
+    }
+    for (const statement of module.source.body) {
+      if (
+        (statement.type === "ExportAllDeclaration" ||
+          statement.type === "ExportNamedDeclaration") &&
+        statement.source !== null
+      ) {
+        open(module, statement.source.value);
+      }
+    }
+    for (const specifier of module.dynamicImports) {
+      open(module, specifier);
+    }
+  }
+  return { importers, opened };
+};
+
 type ReferencesArgs = RunFunction & {
   name: string;
-  modules: ReadonlyMap<string, ModuleIndex>;
+  uses: ModuleUses;
 };
 
 /**
  * Every place that uses a top-level function, or nothing if a module takes
- * hold of it in a way that is not followed (a namespace or a re-export).
+ * hold of it in a way that is not followed.
  */
 const functionReferences = ({
   module: owner,
   functionLike,
   name,
-  modules,
+  uses,
 }: ReferencesArgs): Node[] | undefined => {
-  const references: Node[] = [];
-  for (const module of modules.values()) {
-    const names = new Set<string>(module === owner ? [name] : []);
-    for (const [local, imported] of module.imports) {
-      if (importedModule(module, imported.module, modules) !== owner) {
-        continue;
-      }
-      if (imported.imported === "*") {
-        return undefined;
-      }
-      if (imported.imported === name) {
-        names.add(local);
-      }
-    }
-    const isReexported = module.source.body.some(
-      (statement) =>
-        (statement.type === "ExportAllDeclaration" ||
-          statement.type === "ExportNamedDeclaration") &&
-        statement.source !== null &&
-        importedModule(module, statement.source.value, modules) === owner,
-    );
-    if (isReexported) {
-      return undefined;
-    }
-    const visit = (node: Node) => {
-      if (node.type === "ImportDeclaration") {
-        return;
-      }
-      if (node.type === "Identifier" && names.has(node.name)) {
-        const parent = parentOf(node);
-        const isName =
-          (parent !== undefined &&
-            isPropertyAccess(parent) &&
-            accessObject(parent) !== node) ||
-          (parent?.type === "VariableDeclarator" && parent.id === node) ||
-          node === functionLike.id;
-        const binding = localBinding(module, node.name, node);
-        const isShadowed =
-          binding !== undefined &&
-          (module !== owner || binding.scope !== owner.source);
-        if (!isName && !isShadowed) {
-          references.push(node);
-        }
-      }
-      forEachChild(node, visit);
-    };
-    visit(module.source);
+  if (uses.opened.has(owner)) {
+    return undefined;
   }
-  return references;
+  const named = [
+    { module: owner, local: name },
+    ...(uses.importers.get(owner) ?? []).filter(
+      ({ imported }) => imported === name,
+    ),
+  ];
+  return named.flatMap(({ module, local }) =>
+    (identifiersOf(module).get(local) ?? []).filter((node) => {
+      const parent = parentOf(node);
+      const isName =
+        (parent !== undefined &&
+          isPropertyAccess(parent) &&
+          accessObject(parent) !== node) ||
+        (parent?.type === "VariableDeclarator" && parent.id === node) ||
+        node === functionLike.id;
+      const binding = localBinding(module, node.name, node);
+      const isShadowed =
+        binding !== undefined &&
+        (module !== owner || binding.scope !== owner.source);
+      return !isName && !isShadowed;
+    }),
+  );
 };
 
 /** The name a module gives a top-level function. */
@@ -2713,9 +2918,10 @@ const topLevelFunctionName = ({
 type ForwardsToReaderCallersArgs = {
   module: ModuleIndex;
   options: Node;
-  call: CallExpression;
+  call: CallNode;
   modules: ReadonlyMap<string, ModuleIndex>;
-  readerCalls: ReadonlySet<CallExpression | undefined>;
+  uses: ModuleUses;
+  readerCalls: ReadonlySet<CallNode | undefined>;
 };
 
 /**
@@ -2727,6 +2933,7 @@ const forwardsToReaderCallers = ({
   options,
   call,
   modules,
+  uses,
   readerCalls,
 }: ForwardsToReaderCallersArgs): boolean => {
   for (
@@ -2743,8 +2950,14 @@ const forwardsToReaderCallers = ({
       continue;
     }
     const parameter = functionLike.params.at(
-      ROUTE_READER_HELPERS.has(name) ? 1 : 0,
+      READER_INPUTS.get(name)?.argument ?? 0,
     );
+    const references = functionReferences({
+      module,
+      functionLike,
+      name,
+      uses,
+    });
     return (
       parameter !== undefined &&
       forwardsReaderOptions({
@@ -2755,16 +2968,16 @@ const forwardsToReaderCallers = ({
         modules,
         seen: new Set(),
       }) &&
-      functionReferences({ module, functionLike, name, modules })?.every(
-        (reference) => {
-          const user = parentOf(reference);
-          return (
-            user?.type === "CallExpression" &&
-            calleeOf(user) === reference &&
-            readerCalls.has(user)
-          );
-        },
-      ) === true
+      references !== undefined &&
+      references.length > 0 &&
+      references.every((reference) => {
+        const user = parentOf(reference);
+        return (
+          user?.type === "CallExpression" &&
+          calleeOf(user) === reference &&
+          readerCalls.has(user)
+        );
+      })
     );
   }
   return false;
@@ -2778,6 +2991,7 @@ const createReaderStates = ({
   find,
 }: ReaderStatesArgs): ReaderState[] => {
   const readerCalls = new Set(entries.map(find));
+  const uses = moduleUses(indexed);
   return entries.map((entry) => {
     const module = indexed.get(entry.file);
     const call = find(entry);
@@ -2807,9 +3021,19 @@ const createReaderStates = ({
             reason: validation.reason,
           };
     }
-    const options = argumentsOf(call).at(
-      ROUTE_READER_HELPERS.has(callName(call) ?? "") ? 1 : 0,
-    );
+    const input = READER_INPUTS.get(callName(call) ?? "");
+    if (input && input.shape !== "options" && entry.kind !== "wrapper") {
+      return readsDeclaredList({
+        module,
+        call,
+        input,
+        names,
+        modules: indexed,
+      })
+        ? { status: "valid", entry, module, call }
+        : { status: "legacy", entry, module, call };
+    }
+    const options = argumentsOf(call).at(input?.argument ?? 0);
     const target = factoryFunction({
       module,
       expression: calleeOf(call),
@@ -2818,7 +3042,7 @@ const createReaderStates = ({
       seen: new Set(),
     });
     let tagged: boolean;
-    if (ROUTE_READER_HELPERS.has(callName(call) ?? "")) {
+    if (input?.argument === 1) {
       tagged =
         options !== undefined &&
         isTaggedReaderValue({
@@ -2883,6 +3107,7 @@ const createReaderStates = ({
         options,
         call,
         modules: indexed,
+        uses,
         readerCalls,
       })
     ) {
@@ -3184,7 +3409,7 @@ export const inspectMutationQueryInvalidation = (
     indexed.get(RESOURCE_MUTATION_WRITES.file),
     names,
   );
-  const calls = new Map<string, CallExpression>();
+  const calls = new Map<string, CallNode>();
   const find = (entry: {
     id: string;
     file: string;
@@ -3436,7 +3661,14 @@ export const rolledOutFindings = ({
       ),
   );
 
-const main = () => {
+const main = async () => {
+  const gaps = queryLibraryGaps(await installedQueryLibrary(ROOT));
+  if (gaps.length > 0) {
+    process.stderr.write(
+      `The query library offers something the check does not know.\n${gaps.join("\n")}\nFix: classify it in scripts/mutation-query-census.ts.\n`,
+    );
+    process.exit(1);
+  }
   const census = generateMutationQueryCensus(ROOT);
   const sources = census.scope.files.map((file) => ({
     file,
@@ -3526,5 +3758,5 @@ const main = () => {
 };
 
 if (import.meta.main) {
-  main();
+  await main();
 }

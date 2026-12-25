@@ -390,8 +390,10 @@ const accessObject = (node: Node): Node =>
   node.type === "MemberExpression" ? bare(node.object) : node;
 const accessArgument = (node: Node): Node =>
   node.type === "MemberExpression" ? bare(node.property) : node;
-const calleeOf = (node: CallExpression): Node => bare(node.callee);
-const argumentsOf = (node: CallExpression): Node[] =>
+/** A call, or the construction of a reader such as `new QueryObserver`. */
+type CallNode = CallExpression | Extract<Node, { type: "NewExpression" }>;
+const calleeOf = (node: CallNode): Node => bare(node.callee);
+const argumentsOf = (node: CallNode): Node[] =>
   node.arguments.map((argument) => bare(argument));
 /** A dynamic import, which the compiler reads as a call. */
 const isImportCall = (node: Node): boolean => node.type === "ImportExpression";
@@ -440,35 +442,189 @@ const RESOURCE_QUERY_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceQuery",
 } as const;
-/** Reader helpers that take the query client first and the query options
- *  second (`apps/web/src/lib/react-query.ts`). The census and the
- *  invalidation check both read options from this one list. */
-export const ROUTE_READER_HELPERS: ReadonlySet<string> = new Set([
-  "ensureCriticalQueryData",
-  "ensureRouteQueryData",
-  "ensureRouteInfiniteQueryData",
-  "fetchRouteQuery",
-  "prefetchRouteQuery",
-  "prefetchNonCriticalQuery",
-  "prefetchNonCriticalInfiniteQuery",
-]);
-const READERS = new Set([
-  ...ROUTE_READER_HELPERS,
-  "queryOptions",
-  "infiniteQueryOptions",
-  "useQuery",
-  "useSuspenseQuery",
-  "useInfiniteQuery",
-  "useSuspenseInfiniteQuery",
-  "fetchQuery",
-  "prefetchQuery",
-  "ensureQueryData",
-  "fetchInfiniteQuery",
-  "prefetchInfiniteQuery",
-  "query",
-  "infiniteQuery",
-  "ensureInfiniteQueryData",
-]);
+/**
+ * How a function or class takes the options it reads with: as one argument, as
+ * the `queries` of its argument, or as a list of its own.
+ */
+export type ReaderInput = {
+  argument: 0 | 1;
+  shape: "options" | "queries" | "list";
+};
+const OPTIONS = { argument: 0, shape: "options" } as const;
+const CLIENT_OPTIONS = { argument: 1, shape: "options" } as const;
+const QUERIES = { argument: 0, shape: "queries" } as const;
+const CLIENT_LIST = { argument: 1, shape: "list" } as const;
+/** Reads nothing by itself. */
+const NO_READER = null;
+
+/** Every value `@tanstack/react-query` exports. */
+const QUERY_LIBRARY_EXPORTS = {
+  CancelledError: NO_READER,
+  HydrationBoundary: NO_READER,
+  InfiniteQueryObserver: CLIENT_OPTIONS,
+  IsRestoringProvider: NO_READER,
+  Mutation: NO_READER,
+  MutationCache: NO_READER,
+  MutationObserver: NO_READER,
+  QueriesObserver: CLIENT_LIST,
+  Query: NO_READER,
+  QueryCache: NO_READER,
+  QueryClient: NO_READER,
+  QueryClientContext: NO_READER,
+  QueryClientProvider: NO_READER,
+  QueryErrorResetBoundary: NO_READER,
+  QueryObserver: CLIENT_OPTIONS,
+  dataTagErrorSymbol: NO_READER,
+  dataTagSymbol: NO_READER,
+  defaultScheduler: NO_READER,
+  defaultShouldDehydrateMutation: NO_READER,
+  defaultShouldDehydrateQuery: NO_READER,
+  dehydrate: NO_READER,
+  dehydrateQuery: NO_READER,
+  environmentManager: NO_READER,
+  experimental_streamedQuery: NO_READER,
+  focusManager: NO_READER,
+  hashKey: NO_READER,
+  hydrate: NO_READER,
+  infiniteQueryOptions: OPTIONS,
+  isCancelledError: NO_READER,
+  isServer: NO_READER,
+  keepPreviousData: NO_READER,
+  matchMutation: NO_READER,
+  matchQuery: NO_READER,
+  mutationOptions: NO_READER,
+  noop: NO_READER,
+  notifyManager: NO_READER,
+  onlineManager: NO_READER,
+  partialMatchKey: NO_READER,
+  queryOptions: OPTIONS,
+  replaceEqualDeep: NO_READER,
+  shouldThrowError: NO_READER,
+  skipToken: NO_READER,
+  subscribeToSnapshot: NO_READER,
+  timeoutManager: NO_READER,
+  unsetMarker: NO_READER,
+  useInfiniteQuery: OPTIONS,
+  useIsFetching: NO_READER,
+  useIsMutating: NO_READER,
+  useIsRestoring: NO_READER,
+  useMutation: NO_READER,
+  useMutationState: NO_READER,
+  usePrefetchInfiniteQuery: OPTIONS,
+  usePrefetchQuery: OPTIONS,
+  useQueries: QUERIES,
+  useQuery: OPTIONS,
+  useQueryClient: NO_READER,
+  useQueryErrorResetBoundary: NO_READER,
+  useSuspenseInfiniteQuery: OPTIONS,
+  useSuspenseQueries: QUERIES,
+  useSuspenseQuery: OPTIONS,
+} as const satisfies Record<string, ReaderInput | null>;
+
+/** Every method of its `QueryClient`. */
+const QUERY_CLIENT_METHODS = {
+  cancelQueries: NO_READER,
+  clear: NO_READER,
+  defaultMutationOptions: NO_READER,
+  defaultQueryOptions: NO_READER,
+  ensureInfiniteQueryData: OPTIONS,
+  ensureQueryData: OPTIONS,
+  fetchInfiniteQuery: OPTIONS,
+  fetchQuery: OPTIONS,
+  getDefaultOptions: NO_READER,
+  getMutationCache: NO_READER,
+  getMutationDefaults: NO_READER,
+  getQueriesData: NO_READER,
+  getQueryCache: NO_READER,
+  getQueryData: NO_READER,
+  getQueryDefaults: NO_READER,
+  getQueryState: NO_READER,
+  infiniteQuery: OPTIONS,
+  invalidateQueries: NO_READER,
+  isFetching: NO_READER,
+  isMutating: NO_READER,
+  mount: NO_READER,
+  prefetchInfiniteQuery: OPTIONS,
+  prefetchQuery: OPTIONS,
+  query: OPTIONS,
+  refetchQueries: NO_READER,
+  removeQueries: NO_READER,
+  resetQueries: NO_READER,
+  resumePausedMutations: NO_READER,
+  setDefaultOptions: NO_READER,
+  setMutationDefaults: NO_READER,
+  setQueriesData: NO_READER,
+  setQueryData: NO_READER,
+  setQueryDefaults: NO_READER,
+  unmount: NO_READER,
+} as const satisfies Record<string, ReaderInput | null>;
+
+/** The web app's own readers (`apps/web/src/lib/react-query.ts`). */
+const ROUTE_READER_HELPERS = {
+  ensureRouteQueryData: CLIENT_OPTIONS,
+  ensureRouteInfiniteQueryData: CLIENT_OPTIONS,
+  fetchRouteQuery: CLIENT_OPTIONS,
+  prefetchRouteQuery: CLIENT_OPTIONS,
+  prefetchNonCriticalQuery: CLIENT_OPTIONS,
+  prefetchNonCriticalInfiniteQuery: CLIENT_OPTIONS,
+} as const satisfies Record<string, ReaderInput>;
+
+/** What each reader reads with. The census and the invalidation check both
+ *  take the options of a call from here. */
+export const READER_INPUTS: ReadonlyMap<string, ReaderInput> = new Map(
+  Object.entries({
+    ...QUERY_LIBRARY_EXPORTS,
+    ...QUERY_CLIENT_METHODS,
+    ...ROUTE_READER_HELPERS,
+  }).flatMap(([name, input]) => (input === null ? [] : [[name, input]])),
+);
+
+const differences = (
+  owner: string,
+  actual: readonly string[],
+  classified: Readonly<Record<string, unknown>>,
+): string[] => [
+  ...actual
+    .filter((name) => !Object.hasOwn(classified, name))
+    .map((name) => `${owner} ${name} is not classified as a reader or not`),
+  ...Object.keys(classified)
+    .filter((name) => !actual.includes(name))
+    .map((name) => `${owner} ${name} no longer exists`),
+];
+
+/** What the installed query library offers that is not classified above, or no
+ *  longer offers: an unknown reader would otherwise go unseen. */
+export const queryLibraryGaps = (library: {
+  exports: readonly string[];
+  clientMethods: readonly string[];
+}): string[] => [
+  ...differences(
+    "@tanstack/react-query",
+    library.exports,
+    QUERY_LIBRARY_EXPORTS,
+  ),
+  ...differences("QueryClient", library.clientMethods, QUERY_CLIENT_METHODS),
+];
+/** What the installed query library offers, as the web app resolves it. */
+export const installedQueryLibrary = async (root: string) => {
+  const library: unknown = await import(
+    Bun.resolveSync("@tanstack/react-query", path.join(root, "apps/web"))
+  );
+  if (typeof library !== "object" || library === null) {
+    return panic("Cannot read the installed query library");
+  }
+  const client: unknown = Reflect.get(library, "QueryClient");
+  if (typeof client !== "function") {
+    return panic("The installed query library has no QueryClient");
+  }
+  return {
+    exports: Object.keys(library),
+    clientMethods: Object.getOwnPropertyNames(client.prototype).filter(
+      (name) => name !== "constructor",
+    ),
+  };
+};
+
 const AMBIGUOUS_READER_NAMES = new Set(["query", "infiniteQuery"]);
 const READER_FACTORIES = new Set(["queryOptions", "infiniteQueryOptions"]);
 const CACHE_EFFECTS = new Set([
@@ -728,8 +884,11 @@ const callName = (node: Node): string | undefined => {
   }
   return undefined;
 };
-const readerOptionsIndex = (primitive: string | undefined): number =>
-  ROUTE_READER_HELPERS.has(primitive ?? "") ? 1 : 0;
+const readerArgument = (
+  call: CallNode,
+  primitive: string | undefined,
+): Node | undefined =>
+  argumentsOf(call).at(READER_INPUTS.get(primitive ?? "")?.argument ?? 0);
 const nearestScope = (node: Node): Node => {
   let scope = parentOf(node);
   while (
@@ -969,7 +1128,7 @@ type ImportedPrimitiveArgs = {
 type ScanIntent = "inspect" | "evaluate";
 
 type ScanCallArgs = {
-  current: Value & { node: CallExpression };
+  current: Value & { node: CallNode };
   depth: number;
   nextActive: Set<Node>;
   intent: ScanIntent;
@@ -1031,7 +1190,7 @@ class CallScanner {
       }
       return;
     }
-    if (isCallLike(node)) {
+    if (isCallLike(node) || this.analyzer.isReaderConstruction(node)) {
       this.scan({ value, depth, active, intent: "evaluate" });
       return;
     }
@@ -1062,9 +1221,7 @@ class CallScanner {
     }
     if (this.analyzer.isExecutingReader(node)) {
       this.readerOf.add(this.analyzer.location(node).id);
-      const argument = argumentsOf(node).at(
-        ROUTE_READER_HELPERS.has(name ?? "") ? 1 : 0,
-      );
+      const argument = readerArgument(node, name);
       if (argument) {
         const options = this.analyzer.optionsOf({
           node: argument,
@@ -1126,10 +1283,7 @@ class CallScanner {
     }
     return;
   };
-  invocationBody = (
-    call: CallExpression,
-    env: Environment,
-  ): Value | undefined => {
+  invocationBody = (call: CallNode, env: Environment): Value | undefined => {
     const target = this.analyzer.resolve({ node: calleeOf(call), env });
     return this.analyzer.effectFunctions.has(target.node)
       ? this.analyzer.invocation(call, env)
@@ -1220,7 +1374,10 @@ class CallScanner {
       }
       return;
     }
-    if (node.type === "CallExpression") {
+    if (
+      node.type === "CallExpression" ||
+      this.analyzer.isReaderConstruction(node)
+    ) {
       this.scanCall({
         current: { node, env: current.env },
         depth,
@@ -1287,14 +1444,14 @@ class CallScanner {
 class CensusAnalyzer {
   readonly modules;
   readonly packageExports;
-  readonly calls: CallExpression[] = [];
+  readonly calls: CallNode[] = [];
   readonly readerFunctions = new Set<Node>();
   readonly effectFunctions = new Set<Node>();
   readonly authPluginRoutes;
   readonly declaredMutations: DeclaredMutationCensusEntry[] = [];
   readonly readers: QueryReaderCensusEntry[] = [];
-  targets = new Map<CallExpression, Node>();
-  primitiveNames = new Map<CallExpression, string | undefined>();
+  targets = new Map<CallNode, Node>();
+  primitiveNames = new Map<CallNode, string | undefined>();
   constructor(
     inputs: readonly SourceInput[],
     packageExports: ReadonlyMap<string, string>,
@@ -1374,7 +1531,7 @@ class CensusAnalyzer {
         (list): list is ArrayExpression => list?.type === "ArrayExpression",
       );
   };
-  authClientOperation = (call: CallExpression) => {
+  authClientOperation = (call: CallNode) => {
     const parts: string[] = [];
     let node = unwrap(call.callee);
     let shape: "static" | "dynamic" = "static";
@@ -1458,7 +1615,7 @@ class CensusAnalyzer {
   };
   /** The canonical owner a call names, imported by name or as a namespace. */
   declaredMutationOwner = (
-    call: CallExpression,
+    call: CallNode,
   ): DeclaredMutationOwner | undefined => {
     const module = this.moduleFor(call);
     const callee = unwrap(call.callee);
@@ -1696,7 +1853,7 @@ class CensusAnalyzer {
     }
     return { node, env: value.env };
   };
-  invocation = (call: CallExpression, env: Environment): Value | undefined => {
+  invocation = (call: CallNode, env: Environment): Value | undefined => {
     const target = this.resolve({ node: calleeOf(call), env });
     const body = functionNode(target.node)
       ? functionBody(target.node)
@@ -1716,7 +1873,7 @@ class CensusAnalyzer {
     }
     return { node: body, env: next };
   };
-  primitiveName = (call: CallExpression): string | undefined => {
+  primitiveName = (call: CallNode): string | undefined => {
     const callee = calleeOf(call);
     const name = callName(callee);
     if (!name) {
@@ -1786,7 +1943,7 @@ class CensusAnalyzer {
       return current;
     }
     const primitive = this.primitiveName(current.node);
-    if (READERS.has(primitive ?? "") || MUTATIONS.has(primitive ?? "")) {
+    if (READER_INPUTS.has(primitive ?? "") || MUTATIONS.has(primitive ?? "")) {
       const argument = argumentsOf(current.node).at(0);
       return argument
         ? this.optionsOf({ node: argument, env: current.env }, depth + 1)
@@ -2021,7 +2178,7 @@ class CensusAnalyzer {
       ? bare(fn.body)
       : undefined;
   };
-  routeOf = (call: CallExpression): CensusRoute | undefined => {
+  routeOf = (call: CallNode): CensusRoute | undefined => {
     const auth = this.authClientOperation(call);
     if (auth) {
       const method =
@@ -2113,7 +2270,7 @@ class CensusAnalyzer {
       };
     }
   };
-  location = (call: CallExpression): CensusLocation => {
+  location = (call: CallNode): CensusLocation => {
     const names: string[] = [];
     for (const node of ancestors(call).toReversed()) {
       if (
@@ -2156,7 +2313,7 @@ class CensusAnalyzer {
     };
   };
   collisions = new Map<string, number>();
-  uniqueLocation = (call: CallExpression) => {
+  uniqueLocation = (call: CallNode) => {
     const entry = this.location(call);
     const count = (this.collisions.get(entry.id) ?? 0) + 1;
     this.collisions.set(entry.id, count);
@@ -2165,7 +2322,7 @@ class CensusAnalyzer {
   collectCalls = () => {
     for (const module of this.modules.values()) {
       const visit = (node: Node) => {
-        if (node.type === "CallExpression") {
+        if (node.type === "CallExpression" || node.type === "NewExpression") {
           this.calls.push(node);
         }
         for (const child of childrenOf(node)) {
@@ -2217,15 +2374,19 @@ class CensusAnalyzer {
       }
     }
   };
-  isExecutingReader = (call: CallExpression) => {
+  isExecutingReader = (call: CallNode) => {
     const primitive = this.primitiveNames.get(call) ?? "";
     return (
-      READERS.has(primitive) &&
+      READER_INPUTS.has(primitive) &&
       !READER_FACTORIES.has(primitive) &&
       this.readerDisposition(call) !== "excluded"
     );
   };
-  propagateReaderFunctions = (call: CallExpression) => {
+  isReaderConstruction = (
+    node: Node,
+  ): node is Extract<Node, { type: "NewExpression" }> =>
+    node.type === "NewExpression" && this.isExecutingReader(node);
+  propagateReaderFunctions = (call: CallNode) => {
     const target = this.targets.get(call);
     if (
       !this.isExecutingReader(call) &&
@@ -2246,10 +2407,7 @@ class CensusAnalyzer {
    * What a declared mutation executes: every write its options reach for the
    * hook, and its `mutationFn` for the factory, whose other options run nothing.
    */
-  analyzeDeclaredMutation = (
-    call: CallExpression,
-    owner: DeclaredMutationOwner,
-  ) => {
+  analyzeDeclaredMutation = (call: CallNode, owner: DeclaredMutationOwner) => {
     const scanner = new CallScanner(this);
     const argument = argumentsOf(call).at(0);
     const options =
@@ -2286,7 +2444,7 @@ class CensusAnalyzer {
       unresolved: scanner.deduplicate(scanner.unresolved),
     });
   };
-  analyzeReader = (call: CallExpression) => {
+  analyzeReader = (call: CallNode) => {
     const primitive = this.primitiveNames.get(call);
     const target = this.targets.get(call);
     const readerDisposition = this.readerDisposition(call);
@@ -2294,7 +2452,7 @@ class CensusAnalyzer {
       target !== undefined && this.readerFunctions.has(target);
     if (
       !readerWrapper &&
-      (!READERS.has(primitive ?? "") || readerDisposition === "excluded")
+      (!READER_INPUTS.has(primitive ?? "") || readerDisposition === "excluded")
     ) {
       return;
     }
@@ -2311,7 +2469,7 @@ class CensusAnalyzer {
     if (!readerWrapper && readerDisposition === "ambiguous") {
       unknown("unresolved-query-client-receiver", calleeOf(call));
     }
-    const argument = argumentsOf(call).at(readerOptionsIndex(primitive));
+    const argument = readerArgument(call, primitive);
     const env: Environment = new Map();
     if (readerWrapper) {
       const body = this.invocation(call, env);
@@ -2353,9 +2511,7 @@ class CensusAnalyzer {
       unresolved: deduplicate(unresolved),
     });
   };
-  readerDisposition = (
-    call: CallExpression,
-  ): "known" | "ambiguous" | "excluded" => {
+  readerDisposition = (call: CallNode): "known" | "ambiguous" | "excluded" => {
     const primitive = this.primitiveNames.get(call);
     if (!AMBIGUOUS_READER_NAMES.has(primitive ?? "")) {
       return "known";
