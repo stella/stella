@@ -51,10 +51,6 @@ import {
   getEntityFileDownloadRenditions,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
-import {
-  FullViewDocumentLifecycle,
-  InspectorFileOpenLifecycle,
-} from "@/components/inspector/full-view-document-tab";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -95,6 +91,7 @@ import {
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
 import {
@@ -260,17 +257,14 @@ function DocumentRoute({
   });
 
   return (
-    <>
-      <FullViewDocumentLifecycle entityId={entityId} key={entityId} />
-      <RouteComponentInner
-        editorPdfSignFlow={editorPdfSignFlow}
-        entityId={entityId}
-        initialFieldId={initialFieldId}
-        key={initialFieldId}
-        viewId={viewId}
-        workspaceId={workspaceId}
-      />
-    </>
+    <RouteComponentInner
+      editorPdfSignFlow={editorPdfSignFlow}
+      entityId={entityId}
+      initialFieldId={initialFieldId}
+      key={initialFieldId}
+      viewId={viewId}
+      workspaceId={workspaceId}
+    />
   );
 }
 
