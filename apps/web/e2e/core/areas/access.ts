@@ -24,11 +24,16 @@ const tags = {
   accountDeletion: "@core-account-deletion",
   dataBoxes: "@core-data-boxes",
   firmTools: "@core-firm-tools",
+  twoFactorRequired: "@core-two-factor-required",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
 
 const listedDataBoxes = v.object({ boxIds: v.array(v.string()) });
+const signInRule = v.object({
+  requirement: v.literal("required"),
+  memberCounts: v.object({ not_set_up: v.literal(0) }),
+});
 
 const listedOrganizations = v.array(v.object({ id: v.string() }));
 
@@ -54,6 +59,9 @@ export const accessArea = {
     },
     [tags.twoFactor]: {
       screens: ["/auth", "/auth/two-factor", "/settings/account/security"],
+    },
+    [tags.twoFactorRequired]: {
+      screens: ["/admin/two-factor", "/settings/organization/two-factor"],
     },
     [tags.dataExportDelete]: {
       screens: ["/settings/organization/general"],
@@ -160,6 +168,18 @@ export const accessArea = {
       "verify-authenticator",
       "end-device",
       "devices",
+    ],
+    // The owner's authenticator, the rule taken back and set again, then the
+    // colleague's authenticator.
+    [tags.twoFactorRequired]: [
+      "enable-two-factor",
+      "verify-authenticator",
+      "set-two-factor-rule",
+      "set-two-factor-rule",
+      "enable-two-factor",
+      "verify-authenticator",
+      "navigation",
+      "two-factor-rule",
     ],
     [tags.dataExportDelete]: [
       "export-own-data",
@@ -342,6 +362,10 @@ export const accessArea = {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
     },
+    "set-two-factor-rule": {
+      pattern: /^PUT \/v1\/organization-settings\/two-factor\/policy$/u,
+      domain: "organization-settings",
+    },
     "enable-two-factor": {
       pattern: /^POST \/api\/auth\/two-factor\/enable$/u,
       domain: null,
@@ -464,6 +488,11 @@ export const accessArea = {
       },
     },
     tools: { pattern: /^GET \/v1\/mcp\/connectors$/u },
+    // Counts only when the rule is on and every member meets it.
+    "two-factor-rule": {
+      pattern: /^GET \/v1\/organization-settings\/two-factor$/u,
+      accepts: ({ value }) => v.is(signInRule, value),
+    },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },
