@@ -187,6 +187,7 @@ export const createRefineCaseLawSearch = (
                 serviceTier: "standard",
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 organizationId,
                 tenantWorkspaceIds: [],

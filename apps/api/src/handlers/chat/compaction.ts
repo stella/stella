@@ -6,16 +6,26 @@ import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
+import { isNativeChatFile } from "@/api/handlers/chat/attachment-validation";
 import {
   getChatAttachmentFilename,
   getChatAttachmentMimeType,
+  getUserFileIdFromAttachmentPart,
   isChatAttachmentPart,
   isChatTextPart,
 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  attachedFileLine,
+  localRunFilePath,
+} from "@/api/handlers/chat/local-run-prompt";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { prepareTextForThirdParty } from "@/api/handlers/chat/third-party-boundary";
 import { supersededToolResultParts } from "@/api/handlers/chat/tool-result-retention";
-import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
+import type {
+  ChatAttachmentPart,
+  ChatMessage,
+  ChatPart,
+} from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -98,7 +108,18 @@ type ModelCompactionPlan =
       type: "compact";
     };
 
+export const CHAT_HISTORY_FILE_WEIGHT = {
+  /** Files are carried inline into the model's context (cloud turns, local consult). */
+  inline: "inline",
+  /** Files live in the computer run's folder; messages carry only their path line. */
+  folderPath: "folder_path",
+} as const;
+
+export type ChatHistoryFileWeight =
+  (typeof CHAT_HISTORY_FILE_WEIGHT)[keyof typeof CHAT_HISTORY_FILE_WEIGHT];
+
 type PlanChatCompactionOptions = {
+  fileWeight?: ChatHistoryFileWeight | undefined;
   messages: ChatMessage[];
   preserveTokens?: number | undefined;
   triggerTokens?: number | undefined;
@@ -233,6 +254,7 @@ const countAttachmentParts = (message: ChatMessage): number =>
   message.parts.filter(isChatAttachmentPart).length;
 
 export const planChatCompaction = ({
+  fileWeight = CHAT_HISTORY_FILE_WEIGHT.inline,
   messages,
   preserveTokens = DEFAULT_PRESERVE_TOKENS,
   triggerTokens = DEFAULT_TRIGGER_TOKENS,
@@ -244,6 +266,7 @@ export const planChatCompaction = ({
   const totalTokens = estimateMessagesTokens(
     providerVisibleMessages,
     superseded,
+    fileWeight,
   );
   if (totalTokens <= triggerTokens) {
     return { totalTokens, type: "none" };
@@ -258,7 +281,11 @@ export const planChatCompaction = ({
       continue;
     }
 
-    const messageTokens = estimateMessageTokens(message, superseded);
+    const messageTokens = estimateMessageTokens(
+      message,
+      superseded,
+      fileWeight,
+    );
     if (
       recentMessages.length > 0 &&
       preservedTokens + messageTokens > preserveTokens &&
@@ -445,15 +472,18 @@ const trimmedChatHistory = (
 /**
  * The history of a turn no model may summarize for: all of it while it fits
  * the trigger, otherwise its newest part, and the turn is told so.
+ * Callers state how each attached file is handed over (`fileWeight`), because
+ * a computer turn carries only a path line while inline turns carry the file.
  */
 export const historyWithoutSummary = ({
+  fileWeight,
   messages,
   triggerTokens = DEFAULT_TRIGGER_TOKENS,
-}: Pick<
-  PlanChatCompactionOptions,
-  "messages" | "triggerTokens"
->): CompactedHistory<ChatMessage> => {
+}: Pick<PlanChatCompactionOptions, "messages" | "triggerTokens"> & {
+  fileWeight: ChatHistoryFileWeight;
+}): CompactedHistory<ChatMessage> => {
   const plan = planChatCompaction({
+    fileWeight,
     messages,
     preserveTokens: triggerTokens,
     triggerTokens,
@@ -958,15 +988,18 @@ const NO_SUPERSEDED_PARTS: ReadonlyMap<ChatPart, ChatPart> = new Map();
 const estimateMessagesTokens = (
   messages: readonly ChatMessage[],
   superseded = NO_SUPERSEDED_PARTS,
+  fileWeight: ChatHistoryFileWeight = CHAT_HISTORY_FILE_WEIGHT.inline,
 ): number =>
   messages.reduce(
-    (total, message) => total + estimateMessageTokens(message, superseded),
+    (total, message) =>
+      total + estimateMessageTokens(message, superseded, fileWeight),
     0,
   );
 
 const estimateMessageTokens = (
   message: ChatMessage,
   superseded = NO_SUPERSEDED_PARTS,
+  fileWeight: ChatHistoryFileWeight = CHAT_HISTORY_FILE_WEIGHT.inline,
 ): number => {
   const visibleParts = getProviderVisibleParts(message);
   if (visibleParts.length === 0) {
@@ -976,7 +1009,7 @@ const estimateMessageTokens = (
   let total = MESSAGE_OVERHEAD_TOKENS;
 
   for (const part of visibleParts) {
-    total += estimatePartTokens(superseded.get(part) ?? part);
+    total += estimatePartTokens(superseded.get(part) ?? part, fileWeight);
   }
 
   return total;
@@ -1028,13 +1061,56 @@ const getProviderVisibleMessages = (
   return visibleMessages;
 };
 
-const estimatePartTokens = (part: ChatMessage["parts"][number]): number => {
+const PLACEHOLDER_ATTACHMENT_ID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Estimates what a computer turn hands the run for an attached file: the
+ * longer of the copied/uncopied folder path lines from `attachedFileLine`,
+ * plus `FILE_PART_ESTIMATED_TOKENS` (the same per-file estimate used
+ * elsewhere) unless the message part itself says it is a native PDF or image.
+ * A missing or unknown type counts as a file with text because
+ * `hydrateMessages` decides from the stored `user_files` row and may still
+ * inline extracted text.
+ */
+export const estimateComputerAttachmentTokens = (
+  part: ChatAttachmentPart,
+): number => {
+  const fileName = getChatAttachmentFilename(part) ?? "unnamed";
+  const file = {
+    fileName,
+    id: getUserFileIdFromAttachmentPart(part) ?? PLACEHOLDER_ATTACHMENT_ID,
+  };
+  const lineTokens = Math.max(
+    estimateTextTokens(
+      attachedFileLine({ copiedPath: localRunFilePath(file), file }),
+    ),
+    estimateTextTokens(attachedFileLine({ copiedPath: undefined, file })),
+  );
+  const mimeType = getChatAttachmentMimeType(part);
+  if (isNativeChatFile({ fileName, mimeType })) {
+    return lineTokens;
+  }
+  return lineTokens + FILE_PART_ESTIMATED_TOKENS;
+};
+
+const estimatePartTokens = (
+  part: ChatMessage["parts"][number],
+  fileWeight: ChatHistoryFileWeight,
+): number => {
   if (isChatTextPart(part)) {
     return estimateTextTokens(part.content);
   }
 
   if (isChatAttachmentPart(part)) {
-    return FILE_PART_ESTIMATED_TOKENS;
+    switch (fileWeight) {
+      case CHAT_HISTORY_FILE_WEIGHT.inline:
+        return FILE_PART_ESTIMATED_TOKENS;
+      case CHAT_HISTORY_FILE_WEIGHT.folderPath:
+        return estimateComputerAttachmentTokens(part);
+      default:
+        fileWeight satisfies never;
+        return panic("Unhandled chat history file weight");
+    }
   }
 
   return estimateTextTokens(safeStringify(part));

@@ -350,6 +350,7 @@ test("the real generation runtime receives sanitized state and the canonical dec
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -423,6 +424,7 @@ test("a decision outside any organization keeps the cloud, whatever a computer c
           refusal: new HandlerError({ status: 403, message: "No cloud model" }),
         }),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -462,6 +464,7 @@ describe("an owned decision nothing can run", () => {
           };
         },
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -586,6 +589,7 @@ test("a generative runtime deadline stays a typed undecided result without cance
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -731,6 +735,7 @@ test("choice generation sends a closed probability schema through the real runti
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -771,6 +776,7 @@ test("a decision model that fails to resolve ends its request failed once", asyn
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -824,6 +830,7 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -922,6 +929,7 @@ test.each(["success", "failed-middle", "stalled-middle"])(
         completion: {
           ...cloudOnlyCompletionDeps(),
           orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          storedChat: null,
         },
         task: "classify",
         dataClass: "customer",
@@ -1541,6 +1549,7 @@ test("a question that cannot fit the provider budget fails without dispatching",
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",
@@ -1613,6 +1622,7 @@ test("a question over the provider budget fails alone while the others are asked
       completion: {
         ...cloudOnlyCompletionDeps(),
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        storedChat: null,
       },
       task: "classify",
       dataClass: "customer",

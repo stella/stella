@@ -248,6 +248,7 @@ export const proposeLegalAlternatives = async ({
           serviceTier: "standard",
           orgAIConfig,
           orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           tenantWorkspaceIds: [],

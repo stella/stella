@@ -10,6 +10,7 @@ import {
   buildClaimMemoryExtractionQueueQuery,
   buildSettleMemoryExtractionQueueQuery,
   groupClaimedMemoryExtractionRows,
+  MEMORY_EXTRACTION_QUEUE_LEASE_MS,
 } from "./memory-extractor-queue";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -23,8 +24,16 @@ describe.skipIf(!enabled)("memory extraction tenant queue (postgres)", () => {
       const schema = sql.identifier(
         `memory_queue_${Bun.randomUUIDv7().replaceAll("-", "")}`,
       );
-      const now = new Date("2026-10-14T12:00:00.000Z");
-      const leaseExpiresAt = new Date("2026-10-14T12:30:00.000Z");
+      const [clockRow] = await db.execute<{ now: Date | string }>(
+        sql`SELECT pg_catalog.clock_timestamp() AS now`,
+      );
+      const now =
+        clockRow?.now instanceof Date
+          ? clockRow.now
+          : new Date(clockRow?.now ?? panic("clock_timestamp returned no row"));
+      const leaseExpiresAt = new Date(
+        now.getTime() + MEMORY_EXTRACTION_QUEUE_LEASE_MS,
+      );
       const firstId = mintAuthProviderId<"organization">();
       const secondId = mintAuthProviderId<"organization">();
       const futureId = mintAuthProviderId<"organization">();

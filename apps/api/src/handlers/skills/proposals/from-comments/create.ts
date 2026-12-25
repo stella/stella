@@ -342,6 +342,7 @@ export const createCreateProposalFromComments = (
               serviceTier: "flex",
               orgAIConfig,
               orgAIConfigStatus,
+              storedChat: null,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               // Root-scoped handler: no workspace id is available here.

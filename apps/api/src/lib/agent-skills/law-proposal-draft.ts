@@ -129,6 +129,7 @@ const generateRevision = async ({
               managedAIResidency,
               orgAIConfig,
               orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+              storedChat: null,
               tenantWorkspaceIds: [],
               analytics: createTanStackAIAnalyticsCallbacks({
                 dataClass: "customer",

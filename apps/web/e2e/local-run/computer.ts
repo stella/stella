@@ -160,6 +160,13 @@ export const composer = (page: Page) =>
 
 export const transcript = (page: Page) => page.getByRole("log");
 
+/**
+ * The answers that say `text`. The transcript also holds the suggested next
+ * steps, buttons the stand-in words the same way as its answers.
+ */
+export const answers = (page: Page, text: string) =>
+  transcript(page).getByRole("paragraph").filter({ hasText: text });
+
 /** Open a new chat and wait for its composer. */
 export const openNewChat = async (page: Page) => {
   await page.goto("/chat", { waitUntil: "commit" });

@@ -170,6 +170,7 @@ export const createPolishTimeEntryNarrative = (
                 organizationId,
                 orgAIConfig,
                 orgAIConfigStatus,
+                storedChat: null,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

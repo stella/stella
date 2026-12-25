@@ -59,10 +59,11 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
+import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import {
-  readThreadStoredContentSendModeOnTx,
   THREAD_STORED_CONTENT_SEND_MODE,
+  threadStoredContentSendModeOf,
 } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -87,6 +88,10 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import { isMissingS3ObjectError } from "@/api/lib/s3";
 import {
   copyObject,
@@ -139,6 +144,114 @@ const config = {
     upToMessageId: v.optional(resourceIdSchema("chatMessage")),
   }),
 } satisfies HandlerConfig;
+
+/**
+ * Columns of `chatThreads` that a fork deliberately leaves to defaults or
+ * source-only state, each with its reason. Every other column must appear in
+ * `buildForkThreadValues` below so adding a column cannot silently drop it
+ * from forks.
+ */
+type ChatThreadRow = typeof chatThreads.$inferSelect;
+const UNFORKED_THREAD_COLUMNS = [
+  // A fork starts without the source thread's initial skill binding.
+  "activeSkill",
+  // Disconnect rollback state belongs only to the creating send.
+  "rollbackToken",
+  // Superseded legacy column; run target lives in chatLocalRunTarget and chatCloudApprovals.
+  "chatRunTarget",
+  // Recap cache is derived lazily from the fork's own message window.
+  "recapText",
+  // Recap cache token belongs to the source thread.
+  "recapMessageId",
+  // Recap cache version belongs to the source thread.
+  "recapPromptVersion",
+  // Recap cache timestamp belongs to the source thread.
+  "recapGeneratedAt",
+  // A fork starts with no compaction queue state of its own.
+  "compactionScheduledAt",
+  // Compaction attempt history belongs to the source thread.
+  "compactionAttemptedAt",
+  // Compaction backoff counter belongs to the source thread.
+  "compactionAttempts",
+  // Compaction invalidation epoch starts at 0 for the fork.
+  "compactionEpoch",
+  // The fork's own read cursor starts at insert time.
+  "lastReadAt",
+  // Pin state is per-thread and not inherited on fork.
+  "pinnedAt",
+  // Written only by the chat_turns insert trigger for the fork's own turns.
+  "lastTurnOrdinal",
+  // The fork gets its own creation timestamp.
+  "createdAt",
+  // The fork gets its own update timestamp.
+  "updatedAt",
+] as const satisfies readonly (keyof ChatThreadRow)[];
+
+type BuildForkThreadValuesOptions = {
+  boundaryId: SafeId<"chatMessage">;
+  forkWorkspaceId: SafeId<"workspace"> | null;
+  newThreadId: SafeId<"chatThread">;
+  organizationId: SafeId<"organization">;
+  parentThreadId: SafeId<"chatThread">;
+  runTarget: Pick<ChatThreadRow, "chatLocalRunTarget" | "chatCloudApprovals">;
+  source: Pick<
+    ChatThreadRow,
+    | "chatModel"
+    | "chatReasoningEffort"
+    | "contextMatterIds"
+    | "dataWorkspaceIds"
+    | "generationProvenance"
+    | "subjectDecisionId"
+    | "title"
+    | "titleSource"
+    | "webSearchEnabled"
+  >;
+  usedAnonymization: boolean;
+  userId: SafeId<"user">;
+};
+
+const buildForkThreadValues = ({
+  boundaryId,
+  forkWorkspaceId,
+  newThreadId,
+  organizationId,
+  parentThreadId,
+  runTarget,
+  source,
+  usedAnonymization,
+  userId,
+}: BuildForkThreadValuesOptions) =>
+  ({
+    ...runTarget,
+    chatModel: source.chatModel,
+    chatReasoningEffort: source.chatReasoningEffort,
+    contextMatterIds: source.contextMatterIds,
+    dataWorkspaceIds: source.dataWorkspaceIds,
+    forkedFromMessageId: boundaryId,
+    id: newThreadId,
+    organizationId,
+    parentThreadId,
+    ...copyThreadArtefactTitle(source),
+    subjectDecisionId: source.subjectDecisionId,
+    usedAnonymization,
+    userId,
+    webSearchEnabled: source.webSearchEnabled,
+    workspaceId: forkWorkspaceId,
+  }) satisfies typeof chatThreads.$inferInsert;
+
+type ForkThreadInsertValues = ReturnType<typeof buildForkThreadValues>;
+type MissingForkThreadColumn = UnprojectedColumns<
+  ChatThreadRow,
+  ForkThreadInsertValues,
+  (typeof UNFORKED_THREAD_COLUMNS)[number]
+>;
+type UnexpectedForkThreadColumn = UnbackedProjectionKeys<
+  ChatThreadRow,
+  ForkThreadInsertValues,
+  (typeof UNFORKED_THREAD_COLUMNS)[number]
+>;
+true satisfies MissingForkThreadColumn extends never ? true : never;
+true satisfies UnexpectedForkThreadColumn extends never ? true : never;
 
 /**
  * Settings a fork inherits verbatim from its source thread.
@@ -995,12 +1108,28 @@ export const createForkThread = ({
           if (prefixRows === null) {
             return { kind: "boundary-missing" as const };
           }
-          // Read after the messages, never with the source: a turn accepted
-          // between the two would be copied under a flag that misses it.
-          const sendMode = await readThreadStoredContentSendModeOnTx({
-            threadId: params.threadId,
-            tx,
-          });
+          // Read after the messages, never with the initial source select: a
+          // turn accepted between the two would be copied under a flag or run
+          // target that misses it.
+          const postPrefixThread = (
+            await tx
+              .select({
+                usedAnonymization: chatThreads.usedAnonymization,
+                chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+                chatCloudApprovals: chatThreads.chatCloudApprovals,
+              })
+              .from(chatThreads)
+              .where(eq(chatThreads.id, params.threadId))
+              .limit(1)
+          ).at(0);
+          const sendMode = threadStoredContentSendModeOf(postPrefixThread);
+          const ownRunTarget =
+            postPrefixThread === undefined
+              ? NO_STORED_CHAT_RUN_TARGET
+              : {
+                  chatLocalRunTarget: postPrefixThread.chatLocalRunTarget,
+                  chatCloudApprovals: postPrefixThread.chatCloudApprovals,
+                };
           // A fork branches off an answer: the boundary is the last row of the
           // copied prefix, and ending on an ask would hand the fork a thread
           // whose final turn is an unanswered question.
@@ -1083,6 +1212,7 @@ export const createForkThread = ({
           return {
             kind: "ok" as const,
             boundaryId,
+            ownRunTarget,
             prefix,
             source,
             sourceFiles,
@@ -1147,6 +1277,7 @@ export const createForkThread = ({
 
       const {
         boundaryId,
+        ownRunTarget,
         prefix,
         source,
         sourceFiles,
@@ -1252,22 +1383,24 @@ export const createForkThread = ({
               workspaceMode: "share",
             }),
           );
-          await tx.insert(chatThreads).values({
-            chatModel: source.chatModel,
-            chatReasoningEffort: source.chatReasoningEffort,
-            contextMatterIds: source.contextMatterIds,
-            dataWorkspaceIds: source.dataWorkspaceIds,
-            forkedFromMessageId: boundaryId,
-            id: newThreadId,
+          // Own branches copy chatLocalRunTarget and chatCloudApprovals as
+          // stored so legacy computer places stay non-null; copies of shared
+          // threads clear both via NO_STORED_CHAT_RUN_TARGET.
+          const runTarget = copiesSharedThread
+            ? NO_STORED_CHAT_RUN_TARGET
+            : ownRunTarget;
+          const forkThreadValues = buildForkThreadValues({
+            boundaryId,
+            forkWorkspaceId,
+            newThreadId,
             organizationId: session.activeOrganizationId,
             parentThreadId: params.threadId,
-            ...copyThreadArtefactTitle(source),
-            subjectDecisionId: source.subjectDecisionId,
+            runTarget,
+            source,
             usedAnonymization,
             userId: user.id,
-            webSearchEnabled: source.webSearchEnabled,
-            workspaceId: forkWorkspaceId,
           });
+          await tx.insert(chatThreads).values(forkThreadValues);
 
           await consumeInBatches({
             batchSize: FORK_INSERT_BATCH_SIZE,
