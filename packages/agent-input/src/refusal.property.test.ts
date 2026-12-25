@@ -190,7 +190,7 @@ describe("wordSchemaRefusal properties", () => {
               expect(matchesJsonSchema(jsonSchema, normalized.value)).toBe(
                 true,
               );
-              expect(admitted).toContain(
+              expect<readonly unknown[]>(admitted).toContain(
                 (normalized.value as Record<string, unknown>)["country"],
               );
             }
@@ -209,7 +209,7 @@ describe("wordSchemaRefusal properties", () => {
               expect(matchesJsonSchema(jsonSchema, normalized.value)).toBe(
                 true,
               );
-              expect(admitted).toContain(
+              expect<readonly unknown[]>(admitted).toContain(
                 (normalized.value as Record<string, unknown>)["country"],
               );
             }

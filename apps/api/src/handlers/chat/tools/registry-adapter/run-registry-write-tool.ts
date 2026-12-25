@@ -204,8 +204,8 @@ const executeAndWordRegistryWrite = async ({
 }) => {
   const rawResponse = await runToolHandlerCall({
     ...chatToolCallEnvelope(authorizedContext, toolName),
-    run: () =>
-      runToolWithRealtime({
+    run: async () =>
+      await runToolWithRealtime({
         args: applyChatApprovalConfirmation({ args, toolName }),
         context: authorizedContext,
         handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
