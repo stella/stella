@@ -222,6 +222,9 @@ test(
       await theirs.goto(PROFILE_PAGE, { waitUntil: "commit" });
 
       // A wrong code deletes nothing and is used up.
+      browserErrors.expectCaptured(
+        /status of 400 \(Bad Request\).*\/v1\/me\/delete\/verify/u,
+      );
       const first = await sendCode();
       await first.code.fill(first.otp === "000000" ? "000001" : "000000");
       await first.confirm.click(ready);
@@ -239,6 +242,10 @@ test(
 
       const second = await sendCode();
       await second.code.fill(second.otp);
+      // The page of an account that is gone asks these once more.
+      browserErrors.expectCaptured(
+        /status of 401 \(Unauthorized\).*\/(?:v1\/(?:workspaces\/navigation|signals\/count|organization-settings(?:\/ai-availability)?)|api\/auth\/organization\/get-active-member(?:-role)?)(?=[?/)\s]|$)/u,
+      );
       await second.confirm.click(ready);
       await expect(
         theirs.getByRole("textbox", { exact: true, name: "Email" }),

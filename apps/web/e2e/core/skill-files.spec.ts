@@ -23,7 +23,7 @@ test(
   async ({ colleague, ownOrganization, page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
-    // 1. The owner starts a team skill from a template, publishes it and
+    // 1. The owner starts a team skill from a template. Its first publication
     // switches it on.
     await page.goto("/knowledge/tools/skills/new", { waitUntil: "commit" });
     await page
@@ -49,9 +49,6 @@ test(
     const skillPath = `/knowledge/tools/skills/${skillId}`;
     const publish = page.getByRole("button", { name: "Publish", exact: true });
     await publish.click(ready);
-    await page
-      .getByRole("button", { name: "Enable skill", exact: true })
-      .click(ready);
 
     const readSkill = async (state: "" | "?state=draft" = "") =>
       await apiGet<ApiOk<"v1/skills/:skillId", "get">>(

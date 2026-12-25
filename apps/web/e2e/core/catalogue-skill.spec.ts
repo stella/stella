@@ -124,11 +124,14 @@ test(
     const sent = await loseFirstReply(page, { method: "POST", path: INSTALL });
     await page.goto(`/knowledge/tools/${SECOND.slug}`, { waitUntil: "commit" });
     await addButton.click(ready);
+    const failure = page.getByRole("dialog", {
+      name: "Install failed",
+      exact: true,
+    });
     await expect(
-      page.locator('[data-slot="toast-title"]').filter({
-        hasText:
-          "Network error. Please check your internet connection and try again.",
-      }),
+      failure.getByText(
+        "Network error. Please check your internet connection and try again.",
+      ),
       "the person learns that no answer came",
     ).toBeVisible(ready);
     // The page asks the server what is there, so nobody has to add it again.

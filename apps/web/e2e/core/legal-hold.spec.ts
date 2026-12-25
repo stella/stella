@@ -170,6 +170,9 @@ test(
         ]);
         return answer;
       };
+      browserErrors.expectCaptured(
+        /status of 409 \(Conflict\).*\/v1\/workspaces\//u,
+      );
       expect((await deleteMatter()).status()).toBe(409);
       await expect(page.getByText(REFUSAL).first()).toBeVisible(ready);
       const organizationDeletion = await request.post(

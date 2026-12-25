@@ -157,7 +157,8 @@ test(
         settled: resolvedAt !== null,
       })),
     ).toEqual([
-      { anchorText: PASSAGE, body: NOTE, settled: false },
+      // Three clicks take the line with its end.
+      { anchorText: `${PASSAGE}\n`, body: NOTE, settled: false },
       { anchorText: OTHER_PASSAGE, body: COLLEAGUE_NOTE, settled: true },
     ]);
 
