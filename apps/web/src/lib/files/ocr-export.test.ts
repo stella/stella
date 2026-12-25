@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { serveStoredFile } from "@/__fixtures__/storage-link-fixture";
 import { fetchOcrExport } from "@/lib/files/ocr-export";
-import { serveStoredFile } from "@/testing/storage-link.fixtures";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {

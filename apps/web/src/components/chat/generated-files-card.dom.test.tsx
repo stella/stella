@@ -5,13 +5,13 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { serveStoredFile } from "@/__fixtures__/storage-link-fixture";
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 import {
   downloadDocxFixture,
   downloadedDocumentXml,
 } from "@/testing/download-docx.test-fixtures";
-import { serveStoredFile } from "@/testing/storage-link.fixtures";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
