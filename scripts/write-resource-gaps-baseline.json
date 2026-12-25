@@ -1,52 +1,226 @@
 {
-  "changeChatThreadShares missing chat_thread POST /chat/threads/:/shares": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "changeChatThreadShares missing chat_thread PATCH /chat/threads/:/shares/members/:": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "changeChatThreadShares missing chat_thread DELETE /chat/threads/:/shares/members/:": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "forkChatThread missing chat_thread POST /chat/threads/:/fork": "Per-person chat lists: the caller's own devices learn of it from the chat-threads.changed user event.",
-  "leaveChatThread missing chat_thread DELETE /chat/threads/:/shares/me": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "renameClause missing template_clause POST /clauses/:": "The handler announces it itself, only when the title changed: templates show nothing of an autosave.",
-  "publishClauseVersion missing clause_version POST /clauses/:": "The handler announces it itself, only when the save published a version.",
-  "saveTemplateDocument missing template_clause POST /templates/:/document": "Stores the document only; the slot rename of the same save announces the clause.",
-  "saveTemplateDocument missing template PATCH /templates/:/clauses/:": "Renames a clause slot only; the document of the same save announces the template.",
-  "saveTemplateDocument missing template_version PATCH /templates/:/clauses/:": "Renames a clause slot only; the document of the same save announces its version.",
-  "saveNotificationPreference missing user PATCH /me/notification-preferences": "Each device reads the preferences when its settings open; the one that saves keeps the answer.",
-  "startRecordingTranscription missing entity POST /workspaces/:/recording-transcriptions/runs": "Queues a run only; the worker announces the transcript document when it creates it.",
-  "addClaimFact missing legal_list_verification PUT /tasks/:": "One step of the addition, which reviews no claim; the review and recheck steps announce it.",
-  "addClaimFact missing entity POST /lists/:/item-sources": "One step of the addition, which changes no task; the task step announces it.",
-  "addClaimFact missing legal_list_verification POST /lists/:/item-sources": "One step of the addition, which reviews no claim; the review and recheck steps announce it.",
-  "addClaimFact missing entity POST /lists/:/claim-reviews": "One step of the addition, which changes no task; the task step announces it.",
-  "addClaimFact missing legal_list POST /lists/:/claim-reviews": "One step of the addition, which changes no list item; the task and source steps announce it.",
-  "addClaimFact missing entity POST /lists/:/claim-rechecks": "One step of the addition, which changes no task; the task step announces it.",
-  "addClaimFact missing legal_list POST /lists/:/claim-rechecks": "One step of the addition, which changes no list item; the task and source steps announce it.",
-  "startTimer missing time_timer POST /time-timers/start": "Personal timers: the owner's devices learn of it from the timers.changed user event.",
-  "pauseTimer missing time_timer POST /time-timers/:/pause": "Personal timers: the owner's devices learn of it from the timers.changed user event.",
-  "resumeTimer missing time_timer POST /time-timers/:/resume": "Personal timers: the owner's devices learn of it from the timers.changed user event.",
-  "updateTimer missing time_timer PATCH /time-timers/:": "Personal timers: the owner's devices learn of it from the timers.changed user event.",
-  "discardTimer missing time_timer DELETE /time-timers/:": "Personal timers: the owner's devices learn of it from the timers.changed user event.",
-  "confirmTimer missing time_timer POST /time-timers/:/confirm": "Personal timers: the owner's devices learn of it from the timers.changed user event.",
-  "createAdvanceInvoice missing time_entry POST /invoices/:/:/lines": "The line of an advance bills no time; the draft it belongs to is created by the same save, which announces time entries.",
-  "resolveSharepointConflict missing entity_version POST /sharepoint/links/:/:": "Links a document and adds no version; the comparison of the same decision announces its own.",
-  "resolveSharepointConflict missing user_file POST /sharepoint/links/:/:": "Links a document and stores no file; the other steps of the decision announce theirs.",
-  "resolveSharepointConflict missing entity_version POST /sharepoint/conflicts/:/:/:/resolve": "Keeping both creates a new document, announced as an entity; no open version list shows it yet.",
-  "createInvoice missing number_series PUT /client-invoices/:": "Creates a draft, which has no number yet; the transition of the same save announces the series.",
-  "createInvoice missing number_series PUT /invoices/:": "Creates a draft, which has no number yet; the transition of the same save announces the series.",
-  "openInvoiceLinkFile silent POST /public/invoice-links/download": "A public page writes it with a link token, whose handlers declare no realtime update.",
-  "unsubscribeFromEmail silent POST /public/email-unsubscribe/:": "A public page writes it with a mailed token, whose handlers declare no realtime update.",
-  "changeChatThreadShares missing chat_thread PUT /chat/threads/:/shares/matter": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "changeChatThreadShares missing chat_thread DELETE /chat/threads/:/shares/matter": "Per-person chat lists: the people concerned learn of it from the chat-threads.changed user event.",
-  "changeSellerLogo missing seller_profile POST /seller-profiles/:/logo/uploads": "Opens the upload only; storing the logo afterwards announces the profile.",
-  "installCatalogueEntry missing mcp_connector POST /catalogue/install-skill": "Installs a skill; a connector entry is installed by its own route.",
-  "installCatalogueEntry missing agent_skill POST /mcp/connectors": "Installs a connector; a skill entry is installed by its own route.",
-  "installCatalogueEntry missing agent_skill PATCH /mcp/native-tools/:": "Installs a connector; a skill entry is installed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill DELETE /mcp/connectors/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_comment DELETE /mcp/connectors/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_proposal DELETE /mcp/connectors/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_resource DELETE /mcp/connectors/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_revision DELETE /mcp/connectors/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill PATCH /mcp/native-tools/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_comment PATCH /mcp/native-tools/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_proposal PATCH /mcp/native-tools/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_resource PATCH /mcp/native-tools/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing agent_skill_revision PATCH /mcp/native-tools/:": "Removes a connector; a skill entry is removed by its own route.",
-  "uninstallCatalogueEntry missing mcp_connector DELETE /skills/:": "Removes a skill; a connector entry is removed by its own route."
+  "changeChatThreadShares missing chat_thread POST /chat/threads/:/shares": {
+    "kind": "user-event",
+    "event": "chat-threads.changed"
+  },
+  "changeChatThreadShares missing chat_thread PATCH /chat/threads/:/shares/members/:": {
+    "kind": "user-event",
+    "event": "chat-threads.changed"
+  },
+  "changeChatThreadShares missing chat_thread DELETE /chat/threads/:/shares/members/:": {
+    "kind": "user-event",
+    "event": "chat-threads.changed"
+  },
+  "forkChatThread missing chat_thread POST /chat/threads/:/fork": {
+    "kind": "user-event",
+    "event": "chat-threads.changed"
+  },
+  "leaveChatThread missing chat_thread DELETE /chat/threads/:/shares/me": {
+    "kind": "user-event",
+    "event": "chat-threads.changed"
+  },
+  "renameClause missing template_clause POST /clauses/:": {
+    "kind": "reason",
+    "reason": "The handler announces it itself, only when the title changed: templates show nothing of an autosave."
+  },
+  "publishClauseVersion missing clause_version POST /clauses/:": {
+    "kind": "reason",
+    "reason": "The handler announces it itself, only when the save published a version."
+  },
+  "saveTemplateDocument missing template_clause POST /templates/:/document": {
+    "kind": "step",
+    "announcedBy": "PATCH /templates/:/clauses/:"
+  },
+  "saveTemplateDocument missing template PATCH /templates/:/clauses/:": {
+    "kind": "announced-before",
+    "announcedBy": "POST /templates/:/document",
+    "reason": "Renames a clause slot only; the document and its version stay."
+  },
+  "saveTemplateDocument missing template_version PATCH /templates/:/clauses/:": {
+    "kind": "announced-before",
+    "announcedBy": "POST /templates/:/document",
+    "reason": "Renames a clause slot only; the document and its version stay."
+  },
+  "saveNotificationPreference missing user PATCH /me/notification-preferences": {
+    "kind": "reason",
+    "reason": "Each device reads the preferences when its settings open; the one that saves keeps the answer."
+  },
+  "startRecordingTranscription missing entity POST /workspaces/:/recording-transcriptions/runs": {
+    "kind": "reason",
+    "reason": "Queues a run only; the worker announces the transcript document when it creates it."
+  },
+  "addClaimFact missing legal_list_verification PUT /tasks/:": {
+    "kind": "step",
+    "announcedBy": "POST /lists/:/claim-rechecks"
+  },
+  "addClaimFact missing entity POST /lists/:/item-sources": {
+    "kind": "announced-before",
+    "announcedBy": "PUT /tasks/:",
+    "reason": "Changes no task."
+  },
+  "addClaimFact missing legal_list_verification POST /lists/:/item-sources": {
+    "kind": "step",
+    "announcedBy": "POST /lists/:/claim-rechecks"
+  },
+  "addClaimFact missing entity POST /lists/:/claim-reviews": {
+    "kind": "announced-before",
+    "announcedBy": "PUT /tasks/:",
+    "reason": "Changes no task."
+  },
+  "addClaimFact missing legal_list POST /lists/:/claim-reviews": {
+    "kind": "announced-before",
+    "announcedBy": "POST /lists/:/item-sources",
+    "reason": "Changes no list item."
+  },
+  "addClaimFact missing entity POST /lists/:/claim-rechecks": {
+    "kind": "announced-before",
+    "announcedBy": "PUT /tasks/:",
+    "reason": "Changes no task."
+  },
+  "addClaimFact missing legal_list POST /lists/:/claim-rechecks": {
+    "kind": "announced-before",
+    "announcedBy": "POST /lists/:/item-sources",
+    "reason": "Changes no list item."
+  },
+  "startTimer missing time_timer POST /time-timers/start": {
+    "kind": "user-event",
+    "event": "timers.changed"
+  },
+  "pauseTimer missing time_timer POST /time-timers/:/pause": {
+    "kind": "user-event",
+    "event": "timers.changed"
+  },
+  "resumeTimer missing time_timer POST /time-timers/:/resume": {
+    "kind": "user-event",
+    "event": "timers.changed"
+  },
+  "updateTimer missing time_timer PATCH /time-timers/:": {
+    "kind": "user-event",
+    "event": "timers.changed"
+  },
+  "discardTimer missing time_timer DELETE /time-timers/:": {
+    "kind": "user-event",
+    "event": "timers.changed"
+  },
+  "confirmTimer missing time_timer POST /time-timers/:/confirm": {
+    "kind": "reason",
+    "reason": "The timers.changed user event tells the owner's devices of the timer; the declaration announces its time entry."
+  },
+  "createAdvanceInvoice missing time_entry POST /invoices/:/:/lines": {
+    "kind": "announced-before",
+    "announcedBy": "PUT /invoices/:",
+    "reason": "The line of an advance bills no time."
+  },
+  "resolveSharepointConflict missing entity_version POST /sharepoint/links/:/:": {
+    "kind": "other-kind",
+    "of": "comparison",
+    "announcedBy": "POST /documents/:/document/:/compare"
+  },
+  "resolveSharepointConflict missing user_file POST /sharepoint/links/:/:": {
+    "kind": "announced-before",
+    "announcedBy": "POST /sharepoint/conflicts/:/:/:/resolve",
+    "reason": "Links the stored document; its file stays."
+  },
+  "resolveSharepointConflict missing entity_version POST /sharepoint/conflicts/:/:/:/resolve": {
+    "kind": "reason",
+    "reason": "Keeping both creates a new document, announced as an entity; no open version list shows it yet."
+  },
+  "createInvoice missing number_series PUT /client-invoices/:": {
+    "kind": "step",
+    "announcedBy": "POST /invoices/:/:/transition"
+  },
+  "createInvoice missing number_series PUT /invoices/:": {
+    "kind": "step",
+    "announcedBy": "POST /invoices/:/:/transition"
+  },
+  "openInvoiceLinkFile silent POST /public/invoice-links/download": {
+    "kind": "reason",
+    "reason": "A public page writes it with a link token, whose handlers declare no realtime update."
+  },
+  "unsubscribeFromEmail silent POST /public/email-unsubscribe/:": {
+    "kind": "reason",
+    "reason": "A public page writes it with a mailed token, whose handlers declare no realtime update."
+  },
+  "changeChatThreadShares missing chat_thread PUT /chat/threads/:/shares/matter": {
+    "kind": "reason",
+    "reason": "Covers everyone who can open the matter; their chat lists pick it up on their next read."
+  },
+  "changeChatThreadShares missing chat_thread DELETE /chat/threads/:/shares/matter": {
+    "kind": "reason",
+    "reason": "Covers everyone who can open the matter; their chat lists pick it up on their next read."
+  },
+  "changeSellerLogo missing seller_profile POST /seller-profiles/:/logo/uploads": {
+    "kind": "step",
+    "announcedBy": "PUT /seller-profiles/:/logo"
+  },
+  "installCatalogueEntry missing mcp_connector POST /catalogue/install-skill": {
+    "kind": "other-kind",
+    "of": "connector",
+    "announcedBy": "POST /mcp/connectors"
+  },
+  "installCatalogueEntry missing agent_skill POST /mcp/connectors": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "POST /catalogue/install-skill"
+  },
+  "installCatalogueEntry missing agent_skill PATCH /mcp/native-tools/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "POST /catalogue/install-skill"
+  },
+  "uninstallCatalogueEntry missing agent_skill DELETE /mcp/connectors/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_comment DELETE /mcp/connectors/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_proposal DELETE /mcp/connectors/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_resource DELETE /mcp/connectors/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_revision DELETE /mcp/connectors/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill PATCH /mcp/native-tools/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_comment PATCH /mcp/native-tools/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_proposal PATCH /mcp/native-tools/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_resource PATCH /mcp/native-tools/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing agent_skill_revision PATCH /mcp/native-tools/:": {
+    "kind": "other-kind",
+    "of": "skill",
+    "announcedBy": "DELETE /skills/:"
+  },
+  "uninstallCatalogueEntry missing mcp_connector DELETE /skills/:": {
+    "kind": "other-kind",
+    "of": "connector",
+    "announcedBy": "DELETE /mcp/connectors/:"
+  }
 }

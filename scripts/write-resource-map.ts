@@ -4,14 +4,16 @@
 // Both sides are the loaded values: `RESOURCE_MUTATION_CONTRACTS` and
 // `RESOURCE_MUTATION_WRITES` of the web app, and the `realtime` declaration of
 // each handler in the API's route table. A difference is a gap; the ones that
-// have a reason sit in a baseline that only shrinks.
+// stand sit in a baseline that only shrinks, each with the kind of gap it is.
+// Every kind but a plain reason names what tells the other tabs, and the check
+// reads that it does.
 
 import { panic } from "better-result";
 
 /** What a served route declares about the resource sets it changes. */
 export type RouteAnnouncement =
   | { type: "silent" }
-  | { type: "none" }
+  | { type: "none"; reason: string }
   | { type: "resources"; resources: readonly string[] };
 
 export type MutationResources = Readonly<
@@ -29,7 +31,23 @@ export type WriteResourceGap = {
   /** Stable across line moves; the key of its baseline entry. */
   id: string;
   problem: string;
+  /** The named resource one route does not announce; null for other gaps. */
+  missing: { resource: string; route: string } | null;
 };
+
+/** Why a difference stands. */
+export type StandingGap =
+  /** A later step of the same save announces the resource. */
+  | { kind: "step"; announcedBy: string }
+  /** An earlier step announced it, and this one changes nothing of it. */
+  | { kind: "announced-before"; announcedBy: string; reason: string }
+  /** The route writes one kind of item; `of` is the kind with the resource,
+   *  which its own route announces. */
+  | { kind: "other-kind"; of: string; announcedBy: string }
+  /** A user event tells the people concerned; the handler's declaration names
+   *  it. */
+  | { kind: "user-event"; event: string }
+  | { kind: "reason"; reason: string };
 
 const HANDLER_ROUTE = "handler-route";
 
@@ -50,10 +68,15 @@ export const writeResourceGaps = ({
   routes,
 }: WriteResourceGapsOptions): WriteResourceGap[] =>
   Object.entries(mutations).flatMap(([mutation, { resources }]) => {
-    const gap = (what: string, problem: string): WriteResourceGap => ({
+    const gap = (
+      what: string,
+      problem: string,
+      missing: WriteResourceGap["missing"] = null,
+    ): WriteResourceGap => ({
       mutation,
       id: `${mutation} ${what}`,
       problem,
+      missing,
     });
     const all = writes[mutation] ?? [];
     const handlerWrites = all.filter(({ type }) => type === HANDLER_ROUTE);
@@ -72,6 +95,7 @@ export const writeResourceGaps = ({
             gap(
               `missing ${resource} ${key}`,
               `the mutation names ${resource}, which ${key} does not announce`,
+              { resource, route: key },
             ),
           );
         }
@@ -138,30 +162,103 @@ export const mutationLines = (
   return Array.from({ length: length + 1 }, (_, offset) => start + offset + 1);
 };
 
-type GapReasons = Readonly<Record<string, string>>;
+type StandingGapProblemOptions = {
+  gap: WriteResourceGap;
+  standing: StandingGap;
+  writes: MutationWrites;
+  routes: ReadonlyMap<string, RouteAnnouncement>;
+};
+
+/** What is untrue about the recorded kind of a gap; null when it holds. */
+const standingGapProblem = ({
+  gap: { mutation, missing },
+  standing,
+  writes,
+  routes,
+}: StandingGapProblemOptions): string | null => {
+  if (standing.kind === "reason") {
+    return null;
+  }
+  if (missing === null) {
+    return `only a route that lacks a resource can be "${standing.kind}"`;
+  }
+  if (standing.kind === "user-event") {
+    const announcement = routes.get(missing.route);
+    return announcement?.type === "none" &&
+      announcement.reason.includes(standing.event)
+      ? null
+      : `the \`realtime\` of ${missing.route} does not name the user event ${standing.event}`;
+  }
+  const { announcedBy } = standing;
+  // In the order the save calls them.
+  const steps = (writes[mutation] ?? []).map(({ method = "", route }) =>
+    announcedRouteKey(method, route),
+  );
+  const position = steps.indexOf(announcedBy);
+  if (position === -1) {
+    return `the mutation does not write ${announcedBy}`;
+  }
+  const announcement = routes.get(announcedBy);
+  if (
+    announcement?.type !== "resources" ||
+    !announcement.resources.includes(missing.resource)
+  ) {
+    return `${announcedBy} does not announce ${missing.resource}`;
+  }
+  const distance = position - steps.indexOf(missing.route);
+  switch (standing.kind) {
+    case "step":
+      return distance > 0
+        ? null
+        : `${announcedBy} is no later step than ${missing.route}`;
+    case "announced-before":
+      return distance < 0
+        ? null
+        : `${announcedBy} is no earlier step than ${missing.route}`;
+    case "other-kind":
+      return null;
+    default:
+      standing satisfies never;
+      return panic("Unknown kind of resource gap");
+  }
+};
+
+type StandingGaps = Readonly<Record<string, StandingGap>>;
 
 type CheckWriteResourceGapsOptions = {
   gaps: readonly WriteResourceGap[];
+  writes: MutationWrites;
+  /** By `announcedRouteKey`, relative to the API version. */
+  routes: ReadonlyMap<string, RouteAnnouncement>;
   /** By gap id, why the difference stands. */
-  recorded: GapReasons;
+  recorded: StandingGaps;
   /** The merge base's record; null when this change introduces it. */
-  committed: GapReasons | null;
+  committed: StandingGaps | null;
   /** Whether a new gap of the mutation fails this change. */
   enforces: (mutation: string) => boolean;
 };
 
 export const checkWriteResourceGaps = ({
   gaps,
+  writes,
+  routes,
   recorded,
   committed,
   enforces,
 }: CheckWriteResourceGapsOptions): { errors: string[]; notes: string[] } => {
   const errors: string[] = [];
   const notes: string[] = [];
-  for (const { id, mutation, problem } of gaps) {
-    if (!Object.hasOwn(recorded, id)) {
+  for (const gap of gaps) {
+    const { id, mutation, problem } = gap;
+    const standing = recorded[id];
+    if (standing === undefined) {
       const finding = `${mutation}: ${problem}. Next: declare in the handler's \`realtime\` what the write changes, and name the same resources in RESOURCE_MUTATION_CONTRACTS.`;
       (enforces(mutation) ? errors : notes).push(finding);
+      continue;
+    }
+    const untrue = standingGapProblem({ gap, standing, writes, routes });
+    if (untrue !== null) {
+      errors.push(`The record of "${id}" does not hold: ${untrue}.`);
     }
   }
   const observed = new Set(gaps.map(({ id }) => id));
