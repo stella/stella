@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Nincs megfelelő tag"
     },
     "lists": {
-      "alreadyVerified": "Ezt az elemet már ellenőrizték.",
-      "selectColumnToAdd": "Válassza ki a hozzáadni kívánt oszlopot."
+      "addColumn": "Oszlop hozzáadása",
+      "addDate": "Dátum hozzáadása",
+      "addDocument": "A dokumentum hozzáadása",
+      "addEntry": "Tétel hozzáadása",
+      "addSection": "Szakasz hozzáadása",
+      "archived": "Lista archiválva",
+      "changeFailed": "A listát nem sikerült módosítani",
+      "checked": "Ellenőrizte:",
+      "dates": {
+        "due": "Határidő: {date}",
+        "happened": "Dátum: {date}",
+        "saveFailed": "A dátumot nem sikerült menteni"
+      },
+      "emptySection": "Itt még nincsenek bejegyzések",
+      "entries": "{count, plural, one {# tétel} other {# tétel}}",
+      "entriesChecked": "{count, number} tételből {checked, number} ellenőrizve",
+      "fillIn": "Kitöltés dokumentumokból",
+      "markChecked": "Megjelölés ellenőrzöttként",
+      "newList": "Új lista",
+      "otherEntries": "Egyéb tételek",
+      "proofAndHistory": "Bizonyítékok és előzmények",
+      "section": "Szakasz kiválasztása",
+      "selectColumnToAdd": "Válassza ki a hozzáadni kívánt oszlopot.",
+      "start": {
+        "description": "Minden tétel hivatkozhat az azt igazoló oldalra.",
+        "facts": {
+          "description": "a stella megtalálhatja őket a dokumentumaiban",
+          "name": "Az ügy tényei",
+          "title": "Tények és bizonyítékaik"
+        },
+        "open": {
+          "description": "Üres lista bármilyen tételhez",
+          "title": "Valami más"
+        },
+        "questions": {
+          "description": "Amit még ki kell deríteni",
+          "title": "Nyitott kérdések"
+        },
+        "requirements": {
+          "description": "Átvilágításhoz vagy záráshoz",
+          "name": "Követelmények",
+          "title": "Ellenőrizendő követelmények"
+        },
+        "timeline": {
+          "description": "Az ügy idővonalon",
+          "name": "Idővonal",
+          "title": "Mi történt és mikor"
+        },
+        "title": "Mit szeretne nyomon követni?"
+      }
     },
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",

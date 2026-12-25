@@ -1,31 +1,28 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { apiDateSchema } from "@stll/api-contract/api-date";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
-import {
-  entities,
-  legalListFactDetails,
-  legalListItems,
-} from "@/api/db/schema";
+import type { legalListFactDetails } from "@/api/db/schema";
 import { legalListRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { FieldDiffs } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIST_VERIFICATION_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import {
-  canonicalFactDate,
   FACT_CONFIDENCES,
-  FACT_DATE_PRECISIONS,
   FACT_DETAIL_LIMITS,
   FACT_SCORING,
+  occurredOnColumns,
+  occurredOnSchema,
 } from "@/api/lib/lists/fact-details";
 import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
+import {
+  FACT_DETAIL_FIELDS,
+  writeItemDetails,
+} from "@/api/lib/lists/write-item-details";
+import type { FactDetailValues } from "@/api/lib/lists/write-item-details";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -39,14 +36,7 @@ import type {
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),
   itemEntityId: resourceIdSchema("entity"),
-  occurredOn: v.exactOptional(
-    v.nullable(
-      v.object({
-        date: apiDateSchema,
-        precision: v.picklist(FACT_DATE_PRECISIONS),
-      }),
-    ),
-  ),
+  occurredOn: v.exactOptional(v.nullable(occurredOnSchema)),
   evidenceKind: v.exactOptional(
     v.nullable(
       v.pipe(
@@ -89,7 +79,8 @@ const config = {
     "is stored as its first day), what kind of evidence and medium carry it, " +
     "how unambiguous its meaning is (confidence; null when not stated), a note where that meaning " +
     "is contested, and whether verifications may rely on it (`held` keeps it " +
-    "out until confirmed). Only `fact` items carry detail.",
+    "out until confirmed). Only `fact` items carry detail; the date of an " +
+    "`event` is set with lists.items.update.",
   permissions: { entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: legalListRealtimeUpdates,
@@ -101,21 +92,6 @@ const config = {
   body: bodySchema,
 } satisfies WorkspaceHandlerConfig;
 
-const FACT_DETAIL_FIELDS = [
-  "occurredOn",
-  "occurredOnPrecision",
-  "evidenceKind",
-  "medium",
-  "confidence",
-  "interpretationNote",
-  "scoring",
-] as const satisfies readonly (keyof typeof legalListFactDetails.$inferSelect)[];
-
-type FactDetailValues = Pick<
-  typeof legalListFactDetails.$inferSelect,
-  (typeof FACT_DETAIL_FIELDS)[number]
->;
-
 /** The columns a request sets; the ones it leaves out are absent. */
 const sentDetails = ({
   occurredOn,
@@ -125,11 +101,7 @@ const sentDetails = ({
   interpretationNote,
   scoring,
 }: v.InferOutput<typeof bodySchema>): Partial<FactDetailValues> => ({
-  ...(occurredOn === null && { occurredOn: null, occurredOnPrecision: null }),
-  ...(occurredOn && {
-    occurredOn: canonicalFactDate(occurredOn.date, occurredOn.precision),
-    occurredOnPrecision: occurredOn.precision,
-  }),
+  ...(occurredOn !== undefined && occurredOnColumns(occurredOn)),
   ...(evidenceKind !== undefined && { evidenceKind }),
   ...(medium !== undefined && { medium }),
   ...(confidence !== undefined && { confidence }),
@@ -153,102 +125,21 @@ const updateFactDetails = createSafeHandler(
     }
 
     const result = yield* Result.await(
-      safeDb(async (tx) => {
-        const item = (
-          await tx
-            .select({ listItemType: entities.listItemType })
-            .from(legalListItems)
-            .innerJoin(
-              entities,
-              and(
-                eq(entities.id, legalListItems.entityId),
-                eq(entities.workspaceId, legalListItems.workspaceId),
-              ),
-            )
-            .where(
-              and(
-                eq(legalListItems.entityId, itemEntityId),
-                eq(legalListItems.listId, listId),
-                eq(legalListItems.workspaceId, workspaceId),
-              ),
-            )
-            .limit(1)
-        ).at(0);
-        if (item === undefined) {
-          return { type: "not-found" } as const;
-        }
-        if (item.listItemType !== LIST_ITEM_TYPE.FACT) {
-          return { type: "not-a-fact" } as const;
-        }
-
-        // A first detail has no row to lock. Inserting it waits for anyone
-        // describing the same fact, so the read below sees what they stored.
-        const inserted = await tx
-          .insert(legalListFactDetails)
-          .values({ itemEntityId, workspaceId, listId, updatedBy: user.id })
-          .onConflictDoNothing({ target: legalListFactDetails.itemEntityId })
-          .returning({ itemEntityId: legalListFactDetails.itemEntityId });
-        const stored = (
-          await tx
-            .select()
-            .from(legalListFactDetails)
-            .where(
-              and(
-                eq(legalListFactDetails.itemEntityId, itemEntityId),
-                eq(legalListFactDetails.workspaceId, workspaceId),
-              ),
-            )
-            .limit(1)
-            .for("update")
-        ).at(0);
-        if (stored === undefined) {
-          return { type: "not-found" } as const;
-        }
-
-        const existing = inserted.length === 0 ? stored : undefined;
-        const values: FactDetailValues = {
-          occurredOn: stored.occurredOn,
-          occurredOnPrecision: stored.occurredOnPrecision,
-          evidenceKind: stored.evidenceKind,
-          medium: stored.medium,
-          confidence: stored.confidence,
-          interpretationNote: stored.interpretationNote,
-          scoring: stored.scoring,
-          ...sent,
-        };
-        const changeEntries = new Map<string, { old: unknown; new: unknown }>();
-        for (const key of FACT_DETAIL_FIELDS) {
-          const old = existing?.[key] ?? null;
-          if (old !== values[key]) {
-            changeEntries.set(key, { old, new: values[key] });
-          }
-        }
-        const changes: FieldDiffs = Object.fromEntries(changeEntries);
-        if (existing !== undefined && changeEntries.size === 0) {
-          return { type: "unchanged", values } as const;
-        }
-
-        await tx
-          .update(legalListFactDetails)
-          .set({ ...sent, updatedBy: user.id, updatedAt: new Date() })
-          .where(
-            and(
-              eq(legalListFactDetails.itemEntityId, itemEntityId),
-              eq(legalListFactDetails.workspaceId, workspaceId),
-            ),
-          );
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
-          resourceId: itemEntityId,
-          changes,
-          metadata: {
-            operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet,
+      safeDb(
+        async (tx) =>
+          await writeItemDetails({
+            tx,
+            workspaceId,
             listId,
-          },
-        });
-        return { type: "updated", values } as const;
-      }),
+            itemEntityId,
+            userId: user.id,
+            recordAuditEvent,
+            itemTypes: [LIST_ITEM_TYPE.FACT],
+            fields: FACT_DETAIL_FIELDS,
+            sent,
+            operation: LIST_VERIFICATION_ITEM_OPERATION.factDetailsSet,
+          }),
+      ),
     );
 
     if (result.type === "not-found") {
@@ -256,12 +147,12 @@ const updateFactDetails = createSafeHandler(
         new HandlerError({ status: 404, message: "List item not found" }),
       );
     }
-    if (result.type === "not-a-fact") {
+    if (result.type === "wrong-item-type") {
       return Result.err(
         new HandlerError({
           status: 422,
           message:
-            "Only fact items carry evidential detail; change the item type to `fact` first.",
+            "Only fact items carry evidential detail; change the item type to `fact` first, or set an event's date with lists.items.update.",
         }),
       );
     }

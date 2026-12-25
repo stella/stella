@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Nejdřív dokončete probíhající vytěžování a jeho kontrolu.",
       "confirmStart": "{units, plural, one {Spustit, # jednotka} few {Spustit, # jednotky} many {Spustit, # jednotky} other {Spustit, # jednotek}}",
-      "dialogDescription": "Každý fakt přijmete, nebo odmítnete, než se dostane do souboru.",
-      "dialogTitle": "Vytěžit fakta z dokumentů",
+      "dialogDescription": "Každý fakt přijmete, nebo odmítnete, než se dostane do seznamu.",
       "documentsChosen": "{count, plural, one {Vybrán #, nejvýše {max}} few {Vybrány #, nejvýše {max}} many {Vybráno #, nejvýše {max}} other {Vybráno #, nejvýše {max}}}",
       "documentsLabel": "Dokumenty ke čtení",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Některý dokument se po spuštění vytěžování změnil nebo byl odstraněn. Vyberte dokumenty znovu.",
         "unsupportedFormat": "Fakta lze vytěžit pouze ze souborů DOCX, PDF a souborů s vygenerovanou verzí PDF."
       },
-      "extractFromDocuments": "Vytěžit z dokumentů",
       "failedTitle": "Vytěžování faktů se nezdařilo",
       "instructionLabel": "Na co se zaměřit (nepovinné)",
       "instructionPlaceholder": "Například: platby mezi stranami a kdy proběhly",
@@ -197,7 +195,7 @@
       "selectDocument": "Vyberte alespoň jeden dokument.",
       "startFailed": "Vytěžování faktů se nepodařilo spustit",
       "starting": "Spouští se vytěžování faktů…",
-      "submit": "{count, plural, =0 {Vytěžit fakta} one {Vytěžit fakta z # dokumentu} few {Vytěžit fakta z # dokumentů} many {Vytěžit fakta z # dokumentu} other {Vytěžit fakta z # dokumentů}}"
+      "submit": "{count, plural, =0 {Najít fakta} one {Najít fakta v # dokumentu} few {Najít fakta v # dokumentech} many {Najít fakta v # dokumentu} other {Najít fakta v # dokumentech}}"
     },
     "factTier": {
       "testimony": {

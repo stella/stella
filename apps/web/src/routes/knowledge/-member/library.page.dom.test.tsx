@@ -9,7 +9,7 @@ import messages from "@/i18n/langs/en.json" with { type: "json" };
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge/library" });
 const originalFetch = globalThis.fetch;
 const router = await import("@tanstack/react-router");
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -70,12 +70,27 @@ const collectionOf = (name: string, id: string) => ({
 });
 
 type MountOptions = {
+  /** Answers the collection list; two shelves otherwise. */
+  collections?: () => Response | Promise<Response>;
   counted: number;
   /** Answers the book list; everything else is an empty library. */
   works: (query: URLSearchParams) => Response | Promise<Response>;
 };
 
-const mountPage = async ({ counted, works }: MountOptions) => {
+const twoShelves = () =>
+  Response.json({
+    items: [
+      collectionOf("Shelf A", COLLECTION_A),
+      collectionOf("Shelf B", COLLECTION_B),
+    ],
+    truncated: false,
+  });
+
+const mountPage = async ({
+  collections = twoShelves,
+  counted,
+  works,
+}: MountOptions) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(new Request(input, init).url);
@@ -99,13 +114,7 @@ const mountPage = async ({ counted, works }: MountOptions) => {
             collections: [],
           });
         case "/v1/library/collections":
-          return Response.json({
-            items: [
-              collectionOf("Shelf A", COLLECTION_A),
-              collectionOf("Shelf B", COLLECTION_B),
-            ],
-            truncated: false,
-          });
+          return await collections();
         default:
           return Response.json({ items: [], nextCursor: null });
       }
@@ -199,4 +208,52 @@ test("a count of zero hides no book that arrived", async () => {
   expect(
     screen.queryByText(messages.internalLibrary.dropEmptyTitle),
   ).toBeNull();
+});
+
+test("collections still loading are not shown as a library without any", async () => {
+  const answer = Promise.withResolvers<Response>();
+  await mountPage({
+    collections: async () => await answer.promise,
+    counted: 1,
+    works: () => Response.json({ items: [FIRST], nextCursor: null }),
+  });
+  await screen.findByText("First book");
+  const rail = within(
+    screen.getByRole("complementary", {
+      name: messages.internalLibrary.collectionsHeading,
+    }),
+  );
+  expect(rail.getByRole("status").textContent).toBe(messages.common.loading);
+  expect(
+    rail.queryByText(messages.internalLibrary.collectionsEmptyHint),
+  ).toBeNull();
+
+  answer.resolve(Response.json({ items: [], truncated: false }));
+  await rail.findByText(messages.internalLibrary.collectionsEmptyHint);
+  expect(rail.queryByRole("status")).toBeNull();
+});
+
+test("collections that failed to load say so and can be asked for again", async () => {
+  let failures = 1;
+  await mountPage({
+    collections: () => {
+      if (failures > 0) {
+        failures -= 1;
+        return Response.json(
+          { code: "internal", message: "Unavailable" },
+          { status: 500 },
+        );
+      }
+      return twoShelves();
+    },
+    counted: 1,
+    works: () => Response.json({ items: [FIRST], nextCursor: null }),
+  });
+  const failed = within(await screen.findByRole("alert"));
+  expect(
+    screen.queryByText(messages.internalLibrary.collectionsEmptyHint),
+  ).toBeNull();
+  fireEvent.click(failed.getByRole("button", { name: messages.common.retry }));
+  await screen.findByText("Shelf A");
+  expect(screen.queryByRole("alert")).toBeNull();
 });

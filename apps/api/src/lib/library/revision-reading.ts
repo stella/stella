@@ -8,6 +8,7 @@ import type {
 } from "@stll/api-contract/library";
 
 import { libraryRevisions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { OCR_TIMEOUT_MS } from "@/api/lib/document-processing-ocr-result";
 
@@ -45,6 +46,21 @@ export const libraryRevisionBeingRead = ({
     eq(libraryRevisions.editionId, editionId),
     isBeingRead(),
   );
+
+export const isLibraryEditionBeingRead = async (
+  tx: Transaction,
+  edition: {
+    editionId: SafeId<"libraryEdition">;
+    organizationId: SafeId<"organization">;
+  },
+): Promise<boolean> =>
+  (
+    await tx
+      .select({ id: libraryRevisions.id })
+      .from(libraryRevisions)
+      .where(libraryRevisionBeingRead(edition))
+      .limit(1)
+  ).length > 0;
 
 type ReadingUnderWay = "queued" | "processing";
 

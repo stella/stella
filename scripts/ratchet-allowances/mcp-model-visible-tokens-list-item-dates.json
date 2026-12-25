@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-model-visible-tokens",
+  "delta": 155,
+  "reason": "save_task gains occurred_on, so an agent can record when a fact or event in a list happened; the date had no input before"
+}

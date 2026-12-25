@@ -111,15 +111,20 @@ type LegalListViewer = {
   organizationId: string;
 };
 
+type LegalListItemsOrder = "position" | "date";
+
 type LegalListItemsOptionsInput = {
   workspaceId: string;
   listId: string;
+  /** By place in the list, or by when it happened or is due. */
+  order?: LegalListItemsOrder;
   viewer: LegalListViewer;
 };
 
 export const legalListItemsOptions = ({
   workspaceId,
   listId,
+  order = "position",
   viewer,
 }: LegalListItemsOptionsInput) =>
   resourceQueryOptions(
@@ -128,6 +133,7 @@ export const legalListItemsOptions = ({
         ...legalListKeys.items(workspaceId, listId),
         viewer.userId,
         viewer.organizationId,
+        order,
       ],
       queryFn: async ({ signal, pageParam }) => {
         const response = await api
@@ -137,6 +143,7 @@ export const legalListItemsOptions = ({
           .items.get({
             query: {
               limit: 200,
+              order,
               ...(pageParam && { cursor: pageParam }),
             },
             fetch: { signal },

@@ -290,6 +290,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legal-list-purpose-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-binding-status-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3355,6 +3360,11 @@
   {
     "id": "repairs-legal-graph-edge-backfill",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legal-list-purpose-constraint-validations",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

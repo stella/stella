@@ -1,11 +1,21 @@
+import Bold from "@tiptap/extension-bold";
+import Document from "@tiptap/extension-document";
+import Heading from "@tiptap/extension-heading";
+import Italic from "@tiptap/extension-italic";
+import { BulletList, ListItem, OrderedList } from "@tiptap/extension-list";
+import Paragraph from "@tiptap/extension-paragraph";
+import Text from "@tiptap/extension-text";
 import { closeHistory, history, undo, undoDepth } from "@tiptap/pm/history";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import type { Command } from "@tiptap/pm/state";
+import { getSchema } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { CLAUSE_NUMBERING_LEVEL_LIMITS } from "@stll/api-contract";
+import { assertProperty } from "@stll/property-testing";
 import { assertNever } from "@stll/template-conditions";
 
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
@@ -126,6 +136,29 @@ const directive = (
   directiveExpression,
 });
 
+const clauseSchema = getSchema([
+  Document,
+  Paragraph,
+  Text,
+  Heading,
+  BulletList,
+  OrderedList,
+  ListItem,
+  Bold,
+  Italic,
+]);
+
+/** A run without text says nothing, and plain runs say what the text says. */
+const withoutBlankRuns = ({
+  runs = [],
+  ...paragraph
+}: ClauseParagraph): ClauseParagraph => {
+  const kept = runs.filter((run) => run.text !== "");
+  return kept.some((run) => run.bold || run.italic)
+    ? { ...paragraph, runs: kept }
+    : paragraph;
+};
+
 describe("clause body ⇄ TipTap round-trip", () => {
   test("directives survive as atomic nodes at their position", () => {
     const body: ClauseParagraph[] = [
@@ -170,6 +203,46 @@ describe("clause body ⇄ TipTap round-trip", () => {
       },
     ];
     expect(tipTapToClauseBody(clauseBodyToTipTap(body))).toEqual(body);
+  });
+
+  test("every text, blank or not, comes back from the editor as it was", () => {
+    const text = fc.oneof(fc.constant(""), fc.string({ maxLength: 12 }));
+    const runs = fc.array(
+      fc.record(
+        { text, bold: fc.constant(true), italic: fc.constant(true) },
+        { requiredKeys: ["text"] },
+      ),
+      { maxLength: 4 },
+    );
+    const paragraph: fc.Arbitrary<ClauseParagraph> = fc.oneof(
+      fc.record({ text }),
+      fc.record({
+        text,
+        style: fc.constant("heading"),
+        level: fc.integer({ min: 1, max: 3 }),
+      }),
+      fc.record({
+        text,
+        listKind: fc.constantFrom("bullet" as const, "ordered" as const),
+        numbering: fc.constant({ kind: "levelOnly" as const, ilvl: 0 }),
+      }),
+      runs.map((parts) => ({
+        text: parts.map((run) => run.text).join(""),
+        runs: parts,
+      })),
+    );
+    assertProperty(
+      "every text, blank or not, comes back from the editor as it was",
+      fc.property(
+        fc.array(paragraph, { minLength: 1, maxLength: 6 }),
+        (body) => {
+          const doc = clauseBodyToTipTap(body);
+          expect(tipTapToClauseBody(doc)).toEqual(body.map(withoutBlankRuns));
+          // The editor itself takes the document: a text node needs text.
+          clauseSchema.nodeFromJSON(doc).check();
+        },
+      ),
+    );
   });
 
   test("a flat bullet list round-trips as bulletList > listItem > paragraph", () => {

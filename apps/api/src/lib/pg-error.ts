@@ -90,6 +90,8 @@ export const PG_ERROR = {
   SERIALIZATION_FAILURE: "40001",
   UNIQUE_VIOLATION: "23505",
   CHECK_VIOLATION: "23514",
+  /** The server refused a login's password. */
+  INVALID_PASSWORD: "28P01",
   INSUFFICIENT_PRIVILEGE: "42501",
   READ_ONLY_SQL_TRANSACTION: "25006",
   /** A statement that needs a transaction block, such as `SAVEPOINT`, ran outside one. */

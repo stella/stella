@@ -12217,7 +12217,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [
           {
             decision: {
-              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Other edition]\n\nReporter\n\n¶ 12 Rehearing was denied.",
+              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Further text of this decision from the source]\n\nReporter\n\n¶ 12 Rehearing was denied.",
             },
           },
         ],
@@ -12226,6 +12226,22 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(renderThroughCli(result, undefined).printed).toMatchObject(
         expected,
       );
+      const startNote =
+        "This page starts in further text of this decision from the source.";
+      const lead = "29 Cdo 123/2024\n\nThe court dismissed the appeal.";
+      // The second page opens with the label itself; only the third needs a note.
+      for (const [page, noted] of [
+        [1, false],
+        [2, false],
+        [3, true],
+      ] as const) {
+        const read = await readDecisions({
+          decision_ids: [DECISION_ID],
+          max_chars: lead.length,
+          page,
+        });
+        expect(JSON.stringify(read).includes(startNote)).toBe(noted);
+      }
       const entry = await readOne({ query: "Rehearing", include: ["outline"] });
       expect(
         entry.decision?.matches?.paragraphs.map(

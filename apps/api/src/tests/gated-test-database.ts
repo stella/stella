@@ -97,6 +97,8 @@ type OpenClientOptions = {
   /** A separately authenticated fixture login on the same test server. */
   readonly databaseUrl?: string;
   readonly logger?: Logger;
+  /** Asked for each new connection, in place of the URL's password. */
+  readonly password?: () => Promise<string>;
   /** Connections in this client's pool. */
   readonly max?: number;
   /** Seconds of inactivity before Bun closes a connection. */
@@ -139,6 +141,7 @@ export const withGatedTestClients = async <T>(
   const opened: SQL[] = [];
   const openClient = ({
     databaseUrl: clientDatabaseUrl = databaseUrl,
+    password,
     max = 1,
     idleTimeout,
     maxLifetime,
@@ -149,6 +152,7 @@ export const withGatedTestClients = async <T>(
       runTransactionsInCallerContext(
         createSqlClient({
           url: clientDatabaseUrl,
+          ...(password === undefined ? {} : { password }),
           max,
           idleTimeout,
           maxLifetime,

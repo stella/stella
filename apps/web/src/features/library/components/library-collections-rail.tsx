@@ -45,6 +45,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingForm } from "@/components/blocking-form";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -54,6 +55,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import type { QueryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
@@ -639,8 +641,8 @@ const CollectionTreeRow = ({
   );
 };
 
-export const LibraryCollectionsRail = ({
-  collections,
+export const LibraryCollectionsRail = <TError,>({
+  collectionsView,
   counts,
   scope,
   highlightedCollectionIds,
@@ -651,7 +653,10 @@ export const LibraryCollectionsRail = ({
   onDropFiles,
   onMutated,
 }: {
-  collections: readonly LibraryCollectionItem[];
+  collectionsView: QueryView<
+    { items: readonly LibraryCollectionItem[] },
+    TError
+  >;
   counts: LibraryRailCounts | null;
   scope: LibraryCollectionScope;
   highlightedCollectionIds?: ReadonlySet<string>;
@@ -683,6 +688,8 @@ export const LibraryCollectionsRail = ({
   const activeHighlightedIds: ReadonlySet<string> =
     altHeld && highlightedCollectionIds ? highlightedCollectionIds : new Set();
 
+  const collections =
+    collectionsView.type === "items" ? collectionsView.items.items : [];
   const fullTree = buildCollectionTree(collections);
   const tree =
     filterQuery.trim().length > 0
@@ -848,7 +855,12 @@ export const LibraryCollectionsRail = ({
       ) : null}
 
       <ScrollArea className="min-h-0 flex-1">
-        {collections.length === 0 ? (
+        {collectionsView.type === "empty" ? null : (
+          <div className="px-3 py-2 empty:hidden">
+            <QueryViewFeedback view={collectionsView} />
+          </div>
+        )}
+        {collectionsView.type === "empty" ? (
           <div className="flex flex-col items-start gap-2 px-3 py-2">
             <p className="text-muted-foreground text-2xs leading-relaxed">
               {t("internalLibrary.collectionsEmptyHint")}
@@ -870,7 +882,8 @@ export const LibraryCollectionsRail = ({
               </Button>
             ) : null}
           </div>
-        ) : (
+        ) : null}
+        {collections.length === 0 ? null : (
           <ul className="flex flex-col gap-0.5 px-2 pb-3">
             {tree.map((node) => (
               <CollectionTreeRow

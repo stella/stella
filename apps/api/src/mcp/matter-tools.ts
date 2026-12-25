@@ -130,6 +130,7 @@ import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-complet
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
+import { occurredOnSchema } from "@/api/lib/lists/fact-details";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
@@ -1925,6 +1926,14 @@ const saveTaskArgsSchema = nullAsAbsent(
           v.description("Description for creation in list_id"),
         ),
       ),
+      occurred_on: v.optional(
+        v.pipe(
+          occurredOnSchema,
+          v.description(
+            "When a fact or event created in list_id happened, as precisely as it is known",
+          ),
+        ),
+      ),
       due_date: v.optional(
         v.pipe(
           v.nullable(boundedApiDateSchema),
@@ -1977,13 +1986,20 @@ const saveTaskArgsSchema = nullAsAbsent(
       ["name"],
     ),
     v.partialCheck(
-      [["task_id"], ["list_id"], ["list_section_id"], ["description"]],
-      ({ task_id, list_id, list_section_id, description }) =>
+      [
+        ["task_id"],
+        ["list_id"],
+        ["list_section_id"],
+        ["description"],
+        ["occurred_on"],
+      ],
+      ({ task_id, list_id, list_section_id, description, occurred_on }) =>
         task_id === undefined ||
         (list_id === undefined &&
           list_section_id === undefined &&
-          description === undefined),
-      "list_id, list_section_id and description apply only when creating a task",
+          description === undefined &&
+          occurred_on === undefined),
+      "list_id, list_section_id, description and occurred_on apply only when creating a task",
     ),
     v.forward(
       v.partialCheck(
@@ -2002,6 +2018,15 @@ const saveTaskArgsSchema = nullAsAbsent(
         "description requires list_id",
       ),
       ["description"],
+    ),
+    v.forward(
+      v.partialCheck(
+        [["list_id"], ["occurred_on"]],
+        ({ list_id, occurred_on }) =>
+          occurred_on === undefined || list_id !== undefined,
+        "occurred_on requires list_id",
+      ),
+      ["occurred_on"],
     ),
     // Assignee/link operations and matter_id only apply to an existing task.
     v.partialCheck(
@@ -2318,6 +2343,9 @@ const handleCreateTask = async ({
         ...(input.description === undefined
           ? {}
           : { listDescription: input.description }),
+        ...(input.occurred_on === undefined
+          ? {}
+          : { occurredOn: input.occurred_on }),
         ...(assigneeUserId === null
           ? {}
           : { assigneeIds: [brandPersistedUserId(assigneeUserId)] }),

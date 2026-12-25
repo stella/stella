@@ -14,11 +14,66 @@ import type { AnyRelations, EmptyRelations } from "drizzle-orm";
 import { bunSqlPgCodecs, drizzle } from "drizzle-orm/bun-sql/postgres";
 import type { DrizzlePgConfig, PgCodecs } from "drizzle-orm/pg-core";
 
+import {
+  createDatabasePasswords,
+  type DatabaseLoginAttempt,
+  type LoginOutcome,
+} from "@/api/db/database-password";
+import { forceClosePool } from "@/api/db/sql-close";
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import { scopeTransactions } from "@/api/lib/db/transaction-scopes";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { withTimeout } from "@/api/lib/with-timeout";
 
 /** Options of a Postgres client; `bigint` is always on and cannot be turned off. */
 export type SqlClientOptions = Omit<SQL.PostgresOrMySQLOptions, "bigint">;
+
+/** One login of its own, closed at once; no client of the process shares it. */
+export const attemptDatabaseLogin = async ({
+  url,
+  password,
+  timeoutMs,
+}: DatabaseLoginAttempt): Promise<LoginOutcome> => {
+  const client = new SQL({
+    url,
+    password,
+    max: 1,
+    bigint: true,
+  });
+  const login = await Result.tryPromise({
+    try: async () => {
+      // A client that cannot be closed leaves the password undecided.
+      try {
+        await withTimeout(
+          async () => {
+            await client`SELECT 1`;
+          },
+          { label: "database password login", timeoutMs },
+        );
+      } finally {
+        await forceClosePool(client);
+      }
+    },
+    catch: (cause) => cause,
+  });
+  if (login.isOk()) {
+    return { type: "accepted" };
+  }
+  return isPgError(login.error, PG_ERROR.INVALID_PASSWORD)
+    ? { type: "refused", refusal: login.error }
+    : { type: "undecided" };
+};
+
+let passwordFor: ReturnType<typeof createDatabasePasswords> | undefined;
+
+const livePassword = ({ url, password }: SqlClientOptions) => {
+  if (url === undefined || password !== undefined) {
+    return {};
+  }
+  passwordFor ??= createDatabasePasswords({ logIn: attemptDatabaseLogin });
+  const source = passwordFor(url.toString());
+  return source === undefined ? {} : { password: source };
+};
 
 /**
  * A Bun SQL client whose int8 values decode as BigInt, and whose every
@@ -26,7 +81,9 @@ export type SqlClientOptions = Omit<SQL.PostgresOrMySQLOptions, "bigint">;
  * its commit-effect scope (`scopeTransactions`).
  */
 export const createSqlClient = (options: SqlClientOptions): SQL =>
-  scopeTransactions(new SQL({ ...options, bigint: true }));
+  scopeTransactions(
+    new SQL({ ...options, ...livePassword(options), bigint: true }),
+  );
 
 /** An int8 value in `mode: "number"`: a Number only when it is a safe integer. */
 export const int8ToSafeNumber = (value: unknown): number => {
