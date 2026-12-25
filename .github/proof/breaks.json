@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-scan-to-text",
+    "file": "apps/api/src/lib/document-processing-queue-policy.ts",
+    "search": "  source.content.mimeType === PDF_MIME_TYPE &&",
+    "replace": "  source.content.mimeType !== PDF_MIME_TYPE &&",
+    "expect": "the scan is found by a word on its page"
+  },
+  {
+    "tag": "@core-file-organize",
+    "file": "apps/api/src/handlers/entities/folder-from-selection/create.ts",
+    "search": "parentId: folderId,",
+    "replace": "parentId,",
+    "expect": "the selected files move into their new folder"
+  }
+]
