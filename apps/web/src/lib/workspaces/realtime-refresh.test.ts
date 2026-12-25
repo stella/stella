@@ -15,6 +15,7 @@ import { detached } from "@/lib/detached";
 import {
   createRealtimeRefreshScheduler,
   LIVE_REFRESH_INTERVAL_MS,
+  SHOWN_AHEAD_LIMIT_MS,
 } from "@/lib/workspaces/realtime-refresh";
 
 const QUERY_KEY = ["realtime-refresh-test"] as const;
@@ -522,6 +523,7 @@ for (const { outcome, settle: answerSave, status } of SAVE_ANSWERS) {
     await settle();
     const answer = deferred<undefined>();
     const save = new MutationObserver(harness.client, {
+      meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
       onMutate: async () => {
         await harness.client.cancelQueries({ queryKey: QUERY_KEY });
         harness.client.setQueryData(QUERY_KEY, 2);
@@ -579,6 +581,7 @@ test("the refresh waits for every save the read shows, whichever is answered fir
   const answers = [deferred<undefined>(), deferred<undefined>()] as const;
   const save = async (index: 0 | 1) => {
     await new MutationObserver(harness.client, {
+      meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
       onMutate: () => {
         harness.client.setQueryData(QUERY_KEY, index + 2);
         return { index };
@@ -597,6 +600,182 @@ test("the refresh waits for every save the read shows, whichever is answered fir
   expect(harness.requests).toHaveLength(1);
   answers[0].resolve(undefined);
   await first;
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.close();
+});
+
+test("a save whose first step returns nothing holds no other list back", async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
+  await settle();
+  const answer = deferred<undefined>();
+  // The shape of every `useIdempotentMutation` whose caller has no `onMutate`.
+  const save = new MutationObserver(harness.client, {
+    onMutate: async () => await Promise.resolve(undefined),
+    mutationFn: async () => await answer.promise,
+  });
+  const saving = save.mutate();
+  await settle();
+  harness.client.setQueryData(QUERY_KEY, 2);
+  harness.scheduler.refresh(QUERY_KEY);
+  expect(harness.requests).toHaveLength(2);
+  answer.resolve(undefined);
+  await saving;
+  harness.close();
+});
+
+test("overlapping saves of two lists let each list go on by itself", async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
+  await settle();
+  const otherKey = ["realtime-refresh-test-other"] as const;
+  const otherReads: ReturnType<typeof deferred<number>>[] = [];
+  const closeOther = new QueryObserver(harness.client, {
+    queryKey: otherKey,
+    initialData: 1,
+    queryFn: async () => {
+      const request = deferred<number>();
+      otherReads.push(request);
+      return await request.promise;
+    },
+  }).subscribe(() => undefined);
+  const prepared = deferred<undefined>();
+  const answers = {
+    first: deferred<undefined>(),
+    second: deferred<undefined>(),
+  };
+  const first = new MutationObserver(harness.client, {
+    meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
+    onMutate: async () => {
+      await prepared.promise;
+      harness.client.setQueryData(QUERY_KEY, 2);
+    },
+    mutationFn: async () => await answers.first.promise,
+  }).mutate();
+  await settle();
+  // The other save shows its outcome while the first one still prepares.
+  const second = new MutationObserver(harness.client, {
+    meta: { showsAhead: [{ queryKey: otherKey }] },
+    onMutate: () => {
+      harness.client.setQueryData(otherKey, 2);
+      return { previous: 1 };
+    },
+    mutationFn: async () => await answers.second.promise,
+  }).mutate();
+  await settle();
+  prepared.resolve(undefined);
+  await settle();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.scheduler.refresh(otherKey);
+  expect(harness.requests).toHaveLength(1);
+  expect(otherReads).toHaveLength(0);
+
+  answers.second.resolve(undefined);
+  await second;
+  await settle();
+  expect(otherReads).toHaveLength(1);
+  expect(harness.requests).toHaveLength(1);
+
+  answers.first.resolve(undefined);
+  await first;
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  closeOther();
+  harness.close();
+});
+
+/** A list that shows a save the server does not answer. */
+const createUnansweredSave = async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
+  await settle();
+  const answer = deferred<undefined>();
+  const save = new MutationObserver(harness.client, {
+    meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
+    onMutate: () => {
+      harness.client.setQueryData(QUERY_KEY, 2);
+    },
+    mutationFn: async () => await answer.promise,
+  });
+  const saving = save.mutate();
+  await settle();
+  return { ...harness, answer, save, saving };
+};
+
+test("a save taken out of the cache lets its list go on", async () => {
+  const harness = await createUnansweredSave();
+  harness.scheduler.refresh(QUERY_KEY);
+  expect(harness.requests).toHaveLength(1);
+  harness.client.getMutationCache().clear();
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  harness.close();
+});
+
+test("a save without an answer holds its list back only so long", async () => {
+  const harness = await createUnansweredSave();
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS / 2);
+  // A later event does not start the wait again.
+  harness.scheduler.refresh(QUERY_KEY);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS / 2 - 1);
+  await settle();
+  expect(harness.requests).toHaveLength(1);
+  harness.clock.advance(1);
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  expect(harness.clock.armed()).toBe(0);
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  harness.close();
+});
+
+test("the read after a reconnect waits for the save on its way", async () => {
+  const harness = await createUnansweredSave();
+  detached(
+    harness.scheduler.invalidateImmediately(QUERY_KEY),
+    "realtime-refresh.test",
+  );
+  await settle();
+  expect(harness.requests).toHaveLength(1);
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(2);
+  expect(harness.client.getQueryState(QUERY_KEY)?.isInvalidated).toBe(true);
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.close();
+});
+
+test("the read after a reconnect waits no longer than any other", async () => {
+  const harness = await createUnansweredSave();
+  detached(
+    harness.scheduler.invalidateImmediately(QUERY_KEY),
+    "realtime-refresh.test",
+  );
+  await settle();
+  expect(harness.requests).toHaveLength(1);
+  harness.clock.advance(SHOWN_AHEAD_LIMIT_MS);
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  harness.answer.resolve(undefined);
+  await harness.saving;
+  harness.close();
+});
+
+test("a save keeps its own list when its component moves on to another", async () => {
+  const harness = await createUnansweredSave();
+  harness.save.setOptions({
+    ...harness.save.options,
+    meta: { showsAhead: [{ queryKey: ["realtime-refresh-test-other"] }] },
+  });
+  harness.scheduler.refresh(QUERY_KEY);
+  expect(harness.requests).toHaveLength(1);
+  harness.answer.resolve(undefined);
+  await harness.saving;
   await settle();
   expect(harness.requests).toHaveLength(2);
   harness.close();
