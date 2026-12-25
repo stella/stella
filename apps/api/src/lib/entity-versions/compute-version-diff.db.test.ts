@@ -95,14 +95,14 @@ test("the count is stored although a file read and the write fail once", async (
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
   // Both files are read before the count is written.
-  const interrupted: ScopedDb = async (run, options) => {
+  const interrupted: ScopedDb = async (run) => {
     if (filesRead >= 2 && failures.write === 0) {
       failures.write += 1;
       return await Promise.reject(
         new DatabaseError({ message: "The write was interrupted" }),
       );
     }
-    return await scopedDb(run, options);
+    return await scopedDb(run);
   };
   try {
     expect(await storedCount()).toEqual({ added: null, removed: null });

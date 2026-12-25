@@ -249,8 +249,8 @@ describe.skipIf(!runPostgresTests)("version writes and the projection", () => {
               organizationId,
               userId,
             );
-            const counting: ScopedDb = async (run, options) =>
-              await scopedDb(run, options).catch(async (error: unknown) => {
+            const counting: ScopedDb = async (run) =>
+              await scopedDb(run).catch(async (error: unknown) => {
                 refused.push(error);
                 return await Promise.reject(error);
               });
