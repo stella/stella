@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-matter-parties",
+    "file": "apps/web/src/components/workspaces/parties-section.tsx",
+    "search": "role: selectedRole,",
+    "replace": "role: \"other\",",
+    "expect": "the party stands in the chosen role"
+  },
+  {
+    "tag": "@core-email-handling",
+    "file": "apps/api/src/handlers/workspaces/correspondence/update.ts",
+    "search": "assigneeId: body.assigneeId,",
+    "replace": "assigneeId: existing.assigneeId,",
+    "expect": "the email belongs to the chosen colleague"
+  },
+  {
+    "tag": "@core-email-unsubscribe",
+    "file": "apps/api/src/handlers/email-unsubscribe/unsubscribe.ts",
+    "search": "NOTIFICATION_CHANNEL.EMAIL,",
+    "replace": "NOTIFICATION_CHANNEL.IN_APP,",
+    "expect": "only the emails about assigned tasks are off"
+  },
+  {
+    "tag": "@core-fact-list",
+    "file": "apps/api/src/handlers/lists/generation-candidates/acceptance/create.ts",
+    "search": "scoring: candidate.scoring ?? \"included\",",
+    "replace": "scoring: \"included\",",
+    "expect": "the witness account waits for a reviewer"
+  }
+]
