@@ -25,7 +25,7 @@ import {
   subscribeToMcpOAuthOutcome,
 } from "@/lib/mcp-oauth-channel";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { CatalogueBrowserFilterKind } from "@/routes/knowledge/-components/catalogue/catalogue-browser";
 
 const LazyCatalogueBrowser = lazy(async () => {

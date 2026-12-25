@@ -26,7 +26,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { nativeToolDeployAvailabilityOptions } = await import("../-queries");
 const { OnboardingWizard } = await import("./onboarding-wizard");
 
@@ -175,7 +175,9 @@ type WizardUi = Awaited<ReturnType<typeof openWizard>>["ui"];
 const goToCountries = async (ui: WizardUi) => {
   fireEvent.change(
     await ui.findByPlaceholderText(messages.onboarding.orgNamePlaceholder),
-    { target: { value: "Practice team" } },
+    {
+      target: { value: "Practice team" },
+    },
   );
   fireEvent.click(
     ui.getByRole("button", { name: messages.onboarding.continue }),
@@ -362,7 +364,10 @@ test("a failed post-create refresh preserves configuration submission and reache
     ).toHaveLength(1);
     expect(
       writes.find(({ path }) => path.endsWith("/practice-jurisdictions"))?.body,
-    ).toEqual({ add: ["CZ"], remove: [] });
+    ).toEqual({
+      add: ["CZ"],
+      remove: [],
+    });
     expect(
       writes.find(({ path }) => path.endsWith("/invite-member"))?.body,
     ).toMatchObject({

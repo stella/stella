@@ -596,22 +596,38 @@
       "checkRate": "Vérifiez le tarif horaire et la devise."
     },
     "timeReport": {
-      "billableHours": "Heures facturables",
-      "billableShare": "Part facturable",
-      "change": "Variation : {value}",
-      "changePoints": "Variation en points de pourcentage : {value}",
+      "billableShare": "{share} facturable",
+      "buckets": {
+        "month": "Mois",
+        "week": "Semaines"
+      },
       "collapse": "Réduire {name}",
-      "empty": "Saisissez du temps pour remplir ce rapport.",
+      "columns": "Afficher le temps par",
+      "comparison": {
+        "custom": {
+          "less": "{duration} de moins que les jours précédents",
+          "more": "{duration} de plus que les jours précédents"
+        },
+        "week": {
+          "less": "{duration} de moins que la semaine précédente",
+          "more": "{duration} de plus que la semaine précédente"
+        }
+      },
+      "empty": "Personne n’a saisi de temps sur cette période.",
       "expand": "Développer {name}",
+      "groupBy": "Regrouper le temps par",
       "internal": "Interne",
-      "pendingEntries": "En attente d’approbation",
+      "notInvoiced": "pas encore facturé",
       "period": "Période",
-      "privacy": "Ce rapport utilise uniquement les saisies de temps enregistrées. L’activité sur ordinateur reste sur chaque appareil.",
+      "privacy": "Seul le temps enregistré est affiché. L’activité de l’application de bureau reste sur l’ordinateur de chaque personne.",
+      "recordedBy": "{count, plural, one {enregistré par # personne} many {enregistré par # personnes} other {enregistré par # personnes}}",
+      "review": "{count, plural, one {Vérifier # saisie en attente} many {Vérifier # saisies en attente} other {Vérifier # saisies en attente}}",
       "title": "Rapport de temps de l’équipe",
       "tooLargeToLoad": "Ce rapport est trop volumineux pour être chargé. Raccourcissez la période ou affichez les semaines ou les mois en colonnes.",
       "tooManyCells": "Ce rapport est trop volumineux pour être affiché ici. Raccourcissez la période, affichez les semaines ou les mois en colonnes, ou exportez-le en CSV.",
       "total": "Total général",
-      "unbilledValue": "Valeur facturable non facturée"
+      "waiting": "{count, plural, one {# saisie attend une approbation} many {# saisies attendent une approbation} other {# saisies attendent une approbation}}",
+      "waitingForOthers": "{count, plural, one {# saisie attend l’approbation d’une autre personne} many {# saisies attendent l’approbation d’une autre personne} other {# saisies attendent l’approbation d’une autre personne}}"
     },
     "timerActive": "Chronomètre en cours",
     "timesheets": "Feuilles de temps",

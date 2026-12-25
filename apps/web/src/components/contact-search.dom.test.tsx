@@ -103,7 +103,7 @@ const ContactsPage = () => {
 };
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { contactsKeys } = await import("@/lib/contacts/queries");
 const { contactPickerKeys } =
   await import("@/components/contact-picker-queries");

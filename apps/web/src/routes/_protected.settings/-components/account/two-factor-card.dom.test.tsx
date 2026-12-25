@@ -21,7 +21,7 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { linkedAccountsOptions } = await import("@/lib/account/queries");
 const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
 const { TwoFactorCard } = await import("./two-factor-card");
@@ -120,7 +120,9 @@ test.each([403, 404, 500])(
     const fetch = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
         async () => Response.json({ message: privateMessage }, { status }),
-        { preconnect: globalThis.fetch.preconnect },
+        {
+          preconnect: globalThis.fetch.preconnect,
+        },
       ),
     );
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");

@@ -21,7 +21,8 @@ const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { usePinnedStore } = await import("@/lib/pinned-store");
 const { resolveMatterColor } = await import("@stll/ui/matter-colors");
 const { MatterCombobox } = await import("./matter-combobox");

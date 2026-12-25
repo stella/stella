@@ -4,12 +4,15 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+
 import type { FactDetails, ListItem } from "./types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
+const { Suspense } = await import("react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -21,6 +24,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { legalListItemsOptions } =
   await import("@/lib/workspaces/queries/legal-lists");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { useRenameEntity } = await import("@/lib/workspaces/mutations/entities");
 const { toSafeId } = await import("@/lib/safe-id");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
@@ -472,3 +477,101 @@ test.each(TIER_CASES)(
     }
   },
 );
+
+const RENAME_ITEM = "rename-item";
+const RENAMED = "The payment date is agreed";
+
+/** The rename the matter's table and sidebar make on the same item. */
+const RenameItem = () => {
+  const rename = useRenameEntity();
+  return (
+    <button
+      data-testid={RENAME_ITEM}
+      onClick={() =>
+        rename.mutate({ workspaceId, entityId: fact.id, name: RENAMED })
+      }
+      type="button"
+    />
+  );
+};
+
+/** Serves the list, and the item's new name once it is renamed. */
+const serveRenamedFact = () => {
+  let name: string = fact.name;
+  let itemReads = 0;
+  const boundary = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (pathname === `/v1/entities/${workspaceId}/rename`) {
+          name = RENAMED;
+          return Response.json({ entityId: fact.id, name });
+        }
+        if (pathname === `/v1/lists/${workspaceId}/${listId}/items`) {
+          itemReads += 1;
+          return Response.json({
+            items: [{ ...fact, name }],
+            nextCursor: null,
+            limit: 200,
+          });
+        }
+        if (pathname === `/v1/lists/${workspaceId}/${listId}/generations`) {
+          return Response.json({ items: [], nextCursor: null, limit: 20 });
+        }
+        if (pathname === "/v1/organization-settings") {
+          return Response.json({
+            declaredFeatureIds: [],
+            deploymentFeatures: { legalLists: false, invoiceLinks: true },
+            capabilities: {},
+          });
+        }
+        throw new TypeError(
+          `Unexpected request: ${request.method} ${pathname}`,
+        );
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  spies.push(boundary);
+  return { itemReads: () => itemReads };
+};
+
+test("a fact renamed elsewhere in the matter shows its new name", async () => {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { enabled: false, retry: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
+  });
+  clients.push(client);
+  client.setQueryData(roleOptions.queryKey, "owner");
+  client.setQueryData(sessionOptions.queryKey, {
+    user: { ...MEMBER_SESSION.user, id: user.id },
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: user.activeOrganizationId,
+    },
+  });
+  const served = serveRenamedFact();
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <AuthenticatedUserProvider user={user}>
+          <QueryClientProvider client={client}>
+            <Suspense fallback={null}>
+              <AnchorFactsPanel workspaceId={workspaceId} listId={listId} />
+            </Suspense>
+            <RenameItem />
+          </QueryClientProvider>
+        </AuthenticatedUserProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  await screen.findByText(fact.name);
+  await act(async () => {
+    fireEvent.click(screen.getByTestId(RENAME_ITEM));
+  });
+  await screen.findByText(RENAMED);
+  expect(served.itemReads()).toBe(2);
+});

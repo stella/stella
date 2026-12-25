@@ -1,11 +1,14 @@
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
   CHAT_CLOUD_RUN_TARGET,
+  chatCloudRunTarget,
   type ChatLocalRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 
-import { localRunContextUsage } from "@/api/lib/chat/run-target";
+import { localRunContextUsage, turnRunTarget } from "@/api/lib/chat/run-target";
 
 const LOCAL: ChatLocalRunTarget = {
   kind: "local",
@@ -68,5 +71,62 @@ describe("the context meter of a thread on the member's computer", () => {
         messages: [answer({ usedTokens: 10_000, windowTokens: 0 })],
       }),
     ).toEqual({ source: "harness", reported: null });
+  });
+});
+
+describe("TurnPlacement.matchesThread", () => {
+  const place = async (
+    send: Parameters<typeof turnRunTarget>[0]["send"],
+    thread: Parameters<typeof turnRunTarget>[0]["thread"],
+    ceiling: "ask" | "full_auto" = "full_auto",
+  ) => {
+    const result = await turnRunTarget({
+      readApprovalCeiling: async () =>
+        await Promise.resolve(Result.ok(ceiling)),
+      send,
+      thread,
+    });
+    expect(result.isOk()).toBe(true);
+    if (result.isErr()) {
+      return panic("turnRunTarget failed in test");
+    }
+    return result.value;
+  };
+
+  test("rejects when a thread-derived placement moves between cloud and local or narrows approvals", async () => {
+    const fromCloud = await place({}, CHAT_CLOUD_RUN_TARGET);
+    expect(fromCloud.matchesThread(CHAT_CLOUD_RUN_TARGET)).toBe(true);
+    expect(fromCloud.matchesThread(LOCAL)).toBe(false);
+
+    const fromLocal = await place({}, LOCAL);
+    expect(fromLocal.matchesThread(LOCAL)).toBe(true);
+    expect(fromLocal.matchesThread(CHAT_CLOUD_RUN_TARGET)).toBe(false);
+
+    const fromFullAuto = await place({}, chatCloudRunTarget("full_auto"));
+    expect(fromFullAuto.matchesThread(chatCloudRunTarget("ask"))).toBe(false);
+    expect(fromFullAuto.matchesThread(chatCloudRunTarget("full_auto"))).toBe(
+      true,
+    );
+
+    const fromAsk = await place({}, chatCloudRunTarget("ask"));
+    expect(fromAsk.matchesThread(chatCloudRunTarget("full_auto"))).toBe(true);
+
+    const clamped = await place({}, chatCloudRunTarget("full_auto"), "ask");
+    expect(clamped.matchesThread(chatCloudRunTarget("full_auto"))).toBe(true);
+    expect(clamped.matchesThread(chatCloudRunTarget("ask"))).toBe(true);
+  });
+
+  test("accepts a moved thread that ends up in the same place, and ignores moves for named targets", async () => {
+    const agentFromLocal = await place(
+      { runMode: CHAT_RUN_MODE.agent },
+      { ...LOCAL, approvals: "full_auto" },
+    );
+    expect(agentFromLocal.matchesThread(chatCloudRunTarget("ask"))).toBe(true);
+    expect(agentFromLocal.matchesThread(chatCloudRunTarget("plan"))).toBe(
+      false,
+    );
+
+    const namedLocal = await place({ runTarget: LOCAL }, LOCAL);
+    expect(namedLocal.matchesThread(CHAT_CLOUD_RUN_TARGET)).toBe(true);
   });
 });

@@ -62,6 +62,7 @@ import {
   UNREAD_APPROVAL_CEILING,
 } from "@/features/chat/chat-test-fixtures";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
   applyChatModelChange,
   type ChatThreadFetched,
@@ -70,7 +71,6 @@ import {
   chatThreadSuggestedPromptsOptions,
   chatThreadTitleOptions,
   fileChatThreadOptions,
-  groupedChatThreadsOptions,
   invalidateChatThreadLists,
   invalidateGroupedChatThreads,
   listChatHistoryItems,
@@ -116,7 +116,9 @@ const createOutgoingMessage = (
 const createSseResponse = (chunks: readonly Record<string, unknown>[]) =>
   new Response(
     chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(""),
-    { headers: { "Content-Type": "text/event-stream" } },
+    {
+      headers: { "Content-Type": "text/event-stream" },
+    },
   );
 
 const parseJsonRequestBody = (init: RequestInit | undefined): unknown => {
@@ -3876,7 +3878,10 @@ describe("chat runtime", () => {
       if (requests.length === 2) {
         return new Response(
           JSON.stringify({ code: "INTERNAL", message: "Unavailable" }),
-          { headers: { "Content-Type": "application/json" }, status: 500 },
+          {
+            headers: { "Content-Type": "application/json" },
+            status: 500,
+          },
         );
       }
       return createSseResponse([

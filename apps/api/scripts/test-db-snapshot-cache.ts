@@ -181,7 +181,12 @@ export const snapshotDigest = async (filePath: string) => {
   return hash.digest("hex");
 };
 
-type SnapshotLease = { path: string; release: () => void };
+/** Whether a cached snapshot still has the bytes its builder published. */
+export const snapshotMatchesDigest = async (snapshotPath: string) =>
+  readFileSync(snapshotPath.replace(/\.tar$/u, ".sha256"), "utf-8") ===
+  (await snapshotDigest(snapshotPath));
+
+export type SnapshotLease = { path: string; release: () => void };
 type CacheResult =
   | { status: "hit"; snapshot: SnapshotLease }
   | { status: "fallback"; reason: string };

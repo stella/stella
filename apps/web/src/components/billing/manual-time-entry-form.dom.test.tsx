@@ -21,7 +21,7 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { ManualTimeEntryForm } = await import("./manual-time-entry-form");
 const { localISODate } = await import("@/lib/local-iso-date");
 const { organizationSettingsOptions } =
-  await import("@/lib/organization/settings-queries");
+  await import("@/queries/organization-settings");
 const { citationCheckSettings } =
   await import("@/__fixtures__/citation-check-settings");
 

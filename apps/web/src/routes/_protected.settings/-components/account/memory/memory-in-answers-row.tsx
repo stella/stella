@@ -8,7 +8,8 @@ import { useTranslations } from "use-intl";
 import { ToggleRow } from "@stll/ui/rows";
 
 import { createUserUpdateMutation } from "@/lib/account/update-user";
-import { accountSessionOptions, sessionOptions } from "@/lib/auth-queries";
+import { accountSessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
 

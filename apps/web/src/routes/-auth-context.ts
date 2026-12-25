@@ -6,7 +6,8 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
+import { professionalUseOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { interruptedPathOf } from "@/lib/redirect";
 

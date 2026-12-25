@@ -2,9 +2,10 @@ import { InfiniteQueryObserver, QueryObserver } from "@tanstack/react-query";
 import { expect, test } from "bun:test";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
-import { groupedChatThreadsOptions } from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { roleOptions, rootKeys } from "@/lib/auth-queries";
+import { roleOptions } from "@/lib/auth-queries";
+import { rootKeys } from "@/lib/auth-query-options";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { createAppQueryClient } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";

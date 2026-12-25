@@ -13,7 +13,8 @@ import { deferred } from "@stll/test-kit";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
-import { roleOptions, sessionOptions } from "@/lib/auth-queries";
+import { roleOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";

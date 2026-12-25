@@ -39,7 +39,8 @@ const { AuthenticatedUserProvider } =
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { flowDetailOptions } = await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { FlowEditor } = await import("./flow-editor");
