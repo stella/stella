@@ -49,9 +49,7 @@ const startWhileQueueFails = async (status: "queued" | "running") => {
         .update(documentReviewRuns)
         .set({ status })
         .where(eq(documentReviewRuns.id, toSafeId<"documentReviewRun">(runId)));
-      return await Promise.reject(
-        new DOMException("No answer", "TimeoutError"),
-      );
+      await Promise.reject(new DOMException("No answer", "TimeoutError"));
     },
   );
   try {
