@@ -41,7 +41,6 @@ import { RecordFieldValue } from "@stll/workspace-ui/field-value";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { DocumentIcon } from "@/components/document-icon";
 import type { DragPreviewData } from "@/components/drag-preview";
-import { EntryNameEditor } from "@/components/entry-name-editor";
 import { FileTreeNameCell } from "@/components/file-tree/file-tree";
 import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
 import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
@@ -82,6 +81,7 @@ import {
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
+import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";

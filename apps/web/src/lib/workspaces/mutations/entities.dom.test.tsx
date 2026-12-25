@@ -398,7 +398,9 @@ test("a tree row is edited from its present name, whether it was created or rena
               onToggleFolder={() => undefined}
               onNavigateToFolder={() => undefined}
               onStartEditing={setEditing}
-              onRename={(entityId, name) => renames.push({ entityId, name })}
+              onRename={(entityId, name) => {
+                renames.push({ entityId, name });
+              }}
               onClearSelection={() => undefined}
               onSelect={() => undefined}
               onSubfolderCreated={() => undefined}

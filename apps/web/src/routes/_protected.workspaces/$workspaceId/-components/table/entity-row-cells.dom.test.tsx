@@ -500,7 +500,9 @@ describe("a folder row's name field", () => {
                 key={row.id}
                 lastSelectedIndex={lastSelectedIndex}
                 measureElement={() => undefined}
-                onRename={(_entityId, name) => renames.push(name)}
+                onRename={(_entityId, name) => {
+                  renames.push(name);
+                }}
                 onStartEditing={setEditingEntityId}
                 onStopEditing={() => setEditingEntityId(null)}
                 onToggleExpandedCell={() => undefined}
