@@ -61,7 +61,7 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("statutes.title")}</h1>
       <QuerySuspenseBoundary
         area="statutes-index-error-search"
@@ -122,6 +122,6 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
           );
         }}
       />
-    </main>
+    </div>
   );
 };

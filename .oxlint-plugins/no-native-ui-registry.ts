@@ -6,7 +6,8 @@
 //
 //   native        the component replaces native markup; `no-native-ui`
 //                 generates `no-native-ui/no-native-<module>` from `patterns`
-//                 and points the reader at `use`.
+//                 and points the reader at `use`. `owners` names the files
+//                 that render that markup themselves, each with a reason.
 //   owned         an existing rule already forbids the native markup this
 //                 component replaces; `rule` names it, so the census does not
 //                 grow a second rule for the same thing.
@@ -56,12 +57,22 @@ export type NativeAttribute = {
   readonly exceptOn?: readonly string[];
 };
 
+/** Files that render the markup themselves, and why they may. */
+export type NativeOwners = {
+  readonly files: readonly string[];
+  readonly reason: string;
+};
+
 export type NoNativeUiEntry =
   | {
       readonly kind: "native";
       /** What to render instead, as the message prints it. */
       readonly use: string;
       readonly patterns: NativePatterns;
+      /** The files oxlint.config.ts leaves out of this rule. */
+      readonly owners?: readonly NativeOwners[];
+      /** The rollout in scripts/guard-rollouts that decides which lines count. */
+      readonly rollout?: string;
     }
   | { readonly kind: "owned"; readonly rule: string; readonly reason: string }
   | { readonly kind: "no-native"; readonly reason: string }
@@ -588,7 +599,66 @@ export const NO_NATIVE_UI_REGISTRY = {
     "the view chrome's rows without their controls, for loading views",
   ),
   week: notComponent("week arithmetic"),
-  "workspace-shell": noNative("the workspace page layout"),
+  // A page has one main landmark, and the frame around it draws it. A view that
+  // draws its own nests a second one inside the frame's.
+  "workspace-shell": {
+    ...native(
+      "WorkspaceShell from @stll/ui/workspace-shell around the page, which " +
+        "owns its one main landmark, and a div or section inside it",
+      { elements: ["main"], roles: ["main"] },
+    ),
+    rollout: "one-main-landmark",
+    owners: [
+      {
+        files: ["apps/web/src/routes/-protected-pending-skeleton.tsx"],
+        reason: "stands in for the shell while the shell loads",
+      },
+      {
+        files: [
+          "apps/web/src/components/oauth-consent/consent-card-shell.pending.tsx",
+          "apps/web/src/components/page-main.tsx",
+          "apps/web/src/components/setup/onboarding-layout.pending.tsx",
+          "apps/web/src/routes/-agent-claim.pending.tsx",
+          "apps/web/src/routes/-auth-frame.pending.tsx",
+          "apps/web/src/routes/-invoice-link.pending.tsx",
+          "apps/web/src/routes/dev/-dev.pending.tsx",
+        ],
+        reason: "a whole page of its own; no shell stands around it",
+      },
+      {
+        files: [
+          "apps/desktop/src/activity/ActivityApp.tsx",
+          "apps/desktop/src/clipboard/ClipboardApp.tsx",
+          "apps/desktop/src/clipboard/ClipboardEditor.tsx",
+          "apps/desktop/src/dictation/DictationFixApp.tsx",
+          "apps/desktop/src/dictation/DictationPreviewApp.tsx",
+          "apps/desktop/src/mainview/App.tsx",
+          "apps/desktop/src/mainview/DictationNoticeApp.tsx",
+          "apps/desktop/src/mainview/main.tsx",
+          "apps/desktop/src/onboarding/AccessibilityGuideApp.tsx",
+          "apps/desktop/src/onboarding/OnboardingApp.tsx",
+          "apps/desktop/src/registry/RegistrySearch.tsx",
+          "apps/desktop/src/transcribe/TranscribeApp.tsx",
+        ],
+        reason: "a desktop window is a document of its own, without the shell",
+      },
+      {
+        files: [
+          "packages/mcp-apps/src/case-law-results/view.tsx",
+          "packages/mcp-apps/src/citation-graph/app.tsx",
+          "packages/mcp-apps/src/decision-reader/view.tsx",
+          "packages/mcp-apps/src/document-upload/view.tsx",
+          "packages/mcp-apps/src/file-comparison/view.tsx",
+          "packages/mcp-apps/src/statute-timeline/app.tsx",
+        ],
+        reason: "an MCP app is a document of its own in the client's frame",
+      },
+      {
+        files: ["apps/playground/src/App.tsx"],
+        reason: "the playground is one page and draws its own frame",
+      },
+    ],
+  },
 } as const satisfies Record<string, NoNativeUiEntry>;
 
 type Registry = typeof NO_NATIVE_UI_REGISTRY;
@@ -962,6 +1032,10 @@ export type NativeRuleEntry = {
   patterns: NativePatterns;
   /** React Native components, from the row's React Native column. */
   reactNative: readonly string[];
+  /** Files the web rule leaves alone, from the row's owners. */
+  ownerFiles: readonly string[];
+  /** The guard rollout that scopes the rule, if it has one. */
+  rollout: string | undefined;
 };
 
 const reactNativeColumn = (module: string): ReactNativeColumn | undefined => {
@@ -987,13 +1061,45 @@ export const nativeEntries = (): NativeRuleEntry[] =>
       const column = reactNativeColumn(module);
       if (entry.kind === "native") {
         return [
-          { module, use: entry.use, patterns: entry.patterns, reactNative },
+          {
+            module,
+            use: entry.use,
+            patterns: entry.patterns,
+            reactNative,
+            ownerFiles: (entry.owners ?? []).flatMap(({ files }) => files),
+            rollout: entry.rollout,
+          },
         ];
       }
       return column?.kind === "renderer" && reactNative.length > 0
-        ? [{ module, use: column.use, patterns: {}, reactNative }]
+        ? [
+            {
+              module,
+              use: column.use,
+              patterns: {},
+              reactNative,
+              ownerFiles: [],
+              rollout: undefined,
+            },
+          ]
         : [];
     },
+  );
+
+/**
+ * One override per rule with owners, switching it off in their files. Every
+ * config that enables the rules spreads it after them.
+ */
+export const nativeOwnerScopes = () =>
+  nativeEntries().flatMap(({ module, ownerFiles }) =>
+    ownerFiles.length === 0
+      ? []
+      : [
+          {
+            files: [...ownerFiles],
+            rules: { [nativeRuleId(module)]: "off" as const },
+          },
+        ],
   );
 
 /** The generated rules a React Native surface enables: its renderers' rules. */
