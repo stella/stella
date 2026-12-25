@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-data-boxes",
+    "file": "apps/api/src/handlers/organization-settings/correspondence/data-boxes/create.ts",
+    "search": "current.includes(boxId) ? [...current] : [...current, boxId],",
+    "replace": "current.includes(boxId) ? [...current] : [boxId],",
+    "expect": "the page lists abc2def, xyz9876"
+  },
+  {
+    "tag": "@core-data-boxes",
+    "file": "apps/api/src/lib/email/correspondence/data-box/direction.ts",
+    "search": "  return fromOrganization ? \"organization_sender\" : \"organization_recipient\";",
+    "replace": "  return \"organization_recipient\";",
+    "expect": "the message filed before is shown as sent"
+  },
+  {
+    "tag": "@core-firm-tools",
+    "file": "apps/api/src/handlers/organization-settings/billing-drafts/get.ts",
+    "search": "        mode: settings?.aiBillingDraftsMode ?? DEFAULT_AI_BILLING_DRAFTS_MODE,",
+    "replace": "        mode: DEFAULT_AI_BILLING_DRAFTS_MODE,",
+    "expect": "the page shows that drafts are off"
+  },
+  {
+    "tag": "@core-firm-tools",
+    "file": "apps/api/src/handlers/organization-settings/billing-drafts/update.ts",
+    "search": "                eq(contacts.id, body.clientId),\n                eq(contacts.organizationId, organizationId),\n                previousClientFormat",
+    "replace": "                eq(contacts.organizationId, organizationId),\n                previousClientFormat",
+    "expect": "the other client keeps its format"
+  },
+  {
+    "tag": "@core-firm-tools",
+    "file": "apps/api/src/handlers/mcp-connectors/update-native-tool.ts",
+    "search": "              nativeToolOverrides: updateExpr,",
+    "replace": "              nativeToolOverrides: overrideEntry,",
+    "expect": "the tool turned on first stays on"
+  }
+]
