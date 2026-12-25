@@ -8,6 +8,7 @@ const tags = {
   researchToMatter: "@core-research-to-matter",
   lawBrowse: "@core-law-browse",
   decisionAnalysis: "@core-decision-analysis",
+  documentCode: "@core-document-code",
 } as const;
 
 export const legalArea = {
@@ -41,6 +42,7 @@ export const legalArea = {
     [tags.researchToMatter]: {
       screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
     },
+    [tags.documentCode]: { screens: ["/verify/$code"] },
   },
   required: {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
@@ -82,6 +84,7 @@ export const legalArea = {
       "research-answers",
       "matter-links",
     ],
+    [tags.documentCode]: ["reference-copy", "navigation", "document-code"],
   },
   writes: {
     "analyse-decision": {
@@ -129,6 +132,10 @@ export const legalArea = {
       // The list has an address beside the tools' own pages.
       pattern: /^GET \/knowledge\/tools\/(?!catalogue$)(?<toolSlug>[^/]+)$/u,
     },
+    // A copy with the document's reference in its footer.
+    "reference-copy": {
+      pattern: /^GET \/v1\/files\/(?<workspaceId>[^/]+)\/stamped\/[^/]+$/u,
+    },
     "search-case-law": {
       pattern: /^POST \/v1\/case\/decisions\/search$/u,
     },
@@ -152,6 +159,9 @@ export const legalArea = {
     },
     "research-answers": {
       pattern: /^POST \/v1\/case\/research\/answers\/lookup$/u,
+    },
+    "document-code": {
+      pattern: /^GET \/v1\/verify\/(?<documentCode>[^/]+)$/u,
     },
     "matter-links": {
       pattern: /^GET \/v1\/case\/matter-links\/(?<workspaceId>[^/]+)$/u,

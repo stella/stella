@@ -32,7 +32,6 @@
   "screen:/settings/organization": "access",
   "screen:/settings/organization/catalogue": "access",
   "screen:/sharepoint/oauth-callback": "access",
-  "screen:/verify/$code": "legal",
   "screen:/workspaces/$workspaceId/reports/$exportId": "matters",
   "write:case-law.matter-links": "legal",
   "write:case-law.matter-links.batch": "legal",
