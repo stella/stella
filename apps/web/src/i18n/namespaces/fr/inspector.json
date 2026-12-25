@@ -685,16 +685,26 @@
         "saveFailed": "Impossible d'enregistrer cette propriété.",
         "tooLarge": "Le fichier est trop volumineux pour lire ses propriétés",
         "unreadable": "Impossible de lire les propriétés du fichier",
-        "unsupportedFormat": "Ce type de fichier ne contient pas de propriétés de document"
+        "unsupportedFormat": "Ce type de fichier ne contient pas de propriétés de document",
+        "unusual": {
+          "comment": "Le fichier contient un commentaire : « {comment} »",
+          "heading": "À vérifier",
+          "hiddenTextOnPage": "La page {page} contient du texte que vous ne voyez pas",
+          "hiddenTextOnPages": "{count, plural, one {# page contient du texte que vous ne voyez pas} many {# pages contiennent du texte que vous ne voyez pas} other {# pages contiennent du texte que vous ne voyez pas}}",
+          "otherTitle": "Le fichier se nomme lui-même « {title} »",
+          "savedBeforeCreated": "Selon le fichier, il a été enregistré avant d’être créé",
+          "savedInFuture": "Selon le fichier, il a été enregistré dans le futur"
+        }
       },
+      "foldNotChecked": "Vérification impossible",
+      "foldNotCheckedYet": "Pas encore vérifié",
+      "foldNotRead": "Illisible",
       "lastUpdatedBy": "Dernière mise à jour par",
       "matterColumnsHeading": "Informations du dossier",
-      "noMatterColumns": "Rien n'est encore renseigné pour ce document",
       "similarDocuments": {
         "heading": "Documents similaires",
         "similarity": "{percent} de similarité"
       },
-      "stellaHeading": "Enregistré dans stella",
       "versionCurrent": "v{version} (actuelle)"
     },
     "moveToMain": "Déplacer vers la vue principale",

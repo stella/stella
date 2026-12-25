@@ -685,16 +685,26 @@
         "saveFailed": "Die Eigenschaft konnte nicht gespeichert werden.",
         "tooLarge": "Die Datei ist zu groß, um ihre Eigenschaften zu lesen",
         "unreadable": "Die Eigenschaften der Datei konnten nicht gelesen werden",
-        "unsupportedFormat": "Dieser Dateityp enthält keine Dokumenteigenschaften"
+        "unsupportedFormat": "Dieser Dateityp enthält keine Dokumenteigenschaften",
+        "unusual": {
+          "comment": "Die Datei enthält einen Kommentar: „{comment}“",
+          "heading": "Einen Blick wert",
+          "hiddenTextOnPage": "Seite {page} enthält Text, den Sie nicht sehen können",
+          "hiddenTextOnPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können} other {# Seiten enthalten Text, den Sie nicht sehen können}}",
+          "otherTitle": "Die Datei nennt sich selbst „{title}“",
+          "savedBeforeCreated": "Laut Datei wurde sie gespeichert, bevor sie erstellt wurde",
+          "savedInFuture": "Laut Datei wurde sie in der Zukunft gespeichert"
+        }
       },
+      "foldNotChecked": "Prüfung nicht möglich",
+      "foldNotCheckedYet": "Noch nicht geprüft",
+      "foldNotRead": "Nicht lesbar",
       "lastUpdatedBy": "Zuletzt aktualisiert von",
       "matterColumnsHeading": "Angaben in der Akte",
-      "noMatterColumns": "Zu diesem Dokument ist noch nichts erfasst",
       "similarDocuments": {
         "heading": "Ähnliche Dokumente",
         "similarity": "{percent} ähnlich"
       },
-      "stellaHeading": "In stella gespeichert",
       "versionCurrent": "v{version} (aktuell)"
     },
     "moveToMain": "In Hauptansicht verschieben",

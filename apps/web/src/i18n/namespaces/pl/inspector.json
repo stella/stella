@@ -685,16 +685,26 @@
         "saveFailed": "Nie udało się zapisać tej właściwości.",
         "tooLarge": "Plik jest zbyt duży, aby odczytać jego właściwości",
         "unreadable": "Nie udało się odczytać właściwości pliku",
-        "unsupportedFormat": "Ten typ pliku nie zawiera właściwości dokumentu"
+        "unsupportedFormat": "Ten typ pliku nie zawiera właściwości dokumentu",
+        "unusual": {
+          "comment": "Plik zawiera komentarz: „{comment}”",
+          "heading": "Warto sprawdzić",
+          "hiddenTextOnPage": "Strona {page} zawiera tekst, którego nie widać",
+          "hiddenTextOnPages": "{count, plural, one {# strona zawiera tekst, którego nie widać} few {# strony zawierają tekst, którego nie widać} many {# stron zawiera tekst, którego nie widać} other {# strony zawiera tekst, którego nie widać}}",
+          "otherTitle": "Plik ma zapisany tytuł „{title}”",
+          "savedBeforeCreated": "Według pliku zapisano go, zanim powstał",
+          "savedInFuture": "Według pliku zapisano go w przyszłości"
+        }
       },
+      "foldNotChecked": "Nie udało się sprawdzić",
+      "foldNotCheckedYet": "Jeszcze nie sprawdzono",
+      "foldNotRead": "Nie można odczytać",
       "lastUpdatedBy": "Ostatnio zaktualizował(a)",
       "matterColumnsHeading": "Dane w sprawie",
-      "noMatterColumns": "Do tego dokumentu nie wprowadzono jeszcze żadnych danych",
       "similarDocuments": {
         "heading": "Podobne dokumenty",
         "similarity": "{percent} podobieństwa"
       },
-      "stellaHeading": "Zapisane w aplikacji stella",
       "versionCurrent": "v{version} (bieżąca)"
     },
     "moveToMain": "Przenieś do widoku głównego",
