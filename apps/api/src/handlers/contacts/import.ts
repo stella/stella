@@ -4,6 +4,7 @@ import {
   importContactRows,
   importContactsBodySchema,
 } from "@/api/handlers/contacts/import-contacts";
+import { contactRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -31,6 +32,7 @@ const config = {
   // A row whose external ref matches a stored contact updates it.
   permissions: { contact: ["create", "update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: contactRealtimeUpdates,
   mcp: {
     type: "capability",
     consumesServices: false,
