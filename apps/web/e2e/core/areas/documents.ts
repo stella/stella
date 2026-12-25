@@ -36,6 +36,7 @@ const tags = {
   clauseRestore: "@core-clause-restore",
   clauseLibrary: "@core-clause-library",
   templateNew: "@core-template-new",
+  editTogether: "@core-docx-together",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -193,6 +194,14 @@ export const documentsArea = {
       "navigation",
       "versions",
       "marks",
+      "download",
+    ],
+    [tags.editTogether]: [
+      "publish-together",
+      "versions",
+      "navigation",
+      "versions",
+      "download",
       "download",
     ],
     [tags.translateDocument]: [
@@ -385,6 +394,11 @@ export const documentsArea = {
     "mark-document": {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
+      domain: "entities",
+    },
+    "publish-together": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/folio-collab-rooms\/publish-version$/u,
       domain: "entities",
     },
     translate: {
