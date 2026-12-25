@@ -1,12 +1,9 @@
 import { panic } from "better-result";
 
-import { Temporal } from "@stll/time";
-
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
 import {
   BILLING_CURRENCY,
-  BILLING_TIME_ZONE,
   createApprovedTime,
   createBilledClient,
   createBilledMatter,
@@ -67,6 +64,7 @@ test(
     // The invoice is saved through the real endpoint; only its first reply is
     // dropped.
     const sentKeys: (string | undefined)[] = [];
+    let replyLost = false;
     await page.route(
       ({ pathname }) =>
         pathname.replace(/\/$/u, "") === `/v1/client-invoices/${client.id}`,
@@ -83,6 +81,7 @@ test(
         const committed = await route.fetch(ready);
         expect(committed.ok()).toBe(true);
         await route.abort("connectionreset");
+        replyLost = true;
       },
     );
 
@@ -126,8 +125,9 @@ test(
       exact: true,
     });
     await issue.click(ready);
+    await expect.poll(() => replyLost, ready).toBe(true);
     await expect(
-      page.locator('[data-slot="toast-title"]').first(),
+      page.getByRole("heading", { name: /^Network error\./u }),
       "the person hears that the reply is missing",
     ).toBeVisible(ready);
     await issue.click(ready);
@@ -137,13 +137,8 @@ test(
       sentKeys.at(1),
       "the repeated invoice is sent as the same request",
     ).toBe(sentKeys.at(0));
-    const year = Temporal.Now.plainDateISO(BILLING_TIME_ZONE).year;
-    const number = `${String(year)}-0001`;
     await expect(
-      composer.getByRole("heading", {
-        name: `Invoice ${number} issued`,
-        exact: true,
-      }),
+      composer.getByRole("heading", { name: /^Invoice \d{4}-0001 issued$/u }),
     ).toBeVisible(ready);
 
     // Both matters hold the same single invoice, each with its own share.
@@ -153,7 +148,9 @@ test(
     ]);
     expect(leaseInvoices).toHaveLength(1);
     expect(permitInvoices).toHaveLength(1);
-    const { id } = leaseInvoices.at(0) ?? panic("The invoice was not saved");
+    const { id, invoiceDate } =
+      leaseInvoices.at(0) ?? panic("The invoice was not saved");
+    const number = `${invoiceDate.slice(0, 4)}-0001`;
     const shared = {
       id,
       invoiceNumber: number,
@@ -172,7 +169,13 @@ test(
     const readFrom = async (matterId: string) =>
       await apiGet<Invoice>(request, `/invoices/${matterId}/${id}`);
     const issued = await readFrom(lease.id);
-    expect(issued.buyerName).toBe(client.displayName);
+    // 2.5 hours at 3,600.00, and 21 % VAT on them.
+    expect(issued).toMatchObject({
+      buyerName: client.displayName,
+      currency: BILLING_CURRENCY,
+      netAmount: 900_000,
+      vatAmount: 189_000,
+    });
     expect(
       issued.lines.map(({ description }) => description).toSorted(),
     ).toEqual([LEASE_WORK, PERMIT_WORK].toSorted());

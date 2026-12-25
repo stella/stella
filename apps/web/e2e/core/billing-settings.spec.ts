@@ -28,6 +28,9 @@ type SellerProfiles = ApiOk<"v1/seller-profiles", "get">;
 const BRANCH = "Lipka a Vrána, advokátní kancelář, s.r.o.";
 const SERIES = "Litigation invoices";
 const NARRATIVE = "Answered the statement of defence";
+// Half an hour at 3,600.00, 21 % VAT on it, and both together, as a Czech
+// seller's invoice writes them.
+const WRITTEN_AMOUNTS = ["1 800,00 Kč", "378,00 Kč", "2 178,00 Kč"];
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80"><rect width="240" height="80" fill="#1d4ed8"/><circle cx="40" cy="40" r="24" fill="#ffffff"/></svg>`;
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
@@ -150,7 +153,10 @@ test(
     await expect(item("Standard rate")).toContainText("21%", ready);
     expect(
       (await apiGet<VatRates>(request, "/vat-rates")).items.map(
-        ({ code, rateBps }) => ({ code, rateBps }),
+        ({ code, rateBps }) => ({
+          code,
+          rateBps,
+        }),
       ),
       "the repeated VAT rate is stored once",
     ).toEqual([{ code: "standard", rateBps: 2100 }]);
@@ -198,13 +204,10 @@ test(
     await expect(
       row(SERIES).getByText("Default series", { exact: true }),
     ).toBeVisible(ready);
-    const number = `${String(today.year)}-LIT-0001`;
     await row(SERIES)
       .getByRole("button", { name: "Next number", exact: true })
       .click(ready);
-    await expect(row(SERIES).getByText(number, { exact: true })).toBeVisible(
-      ready,
-    );
+    await expect(row(SERIES).getByText(/^\d{4}-LIT-0001$/u)).toBeVisible(ready);
 
     await page.goto("/settings/organization/billing", { waitUntil: "commit" });
     await expect(item(first.legalName)).toContainText("Default seller", ready);
@@ -287,10 +290,7 @@ test(
       .getByRole("button", { name: "Issue invoice", exact: true })
       .click(ready);
     await expect(
-      page.getByRole("heading", {
-        name: `Invoice ${number} issued`,
-        exact: true,
-      }),
+      page.getByRole("heading", { name: /^Invoice \d{4}-LIT-0001 issued$/u }),
     ).toBeVisible(ready);
     await page
       .getByRole("link", { name: "Open invoice", exact: true })
@@ -299,6 +299,10 @@ test(
     const id =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The invoice has no address");
+    const readInvoice = async () =>
+      await apiGet<Invoice>(request, `/invoices/${matter.id}/${id}`);
+    const { invoiceDate } = await readInvoice();
+    const number = `${invoiceDate.slice(0, 4)}-LIT-0001`;
     await page.reload({ waitUntil: "commit" });
     await expect(
       page.getByRole("heading", { name: number, exact: true }),
@@ -312,7 +316,13 @@ test(
     expect(await download.failure()).toBeNull();
     const pdf = await readFile(await download.path());
     const printed = printedText(pdf);
-    for (const stated of [number, BRANCH, client.displayName, NARRATIVE]) {
+    for (const stated of [
+      number,
+      BRANCH,
+      client.displayName,
+      NARRATIVE,
+      ...WRITTEN_AMOUNTS,
+    ]) {
       expect(printed).toContain(withoutSpaces(stated));
     }
     expect(printed).not.toContain(withoutSpaces(first.legalName));
@@ -320,14 +330,12 @@ test(
       /\/Subtype\s*\/Image/u,
     );
 
-    const issued = await apiGet<Invoice>(
-      request,
-      `/invoices/${matter.id}/${id}`,
-    );
+    const issued = await readInvoice();
     expect(issued).toMatchObject({
       status: "finalized",
       invoiceNumber: number,
       sellerProfileId: branch.id,
+      currency: BILLING_CURRENCY,
       netAmount: 180_000,
       vatAmount: 37_800,
       totalAmount: 217_800,

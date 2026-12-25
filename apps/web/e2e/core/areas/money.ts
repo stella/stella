@@ -139,6 +139,7 @@ export const moneyArea = {
       "create-invoice",
       "invoice-status",
       "navigation",
+      "export-invoice-pdf",
       "invoice",
     ],
     [tags.invoiceClientLink]: [

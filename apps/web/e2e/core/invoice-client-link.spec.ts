@@ -56,11 +56,20 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
  */
 const ensureBilling = async (request: APIRequestContext) => {
   await enrolInBilling(request);
-  const { items } = await apiGet<Sellers>(request, "/seller-profiles");
-  if (items.length === 0) {
+  const sellers = async () =>
+    (await apiGet<Sellers>(request, "/seller-profiles")).items;
+  if ((await sellers()).length === 0) {
     await setUpBilling(request);
     await createSeller(request);
   }
+  expect(
+    (await sellers()).find(({ isDefault }) => isDefault),
+    "the shared organization invoices as a Czech VAT payer",
+  ).toMatchObject({
+    country: "CZ",
+    vatPayer: true,
+    defaultCurrency: BILLING_CURRENCY,
+  });
 };
 
 /** Each fact the public page states, by its label. */
@@ -170,7 +179,11 @@ test(
       expect(
         await statedFacts(recipient),
         "the client sees net, VAT and total",
-      ).toMatchObject({ Základ: NET, DPH: VAT, Celkem: TOTAL });
+      ).toMatchObject({
+        Základ: NET,
+        DPH: VAT,
+        Celkem: TOTAL,
+      });
       const saved: string[] = [];
       recipient.on("download", (file) => saved.push(file.suggestedFilename()));
       const [file] = await Promise.all([

@@ -92,6 +92,7 @@ test(
     // The card is saved through the real endpoint; only its first reply is
     // dropped.
     const sentKeys: (string | undefined)[] = [];
+    let replyLost = false;
     await page.route(
       ({ pathname }) => pathname.replace(/\/$/u, "") === "/v1/rate-cards",
       async (route) => {
@@ -107,6 +108,7 @@ test(
         const committed = await route.fetch(ready);
         expect(committed.ok()).toBe(true);
         await route.abort("connectionreset");
+        replyLost = true;
       },
     );
     await page.goto(`/contacts/${client.id}`, { waitUntil: "commit" });
@@ -121,8 +123,9 @@ test(
       .getByRole("textbox", { name: "Currency", exact: true })
       .fill(BILLING_CURRENCY);
     await press(cards, "Save");
+    await expect.poll(() => replyLost, ready).toBe(true);
     await expect(
-      page.locator('[data-slot="toast-title"]').first(),
+      page.getByRole("heading", { name: /^Network error\./u }),
       "the person hears that the reply is missing",
     ).toBeVisible(ready);
     await expect(cardName).toHaveValue(CLIENT_CARD);
@@ -150,6 +153,19 @@ test(
       await press(table, "Add rate");
       const rate = table.getByRole("textbox", { name: "Hourly rate (CZK)" });
       await rate.fill(amount);
+      // A day long before the hours, whatever day the test ends on.
+      await table
+        .getByRole("button", { name: /^Effective from/u })
+        .click(ready);
+      const calendar = page.getByRole("dialog", { name: "Date picker" });
+      await calendar
+        .getByRole("button", { name: "Previous month", exact: true })
+        .click(ready);
+      const day = calendar.locator('[data-date$="-15"]');
+      await day.click(ready);
+      await expect(day).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Escape");
+      await expect(calendar).toBeHidden(ready);
       if (code !== undefined) {
         await table
           .getByRole("combobox", { name: "Activity code" })
