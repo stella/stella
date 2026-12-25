@@ -3,17 +3,21 @@
  * current, readable PDFs of an organization that turned it on.
  */
 
+import { Queue } from "bullmq";
 import {
   afterAll,
   beforeAll,
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { settledWithin } from "@stll/test-kit";
 
 import type { rootDb } from "@/api/db/root";
 import {
@@ -24,7 +28,9 @@ import {
   organizationSettings,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import { createSafeId } from "@/api/lib/branded-types";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
+import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -49,11 +55,16 @@ const SCAN: Extract<FieldContent, { type: "file" }> = {
 let testDb: TestDatabase;
 let ids: TestIds;
 
-// timeout: the first test database initializes the PGlite schema
-beforeAll(async () => {
-  testDb = await getTestDb();
+const seed = async () => {
   ids = createTestIds();
   await setupRlsTestData(testDb, ids);
+};
+
+// timeout: starting the test database initializes the PGlite schema
+beforeAll(async () => {
+  testDb = await getTestDb();
+  // The longer limit is for the database start only.
+  await settledWithin(seed(), { description: "the seed data" });
 }, 120_000);
 
 beforeEach(async () => {
@@ -134,6 +145,27 @@ const QUEUED_FOR_THE_BATCH = {
 } as const;
 
 describe("text recognition nobody asked for", () => {
+  test("waits for its batch: the request hands nothing to the queue", async () => {
+    // Every hand-off first asks the queue whether it already holds the job.
+    const queue = spyOn(Queue.prototype, "getJob").mockRejectedValue(
+      new Error("Connection is closed"),
+    );
+    try {
+      await request();
+
+      expect(await requestedRuns()).toEqual([QUEUED_FOR_THE_BATCH]);
+      expect(queue).not.toHaveBeenCalled();
+
+      // The spy does see a hand-off when there is one.
+      await rejectionOf(
+        enqueueDocumentProcessingRun(createSafeId<"documentProcessingRun">()),
+      );
+      expect(queue).toHaveBeenCalledTimes(1);
+    } finally {
+      queue.mockRestore();
+    }
+  });
+
   test.each([
     { file: "a PDF", stored: {} },
     {

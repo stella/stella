@@ -105,6 +105,22 @@ describe("email preview elements", () => {
     expect($("noscript a").attr("href")).toBe(REMOTE_URL);
   });
 
+  test("the finished preview leaves out what a message holds for readers without scripts, and keeps the rest", () => {
+    const parsed = htmlEmail(
+      `<body><p>Faktura je v příloze.</p><noscript><p>Fakturu <a href="${REMOTE_URL}">otevřete zde</a>.</p>&lt;a href="${REMOTE_URL}"&gt;opis&lt;/a&gt;</noscript></body>`,
+    );
+
+    for (const rendered of [
+      renderEmailHtml(parsed),
+      renderEmailBodyHtml(parsed),
+    ]) {
+      expect(rendered).toContain("Faktura je v příloze.");
+      expect(rendered).not.toContain("noscript");
+      expect(rendered).not.toContain("otevřete zde");
+      expect(rendered).not.toContain(REMOTE_URL);
+    }
+  });
+
   test("places the preview document policy first for every render path", () => {
     const renderPaths = [
       renderEmailHtml(htmlEmail("<p>Message body</p>")),

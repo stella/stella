@@ -20,6 +20,7 @@ import { eq } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/node";
+import { settledWithin } from "@stll/test-kit";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
@@ -59,15 +60,20 @@ let ids: TestIds;
 let store: FakeS3;
 let checkpointBytes: Uint8Array;
 
-// timeout: the fixture initializes the PGlite schema
-beforeAll(async () => {
-  fixture = await getRlsFixture();
-  ({ ids, testDb } = fixture);
+const seed = async () => {
   checkpointBytes = new Uint8Array(
     await createDocx(
       createEmptyDocument({ initialText: "Nájemné činí 24 000 Kč měsíčně." }),
     ),
   );
+};
+
+// timeout: starting the test database initializes the PGlite schema
+beforeAll(async () => {
+  fixture = await getRlsFixture();
+  ({ ids, testDb } = fixture);
+  // The longer limit is for the database start only.
+  await settledWithin(seed(), { description: "the seed data" });
 }, 120_000);
 
 beforeEach(() => {

@@ -35477,6 +35477,14 @@
         "job": "measure-3"
       }
     },
+    "src/scripts/file-derivative-worker.test.ts": {
+      "peakMb": 223,
+      "baselineMb": 223,
+      "source": {
+        "runId": "51597768751",
+        "job": "measure-1"
+      }
+    },
     "src/scripts/image-smoke-sanctions.test.ts": {
       "peakMb": 217,
       "baselineMb": 217,

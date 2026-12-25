@@ -94,8 +94,12 @@ let database: typeof rootDb;
 let store: ReturnType<typeof startScopedOnlyS3>;
 let logs: RecordingLogger;
 
+// timeout: starting the test database initializes the PGlite schema
 testState.beforeAll(async () => {
   testDb = await getTestDb();
+}, 120_000);
+
+testState.beforeAll(async () => {
   database = executeRowsDatabase(testDb);
   await testDb.insert(organization).values({
     id: organizationId,
