@@ -97,7 +97,7 @@ testRlsWriteWorkflow(
           expected: (templateId) => ({ templateId }),
         },
         created: (id) => ({
-          own: [{ id, name: builtin.name }],
+          own: [{ id, name: `${builtin.name} (copy)` }],
           elsewhere: [],
           documents: [{ id, sizeBytes: bytes.byteLength }],
           files: [Bun.hash(bytes)],
