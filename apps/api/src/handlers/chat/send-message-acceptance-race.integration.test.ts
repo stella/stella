@@ -493,7 +493,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       });
       const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
       if (sourceKind === "queue") {
-        const queued = await testDb.transaction(
+        const queued = await safeDb(
           async (tx) =>
             await enqueueChatMessageOnTx({
               id: messageId,
@@ -515,7 +515,7 @@ describe("queued message acceptance follows the chat's current place", () => {
               uploadedFileIds: [],
             }),
         );
-        expect(queued.type).toBe("queued");
+        expect(queued.isOk() && queued.value.type === "queued").toBe(true);
       }
 
       const placed = await turnRunTarget({
