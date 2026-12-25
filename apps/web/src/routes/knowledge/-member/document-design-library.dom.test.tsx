@@ -6,6 +6,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge/styles" });
@@ -276,7 +277,7 @@ test("a named letterhead is read back by a member and can only be removed when n
   const remove = confirm.getByRole("button", { name: messages.common.remove });
   fireEvent.click(remove);
   await waitFor(() => expect(writes).toEqual(["POST", "DELETE"]));
-  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+  await waitFor(() => expect(isDisabledControl(remove)).toBe(false));
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   inUse = false;
   fireEvent.click(remove);
@@ -322,9 +323,7 @@ test("the organization's letterhead refuses a file over the limit and stays in r
   const replace = (await row()).getByRole("button", {
     name: messages.common.letterhead.replace,
   });
-  await waitFor(() =>
-    expect(replace.getAttribute("aria-disabled")).not.toBe("true"),
-  );
+  await waitFor(() => expect(isDisabledControl(replace)).toBe(false));
   fireEvent.click(replace);
   const picker = document.querySelector('input[type="file"]');
   ok(picker instanceof HTMLInputElement);

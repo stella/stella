@@ -6,6 +6,7 @@ import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { readDocumentHistory } from "../helpers/docx";
+import { matterAgenda } from "../helpers/matter-page";
 import {
   readOrganizationMembers,
   readOrganizationSession,
@@ -87,14 +88,7 @@ test(
       from.locator('[data-slot="inspector-dock-pane"]');
     const openTask = async (from: Page, name: string) => {
       await from.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
-      await from
-        .locator("section")
-        .filter({
-          has: from.getByRole("heading", {
-            name: "Upcoming agenda",
-            exact: true,
-          }),
-        })
+      await matterAgenda(from)
         // The row's button also names the assignee and the due date.
         .getByRole("button")
         .filter({ has: from.getByText(name, { exact: true }) })

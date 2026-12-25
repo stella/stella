@@ -6,7 +6,7 @@ import nodePath from "node:path";
 // unbalances the row (Upload documents and Edit pages once stood out this
 // way); an action here is a `ToolbarIconAction` or an icon-sized Button.
 const ICON_ONLY_ROWS: readonly string[] = [
-  "routes/_protected.workspaces/$workspaceId/-components/matter-upload-action.tsx",
+  "routes/_protected.workspaces/$workspaceId/-components/matter-header-actions.tsx",
   "routes/_protected.workspaces/-components/pdf-viewer-controls.tsx",
 ];
 

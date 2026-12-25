@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A document's file stores a copy of the document's name. nameDocumentFile updates that copy for a rename and for a new, restored or promoted version, and its caller records that audit event in the same transaction."
+}

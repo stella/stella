@@ -11,6 +11,10 @@ import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { MyTimeEntry } from "@/features/my-week/my-week-day";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -71,7 +75,7 @@ const findEnabledAction = async (name: string) =>
   await waitFor(() => {
     const action = screen.getByRole("button", { name });
     expect(action.getAttribute("aria-disabled")).toBeNull();
-    expect(action.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(action)).toBe(false);
     return action;
   });
 
@@ -2016,12 +2020,7 @@ describe("missing effective rate", () => {
       within(dialog).getByRole("button", {
         name: messages.common.save,
       });
-    await waitFor(() =>
-      expect(save().getAttribute("aria-disabled")).toBeNull(),
-    );
-    await act(async () => {
-      fireEvent.click(save());
-    });
+    await pressWhenEnabled(() => save());
     try {
       await waitFor(() =>
         expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1),

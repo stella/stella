@@ -20,6 +20,7 @@ import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
 import type {
   UserMessageEdit,
@@ -455,10 +456,7 @@ describe("editing a sent message", () => {
         true,
       );
       const send = view.getByRole("button", { name: en.chat.sendPrompt });
-      expect(
-        send.hasAttribute("disabled") ||
-          send.getAttribute("aria-disabled") === "true",
-      ).toBe(true);
+      expect(isDisabledControl(send)).toBe(true);
       expect(submitted).toHaveLength(1);
 
       await act(async () => {
@@ -654,10 +652,7 @@ describe("editing a sent message", () => {
 
     openEditor(view);
     const send = view.getByRole("button", { name: en.chat.sendPrompt });
-    expect(
-      send.hasAttribute("disabled") ||
-        send.getAttribute("aria-disabled") === "true",
-    ).toBe(true);
+    expect(isDisabledControl(send)).toBe(true);
     fireEvent.click(send);
     expect(submitted).toEqual([]);
   });

@@ -48,6 +48,7 @@ testPostgresWriteWorkflow(
         await linkDocument(annex);
         const changedLease = {
           ...lease.file,
+          name: "Lease agreement signed.txt",
           text: "The tenant pays the rent on the fifth of the month.",
           revision: 2,
         };
@@ -118,7 +119,8 @@ testPostgresWriteWorkflow(
               ...initial.files,
               {
                 entityVersionId: id,
-                name: changedLease.name,
+                // Renamed in SharePoint; the document keeps its name.
+                name: WORKFLOW_DOCUMENT.name,
                 text: changedLease.text,
               },
             ]),

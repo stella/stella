@@ -252,6 +252,7 @@
     "showVersionList": "Pokaż historię wersji",
     "uploadDate": "Data przesłania",
     "uploadNewVersion": "Prześlij nową wersję",
+    "uploadedAs": "Przesłano jako {name}",
     "uploadedBy": "Przesłane przez",
     "versionHistory": "Historia wersji",
     "viewVersionHistory": "Pokaż szczegóły i historię",
@@ -343,7 +344,6 @@
         "assignedOnly": "Mogą ją otworzyć tylko osoby przypisane do tej sprawy."
       },
       "description": "Wszyscy, którzy mogą otworzyć tę sprawę, będą mogli czytać znajdujące się tu pliki, nawet osoby, którym SharePoint nie pozwala ich otwierać.",
-      "more": "i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
       "readers": "Oprócz Ciebie:",
       "title": "Kto będzie mógł czytać te pliki?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Nieprzekraczalny termin minął",
     "linkEntity": "Powiąż element",
     "linkedEntities": "Powiązane elementy",
+    "markDone": "Oznacz jako ukończone",
     "myTasksTitle": "Moje zadania",
     "myWorkTitle": "Moja praca",
     "newDeadline": "Nowy termin",
@@ -688,7 +689,9 @@
       "operation": "Operacja",
       "rootFolder": "(Folder główny)",
       "sourceChanged": "Element zmienił się podczas przenoszenia. Spróbuj ponownie.",
+      "sourceFolderHoldsListItems": "Ten folder zawiera elementy należące do listy. Wyjmij je z folderu, a następnie przenieś go ponownie.",
       "sourceInUse": "Element jest obecnie używany. Zakończ przetwarzanie, edycję, współpracę lub podpisywanie i spróbuj ponownie.",
+      "sourceListItem": "Ten element należy do listy i nie można go skopiować ani przenieść. Utwórz go na liście, na której jest potrzebny.",
       "sourceReferenced": "Ten element jest powiązany z wpisami czasu lub wydatkami i nie można go przenieść.",
       "sourceVersionLimit": "Ten element ma zbyt wiele wersji lub wartości pól i nie można go przenieść.",
       "targetFolder": "Folder docelowy (opcjonalnie)",
@@ -1099,6 +1102,7 @@
         "title": "Co chcesz śledzić?"
       }
     },
+    "matterActions": "Akcje dotyczące sprawy",
     "matterInfo": "Informacje o sprawie",
     "mattersCount": "{count, plural, one {# sprawa} few {# sprawy} many {# spraw} other {# sprawy}}",
     "members": {
@@ -1175,9 +1179,7 @@
           "team": "Zespół"
         },
         "list": {
-          "actor": "Wykonawca",
-          "dateTime": "Data i godzina",
-          "provenance": "Pochodzenie"
+          "actor": "Wykonawca"
         },
         "loading": "Wczytywanie…",
         "provenance": {
@@ -1231,13 +1233,12 @@
       "askAboutMatter": "Zapytaj o sprawę",
       "matterDetails": "Szczegóły sprawy",
       "membersCount": "{count, plural, one {# członek} few {# członkowie} many {# członków} other {# członków}}",
-      "nextDeadline": "Następny termin",
+      "noRecentDocuments": "Ostatnio nie zmienił się żaden dokument",
       "noUpcomingTasks": "Brak nadchodzących zadań",
-      "openTasks": "Otwarta agenda",
       "recentActivity": "Ostatnia aktywność",
+      "runningWorkflows": "{count, plural, one {# trwający przepływ pracy} few {# trwające przepływy pracy} many {# trwających przepływów pracy} other {# trwającego przepływu pracy}}",
       "timeAndTeam": "Czas i zespół",
       "timeThisWeek": "Czas w tym tygodniu",
-      "totalDocuments": "Łącznie dokumentów",
       "totalItems": "Elementy",
       "totalThisWeek": "Razem w tym tygodniu",
       "upcomingTasks": "Nadchodząca agenda"

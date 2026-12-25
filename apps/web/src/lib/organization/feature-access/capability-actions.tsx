@@ -21,6 +21,7 @@ import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 import {
@@ -35,17 +36,22 @@ import type {
   Capability,
 } from "./action-capabilities.logic";
 
+/** Whether the deployment reads scans now: a state of its workers. */
 const documentOcrAvailabilityOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: ["document-ocr-availability", organizationId],
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["document-ocr-availability"].get({
-          fetch: { signal },
-        }),
-      ),
-    staleTime: 30_000,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["document-ocr-availability", organizationId],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["document-ocr-availability"].get({
+            fetch: { signal },
+          }),
+        ),
+      staleTime: 30_000,
+    }),
+    // Whether the deployment's OCR worker runs; no saved setting decides it.
+    { type: "independent" },
+  );
 
 const ActionCapabilitiesContext = createContext<ActionCapabilities | null>(
   null,

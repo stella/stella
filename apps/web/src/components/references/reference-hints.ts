@@ -4,6 +4,8 @@ import { queryOptions, skipToken } from "@tanstack/react-query";
 import { isEntityKind } from "@stll/api-contract";
 import type { EntityKind } from "@stll/api-contract";
 
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+
 /**
  * What the composer knew about an entity it mentioned: its kind and file type.
  * Persisted text keeps only the entity's identity, so the sent message would
@@ -18,12 +20,16 @@ const referenceHintKey = (entityId: string) =>
 
 /** Read-only: hints are only ever written by `seedReferenceHints`. */
 export const referenceHintOptions = (entityId: string | null) =>
-  queryOptions<ReferenceHint>({
-    queryKey: referenceHintKey(entityId ?? ""),
-    queryFn: skipToken,
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions<ReferenceHint>({
+      queryKey: referenceHintKey(entityId ?? ""),
+      queryFn: skipToken,
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: Number.POSITIVE_INFINITY,
+    }),
+    // Written by the composer in this tab, never read from the server.
+    { type: "independent" },
+  );
 
 type JsonRecord = Record<string, unknown>;
 

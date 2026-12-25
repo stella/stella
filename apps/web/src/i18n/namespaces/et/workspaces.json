@@ -252,6 +252,7 @@
     "showVersionList": "Näita versiooniajalugu",
     "uploadDate": "Üleslaadimise kuupäev",
     "uploadNewVersion": "Laadi üles uus versioon",
+    "uploadedAs": "Üles laaditud nimega {name}",
     "uploadedBy": "Üles laadinud",
     "versionHistory": "Versiooniajalugu",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",
@@ -343,7 +344,6 @@
         "assignedOnly": "Seda saavad avada ainult sellesse toimikusse määratud inimesed."
       },
       "description": "Kõik, kes saavad seda toimikut avada, saavad siinseid faile lugeda, ka need, kellel SharePoint ei luba neid avada.",
-      "more": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
       "readers": "Peale teie:",
       "title": "Kes saavad neid faile lugeda?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Siduv tähtaeg on möödunud",
     "linkEntity": "Seo üksus",
     "linkedEntities": "Seotud üksused",
+    "markDone": "Märgi valmis",
     "myTasksTitle": "Minu ülesanded",
     "myWorkTitle": "Minu töö",
     "newDeadline": "Uus tähtaeg",
@@ -688,7 +689,9 @@
       "operation": "Toiming",
       "rootFolder": "(Juurkaust)",
       "sourceChanged": "Üksust muudeti teisaldamise ajal. Proovige uuesti.",
+      "sourceFolderHoldsListItems": "Selles kaustas on loendisse kuuluvaid üksusi. Võtke need kaustast välja ja teisaldage kaust uuesti.",
       "sourceInUse": "Üksus on praegu kasutusel. Lõpetage töötlemine, muutmine, koostöö või allkirjastamine ja proovige uuesti.",
+      "sourceListItem": "See üksus kuulub loendisse ning seda ei saa kopeerida ega teisaldada. Looge see loendis, kus seda vajate.",
       "sourceReferenced": "See üksus on seotud ajakirjete või kuludega ning seda ei saa teisaldada.",
       "sourceVersionLimit": "Sellel üksusel on teisaldamiseks liiga palju versioone või väljaväärtusi.",
       "targetFolder": "Sihtkaust (valikuline)",
@@ -1099,6 +1102,7 @@
         "title": "Mida soovite jälgida?"
       }
     },
+    "matterActions": "Toimiku toimingud",
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",
     "members": {
@@ -1175,9 +1179,7 @@
           "team": "Meeskond"
         },
         "list": {
-          "actor": "Täitja",
-          "dateTime": "Kuupäev ja kellaaeg",
-          "provenance": "Päritolu"
+          "actor": "Täitja"
         },
         "loading": "Laadimine…",
         "provenance": {
@@ -1231,13 +1233,12 @@
       "askAboutMatter": "Küsi toimiku kohta",
       "matterDetails": "Toimiku detailid",
       "membersCount": "{count, plural, one {# liige} other {# liiget}}",
-      "nextDeadline": "Järgmine tähtaeg",
+      "noRecentDocuments": "Ühtegi dokumenti pole hiljuti muudetud",
       "noUpcomingTasks": "Tulevasi ülesandeid pole",
-      "openTasks": "Avatud agenda",
       "recentActivity": "Viimane tegevus",
+      "runningWorkflows": "{count, plural, one {# käimasolev töövoog} other {# käimasolevat töövoogu}}",
       "timeAndTeam": "Aeg ja meeskond",
       "timeThisWeek": "Aeg sel nädalal",
-      "totalDocuments": "Dokumente kokku",
       "totalItems": "Elemendid",
       "totalThisWeek": "Kokku sel nädalal",
       "upcomingTasks": "Tulevane agenda"

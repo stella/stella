@@ -252,6 +252,7 @@
     "showVersionList": "Mostrar historial de versiones",
     "uploadDate": "Fecha de subida",
     "uploadNewVersion": "Subir nueva versión",
+    "uploadedAs": "Subido como {name}",
     "uploadedBy": "Subido por",
     "versionHistory": "Historial de versiones",
     "viewVersionHistory": "Mostrar detalles e historial",
@@ -343,7 +344,6 @@
         "assignedOnly": "Solo las personas asignadas a este asunto pueden abrirlo."
       },
       "description": "Todas las personas que pueden abrir este asunto podrán leer aquí los archivos, incluso aquellas a las que SharePoint no permite abrirlos.",
-      "more": "y {count, plural, one {# persona más} many {# personas más} other {# personas más}}",
       "readers": "Además de ti:",
       "title": "¿Quién podrá leer estos archivos?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Fecha límite firme vencida",
     "linkEntity": "Vincular elemento",
     "linkedEntities": "Elementos vinculados",
+    "markDone": "Marcar como hecha",
     "myTasksTitle": "Mis tareas",
     "myWorkTitle": "Mi trabajo",
     "newDeadline": "Nuevo plazo",
@@ -688,7 +689,9 @@
       "operation": "Operación",
       "rootFolder": "(Carpeta raíz)",
       "sourceChanged": "El elemento cambió mientras se movía. Inténtalo de nuevo.",
+      "sourceFolderHoldsListItems": "Esta carpeta contiene elementos que pertenecen a una lista. Sácalos de la carpeta y vuelve a moverla.",
       "sourceInUse": "El elemento está en uso. Finaliza el procesamiento, la edición, la colaboración o la firma e inténtalo de nuevo.",
+      "sourceListItem": "Este elemento pertenece a una lista y no se puede copiar ni mover. Créalo en la lista donde lo necesites.",
       "sourceReferenced": "Este elemento está vinculado a registros de tiempo o gastos y no se puede mover.",
       "sourceVersionLimit": "Este elemento tiene demasiadas versiones o valores de campos y no se puede mover.",
       "targetFolder": "Carpeta de destino (opcional)",
@@ -1099,6 +1102,7 @@
         "title": "¿De qué quiere llevar un seguimiento?"
       }
     },
+    "matterActions": "Acciones del asunto",
     "matterInfo": "Información del asunto",
     "mattersCount": "{count, plural, one {# asunto} other {# asuntos} many {# asuntos}}",
     "members": {
@@ -1175,9 +1179,7 @@
           "team": "Equipo"
         },
         "list": {
-          "actor": "Responsable",
-          "dateTime": "Fecha y hora",
-          "provenance": "Origen"
+          "actor": "Responsable"
         },
         "loading": "Cargando…",
         "provenance": {
@@ -1231,13 +1233,12 @@
       "askAboutMatter": "Preguntar sobre el asunto",
       "matterDetails": "Detalles del asunto",
       "membersCount": "{count, plural, one {# miembro} other {# miembros} many {# miembros}}",
-      "nextDeadline": "Próximo plazo",
+      "noRecentDocuments": "Ningún documento ha cambiado últimamente",
       "noUpcomingTasks": "No hay tareas próximas",
-      "openTasks": "Agenda abierta",
       "recentActivity": "Actividad reciente",
+      "runningWorkflows": "{count, plural, one {# flujo de trabajo en curso} many {# flujos de trabajo en curso} other {# flujos de trabajo en curso}}",
       "timeAndTeam": "Tiempo & Equipo",
       "timeThisWeek": "Tiempo esta semana",
-      "totalDocuments": "Total de documentos",
       "totalItems": "Elementos",
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"

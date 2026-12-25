@@ -6,6 +6,10 @@ import { ok } from "node:assert";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { DocumentDesign } from "@/features/style-sets/style-set-picker-dialog";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
@@ -180,18 +184,12 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   fireEvent.click(await screen.findByRole("button", { name: chooseFile }));
   selectFile("first.docx");
   await waitFor(() => expect(reads).toContain("first.docx"));
-  await waitFor(() =>
-    expect(fileButton(letterhead.replace).hasAttribute("disabled")).toBe(false),
-  );
-  fireEvent.click(fileButton(letterhead.replace));
+  await pressWhenEnabled(() => fileButton(letterhead.replace));
   revision = "other-admin";
   selectFile("stale.docx");
   await waitFor(() => expect(reads).toContain("other-admin"));
   expect(saved).toEqual(["first.docx"]);
-  await waitFor(() =>
-    expect(fileButton(letterhead.replace).hasAttribute("disabled")).toBe(false),
-  );
-  fireEvent.click(fileButton(letterhead.replace));
+  await pressWhenEnabled(() => fileButton(letterhead.replace));
   selectFile("replacement.docx");
   await waitFor(() => expect(reads).toContain("replacement.docx"));
   expect(saved).toEqual(["first.docx", "replacement.docx"]);
@@ -221,15 +219,15 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   ]);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   await waitFor(() =>
-    expect(fileButton(remove).hasAttribute("disabled")).toBe(false),
+    expect(isDisabledControl(fileButton(remove))).toBe(false),
   );
   templatePicker();
   const template = within(await screen.findByRole("dialog"));
   expect(template.queryByRole("switch", { name: letterhead.use })).toBeNull();
   expect(
-    template
-      .getByRole("button", { name: messages.styleSets.create })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      template.getByRole("button", { name: messages.styleSets.create }),
+    ),
   ).toBe(false);
   picker(false);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));

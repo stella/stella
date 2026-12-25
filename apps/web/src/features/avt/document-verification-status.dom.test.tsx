@@ -19,6 +19,7 @@ import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { stellaToast } from "@stll/ui/toast";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { detached } from "@/lib/detached";
 import { toSafeId } from "@/lib/safe-id";
@@ -219,9 +220,9 @@ test("pending statuses disable verification and show no unverified verdict", asy
     expect(view.getByText(messages.avt.documents.notVerified)).toBeTruthy(),
   );
   expect(
-    view
-      .getByRole("button", { name: messages.common.verify })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.common.verify }),
+    ),
   ).toBe(false);
 });
 test("a status error offers retry, keeps verification disabled, and recovers", async () => {
@@ -250,9 +251,9 @@ test("a status error offers retry, keeps verification disabled, and recovers", a
   );
   expect(view.queryByText(messages.avt.documents.statusLoadFailed)).toBeNull();
   expect(
-    view
-      .getByRole("button", { name: messages.common.verify })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      view.getByRole("button", { name: messages.common.verify }),
+    ),
   ).toBe(false);
   expect(boundary).toHaveBeenCalledTimes(2);
 });
@@ -298,9 +299,9 @@ for (const code of Object.values(MODEL_RUN_CAP_CODES)) {
         ),
       );
       expect(
-        view
-          .getByRole("button", { name: messages.common.verify })
-          .hasAttribute("disabled"),
+        isDisabledControl(
+          view.getByRole("button", { name: messages.common.verify }),
+        ),
       ).toBe(false);
       expect(view.getByText(messages.avt.documents.notVerified)).toBeTruthy();
       expect(

@@ -12,9 +12,9 @@ Apply when building or modifying user-facing UI components.
 Keywords: **crystal-clear, subtle, detail-oriented, high-precision.**
 Clean, solid, precise surfaces; the fluted glass is the one brand material.
 
-Default palette: clean neutral grays on white. Accent palettes
-(Nord, Flexoki) available as user preferences; brand stays
-monochrome with the Stella symbol (`StellaMark` from
+Default palette: clean neutral grays on white, and the sky palette
+(`DESIGN.md`) for what has to be told apart; there are no other themes.
+The brand stays monochrome with the Stella symbol (`StellaMark` from
 `@stll/ui/stella-mark`). Never substitute a letter or a section-sign glyph
 for the symbol; static markup uses the official
 `apps/landing/public/brand/stella-symbol.svg` asset. An app's own
@@ -38,6 +38,12 @@ rather than raw colour values.
 
 ### Colour Discipline
 
+- **Only palette colours.** What tells things apart uses the sky palette, each
+  step for its own job; red, green and amber only ever mean failed, done and
+  careful. People choose from the palette too, with no
+  free colour field; the options of a list also offer red, amber and green,
+  which stella never assigns by itself.
+  [test: scripts/sky-palette.test.ts]
 - **One accent per surface.** A screen region gets at most one
   saturated accent; everything else is neutral or semantic status
   colours. Competing accents create visual noise. [review]

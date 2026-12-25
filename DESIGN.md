@@ -55,8 +55,8 @@ hex values in components; use the semantic tokens below.
 | `--muted-foreground`   | neutral-500 / 90% black blend | neutral-400 / 90% white blend | Secondary text            |
 | `--accent`             | black / 4%                    | white / 4%                    | Hover/focus highlights    |
 | `--destructive`        | red-500                       | red-500 / 90% white blend     | Destructive actions       |
-| `--info`               | blue-500                      | blue-500                      | Informational status      |
-| `--success`            | emerald-500                   | emerald-500                   | Success status            |
+| `--info`               | sky-day-main                  | sky-day-main                  | Informational status      |
+| `--success`            | #3e9649                       | #4baa56                       | Success status            |
 | `--warning`            | amber-500                     | amber-500                     | Warning status            |
 | `--highlight`          | yellow-300 / 50%              | yellow-500 / 20%              | Search/text highlight     |
 | `--border`             | black / 10%                   | white / 8%                    | Borders, dividers         |
@@ -71,16 +71,28 @@ The sidebar has its own surface family (`--sidebar`, `--sidebar-foreground`,
 `--sidebar-accent`, `--sidebar-border`, `--sidebar-ring`) to allow
 independent treatment from the main content area.
 
-### Accent Palettes
+### The Sky Palette
 
-Users can switch between three palettes (applied via a root class):
+stella has one palette, in light and dark. Whatever only tells things apart (a
+matter, a tag, a person in a chart) takes one of eight colours, named after one
+day of the sky: `day` (the brand's Blue Accent), `golden`, `dusk`, `dawn`,
+`night`, `horizon`, `sunset`, `haze`. Each has four steps, and a step has one
+job:
 
-- **Default** (neutral Tailwind grays on white)
-- **Flexoki** (warm, desaturated; `.palette-flexoki`)
-- **Nord** (cool, arctic; `.palette-nord`)
+| Step                | Job                                        |
+| ------------------- | ------------------------------------------ |
+| `--sky-<name>-tint` | The ground of a tag                        |
+| `--sky-<name>-soft` | A border, a highlight, a matter's icon     |
+| `--sky-<name>-main` | A chart, a dot, the picker's swatch        |
+| `--sky-<name>-text` | Words and thin lines on the page or a tint |
 
-Both palettes provide full light/dark variants. All semantic tokens
-are redefined per palette; components need no palette-specific code.
+`--chart-1` to `--chart-8` are the main steps in a fixed order that people with
+colour blindness can follow. `day` and `golden` are pale on white, so a chart
+always names its parts.
+
+Red, green and amber carry a meaning (failed, done, careful) and are the status
+tokens. They never mark a person or a matter. Someone may pick them for the
+options of a list, where a value such as "High risk" means exactly that.
 
 ### Brand Colours (Reference)
 
@@ -115,10 +127,9 @@ Rendered from `BRAND_PALETTE` in `packages/brand/src/palette.ts`
 
 ### Option Tag Colours
 
-16 named swatches (`--option-red` through `--option-gray`, plus
-`--option-empty`) with auto-derived `-bg` and `-fg` variants via
-`color-mix()`. These adapt automatically to every palette and
-dark-mode combination.
+Tags, columns and matters store a colour by name (`--option-blue`). Each name
+points to a sky colour, with `-bg`, `-fg` and `-soft` for its tint, text and
+soft steps, so older names keep working and no name brings a colour of its own.
 
 ---
 
@@ -530,7 +541,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `meta`, `rowTitle`, `section`, `title`
 - `TextFieldRow` `dir`: `auto`, `ltr`
 - `TextMark` `state`: `active`, `matched`, `rest`
-- `TextMark` `tone`: `destructive`, `muted`, `option-green`, `option-purple`, `option-red`, `option-sky`, `option-violet`, `option-yellow`, `success`, `warning`
+- `TextMark` `tone`: `destructive`, `muted`, `option-fuchsia`, `option-purple`, `option-sky`, `option-teal`, `option-violet`, `option-yellow`, `success`, `warning`
 - `TextMark` `variant`: `dotted`, `fill`, `strike`, `tint`, `underline`, `wavy`
 - `TextMark` `weight`: `inherit`, `medium`
 - `ToastProvider` `position`: `bottom-center`, `bottom-left`, `bottom-right`, `top-center`, `top-left`, `top-right`

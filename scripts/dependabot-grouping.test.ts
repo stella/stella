@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
@@ -26,6 +27,31 @@ const readStringArray = (value: unknown, field: string) => {
     throw new TypeError(`${field} must be an array of strings`);
   }
   return strings;
+};
+
+const CARGO_DEPENDENCY_TABLES = [
+  "dependencies",
+  "dev-dependencies",
+  "build-dependencies",
+];
+
+// The `path` of every dependency and `[patch]` entry in a Cargo manifest, not
+// of the targets (`[lib]`, `[[bin]]`, `[[example]]`) that also carry one.
+const cargoPathDependencies = (manifest: unknown): string[] => {
+  if (!isRecord(manifest)) {
+    throw new TypeError("Cargo manifest must be a table");
+  }
+  const tablesOf = (value: unknown) =>
+    isRecord(value) ? Object.values(value).filter(isRecord) : [];
+  const scopes = [manifest, ...tablesOf(manifest["target"])];
+  return [
+    ...scopes.flatMap((scope) =>
+      CARGO_DEPENDENCY_TABLES.flatMap((table) => tablesOf(scope[table])),
+    ),
+    ...tablesOf(manifest["patch"]).flatMap(tablesOf),
+  ].flatMap(({ path: location }) =>
+    typeof location === "string" ? [location] : [],
+  );
 };
 
 const parseBunIgnores = (source: string) => {
@@ -522,9 +548,10 @@ describe("Dependabot dependency groups", () => {
     }
   });
 
-  // A Cargo workspace outside the list never gets crate updates, and a
-  // directory without a lockfile fails every update run.
-  test("watches the directory of every tracked Cargo.lock", async () => {
+  // A Cargo workspace outside the list never gets crate updates. A directory
+  // without a lockfile, or with a path dependency that is not tracked, fails
+  // the update run of every directory in the entry.
+  test("watches every tracked Cargo.lock Dependabot can fetch", async () => {
     const dependabot: unknown = Bun.YAML.parse(
       await Bun.file(
         new URL("../.github/dependabot.yml", import.meta.url),
@@ -543,16 +570,26 @@ describe("Dependabot dependency groups", () => {
       "cargo directories",
     );
 
-    const lockDirectories = [
-      ...new Set(
-        trackedPaths(repositoryRoot)
-          .filter((file) => file.split("/").at(-1) === "Cargo.lock")
-          .map((file) => `/${file.split("/").slice(0, -1).join("/")}`),
-      ),
-    ].toSorted();
+    const tracked = new Set(trackedPaths(repositoryRoot));
+    const fetchable: string[] = [];
+    for (const lockfile of tracked) {
+      if (nodePath.posix.basename(lockfile) !== "Cargo.lock") {
+        continue;
+      }
+      const directory = nodePath.posix.dirname(lockfile);
+      const manifest: unknown = Bun.TOML.parse(
+        await Bun.file(`${repositoryRoot}${directory}/Cargo.toml`).text(),
+      );
+      const isFetchable = cargoPathDependencies(manifest).every((dependency) =>
+        tracked.has(nodePath.posix.join(directory, dependency, "Cargo.toml")),
+      );
+      if (isFetchable) {
+        fetchable.push(`/${directory}`);
+      }
+    }
 
-    expect(lockDirectories.length).toBeGreaterThan(0);
-    expect(watched).toEqual(lockDirectories);
+    expect(fetchable.length).toBeGreaterThan(0);
+    expect(watched).toEqual(fetchable.toSorted());
   });
 
   // "/" covers only .github/workflows, so composite actions need their own

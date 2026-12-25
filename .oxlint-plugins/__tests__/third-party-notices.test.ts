@@ -316,11 +316,6 @@ const repositoryFiles = (): readonly (readonly [string, string, string])[] => [
     "t3code",
   ],
   [
-    "packages/ui/src/components/hex-color-picker.tsx",
-    "Adapted from react-colorful (MIT, Copyright 2020 Vlad Shilov).",
-    "react-colorful",
-  ],
-  [
     "packages/ui/src/lib/utils.ts",
     "Adapted from `@radix-ui/react-compose-refs` (MIT).",
     "@radix-ui/react-compose-refs",

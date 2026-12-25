@@ -8,6 +8,7 @@ import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
@@ -347,9 +348,9 @@ test("without a number series the review step is not ready and names where to se
       .getAttribute("aria-disabled"),
   ).toBe("true");
   // The work is not lost: a draft still saves.
-  expect(button(messages.billing.invoiceComposer.saveDraft).disabled).toBe(
-    false,
-  );
+  expect(
+    isDisabledControl(button(messages.billing.invoiceComposer.saveDraft)),
+  ).toBe(false);
   expect(requests).toEqual([]);
 });
 

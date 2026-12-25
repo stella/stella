@@ -124,7 +124,6 @@
     "./frame": "./src/components/frame.tsx",
     "./file-size": "./src/lib/file-size.ts",
     "./highlighted-textarea": "./src/components/highlighted-textarea.tsx",
-    "./hex-color-picker": "./src/components/hex-color-picker.tsx",
     "./heading": "./src/components/heading.tsx",
     "./icon-row": "./src/components/icon-row.tsx",
     "./icons": "./src/icons.ts",
@@ -309,7 +308,6 @@
     "./components/field": "./src/components/field.tsx",
     "./components/form": "./src/components/form.tsx",
     "./components/frame": "./src/components/frame.tsx",
-    "./components/hex-color-picker": "./src/components/hex-color-picker.tsx",
     "./components/input": {
       "react-native": "./src/components/input.native.tsx",
       "default": "./src/components/input.tsx"
@@ -398,8 +396,8 @@
     "unicode-segmenter": "0.17.3"
   },
   "devDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.2",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.3",
     "@base-ui/react": "catalog:",
     "@happy-dom/global-registrator": "21.0.4",
     "@playwright/test": "^1.66.0",
@@ -407,7 +405,7 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
-    "@tanstack/react-virtual": "^3.15.1",
+    "@tanstack/react-virtual": "^3.15.4",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",
@@ -421,8 +419,8 @@
     "use-intl": "catalog:"
   },
   "peerDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.2",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.3",
     "@base-ui/react": "^1.7.0",
     "@playwright/test": "^1.64.1",
     "@tanstack/react-virtual": "^3.14.13",

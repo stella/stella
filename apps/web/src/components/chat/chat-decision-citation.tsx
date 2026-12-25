@@ -51,6 +51,7 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import type { SafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type CitationCacheRequest =
   | { type: "id"; key: string; options: ReturnType<typeof decisionOptions> }
@@ -262,7 +263,11 @@ const ActiveChatRouteDecisionCitation = ({
   const answer = useContext(AnswerDecisionContext);
   const scopedRead = answer?.routes.get(createCaseLawDecisionPath(params));
   const view = queryView(
-    useQuery({ ...options, enabled: scopedRead?.type !== "source" }),
+    useQuery({
+      // Public law, which no save here changes.
+      ...resourceQueryOptions(options, { type: "independent" }),
+      enabled: scopedRead?.type !== "source",
+    }),
   );
   const { open } = useOpenDecisionTab();
   return (
@@ -379,28 +384,33 @@ export const ChatAnswerDecisionProvider = ({
   const queries = useQueries({
     // Adapt both key shapes to one fetcher signature rather than distributing
     // queryOptions' optional generic callbacks through the dynamic array.
-    queries: requests.map((request) => ({
-      queryKey: request.options.queryKey,
-      queryFn: async (context: QueryFunctionContext) => {
-        switch (request.type) {
-          case "id":
-            return (
-              request.options.queryFn ??
-              panic("Decision id options must provide a fetcher")
-            )({ ...context, queryKey: request.options.queryKey });
-          case "route":
-            return (
-              request.options.queryFn ??
-              panic("Decision slug options must provide a fetcher")
-            )({ ...context, queryKey: request.options.queryKey });
-          default:
-            request satisfies never;
-            return panic("Unhandled citation cache request");
-        }
-      },
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
-      enabled: false,
-    })),
+    queries: requests.map((request) =>
+      resourceQueryOptions(
+        {
+          queryKey: request.options.queryKey,
+          queryFn: async (context: QueryFunctionContext) => {
+            switch (request.type) {
+              case "id":
+                return (
+                  request.options.queryFn ??
+                  panic("Decision id options must provide a fetcher")
+                )({ ...context, queryKey: request.options.queryKey });
+              case "route":
+                return (
+                  request.options.queryFn ??
+                  panic("Decision slug options must provide a fetcher")
+                )({ ...context, queryKey: request.options.queryKey });
+              default:
+                request satisfies never;
+                return panic("Unhandled citation cache request");
+            }
+          },
+          staleTime: ROUTE_QUERY_STALE_TIME_MS,
+          enabled: false,
+        },
+        { type: "independent" },
+      ),
+    ),
   });
   for (const [index, request] of requests.entries()) {
     const query = queries.at(index);

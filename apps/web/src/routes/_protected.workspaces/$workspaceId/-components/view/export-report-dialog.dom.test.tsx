@@ -11,6 +11,7 @@ import {
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -168,7 +169,7 @@ const openExport = async (firstAnswer: () => Response | Promise<Response>) => {
     copy: async () => fireEvent.click(await customize()),
     copyIsOffered: async () =>
       await waitFor(async () =>
-        expect((await customize()).hasAttribute("disabled")).toBe(false),
+        expect(isDisabledControl(await customize())).toBe(false),
       ),
     reopen: async () => {
       await press(messages.common.cancel);

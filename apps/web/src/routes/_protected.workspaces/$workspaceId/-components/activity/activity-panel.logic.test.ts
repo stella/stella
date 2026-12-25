@@ -7,7 +7,6 @@ import type { MatterActivityItem } from "@/lib/workspaces/queries";
 import {
   activityDayKey,
   CHANGED_FIELD_LABEL_KEYS,
-  expandActivityGroupsForList,
   groupActivityItems,
   resolveSelectedActivityGroup,
   resolveVisibleActivityTriggerType,
@@ -322,17 +321,6 @@ describe("groupActivityItems", () => {
     ]);
 
     expect(groups).toHaveLength(2);
-  });
-
-  test("expands every automation event for list mode", () => {
-    const groups = groupActivityItems([
-      item("1", { runId: "run-a" }),
-      item("2", { runId: "run-a" }),
-    ]);
-
-    expect(
-      expandActivityGroupsForList(groups).map(({ items }) => items[0].id),
-    ).toEqual([toSafeId<"auditLog">("1"), toSafeId<"auditLog">("2")]);
   });
 
   test("resolves an individual event inside an automation run", () => {
@@ -656,17 +644,6 @@ describe("review decision folding", () => {
       "single",
       "review_decisions",
     ]);
-  });
-
-  test("keeps folded decisions folded in the list view", () => {
-    const groups = expandActivityGroupsForList(
-      groupActivityItems([
-        decision("1", { activityAt: "2026-07-30T12:00:00.000Z" }),
-        decision("2", { activityAt: "2026-07-30T12:01:00.000Z" }),
-      ]),
-    );
-
-    expect(groups).toHaveLength(1);
   });
 });
 

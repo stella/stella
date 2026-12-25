@@ -116,7 +116,7 @@ const createEmptyEntity = async (kind: "document" | "folder") => {
       workspaceId: ids.wsA1,
       userId: ids.userA1,
       recordAuditEvent,
-      body: { kind, name: `MCP ${kind}` },
+      body: { kind, name: kind === "document" ? "smlouva.docx" : "MCP folder" },
     }),
   );
   if (Result.isError(created)) {
@@ -857,6 +857,12 @@ describe("first file version persistence", () => {
       version?.fields.find((field) => field.propertyId === filePropertyId)
         ?.aiSettlement,
     ).toBeNull();
+    // The document keeps its name; "smlouva v2.docx" was only the upload's.
+    expect(next.value.fileName).toBe("smlouva.docx");
+    expect(
+      version?.fields.find((field) => field.propertyId === filePropertyId)
+        ?.content,
+    ).toMatchObject({ fileName: "smlouva.docx" });
   });
 
   test("publishes collaboration metadata through the targeted canonical writer", async () => {
