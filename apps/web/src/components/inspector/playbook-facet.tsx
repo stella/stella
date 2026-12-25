@@ -2885,45 +2885,31 @@ type ReviewResultListProps = {
   onScrollToBlock: (blockId: string, text?: string) => void;
 };
 
-const ReviewResultList = ({
-  hasPlaybook,
-  entityId,
-  items,
-  positions,
-  progress,
-  basis,
-  tools,
-  exportMenu,
-  notice,
-  trailing,
-  focusItemId,
-  onLeaveFocus,
-  references,
-  perspective,
-  targetFileFieldId,
-  decisionPending,
-  readOnly,
-  negotiationBySourceId,
-  continueDraft,
+type ReadPointOptions = Pick<
+  ReviewResultListProps,
+  | "editorAvailable"
+  | "entityId"
+  | "focusItemId"
+  | "onAddCounterpartyNote"
+  | "onDecide"
+  | "onLeaveFocus"
+  | "onScrollToBlock"
+> & {
+  /** The points in the order they are read. */
+  orderedItems: readonly ReviewResultItem[];
+};
+
+/** Which point is being read, and where an answer to it leads. */
+const useReadPoint = ({
   editorAvailable,
-  suggestions,
-  onAcceptSuggestion,
+  entityId,
+  focusItemId,
   onAddCounterpartyNote,
   onDecide,
-  onSetFlags,
-  onOpenReferenceCitation,
-  onRejectSuggestion,
+  onLeaveFocus,
   onScrollToBlock,
-}: ReviewResultListProps) => {
-  const t = useTranslations();
-  // Every quote on the list in one read. Asked over the whole run rather than
-  // the visible tab, so switching filters or opening a card never costs a
-  // round trip for words the list already holds.
-  const passageTexts = useReferencePassageTexts(resultReferencePassages(items));
-  // Severity first, then the order the positions were confirmed in; nothing
-  // about the verdict moves a row, so a position keeps its place across runs.
-  const orderedItems = sortReviewResultItems(items);
-  const toSettle = orderedItems.filter(isUndecidedDeviation);
+  orderedItems,
+}: ReadPointOptions) => {
   const [readingId, setReadingId] = useState<string | null>(focusItemId);
   const reading = orderedItems.find((item) => item.id === readingId);
   // Opening a point is looking at its clause: the contract goes there, and a
@@ -2994,6 +2980,75 @@ const ReviewResultList = ({
       setReadingId(focusedItemId);
     }
   }
+  // Writing the note into the draft is the reviewer's answer to the finding,
+  // so only a note that landed answers it.
+  const answerWithNote = async (
+    item: ReviewResultItem,
+    blockId: string,
+    note: string,
+  ): Promise<boolean> => {
+    const added = await onAddCounterpartyNote(blockId, note);
+    if (added) {
+      detached(
+        answerFinding(item, REVIEW_DECISION.ACCEPTED),
+        "playbook-facet.answer-with-note",
+      );
+    }
+    return added;
+  };
+  return { answerFinding, answerWithNote, closePoint, readFinding, reading };
+};
+
+const ReviewResultList = ({
+  hasPlaybook,
+  entityId,
+  items,
+  positions,
+  progress,
+  basis,
+  tools,
+  exportMenu,
+  notice,
+  trailing,
+  focusItemId,
+  onLeaveFocus,
+  references,
+  perspective,
+  targetFileFieldId,
+  decisionPending,
+  readOnly,
+  negotiationBySourceId,
+  continueDraft,
+  editorAvailable,
+  suggestions,
+  onAcceptSuggestion,
+  onAddCounterpartyNote,
+  onDecide,
+  onSetFlags,
+  onOpenReferenceCitation,
+  onRejectSuggestion,
+  onScrollToBlock,
+}: ReviewResultListProps) => {
+  const t = useTranslations();
+  // Every quote on the list in one read. Asked over the whole run rather than
+  // the visible tab, so switching filters or opening a card never costs a
+  // round trip for words the list already holds.
+  const passageTexts = useReferencePassageTexts(resultReferencePassages(items));
+  // Severity first, then the order the positions were confirmed in; nothing
+  // about the verdict moves a row, so a position keeps its place across runs.
+  const orderedItems = sortReviewResultItems(items);
+  const toSettle = orderedItems.filter(isUndecidedDeviation);
+  const { answerFinding, answerWithNote, closePoint, readFinding, reading } =
+    useReadPoint({
+      editorAvailable,
+      entityId,
+      focusItemId,
+      onAddCounterpartyNote,
+      onDecide,
+      onLeaveFocus,
+      onScrollToBlock,
+      orderedItems,
+    });
   // Off by default: the chips find flagged work again, they hide nothing on
   // arrival, and they show only once something is flagged.
   const [flagFilter, setFlagFilter] = useState<ReviewFlag | null>(null);
@@ -3017,18 +3072,9 @@ const ReviewResultList = ({
         item={reading}
         negotiation={negotiationBySourceId.get(reading.positionId)}
         onAcceptSuggestion={onAcceptSuggestion}
-        onAddCounterpartyNote={async (blockId, note) => {
-          const added = await onAddCounterpartyNote(blockId, note);
-          // Writing the note into the draft is the reviewer's answer to the
-          // finding, so only a note that landed answers it.
-          if (added) {
-            detached(
-              answerFinding(reading, REVIEW_DECISION.ACCEPTED),
-              "playbook-facet.answer-with-note",
-            );
-          }
-          return added;
-        }}
+        onAddCounterpartyNote={(blockId, note) =>
+          answerWithNote(reading, blockId, note)
+        }
         onBack={closePoint}
         onDecide={(decision) =>
           detached(
