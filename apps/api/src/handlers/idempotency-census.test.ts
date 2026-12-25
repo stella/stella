@@ -649,10 +649,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/catalogue/install-skill": {
-    type: "non-replay",
-    reason: "current-state",
-  },
+  "POST /v1/catalogue/install-skill": { type: "replay" },
   "POST /v1/chat": {
     type: "non-replay",
     reason: "stream",

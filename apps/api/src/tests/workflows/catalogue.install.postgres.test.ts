@@ -4,7 +4,6 @@ import * as v from "valibot";
 
 import * as source from "@/api/handlers/catalogue/catalogue-skill-package";
 import install from "@/api/handlers/catalogue/install";
-import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   installedNotice,
@@ -16,11 +15,11 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   install,
-  "a catalogue skill is installed once, in use at once, and a repeated install says it is there",
+  "a catalogue skill is installed once, in use at once, and a repeated request gets its first answer",
   async (verify, databaseUrl) => {
     await withSkillLibraryWorkflow(
       databaseUrl,
-      async ({ context, read, before }) => {
+      async ({ context, read, before, seededIds, withSkill }) => {
         const slug = NOTICE_SKILL.name;
         const input = (scope: "private" | "team") =>
           createTestHandlerContext<Parameters<typeof install.handler>[0]>({
@@ -45,20 +44,10 @@ testPostgresWriteWorkflow(
                 ),
             ),
         );
-        // The answer names the skill by its slug, so the rows are compared
-        // without their generated ids.
-        const library = async () => {
-          const { skills, events } = await read();
-          return {
-            skills: new Set([...skills].map(({ id: _id, ...skill }) => skill)),
-            events: events.map(({ action }) => action),
-          };
-        };
-        const skills = [...before.skills].map(({ id: _id, ...skill }) => skill);
         try {
           await verify({
-            read: library,
-            before: { skills: new Set(skills), events: [] },
+            read,
+            before,
             refused: input("team"),
             refusal: {
               code: 403,
@@ -67,14 +56,12 @@ testPostgresWriteWorkflow(
               },
             },
             retry: () => input("private"),
-            replay: {
-              code: 409,
-              response: { message: `A skill named "${slug}" already exists` },
-            },
-            success: { slug },
-            after: {
-              skills: new Set([...skills, installedNotice("bundled")]),
-              events: [AUDIT_ACTION.CREATE],
+            replay: "stored-response",
+            seededIds,
+            created: (id) => withSkill(id, installedNotice("bundled")),
+            createdResponse: {
+              idKey: "id",
+              expected: (id) => ({ id, slug }),
             },
           });
         } finally {
