@@ -129,6 +129,9 @@ export const STRUCTURED_OUTPUT_ENTRY_POINTS = [
   "generateAdmittedObject",
   "generateDictationAnswer",
   "generateCustomerObject",
+  // The door of member-started AI actions, and its handle passed to a helper.
+  "openMemberAction",
+  "MemberAction",
 ] as const;
 
 /**
@@ -147,6 +150,8 @@ export const STRUCTURED_OUTPUT_PASSTHROUGHS: Readonly<
     "null",
     "outputSchema",
   ],
+  // The door of member-started AI actions hands its caller's schema on.
+  "lib/ai-execution/member-action.ts": ["outputSchema"],
   "lib/lists/verification/model-call.ts": ["outputSchema"],
   // One step of a blind test; the three steps below it pass their schemas.
   "lib/skill-blind-tests/model.ts": ["outputSchema"],
