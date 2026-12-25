@@ -1,5 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
+import { loadOnce } from "@stll/concurrency/load-once";
+
 import { resolveDatabasePasswordSecret } from "@/api/db-url";
 import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 import { isRecord } from "@/api/lib/type-guards";
@@ -70,7 +72,6 @@ type DatabasePasswordSourceOptions = {
 
 export type DatabasePasswordSource = () => Promise<string>;
 
-/** One search at a time; connections that open together share its answer. */
 export const createDatabasePasswordSource = ({
   initial,
   readSecret,
@@ -80,7 +81,6 @@ export const createDatabasePasswordSource = ({
 }: DatabasePasswordSourceOptions): DatabasePasswordSource => {
   let known = initial;
   let acceptedAt: number | undefined;
-  let search: Promise<string> | undefined;
 
   const readStored = async (remaining: () => number) => {
     const reads = await Promise.all(
@@ -155,14 +155,15 @@ export const createDatabasePasswordSource = ({
     });
   };
 
+  // One search at a time; connections that open together share its answer,
+  // and the next one after it searches anew.
+  const search = loadOnce(find, () => false);
+
   return async () => {
     if (acceptedAt !== undefined && now() - acceptedAt < ACCEPTED_PASSWORD_MS) {
       return known;
     }
-    search ??= find().finally(() => {
-      search = undefined;
-    });
-    return await search;
+    return await search();
   };
 };
 
