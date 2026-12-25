@@ -9,7 +9,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import { isChatClientRequestActive } from "@/components/chat/chat-ui-tools";
 import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
-import { createUuidV5 } from "@/lib/uuid";
+import { createUuidV5 } from "@/lib/uuid-v5";
 
 type CreateDocumentInput = ChatUITools["create-document"]["input"];
 type CreateDocumentOutput = ChatUITools["create-document"]["output"];
