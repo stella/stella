@@ -130,22 +130,35 @@ export const overviewActivityActorsOptions = (
   workspaceId: string,
   search: string,
 ) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...workspacesKeys.overviewActivityAll(workspaceId),
-      "actors",
-      search,
-    ],
-    queryFn: async ({ pageParam, signal }) =>
-      await readOverviewActivityActors({
-        ...(pageParam ? { cursor: pageParam } : {}),
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...workspacesKeys.overviewActivityAll(workspaceId),
+        "actors",
         search,
-        signal,
-        workspaceId,
-      }),
-    initialPageParam: getInitialMatterActivityActorCursor(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
+      ],
+      queryFn: async ({ pageParam, signal }) =>
+        await readOverviewActivityActors({
+          ...(pageParam ? { cursor: pageParam } : {}),
+          search,
+          signal,
+          workspaceId,
+        }),
+      initialPageParam: getInitialMatterActivityActorCursor(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.USER_FILE,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
 
 const getInitialWorkspaceActivityCursor = (): string | undefined => undefined;
 
@@ -269,26 +282,36 @@ export const workspaceActivityOptions = ({
   activeOrganizationId,
   key,
 }: WorkspaceActivityOptions) =>
-  infiniteQueryOptions({
-    queryKey: workspacesKeys.activity(activeOrganizationId, key),
-    queryFn: async ({ pageParam, signal }) => {
-      const query =
-        pageParam === undefined
-          ? { limit: WORKSPACE_ACTIVITY_PAGE_SIZE }
-          : { cursor: pageParam, limit: WORKSPACE_ACTIVITY_PAGE_SIZE };
-      const response = await api
-        .workspaces({ workspaceId: key.workspaceId })
-        .activity.get({
-          fetch: { signal },
-          query,
-        });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: workspacesKeys.activity(activeOrganizationId, key),
+      queryFn: async ({ pageParam, signal }) => {
+        const query =
+          pageParam === undefined
+            ? { limit: WORKSPACE_ACTIVITY_PAGE_SIZE }
+            : { cursor: pageParam, limit: WORKSPACE_ACTIVITY_PAGE_SIZE };
+        const response = await api
+          .workspaces({ workspaceId: key.workspaceId })
+          .activity.get({
+            fetch: { signal },
+            query,
+          });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: getInitialWorkspaceActivityCursor(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.CHAT_THREAD,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    initialPageParam: getInitialWorkspaceActivityCursor(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 export const invalidateWorkspaceActivity = async (
   queryClient: QueryClient,
@@ -341,23 +364,36 @@ export const overviewActivityOptions = ({
   filters: MatterActivityFilters;
   workspaceId: string;
 }) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...workspacesKeys.overviewActivity(
-        viewer.organizationId,
-        workspaceId,
-        filters,
-      ),
-      viewer.userId,
-    ],
-    queryFn: async ({ pageParam, signal }) =>
-      await readOverviewActivity({
-        ...(pageParam ? { cursor: pageParam } : {}),
-        filters,
-        signal,
-        workspaceId,
-      }),
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...workspacesKeys.overviewActivity(
+          viewer.organizationId,
+          workspaceId,
+          filters,
+        ),
+        viewer.userId,
+      ],
+      queryFn: async ({ pageParam, signal }) =>
+        await readOverviewActivity({
+          ...(pageParam ? { cursor: pageParam } : {}),
+          filters,
+          signal,
+          workspaceId,
+        }),
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.USER_FILE,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
