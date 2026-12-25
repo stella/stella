@@ -12,6 +12,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import * as flowRunQueue from "@/api/lib/flows/flow-run-queue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -32,8 +33,14 @@ testPostgresWriteWorkflow(
         pending,
       }) => {
         // The queue needs Redis; the run rows are what a repeat has to find.
-        const queued = spyOn(flowRunQueue, "enqueueFlowStep").mockResolvedValue(
-          undefined,
+        const queued = spyOn(
+          flowRunQueue,
+          "enqueueFlowStep",
+        ).mockImplementation(
+          committedEnqueue(
+            "enqueueFlowStep",
+            async () => await Promise.resolve(),
+          ),
         );
         try {
           const runId = createSafeId<"flowRun">();
