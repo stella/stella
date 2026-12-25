@@ -122,9 +122,10 @@ test(
     const refused = await beginDeletion(page);
     await refused.send.click(ready);
     await expect(
-      refused.dialog.getByText("you are the sole owner of organization", {
-        exact: false,
-      }),
+      refused.dialog.getByText(
+        "Transfer ownership or delete organizations you solely own before deleting your account.",
+        { exact: true },
+      ),
     ).toBeVisible(ready);
     expect((await readOrganizationSession(request)).user.id).toBe(owner.id);
 
