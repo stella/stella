@@ -451,6 +451,7 @@ const CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS = {
     "chat.localRun.refusalPermissionAboveLimit",
   [CHAT_LOCAL_RUN_REFUSAL.organizationOff]:
     "chat.localRun.refusalOrganizationOff",
+  [CHAT_LOCAL_RUN_REFUSAL.computerBusy]: "chat.consult.error.desktopBusy",
   [CHAT_LOCAL_RUN_REFUSAL.conflictingRunMode]:
     "chat.localRun.refusalConflictingRunMode",
   [CHAT_LOCAL_RUN_REFUSAL.folderUnavailable]:

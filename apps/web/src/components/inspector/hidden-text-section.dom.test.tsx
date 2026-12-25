@@ -13,6 +13,7 @@ GlobalRegistrator.register({ url: "https://app.example.test/workspaces" });
 const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
 const { cleanup, render, waitFor } = await import("@testing-library/react");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { hiddenTextOptions } =
   await import("@/lib/workspaces/queries/hidden-text");
 const { HiddenTextSection } = await import("./hidden-text-section");
@@ -45,7 +46,9 @@ const openPanel = async (status: number) => {
   const view = render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <HiddenTextSection {...FILE} heading={(title) => <h3>{title}</h3>} />
+        <FormattingProvider locale="en" timeZone="UTC">
+          <HiddenTextSection {...FILE} openState={[false, () => undefined]} />
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );

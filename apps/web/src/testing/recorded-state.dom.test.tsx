@@ -10,10 +10,15 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createRecordedState } from "@/testing/recorded-state";
 
 GlobalRegistrator.register();
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, configure, getConfig, render } =
+  await import("@testing-library/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 
-afterEach(cleanup);
+const { asyncUtilTimeout } = getConfig();
+afterEach(() => {
+  configure({ asyncUtilTimeout });
+  cleanup();
+});
 afterAll(async () => await unregisterDomEnvironment());
 
 test("a read waits for the first state", async () => {
@@ -56,6 +61,8 @@ test("a read after an action never gets the state from before it", async () => {
 test("an action that records nothing gives no state", async () => {
   const counter = renderCounter();
   await counter.read((state) => state);
+  // Nothing comes, so this wait always runs to its end.
+  configure({ asyncUtilTimeout: 50 });
   expect(
     await rejectionOf(
       counter.after(

@@ -7,6 +7,7 @@ import {
 import { MISSING_BODY_REASON } from "@stll/decision-reader/decision-body-state.logic";
 import { NO_QUERY_MARK_TOKENS } from "@stll/decision-reader/query-marks";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { Heading } from "@stll/ui/heading";
 
 import { MissingDecisionBody } from "@/features/case-law/components/case-viewer/decision-body-state";
 import { CaseNumberCell } from "@/features/case-law/components/decision-cells";
@@ -66,7 +67,9 @@ export const CaseLawTextAvailabilityPlayground = () => (
     data-playground-section="case-law-text-availability"
   >
     <section className="space-y-3">
-      <h2 className="text-sm font-medium">Search results</h2>
+      <Heading level={2} variant="label">
+        Search results
+      </Heading>
       <div className="divide-border divide-y rounded-md border">
         {[metadataDecision, availableDecision].map((decision) => (
           <div className="p-4" key={decision.id}>
@@ -76,7 +79,9 @@ export const CaseLawTextAvailabilityPlayground = () => (
       </div>
     </section>
     <section className="space-y-3">
-      <h2 className="text-sm font-medium">Metadata-only decision reader</h2>
+      <Heading level={2} variant="label">
+        Metadata-only decision reader
+      </Heading>
       <div className="rounded-md border">
         <MissingDecisionBody {...missingBody} />
       </div>
