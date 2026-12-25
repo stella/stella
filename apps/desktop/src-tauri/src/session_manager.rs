@@ -3461,7 +3461,9 @@ impl RetryClock for IntervalRetryClock {
 }
 
 pub async fn run_retry_loop(manager: Arc<Mutex<SessionManager>>) {
-  let mut clock = IntervalRetryClock(tokio::time::interval(RETRY_INTERVAL));
+  let mut interval = tokio::time::interval(RETRY_INTERVAL);
+  interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+  let mut clock = IntervalRetryClock(interval);
   run_retry_clock(manager, &mut clock).await;
 }
 
