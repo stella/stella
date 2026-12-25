@@ -5,6 +5,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { isPanic, panic } from "better-result";
 
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
 import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
@@ -222,6 +223,10 @@ export const useMyWeekActions = ({
     await write.catch((error: unknown) => {
       if (isTimeEntryRateRequired(error)) {
         notifyUserProblem("expected", missingRateMessage);
+        return;
+      }
+      if (isPanic(error)) {
+        panic("The row could not be written", error);
       }
     });
   };

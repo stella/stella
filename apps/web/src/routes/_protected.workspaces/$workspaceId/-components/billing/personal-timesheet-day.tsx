@@ -4,7 +4,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { isPanic, panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
@@ -136,6 +136,10 @@ export const PersonalTimesheetDay = ({
   const reportMissingRate = (error: unknown) => {
     if (isTimeEntryRateRequired(error)) {
       notifyUserProblem("expected", missingRateMessage);
+      return;
+    }
+    if (isPanic(error)) {
+      panic("The suggestion could not be decided", error);
     }
   };
 
@@ -219,6 +223,9 @@ export const PersonalTimesheetDay = ({
     } catch (error) {
       if (isTimeEntryRateRequired(error)) {
         return Result.err(error);
+      }
+      if (isPanic(error)) {
+        return panic("The timesheet dialog could not submit", error);
       }
     }
     return undefined;
