@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   SHAREPOINT_REFUSAL_CODE,
@@ -14,7 +15,7 @@ import {
   createSafeHandler,
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -41,7 +42,10 @@ const config = {
     readClass: "tenant",
     consumesServices: false,
   },
-  params: workspaceParams({ runId: resourceIdSchema("sharepointWriteRun") }),
+  params: v.strictObject({
+    workspaceId: resourceIdSchema("workspace"),
+    runId: resourceIdSchema("sharepointWriteRun"),
+  }),
 } satisfies WorkspaceHandlerConfig;
 
 const RUN_COLUMNS = {
