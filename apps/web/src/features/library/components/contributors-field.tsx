@@ -87,6 +87,10 @@ const switchedKind = (name: LibraryContributorName): LibraryContributorName => {
     : { type: "person", family: split.family, given: split.given };
 };
 
+/** An action's name, with the person it acts on once the row names one. */
+const labelFor = (action: string, name: LibraryContributorName): string =>
+  isEmptyName(name) ? action : `${action}: ${displayName(name)}`;
+
 const RoleMenu = ({
   onChange,
   role,
@@ -399,7 +403,7 @@ const PersonRow = (props: RowProps) => {
     >
       {isOnly ? null : (
         <Button
-          aria-label={`${t("internalLibrary.contributors.reorder")}: ${displayName(name)}`}
+          aria-label={labelFor(t("internalLibrary.contributors.reorder"), name)}
           className="cursor-grab touch-none"
           data-contributor-handle=""
           onKeyDown={(event) => {
@@ -432,7 +436,10 @@ const PersonRow = (props: RowProps) => {
         <MenuTrigger
           render={
             <Button
-              aria-label={`${t("internalLibrary.contributors.nameActions")}: ${displayName(name)}`}
+              aria-label={labelFor(
+                t("internalLibrary.contributors.nameActions"),
+                name,
+              )}
               size="icon-sm"
               variant="ghost"
             />
@@ -469,7 +476,7 @@ const PersonRow = (props: RowProps) => {
         </MenuPopup>
       </Menu>
       <Button
-        aria-label={`${t("common.remove")}: ${displayName(name)}`}
+        aria-label={labelFor(t("common.remove"), name)}
         data-contributor-remove=""
         disabled={isOnly && isEmptyName(name)}
         disabledReason={t("internalLibrary.contributors.nothingToRemove")}
