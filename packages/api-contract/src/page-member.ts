@@ -15,6 +15,17 @@ export const PAGE_ORGANIZATION_HEADER = "x-stella-page-organization";
  */
 export const PAGE_MEMBER_CHANGED_CODE = "page_member_changed" as const;
 
+/**
+ * The auth endpoints that open another organization or end the session. The
+ * page that calls one goes with it.
+ */
+export const PAGE_MOVE_ENDPOINTS = [
+  "/organization/accept-invitation",
+  "/organization/create",
+  "/organization/set-active",
+  "/sign-out",
+] as const;
+
 /** What a page shows. A page outside any organization names none. */
 export type PageMember = {
   readonly userId: string;

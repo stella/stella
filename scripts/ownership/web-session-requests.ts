@@ -5,7 +5,7 @@ export default {
   capability: "Sending a browser request with the session cookie",
   owner: ["apps/web/src/lib/account/session-fetch.ts"],
   summary:
-    "`sessionFetch` sends the cookie and sends a request once more when the server refused it because its session was replaced on the way; `sessionChangeFetch` is for a request that may replace the session. Reach for `api` or `authClient` first, which use them.",
+    "`sessionFetch` sends the cookie and sends a request once more when the server refused it because its session was replaced on the way; `sessionChangeFetch` is for a request that may replace the session, `pageMoveFetch` for one that opens another organization or signs out, and `sessionDownloadFetch` for a file the server prepares. Each names the member the page shows. Reach for `api` or `authClient` first, which use them.",
   enforcement: {
     kind: "literal-pattern",
     // The value of fetch's `credentials` option.
