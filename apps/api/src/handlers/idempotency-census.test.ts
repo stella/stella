@@ -1554,18 +1554,9 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "PUT /v1/clause-categories": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "PUT /v1/clauses": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "PUT /v1/clauses/:clauseId/variants": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "PUT /v1/clause-categories": { type: "replay" },
+  "PUT /v1/clauses": { type: "replay" },
+  "PUT /v1/clauses/:clauseId/variants": { type: "replay" },
   "PUT /v1/clauses/import": {
     type: "non-replay",
     reason: "external-effect",
@@ -1662,10 +1653,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "lifecycle",
   },
-  "PUT /v1/template-categories": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "PUT /v1/template-categories": { type: "replay" },
   "PUT /v1/template-recipes": {
     type: "replay",
   },
