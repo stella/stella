@@ -1294,17 +1294,18 @@ export const plUokikRawPartsOf = (
   ...(detailHtml === undefined ? {} : { [RAW_PART.DETAIL]: detailHtml }),
 });
 
+type AssembledPlUokik = {
+  decision: IngestionResult;
+  /** Why a file needs a person, where its pages do not settle its text. */
+  unsettled: string | undefined;
+};
+
 export type PlUokikBuildResult =
-  | {
-      type: "built";
-      decision: IngestionResult;
-      /** Why a file needs a person, where its pages do not settle its text. */
-      unsettled: string | undefined;
-    }
+  | ({ type: "built" } & AssembledPlUokik)
   /** No UNID and no column to fingerprint; nothing can store this row. */
   | { type: "unkeyable" }
   /** Listed, and stored on its view row alone. */
-  | { type: "detail-unavailable"; decision: IngestionResult };
+  | ({ type: "detail-unavailable" } & AssembledPlUokik);
 
 type MissingDetailOptions = {
   quarantined: boolean;
@@ -1857,13 +1858,11 @@ export const assemblePlUokikDecision = async ({
     files,
     kept,
   });
-  return listingOnly
-    ? { type: "detail-unavailable", decision }
-    : {
-        type: "built",
-        decision,
-        unsettled: read.type === "failed" ? read.unsettled : undefined,
-      };
+  return {
+    type: listingOnly ? "detail-unavailable" : "built",
+    decision,
+    unsettled: read.type === "failed" ? read.unsettled : undefined,
+  };
 };
 
 // ── Court rulings on a decision's appeal ─────────────────
@@ -2187,6 +2186,7 @@ const plUokikReplayOutcome = (
 ): StoredRawReparseOutcome => {
   switch (built.type) {
     case "built":
+    case "detail-unavailable":
       return built.unsettled === undefined
         ? { type: "parsed", result: built.decision }
         : {
@@ -2194,8 +2194,6 @@ const plUokikReplayOutcome = (
             rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
             detail: built.unsettled,
           };
-    case "detail-unavailable":
-      return { type: "parsed", result: built.decision };
     case "unkeyable":
       return {
         type: "rejected",
