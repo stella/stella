@@ -14,7 +14,8 @@ import type { fetchAuditLogs } from "@/routes/_protected.settings/organization/-
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { AuthenticatedUserProvider } =
@@ -213,6 +214,8 @@ test("a log that could not be read says so outside the list of entries", async (
     name: messages.common.retry,
   });
   expect(retry.closest('[data-slot="audit-log-entries"]')).toBeNull();
+  // The members the filter offers are read beside the log.
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 });
 
 test("runs join only neighbours alike and keep every entry in order", () => {
