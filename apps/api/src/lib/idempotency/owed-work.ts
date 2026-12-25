@@ -396,6 +396,37 @@ export const limitTokenRevocations = async (
     );
 };
 
+/** Takes the token revocations a deleted organization still owes out of the table. */
+export const takeTokenRevocations = async (
+  tx: Pick<Transaction, "delete">,
+  organizationId: SafeId<"organization">,
+): Promise<OwedWorkPayload<"mcp_token_revocation">[]> => {
+  // audit: skip - internal coordination; the organization's deletion answers for it.
+  const waiting = await tx
+    .delete(owedWork)
+    .where(
+      and(
+        eq(owedWork.kind, "mcp_token_revocation"),
+        eq(owedWork.organizationId, organizationId),
+      ),
+    )
+    .returning({ payload: owedWork.payload });
+  return waiting.flatMap(({ payload }) => {
+    const read = v.safeParse(OWED_WORK_PAYLOADS.mcp_token_revocation, payload);
+    if (read.success) {
+      return [read.output];
+    }
+    observeFailure(
+      new OwedWorkAbandonedError({ message: "The row could not be read" }),
+      {
+        sink: DROPPED,
+        ctx: { source: "owed-work", phase: "mcp_token_revocation" },
+      },
+    );
+    return [];
+  });
+};
+
 /** Removes the rows kept to their last moment, whatever was left to try. */
 const removeExpired = async (
   db: Pick<SchedulerDb, "delete">,

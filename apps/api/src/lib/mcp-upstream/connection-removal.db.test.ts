@@ -221,7 +221,7 @@ test("a connector of another organization is not found and nothing is removed", 
 const CASCADES_TO_CONNECTIONS = [
   // Only `removeMcpConnector` deletes one (`mcp-connector-removal`).
   "mcp_connectors",
-  // Only `completeOrganizationDeletion` deletes one.
+  // Only `completeOrganizationDeletion` deletes one; it takes the tokens out.
   "organization",
   // An account is anonymized, never deleted; its deletion removes the connections.
   "user",

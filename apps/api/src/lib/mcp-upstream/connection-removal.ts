@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -16,6 +17,7 @@ import {
   type OwedWorkInput,
   type OwedWorkPayload,
   oweWorkRows,
+  takeTokenRevocations,
 } from "@/api/lib/idempotency/owed-work";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
@@ -209,34 +211,31 @@ type RemovedMcpConnection = {
   revocation: "owed" | "none";
 };
 
-/**
- * Removes connections and records their tokens, still encrypted, for
- * revocation (`tokenRevocationWork`). A disconnect starts that work itself
- * after its commit. Otherwise the next `owedWork.run` does, and the tokens,
- * with those already waiting, are kept for a limited time.
- */
-export const removeMcpConnections = async (
-  tx: Pick<Transaction, "delete" | "insert" | "select" | "update">,
-  removal: McpConnectionRemoval,
-): Promise<RemovedMcpConnection[]> => {
-  const removed: RemovedMcpConnection[] = [];
-  const owed: OwedWorkInput[] = [];
-  // audit: skip - the caller audits the disconnect, the departure or the removal.
-  const rows = await tx
-    .delete(mcpUserConnections)
-    .where(removedConnections(removal))
-    .returning({
-      id: mcpUserConnections.id,
-      connectorId: mcpUserConnections.connectorId,
-      organizationId: mcpUserConnections.organizationId,
-      userId: mcpUserConnections.userId,
-      responseDisposition: mcpUserConnections.responseDisposition,
-      accessTokenEncrypted: mcpUserConnections.accessTokenEncrypted,
-      accessTokenIv: mcpUserConnections.accessTokenIv,
-      refreshTokenEncrypted: mcpUserConnections.refreshTokenEncrypted,
-      refreshTokenIv: mcpUserConnections.refreshTokenIv,
-      authorizationServerUrl: mcpUserConnections.authorizationServerUrl,
-    });
+type DeletedMcpConnections = {
+  removed: RemovedMcpConnection[];
+  /** The tokens their providers can take back. */
+  owed: Extract<OwedWorkInput, { kind: "mcp_token_revocation" }>[];
+};
+
+const deleteMcpConnections = async (
+  tx: Pick<Transaction, "delete" | "select">,
+  where: SQL,
+): Promise<DeletedMcpConnections> => {
+  const removed: DeletedMcpConnections["removed"] = [];
+  const owed: DeletedMcpConnections["owed"] = [];
+  // audit: skip - the caller audits the disconnect, the departure, the removal or the deletion.
+  const rows = await tx.delete(mcpUserConnections).where(where).returning({
+    id: mcpUserConnections.id,
+    connectorId: mcpUserConnections.connectorId,
+    organizationId: mcpUserConnections.organizationId,
+    userId: mcpUserConnections.userId,
+    responseDisposition: mcpUserConnections.responseDisposition,
+    accessTokenEncrypted: mcpUserConnections.accessTokenEncrypted,
+    accessTokenIv: mcpUserConnections.accessTokenIv,
+    refreshTokenEncrypted: mcpUserConnections.refreshTokenEncrypted,
+    refreshTokenIv: mcpUserConnections.refreshTokenIv,
+    authorizationServerUrl: mcpUserConnections.authorizationServerUrl,
+  });
   if (rows.length > 0) {
     const authorizations = await readAuthorizations(tx, rows);
     for (const row of rows) {
@@ -256,6 +255,41 @@ export const removeMcpConnections = async (
       }
     }
   }
+  return { removed, owed };
+};
+
+/**
+ * Removes a deleted organization's connections. Nothing of the organization
+ * outlives it, so no work is recorded: the caller gets the tokens, those
+ * already waiting for revocation included, for one attempt after its commit.
+ */
+export const removeOrganizationMcpConnections = async (
+  tx: Pick<Transaction, "delete" | "select">,
+  organizationId: SafeId<"organization">,
+): Promise<TokenRevocation[]> => {
+  const waiting = await takeTokenRevocations(tx, organizationId);
+  const { owed } = await deleteMcpConnections(
+    tx,
+    eq(mcpUserConnections.organizationId, organizationId),
+  );
+  return [...waiting, ...owed.map(({ payload }) => payload)];
+};
+
+/**
+ * Removes connections and records their tokens, still encrypted, for
+ * revocation (`tokenRevocationWork`). A disconnect starts that work itself
+ * after its commit. Otherwise the next `owedWork.run` does, and the tokens,
+ * with those already waiting, are kept for a limited time.
+ */
+export const removeMcpConnections = async (
+  tx: Pick<Transaction, "delete" | "insert" | "select" | "update">,
+  removal: McpConnectionRemoval,
+): Promise<RemovedMcpConnection[]> => {
+  const { removed, owed } = await deleteMcpConnections(
+    tx,
+    // Without a condition the delete would reach every connection.
+    removedConnections(removal) ?? panic("A removal names its connections"),
+  );
   await oweWorkRows(
     tx,
     owed,
