@@ -14,7 +14,7 @@ test("a written comment opens for editing and saves back unchanged", () => {
       body: "@Eva first\n\nthen @Jan Dvořák",
       mentions: [
         { userId: "eva", start: 0, end: 4 },
-        { userId: "jan", start: 17, end: 27 },
+        { userId: "jan", start: 17, end: 28 },
       ],
     },
   ]) {
