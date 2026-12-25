@@ -51,6 +51,7 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import type { SafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type CitationCacheRequest =
   | { type: "id"; key: string; options: ReturnType<typeof decisionOptions> }
@@ -262,7 +263,11 @@ const ActiveChatRouteDecisionCitation = ({
   const answer = useContext(AnswerDecisionContext);
   const scopedRead = answer?.routes.get(createCaseLawDecisionPath(params));
   const view = queryView(
-    useQuery({ ...options, enabled: scopedRead?.type !== "source" }),
+    useQuery({
+      // Public law, which no save here changes.
+      ...resourceQueryOptions(options, { type: "independent" }),
+      enabled: scopedRead?.type !== "source",
+    }),
   );
   const { open } = useOpenDecisionTab();
   return (
