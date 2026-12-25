@@ -188,10 +188,14 @@ beforeAll(async () => {
 // Every case starts from the seeded rows, whatever ran before it.
 beforeEach(async () => {
   await restoreSeededRows();
+  // Reads of whole months pile up faster than the collector runs on its own.
+  Bun.gc(true);
 });
 
 afterAll(async () => {
   await client.close();
+  // A repeated run builds its database before the closed one is collected.
+  Bun.gc(true);
 });
 
 const listedShards = async () => {
