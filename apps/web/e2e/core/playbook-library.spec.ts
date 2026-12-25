@@ -199,7 +199,10 @@ test(
       .getByRole("tab", { name: /Review/u })
       .click(ready);
     await pane
-      .getByRole("button", { name: "Save as playbook", exact: true })
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Save as playbook", exact: true })
       .click(ready);
     await expect(
       page.getByRole("heading", { name: "Saved as a playbook" }),
