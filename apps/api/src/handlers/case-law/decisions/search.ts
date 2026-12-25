@@ -1532,6 +1532,8 @@ export const readCaseLawSearchTotal = definePublicLawSharedQuery(
   ): Promise<RawRows> => await tx.execute(plan.total),
 );
 
+const totalOf = (rows: RawRows): number => Number(rows.at(0)?.["total"]) || 0;
+
 export const readCaseLawSearchFacet = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawSearchFacet,
   async (
@@ -1731,10 +1733,7 @@ const presentPostgresSearchPage = async ({
 
   const total =
     describedFacets !== null
-      ? countedSearchTotal(
-          SEARCH_TOTAL_TYPE.EXACT,
-          Number(countResult.at(0)?.["total"]) || 0,
-        )
+      ? countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, totalOf(countResult))
       : SEARCH_TOTAL_NOT_COUNTED;
 
   const sourceBuckets = cappedSourceFacetBuckets(facetBuckets(sourceResultRaw));
@@ -1857,10 +1856,8 @@ const planPostgresSearch = async ({
     // is empty instead of a page of the text search.
     const inScope =
       collection !== null ||
-      Number(
-        (
-          await caseLawDb(async (tx) => await readCaseLawSearchTotal(tx, plan))
-        ).at(0)?.["total"],
+      totalOf(
+        await caseLawDb(async (tx) => await readCaseLawSearchTotal(tx, plan)),
       ) > 0;
     return inScope
       ? { plan, pinnedRows: [], namedIds: new Set(namedIds.map(String)) }
