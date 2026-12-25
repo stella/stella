@@ -49,7 +49,6 @@
   "screen:/sharepoint/oauth-callback": "access",
   "screen:/time/report": "money",
   "screen:/unsubscribe": "email",
-  "screen:/verify/$code": "legal",
   "screen:/workspaces/$workspaceId/expenses": "money",
   "screen:/workspaces/$workspaceId/lists": "matters",
   "screen:/workspaces/$workspaceId/reports/$exportId": "matters",
