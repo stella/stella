@@ -32,17 +32,24 @@ import { ToastProvider, stellaToast } from "../toast";
 
 const LONG_TEXT = "The clause was not saved. ".repeat(60);
 
-const Actions = () => (
+const saveOnce = () => {
+  stellaToast.error("Not saved", { description: LONG_TEXT, timeout: 0 });
+  stellaToast.info("Try again", { timeout: 0 });
+};
+
+const saveAll = () => {
+  for (const clause of ["First", "Second", "Third"]) {
+    stellaToast.error(`${clause} clause not saved`, {
+      description: LONG_TEXT,
+      timeout: 0,
+    });
+  }
+};
+
+const Actions = ({ onSave = saveOnce }: { onSave?: () => void }) => (
   <>
     <Button variant="outline">Cancel</Button>
-    <Button
-      onClick={() => {
-        stellaToast.error("Not saved", { description: LONG_TEXT, timeout: 0 });
-        stellaToast.info("Try again", { timeout: 0 });
-      }}
-    >
-      Save
-    </Button>
+    <Button onClick={onSave}>Save</Button>
   </>
 );
 
@@ -73,6 +80,20 @@ const ToastDialogFixture = () => (
           </DialogPanel>
           <DialogFooter>
             <Actions />
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+      <Dialog>
+        <DialogTrigger>dialog of many clauses</DialogTrigger>
+        <DialogPopup size="xl">
+          <DialogHeader>
+            <DialogTitle>Edit clauses</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <TallContent />
+          </DialogPanel>
+          <DialogFooter>
+            <Actions onSave={saveAll} />
           </DialogFooter>
         </DialogPopup>
       </Dialog>

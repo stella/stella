@@ -216,7 +216,10 @@ const TOP_POSITION = {
 
 /**
  * The room the open stack takes at the top edge, with the inset above it and
- * the same gap below. Counts the stack spread out, as pointing at it shows it.
+ * the same gap below. Counts the stack spread out, as pointing at it shows it,
+ * up to a share of the screen that leaves the dialog a usable height. The
+ * closed stack fits that share; a taller one lies over the dialog's upper part
+ * while it is pointed at.
  */
 const noticeRoom = (
   toasts: readonly Pick<
@@ -233,7 +236,7 @@ const noticeRoom = (
   }
   const height = shown.reduce((sum, toast) => sum + (toast.height ?? 0), 0);
   // 0.75rem is the stack's `--toast-gap`, 1rem its `--toast-inset`.
-  return `calc(${String(height)}px + ${String(shown.length - 1)} * 0.75rem + 2rem + var(--safe-area-top))`;
+  return `min(${String(height)}px + ${String(shown.length - 1)} * 0.75rem + 2rem + var(--safe-area-top), 40dvh)`;
 };
 
 const Toasts = ({
