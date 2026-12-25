@@ -20,7 +20,10 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { readStoredRawReparseResult } from "@stll/case-law-ingestion-core/stored-raw-reparse-boundary";
-import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";
+import {
+  courtPdfOutcome,
+  unsettledCourtPdf,
+} from "@stll/case-law-parsers/court-pdf-text";
 import {
   NO_SK_OMITTED_LINES,
   type SkOmittedLines,
@@ -178,10 +181,15 @@ const parseDocument = async (
         },
       ),
   );
-  if (Result.isError(read)) {
-    return { status: "unsettled", detail: read.error.message };
+  const unsettled = Result.isError(read)
+    ? unsettledCourtPdf(read.error)
+    : undefined;
+  if (unsettled !== undefined) {
+    return { status: "unsettled", detail: unsettled };
   }
-  const parsed = read.value;
+  // A file that does not open says nothing about the record: the load fails
+  // it and asks for it again.
+  const parsed = read.unwrap("The court PDF could not be opened.");
   if (Result.isError(parsed)) {
     return {
       status: "rejected",
