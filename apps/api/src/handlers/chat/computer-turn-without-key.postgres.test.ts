@@ -21,6 +21,7 @@ import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,
+  type ChatLastRunOnUpdate,
   type ChatLocalRunTarget,
   type ChatRunPlace,
   chatRunPlaceOf,
@@ -64,7 +65,9 @@ import type {
 } from "@/api/handlers/chat/chat-schema";
 import { startChatQueueSender } from "@/api/handlers/chat/queue/chat-queue-sender";
 import { chatRoute } from "@/api/handlers/chat/routes";
+import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
 import { createHttpApp } from "@/api/http/app";
+import { encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import {
   AI_CONFIG_UNREADABLE_ERROR_CODE,
   AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
@@ -88,6 +91,10 @@ import {
   requireAssignedSeats,
   spendManagedBudget,
 } from "@/api/tests/helpers/organization-usage-limits";
+import {
+  wireChatModel,
+  wireOrgAIConfig,
+} from "@/api/tests/helpers/provider-wire-contract";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { installWatchedCloudModels } from "@/api/tests/helpers/watched-cloud-models";
 
@@ -109,7 +116,10 @@ const testState = createTestState({ file: import.meta.path, config: env });
 // response stays open for as long as the turn runs and reads its run's events
 // as they come, so its statement count is not one request's fixed plan.
 const server = serveForTest(
-  createHttpApp({ routes: chatRoute, middleware: [errorBoundary] }),
+  createHttpApp({
+    routes: [...chatRoute, ...organizationSettingsRoute],
+    middleware: [errorBoundary],
+  }),
 );
 
 const HARNESS_VERSION = "0.50.0";
@@ -565,6 +575,24 @@ const breakStoredSettings = async ({ organizationId }: Member) => {
   });
 };
 
+/** The organization answers from a key of its own. */
+const saveOwnKey = async ({ organizationId }: Member) => {
+  const { ciphertext, iv } = await encryptAIConfig(
+    organizationId,
+    wireOrgAIConfig({
+      provider: "google",
+      apiKey: "own-key",
+      chatModel: wireChatModel("google"),
+    }),
+  );
+  await rootDb.insert(organizationSettings).values({
+    id: createSafeId<"organizationSettings">(),
+    organizationId,
+    aiConfigEncrypted: ciphertext,
+    aiConfigIv: iv,
+  });
+};
+
 const refusalSchema = v.looseObject({ code: v.string() });
 const refusalOf = async (response: Response) => {
   const { ok, status } = response;
@@ -782,6 +810,45 @@ describe.skipIf(!runPostgresTests)(
       expect(await readStart()).toEqual({
         runTarget: CODEX,
         runTargetSource: "chat",
+      });
+    });
+
+    test("is where a new chat starts for a member who chose the cloud, only while no cloud model can answer", async () => {
+      const member = await signInMember();
+      await connectComputer(member);
+      const chosen = await server.fetch(
+        new Request("http://localhost/organization-settings/my-chat-run-on", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: member.cookie,
+          },
+          body: JSON.stringify({
+            lastRunOn: { kind: "cloud" },
+            origin: "picked",
+          } satisfies ChatLastRunOnUpdate),
+        }),
+      );
+      expect(chosen.status, await chosen.clone().text()).toBe(200);
+      const readStart = async () => {
+        const response = await server.fetch(
+          new Request(
+            `http://localhost/chat/threads/${createSafeId<"chatThread">()}/messages?allowMissingThread=true&placeChoice=offered`,
+            { headers: { cookie: member.cookie } },
+          ),
+        );
+        expect(response.status, await response.clone().text()).toBe(200);
+        return v.parse(threadStartSchema, await response.json());
+      };
+      expect(await readStart()).toEqual({
+        runTarget: CODEX,
+        runTargetSource: "available",
+      });
+
+      await saveOwnKey(member);
+      expect(await readStart()).toEqual({
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: "last_choice",
       });
     });
 
