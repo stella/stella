@@ -1,5 +1,5 @@
-import { panic } from "better-result";
-import { expect } from "bun:test";
+import { panic, Result } from "better-result";
+import { expect, spyOn } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -26,8 +26,13 @@ import importFiles from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
 import listWorks from "@/api/handlers/library/list";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import {
+  LIBRARY_MARKDOWN_WORKER_MODE,
+  markdownWorkerReplyOf,
+} from "@/api/lib/library/markdown-worker-protocol";
 import { libraryImportUploadKey } from "@/api/lib/library/source-upload";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import * as extractContent from "@/api/lib/search/extract-content";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
@@ -54,12 +59,33 @@ export const libraryFileOf = (name: string, headings: readonly string[]) =>
 
 type RlsFixture = Awaited<ReturnType<typeof getRlsFixture>>;
 
+/**
+ * Reads a book in Markdown here instead of in a process of its own, which
+ * takes a second to start for every file. `ingest-markdown.test.ts` reads
+ * books through that process.
+ */
+const readBooksInThisProcess = () => {
+  const inWorker = extractContent.runExtractionBinaryWorker;
+  return spyOn(extractContent, "runExtractionBinaryWorker").mockImplementation(
+    async (run) => {
+      const [mode, , ...readerOrigins] = run.args ?? [];
+      if (mode !== LIBRARY_MARKDOWN_WORKER_MODE) {
+        return await inWorker(run);
+      }
+      const bytes = await new Response(run.stdin).bytes();
+      const reply = markdownWorkerReplyOf(bytes, new Set(readerOrigins));
+      return Result.ok(new TextEncoder().encode(JSON.stringify(reply)));
+    },
+  );
+};
+
 /** One work whose books are imported, read and marked through the handlers. */
 export const withLibraryFiles = async (
   fixture: RlsFixture,
   run: (library: Awaited<ReturnType<typeof openLibrary>>) => Promise<void>,
 ) => {
   const store = startFakeS3();
+  const reader = readBooksInThisProcess();
   try {
     const library = await openLibrary(fixture, store);
     try {
@@ -70,6 +96,7 @@ export const withLibraryFiles = async (
         .where(eq(libraryWorks.id, library.workId));
     }
   } finally {
+    reader.mockRestore();
     store.stop();
   }
 };
