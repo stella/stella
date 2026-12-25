@@ -576,6 +576,7 @@ export {
   timersChangedRealtimeEvent,
   USER_EVENT_READ,
   USER_EVENT_READS,
+  userResourceSetUpdatedRealtimeEvent,
 } from "./realtime-events";
 export { encodeRfc3986Component } from "./rfc3986";
 export {

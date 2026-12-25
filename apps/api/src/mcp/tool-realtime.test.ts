@@ -17,6 +17,7 @@ import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 type AnnounceOptions = Parameters<typeof announceResourceSetUpdates>[0];
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
+const USER_ID = toSafeId<"user">("user_1");
 const WORKSPACE_ID = toSafeId<"workspace">("ws_1");
 const OTHER_WORKSPACE_ID = toSafeId<"workspace">("ws_2");
 const TX = transactionDouble({});
@@ -30,6 +31,7 @@ const invocation = () => {
   const announce = mock<typeof announceResourceSetUpdates>(() => undefined);
   const context = asTestRaw<AuthorizedMcpRequestContext>({
     organizationId: ORGANIZATION_ID,
+    userId: USER_ID,
     recordAuditEvent,
   });
   const run = async (toolName: string, handler: McpToolHandler) =>

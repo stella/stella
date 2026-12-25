@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { personalAccountRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { deleteBrowserSiteNoteOnTx } from "@/api/lib/chat/browser-site-notes/store";
@@ -13,7 +13,7 @@ const config = {
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: personalAccountRealtimeUpdates,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: v.object({ noteId: resourceIdSchema("chatBrowserSiteNote") }),
   aggregateMutation: {

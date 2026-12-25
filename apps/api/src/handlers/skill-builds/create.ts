@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import type * as v from "valibot";
 
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { skillBuildRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { extractLangFromRequest } from "@/api/lib/locale";
@@ -22,7 +22,7 @@ const config = {
   contract: "patch",
   permissions: { agentSkill: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: skillBuildRealtimeUpdates,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   body: createSkillBuildBodySchema,
   aggregateMutation: {

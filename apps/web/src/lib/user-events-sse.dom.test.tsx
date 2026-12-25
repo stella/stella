@@ -11,6 +11,7 @@ import {
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
   timersChangedRealtimeEvent,
+  userResourceSetUpdatedRealtimeEvent,
 } from "@stll/api-contract";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -58,6 +59,14 @@ const { QueryClient, QueryClientProvider, QueryObserver } =
 const { activeChatRunsOptions } = await import("@/features/chat/active-runs");
 const { setChatConsult, takeChatConsult } =
   await import("@/features/chat/chat-consult-store");
+const { chatLimitReminderOptions } =
+  await import("@/features/chat/chat-limit-reminder");
+const { browserSiteNotesOptions } =
+  await import("@/features/chat/browser-control/browser-site-notes");
+const { featureEnrolmentsOptions } =
+  await import("@/queries/feature-enrolments");
+const { threadSkillBuildOptions } =
+  await import("@/lib/knowledge/skill-build-queries");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { groupedChatThreadsOptions } =
@@ -436,6 +445,64 @@ test("a timer changed on another device refreshes the timers only", async () => 
   expect(view.isStale(view.pendingApprovals)).toBe(false);
   expect(view.isStale(view.notifications)).toBe(false);
 });
+
+test.each([
+  {
+    name: "a chat's limit reminder",
+    resource: RESOURCE_TYPE.CHAT_THREAD,
+    options: (organizationId: string) =>
+      chatLimitReminderOptions({
+        activeOrganizationId: organizationId,
+        threadRef: { scope: "global", threadId: toChatThreadId("thread-one") },
+        userId: USER,
+      }),
+  },
+  {
+    name: "the feature enrolments",
+    resource: RESOURCE_TYPE.USER,
+    options: (organizationId: string) =>
+      featureEnrolmentsOptions({ organizationId, userId: USER }),
+  },
+  {
+    name: "the site notes",
+    resource: RESOURCE_TYPE.USER,
+    options: (organizationId: string) =>
+      browserSiteNotesOptions({
+        activeOrganizationId: organizationId,
+        userId: USER,
+      }),
+  },
+  {
+    name: "a chat's skill build",
+    resource: RESOURCE_TYPE.AGENT_SKILL,
+    options: (organizationId: string) =>
+      threadSkillBuildOptions(organizationId, USER, "thread-one"),
+  },
+])(
+  "a personal change on another device refreshes $name in this firm only",
+  async ({ options, resource }) => {
+    const view = mount();
+    const cache = view.queryClient.getQueryCache();
+    const [own, elsewhere] = [ORGANIZATION, "organization-two"].map(
+      (organizationId) => {
+        const { queryKey, meta } = options(organizationId);
+        const key: QueryKey = queryKey;
+        cache.build(view.queryClient, { queryKey: key, meta });
+        view.queryClient.setQueryData(key, { seeded: true });
+        return key;
+      },
+    );
+    await act(async () => {
+      FakeEventSource.opened
+        .at(0)
+        ?.push(userResourceSetUpdatedRealtimeEvent(resource));
+    });
+
+    expect(view.isStale(own ?? [])).toBe(true);
+    expect(view.isStale(elsewhere ?? [])).toBe(false);
+    expect(view.isStale(view.timers)).toBe(false);
+  },
+);
 
 test("time reviewed across matters refreshes a matter's totals and the approver's count", async () => {
   const view = mount();
