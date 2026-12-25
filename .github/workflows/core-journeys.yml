@@ -217,6 +217,8 @@ jobs:
           path: |
             /tmp/api.log
             /tmp/collab.log
+            /tmp/document-processing-worker.log
+            /tmp/file-derivative-worker.log
             /tmp/web-core-journeys.log
           if-no-files-found: warn
           retention-days: 14
