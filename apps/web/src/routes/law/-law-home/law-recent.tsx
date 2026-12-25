@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -28,6 +28,7 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CappedItems } from "@/components/capped-items";
 import {
   type LawHistoryCountry,
   useLawHistory,
@@ -147,17 +148,12 @@ const ScopedLawRecentList = ({
 }: LawRecentListProps) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
-  const listId = useId();
-  const [expanded, setExpanded] = useState(false);
   const entries = history.list.status === "ready" ? history.list.entries : [];
   // A filter that finds nothing keeps the filters; an unused page has none.
   const isUnused =
     history.list.status === "ready" &&
     filter === FILTER_OPTIONS.all.value &&
     entries.length === 0;
-  const visibleEntries = expanded
-    ? entries
-    : entries.slice(0, RECENT_VISIBLE_COUNT);
   const [clearScope, setClearScope] = useState<NonNullable<
     ReturnType<typeof useLawHistory>["scope"]
   > | null>(null);
@@ -205,10 +201,7 @@ const ScopedLawRecentList = ({
                   <Button
                     aria-pressed={filter === value}
                     key={value}
-                    onClick={() => {
-                      setExpanded(false);
-                      onFilterChange(value);
-                    }}
+                    onClick={() => onFilterChange(value)}
                     size="xs"
                     variant={filter === value ? "secondary" : "ghost"}
                   >
@@ -272,89 +265,81 @@ const ScopedLawRecentList = ({
           <LandingEmpty>{t(emptyLabel)}</LandingEmpty>
         ) : (
           entries.length > 0 && (
-            <ScrollArea
-              axis="vertical"
-              className="h-64 max-h-[40dvh] shrink-0"
-              id={listId}
-            >
-              <div className="flex flex-col gap-1 p-1">
-                {visibleEntries.map((entry) => {
-                  const title =
-                    entry.kind === "search" ? entry.query : entry.title;
-                  const text =
-                    entry.kind === "statute" ? (
-                      <span className="flex min-w-0 items-start gap-2">
-                        {recentEntryIcon(entry)}
-                        <span className="min-w-0 flex-1">
-                          <span className="text-foreground block text-sm font-medium wrap-anywhere whitespace-normal">
-                            {title}
+            <ScrollArea axis="vertical" className="h-74 max-h-[40dvh] shrink-0">
+              <ul className="flex flex-col gap-1 p-1">
+                {/* Another filter is another list: it starts folded. */}
+                <CappedItems
+                  items={entries}
+                  key={filter}
+                  limit={RECENT_VISIBLE_COUNT}
+                  placement="compact"
+                >
+                  {(entry) => {
+                    const title =
+                      entry.kind === "search" ? entry.query : entry.title;
+                    const text =
+                      entry.kind === "statute" ? (
+                        <span className="flex min-w-0 items-start gap-2">
+                          {recentEntryIcon(entry)}
+                          <span className="min-w-0 flex-1">
+                            <span className="text-foreground block text-sm font-medium wrap-anywhere whitespace-normal">
+                              {title}
+                            </span>
+                            <TruncatedText className="text-muted-foreground text-xs">
+                              {relativeTime(entry.lastUsedAt)}
+                            </TruncatedText>
                           </span>
-                          <TruncatedText className="text-muted-foreground text-xs">
-                            {relativeTime(entry.lastUsedAt)}
-                          </TruncatedText>
                         </span>
-                      </span>
-                    ) : (
-                      <LandingItemText
-                        icon={recentEntryIcon(entry)}
-                        meta={relativeTime(entry.lastUsedAt)}
-                        title={title}
-                      />
-                    );
-                  return (
-                    <div
-                      className="group flex min-w-0 items-center gap-1"
-                      key={entry.id}
-                    >
-                      {entry.kind === "search" ? (
-                        <Button
-                          className="group/row group flex min-w-0 flex-1"
-                          onClick={() => onSearch(entry.query)}
-                          variant="plain"
-                        >
-                          {/* The landing row's inset and hover tint, so a
+                      ) : (
+                        <LandingItemText
+                          icon={recentEntryIcon(entry)}
+                          meta={relativeTime(entry.lastUsedAt)}
+                          title={title}
+                        />
+                      );
+                    return (
+                      <li
+                        className="group flex min-w-0 items-center gap-1"
+                        key={entry.id}
+                      >
+                        {entry.kind === "search" ? (
+                          <Button
+                            className="group/row group flex min-w-0 flex-1"
+                            onClick={() => onSearch(entry.query)}
+                            variant="plain"
+                          >
+                            {/* The landing row's inset and hover tint, so a
                               search row lines up and lights like the page
                               links beside it. */}
-                          <span className="group-hover/row:bg-accent/50 min-w-0 flex-1 rounded-md px-2 py-1.5">
+                            <span className="group-hover/row:bg-accent/50 min-w-0 flex-1 rounded-md px-2 py-1.5">
+                              {text}
+                            </span>
+                          </Button>
+                        ) : (
+                          <a
+                            className={cn(LANDING_ROW_CLASS, "min-w-0 flex-1")}
+                            href={sanitizeHref(entry.path)}
+                          >
                             {text}
-                          </span>
-                        </Button>
-                      ) : (
-                        <a
-                          className={cn(LANDING_ROW_CLASS, "min-w-0 flex-1")}
-                          href={sanitizeHref(entry.path)}
+                          </a>
+                        )}
+                        <Button
+                          aria-label={t("common.remove")}
+                          disabled={history.remove.isPending}
+                          disabledReason={t("common.deleting")}
+                          onClick={() => history.remove.mutate(entry)}
+                          size="icon-xs"
+                          variant="ghost"
                         >
-                          {text}
-                        </a>
-                      )}
-                      <Button
-                        aria-label={t("common.remove")}
-                        disabled={history.remove.isPending}
-                        disabledReason={t("common.deleting")}
-                        onClick={() => history.remove.mutate(entry)}
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <XIcon className="size-3.5" />
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
+                          <XIcon className="size-3.5" />
+                        </Button>
+                      </li>
+                    );
+                  }}
+                </CappedItems>
+              </ul>
             </ScrollArea>
           )
-        )}
-        {entries.length > RECENT_VISIBLE_COUNT && (
-          <Button
-            aria-controls={listId}
-            aria-expanded={expanded}
-            className="self-start"
-            onClick={() => setExpanded((current) => !current)}
-            size="xs"
-            variant="ghost"
-          >
-            {expanded ? t("common.showLess") : t("common.showMore")}
-          </Button>
         )}
       </LandingSection>
       <AlertDialog

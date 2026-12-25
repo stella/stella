@@ -197,47 +197,42 @@ for (const [locale, catalog] of [
       await mount(locale, entries);
       const rows = () =>
         screen.queryAllByRole("button", { name: /^Recent query/u });
-      expect(rows()).toHaveLength(Math.min(count, 5));
-      if (count <= 5) {
-        expect(
-          screen.queryByRole("button", { name: catalog.common.showMore }),
-        ).toBeNull();
+      const shown = count === 50 ? 5 : count;
+      expect(rows()).toHaveLength(shown);
+      const more = new RegExp(
+        `^${catalog.common.showMoreCount.replace("{count}", () => String.raw`\p{N}+`)}$`,
+        "u",
+      );
+      const list = () => {
+        const [firstRow] = rows();
+        return firstRow?.closest(".h-74");
+      };
+      if (count === shown) {
+        expect(screen.queryByRole("button", { name: more })).toBeNull();
         return;
       }
-      const toggle = screen.getByRole("button", {
-        name: catalog.common.showMore,
-      });
-      expect(toggle.getAttribute("aria-expanded")).toBe("false");
-      const listId = toggle.getAttribute("aria-controls");
-      if (listId === null) {
-        throw new TypeError("Recent disclosure must control a list");
-      }
-      const list = toggle.ownerDocument.querySelector(`[id="${listId}"]`);
-      expect(list).not.toBeNull();
-      expect(list?.classList.contains("h-64")).toBe(true);
-      expect(list?.classList.contains("max-h-[40dvh]")).toBe(true);
-      const boundedLayout = list?.className;
-      await click(catalog.common.showMore);
+      expect(
+        screen
+          .getByRole("button", { name: more })
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+      expect(list()?.classList.contains("max-h-[40dvh]")).toBe(true);
+      await click(more);
       expect(rows()).toHaveLength(count);
+      expect(list()?.classList.contains("max-h-[40dvh]")).toBe(true);
       expect(
         screen
           .getByRole("button", { name: catalog.common.showLess })
           .getAttribute("aria-expanded"),
       ).toBe("true");
-      expect(
-        toggle.ownerDocument.querySelector(`[id="${listId}"]`)?.className,
-      ).toBe(boundedLayout);
       await click(catalog.common.showLess);
       expect(rows()).toHaveLength(5);
-      expect(
-        toggle.ownerDocument.querySelector(`[id="${listId}"]`)?.className,
-      ).toBe(boundedLayout);
-      await click(catalog.common.showMore);
+      await click(more);
       await click(catalog.lawHome.recentSearchFilter);
       expect(rows()).toHaveLength(5);
       expect(
         screen
-          .getByRole("button", { name: catalog.common.showMore })
+          .getByRole("button", { name: more })
           .getAttribute("aria-expanded"),
       ).toBe("false");
     });

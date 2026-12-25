@@ -628,6 +628,7 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
+    "./capped-items": ["CappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
     "./color-picker": ["ColorPicker", "ColorPickerContent", "DEFAULT_PRESETS"],
@@ -2319,6 +2320,7 @@
     ],
     "ButtonTextRun.layout": ["wrap"],
     "ButtonTextRun.variant": ["link", "plain"],
+    "CappedItems.placement": ["compact", "inline", "list", "text"],
     "Checkbox.appearance": ["cell", "default"],
     "Checkbox.firstLine": ["control", "text"],
     "ColorPicker.align": ["center", "end", "start"],

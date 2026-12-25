@@ -280,18 +280,14 @@ describe("GeneratedFilesCard", () => {
     });
 
     expect(view.getByText("7 files created")).toBeTruthy();
-    expect(view.getAllByRole("listitem")).toHaveLength(5);
+    expect(view.queryByText("annex-1")).toBeNull();
 
     const toggle = view.getByRole("button", { name: "Show 2 more" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(toggle);
     expect(view.getAllByRole("listitem")).toHaveLength(7);
-    expect(
-      view
-        .getByRole("button", { name: "Show fewer" })
-        .getAttribute("aria-expanded"),
-    ).toBe("true");
+    expect(view.getByText("annex-2")).toBeTruthy();
   });
 
   test("renders unavailable files muted and disabled without download actions", () => {

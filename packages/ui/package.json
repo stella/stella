@@ -53,6 +53,7 @@
     "./view-toolbar": "./src/components/view-toolbar.tsx",
     "./view-toolbar-shell": "./src/components/view-toolbar-shell.tsx",
     "./accordion": "./src/components/accordion.tsx",
+    "./capped-items": "./src/components/capped-items.tsx",
     "./collapsible": "./src/components/collapsible.tsx",
     "./application-rail": "./src/components/application-rail.tsx",
     "./auth-sky.logic": "./src/lib/auth-sky.logic.ts",

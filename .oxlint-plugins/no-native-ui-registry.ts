@@ -150,6 +150,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "resource-calendar.logic": notComponent(
     "resource calendar placement helpers",
   ),
+  "capped-items": noNative(
+    "the first rows of a list and the row that shows the rest; its button is a Button",
+  ),
   checkbox: native("Checkbox from @stll/ui/checkbox", {
     roles: ["checkbox"],
     inputTypes: ["checkbox"],
