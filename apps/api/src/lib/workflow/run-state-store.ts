@@ -47,6 +47,16 @@ if current == ARGV[1] then
 end
 return 0
 `;
+// Ends one run's state, and only that run's: whoever ends a run second must not
+// clear the state of the run that followed it. KEYS[1] = request-id, the rest
+// are every key of a run; ARGV[1] = requestId.
+export const END_RUN_SCRIPT = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  redis.call("DEL", unpack(KEYS))
+  return 1
+end
+return 0
+`;
 const RESERVE_RECOVERY_LOCK_SCRIPT = `
 local current = redis.call("GET", KEYS[1])
 if current == ARGV[1] then
@@ -410,6 +420,30 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       );
     },
 
+    /** Clear the run's state; false when it was ended before. */
+    endRun: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<boolean> => {
+      const keys = [
+        "request-id" as const,
+        ...WORKFLOW_RUN_STATE_FIELDS.filter((field) => field !== "request-id"),
+      ].map((field) => workflowKey(workspaceId, field));
+      return (
+        Number(
+          await redis.send("EVAL", [
+            END_RUN_SCRIPT,
+            String(keys.length),
+            ...keys,
+            requestId,
+          ]),
+        ) === 1
+      );
+    },
+
     extendPlanningLease: async ({
       runLockTtlSec,
       workspaceId,
@@ -454,6 +488,61 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
           workflowKey(workspaceId, "completed-entities"),
         ]),
       ),
+
+    /** Whether the run this matter is held for has done this document. */
+    hasCompletedEntity: async ({
+      entityId,
+      workspaceId,
+    }: {
+      entityId: SafeId<"entity">;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<boolean> =>
+      Number(
+        await redis.send("SISMEMBER", [
+          workflowKey(workspaceId, "completed-entities"),
+          entityId,
+        ]),
+      ) === 1,
+
+    /** Whether the run has done as many documents as it counts. */
+    hasCompletedAll: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<boolean> => {
+      const [currentRequestId, total, completed] = await Promise.all([
+        getOptionalString(workspaceId, "request-id"),
+        getOptionalString(workspaceId, "total"),
+        redis.send("SCARD", [workflowKey(workspaceId, "completed-entities")]),
+      ]);
+      return (
+        currentRequestId === requestId &&
+        total !== null &&
+        Number(completed) >= Number(total)
+      );
+    },
+
+    /** The run has no more documents than these. */
+    setTotal: async ({
+      runLockTtlSec,
+      total,
+      workspaceId,
+    }: {
+      runLockTtlSec: number;
+      total: number;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<void> => {
+      await redis.send(
+        "SET",
+        coordinationSetArguments({
+          key: workflowKey(workspaceId, "total"),
+          value: String(total),
+          ttl: { unit: "seconds", value: runLockTtlSec },
+        }),
+      );
+    },
 
     /** `continued`: the run goes on, so what it has done stays recorded. */
     initializeCompletion: async ({

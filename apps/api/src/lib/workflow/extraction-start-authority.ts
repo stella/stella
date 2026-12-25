@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -54,31 +54,32 @@ type ExtractionStartIdentity = {
 };
 
 /**
- * Proof that one person may start an extraction in one matter. Its protected
- * member and its unexported class leave `authorizeExtractionStart` as the only
- * source, so no caller can start a workflow without having asked.
+ * Proof that one person may start an extraction in one matter. The class stays
+ * in this module, so `authorizeExtractionStart` is the only source, and the
+ * person and the matter are read from its private field: neither a look-alike
+ * nor a changed copy says anything.
  */
 class GrantedExtractionStart {
-  protected readonly granted = true;
-  readonly organizationId: SafeId<"organization">;
-  readonly serviceTier: AIRequestServiceTier;
-  readonly userId: SafeId<"user">;
-  readonly workspaceId: SafeId<"workspace">;
+  readonly #identity: Readonly<ExtractionStartIdentity>;
 
-  constructor({
-    organizationId,
-    serviceTier,
-    userId,
-    workspaceId,
-  }: ExtractionStartIdentity) {
-    this.organizationId = organizationId;
-    this.serviceTier = serviceTier;
-    this.userId = userId;
-    this.workspaceId = workspaceId;
+  constructor(identity: ExtractionStartIdentity) {
+    this.#identity = { ...identity };
+  }
+
+  static identityOf(
+    authority: GrantedExtractionStart,
+  ): Readonly<ExtractionStartIdentity> {
+    return #identity in authority
+      ? authority.#identity
+      : panic("An extraction start needs its granted authority");
   }
 }
 
 export type ExtractionStartAuthority = GrantedExtractionStart;
+
+/** Whom and which matter the authority was granted for. */
+export const extractionStartIdentity = (authority: ExtractionStartAuthority) =>
+  GrantedExtractionStart.identityOf(authority);
 
 type AuthorizeExtractionStartOptions = ExtractionStartIdentity & {
   db: ScopedDb;
@@ -90,25 +91,20 @@ type AuthorizeExtractionStartOptions = ExtractionStartIdentity & {
  * that starts one, the start that waited behind another run and the starts the
  * workers make themselves all ask here, before they write anything.
  */
-export const authorizeExtractionStart = async (
-  {
-    db,
-    getOrgAISettings,
-    organizationId,
-    serviceTier,
-    userId,
-    workspaceId,
-  }: AuthorizeExtractionStartOptions,
-  {
-    mayChangeMatter = hasCurrentActiveWorkspaceMemberPermission,
-  }: {
-    mayChangeMatter?: typeof hasCurrentActiveWorkspaceMemberPermission;
-  } = {},
-): Promise<Result<ExtractionStartAuthority, ExtractionStartRefusedError>> => {
+export const authorizeExtractionStart = async ({
+  db,
+  getOrgAISettings,
+  organizationId,
+  serviceTier,
+  userId,
+  workspaceId,
+}: AuthorizeExtractionStartOptions): Promise<
+  Result<ExtractionStartAuthority, ExtractionStartRefusedError>
+> => {
   // The organization's access state and the matter's status are part of it.
   const allowed = await db(
     async (tx) =>
-      await mayChangeMatter({
+      await hasCurrentActiveWorkspaceMemberPermission({
         db: tx,
         organizationId,
         userId,

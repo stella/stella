@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -7,6 +8,8 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { type ClauseBody, isClauseBody } from "@/api/lib/clauses/types";
+import type { startWorkflow } from "@/api/lib/workflow-queue";
+import { extractionStartIdentity } from "@/api/lib/workflow/extraction-start-authority";
 import type { MaterializePlaybookRunResult } from "@/api/lib/workflow/materialize-playbook-run";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -23,7 +26,7 @@ import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const materializePlaybookRunMock = mock();
-const startWorkflowMock = mock();
+const startWorkflowMock = mock<typeof startWorkflow>();
 // The two database reads `openPlaybookRun` makes around the materializer. The
 // opener itself, and the pin resolution inside it, stay real: they are what
 // this suite checks the tool for.
@@ -1356,8 +1359,13 @@ describe("MCP knowledge tools", () => {
     });
 
     expect(startWorkflowMock).toHaveBeenCalledTimes(1);
-    expect(startWorkflowMock.mock.calls.at(0)?.[0]).toMatchObject({
-      authority: { workspaceId: MATTER_ID },
+    const started =
+      startWorkflowMock.mock.calls.at(0)?.at(0) ??
+      panic("No workflow was started");
+    expect(extractionStartIdentity(started.authority)).toMatchObject({
+      workspaceId: MATTER_ID,
+    });
+    expect(started).toMatchObject({
       propertyIds: [toSafeId<"property">("p1"), toSafeId<"property">("p2")],
     });
   });

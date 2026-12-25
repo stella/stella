@@ -277,13 +277,13 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
       const { waitingStarts } = storeOf(scene.client);
       const request = asked(scene);
       const [first, second] = request.entityIds;
+      const documents = [
+        second ?? panic("No document"),
+        first ?? panic("No document"),
+      ];
       const again = {
         ...request,
-        entityIds: [
-          second ?? panic("No document"),
-          first ?? panic("No document"),
-          second,
-        ],
+        entityIds: [...documents, ...documents.slice(0, 1)],
       };
       for (const start of [
         request,
@@ -426,12 +426,15 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
         .where(eq(workspaceMembers.userId, scene.userIds[0]));
       const started: WaitingStart[] = [];
 
-      await runWaitingStarts({
-        ...runnerOf(scene.client, scene),
-        start: beginRun(store, started),
-      });
+      // One try each: the end of a run or the reconciler asks for the next.
+      for (const expected of [[], [scene.userIds[1]]]) {
+        await runWaitingStarts({
+          ...runnerOf(scene.client, scene),
+          start: beginRun(store, started),
+        });
+        expect(started.map(({ userId }) => userId)).toEqual(expected);
+      }
 
-      expect(started.map(({ userId }) => userId)).toEqual([scene.userIds[1]]);
       expect(await waitingOf(scene)).toEqual([]);
       expect(await runsOf(scene)).toContainEqual({
         errorCode: EXTRACTION_START_REFUSAL.matterAccess,

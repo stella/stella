@@ -288,7 +288,7 @@ export type WaitingStartStore = ReturnType<typeof createWaitingStartStore>;
  *
  * A start's id is the id of the run it becomes and the identity of its charge,
  * so a process that dies between starting the run and settling the start
- * neither runs nor charges it twice. Only a failed try gets a new id.
+ * neither runs nor charges it twice. Only a failed run is followed by a new id.
  */
 export const createWaitingStartStore = (
   db: ExtractionRunDb,
@@ -364,10 +364,14 @@ export const createWaitingStartStore = (
     });
   },
 
-  /** The try failed, and its run with it: the next try is a new run. */
+  /**
+   * The try failed. When its run failed with it, the next try is a new run;
+   * one that goes on is continued under its own id.
+   */
   retryLater: async (start: WaitingStart): Promise<void> => {
+    const phase = await readExtractionRunPhase(db, start);
     await changeLease(db, heldBy(start), {
-      id: createSafeId<"extractionRun">(),
+      ...(phase === "not-begun" && { id: createSafeId<"extractionRun">() }),
       leaseId: null,
       nextAttemptAt: sql`now() + ${RETRY_DELAY}`,
     });
