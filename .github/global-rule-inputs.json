@@ -104,6 +104,7 @@
     "scripts/check-mcp-surface-compat.ts",
     "scripts/check-migration-order.test.ts",
     "scripts/check-migration-order.ts",
+    "scripts/check-mutation-query-invalidation.ts",
     "scripts/check-online-index-dependencies.ts",
     "scripts/check-oxlint-effective-config.ts",
     "scripts/check-oxlint-rule-coverage.test.ts",
