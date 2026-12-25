@@ -41,16 +41,18 @@ export const attemptDatabaseLogin = async ({
     bigint: true,
   });
   const login = await Result.tryPromise({
-    try: async () =>
-      await withTimeout(async () => await client`SELECT 1`, {
-        label: "database password login",
-        timeoutMs,
-      }),
-    catch: (cause) => cause,
-  });
-  await Result.tryPromise({
     try: async () => {
-      await forceClosePool(client);
+      // A client that cannot be closed leaves the password undecided.
+      try {
+        await withTimeout(
+          async () => {
+            await client`SELECT 1`;
+          },
+          { label: "database password login", timeoutMs },
+        );
+      } finally {
+        await forceClosePool(client);
+      }
     },
     catch: (cause) => cause,
   });

@@ -70,7 +70,9 @@ if (!databaseUrl || !runPostgresTests) {
               { length: 8 },
               async () =>
                 await Result.tryPromise({
-                  try: async () => await client`SELECT 1`,
+                  try: async () => {
+                    await client`SELECT 1`;
+                  },
                   catch: (cause) => cause,
                 }),
             ),
