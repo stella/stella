@@ -16,6 +16,7 @@ const SHOWN = `${ORIGIN}/chat/example?tab=notes`;
 
 GlobalRegistrator.register({ url: SHOWN });
 
+const { setLeavePhase } = await import("@/hooks/open-work");
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { openDocument, startDocument } =
   await import("@/lib/account/document-load");
@@ -45,6 +46,7 @@ afterEach(() => {
   mock.restore();
   releaseWork?.();
   releaseWork = undefined;
+  setLeavePhase("idle");
   document.documentElement.hidden = false;
 });
 afterAll(async () => {
