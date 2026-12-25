@@ -24,6 +24,7 @@ import {
 } from "@stll/ui/select";
 
 import {
+  canKeepSavedKey,
   createProviderCredentialDraft,
   getAvailableProviderKeys,
   getNextAvailableProvider,
@@ -32,6 +33,7 @@ import {
   isStoredProviderDraft,
   needsKeyRetyped,
   ORGANIZATION_PROVIDER_KEYS,
+  withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
@@ -284,6 +286,18 @@ function AIProviderRow({
             }
           >
             {t("replaceKey")}
+          </Button>
+        )}
+        {canKeepSavedKey(draft) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            disabledReason={common("saving")}
+            onClick={() => onChange(withSavedKey(draft))}
+          >
+            {common("cancel")}
           </Button>
         )}
         <Button

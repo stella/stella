@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
@@ -26,6 +27,7 @@ import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries"
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
 
 const originalFetch = globalThis.fetch;
+const AZURE_ENDPOINT = "https://fixture.openai.azure.com/openai";
 let configStatus = 200;
 let availabilityStatus = 200;
 let availabilityHold: Promise<void> | null = null;
@@ -165,6 +167,17 @@ globalThis.fetch = Object.assign(
               provider,
               region: "global",
               apiKeyMasked: `${provider}****tial`,
+              ...(provider === "azure_foundry"
+                ? {
+                    endpoint: AZURE_ENDPOINT,
+                    deployments: {
+                      status: "validated" as const,
+                      deployments: [
+                        { name: "main", family: "openai" as const },
+                      ],
+                    },
+                  }
+                : {}),
             })),
           overrideModels: null,
           decision: null,
@@ -1045,6 +1058,42 @@ test("a save refused over another admin's key keeps the typed one and stores bot
     }),
   ]);
   expect(storedProviders).toEqual(["openai", "mistral", "google"]);
+  queryClient.clear();
+});
+
+test("an Azure key is asked for beside the address it goes to, and the saved one can be kept", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const { aiConfig } = messages.organization;
+  fireEvent.change(await dialog.findByLabelText(aiConfig.apiKey), {
+    target: { value: "example-credential" },
+  });
+  const save = dialog.getByRole("button", { name: aiConfig.configure });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+  orgConfigured = true;
+  storedProviders = ["azure_foundry"];
+  fireEvent.click(save);
+
+  fireEvent.click(
+    await dialog.findByRole("button", { name: aiConfig.replaceKey }),
+  );
+  expect(dialog.getByLabelText(aiConfig.newApiKey)).toBeDefined();
+  expect(dialog.getByLabelText<HTMLInputElement>(aiConfig.endpoint).value).toBe(
+    AZURE_ENDPOINT,
+  );
+
+  fireEvent.click(
+    within(
+      dialog.getByLabelText(aiConfig.newApiKey).closest("div.min-w-0") ??
+        panic("The key field has no row"),
+    ).getByRole("button", { name: messages.common.cancel }),
+  );
+  expect(dialog.queryByLabelText(aiConfig.newApiKey)).toBeNull();
+  expect(dialog.getByText(/azure_foundry\*+tial/u)).toBeDefined();
   queryClient.clear();
 });
 

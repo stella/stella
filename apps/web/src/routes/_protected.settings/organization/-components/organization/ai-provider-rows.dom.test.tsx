@@ -387,6 +387,21 @@ describe("Azure AI Foundry row", () => {
     );
   });
 
+  test("a saved key asked for anew can be kept after all", () => {
+    const { changes } = mount({ initial: [storedAzure()] });
+    fireEvent.click(screen.getByRole("button", { name: labels.replaceKey }));
+    enterKey("half-typed");
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    );
+    expect(changes.at(-1)?.at(0)).toMatchObject({
+      apiKey: "",
+      replacingKey: false,
+    });
+    expect(screen.getByText("abcd****wxyz")).toBeDefined();
+    expect(screen.queryByText(messages.common.unsavedChanges)).toBeNull();
+  });
+
   test("a deployment name Azure would reject, or one already listed, is not added", async () => {
     const { changes } = mount({ initial: [storedAzure()] });
     await addDeployment("-leading");

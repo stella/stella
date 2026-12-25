@@ -774,6 +774,48 @@ test("a save refused over another admin's provider keeps the typed key and sends
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
 });
 
+test("a save refused over another admin's decision key keeps it with its region", async () => {
+  const decision = {
+    provider: "openai",
+    modelId: "first-model",
+    region: "eu",
+    apiKeyMasked: "****",
+    apiKeyId: "first-id",
+  } as const;
+  const stored = { ...savedConfig, overrideModels: null, decision };
+  await mount(stored);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: `${messages.common.advanced} ${messages.common.custom}`,
+    }),
+  );
+  const modelField = within(decisionRow()).getByLabelText(
+    messages.organization.aiConfig.modelForRole.replace(
+      "{role}",
+      () => messages.organization.aiConfig.decision.label,
+    ),
+  );
+  fireEvent.change(modelField, { target: { value: "my-model" } });
+  fireEvent.keyDown(modelField, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "my-model" }));
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    decision: { ...decision, region: "global", apiKeyId: "their-id" },
+  };
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(JSON.parse(writes().at(1)?.body ?? "null")).toMatchObject({
+    revision: "other-admin-revision",
+    decision: { provider: "openai", region: "global", modelId: "my-model" },
+  });
+});
+
 test("saving the key clears the navigation prompt", async () => {
   const appRouter = await mount();
   dirtyKey();

@@ -155,6 +155,9 @@ export type RoleValue = (typeof ROLE_KEYS)[number];
 type ProviderCredentialFields = {
   apiKey: string;
   apiKeyMasked?: string | undefined;
+  /** Names the saved key without telling anything of it; its mask may be
+   *  another key's too. */
+  apiKeyId?: string | undefined;
   region: RegionValue;
   replacingKey: boolean;
   /**
@@ -192,6 +195,8 @@ export const AZURE_DEPLOYMENT_FAMILIES = AZURE_FOUNDRY_MODEL_FAMILIES;
 export type AzureFoundryProviderDraft = ProviderCredentialFields & {
   provider: "azure_foundry";
   endpoint: string;
+  /** The address the saved key is for. */
+  savedEndpoint?: string | undefined;
   deployments: readonly AzureDeploymentDraft[];
   savedDeployments: AzureDeploymentsStatus;
 };
@@ -226,6 +231,8 @@ export type OpenAICompatibleModelDraft = {
 export type OpenAICompatibleProviderDraft = ProviderCredentialFields & {
   provider: "openai_compatible";
   endpoint: string;
+  /** The address the saved key is for. */
+  savedEndpoint?: string | undefined;
   models: readonly OpenAICompatibleModelDraft[];
   savedModels: OpenAICompatibleModelsStatus;
 };
@@ -369,6 +376,26 @@ export const needsKeyRetyped = (draft: ProviderCredentialDraft): boolean =>
   draft.keyEntry === "retype" && draft.apiKey.trim().length === 0;
 
 /**
+ * Whether a row that asks for a key can go back to its saved one: always when
+ * the member asked to replace it, and once the row shows the address the saved
+ * key is for when the address made it ask.
+ */
+export const canKeepSavedKey = (draft: ProviderCredentialDraft): boolean =>
+  draft.replacingKey &&
+  draft.apiKeyMasked !== undefined &&
+  (draft.keyEntry !== "retype" || showsSavedAddress(draft));
+
+/** The row on its saved key again. */
+export const withSavedKey = <Draft extends ProviderCredentialDraft>(
+  draft: Draft,
+): Draft => ({
+  ...draft,
+  apiKey: "",
+  replacingKey: false,
+  keyEntry: undefined,
+});
+
+/**
  * Whether a row holds what its check needs: a key, typed or saved, or for an
  * OpenAI-compatible server, which may take no key, its address and models.
  */
@@ -391,6 +418,12 @@ export const isStoredProviderDraft = (
   draft.provider === "openai_compatible"
     ? draft.savedModels !== "unsaved"
     : draft.apiKeyMasked !== undefined;
+
+const addressOf = (draft: ProviderCredentialDraft): string =>
+  "endpoint" in draft ? draft.endpoint.trim() : "";
+
+const showsSavedAddress = (draft: ProviderCredentialDraft): boolean =>
+  !("endpoint" in draft) || addressOf(draft) === draft.savedEndpoint;
 
 type ProviderCredentialChangesOptions = {
   draft: ProviderCredentialDraft;
@@ -513,6 +546,7 @@ export type StoredProviderConfig = {
   anthropicWorkspaceId?: string | undefined;
   provider: string;
   apiKeyMasked?: string | undefined;
+  apiKeyId?: string | undefined;
   endpoint?: string | undefined;
   deployments?: StoredAzureDeployments | undefined;
   openAICompatibleModels?: StoredOpenAICompatibleModels | undefined;
@@ -786,7 +820,9 @@ const draftFromStoredProvider = (
       provider,
       apiKey: "",
       apiKeyMasked: providerConfig.apiKeyMasked,
+      apiKeyId: providerConfig.apiKeyId,
       endpoint: providerConfig.endpoint ?? "",
+      savedEndpoint: providerConfig.endpoint ?? "",
       deployments:
         stored?.status === "validated"
           ? stored.deployments.map(({ name, family, catalogModelId }) => ({
@@ -806,7 +842,9 @@ const draftFromStoredProvider = (
       provider,
       apiKey: "",
       apiKeyMasked: providerConfig.apiKeyMasked,
+      apiKeyId: providerConfig.apiKeyId,
       endpoint: providerConfig.endpoint ?? "",
+      savedEndpoint: providerConfig.endpoint ?? "",
       models: stored
         ? stored.models.map(
             ({ id, toolCalling, replyStart, contextWindowTokens }) => ({
@@ -826,6 +864,7 @@ const draftFromStoredProvider = (
     provider,
     apiKey: "",
     apiKeyMasked: providerConfig.apiKeyMasked,
+    apiKeyId: providerConfig.apiKeyId,
     anthropicWorkspaceId: providerConfig.anthropicWorkspaceId,
     region: storedRegion(providerConfig.region),
     replacingKey: false,
@@ -1083,21 +1122,31 @@ export const retainRoleOverridesForProviders = ({
   const entries: [RoleValue, ModelSelection | null][] = [];
   for (const role of ROLE_KEYS) {
     const selection = overrides[role];
-    if (selection === undefined) {
-      continue;
-    }
-    if (selection === null) {
-      if (providers.some((source) => isSourceRoleSupported(source, role))) {
-        entries.push([role, null]);
-      }
-      continue;
-    }
-    if (isSelectionOffered({ selection, role, providers })) {
+    if (
+      selection !== undefined &&
+      isOverrideOffered({ selection, role, providers })
+    ) {
       entries.push([role, selection]);
     }
   }
   return Object.fromEntries(entries);
 };
+
+type OverrideOfferedOptions = {
+  selection: ModelSelection | null;
+  role: RoleValue;
+  providers: readonly ProviderModelSource[];
+};
+
+/** Whether the providers allow a role's pick, or its missing pick (null). */
+const isOverrideOffered = ({
+  selection,
+  role,
+  providers,
+}: OverrideOfferedOptions): boolean =>
+  selection === null
+    ? providers.some((source) => isSourceRoleSupported(source, role))
+    : isSelectionOffered({ selection, role, providers });
 
 type AIConfigDrafts = {
   providers: readonly ProviderCredentialDraft[];
@@ -1119,15 +1168,21 @@ type ProviderRowVersions<Edit extends ProviderCredentialDraft> = {
   stored: ProviderCredentialDraft;
 };
 
-const addressOf = (draft: ProviderCredentialDraft): string =>
-  "endpoint" in draft ? draft.endpoint.trim() : "";
+/** Whether a row's saved key is the one it had: not entered anew since. */
+const hasSameSavedKey = (
+  row: Pick<ProviderCredentialFields, "apiKeyMasked" | "apiKeyId">,
+  before: Pick<ProviderCredentialFields, "apiKeyMasked" | "apiKeyId">,
+): boolean =>
+  row.apiKeyMasked !== undefined &&
+  before.apiKeyMasked !== undefined &&
+  row.apiKeyId === before.apiKeyId;
 
 /**
  * The row's key over the one stored now. A key belongs to the address it was
  * entered for: one typed here stands unless another admin moved the address
- * under it, and one another admin stored is never paired with an address
- * edited here. Either way the key is asked for again. A stored key is given up
- * only where the member asked for that on a row that had one.
+ * under it, and one another admin stored is never paired with another address
+ * edited here. Either way the key is asked for again. Giving up a stored key
+ * reaches only the key the member saw.
  */
 const mergeKey = ({
   base,
@@ -1135,42 +1190,24 @@ const mergeKey = ({
   stored,
 }: ProviderRowVersions<ProviderCredentialDraft>): Pick<
   ProviderCredentialFields,
-  "apiKey" | "apiKeyMasked" | "replacingKey" | "keyEntry"
+  "apiKey" | "replacingKey" | "keyEntry"
 > => {
-  const { apiKeyMasked } = stored;
-  const addressEdited = addressOf(edit) !== addressOf(base);
+  const address =
+    addressOf(edit) === addressOf(base) ? addressOf(stored) : addressOf(edit);
+  const sameKey = hasSameSavedKey(stored, base);
   const keyTyped = edit.apiKey.trim().length > 0;
-  const retype =
-    edit.keyEntry === "retype" ||
-    (keyTyped
-      ? !addressEdited && addressOf(stored) !== addressOf(base)
-      : addressEdited &&
-        apiKeyMasked !== undefined &&
-        apiKeyMasked !== base.apiKeyMasked &&
-        !(edit.replacingKey && base.apiKeyMasked !== undefined));
+  const retype = keyTyped
+    ? address !== addressOf(edit)
+    : edit.keyEntry === "retype" ||
+      (stored.apiKeyMasked !== undefined &&
+        !sameKey &&
+        address !== addressOf(stored));
   if (retype) {
-    return {
-      apiKey: "",
-      apiKeyMasked,
-      replacingKey: true,
-      keyEntry: "retype",
-    };
-  }
-  if (keyTyped) {
-    return {
-      apiKey: edit.apiKey,
-      apiKeyMasked,
-      replacingKey: true,
-      keyEntry: undefined,
-    };
+    return { apiKey: "", replacingKey: true, keyEntry: "retype" };
   }
   return {
-    apiKey: "",
-    apiKeyMasked,
-    replacingKey:
-      apiKeyMasked !== undefined &&
-      base.apiKeyMasked !== undefined &&
-      edit.replacingKey,
+    apiKey: keyTyped ? edit.apiKey : "",
+    replacingKey: keyTyped || (sameKey && edit.replacingKey),
     keyEntry: undefined,
   };
 };
@@ -1260,14 +1297,25 @@ const asUnsavedRow = (
 ): ProviderCredentialDraft => {
   const key = {
     apiKeyMasked: undefined,
+    apiKeyId: undefined,
     replacingKey: true,
     keyEntry: undefined,
   };
   switch (edit.provider) {
     case "azure_foundry":
-      return { ...edit, ...key, savedDeployments: "unsaved" };
+      return {
+        ...edit,
+        ...key,
+        savedEndpoint: undefined,
+        savedDeployments: "unsaved",
+      };
     case "openai_compatible":
-      return { ...edit, ...key, savedModels: "unsaved" };
+      return {
+        ...edit,
+        ...key,
+        savedEndpoint: undefined,
+        savedModels: "unsaved",
+      };
     case "anthropic":
     case "bedrock":
     case "google":
@@ -1331,25 +1379,59 @@ export const rebaseAIConfigDrafts = ({
       providers.push(asUnsavedRow(edit));
     }
   }
-  const selections: [RoleValue, ModelSelection | null][] = [];
-  for (const role of ROLE_KEYS) {
-    const selection = isSameSelection(
-      current.roleModels[role],
-      base.roleModels[role],
-    )
-      ? stored.roleModels[role]
-      : current.roleModels[role];
-    if (selection !== undefined) {
-      selections.push([role, selection]);
-    }
-  }
   return {
     providers,
     roleModels: retainRoleOverridesForProviders({
       providers,
-      overrides: Object.fromEntries(selections),
+      overrides: Object.fromEntries(
+        ROLE_KEYS.map((role) => [
+          role,
+          rebaseRoleModel({ role, base, current, stored, providers }),
+        ]),
+      ),
     }),
   };
+};
+
+type RebaseRoleModelOptions = RebaseAIConfigDraftsOptions & {
+  role: RoleValue;
+  /** The merged providers, which say what a role can run on. */
+  providers: readonly ProviderCredentialDraft[];
+};
+
+/**
+ * One role's model: the member's own pick while a provider still offers it,
+ * else what is stored now. A role left without a pick follows what is stored
+ * too, unless the member reset it and nobody changed it since: a pick that
+ * went with a removed provider is no reset.
+ */
+const rebaseRoleModel = ({
+  role,
+  base: { roleModels: before },
+  current,
+  stored: { roleModels: now },
+  providers,
+}: RebaseRoleModelOptions): ModelSelection | null | undefined => {
+  const pick = current.roleModels[role];
+  if (isSameSelection(pick, before[role])) {
+    return now[role];
+  }
+  if (pick !== undefined) {
+    return isOverrideOffered({ selection: pick, role, providers })
+      ? pick
+      : now[role];
+  }
+  const dropped = before[role];
+  const wasReset =
+    dropped !== undefined &&
+    isOverrideOffered({
+      selection: dropped,
+      role,
+      providers: current.providers,
+    });
+  return wasReset && isSameSelection(now[role], dropped)
+    ? undefined
+    : now[role];
 };
 
 export const encodeModelSelection = ({
@@ -1691,12 +1773,17 @@ type DecisionSelection =
       modelId: string;
       region: "eu" | "global";
       keyMode: "reuse" | "override";
+      /**
+       * `retype`: two admins changed the separate key and the region apart
+       * from each other, so the region shown needs its key typed.
+       */
+      keyEntry?: "retype" | undefined;
     };
 
+type DecisionModelEdit = { kind: "set" } & DecisionSelection;
+
 export type DecisionModelState =
-  | { kind: "untouched" }
-  | { kind: "cleared" }
-  | ({ kind: "set" } & DecisionSelection);
+  { kind: "untouched" } | { kind: "cleared" } | DecisionModelEdit;
 
 type SerializedDecisionModel =
   | {
@@ -1797,6 +1884,7 @@ export const decisionModelDraft = ({
             modelId: state.modelId,
             region: state.region,
             keyMode: state.keyMode,
+            keyEntry: state.keyEntry,
             ...masked,
           }
         : {
@@ -1815,7 +1903,7 @@ export const decisionModelDraft = ({
 export const createDecisionModelState = (
   provider: DecisionProviderValue = "typesafe",
   hasOpenAIKey = true,
-): DecisionModelState =>
+): DecisionModelEdit =>
   provider === "openai"
     ? {
         kind: "set",
@@ -1853,8 +1941,146 @@ export const hasUsableDecisionModel = ({
   if (state.provider === "openai" && state.keyMode === "reuse") {
     return hasOpenAIKey;
   }
+  if (needsDecisionKeyRetyped(state)) {
+    return false;
+  }
   return (
     state.apiKey.trim().length > 0 ||
     (stored?.provider === state.provider && stored.apiKeyMasked !== undefined)
   );
+};
+
+/** Whether the decision model waits for the key of the region it shows. */
+export const needsDecisionKeyRetyped = (
+  selection: DecisionSelection,
+): boolean =>
+  selection.provider === "openai" &&
+  selection.keyMode === "override" &&
+  selection.keyEntry === "retype" &&
+  selection.apiKey.trim().length === 0;
+
+/** Whether a decision model that asks for its key can go back to the saved
+ *  one: the region shown is the one that key is for. */
+export const canKeepSavedDecisionKey = ({
+  state,
+  stored,
+}: Pick<DecisionModelViewOptions, "state" | "stored">): boolean =>
+  state.kind === "set" &&
+  needsDecisionKeyRetyped(state) &&
+  stored?.provider === "openai" &&
+  stored.apiKeyMasked !== undefined &&
+  state.provider === "openai" &&
+  state.region === stored.region;
+
+type RebaseDecisionModelOptions = {
+  /** The decision model the edit started from. */
+  base: StoredDecisionModel | null;
+  state: DecisionModelState;
+  /** The decision model stored now. */
+  stored: StoredDecisionModel | null;
+};
+
+/**
+ * The member's edit of the decision model over the one stored now, field by
+ * field. A provider the member chose stands whole; an edit of a provider
+ * another admin replaced, or a removal of a model they changed, gives way to
+ * what is stored now.
+ */
+export const rebaseDecisionModel = ({
+  base,
+  state,
+  stored,
+}: RebaseDecisionModelOptions): DecisionModelState => {
+  switch (state.kind) {
+    case "untouched":
+      return state;
+    case "cleared":
+      return JSON.stringify(base) === JSON.stringify(stored)
+        ? state
+        : { kind: "untouched" };
+    case "set":
+      break;
+    default:
+      state satisfies never;
+      return panic("Unhandled decision model state");
+  }
+  if (stored === null) {
+    return state;
+  }
+  if (stored.provider !== state.provider) {
+    return base?.provider === state.provider ? { kind: "untouched" } : state;
+  }
+  const modelId = (before: string) =>
+    state.modelId === before ? stored.modelId : state.modelId;
+  if (state.provider === "typesafe" || stored.provider === "typesafe") {
+    return {
+      kind: "set",
+      provider: "typesafe",
+      apiKey: state.apiKey,
+      modelId: modelId(
+        base?.provider === "typesafe"
+          ? base.modelId
+          : DECISION_MODEL_CATALOG.typesafe.defaultModelId,
+      ),
+    };
+  }
+  return rebaseOpenAIDecisionModel({
+    before:
+      base?.provider === "openai"
+        ? base
+        : {
+            modelId: DECISION_MODEL_CATALOG.openai.defaultModelId,
+            region: "eu",
+          },
+    edit: state,
+    modelId,
+    stored,
+  });
+};
+
+type OpenAIDecisionModel = Extract<StoredDecisionModel, { provider: "openai" }>;
+
+type RebaseOpenAIDecisionModelOptions = {
+  before: Omit<OpenAIDecisionModel, "provider">;
+  edit: Extract<DecisionModelEdit, { provider: "openai" }>;
+  modelId: (before: string) => string;
+  stored: OpenAIDecisionModel;
+};
+
+/** A separate key belongs to the region it was entered for, as a provider's
+ *  key does to its address. */
+const rebaseOpenAIDecisionModel = ({
+  before,
+  edit,
+  modelId,
+  stored,
+}: RebaseOpenAIDecisionModelOptions): DecisionModelEdit => {
+  const merged = {
+    kind: "set",
+    provider: "openai",
+    modelId: modelId(before.modelId),
+    region: edit.region === before.region ? stored.region : edit.region,
+  } as const;
+  const keyTyped = edit.apiKey.trim().length > 0;
+  const sameKey = hasSameSavedKey(stored, before);
+  const hadOwnKey = before.apiKeyMasked !== undefined;
+  const hasOwnKey = stored.apiKeyMasked !== undefined;
+  // Turning to the shared key gives up only the separate key the member saw.
+  const reuses =
+    edit.keyMode === "reuse"
+      ? !hasOwnKey || sameKey
+      : hadOwnKey && !hasOwnKey && !keyTyped && edit.keyEntry !== "retype";
+  if (reuses) {
+    return { ...merged, apiKey: "", keyMode: "reuse" };
+  }
+  const retype = keyTyped
+    ? merged.region !== edit.region
+    : edit.keyEntry === "retype" ||
+      (hasOwnKey && !sameKey && merged.region !== stored.region);
+  return {
+    ...merged,
+    apiKey: keyTyped && !retype ? edit.apiKey : "",
+    keyMode: "override",
+    ...(retype ? { keyEntry: "retype" } : {}),
+  };
 };

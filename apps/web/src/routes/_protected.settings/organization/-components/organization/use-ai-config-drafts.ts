@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import {
   rebaseAIConfigDrafts,
+  rebaseDecisionModel,
   retainRoleOverridesForProviders,
 } from "@/components/ai-config-role-models.logic";
 import type {
@@ -87,6 +88,13 @@ export const useAIConfigDrafts = ({
     setProviders(rebased.providers);
     setSavedRoles(stored.roles);
     setRoleModels(rebased.roleModels);
+    setDecisionState(
+      rebaseDecisionModel({
+        base: storedDecision,
+        state: decisionState,
+        stored: stored.decision,
+      }),
+    );
     setStoredDecision(stored.decision);
   };
 
