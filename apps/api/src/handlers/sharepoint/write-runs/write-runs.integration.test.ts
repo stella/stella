@@ -18,6 +18,7 @@ import type { PgInsertValue } from "drizzle-orm/pg-core";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_WRITE_RUN_KIND,
+  SHAREPOINT_WRITE_RUN_LIMIT_MS,
   SHAREPOINT_WRITE_RUN_OUTCOME,
   SHAREPOINT_WRITE_RUN_STATUS,
 } from "@stll/api-contract/sharepoint";
@@ -38,17 +39,9 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import getSharepointWriteRun from "@/api/handlers/sharepoint/write-runs/get";
 import {
-  closeAbandonedSharepointWriteRuns,
-  deleteExpiredSharepointWriteRuns,
-  reconcileQueuedSharepointWriteRuns,
-  refuseUnstartedSharepointWriteRuns,
-  RUN_TIMEOUT_MS,
-} from "@/api/handlers/sharepoint/write-runs/run-queue";
-import {
-  processSharepointWriteRun,
-  processSharepointWriteRunJob,
   sharepointWriteRunActor,
-} from "@/api/handlers/sharepoint/write-runs/worker";
+  sharepointWriteRunQueue,
+} from "@/api/handlers/sharepoint/write-runs/run-queue";
 import { HttpStatusResponse } from "@/api/http/status";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -63,6 +56,7 @@ import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
@@ -177,6 +171,9 @@ const runningSince = (startedMinutes: number, beatMinutes: number) => ({
   startedAt: minutesAgo(startedMinutes),
   heartbeatAt: minutesAgo(beatMinutes),
 });
+
+const closeStuck = async () =>
+  await sharepointWriteRunQueue.reconcileStuck({ db: sweepDb() });
 
 const actorOf = (runId: SafeId<"sharepointWriteRun">) =>
   sharepointWriteRunActor(
@@ -310,7 +307,8 @@ describe("carrying out a write to SharePoint", () => {
     await withOutboundTestFetch(
       fetch,
       async () =>
-        await processSharepointWriteRun({
+        await sharepointWriteRunQueue.processRun({
+          admission: testModelAdmission(ids.orgA),
           actor: actorOf(runId),
           signal: new AbortController().signal,
           heartbeatIntervalMs: 5,
@@ -320,8 +318,7 @@ describe("carrying out a write to SharePoint", () => {
 
   test("a long upload keeps its run from the sweep", async () => {
     const runId = await seedRun();
-    const stale = async () =>
-      (await closeAbandonedSharepointWriteRuns(sweepDb())) > 0;
+    const stale = async () => (await closeStuck()) > 0;
 
     await carryOutWith(runId, async () => {
       await testDb
@@ -379,24 +376,31 @@ describe("carrying out a write to SharePoint", () => {
     const runId = await seedRun();
     const delayed: number[] = [];
 
-    const refusal = await processSharepointWriteRunJob({
-      actor: actorOf(runId),
-      job: {
-        moveToDelayed: async (timestamp) => {
-          delayed.push(timestamp);
-          await Promise.resolve();
+    const refusal = await sharepointWriteRunQueue
+      .processJob({
+        job: {
+          data: {
+            runId,
+            organizationId: ids.orgA,
+            workspaceId: ids.wsA1,
+            userId: ids.userA1,
+          },
+          moveToDelayed: async (timestamp) => {
+            delayed.push(timestamp);
+            await Promise.resolve();
+          },
         },
-      },
-      admission: async () =>
-        await Promise.resolve(
-          Result.err(
-            new ActionAdmissionError({
-              message: "Every background slot is taken",
-              reason: "busy",
-            }),
+        slot: async () =>
+          await Promise.resolve(
+            Result.err(
+              new ActionAdmissionError({
+                message: "Every background slot is taken",
+                reason: "busy",
+              }),
+            ),
           ),
-        ),
-    }).catch((error: unknown) => error);
+      })
+      .catch((error: unknown) => error);
 
     expect(refusal).toBeInstanceOf(DelayedError);
     expect(delayed).toHaveLength(1);
@@ -527,7 +531,7 @@ describe("runs no worker drives", () => {
       createdAt: minutesAgo(MINUTES_PER_HOUR - 1),
     });
 
-    expect(await refuseUnstartedSharepointWriteRuns(sweepDb())).toBe(1);
+    expect(await closeStuck()).toBe(1);
 
     expect(await readWriteRun(owner(), old)).toMatchObject({
       status: SHAREPOINT_WRITE_RUN_STATUS.refused,
@@ -542,7 +546,7 @@ describe("runs no worker drives", () => {
   test("a queued run whose member is gone is refused at once", async () => {
     const runId = await seedRun({ requestedBy: null });
 
-    expect(await refuseUnstartedSharepointWriteRuns(sweepDb())).toBe(1);
+    expect(await closeStuck()).toBe(1);
 
     expect(await readWriteRun(owner(), runId)).toMatchObject({
       status: SHAREPOINT_WRITE_RUN_STATUS.refused,
@@ -559,10 +563,10 @@ describe("runs no worker drives", () => {
     });
     const alive = await seedRun({
       entityId,
-      ...runningSince(RUN_TIMEOUT_MS / MS_PER_MINUTE, 1),
+      ...runningSince(SHAREPOINT_WRITE_RUN_LIMIT_MS.running / MS_PER_MINUTE, 1),
     });
 
-    expect(await closeAbandonedSharepointWriteRuns(sweepDb())).toBe(2);
+    expect(await closeStuck()).toBe(2);
 
     for (const dead of [silent, overdue]) {
       expect(await readWriteRun(owner(), dead)).toMatchObject({
@@ -580,7 +584,7 @@ describe("runs no worker drives", () => {
     await seedRun({ entityId, ...runningSince(5, 0) });
     const added: { runId: string; userId: string }[] = [];
 
-    await reconcileQueuedSharepointWriteRuns({
+    const swept = await sharepointWriteRunQueue.reconcileQueued({
       db: sweepDb(),
       queue: {
         getJob: async () => await Promise.resolve(null),
@@ -591,6 +595,7 @@ describe("runs no worker drives", () => {
       },
     });
 
+    expect(Result.isOk(swept)).toBe(true);
     expect(added).toEqual([{ runId: queued, userId: ids.userA1 }]);
   });
 });
@@ -610,7 +615,9 @@ test("ended runs are deleted after thirty days, and none that still goes on", as
     await seedRun({ entityId, createdAt: minutesAgo(31 * MINUTES_PER_DAY) }),
   ];
 
-  expect(await deleteExpiredSharepointWriteRuns(sweepDb())).toBe(1);
+  expect(await sharepointWriteRunQueue.deleteEnded?.({ db: sweepDb() })).toBe(
+    1,
+  );
 
   const left = await testDb
     .select({ id: sharepointWriteRuns.id })

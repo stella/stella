@@ -17,12 +17,13 @@ import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
 import { documentLinkView } from "@/api/handlers/sharepoint/links/link-view";
 import * as writeRunQueue from "@/api/handlers/sharepoint/write-runs/run-queue";
 import {
-  processSharepointWriteRun,
   sharepointWriteRunActor,
-} from "@/api/handlers/sharepoint/write-runs/worker";
+  sharepointWriteRunQueue,
+} from "@/api/handlers/sharepoint/write-runs/run-queue";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   applicationRoleDatabase,
   testTransaction,
@@ -64,7 +65,8 @@ export const carryOutWriteRun = async (
   runId: SafeId<"sharepointWriteRun">,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<void> => {
-  await processSharepointWriteRun({
+  await sharepointWriteRunQueue.processRun({
+    admission: testModelAdmission(owner.organizationId),
     actor: sharepointWriteRunActor(
       { ...owner, runId },
       applicationRoleDatabase(testDb),

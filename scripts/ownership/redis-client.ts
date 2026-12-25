@@ -146,11 +146,6 @@ export default {
           "Queue transport: worker owns its dedicated blocking connection.",
       },
       {
-        path: "apps/api/src/handlers/sharepoint/write-runs/worker.ts",
-        reason:
-          "Queue transport: worker owns its dedicated blocking connection.",
-      },
-      {
         path: "apps/api/src/lib/recording-transcription/run-queue.ts",
         reason:
           "Queue transport: worker owns its dedicated blocking connection.",

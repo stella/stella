@@ -3,7 +3,7 @@ import { rootDb } from "@/api/db/root";
 import { initDataExportWorker } from "@/api/handlers/data-exports/data-export-worker";
 import { initReportExportWorker } from "@/api/handlers/reports/report-export-queue";
 import { SHAREPOINT_LINKED_WRITE_GATE } from "@/api/handlers/sharepoint/sync/agent-write";
-import { initSharepointWriteRunWorker } from "@/api/handlers/sharepoint/write-runs/worker";
+import { initSharepointWriteRunWorker } from "@/api/handlers/sharepoint/write-runs/run-queue";
 import { initAccountDeletionCleanupWorker } from "@/api/lib/account-deletion-cleanup-queue";
 import { createAccountExportWorker } from "@/api/lib/account-export/queue";
 import { createBilingualRunWorker } from "@/api/lib/bilingual/run-queue";

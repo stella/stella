@@ -25,9 +25,9 @@ import {
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import {
-  processSharepointWriteRun,
   sharepointWriteRunActor,
-} from "@/api/handlers/sharepoint/write-runs/worker";
+  sharepointWriteRunQueue,
+} from "@/api/handlers/sharepoint/write-runs/run-queue";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
@@ -41,6 +41,7 @@ import {
 } from "@/api/tests/helpers/entity-workflow";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import { holdSharepointWriteHandoff } from "@/api/tests/helpers/sharepoint-write-run";
 import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
@@ -354,7 +355,8 @@ const seedSharepointDocument = async (
 
   /** Carries a started write out, as the queue's worker does. */
   const carryOut = async (runId: string) => {
-    await processSharepointWriteRun({
+    await sharepointWriteRunQueue.processRun({
+      admission: testModelAdmission(organizationId),
       actor: sharepointWriteRunActor(
         { runId, organizationId, workspaceId, userId },
         fixture.database,

@@ -36,7 +36,7 @@ export const MEMBER_RUN_QUEUES = [
   },
   {
     queue: "sharepoint-write-runs",
-    module: "apps/api/src/handlers/sharepoint/write-runs/worker.ts",
+    module: "apps/api/src/handlers/sharepoint/write-runs/run-queue.ts",
   },
   {
     queue: "skill-blind-tests",
@@ -261,7 +261,7 @@ export const QUEUE_AUTHORITY = {
   },
   "sharepoint-write-runs": {
     authority: "member-run",
-    worker: "apps/api/src/handlers/sharepoint/write-runs/worker.ts",
+    worker: "apps/api/src/handlers/sharepoint/write-runs/run-queue.ts",
     revocationTest:
       "apps/api/src/handlers/sharepoint/write-runs/write-runs.integration.test.ts",
     reason:
