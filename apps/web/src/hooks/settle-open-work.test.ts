@@ -4,6 +4,8 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { duringPageWork } from "@/lib/account/page-work";
+
 import {
   registerOpenWork,
   registerOpenWorkQuestion,
@@ -11,14 +13,15 @@ import {
 } from "./settle-open-work";
 
 const choice = fc.constantFrom("leave", "stay");
+const texts = { isUnsaved: fc.boolean(), isTypedInWait: fc.boolean() };
 const openWork = fc.oneof(
-  fc.record({ asks: fc.constant("itself"), choice }),
+  fc.record({ asks: fc.constant("itself"), ...texts, choice }),
   fc.record({
     asks: fc.constant("when-not-saved"),
-    isUnsaved: fc.boolean(),
+    ...texts,
     save: fc.constantFrom("stores all", "stores a part", "fails"),
   }),
-  fc.record({ asks: fc.constant("with-the-rest"), isUnsaved: fc.boolean() }),
+  fc.record({ asks: fc.constant("with-the-rest"), ...texts }),
 );
 
 test("the session changes once all open work is settled, and otherwise nothing is sent", async () => {
@@ -29,11 +32,21 @@ test("the session changes once all open work is settled, and otherwise nothing i
       choice,
       async (works, choiceForTheRest) => {
         const log: string[] = [];
+        const unsaved = new Set(
+          works.flatMap((work, index) => (work.isUnsaved ? [index] : [])),
+        );
+        const file = Promise.withResolvers<string>();
+        const preparing = duringPageWork(
+          "download",
+          async () => await file.promise,
+        );
         const close = works.map((work, index) => {
+          const isUnsaved = () => unsaved.has(index);
           switch (work.asks) {
             case "itself":
               return registerOpenWork({
                 asks: work.asks,
+                isUnsaved,
                 ask: async () => {
                   log.push(`ask ${index}`);
                   return await Promise.resolve(work.choice);
@@ -42,20 +55,20 @@ test("the session changes once all open work is settled, and otherwise nothing i
             case "when-not-saved":
               return registerOpenWork({
                 asks: work.asks,
-                isUnsaved: () => work.isUnsaved,
+                isUnsaved,
                 save: async () => {
                   log.push(`save ${index}`);
                   await Promise.resolve();
+                  if (work.save === "stores all") {
+                    unsaved.delete(index);
+                  }
                   return work.save === "fails"
                     ? panic("The save failed")
                     : work.save === "stores all";
                 },
               });
             case "with-the-rest":
-              return registerOpenWork({
-                asks: work.asks,
-                isUnsaved: () => work.isUnsaved,
-              });
+              return registerOpenWork({ asks: work.asks, isUnsaved });
             default:
               work satisfies never;
               return panic("Unhandled open work");
@@ -63,12 +76,25 @@ test("the session changes once all open work is settled, and otherwise nothing i
         });
         close.push(
           registerOpenWorkQuestion({
-            ask: async () => {
-              log.push("ask about the rest");
+            ask: async ({ isAtRisk, risk }) => {
+              if (!isAtRisk()) {
+                return "leave";
+              }
+              log.push(`ask about ${risk}`);
               return await Promise.resolve(choiceForTheRest);
             },
             prepare: () => undefined,
-            showWait: () => () => undefined,
+            showWait: ({ work: awaited }) => {
+              if (awaited === "download") {
+                for (const [index, work] of works.entries()) {
+                  if (work.isTypedInWait) {
+                    unsaved.add(index);
+                  }
+                }
+                file.resolve("prepared");
+              }
+              return () => undefined;
+            },
           }),
         );
 
@@ -79,15 +105,19 @@ test("the session changes once all open work is settled, and otherwise nothing i
         for (const closeOne of close) {
           closeOne();
         }
+        file.resolve("prepared");
+        await preparing;
 
         const expected: string[] = [];
         const numbered = works.map((work, index) => ({ work, index }));
         const stays = numbered.find(
-          ({ work }) => work.asks === "itself" && work.choice === "stay",
+          ({ work }) =>
+            work.asks === "itself" && work.isUnsaved && work.choice === "stay",
         );
         for (const { work, index } of numbered) {
           if (
             work.asks === "itself" &&
+            work.isUnsaved &&
             (stays === undefined || index <= stays.index)
           ) {
             expected.push(`ask ${index}`);
@@ -95,19 +125,24 @@ test("the session changes once all open work is settled, and otherwise nothing i
         }
         let isLeft = stays === undefined;
         if (isLeft) {
-          let isAnyLeftUnsaved = false;
+          let isAnyNotSaved = false;
+          let isAnyUnsaved = false;
           for (const { work, index } of numbered) {
-            if (work.asks === "itself" || !work.isUnsaved) {
-              continue;
-            }
-            if (work.asks === "when-not-saved") {
+            if (work.asks === "when-not-saved" && work.isUnsaved) {
               expected.push(`save ${index}`);
+              isAnyNotSaved ||= work.save !== "stores all";
             }
-            isAnyLeftUnsaved ||=
-              work.asks === "with-the-rest" || work.save !== "stores all";
+            // An editor that was left is not asked about once more.
+            isAnyUnsaved ||=
+              work.asks === "itself"
+                ? !work.isUnsaved && work.isTypedInWait
+                : work.isTypedInWait ||
+                  (work.asks === "with-the-rest" && work.isUnsaved);
           }
-          if (isAnyLeftUnsaved) {
-            expected.push("ask about the rest");
+          if (isAnyNotSaved || isAnyUnsaved) {
+            expected.push(
+              `ask about ${isAnyNotSaved ? "unfinished-work" : "unsaved-changes"}`,
+            );
             isLeft = choiceForTheRest === "leave";
           }
         }

@@ -133,11 +133,9 @@ test("the last words of a shared document are confirmed before the session chang
   expect(change).not.toHaveBeenCalled();
   expect(screen.queryByText(messages.common.unsavedLeaveConfirm)).toBeNull();
 
-  await act(async () => {
-    report(0);
-    await outcome;
-  });
+  act(() => report(0));
   expect(await outcome).toEqual({ type: "ran", result: "changed" });
+  expect(screen.queryByText(messages.common.unsavedLeaveConfirm)).toBeNull();
   await waitFor(() =>
     expect(screen.queryByText(messages.common.saving) === null).toBe(true),
   );

@@ -262,7 +262,7 @@ const HostedEditor = () => {
   useUnsavedWork({
     surface: "document-docx-editor",
     guard: "decide-navigation",
-    isDirty: true,
+    isDirty,
     onSessionChange: {
       type: "save",
       save: async () => {
@@ -329,11 +329,6 @@ for (const {
     isAsked: false,
   },
   {
-    name: "an editor that saves",
-    options: { ...SAVING, onSessionChange: saveThat(true) },
-    isAsked: false,
-  },
-  {
     name: "an editor that could not save",
     options: { ...SAVING, onSessionChange: saveThat(false) },
     isAsked: true,
@@ -369,6 +364,31 @@ for (const {
     expect(await outcome).toEqual({ type: "ran", result: "changed" });
   });
 }
+
+const SavingEditor = () => {
+  const [isDirty, setIsDirty] = useState(true);
+  useUnsavedWork({
+    ...SAVING,
+    isDirty,
+    onSessionChange: {
+      type: "save",
+      save: async () => {
+        setIsDirty(false);
+        return await Promise.resolve(true);
+      },
+    },
+  });
+  return null;
+};
+
+test("an editor that saves is not asked about before the session changes", async () => {
+  await renderPage(<SavingEditor />);
+
+  expect(await settleBeforeSessionChange(changeSession())).toEqual({
+    type: "ran",
+    result: "changed",
+  });
+});
 
 test("work a module holds beyond its editor is asked about until it is released", async () => {
   await renderPage(null);
@@ -524,7 +544,8 @@ test.each([
     const upload = duringPageWork("upload", async () => await file.promise, {
       isDone: (stored) => stored,
     });
-    const outcome = settleBeforeSessionChange(changeSession());
+    const change = changeSession();
+    const outcome = settleBeforeSessionChange(change);
     await screen.findByText(messages.common.uploading);
     expect(screen.queryByRole("button", { name: LEAVE })).toBeNull();
     await act(async () => {
@@ -533,10 +554,141 @@ test.each([
     });
 
     await screen.findByText(messages.session.unfinishedWork);
+    expect(change).not.toHaveBeenCalled();
     await press(answer);
     expect(await outcome).toEqual(expected);
+    expect(change).toHaveBeenCalledTimes(answer === LEAVE ? 1 : 0);
   },
 );
+
+/** An editor that is empty until the person types. */
+const EmptyEditor = ({
+  options,
+}: {
+  options: Parameters<typeof useUnsavedWork>[0];
+}) => {
+  const [text, setText] = useState("");
+  useUnsavedWork({ ...options, isDirty: text !== "" });
+  return (
+    <input
+      aria-label="note"
+      dir="ltr"
+      onChange={({ target }) => setText(target.value)}
+      value={text}
+    />
+  );
+};
+
+/** An editor the person opens, which holds text from then on. */
+const OpenedEditor = () => {
+  const [isOpen, setIsOpen] = useState(false);
+  return isOpen ? (
+    <Editor name="note" />
+  ) : (
+    <button onClick={() => setIsOpen(true)} type="button">
+      {messages.common.open}
+    </button>
+  );
+};
+
+const typeNote = () =>
+  fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
+    target: { value: "last word" },
+  });
+
+test.each([
+  {
+    name: "an editor with a dialog of its own",
+    editor: (
+      <EmptyEditor
+        options={{
+          surface: "playbook-editor",
+          guard: "confirm-navigation",
+          isDirty: false,
+        }}
+      />
+    ),
+    edit: typeNote,
+  },
+  {
+    name: "an editor that saves",
+    editor: (
+      <EmptyEditor options={{ ...SAVING, onSessionChange: saveThat(true) }} />
+    ),
+    edit: typeNote,
+  },
+  {
+    name: "a parked editor",
+    editor: <EmptyEditor options={{ ...PARKED, isDirty: false }} />,
+    edit: typeNote,
+  },
+  {
+    name: "an editor opened only then",
+    editor: <OpenedEditor />,
+    edit: () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: messages.common.open }),
+      ),
+  },
+])(
+  "text typed before the wait covers the page is asked about: $name",
+  async ({ editor, edit }) => {
+    await renderPage(editor);
+    const file = Promise.withResolvers<string>();
+    const upload = duringPageWork("upload", async () => await file.promise);
+    const change = changeSession();
+    const outcome = settleBeforeSessionChange(change);
+    await act(async () => await Promise.resolve());
+    expect(screen.queryByText(messages.common.uploading)).toBeNull();
+    edit();
+    await act(async () => {
+      file.resolve("sent");
+      await upload;
+    });
+
+    await screen.findByText(messages.common.unsavedLeaveConfirm);
+    expect(change).not.toHaveBeenCalled();
+    await press(STAY);
+    expect(await outcome).toEqual({ type: "stayed" });
+    expect(change).not.toHaveBeenCalled();
+    expect(textOf("note")).not.toBe("");
+  },
+);
+
+test("text typed before the wait covers the page is stored: a timed save", async () => {
+  const log: string[] = [];
+  const answer = Promise.withResolvers<boolean>();
+  await renderPage(
+    <Note
+      store={async (text) => {
+        log.push(`send ${text}`);
+        const stored = await answer.promise;
+        log.push("stored");
+        return stored;
+      }}
+    />,
+  );
+  const file = Promise.withResolvers<string>();
+  const upload = duringPageWork("upload", async () => await file.promise);
+  const outcome = settleBeforeSessionChange(async () => {
+    log.push("change");
+    return await Promise.resolve("changed");
+  });
+  await act(async () => await Promise.resolve());
+  expect(screen.queryByText(messages.common.uploading)).toBeNull();
+  typeNote();
+  await act(async () => {
+    file.resolve("sent");
+    await upload;
+  });
+  await waitFor(() => expect(log).toEqual(["send last word"]));
+
+  await act(async () => {
+    answer.resolve(true);
+    await outcome;
+  });
+  expect(log).toEqual(["send last word", "stored", "change"]);
+});
 
 test("a file that could not be prepared is not asked about", async () => {
   await renderPage(null);
