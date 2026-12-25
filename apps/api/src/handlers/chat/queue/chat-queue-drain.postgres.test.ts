@@ -43,7 +43,6 @@ import {
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
-import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import type { QueuedChatSend } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -901,6 +900,7 @@ if (!databaseUrl || !enabled) {
                 queuedMessageId: SafeId<"chatMessage">;
                 revision: number;
                 placement: { runTarget: ChatRunTarget };
+                onPlaceChanged?: (() => void) | undefined;
               };
             };
           }) => {
@@ -915,8 +915,9 @@ if (!databaseUrl || !enabled) {
                 .update(chatThreads)
                 .set(storedChatRunTarget(CODEX))
                 .where(eq(chatThreads.id, fixture.threadId));
+              queued.onPlaceChanged?.();
               return status(409, {
-                code: SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
+                code: CHAT_QUEUE_ERROR_CODE.notDue,
                 message: "moved",
               });
             }

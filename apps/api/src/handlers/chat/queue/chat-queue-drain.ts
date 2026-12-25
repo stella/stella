@@ -15,7 +15,6 @@ import {
   sweepComputerAwayThreads,
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
-import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -95,7 +94,6 @@ export const queueDispositionOfRefusal = (
   answer: unknown,
 ):
   | { type: "not-due" }
-  | { type: "place-changed" }
   | { type: "retry-later" }
   | { type: "hold-usage" }
   | { type: "hold-refused"; code: string } => {
@@ -107,9 +105,6 @@ export const queueDispositionOfRefusal = (
     typeof value.code === "string"
       ? value.code
       : undefined;
-  if (code === SERVER_STARTED_TURN_PLACE_CHANGED_CODE) {
-    return { type: "place-changed" };
-  }
   if (code === CHAT_QUEUE_ERROR_CODE.notDue) {
     return { type: "not-due" };
   }
@@ -431,6 +426,7 @@ const sendNextQueuedChatMessage = async ({
       refusalCode: CHAT_QUEUE_SEND_REFUSAL.refused,
     });
   }
+  let placeChanged = false;
   const context = {
     request,
     server: null,
@@ -451,6 +447,9 @@ const sendNextQueuedChatMessage = async ({
         queuedMessageId: head.id,
         revision: head.revision,
         placement: placed.value,
+        onPlaceChanged: () => {
+          placeChanged = true;
+        },
       },
     },
   } satisfies SendContext;
@@ -462,12 +461,13 @@ const sendNextQueuedChatMessage = async ({
     await delivered.body?.cancel();
     return { type: "started" };
   }
+  if (placeChanged) {
+    return { type: "place-changed" };
+  }
   const refusal = queueDispositionOfRefusal(answer);
   switch (refusal.type) {
     case "not-due":
       return { type: "not-due" };
-    case "place-changed":
-      return { type: "place-changed" };
     case "retry-later":
       return { type: "retry-later" };
     case "hold-usage":

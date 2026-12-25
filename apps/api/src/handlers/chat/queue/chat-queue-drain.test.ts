@@ -5,7 +5,6 @@ import {
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 
-import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import { queueDispositionOfRefusal } from "@/api/handlers/chat/queue/chat-queue-drain";
 import { status } from "@/api/http/status";
 
@@ -41,16 +40,5 @@ describe("a refused queued send", () => {
         status(409, { code: CHAT_QUEUE_ERROR_CODE.notDue, message: "later" }),
       ),
     ).toEqual({ type: "not-due" });
-  });
-
-  test("distinguishes a moved chat from a generic not-due refusal", () => {
-    expect(
-      queueDispositionOfRefusal(
-        status(409, {
-          code: SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
-          message: "moved",
-        }),
-      ),
-    ).toEqual({ type: "place-changed" });
   });
 });

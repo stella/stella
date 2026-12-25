@@ -19,7 +19,6 @@ import type {
 } from "@/api/db/root";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
-import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
 import type {
   LocalRunRoute,
@@ -150,10 +149,7 @@ export const limitResumeRefusalDisposition = (
     typeof value.code === "string"
       ? value.code
       : undefined;
-  if (
-    code === CHAT_QUEUE_ERROR_CODE.notDue ||
-    code === SERVER_STARTED_TURN_PLACE_CHANGED_CODE
-  ) {
+  if (code === CHAT_QUEUE_ERROR_CODE.notDue) {
     return { type: "not-due" };
   }
   if (statusCode !== undefined && TRANSIENT_SEND_STATUSES.has(statusCode)) {

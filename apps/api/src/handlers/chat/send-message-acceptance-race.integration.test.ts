@@ -38,7 +38,7 @@ import {
 import {
   CHAT_MEMBER_MESSAGE_PLACEMENT,
   persistAcceptedMessageWithClaim,
-  SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
+  ServerStartedTurnPlaceChangedError,
 } from "@/api/handlers/chat/chat-message-persistence";
 import { createChatTurnAcceptance } from "@/api/handlers/chat/chat-turn-persistence";
 import {
@@ -598,9 +598,9 @@ describe("queued message acceptance follows the chat's current place", () => {
       } else {
         expect(accepted.isErr()).toBe(true);
         if (accepted.isErr()) {
-          expect(
-            "code" in accepted.error ? accepted.error.code : undefined,
-          ).toBe(SERVER_STARTED_TURN_PLACE_CHANGED_CODE);
+          expect(ServerStartedTurnPlaceChangedError.is(accepted.error)).toBe(
+            true,
+          );
         }
         expect(remainingQueued.map(({ id }) => id)).toEqual([messageId]);
         expect(await storedThread(threadId)).toEqual([]);

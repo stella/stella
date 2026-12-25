@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -1560,7 +1560,10 @@ type AcceptedMessageClaim = ChatTurnWrites & {
 /** How accepting a message ended under the thread lock. */
 type AcceptedMessageClaimOutcome = Result<
   AcceptedMessageClaim,
-  HandlerError<404 | 409> | ChatCommandReplayedError | SafeDbError
+  | HandlerError<404 | 409>
+  | ChatCommandReplayedError
+  | ServerStartedTurnPlaceChangedError
+  | SafeDbError
 >;
 
 const CHAT_TURN_REFUSAL_MESSAGE = {
@@ -1599,11 +1602,12 @@ const MEMBER_MESSAGE_REFUSAL = {
 >;
 
 /**
- * Internal refusal code when a server-started turn's thread moved to a
- * different run target between preparation and lock-time acceptance.
+ * Lock-time acceptance found that the thread moved to a different run target
+ * since a server-started turn was prepared.
  */
-export const SERVER_STARTED_TURN_PLACE_CHANGED_CODE =
-  "server_started_turn_place_changed" as const;
+export class ServerStartedTurnPlaceChangedError extends TaggedError(
+  "ServerStartedTurnPlaceChangedError",
+)<{ readonly message: string }> {}
 
 /** What a server-started turn names is no longer the server's to send. */
 const serverStartedTurnNotDue = (): HandlerError<409> =>
@@ -1611,14 +1615,6 @@ const serverStartedTurnNotDue = (): HandlerError<409> =>
     status: 409,
     code: CHAT_QUEUE_ERROR_CODE.notDue,
     message: "The turn the server would start is no longer due",
-  });
-
-/** The thread moved to a different place since the server-started turn was prepared. */
-const serverStartedTurnPlaceChanged = (): HandlerError<409> =>
-  new HandlerError({
-    status: 409,
-    code: SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
-    message: "The chat moved to a different place before the turn was accepted",
   });
 
 /**
@@ -1697,7 +1693,10 @@ export const persistAcceptedMessageWithClaim = async ({
 }: PersistAcceptedMessageWithClaimProps): Promise<
   Result<
     AcceptedMessageClaim,
-    HandlerError | ChatCommandReplayedError | SafeDbError
+    | HandlerError
+    | ChatCommandReplayedError
+    | ServerStartedTurnPlaceChangedError
+    | SafeDbError
   >
 > => {
   const result = await withChatRunPings(
@@ -1799,7 +1798,12 @@ export const persistAcceptedMessageWithClaim = async ({
               chatRunTargetOf(lockedThread),
             )
           ) {
-            return Result.err(serverStartedTurnPlaceChanged());
+            return Result.err(
+              new ServerStartedTurnPlaceChangedError({
+                message:
+                  "The chat moved to a different place before the turn was accepted",
+              }),
+            );
           }
         }
         const taken = await takeTurnSourceOnTx({

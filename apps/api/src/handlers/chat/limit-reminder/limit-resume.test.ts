@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 
-import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import {
   limitResumeRefusalDisposition,
   limitResumeRouteDisposition,
@@ -83,14 +82,6 @@ describe("a refused resend after a usage limit", () => {
     expect(
       limitResumeRefusalDisposition(
         status(409, { code: CHAT_QUEUE_ERROR_CODE.notDue, message: "later" }),
-      ),
-    ).toEqual({ type: "not-due" });
-    expect(
-      limitResumeRefusalDisposition(
-        status(409, {
-          code: SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
-          message: "moved",
-        }),
       ),
     ).toEqual({ type: "not-due" });
   });

@@ -287,9 +287,10 @@ export const admitMemberMessageOnTx = async ({
   tx: Transaction;
 }): Promise<MemberMessageAdmission> => {
   // One statement on the send path: the waiting turn is read once, the hold
-  // is released only when no turn waits, and a queue the statement did not
-  // release was not held.
-  // audit: skip — releasing a hold changes no stored content; the message it admits is audited in this transaction
+  // is released only when no turn waits, any queued copy with the same
+  // message id is removed when a held queue is released, and a queue the
+  // statement did not release was not held.
+  // audit: skip — releasing a hold and clearing a same-id queued copy changes no stored content; the admitted message is audited in this transaction
   const row = executedRows(
     await tx.execute(sql`
       WITH awaiting AS (
@@ -303,6 +304,12 @@ export const admitMemberMessageOnTx = async ({
         WHERE ${chatQueueHolds.threadId} = ${threadId}
           AND NOT (SELECT yes FROM awaiting)
         RETURNING ${chatQueueHolds.threadId}
+      ), superseded AS (
+        DELETE FROM ${chatQueuedMessages}
+        WHERE ${chatQueuedMessages.threadId} = ${threadId}
+          AND ${chatQueuedMessages.id} = ${messageId ?? null}::uuid
+          AND EXISTS (SELECT 1 FROM released)
+        RETURNING ${chatQueuedMessages.position} AS position
       )
       SELECT
         (SELECT yes FROM awaiting) AS awaiting,
@@ -310,7 +317,8 @@ export const admitMemberMessageOnTx = async ({
         EXISTS (
           SELECT 1 FROM ${chatQueuedMessages}
           WHERE ${chatQueuedMessages.threadId} = ${threadId}
-        ) AS queued
+        ) AS queued,
+        (SELECT position FROM superseded LIMIT 1) AS removed_position
     `),
   ).at(0);
   if (!isRecord(row)) {
@@ -322,20 +330,12 @@ export const admitMemberMessageOnTx = async ({
   if (row["queued"] === true && row["released"] !== true) {
     return "queued-ahead";
   }
-  if (messageId !== undefined && row["queued"] === true) {
-    // audit: skip — the direct send storing this message id in this transaction supersedes its queued copy
-    const [removed] = await tx
-      .delete(chatQueuedMessages)
-      .where(
-        and(
-          eq(chatQueuedMessages.id, messageId),
-          eq(chatQueuedMessages.threadId, threadId),
-        ),
-      )
-      .returning({ position: chatQueuedMessages.position });
-    if (removed !== undefined) {
-      await closePositionGapOnTx({ position: removed.position, threadId, tx });
-    }
+  if (typeof row["removed_position"] === "number") {
+    await closePositionGapOnTx({
+      position: row["removed_position"],
+      threadId,
+      tx,
+    });
   }
   return "admitted";
 };
