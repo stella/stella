@@ -45,15 +45,15 @@ import {
   writeDriveItemVersion,
 } from "@/api/handlers/sharepoint/store-drive-item";
 import { sameContentTag } from "@/api/handlers/sharepoint/sync/link-observation";
-import {
-  LINK_REVISION_COLUMNS,
-  type LinkRevision,
-  readWrittenRevision,
-} from "@/api/handlers/sharepoint/sync/link-revision";
 import { isPushInFlight } from "@/api/handlers/sharepoint/sync/push-link";
 import { recordPulledOver } from "@/api/handlers/sharepoint/sync/sync-conflicts";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  LINK_REVISION_COLUMNS,
+  type LinkRevision,
+  readWrittenRevision,
+} from "@/api/lib/db/sharepoint-link-revision";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import {

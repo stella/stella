@@ -20,17 +20,17 @@ import {
   type LinkCheckResults,
   type LinkCheckTally,
 } from "@/api/handlers/sharepoint/sync/check-links";
-import {
-  LINK_REVISION_COLUMNS,
-  type LinkRevision,
-  linksAtRevisions,
-} from "@/api/handlers/sharepoint/sync/link-revision";
 import type { AuditExecutionContext } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   withAggregateTransaction,
   withSkipLockedBatch,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  LINK_REVISION_COLUMNS,
+  type LinkRevision,
+  linksAtRevisions,
+} from "@/api/lib/db/sharepoint-link-revision";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";

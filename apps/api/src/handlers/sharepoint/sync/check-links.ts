@@ -26,12 +26,6 @@ import {
   observeLink,
 } from "@/api/handlers/sharepoint/sync/link-observation";
 import {
-  LINK_REVISION_COLUMNS,
-  type LinkRevision,
-  linksAtRevisions,
-  readWrittenRevision,
-} from "@/api/handlers/sharepoint/sync/link-revision";
-import {
   PULL_OUTCOME,
   type PullableLink,
   pullLink,
@@ -57,6 +51,12 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
+import {
+  LINK_REVISION_COLUMNS,
+  type LinkRevision,
+  linksAtRevisions,
+  readWrittenRevision,
+} from "@/api/lib/db/sharepoint-link-revision";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
