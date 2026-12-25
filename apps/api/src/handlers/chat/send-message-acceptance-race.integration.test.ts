@@ -911,10 +911,9 @@ describe("queued message acceptance follows the chat's current place", () => {
         text: "Queued question",
         threadId,
       });
-      baseCtx.session = {
-        ...baseCtx.session,
+      Object.assign(baseCtx.session, {
         serverStartedTurn: {
-          type: "queue",
+          type: "queue" as const,
           queuedMessageId: queuedId,
           revision: 0,
           placement: placed.value,
@@ -922,7 +921,7 @@ describe("queued message acceptance follows the chat's current place", () => {
             placeChangedCalls += 1;
           },
         },
-      };
+      });
       const refused = await harness.send(baseCtx);
       expect(placeChangedCalls).toBe(1);
       expect(refused).toMatchObject({
