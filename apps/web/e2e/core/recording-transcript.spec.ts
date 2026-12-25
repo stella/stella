@@ -160,19 +160,26 @@ test(
     await page.goto(`/chat/workspaces/${matter.id}/new`, {
       waitUntil: "domcontentloaded",
     });
-    await page
+    // The open transcript keeps its own message field beside the matter's.
+    const message = page.getByRole("textbox", {
+      name: /^Type your question here/u,
+    });
+    const composer = page
+      .locator('[data-slot="composer-frame"]')
+      .filter({ has: message });
+    await composer
       .getByRole("button", { exact: true, name: "Dictate" })
       .click(ready);
     await expect.poll(microphone.heardAll, ready).toBe(true);
-    await page
+    await composer
       .getByRole("button", { exact: true, name: "Done dictating" })
       .click(ready);
     const dictated = spokenTones(900, 300);
-    await expect(
-      page.locator('[role="textbox"][contenteditable="true"]'),
-      "everything said is in the message",
-    ).toHaveText(dictated, ready);
-    await page.getByRole("button", { name: "Send message" }).click(ready);
+    await expect(message, "everything said is in the message").toHaveText(
+      dictated,
+      ready,
+    );
+    await composer.getByRole("button", { name: "Send message" }).click(ready);
     await expect(page).toHaveURL(THREAD_ROUTE, ready);
     const thread = new URL(page.url()).pathname;
     await expectSavedTextTurns(request, thread, [dictated]);
