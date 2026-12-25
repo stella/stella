@@ -13,6 +13,7 @@ import { Queue } from "bullmq";
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -68,14 +69,28 @@ import {
   getRlsFixture,
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: one test takes a matter larger than one queue batch to its end.
 setDefaultTimeout(180_000);
 
-const { testDb, ids } = await getRlsFixture();
-const database = applicationRoleDatabase(testDb);
-const extractionRuns = createExtractionRunStore(executeRowsDatabase(testDb));
-const matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 };
+let testDb: TestDatabase;
+let ids: TestIds;
+let database: ReturnType<typeof applicationRoleDatabase>;
+let extractionRuns: ReturnType<typeof createExtractionRunStore>;
+let matter: Pick<
+  Parameters<typeof createRootRunActor>[0],
+  "organizationId" | "workspaceId"
+>;
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+  database = applicationRoleDatabase(testDb);
+  extractionRuns = createExtractionRunStore(executeRowsDatabase(testDb));
+  matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 };
+});
+
 const propertyId = createSafeId<"property">();
 const createRootRunActor = rootScopedDb.createRootRunActor;
 

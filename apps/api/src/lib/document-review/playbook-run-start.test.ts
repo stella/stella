@@ -113,8 +113,9 @@ describe("classifying a playbook run's workflow start", () => {
         setRequestId: async () => undefined,
         extendPlanningLease: async () => undefined,
         initializeCompletion: async () => undefined,
-        clear: async (workspaceId: string) => {
+        endRun: async ({ workspaceId }: { workspaceId: string }) => {
           cleared.push(workspaceId);
+          return true;
         },
       }),
       extractionRunStore: {
