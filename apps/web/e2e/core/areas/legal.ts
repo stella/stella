@@ -94,7 +94,8 @@ export const legalArea = {
       "research-answers",
       "matter-links",
     ],
-    [tags.documentCode]: ["reference-copy", "navigation", "document-code"],
+    // The reader opens the code in a browser of their own.
+    [tags.documentCode]: ["reference-copy", "sign-in-by-code", "document-code"],
     [tags.guidanceReader]: [
       "sign-in-by-code",
       "navigation",
