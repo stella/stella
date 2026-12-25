@@ -8,7 +8,7 @@ import {
   PRIMARY_MARKETING_LOCALE,
 } from "@stll/playwright-tools/marketing-locales";
 
-import { apiDownloadFileField, apiGet } from "../helpers/api";
+import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { buildLetterheadDocx } from "../helpers/letterhead";
 import { readOrganizations } from "../helpers/organization";
@@ -33,6 +33,12 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const matter = await createTestWorkspace(request, "Lease of the mill");
     const letterheadFile = await buildLetterheadDocx(LETTERHEAD_MARKER);
+    // A matter without files offers only the upload, not the Add menu.
+    await apiUploadDocx(request, matter.id, matter.filePropertyId, {
+      name: "Survey of the mill.docx",
+      mimeType: DOCX_MIME_TYPE,
+      buffer: await buildLetterheadDocx("Survey of the mill"),
+    });
     const handleSeenBy = async (api: typeof request) =>
       (await readOrganizations(api)).find(
         ({ id }) => id === ownOrganization.organizationId,
