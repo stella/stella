@@ -8,6 +8,10 @@ import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-ru
 import { filterPlaybooksByPresentLabels } from "@/api/lib/workflow/route-playbooks";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import {
+  allowExtractionStart,
+  refuseExtractionStart,
+} from "@/api/tests/helpers/extraction-start-authority";
+import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
@@ -17,9 +21,11 @@ const loadLatestApprovedVersionsMock = mock();
 const openPlaybookRunMock = mock();
 const resolveApplicablePlaybooksMock = mock();
 const startWorkflowMock = mock();
+const authorizeExtractionStartMock = mock(allowExtractionStart);
 
 const { createAutoRunPlaybooks } = await import("./run");
 const autoRunPlaybooks = createAutoRunPlaybooks({
+  authorizeExtractionStart: authorizeExtractionStartMock,
   loadLatestApprovedVersions: loadLatestApprovedVersionsMock,
   openPlaybookRun: openPlaybookRunMock,
   resolveApplicablePlaybooks: resolveApplicablePlaybooksMock,
@@ -89,10 +95,20 @@ describe("auto-run playbooks handler", () => {
       },
     ]);
     startWorkflowMock.mockReset();
+    authorizeExtractionStartMock.mockReset();
+    authorizeExtractionStartMock.mockImplementation(allowExtractionStart);
   });
 
   afterAll(() => {
     mock.restore();
+  });
+
+  test("a person who may not start an extraction opens no column", async () => {
+    authorizeExtractionStartMock.mockImplementation(refuseExtractionStart);
+
+    expect(await runAutoRun()).toMatchObject({ code: 403 });
+    expect(openPlaybookRunMock).not.toHaveBeenCalled();
+    expect(startWorkflowMock).not.toHaveBeenCalled();
   });
 
   test("a failed enqueue is answered as a failure, not as a batch of opened runs", async () => {

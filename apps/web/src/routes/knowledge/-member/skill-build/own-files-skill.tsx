@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   List,
   ListGroup,
@@ -144,9 +145,9 @@ export const OwnFilesSkill = ({
     <>
       <div className="border-b px-6 py-4">
         <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
-          <h1 className="text-foreground flex-1 text-xl font-semibold tracking-tight">
+          <Heading className="flex-1" level={1} variant="title">
             {t("knowledge.agentSkills.newSkill")}
-          </h1>
+          </Heading>
           <p className="text-muted-foreground text-sm">
             {tNew("privateDraft")}
           </p>

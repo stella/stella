@@ -6,6 +6,7 @@ import {
   FaceLabelPending,
   SwitchFace,
 } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 
 import { PendingText } from "@/components/pending-text";
 import {
@@ -76,12 +77,12 @@ const ChannelGridPending = () => (
 // This browser's section, as the rows section it waits for draws it.
 const BrowserSectionPending = () => (
   <section aria-hidden="true" className="flex min-w-0 flex-col gap-2">
-    <h2 className="text-sm font-semibold">
+    <Heading level={2} variant="label">
       <PendingText
         barClassName="w-24"
         id="notifications.preferences.thisBrowser"
       />
-    </h2>
+    </Heading>
     <ul className={SURFACE_CLASS}>
       <li className="flex min-h-14 items-center gap-3 px-4 py-3">
         <span className="flex min-w-0 flex-1 flex-col gap-1">

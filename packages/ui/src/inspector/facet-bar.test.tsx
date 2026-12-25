@@ -71,12 +71,12 @@ describe("InspectorFacetBar", () => {
       />,
     );
 
-    expect(classesOf(buttonFor(markup, "Beta"))).toContain("bg-foreground");
+    expect(classesOf(buttonFor(markup, "Beta"))).toContain("bg-background");
     expect(classesOf(buttonFor(markup, "Alpha"))).not.toContain(
-      "bg-foreground",
+      "bg-background",
     );
     expect(classesOf(buttonFor(markup, "Gamma"))).not.toContain(
-      "bg-foreground",
+      "bg-background",
     );
     expect(buttonFor(markup, "Beta")).toContain('data-facet-value="beta"');
   });

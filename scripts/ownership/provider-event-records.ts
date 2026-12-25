@@ -46,11 +46,6 @@ export default {
           "Schema export or full-schema test introspection; no production receipt writer.",
       },
       {
-        path: "apps/api/src/lib/workflow/straggler-catchup.db.test.ts",
-        reason:
-          "Schema export or full-schema test introspection; no production receipt writer.",
-      },
-      {
         path: "apps/api/src/lib/entity-filters.differential.test.ts",
         reason:
           "Schema export or full-schema test introspection; no production receipt writer.",

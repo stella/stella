@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { InputFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { SearchIcon } from "@stll/ui/icons";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -206,12 +207,12 @@ export const MembersShell = ({
       title={<PendingText id="common.members" barClassName="w-20" />}
     />
     <section className="flex flex-col gap-2">
-      <h2 className="text-muted-foreground px-1 text-xs font-medium tracking-wide uppercase">
+      <Heading className="mx-1" level={2} tone="muted" variant="note">
         <PendingText
           id="settings.organization.activeMembers"
           barClassName="w-24"
         />
-      </h2>
+      </Heading>
       <SettingsSection>
         <SettingsPanel inset="flush">
           {toolbar}

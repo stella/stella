@@ -62,7 +62,8 @@ testRlsWriteWorkflow(
           code: 400,
           response: { message: "Snooze time must be in the future" },
         },
-        retry: input("lawyer"),
+        retry: () => input("lawyer"),
+        replay: "stored-response",
         success: inbox.answer(snoozed),
         after,
       });

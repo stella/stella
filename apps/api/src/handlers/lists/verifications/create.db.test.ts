@@ -45,6 +45,7 @@ import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import * as runQueue from "@/api/lib/lists/verification/run-queue";
 import { listRunSummaries } from "@/api/lib/lists/verification/run-summary";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
@@ -419,11 +420,13 @@ describe("a verification whose job was not queued", () => {
     const enqueue = spyOn(
       runQueue,
       "enqueueListVerificationRun",
-    ).mockImplementation(async ({ runId }) => {
-      runIds.push(runId);
-      await meanwhile(runId);
-      throw new TypeError("The queue did not answer");
-    });
+    ).mockImplementation(
+      committedEnqueue("enqueueListVerificationRun", async ({ runId }) => {
+        runIds.push(runId);
+        await meanwhile(runId);
+        throw new TypeError("The queue did not answer");
+      }),
+    );
     const request = new Request("https://example.test/lists/verifications");
     const before = await readBudget();
     let result: unknown;

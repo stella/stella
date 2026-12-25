@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { RotateCwIcon, SmartphoneIcon } from "../icons";
 import { cn } from "../lib/utils";
+import { Heading } from "./heading";
 
 /*
  * The orientation gate's layout, shared by `OrientationGate`
@@ -66,7 +67,9 @@ export const OrientationGateFrame = ({
       >
         <RotateToLandscapeGlyph />
         <div className="max-w-72 space-y-1">
-          <h2 className="text-sm font-medium text-balance">{title}</h2>
+          <Heading level={2} variant="label">
+            {title}
+          </Heading>
           <p className="text-muted-foreground text-sm text-pretty">
             {description}
           </p>

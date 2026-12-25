@@ -1,4 +1,6 @@
 import { panic, Result } from "better-result";
+import type { UnhandledException } from "better-result";
+import type * as v from "valibot";
 
 import {
   SIGNAL_KIND,
@@ -6,6 +8,7 @@ import {
   SUGGESTION_KIND,
 } from "@stll/api-contract/signals";
 import type { SignalKind, SignalSuggestion } from "@stll/api-contract/signals";
+import type { WorkspaceStatus } from "@stll/api-contract/workspace-status";
 
 import { resultTx } from "@/api/db/safe-db";
 import type {
@@ -23,6 +26,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -37,12 +41,15 @@ import {
 } from "@/api/lib/search/projection-repair-flush";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
+import { loadResolvableSignal } from "@/api/lib/signals/replay-authorization";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // A repeated request, sent after a lost reply, gets the stored answer.
+  idempotency: { type: "replay" },
   description:
     "Accept an inbox signal by taking one of its suggestions. Task and " +
     "deadline suggestions are created here; for the others the client " +
@@ -58,6 +65,72 @@ const config = {
   params: signalParamsSchema,
   body: acceptBodySchema,
 } satisfies HandlerConfig;
+
+type AcceptBody = v.InferOutput<typeof acceptBodySchema>;
+
+const offeredSuggestion = (
+  suggestions: readonly SignalSuggestion[],
+  { suggestionKind }: AcceptBody,
+): SignalSuggestion | undefined =>
+  suggestions.find(({ kind }) => kind === suggestionKind);
+
+/** The matter an acceptance writes to or reports; null when it names none. */
+const targetMatterOf = (
+  suggestion: SignalSuggestion,
+  { result }: AcceptBody,
+): SafeId<"workspace"> | null => {
+  switch (suggestion.kind) {
+    case SUGGESTION_KIND.CREATE_TASK:
+    case SUGGESTION_KIND.CREATE_DEADLINE:
+      return brandPersistedWorkspaceId(suggestion.workspaceId);
+    case SUGGESTION_KIND.PROMOTE_TO_WORKSPACE:
+      return result?.workspaceId ?? null;
+    case SUGGESTION_KIND.ASSIGN:
+    case SUGGESTION_KIND.OPEN_CHAT:
+      return null;
+    default: {
+      suggestion satisfies never;
+      return panic(`Unhandled suggestion: ${String(suggestion)}`);
+    }
+  }
+};
+
+type CheckTargetMatterOptions = {
+  getWorkspaceAccess: (
+    workspaceId: SafeId<"workspace">,
+  ) => Promise<{ status: WorkspaceStatus } | null>;
+  suggestion: SignalSuggestion;
+  body: AcceptBody;
+};
+
+/** A first request and its replay both need the matter the answer names. */
+const checkTargetMatter = async ({
+  getWorkspaceAccess,
+  suggestion,
+  body,
+}: CheckTargetMatterOptions): Promise<
+  Result<undefined, HandlerError<404> | UnhandledException>
+> => {
+  const workspaceId = targetMatterOf(suggestion, body);
+  if (workspaceId === null) {
+    return Result.ok(undefined);
+  }
+  const access = await Result.tryPromise(
+    async () => await getWorkspaceAccess(workspaceId),
+  );
+  if (access.isErr()) {
+    return Result.err(access.error);
+  }
+  return access.value !== null
+    ? Result.ok(undefined)
+    : Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Matter not found",
+        }),
+      );
+};
 
 const toDateOnly = (iso: string): string => iso.slice(0, 10);
 
@@ -108,10 +181,7 @@ export const createAcceptSignal = (
         signalId: params.signalId,
       });
 
-      const suggestion: SignalSuggestion | undefined =
-        existing.suggestions.find(
-          (candidate) => candidate.kind === body.suggestionKind,
-        );
+      const suggestion = offeredSuggestion(existing.suggestions, body);
       if (!suggestion) {
         return Result.err(
           new HandlerError({
@@ -121,22 +191,16 @@ export const createAcceptSignal = (
         );
       }
 
+      yield* Result.await(
+        checkTargetMatter({ getWorkspaceAccess, suggestion, body }),
+      );
+
       let acceptedResult: SignalAcceptedResult;
 
       switch (suggestion.kind) {
         case SUGGESTION_KIND.CREATE_TASK:
         case SUGGESTION_KIND.CREATE_DEADLINE: {
           const workspaceId = brandPersistedWorkspaceId(suggestion.workspaceId);
-          const access = yield* Result.await(
-            Result.tryPromise(
-              async () => await getWorkspaceAccess(workspaceId),
-            ),
-          );
-          if (!access) {
-            return Result.err(
-              new HandlerError({ status: 404, message: "Matter not found" }),
-            );
-          }
           const isDeadline =
             suggestion.kind === SUGGESTION_KIND.CREATE_DEADLINE;
           const taskFeatures = dependencies.taskFeatures();
@@ -262,16 +326,6 @@ export const createAcceptSignal = (
               }),
             );
           }
-          const access = yield* Result.await(
-            Result.tryPromise(
-              async () => await getWorkspaceAccess(reported.workspaceId),
-            ),
-          );
-          if (!access) {
-            return Result.err(
-              new HandlerError({ status: 404, message: "Matter not found" }),
-            );
-          }
           acceptedResult = {
             suggestionKind: suggestion.kind,
             result: { type: "workspace", workspaceId: reported.workspaceId },
@@ -344,6 +398,20 @@ export const createAcceptSignal = (
         signalId: params.signalId,
       });
       return Result.ok(serializeSignal(row));
+    },
+    {
+      authorize: async (context) => {
+        const signal = await loadResolvableSignal(context);
+        if (signal.isErr()) {
+          return Result.err(signal.error);
+        }
+        const { body, getWorkspaceAccess } = context;
+        const suggestion = offeredSuggestion(signal.value.suggestions, body);
+        // The handler refuses a suggestion that the signal does not offer.
+        return suggestion === undefined
+          ? Result.ok(undefined)
+          : await checkTargetMatter({ getWorkspaceAccess, suggestion, body });
+      },
     },
   );
 

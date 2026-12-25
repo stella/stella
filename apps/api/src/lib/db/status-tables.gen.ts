@@ -714,6 +714,7 @@ export const ENUM_COLUMNS = {
   usage_policies: ["billing_interval", "kind", "price_basis", "visibility"],
   user: ["locale", "reader_answer_language"],
   user_professional_use_acceptances: ["source"],
+  waiting_extraction_starts: ["service_tier"],
   work_obligation_events: ["entity_feature_gate", "type"],
   work_obligations: ["entity_feature_gate", "source_type", "type"],
   workspace_contacts: ["role"],

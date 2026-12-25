@@ -411,6 +411,8 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("e2e-proven-presence.fixture.ts", [
     "e2e-proven-presence/no-absence-before-render",
     "e2e-proven-presence/no-assertion-behind-visibility",
+    "e2e-proven-presence/no-unnamed-refusal",
+    "e2e-proven-presence/no-empty-list-pass",
   ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
@@ -546,6 +548,7 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("calendar-day.fixture.ts", [
     "calendar-day/no-utc-user-day",
     "calendar-day/no-viewer-day-comparison",
+    "calendar-day/no-local-day-format",
   ]),
   ...["calendar-day.fixture.legacy.ts", "calendar-day.fixture.stale.ts"].map(
     (file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"]),
@@ -2627,6 +2630,7 @@ const config = {
     "./.oxlint-plugins/no-centered-scroll-column.ts",
     "./.oxlint-plugins/touch-target-owner.ts",
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
+    "./.oxlint-plugins/heading-owner.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -3068,6 +3072,15 @@ const config = {
       rules: {
         "e2e-proven-presence/no-absence-before-render": "error",
         "e2e-proven-presence/no-assertion-behind-visibility": "error",
+      },
+    },
+    {
+      // Any failed answer passes `ok()` false or a status of at least 400, a
+      // broken server's too; journeys name the refusal they expect.
+      files: ["apps/web/e2e/core/**/*.ts"],
+      rules: {
+        "e2e-proven-presence/no-unnamed-refusal": "error",
+        "e2e-proven-presence/no-empty-list-pass": "error",
       },
     },
     {
@@ -4599,6 +4612,18 @@ const config = {
       },
     },
     {
+      // A stored day has no time zone and is never shown in the reader's.
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+      ],
+      excludeFiles: ["apps/*/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "calendar-day/no-local-day-format": "error",
+      },
+    },
+    {
       // Ingestion adapters and parsers read publisher calendars, whose dates
       // are the source's own days rather than a user's; tests build fixtures
       // on fixed UTC days.
@@ -5000,6 +5025,28 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
       rules: {
         "responsive-grid-base-columns/responsive-grid-base-columns": "error",
+      },
+    },
+    {
+      // A heading's size and weight come from Heading (@stll/ui/heading).
+      // Documents, legal readers and email set their own text.
+      files: [
+        ...DESIGN_SYSTEM_CONSUMER_FILES,
+        ".oxlint-plugins/__fixtures__/heading-owner.fixture.tsx",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        // The claim beside sign-in, set larger than any screen's title.
+        "apps/web/src/routes/-auth-frame.pending.tsx",
+        "apps/web/src/components/inspector/email-html-viewer.tsx",
+        "apps/web/src/components/legal-reader/**",
+        "apps/web/src/features/case-law/**",
+        "apps/web/src/features/statutes/**",
+        "packages/decision-reader/**",
+        "packages/markdown-editor/**",
+      ],
+      rules: {
+        "heading-owner/heading-owner": "error",
       },
     },
     {

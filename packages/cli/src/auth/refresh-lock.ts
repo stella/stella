@@ -29,13 +29,15 @@ export const credentialLockPath = (
 export const acquireRefreshLock = async (
   configDir: string,
   credential?: Pick<StoredCredential, "serverUrl" | "orgId">,
+  /** How long to wait for another owner; shorter only in tests. */
+  waitMs: number = LOCK_WAIT_MS,
 ): Promise<Result<() => Promise<void>, TokenRefreshError>> => {
   const lockPath = credentialLockPath(configDir, credential);
   const lockLabel =
     credential === undefined
       ? "credential store lock"
       : "credential refresh lock";
-  const deadline = performance.now() + LOCK_WAIT_MS;
+  const deadline = performance.now() + waitMs;
   while (true) {
     const opened = await Result.tryPromise({
       try: async () => await open(lockPath, "wx", 0o600),

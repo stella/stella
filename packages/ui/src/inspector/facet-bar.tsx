@@ -2,6 +2,10 @@ import { useRef } from "react";
 
 import { Button } from "../components/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
+import {
+  TABS_LIST_BASE_CLASS,
+  TABS_LIST_DEFAULT_CLASS,
+} from "../components/tabs-classes";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
 import { useExternalSyncEffect } from "../effects/effects";
 import {
@@ -101,7 +105,7 @@ export const InspectorFacetBar = <F extends string>({
   return (
     <div
       className={cn(
-        "bg-background/85 supports-[backdrop-filter]:bg-background/65 sticky top-0 z-10 flex shrink-0 items-center overflow-hidden border-b px-1.5 backdrop-blur",
+        "bg-background sticky top-0 z-10 flex shrink-0 items-center overflow-hidden border-b px-2",
         TOOLBAR_ROW_HEIGHT,
       )}
       data-active-facet={facet}
@@ -110,13 +114,22 @@ export const InspectorFacetBar = <F extends string>({
       {/* The measured row sits inside the bar's padding, so its own box is
           the room the chips and the overflow trigger share. */}
       <div
-        className="relative flex h-full min-w-0 flex-1 items-center gap-0.5"
+        className="relative flex h-full min-w-0 flex-1 items-center gap-1"
         data-slot="inspector-facet-row"
         ref={containerRef}
       >
-        {/* `contents` keeps the chips in the row's flex line, and the overflow
-          trigger outside the list: a tablist owns only tabs. */}
-        <div className="contents" role="tablist">
+        {/* The overflow trigger stays outside the list: a tablist owns only
+          tabs. The strip is the one every other tab strip draws; its padding
+          reaches into the bar's own, so the tabs keep the measured room. */}
+        <div
+          className={cn(
+            TABS_LIST_BASE_CLASS,
+            TABS_LIST_DEFAULT_CLASS,
+            // Below the width of one tab every facet is in the menu.
+            "-mx-0.5 max-w-none shrink-0 empty:hidden",
+          )}
+          role="tablist"
+        >
           {visibleFacets.map((value) => (
             <FacetChip
               activeBadge={activeBadge}
@@ -163,7 +176,7 @@ export const InspectorFacetBar = <F extends string>({
           only to measure natural widths; never visible or interactive. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none invisible absolute flex w-max items-center gap-0.5"
+          className="pointer-events-none invisible absolute flex w-max items-center gap-1"
           ref={measureRef}
         >
           {facets.map((value) => (
@@ -212,8 +225,7 @@ const flashFacetChip = (el: HTMLElement) => {
 
 const CHIP_CLASS =
   "shrink-0 rounded-md px-1.5 py-1 text-xs font-medium whitespace-nowrap";
-const INACTIVE_CHIP_CLASS =
-  "text-muted-foreground hover:bg-muted hover:text-foreground";
+const INACTIVE_CHIP_CLASS = "text-foreground-label hover:text-foreground";
 
 type FacetChipProps = {
   label: string;
@@ -239,8 +251,10 @@ const FacetChip = ({
           aria-selected={isActive}
           className={cn(
             CHIP_CLASS,
-            isActive ? "bg-foreground text-background" : INACTIVE_CHIP_CLASS,
-            disabled && "cursor-not-allowed opacity-40 hover:bg-transparent",
+            isActive
+              ? "bg-background text-foreground dark:bg-input shadow-sm/5"
+              : INACTIVE_CHIP_CLASS,
+            disabled && "cursor-not-allowed opacity-40",
           )}
           data-facet-chip-active={isActive ? "" : undefined}
           data-facet-value={value}
