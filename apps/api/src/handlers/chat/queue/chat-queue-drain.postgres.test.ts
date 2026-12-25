@@ -4,10 +4,13 @@ import { eq, sql } from "drizzle-orm";
 import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
+  CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -30,11 +33,17 @@ import {
 import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
+import { DAY_IN_MS } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
+import {
+  expireComputerAwayHolds,
+  readComputerAwayThreadsOfSender,
+  rootDb,
+} from "@/api/db/root";
 import {
   chatMessages,
+  chatQueuedMessages,
   chatQueueHolds,
   chatThreads,
   chatThreadShares,
@@ -66,9 +75,11 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import {
+  computerAwayExpiryOf,
   holdChatQueueOnTx,
   releaseChatQueueOnTx,
   removeQueuedChatMessageOnTx,
+  resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -307,11 +318,14 @@ const realDrainer = (now: () => Date) => {
   });
   const sent: SafeId<"chatMessage">[] = [];
   const sentSenders: SafeId<"user">[] = [];
+  const sentCommandIds: (string | undefined)[] = [];
   let routeCalls = 0;
   const dependencies: ChatQueueDrainDependencies = {
+    now,
     send: asTestRaw<ChatQueueDrainDependencies["send"]>(
       async (context: {
         body: { threadId: SafeId<"chatThread"> };
+        headers?: Record<string, string | undefined>;
         user: { id: SafeId<"user"> };
         session: {
           serverStartedTurn?: {
@@ -346,6 +360,7 @@ const realDrainer = (now: () => Date) => {
         }
         sent.push(queued.queuedMessageId);
         sentSenders.push(context.user.id);
+        sentCommandIds.push(context.headers?.[CHAT_COMMAND_ID_HEADER]);
         return new Response(null);
       },
     ),
@@ -359,6 +374,7 @@ const realDrainer = (now: () => Date) => {
     drainer: createChatQueueDrainer(dependencies),
     routeCalls: () => routeCalls,
     sent,
+    sentCommandIds,
     sentSenders,
   };
 };
@@ -974,7 +990,10 @@ if (!databaseUrl || !enabled) {
           db,
           async (tx) =>
             await holdChatQueueOnTx({
-              hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+              hold: {
+                reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+                holdExpiresAt: computerAwayExpiryOf(new Date(clock.now())),
+              },
               threadId: fixture.threadId,
               tx,
             }),
@@ -1001,7 +1020,10 @@ if (!databaseUrl || !enabled) {
           db,
           async (tx) =>
             await holdChatQueueOnTx({
-              hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+              hold: {
+                reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+                holdExpiresAt: computerAwayExpiryOf(new Date(clock.now())),
+              },
               threadId: fixture.threadId,
               tx,
             }),
@@ -1022,7 +1044,10 @@ if (!databaseUrl || !enabled) {
           db,
           async (tx) =>
             await holdChatQueueOnTx({
-              hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+              hold: {
+                reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+                holdExpiresAt: computerAwayExpiryOf(new Date(clock.now())),
+              },
               threadId: fixture.threadId,
               tx,
             }),
@@ -1086,7 +1111,10 @@ if (!databaseUrl || !enabled) {
             db,
             async (tx) =>
               await holdChatQueueOnTx({
-                hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+                hold: {
+                  reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+                  holdExpiresAt: computerAwayExpiryOf(new Date(clock.now())),
+                },
                 threadId: fixture.threadId,
                 tx,
               }),
@@ -1396,7 +1424,10 @@ if (!databaseUrl || !enabled) {
                 db,
                 async (tx) =>
                   await holdChatQueueOnTx({
-                    hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+                    hold: {
+                      reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+                      holdExpiresAt: computerAwayExpiryOf(now),
+                    },
                     threadId: fixture.threadId,
                     tx,
                   }),
@@ -1466,6 +1497,253 @@ if (!databaseUrl || !enabled) {
         ),
         { numRuns: 25 },
       );
+    });
+
+    test("head clock transfers on cancel, expires after 3 days, and resume starts a fresh 3-day hold", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const day0 = await dbTime();
+        const day2 = new Date(day0.getTime() + 2 * DAY_IN_MS);
+        const day2Half = new Date(day0.getTime() + 2.5 * DAY_IN_MS);
+        const day3Half = new Date(day0.getTime() + 3.5 * DAY_IN_MS);
+        const day5 = new Date(day0.getTime() + 5 * DAY_IN_MS);
+        const day6 = new Date(day0.getTime() + 6 * DAY_IN_MS);
+        const day8 = new Date(day0.getTime() + 8 * DAY_IN_MS);
+
+        const firstId = await enqueue(fixture, undefined);
+        const secondId = await enqueue(fixture, undefined);
+        await db
+          .update(chatQueuedMessages)
+          .set({ createdAt: day0 })
+          .where(eq(chatQueuedMessages.id, firstId));
+        await db
+          .update(chatQueuedMessages)
+          .set({ createdAt: day2 })
+          .where(eq(chatQueuedMessages.id, secondId));
+
+        let currentNow = day0;
+        const { drainer } = realDrainer(() => currentNow);
+        await drainer.drain(fixture.threadId);
+
+        const readHold = async () =>
+          (
+            await db
+              .select({
+                reason: chatQueueHolds.reason,
+                refusalCode: chatQueueHolds.refusalCode,
+                queuedMessageId: chatQueueHolds.queuedMessageId,
+                holdExpiresAt: chatQueueHolds.holdExpiresAt,
+              })
+              .from(chatQueueHolds)
+              .where(eq(chatQueueHolds.threadId, fixture.threadId))
+          ).at(0);
+
+        expect((await readHold())?.holdExpiresAt?.getTime()).toBe(
+          day0.getTime() + CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
+        );
+
+        // Cancel A at day 2.5 -> B becomes head and gets day 2 + 3 days = day 5.
+        currentNow = day2Half;
+        await withAggregateTransaction(db, async (tx) => {
+          await removeQueuedChatMessageOnTx({
+            id: firstId,
+            revision: 0,
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        expect((await readHold())?.holdExpiresAt?.getTime()).toBe(
+          day5.getTime(),
+        );
+
+        // Sweep at day 3.5: B is still within its 3 days.
+        currentNow = day3Half;
+        await drainer.sweep();
+        expect((await readHold())?.reason).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        // Sweep at day 5: B expires to send-refused (computer_away_expired).
+        currentNow = day5;
+        await drainer.sweep();
+        expect(await readHold()).toEqual({
+          reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+          refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+          queuedMessageId: secondId,
+          holdExpiresAt: null,
+        });
+
+        // Resume at day 5 starts a fresh 3-day computer-away hold (to day 8).
+        await withAggregateTransaction(db, async (tx) => {
+          await resumeChatQueueOnTx({
+            now: day5,
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        expect(await readHold()).toEqual({
+          reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+          refusalCode: null,
+          queuedMessageId: null,
+          holdExpiresAt: day8,
+        });
+
+        // Still offline at day 6: drain does not re-expire it early.
+        currentNow = day6;
+        await drainer.drain(fixture.threadId);
+        expect((await readHold())?.reason).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        // At day 8: expires again.
+        currentNow = day8;
+        await drainer.sweep();
+        expect((await readHold())?.refusalCode).toBe(
+          CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("legacy null hold_expires_at rows are stamped and expired on sweep", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const day0 = await dbTime();
+        const day1 = new Date(day0.getTime() + DAY_IN_MS);
+        const day3 = new Date(
+          day0.getTime() + CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
+        );
+        const headId = await enqueue(fixture, undefined);
+        await db
+          .update(chatQueuedMessages)
+          .set({ createdAt: day0 })
+          .where(eq(chatQueuedMessages.id, headId));
+        await db.insert(chatQueueHolds).values({
+          threadId: fixture.threadId,
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+          reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+          createdAt: day0,
+          holdExpiresAt: null,
+        });
+
+        await expireComputerAwayHolds({ limit: 50, now: day1 });
+        const stamped = (
+          await db
+            .select({
+              reason: chatQueueHolds.reason,
+              holdExpiresAt: chatQueueHolds.holdExpiresAt,
+            })
+            .from(chatQueueHolds)
+            .where(eq(chatQueueHolds.threadId, fixture.threadId))
+        ).at(0);
+        expect(stamped).toEqual({
+          reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+          holdExpiresAt: day3,
+        });
+
+        await expireComputerAwayHolds({ limit: 50, now: day3 });
+        const expired = (
+          await db
+            .select({
+              reason: chatQueueHolds.reason,
+              refusalCode: chatQueueHolds.refusalCode,
+              queuedMessageId: chatQueueHolds.queuedMessageId,
+              holdExpiresAt: chatQueueHolds.holdExpiresAt,
+            })
+            .from(chatQueueHolds)
+            .where(eq(chatQueueHolds.threadId, fixture.threadId))
+        ).at(0);
+        expect(expired).toEqual({
+          reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+          refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+          queuedMessageId: headId,
+          holdExpiresAt: null,
+        });
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("organization desktop AI actions off holds send-refused without routing", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await db
+          .update(organizationSettings)
+          .set({ desktopAIActions: "off" })
+          .where(
+            eq(organizationSettings.organizationId, fixture.organizationId),
+          );
+        const headId = await enqueue(fixture, undefined);
+        const now = await dbTime();
+        const { drainer, routeCalls, sent } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toHaveLength(0);
+        expect(routeCalls()).toBe(0);
+        const hold = (
+          await db
+            .select({
+              reason: chatQueueHolds.reason,
+              refusalCode: chatQueueHolds.refusalCode,
+              queuedMessageId: chatQueueHolds.queuedMessageId,
+            })
+            .from(chatQueueHolds)
+            .where(eq(chatQueueHolds.threadId, fixture.threadId))
+        ).at(0);
+        expect(hold).toEqual({
+          reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+          refusalCode: "local_run_organization_off",
+          queuedMessageId: headId,
+        });
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("drain passes queued message id as command id header and races cleanly with reconnect, cancel, and expiry", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const now = await dbTime();
+        const headId = await enqueue(fixture, undefined);
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+        const { drainer, sent, sentCommandIds } = realDrainer(() => now);
+        await Promise.all([
+          drainer.drain(fixture.threadId),
+          drainer.drain(fixture.threadId),
+        ]);
+        expect(sent).toEqual([headId]);
+        expect(sentCommandIds).toEqual([headId]);
+
+        // Race reconnect drain against expiry at day 3.
+        const secondId = await enqueue(fixture, undefined);
+        const pastExpiry = new Date(
+          now.getTime() + CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS + 1000,
+        );
+        await withAggregateTransaction(db, async (tx) => {
+          await holdChatQueueOnTx({
+            hold: {
+              reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+              holdExpiresAt: now,
+            },
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        await Promise.all([
+          drainer.drain(fixture.threadId),
+          expireComputerAwayHolds({ limit: 50, now: pastExpiry }),
+        ]);
+        const sentSecond = sent.filter((id) => id === secondId).length;
+        const holdAfter = await holdOf(fixture.threadId);
+        expect(
+          (sentSecond === 1 && holdAfter === undefined) ||
+            (sentSecond === 0 &&
+              holdAfter === CHAT_QUEUE_HOLD_REASON.sendRefused),
+        ).toBe(true);
+      } finally {
+        await fixture.cleanUp();
+      }
     });
   });
 }

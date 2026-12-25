@@ -2,7 +2,9 @@ import { panic } from "better-result";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
 import {
+  CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
   CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 
@@ -103,6 +105,87 @@ export type QueuedMessageRemoval =
   | { type: "sent" }
   | { type: "not-found" };
 
+/** When a `computer-away` hold started at `sentAt` expires (3 days later). */
+export const computerAwayExpiryOf = (sentAt: Date): Date =>
+  new Date(sentAt.getTime() + CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS);
+
+/**
+ * Sync the thread's hold after its head message (`position = 1`) leaves
+ * position 1 (removed or moved away):
+ * - Under a `computer-away` hold, the new head gets its own 3 days from its
+ *   own `createdAt`.
+ * - Under a `send-refused` hold naming `previousHeadId` (including
+ *   `computer_away_expired`), the hold belonged to that head and is cleared so
+ *   the drain inspects the new head next.
+ * The caller holds the thread lock.
+ */
+export const syncQueueHoldAfterHeadChangeOnTx = async ({
+  previousHeadId,
+  threadId,
+  tx,
+}: {
+  previousHeadId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<void> => {
+  const hold = (
+    await tx
+      .select({
+        reason: chatQueueHolds.reason,
+        queuedMessageId: chatQueueHolds.queuedMessageId,
+      })
+      .from(chatQueueHolds)
+      .where(eq(chatQueueHolds.threadId, threadId))
+      .limit(1)
+  ).at(0);
+  if (hold === undefined) {
+    return;
+  }
+  if (
+    hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.queuedMessageId === previousHeadId
+  ) {
+    // audit: skip — the refused head left position 1; the drain inspects the new head
+    await tx
+      .delete(chatQueueHolds)
+      .where(
+        and(
+          eq(chatQueueHolds.threadId, threadId),
+          eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.sendRefused),
+          eq(chatQueueHolds.queuedMessageId, previousHeadId),
+        ),
+      );
+    return;
+  }
+  if (hold.reason === CHAT_QUEUE_HOLD_REASON.computerAway) {
+    const newHead = (
+      await tx
+        .select({ createdAt: chatQueuedMessages.createdAt })
+        .from(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId))
+        .orderBy(asc(chatQueuedMessages.position))
+        .limit(1)
+    ).at(0);
+    if (newHead === undefined) {
+      return;
+    }
+    const refresh = replayWrite(chatQueueHolds, {
+      holdExpiresAt: computerAwayExpiryOf(newHead.createdAt),
+    });
+    // audit: skip — each queued message carries its own 3-day computer-away clock
+    await tx
+      .update(chatQueueHolds)
+      .set(refresh.set)
+      .where(
+        and(
+          eq(chatQueueHolds.threadId, threadId),
+          eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
+          refresh.setWhere,
+        ),
+      );
+  }
+};
+
 /**
  * Remove a queued message at the revision the caller read, keeping positions
  * 1..n and the hold only while something is queued. One edited since
@@ -155,6 +238,13 @@ export const removeQueuedChatMessageOnTx = async ({
   }
   await closePositionGapOnTx({ position: removed.position, threadId, tx });
   await dropHoldOfEmptyQueueOnTx({ threadId, tx });
+  if (removed.position === 1) {
+    await syncQueueHoldAfterHeadChangeOnTx({
+      previousHeadId: id,
+      threadId,
+      tx,
+    });
+  }
   return {
     type: "removed",
     request: removed.request,
@@ -163,7 +253,8 @@ export const removeQueuedChatMessageOnTx = async ({
 };
 
 export type ChatQueueHoldWrite =
-  | { reason: "member" | "usage-limit" | "computer-away" }
+  | { reason: "member" | "usage-limit" }
+  | { reason: "computer-away"; holdExpiresAt: Date }
   | { reason: "turn-failed" | "turn-interrupted"; turnId: SafeId<"chatTurn"> }
   | {
       reason: "send-refused";
@@ -189,20 +280,33 @@ export const holdChatQueueOnTx = async ({
     switch (hold.reason) {
       case "member":
       case "usage-limit":
+        return {
+          turnId: null,
+          queuedMessageId: null,
+          refusalCode: null,
+          holdExpiresAt: null,
+        };
       case "computer-away":
-        return { turnId: null, queuedMessageId: null, refusalCode: null };
+        return {
+          turnId: null,
+          queuedMessageId: null,
+          refusalCode: null,
+          holdExpiresAt: hold.holdExpiresAt,
+        };
       case "turn-failed":
       case "turn-interrupted":
         return {
           turnId: hold.turnId,
           queuedMessageId: null,
           refusalCode: null,
+          holdExpiresAt: null,
         };
       case "send-refused":
         return {
           turnId: null,
           queuedMessageId: hold.queuedMessageId,
           refusalCode: hold.refusalCode,
+          holdExpiresAt: null,
         };
       default:
         hold satisfies never;
@@ -215,22 +319,25 @@ export const holdChatQueueOnTx = async ({
   // the owner when a connection with no member writes it.
   // The table is named in the text so the conflict target reads as this
   // table's key, not a chat turn's (scripts/check-online-index-dependencies.ts).
-  const whenHeld =
-    hold.reason === CHAT_QUEUE_HOLD_REASON.member
-      ? sql`DO UPDATE SET
+  const replacesComputerAway =
+    hold.reason === CHAT_QUEUE_HOLD_REASON.member ||
+    hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused;
+  const whenHeld = replacesComputerAway
+    ? sql`DO UPDATE SET
           user_id = EXCLUDED.user_id,
           reason = EXCLUDED.reason,
           turn_id = EXCLUDED.turn_id,
           queued_message_id = EXCLUDED.queued_message_id,
           refusal_code = EXCLUDED.refusal_code,
+          hold_expires_at = EXCLUDED.hold_expires_at,
           created_at = now()
         WHERE chat_queue_holds.reason = ${CHAT_QUEUE_HOLD_REASON.computerAway}`
-      : sql`DO NOTHING`;
+    : sql`DO NOTHING`;
   // audit: skip — a hold records why queued messages wait; the turn or refusal that caused it is recorded where it happened
   await tx.execute(sql`
     INSERT INTO chat_queue_holds (
       thread_id, organization_id, workspace_id, user_id, reason,
-      turn_id, queued_message_id, refusal_code
+      turn_id, queued_message_id, refusal_code, hold_expires_at
     )
     SELECT ct.id, ct.organization_id, ct.workspace_id,
       COALESCE(
@@ -238,7 +345,7 @@ export const holdChatQueueOnTx = async ({
         ct.user_id
       ),
       ${hold.reason}, ${values.turnId}::uuid, ${values.queuedMessageId}::uuid,
-      ${values.refusalCode}::text
+      ${values.refusalCode}::text, ${values.holdExpiresAt}::timestamptz
     FROM ${chatThreads} ct
     WHERE ct.id = ${threadId}
       AND EXISTS (
@@ -258,6 +365,67 @@ export const releaseChatQueueOnTx = async ({
 }): Promise<void> => {
   // audit: skip — releasing a hold changes no stored content; the send or resume that released it is the record
   await tx.delete(chatQueueHolds).where(eq(chatQueueHolds.threadId, threadId));
+};
+
+/**
+ * Resume the thread's queue on a member's click:
+ * - An expired computer-away hold (`send-refused` with
+ *   `computer_away_expired`) becomes a fresh `computer-away` hold with
+ *   `now + 3 days` in this transaction so it does not expire immediately if
+ *   the computer is still off; the drain releases it when the computer is
+ *   ready.
+ * - Any other hold is released as before.
+ * The caller holds the thread lock.
+ */
+export const resumeChatQueueOnTx = async ({
+  now = new Date(),
+  threadId,
+  tx,
+}: {
+  now?: Date;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<void> => {
+  const hold = (
+    await tx
+      .select({
+        reason: chatQueueHolds.reason,
+        refusalCode: chatQueueHolds.refusalCode,
+      })
+      .from(chatQueueHolds)
+      .where(eq(chatQueueHolds.threadId, threadId))
+      .limit(1)
+  ).at(0);
+  if (
+    hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+  ) {
+    const restart = replayWrite(chatQueueHolds, {
+      reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+      turnId: null,
+      queuedMessageId: null,
+      refusalCode: null,
+      holdExpiresAt: computerAwayExpiryOf(now),
+      createdAt: now,
+    });
+    // audit: skip — restarting the 3-day computer-away hold on member resume
+    await tx
+      .update(chatQueueHolds)
+      .set(restart.set)
+      .where(
+        and(
+          eq(chatQueueHolds.threadId, threadId),
+          eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.sendRefused),
+          eq(
+            chatQueueHolds.refusalCode,
+            CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+          ),
+          restart.setWhere,
+        ),
+      );
+    return;
+  }
+  await releaseChatQueueOnTx({ threadId, tx });
 };
 
 /**
@@ -345,6 +513,7 @@ type QueuedChatHead = {
   userId: string;
   /** The stored send; `parseQueuedChatSend` reads it. */
   request: unknown;
+  createdAt: Date;
 };
 
 /** Whether the thread's queue may send its first message now, and which. */
@@ -375,6 +544,7 @@ export const readChatQueueGateOnTx = async ({
         revision: chatQueuedMessages.revision,
         userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
+        createdAt: chatQueuedMessages.createdAt,
       })
       .from(chatQueuedMessages)
       .where(eq(chatQueuedMessages.threadId, threadId))
@@ -414,6 +584,7 @@ export const readChatQueueGateOnTx = async ({
       revision: head.revision,
       userId: head.userId,
       request: head.request,
+      createdAt: head.createdAt,
     },
   };
 };
@@ -448,20 +619,32 @@ const isDueHeadOnTx = async ({
  * removal or a turn since then is newer than the refusal and stands.
  */
 export const holdDueChatQueueOnTx = async ({
+  allowComputerAway = false,
   head,
   hold,
   threadId,
   tx,
 }: {
+  allowComputerAway?: boolean;
   head: DueQueuedChatMessage;
   hold: ChatQueueHoldWrite;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<"held" | "not-due"> => {
-  if (
-    !(await lockChatThreadForTurnOnTx({ threadId, tx })) ||
-    !(await isDueHeadOnTx({ ...head, threadId, tx }))
-  ) {
+  if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
+    return "not-due";
+  }
+  const matches = allowComputerAway
+    ? await (async () => {
+        const gate = await readDrainableChatQueueHeadOnTx({ threadId, tx });
+        return (
+          gate.type !== "not-due" &&
+          gate.head.id === head.id &&
+          gate.head.revision === head.revision
+        );
+      })()
+    : await isDueHeadOnTx({ ...head, threadId, tx });
+  if (!matches) {
     return "not-due";
   }
   await holdChatQueueOnTx({ hold, threadId, tx });
@@ -525,6 +708,7 @@ export const readDrainableChatQueueHeadOnTx = async ({
         revision: chatQueuedMessages.revision,
         userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
+        createdAt: chatQueuedMessages.createdAt,
       })
       .from(chatQueuedMessages)
       .where(eq(chatQueuedMessages.threadId, threadId))

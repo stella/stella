@@ -31,7 +31,10 @@ import {
   readableChatThreadPredicate,
 } from "@/api/lib/chat/thread-access";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
-import { wasSentOnTx } from "@/api/lib/db/chat-queue-gate";
+import {
+  syncQueueHoldAfterHeadChangeOnTx,
+  wasSentOnTx,
+} from "@/api/lib/db/chat-queue-gate";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -442,6 +445,14 @@ export const moveQueuedChatMessageOnTx = async ({
         inArray(chatQueuedMessages.id, next),
       ),
     );
+  const previousHead = order.at(0);
+  if (previousHead !== undefined && next.at(0) !== previousHead) {
+    await syncQueueHoldAfterHeadChangeOnTx({
+      previousHeadId: previousHead,
+      threadId,
+      tx,
+    });
+  }
   return "moved";
 };
 

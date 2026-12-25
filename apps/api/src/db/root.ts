@@ -53,6 +53,7 @@ import {
   readDueChatLimitResumesOnTx,
 } from "@/api/lib/db/chat-limit-reminder-system";
 import {
+  expireComputerAwayHoldsOnTx,
   holdQueueOfUnavailableMemberOnTx,
   readChatQueueAudienceOnTx,
   readComputerAwayThreadsOfSenderOnTx,
@@ -363,6 +364,13 @@ export const sweepComputerAwayThreads = async (
   await withAggregateTransaction(
     rootDb,
     async (tx) => await sweepComputerAwayThreadsOnTx({ ...options, tx }),
+  );
+export const expireComputerAwayHolds = async (
+  options: Omit<Parameters<typeof expireComputerAwayHoldsOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await expireComputerAwayHoldsOnTx({ ...options, tx }),
   );
 /**
  * Who reads a thread's queue (its owner and co-workers), so a change one of

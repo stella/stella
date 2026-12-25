@@ -11,7 +11,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { releaseChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
+import { resumeChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 
 const config = {
   effect: "write",
@@ -43,7 +43,7 @@ const resumeChatQueue = createSafeRootHandler(
         if (thread === undefined) {
           return false;
         }
-        await releaseChatQueueOnTx({ threadId, tx });
+        await resumeChatQueueOnTx({ threadId, tx });
         return true;
       }),
     );
