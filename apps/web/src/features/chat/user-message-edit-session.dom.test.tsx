@@ -68,6 +68,7 @@ const { composerText } = await import("@/components/chat-editor-source");
 const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
+const { createRecordedState } = await import("@/testing/recorded-state");
 const { PASTED_TEXT_ATTACHMENTS_ATTR, readPastedTextAttachments } =
   await import("@/components/chat-pasted-text-extension");
 
@@ -89,6 +90,11 @@ afterAll(async () => {
 afterEach(() => {
   mock.restore();
   testing.cleanup();
+  // The composer's draft outlives the page, and a page that closes with an
+  // open edit adds to it; each test starts from none.
+  useChatDraftStore
+    .getState()
+    .clearDraft(getChatThreadKey(COMPOSER_THREAD_REF));
   routeRequest = undefined;
   __resetChatRequestStateForTests();
 });
@@ -590,7 +596,10 @@ describe("a new answer to a question that is not sent", () => {
         );
       });
       expect(told).toHaveBeenCalledTimes(1);
-      expect(field()).toHaveProperty("value", "Seller");
+      // The refusal is told before the card opens again.
+      await testing.waitFor(() => {
+        expect(field()).toHaveProperty("value", "Seller");
+      });
       expect(server.posted.length > 0).toBe(movesOn === "never");
 
       testing.fireEvent.click(
@@ -711,7 +720,10 @@ describe("a chat that moves on while the send gate is asked", () => {
       });
       expect(server.posted).toEqual([]);
       expect(shownIds(page)).toEqual(movedOn);
-      expect(field()).toHaveProperty("value", "Seller");
+      // The refusal is told before the card opens again.
+      await testing.waitFor(() => {
+        expect(field()).toHaveProperty("value", "Seller");
+      });
       // Words left in an open card go into the composer with the page.
       testing.fireEvent.click(
         card.getByRole("button", { name: translations.common.cancel }),
@@ -729,25 +741,50 @@ describe("an edit whose message the server no longer holds", () => {
     (_, line) => `Clause ${String(line + 1)}`,
   ).join("\n");
 
-  let composerController: ChatEditorController | undefined;
-  const composer = () =>
-    composerController ?? panic("The thread's composer is not mounted");
-  const composerEditor = () =>
-    composer().editor ?? panic("The composer has no editor");
-  const composerParagraphs = () =>
-    composerEditor().state.doc.content.content.map((node) => node.textContent);
-  const composerPastedTexts = () =>
-    readPastedTextAttachments(
-      composerEditor().state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR],
-    ).map(({ text }) => text);
+  const recordComposer = () =>
+    createRecordedState<ChatEditorController>("The thread's composer");
+  let composer = recordComposer();
+  /** The composer once its editor is mounted. */
+  const mountedComposer = async () =>
+    await composer.read((controller) =>
+      controller.editor === null ? null : controller,
+    );
+  type HandedOver = {
+    paragraphs: readonly string[];
+    pastedTexts: readonly string[];
+  };
+  /** Runs `action`, and waits until the composer holds what it handed over. */
+  const expectHandedOver = async (
+    action: () => Promise<void>,
+    { paragraphs, pastedTexts }: HandedOver,
+  ) => {
+    await composer.after(action, ({ editor }) => {
+      const doc = editor?.state.doc;
+      expect(doc?.content.content.map((node) => node.textContent)).toEqual([
+        ...paragraphs,
+      ]);
+      expect(
+        readPastedTextAttachments(doc?.attrs[PASTED_TEXT_ATTACHMENTS_ATTR]).map(
+          ({ text }) => text,
+        ),
+      ).toEqual([...pastedTexts]);
+      return true;
+    });
+  };
 
   /** Opens the second question's edit, adds a word and a long paste that
    *  becomes a pasted-text chip, and sends it into a target_missing
-   *  refusal; `prepareComposer` runs on the mounted composer first. */
-  const sendOrphanedEdit = async (
-    prepareComposer: () => void,
-    initial: readonly StoredMessage[] = STORED,
-  ): Promise<unknown> => {
+   *  refusal; `prepareComposer` runs on the mounted composer first. Ends
+   *  once the composer holds `paragraphs` and the paste. */
+  const sendOrphanedEdit = async ({
+    prepareComposer = () => undefined,
+    initial = STORED,
+    paragraphs,
+  }: {
+    prepareComposer?: (controller: ChatEditorController) => void;
+    initial?: readonly StoredMessage[];
+    paragraphs: readonly string[];
+  }): Promise<unknown> => {
     const warning = spyOn(stellaToast, "warning").mockReturnValue("notice");
     const server = createServer({
       answer: {
@@ -758,53 +795,46 @@ describe("an edit whose message the server no longer holds", () => {
       initial,
       storedAfterRefusal: STORED_WITHOUT_SECOND,
     });
-    const page = await openPage(server, (controller) => {
-      composerController = controller;
-    });
-    await testing.waitFor(() => {
-      expect(
-        composerController !== undefined && composerController.editor !== null,
-      ).toBe(true);
-    });
-    prepareComposer();
-    await editSecondQuestion(page);
-    const field = editField(page) ?? panic("The edit form");
-    testing.fireEvent.paste(field, {
-      clipboardData: {
-        getData: (type: string) => (type === "text/plain" ? LONG_PASTE : ""),
-        items: [],
-        types: ["text/plain"],
+    const page = await openPage(server, composer.record);
+    prepareComposer(await mountedComposer());
+    await expectHandedOver(
+      async () => {
+        await editSecondQuestion(page);
+        const field = editField(page) ?? panic("The edit form");
+        testing.fireEvent.paste(field, {
+          clipboardData: {
+            getData: (type: string) =>
+              type === "text/plain" ? LONG_PASTE : "",
+            items: [],
+            types: ["text/plain"],
+          },
+        });
+        sendEdit(page);
+        await testing.waitFor(() => {
+          expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
+        });
+        await testing.waitFor(() => {
+          expect(warning).toHaveBeenCalledTimes(1);
+        });
       },
-    });
-    sendEdit(page);
-    await testing.waitFor(() => {
-      expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
-    });
-    await testing.waitFor(() => {
-      expect(warning).toHaveBeenCalledTimes(1);
-    });
+      { paragraphs, pastedTexts: [LONG_PASTE] },
+    );
     expect(editField(page) === null).toBe(true);
     const [notice] = warning.mock.calls[0] ?? panic("No notice");
     return notice;
   };
 
   afterEach(() => {
-    composerController = undefined;
-    // The composer's draft outlives the page; each test starts from none.
-    useChatDraftStore
-      .getState()
-      .clearDraft(getChatThreadKey(COMPOSER_THREAD_REF));
+    composer = recordComposer();
     mock.restore();
   });
 
   test("goes into the empty composer with its text and chips, and says why", async () => {
-    const notice = await sendOrphanedEdit(() => undefined);
+    const notice = await sendOrphanedEdit({
+      paragraphs: ["Second question again"],
+    });
 
     expect(notice).toBe(translations.chat.editMessageRefusedTargetMissing);
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual(["Second question again"]);
-    });
-    expect(composerPastedTexts()).toEqual([LONG_PASTE]);
   });
 
   test("names every kept document and image it could not bring back", async () => {
@@ -825,12 +855,12 @@ describe("an edit whose message the server no longer holds", () => {
         mimeType: "image/png",
       },
     ];
-    const notice = await sendOrphanedEdit(
-      () => undefined,
-      STORED.map((message) =>
+    const notice = await sendOrphanedEdit({
+      initial: STORED.map((message) =>
         message.id === SECOND ? { ...message, files } : message,
       ),
-    );
+      paragraphs: ["Second question again"],
+    });
 
     const [before, after] =
       translations.chat.editMessageRefusedTargetMissingFiles.split("{files}");
@@ -840,25 +870,17 @@ describe("an edit whose message the server no longer holds", () => {
     expect(text.endsWith(after ?? panic("Notice text"))).toBe(true);
     expect(text).toContain("nda.pdf");
     expect(text).toContain("scan.png");
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual(["Second question again"]);
-    });
-    expect(composerPastedTexts()).toEqual([LONG_PASTE]);
   });
 
   test("goes ahead of what the composer already holds, a paragraph between", async () => {
-    await sendOrphanedEdit(() => {
-      composer().setContent(composerText("Draft already here"));
+    const notice = await sendOrphanedEdit({
+      prepareComposer: (controller) => {
+        controller.setContent(composerText("Draft already here"));
+      },
+      paragraphs: ["Second question again", "", "Draft already here"],
     });
 
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual([
-        "Second question again",
-        "",
-        "Draft already here",
-      ]);
-    });
-    expect(composerPastedTexts()).toEqual([LONG_PASTE]);
+    expect(notice).toBe(translations.chat.editMessageRefusedTargetMissing);
   });
 
   describe("a late answer to a cancelled edit", () => {
@@ -933,57 +955,50 @@ describe("an edit whose message the server no longer holds", () => {
         answerAfter: answered.promise,
         storedAfterRefusal: STORED_WITHOUT_SECOND,
       });
-      const page = await openPage(server, (controller) => {
-        composerController = controller;
-      });
+      const page = await openPage(server, composer.record);
       await cancelAndReopen(page, server);
-
-      answered.resolve(undefined);
 
       // The thread is reloaded from the server, without the message: the
       // open, newer edit goes into the composer. The cancelled one, whose
       // answer this is, hands nothing over.
-      await testing.waitFor(() => {
-        expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
-      });
-      await testing.waitFor(() => {
-        expect(composerParagraphs()).toEqual(["Second question again later"]);
-      });
+      await expectHandedOver(
+        async () => {
+          answered.resolve(undefined);
+          await testing.waitFor(() => {
+            expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
+          });
+        },
+        { paragraphs: ["Second question again later"], pastedTexts: [] },
+      );
       expect(warning).toHaveBeenCalledTimes(1);
       expect(warning).toHaveBeenCalledWith(
         translations.chat.editMessageRefusedTargetMissing,
       );
-      expect(composerPastedTexts()).toEqual([]);
     });
   });
 
   test("an open edit whose message a live reload removes goes into the composer", async () => {
     const warning = spyOn(stellaToast, "warning").mockReturnValue("notice");
     const server = createServer({ answer: { type: "accepted" } });
-    const page = await openPage(server, (controller) => {
-      composerController = controller;
-    });
-    await testing.waitFor(() => {
-      expect(
-        composerController !== undefined && composerController.editor !== null,
-      ).toBe(true);
-    });
+    const page = await openPage(server, composer.record);
+    await mountedComposer();
     // An unsent draft is open on the second question.
     await editSecondQuestion(page);
 
     // Another tab's edit of the first question dropped the second turn.
-    server.replaceStored(STORED_WITHOUT_SECOND);
-    await invalidateChatThread({
-      queryClient: page.queryClient,
-      threadRef: COMPOSER_THREAD_REF,
-    });
-
-    await testing.waitFor(() => {
-      expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
-    });
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual(["Second question again"]);
-    });
+    await expectHandedOver(
+      async () => {
+        server.replaceStored(STORED_WITHOUT_SECOND);
+        await invalidateChatThread({
+          queryClient: page.queryClient,
+          threadRef: COMPOSER_THREAD_REF,
+        });
+        await testing.waitFor(() => {
+          expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
+        });
+      },
+      { paragraphs: ["Second question again"], pastedTexts: [] },
+    );
     expect(warning).toHaveBeenCalledTimes(1);
     expect(warning).toHaveBeenCalledWith(
       translations.chat.editMessageRefusedTargetMissing,
