@@ -1022,6 +1022,19 @@
   "session": {
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
+    "noOrganization": {
+      "description": "Jūsu teksts joprojām ir šeit. Ja tas jums ir vajadzīgs, nokopējiet to, pirms turpināt.",
+      "title": "Šajā lapā jūs vairs nevarat neko saglabāt"
+    },
+    "otherOrganization": {
+      "continueIn": "Turpināt organizācijā {organization}",
+      "stillShown": "Šī lapa joprojām pieder organizācijai {organization}. Ievadītais paliek šeit. Lai turpinātu tajā strādāt, pārslēdzieties atpakaļ.",
+      "switchBack": "Pārslēgties atpakaļ",
+      "switchBackFailed": "Neizdevās pārslēgties atpakaļ",
+      "title": "Šajā pārlūkā tagad ir atvērta cita organizācija",
+      "unsaved": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā.",
+      "unsavedUntilSwitchBack": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā. Lai to saglabātu, pārslēdzieties atpakaļ uz organizāciju {organization} un saglabājiet vēlreiz."
+    },
     "rateLimitExceeded": "Pārāk daudz mēģinājumu. Lūdzu, mēģiniet vēlāk.",
     "reauthenticationRequired": "Lai turpinātu šo darbību, pierakstieties vēlreiz.",
     "signIn": "Pieslēgties",
@@ -1034,7 +1047,8 @@
       "setUp": "Iestatīt divu faktoru autentifikāciju",
       "setupRequiredDescription": "Šī organizācija pieprasa divu faktoru autentifikāciju. Lai turpinātu, iestatiet autentifikācijas lietotni. Jūsu citas organizācijas tas neietekmē.",
       "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija"
-    }
+    },
+    "unfinishedWork": "Saglabāšana vai augšupielāde šajā lapā nav pabeigta. Ja iziesiet tagad, varat zaudēt nesaglabātu darbu."
   },
   "success": {
     "aiConfigDeleted": "AI konfigurācija noņemta",

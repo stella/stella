@@ -4256,7 +4256,7 @@ describe("capability executor argument shape validation", () => {
     expect(error.code).toBe("validation_error");
     const issues = asTestRaw<{ path: string; message: string }[]>(error.issues);
     expect(issues.find((i) => i.path === "query")?.message).toContain(
-      "Unknown parameter: query",
+      "Unknown parameter `query`",
     );
     expect(error.hint).toContain("input");
     // Refused before any dispatch: nothing ran with the dropped filter.
@@ -4274,7 +4274,7 @@ describe("capability executor argument shape validation", () => {
     expect(error.code).toBe("validation_error");
     const issues = asTestRaw<{ path: string; message: string }[]>(error.issues);
     expect(issues.find((i) => i.path === "input.queries")?.message).toContain(
-      "body, params, query",
+      "`body`, `params`, `query`",
     );
     expect(loadOrgSettingsMock).not.toHaveBeenCalled();
   });
@@ -4403,7 +4403,7 @@ describe("capability executor input normalization", () => {
       issues: [
         {
           path: "body.unknownExtra",
-          message: "Unknown parameter: unknownExtra",
+          message: expect.stringContaining("Unknown parameter `unknownExtra`"),
         },
       ],
     });

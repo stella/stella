@@ -986,7 +986,6 @@
     "importOrganizer": {
       "action": "Dateien organisieren",
       "actionSelected": "Ausgewählte organisieren ({count, number})",
-      "aiUnavailable": "KI-Vorschläge konnten nicht generiert werden. Überprüfen Sie die KI-Konfiguration und versuchen Sie es erneut.",
       "apply": "Änderungen anwenden",
       "applying": "Dateien werden reorganisiert…",
       "collapseFolder": "Ordner einklappen",
@@ -1108,6 +1107,7 @@
       "addingMember": "Mitglied wird hinzugefügt…",
       "alreadyOnMatter": "Bereits in dieser Akte",
       "noMembersFound": "Keine Mitglieder gefunden",
+      "noOneLeftToAdd": "In Ihrer Organisation gibt es sonst niemanden, den Sie hinzufügen können.",
       "removeMemberConfirm": "Dieses Mitglied aus der Akte entfernen?",
       "selectMemberToAdd": "Wählen Sie ein Mitglied aus, das Sie hinzufügen möchten."
     },

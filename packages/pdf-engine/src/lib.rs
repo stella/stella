@@ -146,6 +146,9 @@ pub struct StyledPage {
     pub text: String,
     pub fonts: Vec<String>,
     pub glyphs: Vec<f32>,
+    /// By character, the corners of its box in turn, from the top left. A slanted or turned
+    /// letter fills less than the upright box around it in `glyphs`.
+    pub quads: Vec<f32>,
     /// By character, the share of its box the drawn letter fills; 0 for signs and where the
     /// engine has no outline to draw.
     pub ink: Vec<f32>,
@@ -261,6 +264,7 @@ impl PdfDocument {
         let mut ink = Vec::new();
         let mut invisible = Vec::new();
         let mut glyphs = Vec::with_capacity(drawn * 6);
+        let mut quads = Vec::with_capacity(drawn * 8);
         for (source, g) in held.iter().enumerate() {
             if g.text.is_empty() {
                 continue;
@@ -278,7 +282,9 @@ impl PdfDocument {
             }
             let b = g.quad.bbox();
             let style = styles.get(&g.font).map_or(-1., |i| *i as f32);
-            let width = b.width() / g.text.chars().count() as f32;
+            let count = g.text.chars().count() as f32;
+            let width = b.width() / count;
+            let [top_left, top_right, bottom_right, bottom_left] = g.quad.points;
             for (i, c) in g.text.chars().enumerate() {
                 text.push(c);
                 sources.push(source as u32);
@@ -292,12 +298,25 @@ impl PdfDocument {
                     width,
                     b.height(),
                 ]);
+                let (from, to) = (i as f32 / count, (i + 1) as f32 / count);
+                for (start, end, part) in [
+                    (top_left, top_right, from),
+                    (top_left, top_right, to),
+                    (bottom_left, bottom_right, to),
+                    (bottom_left, bottom_right, from),
+                ] {
+                    quads.extend([
+                        start.x + (end.x - start.x) * part,
+                        start.y + (end.y - start.y) * part,
+                    ]);
+                }
             }
         }
         Ok(StyledPage {
             text,
             fonts,
             glyphs,
+            quads,
             ink,
             invisible,
             withheld,

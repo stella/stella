@@ -986,7 +986,6 @@
     "importOrganizer": {
       "action": "Korralda failid",
       "actionSelected": "Korralda valitud ({count, number})",
-      "aiUnavailable": "AI soovitusi ei õnnestunud luua. Kontrollige AI seadeid ja proovige uuesti.",
       "apply": "Rakenda muudatused",
       "applying": "Failide korraldamine…",
       "collapseFolder": "Ahenda kaust",
@@ -1108,6 +1107,7 @@
       "addingMember": "Liiget lisatakse…",
       "alreadyOnMatter": "Juba selles toimikus",
       "noMembersFound": "Liikmeid ei leitud",
+      "noOneLeftToAdd": "Organisatsioonis pole kedagi teist, keda lisada.",
       "removeMemberConfirm": "Kas eemaldada see liige toimikust?",
       "selectMemberToAdd": "Valige lisatav liige."
     },

@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { cacheArtifactPaths } from "oxlint-tailwindcss";
 import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  keptSnapshots,
   parseCollectedClasses,
   pluginProgressPrefix,
   progressTailLines,
@@ -175,31 +184,41 @@ test("only workspaces the Tailwind rules lint wait for the Tailwind cache", asyn
 
 test("cold file lint isolates one design system and cleans up even on failure", async () => {
   const empty = await mkdtemp(path.join(tmpdir(), "cold-lint-"));
+  const snapshots = await mkdtemp(path.join(tmpdir(), "kept-snapshots-"));
   const env = { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: empty };
   const files = ["apps/playground/src/App.tsx"];
   let scratch: string | undefined;
   try {
-    await withFileLintCache(["scripts/verify.ts"], env, (actual) =>
-      expect(actual).toBe(env),
+    await withFileLintCache(
+      ["scripts/verify.ts"],
+      env,
+      (actual) => expect(actual).toBe(env),
+      snapshots,
     );
+    expect(await readdir(snapshots)).toEqual([]);
     const failure = new TypeError("lint failed");
     const result = await rejectionOf(
-      withFileLintCache(files, env, async (actual) => {
-        scratch = actual["OXLINT_TAILWINDCSS_CACHE_DIR"];
-        if (!scratch) {
-          throw new TypeError("No scratch cache");
-        }
-        expect(actual["OXLINT_TAILWINDCSS_CACHE_READ_ONLY"]).toBe("1");
-        expect(
-          (await readdir(scratch)).filter((name) =>
-            /^[a-f0-9]{32}\.json$/u.test(name),
-          ),
-        ).toHaveLength(1);
-        await withFileLintCache(files, actual, (warm) =>
-          expect(warm).toBe(actual),
-        );
-        throw failure;
-      }),
+      withFileLintCache(
+        files,
+        env,
+        async (actual) => {
+          scratch = actual["OXLINT_TAILWINDCSS_CACHE_DIR"];
+          if (!scratch) {
+            throw new TypeError("No scratch cache");
+          }
+          expect(actual["OXLINT_TAILWINDCSS_CACHE_READ_ONLY"]).toBe("1");
+          expect(
+            (await readdir(scratch)).filter((name) =>
+              /^[a-f0-9]{32}\.json$/u.test(name),
+            ),
+          ).toHaveLength(1);
+          await withFileLintCache(files, actual, (warm) =>
+            expect(warm).toBe(actual),
+          );
+          throw failure;
+        },
+        snapshots,
+      ),
     );
     expect(result).toBe(failure);
     expect(await readdir(empty)).toEqual([]);
@@ -209,5 +228,80 @@ test("cold file lint isolates one design system and cleans up even on failure", 
     expect(existsSync(scratch)).toBe(false);
   } finally {
     await rm(empty, { recursive: true, force: true });
+    await rm(snapshots, { recursive: true, force: true });
+  }
+});
+
+const playgroundSnapshot = () => {
+  const entry = tailwindEntryPoints.find(
+    ({ root }) => root === "apps/playground",
+  );
+  if (entry === undefined) {
+    throw new TypeError("The playground has no Tailwind entry point");
+  }
+  return path.basename(
+    cacheArtifactPaths(path.resolve(repositoryRoot, entry.stylesheet)).json,
+  );
+};
+
+/** The compiled design system a cold lint of the playground hands to the linter. */
+const coldLintSnapshot = async (snapshots: string) => {
+  const empty = await mkdtemp(path.join(tmpdir(), "cold-lint-"));
+  try {
+    return await withFileLintCache(
+      ["apps/playground/src/App.tsx"],
+      { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: empty },
+      async (actual) =>
+        await readFile(
+          path.join(
+            actual["OXLINT_TAILWINDCSS_CACHE_DIR"] ?? empty,
+            playgroundSnapshot(),
+          ),
+          "utf-8",
+        ),
+      snapshots,
+    );
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+  }
+};
+
+test("a cold file lint reuses the design system an earlier one compiled", async () => {
+  const snapshots = await mkdtemp(path.join(tmpdir(), "kept-snapshots-"));
+  const kept = path.join(snapshots, playgroundSnapshot());
+  try {
+    const compiled = await coldLintSnapshot(snapshots);
+    expect(await readFile(kept, "utf-8")).toBe(compiled);
+    // A compile would not reproduce the marker, so seeing it proves the reuse.
+    const marked = JSON.stringify({ ...JSON.parse(compiled), marker: true });
+    await writeFile(kept, marked);
+    expect(await coldLintSnapshot(snapshots)).toBe(marked);
+  } finally {
+    await rm(snapshots, { recursive: true, force: true });
+  }
+});
+
+test("a damaged kept design system is compiled again and the oldest ones are dropped", async () => {
+  const snapshots = await mkdtemp(path.join(tmpdir(), "kept-snapshots-"));
+  const kept = path.join(snapshots, playgroundSnapshot());
+  const older = Array.from(
+    { length: keptSnapshots },
+    (_, index) => `${index.toString(16).padStart(32, "0")}.json`,
+  );
+  try {
+    await writeFile(kept, '{"validClasses":[');
+    for (const [index, name] of older.entries()) {
+      const file = path.join(snapshots, name);
+      await writeFile(file, "{}");
+      await utimes(file, 1000 + index, 1000 + index);
+    }
+    const compiled = await coldLintSnapshot(snapshots);
+    expect(JSON.parse(compiled)).toHaveProperty("componentClasses");
+    expect(await readFile(kept, "utf-8")).toBe(compiled);
+    expect((await readdir(snapshots)).toSorted()).toEqual(
+      [...older.slice(1), playgroundSnapshot()].toSorted(),
+    );
+  } finally {
+    await rm(snapshots, { recursive: true, force: true });
   }
 });

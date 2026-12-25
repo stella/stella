@@ -17,8 +17,12 @@ import type {
   PinnedPosition,
   RestoredReviewFinding,
 } from "@/components/ai-suggestions/document-review-run.logic";
-import { isFlaggedVerdict } from "@/components/ai-suggestions/review-verdict";
+import {
+  isDealBreakingSeverity,
+  isFlaggedVerdict,
+} from "@/components/ai-suggestions/review-verdict";
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 
 export type ReviewResultItem = RestoredReviewFinding & {
   /** The position this finding was graded against, or `null` when the run's
@@ -66,8 +70,8 @@ export const buildReviewResultItems = ({
  *  reviewer can take, so a new disposition must state its label here rather
  *  than rendering as nothing. */
 const DECISION_LABEL = {
-  accepted: "inspector.review.decisions.accepted",
-  dismissed: "inspector.review.decisions.dismissed",
+  accepted: "inspector.review.answered.issue",
+  dismissed: "inspector.review.dismissFinding",
 } as const satisfies Record<DecidedReviewDecision, TranslationKey>;
 
 export const decisionLabel = (decision: DecidedReviewDecision) =>
@@ -83,6 +87,108 @@ export const isReviewDeviation = ({ finding }: ReviewResultItem): boolean => {
 /** What the "Deviations" filter shows: a deviation nobody has disposed of. */
 export const isUndecidedDeviation = (item: ReviewResultItem): boolean =>
   !isDecisionSettled(item.decision) && isReviewDeviation(item);
+
+export type ReviewVerdictSummary = {
+  /** Findings that needed an answer, answered or not. */
+  flagged: number;
+  answered: number;
+  /** Still waiting for an answer. */
+  open: number;
+  /** The open ones whose severity can stop a deal. */
+  serious: number;
+  /** Positions the document meets. */
+  matching: number;
+  /** Positions the run could not judge, which is not the same as meeting
+   *  them: the verdict has to say so. */
+  unjudged: number;
+};
+
+/** What a settled run came to, counted from the findings themselves. */
+export const summarizeReviewVerdict = (
+  items: readonly ReviewResultItem[],
+): ReviewVerdictSummary => {
+  const flagged = items.filter(isReviewDeviation);
+  const open = flagged.filter(isUndecidedDeviation);
+  return {
+    flagged: flagged.length,
+    answered: flagged.length - open.length,
+    open: open.length,
+    serious: open.filter(({ finding }) =>
+      isDealBreakingSeverity(finding.severity),
+    ).length,
+    matching: items.filter(
+      (item) =>
+        item.finding.verdict === "compliant" && !isReviewDeviation(item),
+    ).length,
+    unjudged: items.filter(
+      (item) => item.finding.verdict === null && !isReviewDeviation(item),
+    ).length,
+  };
+};
+
+type UnflaggedGroups = {
+  /** The document meets the standard. */
+  matching: ReviewResultItem[];
+  /** No pass and no gap: the standard is silent, or does not pertain. */
+  other: ReviewResultItem[];
+  /** The check could not answer. */
+  unjudged: ReviewResultItem[];
+};
+
+/** Points that need no answer, by what the check found. */
+export const groupUnflagged = (
+  items: readonly ReviewResultItem[],
+): UnflaggedGroups => ({
+  matching: items.filter(({ finding }) => finding.verdict === "compliant"),
+  other: items.filter(
+    ({ finding }) =>
+      finding.verdict !== null && finding.verdict !== "compliant",
+  ),
+  unjudged: items.filter(({ finding }) => finding.verdict === null),
+});
+
+/** How much a finding weighs on the reviewer, in the order the list reads. */
+const REVIEW_WEIGHT_ORDER = { serious: 0, smaller: 1, unflagged: 2 } as const;
+export type ReviewWeight = keyof typeof REVIEW_WEIGHT_ORDER;
+
+const reviewWeight = (item: ReviewResultItem): ReviewWeight => {
+  if (!isReviewDeviation(item)) {
+    return "unflagged";
+  }
+  return isDealBreakingSeverity(item.finding.severity) ? "serious" : "smaller";
+};
+
+export type ReviewWeightGroup = {
+  weight: ReviewWeight;
+  items: readonly ReviewResultItem[];
+};
+
+/** The list under its headings, each group keeping the order it was given. */
+export const groupByWeight = (
+  items: readonly ReviewResultItem[],
+): ReviewWeightGroup[] =>
+  keysOf(REVIEW_WEIGHT_ORDER)
+    .toSorted((a, b) => REVIEW_WEIGHT_ORDER[a] - REVIEW_WEIGHT_ORDER[b])
+    .map((weight) => ({
+      weight,
+      items: items.filter((item) => reviewWeight(item) === weight),
+    }))
+    .filter((group) => group.items.length > 0);
+
+/** The open finding to read after `answeredId`: the next one down the list,
+ *  or the first one skipped above it. */
+export const nextOpenFinding = (
+  items: readonly ReviewResultItem[],
+  answeredId: ReviewResultItem["id"],
+): ReviewResultItem | null => {
+  const index = items.findIndex((item) => item.id === answeredId);
+  const following = [...items.slice(index + 1), ...items.slice(0, index + 1)];
+  return (
+    following.find(
+      (item) => item.id !== answeredId && isUndecidedDeviation(item),
+    ) ?? null
+  );
+};
 
 export type ReviewFlagTally = Record<ReviewFlag, number>;
 

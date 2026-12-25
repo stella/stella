@@ -62,6 +62,8 @@ import { REQUIRED_RECORD_KEYS } from "./ci-required-record";
 import {
   embedsExpression,
   GITHUB_EXPRESSION_LIMIT,
+  OUTCOME_SCRIPT,
+  readOutcomeScript,
   renderResultInputs,
   RESULT_INPUTS_RUN,
   RESULT_INPUTS_STEP,
@@ -837,13 +839,17 @@ const evaluationSteps = resultJob.steps.filter((step) =>
 if (evaluationSteps.length !== 1) {
   throw new TypeError("CI result must have exactly one evaluation step");
 }
-const resultStep = v.parse(
+const declaredResultStep = v.parse(
   v.object({
     run: v.string(),
     env: v.record(v.string(), v.string()),
   }),
   evaluationSteps.at(0),
 );
+const resultStep = {
+  ...declaredResultStep,
+  run: readOutcomeScript(declaredResultStep.run),
+};
 const resultInputsSteps = resultJob.steps.filter((step) =>
   v.is(v.object({ name: v.literal(RESULT_INPUTS_STEP) }), step),
 );
@@ -3039,6 +3045,7 @@ const missingFullTestShards = (source: string) => {
   );
 };
 test("UI playground scope covers the component directories rendered by its table bench", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the component folders the bench renders
   const bench = readFileSync(
     new URL(
       "../apps/web/src/routes/dev/-components/workspace-table-playground.tsx",
@@ -3052,6 +3059,7 @@ test("UI playground scope covers the component directories rendered by its table
     'from "@/features/case-law/components/decision-table"',
   );
 
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the component folders the bench renders
   const tableModule = readFileSync(
     new URL(tableModulePath, import.meta.url),
     "utf-8",
@@ -3429,6 +3437,27 @@ test("ci-result's outcome step reads its inputs from the step written right befo
     resultInputsStepIndex + 1,
   );
   expect(embedsExpression(resultStep.run)).toBe(false);
+});
+
+test("ci-result runs its verdict script from the workflow revision", () => {
+  const actions = resultJob.steps
+    .slice(0, resultJob.steps.indexOf(evaluationSteps.at(0)))
+    .filter((step) => v.is(v.object({ uses: v.string() }), step));
+  // One unconditional checkout, and no other action that could bring a tree in.
+  expect(actions).toHaveLength(1);
+  const tooling = v.parse(
+    v.object({
+      uses: v.pipe(v.string(), v.startsWith("actions/checkout@")),
+      if: v.optional(v.undefined()),
+      with: v.object({
+        path: v.literal(".workflow-tooling"),
+        ref: v.literal(`\${{ github.workflow_sha }}`),
+        "sparse-checkout": v.string(),
+      }),
+    }),
+    actions.at(0),
+  );
+  expect(tooling.with["sparse-checkout"].split("\n")).toContain(OUTCOME_SCRIPT);
 });
 
 test("no workflow string that embeds an expression exceeds GitHub's expression limit", async () => {

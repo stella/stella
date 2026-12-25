@@ -10,17 +10,18 @@
  * side before it can reach the wire.
  */
 
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
 
 /**
  * `report`: nothing failed, and the status itself is the answer. `started`
- * queued the work. `already-running` and `skipped` queued nothing this time,
- * because a run already holds the workspace or no stale cell was left to
- * extract; either way the cells belong to the run in flight or the next one,
- * so the caller has no failure to handle.
+ * queued the work. `already-running` and `skipped` queued nothing this time:
+ * the start waits for the run that holds the workspace, or no stale cell was
+ * left to extract. The caller has no failure to handle.
  *
- * `reject`: the enqueue failed. Nothing is coming for the cells until someone
- * asks again, so the endpoint must answer an error status.
+ * `reject`: the enqueue failed, or the start was refused behind a run and not
+ * kept. Nothing is coming for the cells until someone asks again, so the
+ * endpoint must answer an error status.
  */
 const WORKFLOW_START_DISPOSITION = {
   REPORT: "report",
@@ -35,6 +36,8 @@ const DISPOSITION_BY_STATUS = {
   "already-running": WORKFLOW_START_DISPOSITION.REPORT,
   skipped: WORKFLOW_START_DISPOSITION.REPORT,
   failed: WORKFLOW_START_DISPOSITION.REJECT,
+  refused: WORKFLOW_START_DISPOSITION.REJECT,
+  "waiting-list-full": WORKFLOW_START_DISPOSITION.REJECT,
 } as const satisfies Record<WorkflowStartStatus, WorkflowStartDisposition>;
 
 /**
@@ -53,3 +56,12 @@ export const isReportedWorkflowStartStatus = (
   status: WorkflowStartStatus,
 ): status is ReportedWorkflowStartStatus =>
   DISPOSITION_BY_STATUS[status] === WORKFLOW_START_DISPOSITION.REPORT;
+
+/** A start behind a run in a matter that keeps no more of them. */
+export const waitingListFullError = () =>
+  new HandlerError({
+    status: 409,
+    code: "workflow_waiting_list_full",
+    message:
+      "This matter's waiting list for workflow starts is full. Start again once a waiting one has run.",
+  });

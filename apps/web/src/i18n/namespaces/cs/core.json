@@ -1022,6 +1022,19 @@
   "session": {
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
+    "noOrganization": {
+      "description": "Váš text tu zůstal. Pokud ho potřebujete, zkopírujte si ho, než budete pokračovat.",
+      "title": "Na této stránce už nejde nic uložit"
+    },
+    "otherOrganization": {
+      "continueIn": "Pokračovat v organizaci {organization}",
+      "stillShown": "Tato stránka stále patří organizaci {organization}. Co jste napsali, tu zůstává. Pokud v ní chcete pokračovat, přepněte zpět.",
+      "switchBack": "Přepnout zpět",
+      "switchBackFailed": "Přepnutí zpět se nepodařilo",
+      "title": "V tomto prohlížeči je teď otevřená jiná organizace",
+      "unsaved": "Změna se neuložila. Co jste napsali, zůstává na této stránce.",
+      "unsavedUntilSwitchBack": "Změna se neuložila. Co jste napsali, zůstává na této stránce. Pokud to chcete uložit, přepněte zpět na organizaci {organization} a uložte to znovu."
+    },
     "rateLimitExceeded": "Příliš mnoho pokusů. Zkuste to prosím později.",
     "reauthenticationRequired": "Pro pokračování v této akci se znovu přihlaste.",
     "signIn": "Přihlásit se",
@@ -1034,7 +1047,8 @@
       "setUp": "Nastavit dvoufaktorové ověřování",
       "setupRequiredDescription": "Tato organizace vyžaduje dvoufaktorové ověřování. Pro pokračování si nastavte ověřovací aplikaci. Vašich ostatních organizací se to netýká.",
       "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování"
-    }
+    },
+    "unfinishedWork": "Ukládání nebo nahrávání na této stránce se nedokončilo. Když teď odejdete, můžete přijít o neuloženou práci."
   },
   "success": {
     "aiConfigDeleted": "Nastavení AI odebráno",

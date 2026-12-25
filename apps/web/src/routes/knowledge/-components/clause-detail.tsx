@@ -27,7 +27,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
@@ -63,6 +63,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTimedSave } from "@/hooks/use-timed-save";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -1130,9 +1131,10 @@ const ClauseUsageNotesField = ({
     failureTitle: t("clauses.saveFailed"),
   });
 
-  const debouncedSave = useDebouncedCallback((text: string) => {
-    draft.save(text);
-  }, 1200);
+  const debouncedSave = useTimedSave({
+    save: async (text: string) => await draft.submit(text),
+    waitMs: 1200,
+  });
 
   if (!canEdit) {
     if (!value) {

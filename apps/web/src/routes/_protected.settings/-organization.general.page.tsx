@@ -1,10 +1,9 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { CopyControl } from "@/components/copy-control";
 import { usePermissions } from "@/hooks/use-permissions";
-import { refreshAuthQueries } from "@/lib/auth-queries";
+import { leaveOrganizationPage } from "@/lib/account/session-change";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationOptions } from "@/lib/organization/queries";
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
@@ -21,18 +20,11 @@ import { OrganizationGeneralPageShell } from "./-organization.general.pending";
 
 export function OrganizationGeneralPage() {
   const t = useTranslations();
-  const router = useRouter();
   const { activeOrganizationId } = useAuthenticatedUser();
   const { data: organization } = useSuspenseQuery(
     organizationOptions(activeOrganizationId),
   );
   const isOwner = usePermissions({ organization: ["delete"] });
-  // The danger zone awaits this inside its mutation, so a failure reaches the
-  // mutation's error handling rather than floating.
-  const leaveOrganization = async () => {
-    await refreshAuthQueries(router.options.context.queryClient);
-    await router.navigate({ to: "/" });
-  };
 
   return (
     <OrganizationGeneralPageShell
@@ -42,7 +34,7 @@ export function OrganizationGeneralPage() {
           organizationId={organization.id}
           organizationName={organization.name}
           isOwner={isOwner}
-          onSuccess={leaveOrganization}
+          onSuccess={leaveOrganizationPage}
         />
       }
       dataBoxes={<OrganizationDataBoxesSection />}

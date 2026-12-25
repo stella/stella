@@ -2472,14 +2472,6 @@
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/__fixtures__/**"
       ]
     },
-    // The path-grammar test pins api-contract's browser copy of the pattern.
-    "@stll/skills#test": {
-      "dependsOn": ["transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/api-contract/src/agent-skills.ts"
-      ]
-    },
     "@stll/api#test": {
       "dependsOn": [
         "transit",
@@ -2505,7 +2497,6 @@
       "inputs": [
         "$TURBO_ROOT$/apps/mobile/**",
         "$TURBO_ROOT$/apps/web/**",
-        "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/source-line-number.ts",
@@ -2655,7 +2646,6 @@
         "$TURBO_ROOT$/apps/desktop/src/**",
         "$TURBO_ROOT$/apps/landing/public/robots.txt",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
-        "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",

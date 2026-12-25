@@ -103,7 +103,6 @@
     "chat.pastedText.fromPromptFallback",
     "chat.share.shared",
     "chat.stopResponse",
-    "chat.subagentTask.effort.standard",
     "chat.suggestionStatus.rejected",
     "chat.tool.delete_clause",
     "chat.tool.delete_contact",
@@ -166,10 +165,8 @@
     "inspector.metadata.documentProperties.keys.title",
     "inspector.review.decision",
     "inspector.review.decisions.accepted",
-    "inspector.review.playbookSection",
     "inspector.review.presence.absent",
     "inspector.review.presence.present",
-    "inspector.review.standardColumn",
     "internalLibrary.caseLawHeading",
     "internalLibrary.chooseFiles",
     "internalLibrary.commentariesTab",
@@ -191,7 +188,6 @@
     "knowledge.agentSkills.newFolder",
     "knowledge.library.draft",
     "knowledge.library.integrations.title",
-    "knowledge.library.kinds.playbooks.item",
     "knowledge.library.kinds.skills.item",
     "knowledge.library.kinds.templates.emptyAction",
     "knowledge.library.kinds.templates.item",
@@ -208,7 +204,6 @@
     "knowledge.playbooks.extractionAuto",
     "knowledge.playbooks.extractionManual",
     "knowledge.playbooks.review.fixAccepted",
-    "knowledge.playbooks.review.playbookLabel",
     "knowledge.playbooks.review.reject",
     "knowledge.playbooks.review.run",
     "knowledge.playbooks.versions.restoredToast",
@@ -719,21 +714,7 @@
     "inspector.review.passagesToggle": [
       "fr"
     ],
-    "inspector.review.playbookSection": [
-      "cs",
-      "es",
-      "fr",
-      "hu",
-      "it",
-      "pl",
-      "pt-BR",
-      "sk"
-    ],
     "inspector.review.presence.absent": [
-      "it"
-    ],
-    "inspector.review.standardColumn": [
-      "cs",
       "it"
     ],
     "inspector.review.standardColumnFrom": [

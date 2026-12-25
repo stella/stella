@@ -100,6 +100,8 @@ export type ReviewProposal = {
 export type DocumentReviewSession = {
   status: ReviewStatus;
   setup: ReviewSetup | null;
+  /** How the setup was started, so a retry starts it the same way. */
+  startMode: ReviewStartMode;
   error: string | null;
   /** The durable run this facet tracks, or `null` while none has started. */
   runId: string | null;
@@ -123,6 +125,8 @@ export type DocumentReviewSession = {
    * restated. `null` while no confirmation is pending.
    */
   sizeConfirmation: RunSizeConfirmation | null;
+  /** The run last asked for, so a retry repeats exactly that request. */
+  requestedRun: StartRunArgs | null;
 };
 
 type ReviewRequestError = Parameters<typeof toAPIError>[0];
@@ -230,6 +234,7 @@ type Actions = {
 const blankSession = (): DocumentReviewSession => ({
   status: "idle",
   setup: null,
+  startMode: REVIEW_START_MODE.immediate,
   error: null,
   runId: null,
   restore: "allowed",
@@ -239,6 +244,7 @@ const blankSession = (): DocumentReviewSession => ({
   skipped: [],
   proposal: null,
   sizeConfirmation: null,
+  requestedRun: null,
 });
 
 /** What the proposal read and left off the checklist. A session with no
@@ -381,6 +387,7 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
             ...blankSession(),
             status: "proposing-positions",
             setup,
+            startMode,
             requestId,
             positions: seededPositions,
             proposal: {
@@ -617,18 +624,19 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
       });
     },
 
-    startRun: async ({
-      workspaceId,
-      entityId,
-      fileFieldId,
-      playbookId,
-      references,
-      perspective,
-      positions,
-      skipped,
-      unexpectedErrorMessage,
-      confirmedUnits,
-    }) => {
+    startRun: async (requestedRun) => {
+      const {
+        workspaceId,
+        entityId,
+        fileFieldId,
+        playbookId,
+        references,
+        perspective,
+        positions,
+        skipped,
+        unexpectedErrorMessage,
+        confirmedUnits,
+      } = requestedRun;
       const key = reviewSessionKey(entityId, fileFieldId);
       const requestId = createUuid();
       set((state) => {
@@ -645,6 +653,7 @@ export const usePlaybookReviewStore = create<State & Actions>()((set, get) => {
               requestId,
               positions: [...positions],
               sizeConfirmation: null,
+              requestedRun,
             },
           },
         };

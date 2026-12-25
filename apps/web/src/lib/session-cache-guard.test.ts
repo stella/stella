@@ -645,16 +645,20 @@ describe("the app wires the guard in", () => {
     readFileSync(nodePath.resolve(import.meta.dir, "..", path), "utf-8");
 
   test("the router installs it on the client it creates", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- creating the router starts every listener of the app, so only this call is read; the guard itself runs above
     const router = webSource("router.tsx");
     expect(router).toContain("installSessionCacheGuard(queryClient, {");
-    expect(router).toContain("reloadDocumentAt: (href) => {");
-    expect(router).toContain("window.history.replaceState(");
+    expect(router).toContain("reloadDocumentAt: startDocument,");
+    expect(webSource("lib/account/document-load.ts")).toContain(
+      "window.history.replaceState(",
+    );
   });
 
   test("the root route checks every navigation", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a navigation through the real root route; the guard itself runs above
     const root = webSource("routes/__root.tsx");
-    expect(root).toContain(
-      "await requireFreshDocument({ queryClient: context.queryClient, location });",
-    );
+    expect(root).toContain("await requireFreshDocument({");
+    // Warming a link never loads a document.
+    expect(root).toContain("if (!preload) {");
   });
 });

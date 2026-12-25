@@ -986,7 +986,6 @@
     "importOrganizer": {
       "action": "Tvarkyti failus",
       "actionSelected": "Tvarkyti pasirinktus ({count, number})",
-      "aiUnavailable": "Nepavyko sugeneruoti DI pasiūlymų. Patikrinkite DI konfigūraciją ir bandykite dar kartą.",
       "apply": "Taikyti pakeitimus",
       "applying": "Pertvarkomi failai…",
       "collapseFolder": "Suskleisti aplanką",
@@ -1108,6 +1107,7 @@
       "addingMember": "Pridedamas narys…",
       "alreadyOnMatter": "Jau yra šioje byloje",
       "noMembersFound": "Narių nerasta",
+      "noOneLeftToAdd": "Jūsų organizacijoje nėra nieko kito, ką būtų galima pridėti.",
       "removeMemberConfirm": "Pašalinti šį narį iš bylos?",
       "selectMemberToAdd": "Pasirinkite narį, kurį norite pridėti."
     },

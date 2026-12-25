@@ -95,7 +95,12 @@ const runner = (
 const choose = (
   runners: readonly MemberRunner[],
   openCompletions = 0,
-): ComputerSide => chooseComputer({ runners, openCompletions });
+): ComputerSide =>
+  chooseComputer({
+    runners,
+    openCompletions,
+    maxOpenCompletions: MAX_OPEN_COMPLETIONS_PER_MEMBER,
+  });
 
 const gap = (expected: ComputerGap): ComputerSide => ({
   type: "gap",
@@ -180,7 +185,30 @@ const deps = (
   };
 };
 
+const ACTION = { ...OWNER, actionKind: "entities.suggest-placements" } as const;
+
 describe("the computer side of an action", () => {
+  test("descriptions leave one of the member's places free for other work", async () => {
+    const { deps: working } = deps();
+    const withOpen = (open: number): ComputerSideDeps => ({
+      ...working,
+      control: {
+        ...working.control,
+        countOpenCompletionRuns: async () =>
+          await Promise.resolve(Result.ok(open)),
+      },
+    });
+    const sideOf = async (
+      actionKind: "documents.describe" | "entities.suggest-placements",
+      open: number,
+    ) =>
+      (await readComputerSide(withOpen(open), { ...OWNER, actionKind })).type;
+    const last = MAX_OPEN_COMPLETIONS_PER_MEMBER - 1;
+    expect(await sideOf("documents.describe", last - 1)).toBe("computer");
+    expect(await sideOf("documents.describe", last)).toBe("gap");
+    expect(await sideOf("entities.suggest-placements", last)).toBe("computer");
+  });
+
   test("a kind no computer runs, or work without a member, has a standing gap", () => {
     expect(standingGap({ actionKind: "chat.send", userId: USER })).toEqual({
       type: "no_desktop_path",
@@ -205,7 +233,7 @@ describe("the computer side of an action", () => {
       const off = deps({
         readAccess: async () => await Promise.resolve(access),
       });
-      expect(await readComputerSide(off.deps, OWNER)).toEqual(
+      expect(await readComputerSide(off.deps, ACTION)).toEqual(
         gap({ type: access }),
       );
       expect(off.reads()).toBe(0);
@@ -216,7 +244,7 @@ describe("the computer side of an action", () => {
     const access = deps({
       readAccess: async () => await Promise.resolve("unreadable"),
     });
-    expect(await readComputerSide(access.deps, OWNER)).toEqual(
+    expect(await readComputerSide(access.deps, ACTION)).toEqual(
       gap({ type: "policy_unreadable" }),
     );
     const { deps: working } = deps();
@@ -232,7 +260,7 @@ describe("the computer side of an action", () => {
               ),
           },
         },
-        OWNER,
+        ACTION,
       ),
     ).toEqual(gap({ type: "computers_unreadable" }));
   });

@@ -1,0 +1,5 @@
+{
+  "metric": "no-source-text-assertion-suppressions",
+  "delta": 77,
+  "reason": "The rule is new, so its count starts here. These older checks read a source file because no test can run what they look at: native code, scripts that act on the whole checkout or a live service, a census of callers, or a copy in another app. Each gives its reason on the line above."
+}

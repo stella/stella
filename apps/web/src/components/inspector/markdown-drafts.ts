@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/shallow";
 
+import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
+
 /**
  * The unsaved text of the open Markdown files, by the id of their inspector
  * tab. It outlives the viewer, which unmounts with a folded pane, and ends
@@ -20,8 +22,21 @@ export const hasMarkdownDraft = (tabId: string): boolean =>
 export const useMarkdownDraftTabIds = (): readonly string[] =>
   useMarkdownDrafts(useShallow((drafts) => Object.keys(drafts)));
 
+let releaseUnsavedWork: (() => void) | null = null;
+
+/** The text is unsaved work of the page, whichever screen shows it. */
+const setDrafts = (drafts: Readonly<Record<string, string>>) => {
+  useMarkdownDrafts.setState(drafts, true);
+  if (Object.keys(drafts).length === 0) {
+    releaseUnsavedWork?.();
+    releaseUnsavedWork = null;
+    return;
+  }
+  releaseUnsavedWork ??= holdUnsavedWork("markdown-file");
+};
+
 export const keepMarkdownDraft = (tabId: string, text: string) => {
-  useMarkdownDrafts.setState({ [tabId]: text });
+  setDrafts({ ...useMarkdownDrafts.getState(), [tabId]: text });
 };
 
 type MarkdownDraftLeave =
@@ -41,7 +56,7 @@ const retainDrafts = (isKept: (tabId: string) => boolean) => {
   if (kept.length === Object.keys(drafts).length) {
     return;
   }
-  useMarkdownDrafts.setState(Object.fromEntries(kept), true);
+  setDrafts(Object.fromEntries(kept));
   const leave = useMarkdownDraftLeave.getState();
   if (leave.type === "confirm" && !hasMarkdownDraft(leave.tabId)) {
     endMarkdownDraftLeave();

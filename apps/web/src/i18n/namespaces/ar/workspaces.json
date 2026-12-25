@@ -986,7 +986,6 @@
     "importOrganizer": {
       "action": "تنظيم الملفات",
       "actionSelected": "تنظيم المحدد ({count, number})",
-      "aiUnavailable": "تعذّر إنشاء اقتراحات الذكاء الاصطناعي. تحقق من إعدادات الذكاء الاصطناعي وحاول مرة أخرى.",
       "apply": "تطبيق التغييرات",
       "applying": "جارٍ إعادة تنظيم الملفات…",
       "collapseFolder": "طي المجلد",
@@ -1108,6 +1107,7 @@
       "addingMember": "جارٍ إضافة العضو…",
       "alreadyOnMatter": "مُضاف بالفعل إلى هذا الملف القانوني",
       "noMembersFound": "لم يُعثر على أعضاء",
+      "noOneLeftToAdd": "لا يوجد شخص آخر في مؤسستك لإضافته.",
       "removeMemberConfirm": "هل تريد إزالة هذا العضو من الملف القانوني؟",
       "selectMemberToAdd": "اختر عضوًا لإضافته."
     },

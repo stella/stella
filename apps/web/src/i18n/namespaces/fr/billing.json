@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Remplacement facultatif ; sinon généré à partir du nom de l’organisation.",
       "displayNamePersonHint": "Remplacement facultatif ; sinon généré à partir du prénom et du nom.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Saisissez un IČO à 8 chiffres."
+      "invalidIco": "Saisissez un IČO à 8 chiffres.",
+      "personNameRequired": "Saisissez un prénom ou un nom."
     },
     "createOrganization": "Créer \"{name}\" comme organisation",
     "createPerson": "Créer \"{name}\" comme personne",

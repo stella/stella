@@ -8,6 +8,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAutomatedFlowRunCapLock } from "@/api/lib/db/aggregate-lock";
 import { isAutomatedRunCapReached } from "@/api/lib/flows/flow-trigger-logic";
+import type { FlowRunStatus } from "@/api/lib/flows/flow-types";
 import type { FlowRunRows } from "@/api/lib/flows/start-flow-run";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 
@@ -45,7 +46,10 @@ export type InsertAutomatedFlowRunWithinCapInput = {
    * transaction (the organization's two-factor requirement).
    */
   admitActor: (tx: Transaction) => Promise<boolean>;
-  /** Pre-built run + step rows (see `buildFlowRunRows`). */
+  /**
+   * Pre-built run + step rows (see `buildFlowRunRows`). The run id is the
+   * start's identity: one that is already stored is not started again.
+   */
   rows: FlowRunRows;
   now?: Date;
   reservePeriod?: () => Promise<void>;
@@ -55,11 +59,14 @@ export type InsertAutomatedFlowRunWithinCapInput = {
 /**
  * Outcome of the gated insert. `capped` carries the observed count so the
  * caller can surface it exactly like the previous best-effort guard did; the
- * insert simply did not happen. The caller already holds the run id it built
- * the rows with, so `started` need not echo it back.
+ * insert simply did not happen. `already_started` is the run the same start
+ * stored before, as it stands now; it takes nothing from the cap or the
+ * period. The caller already holds the run id it built the rows with, so
+ * neither echoes it back.
  */
 export type InsertAutomatedFlowRunWithinCapResult =
   | { outcome: "started" }
+  | { outcome: "already_started"; status: FlowRunStatus }
   | { outcome: "capped"; dailyRunCount: number }
   | { outcome: "actor_refused" };
 
@@ -79,6 +86,15 @@ export const insertAutomatedFlowRunWithinCap = async (
   return await withAutomatedFlowRunCapLock(
     { definitionId, organizationId, database },
     async (tx) => {
+      const earlier = await tx.query.flowRuns.findFirst({
+        where: { id: { eq: rows.run.id }, definitionId: { eq: definitionId } },
+        columns: { status: true, triggerSource: true },
+      });
+      // A run of another trigger under this id is no repeat of this start: the
+      // insert below refuses the id.
+      if (earlier?.triggerSource.type === rows.run.triggerSource.type) {
+        return { outcome: "already_started", status: earlier.status };
+      }
       if (!(await admitActor(tx))) {
         return { outcome: "actor_refused" };
       }

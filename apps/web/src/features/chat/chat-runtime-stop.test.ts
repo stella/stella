@@ -17,6 +17,7 @@ import {
   waitFor,
 } from "@stll/test-kit";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
@@ -298,7 +299,7 @@ const openPage = (initialMessages: PersistedChatMessage[] = []): Page => {
     runtime: createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages,
       key: { scope: "global", threadId: THREAD_ID },
       onError: (error) => {
