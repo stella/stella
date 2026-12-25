@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -303,6 +304,9 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
           accountAccess: ACCOUNT_ACCESS.sandbox,
           mcp: { type: "internal", reason: "health_infra" },
           idempotency: { type: "replay" },
+          body: v.strictObject({
+            name: v.pipe(v.string(), v.maxLength(64)),
+          }),
         },
         async function* () {
           calls += 1;
@@ -323,7 +327,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
               headers: { "Idempotency-Key": "organization-only" },
             }),
             route: "/test/create",
-            body: {},
+            body: { name: "Contact" },
             params: {},
             query: {},
             set: { status: 200, headers: {} },
