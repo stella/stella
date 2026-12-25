@@ -1802,3 +1802,75 @@ export const broken = (workspaceId: string) => useResourceQuery({
   ];
   assertInvalidCannotBeBaselined(violations(sources));
 });
+
+test("every save with an onMutate says which reads it shows ahead", () => {
+  const save = (options: string, file = "apps/web/src/save.ts") => [
+    ...validSources,
+    {
+      file,
+      text: `
+import { useMutation } from "@tanstack/react-query";
+const store = (next) => { client.setQueryData(["title"], next); };
+const showPick = (next) => { store(next); };
+export const useSave = () => useMutation(${options});`,
+    },
+  ];
+  const write = 'onMutate: () => { client.setQueryData(["title"], "New"); }';
+  for (const { options, valid } of [
+    { options: "{ mutationFn }", valid: true },
+    {
+      options: `{ mutationFn, meta: { showsAhead: [{ queryKey: ["title"] }] }, ${write} }`,
+      valid: true,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: [] }, onMutate: () => setPending(true) }",
+      valid: true,
+    },
+    { options: `{ mutationFn, ${write} }`, valid: false },
+    { options: "{ mutationFn, onMutate: prepare }", valid: false },
+    { options: "{ mutationFn, onMutate }", valid: false },
+    { options: "{ mutationFn, async onMutate() {} }", valid: false },
+    { options: "{ mutationFn, meta: {}, onMutate: prepare }", valid: false },
+    { options: "{ mutationFn, meta, onMutate: prepare }", valid: false },
+    {
+      options: `{ mutationFn, meta: { showsAhead: [] }, ${write} }`,
+      valid: false,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: [] }, onMutate() { client.setQueriesData(filters, next); } }",
+      valid: false,
+    },
+    // Behind a function of the module, called or handed over.
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: [] }, onMutate: (next) => { showPick(next); } }",
+      valid: false,
+    },
+    {
+      options: "{ mutationFn, meta: { showsAhead: [] }, onMutate: showPick }",
+      valid: false,
+    },
+  ]) {
+    const findings = violations(save(options)).filter(({ id }) =>
+      id.endsWith(":shows-ahead"),
+    );
+    expect({ options, findings: findings.length }).toEqual({
+      options,
+      findings: valid ? 0 : 1,
+    });
+    if (!valid) {
+      assertInvalidCannotBeBaselined(findings);
+    }
+  }
+  // The shared hook hands on what its caller declared.
+  expect(
+    violations(
+      save(
+        "{ ...options, onMutate }",
+        "apps/web/src/lib/idempotency/use-idempotent-mutation.ts",
+      ),
+    ).filter(({ id }) => id.endsWith(":shows-ahead")),
+  ).toEqual([]);
+});

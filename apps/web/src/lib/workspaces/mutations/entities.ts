@@ -82,6 +82,7 @@ export const useDeleteEntities = () => {
     // An offline delete must not resume under a different account.
     networkMode: "always",
     retry: false,
+    meta: { showsAhead: [] },
     onMutate: (selection: DeleteEntitiesVars) =>
       captureDeleteAttempt(queryClient, selection),
     mutationFn: async (selection: DeleteEntitiesVars) => {
@@ -268,6 +269,7 @@ export const useRenameEntity = (
   });
 
   const mutation = useMutation({
+    meta: { showsAhead: [] },
     onMutate: async ({
       workspaceId,
       entityId,

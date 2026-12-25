@@ -108,8 +108,8 @@ type ResourceChangeScopeIdentity =
 type SaveMeta = {
   /**
    * The queries this save writes its outcome into before the server answers.
-   * A live event leaves them alone until then. Every save whose `onMutate`
-   * writes to the cache names them.
+   * A live event leaves them alone until then. Every save with an `onMutate`
+   * says so, with an empty list when that step writes nothing to the cache.
    */
   showsAhead?: readonly QueryFilters[];
   /** Set by `REPORTS_OWN_FAILURE`. */
