@@ -2979,9 +2979,10 @@ describe("capability executor execution", () => {
     const insertTx = {
       execute: async () => [],
       select: () => ({
-        from: () => ({
-          where: async () => [{ size: 0, matches: 0 }],
-        }),
+        from: (table: unknown) =>
+          table === member
+            ? { where: () => ({ limit: async () => [{ id: "member_1" }] }) }
+            : { where: async () => [{ size: 0, matches: 0 }] },
       }),
       insert: () => ({
         values: ({ name }: { name: string }) => ({

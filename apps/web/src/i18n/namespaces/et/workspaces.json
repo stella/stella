@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Tagasi sirvimisrežiimi",
       "evidence": "Põhjendus",
+      "hiddenText": {
+        "heading": "Peidetud tekst",
+        "hide": "Peida tekst",
+        "noneFound": "Peidetud teksti ei leitud. See kontroll ei näita, kas dokument on ehtne.",
+        "notChecked": {
+          "encrypted": "Selles failis ei saanud peidetud teksti kontrollida, sest fail on parooliga kaitstud. Laadige üles paroolita koopia.",
+          "tooComplex": "Selles failis ei saanud peidetud teksti kontrollida, sest fail on liiga keerukas. Võrrelge tehisintellekti vastuseid lehekülgede endiga.",
+          "unfinished": "Selles failis ei saanud peidetud teksti kontrollida, sest kontroll kestis liiga kaua. Võrrelge tehisintellekti vastuseid lehekülgede endiga.",
+          "unreadable": "Selles failis ei saanud peidetud teksti kontrollida, sest faili sisu ei saanud lugeda. Laadige fail uuesti üles või küsige teist koopiat."
+        },
+        "notYetChecked": "Peidetud teksti pole veel kontrollitud.",
+        "onPage": "Leheküljel {page} on teksti, mida pole näha. stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
+        "onPages": "{count, plural, one {# leheküljel on teksti, mida pole näha.} other {# leheküljel on teksti, mida pole näha.}} stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
+        "reasons": {
+          "clipped": "Raami servast ära lõigatud",
+          "covered": "Muu elemendi all",
+          "layerOff": "Väljalülitatud kihil",
+          "noContrast": "Taustaga sama värvi",
+          "notDrawn": "Failis olemas, kuid leheküljele joonistamata",
+          "outsidePage": "Väljaspool lehekülje serva",
+          "tooSmall": "Lugemiseks liiga väike"
+        },
+        "unlisted": "{count, plural, one {Veel # lõik pole loendis.} other {Veel # lõiku pole loendis.}}"
+      },
       "incorrectPassword": "Vale parool. Proovige uuesti.",
       "nextPage": "Järgmine leht",
       "pageEditor": {

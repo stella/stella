@@ -151,7 +151,8 @@ export const withCategoryCreation = async <Input>(
     scenario: Awaited<ReturnType<typeof admission>>["scenario"] & {
       refused: Input;
       refusal: { code: number; response: { code: string; message: string } };
-      retry: Input;
+      retry: () => Input;
+      replay: "stored-response";
     },
   ) => Promise<void>,
   { tree, create, input, remove }: Actions<Input>,
@@ -209,12 +210,14 @@ export const withCategoryCreation = async <Input>(
           message: "Parent category not found",
         },
       },
-      retry: input(
-        context,
-        body,
-        async () =>
-          await create(input(context, { ...body, name: "Assignments" })),
-      ),
+      retry: () =>
+        input(
+          context,
+          body,
+          async () =>
+            await create(input(context, { ...body, name: "Assignments" })),
+        ),
+      replay: "stored-response",
     });
     const [reply] = await Promise.all(pending);
     deepStrictEqual(unwrapStatus(reply), {

@@ -15,6 +15,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import type { SignalVisibleTo } from "@/api/lib/signals/proofs/signal-visible-to";
 
 export type SignalTransitionArgs<U, S, T, O> = {
@@ -100,6 +101,7 @@ export const transitionSignal = async <U, S, T, O>({
     },
     metadata: { ...audit.metadata, event: event.type },
   });
+  announceSignalSetChanged(organizationId);
   return Result.ok(undefined);
 };
 

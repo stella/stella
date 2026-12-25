@@ -84,6 +84,7 @@ export const useFeatureEnrolment = () => {
     // Features depend on each other, so all changes are sent in one order.
     scope: { id: `feature-enrolment:${user.id}:${user.activeOrganizationId}` },
     mutationFn: featureEnrolmentMutation(queryClient),
+    meta: { showsAhead: [{ queryKey: options.queryKey, exact: true }] },
     onMutate: async ({ featureId, enrolled }) => {
       await queryClient.cancelQueries({ queryKey: options.queryKey });
       const previous = queryClient.getQueryData(options.queryKey);

@@ -235,7 +235,7 @@ export const ChatThreadPage = ({
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+  const suggestions = useSuggestedSkills();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
@@ -890,11 +890,18 @@ export const ChatThreadPage = ({
                         ) : (
                           <PromptSuggestions
                             onSelect={selectPrompt}
-                            prompts={suggestedSkills}
+                            prompts={offeredSuggestedSkills(suggestions)}
                           />
                         )}
-                        <OrganizationSetupNudge />
-                        <GuideNudge />
+                        {/* They stand below the suggestions, which would
+                            push them down when they arrive. */}
+                        {(Boolean(activeSkill) ||
+                          suggestions.type !== "pending") && (
+                          <>
+                            <OrganizationSetupNudge />
+                            <GuideNudge />
+                          </>
+                        )}
                       </div>
                     ) : (
                       <>

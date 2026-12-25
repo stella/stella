@@ -13,6 +13,7 @@ import {
   memberSafeDb,
   memberScopedDb,
 } from "@/api/tests/helpers/application-role-db";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   getRlsFixture,
@@ -56,13 +57,13 @@ const exportWhileQueueFails = async (
     position: 0,
   });
   const enqueue = spyOn(queue, "enqueueReportExport").mockImplementation(
-    async ({ exportId }) => {
+    committedEnqueue("enqueueReportExport", async ({ exportId }) => {
       await testDb
         .update(reportExports)
         .set({ status })
         .where(eq(reportExports.id, exportId));
       await Promise.reject(new DOMException("No answer", "TimeoutError"));
-    },
+    }),
   );
   try {
     const answer: unknown = await exportReport.handler(

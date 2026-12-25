@@ -11,7 +11,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   createClause,
-  "a manually saved clause occupies the last slot before a concurrent CSV import",
+  "a manually saved clause occupies the last slot once before a concurrent CSV import, also when it is sent twice",
   async (verify, databaseUrl) => {
     await withClauseCapacity(
       databaseUrl,
@@ -82,7 +82,8 @@ testPostgresWriteWorkflow(
               message: "Category not found",
             },
           },
-          retry: input(undefined, compete),
+          retry: () => input(undefined, compete),
+          replay: "stored-response",
         });
       },
     );

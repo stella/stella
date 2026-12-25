@@ -38,7 +38,6 @@ import {
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
@@ -215,7 +214,10 @@ import {
   type MentionedEntity,
   resolveMentionedEntities,
 } from "@/api/handlers/chat/mentioned-entities";
-import { loadClientMessages } from "@/api/handlers/chat/message-page";
+import {
+  loadClientMessages,
+  servedHistoryReader,
+} from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
@@ -335,6 +337,7 @@ import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availabilit
 import {
   type AssistantTurnFailure,
   type CompletedTurnFollowUps,
+  persistReleasedTurn,
   persistStreamedTurn,
   type StreamedTurnPersistence,
   type StreamedTurnSettlementContext,
@@ -344,7 +347,10 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { createRawChatFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  createRawChatFilePart,
+  readChatModelPdf,
+} from "@/api/handlers/chat/upload-files";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
 import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
@@ -422,6 +428,7 @@ import { FileScanRejectedError } from "@/api/lib/file-scan/scan-upload";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
 import { createFileKey } from "@/api/lib/files/utils";
+import type { ModelPdf } from "@/api/lib/files/visible-pdf";
 import {
   type ZipNameCodePage,
   zipNameCodePageFor,
@@ -2067,9 +2074,11 @@ const loadStoredHistory = async ({
   safeDb,
   threadId,
 }: LoadStoredHistoryOptions): Promise<Result<StoredHistory, SafeDbError>> => {
-  const loadServed = async (messageIds: readonly SafeId<"chatMessage">[]) =>
-    await loadClientMessages({ messageIds, safeDb, threadId });
-  const rewritten = await loadServed(rewrittenOnAcceptance);
+  const rewritten = await loadClientMessages({
+    messageIds: rewrittenOnAcceptance,
+    safeDb,
+    threadId,
+  });
   if (Result.isError(rewritten)) {
     return Result.err(rewritten.error);
   }
@@ -2077,15 +2086,7 @@ const loadStoredHistory = async ({
     panic("A stored message the run was handed is gone");
   }
   return Result.ok({
-    loadServed: async () => {
-      const served = await loadServed(historyIds);
-      if (Result.isError(served)) {
-        return Result.err(served.error);
-      }
-      return Result.ok(
-        new Map(served.value.map((message) => [message.id, message])),
-      );
-    },
+    loadServed: servedHistoryReader({ historyIds, safeDb, threadId }),
     rewrittenOnAcceptance: rewritten.value,
   });
 };
@@ -4244,6 +4245,11 @@ export const createSendMessage = (
                         await runCompletedTurnFollowUps(run, followUps),
                       threadId: body.threadId,
                     }),
+                  onRelease: async (event) =>
+                    await persistReleasedTurn({
+                      context: settlementContext,
+                      event,
+                    }),
                   organizationId: session.activeOrganizationId,
                   promptCacheKey: chatContext.promptCacheKey,
                   place: chatStreamPlaceOf({
@@ -4923,11 +4929,10 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
             type: "text",
             content: `The exact ${activeFileFallback.sourceVersion} version of the active file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: activeFileFallback.fileName })} is attached directly as a PDF. Use this attachment for the current question instead of entity-level retrieval.`,
           },
-          createRawChatFilePart({
-            bytes: activeFileFallback.bytes,
-            fileName: activeFileFallback.fileName,
-            mimeType: PDF_MIME_TYPE,
-          }),
+          createRawChatFilePart(
+            { type: "pdf", pdf: activeFileFallback.pdf },
+            activeFileFallback.fileName,
+          ),
         );
         break;
       case "extracted-text":
@@ -5044,7 +5049,7 @@ type ReadActiveFileFallbackForModelProps = {
 type ActiveFileFallbackForModel =
   | {
       type: "pdf";
-      bytes: Uint8Array;
+      pdf: ModelPdf;
       fileName: string;
       sourceVersion: "current" | "historical";
     }
@@ -5148,10 +5153,9 @@ const readActiveFileFallbackForModel = async ({
       return Result.ok(fallback);
     }
 
-    const bytes = new Uint8Array(buffer);
     const fallback: ActiveFileFallbackForModel = {
       type: "pdf",
-      bytes,
+      pdf: yield* Result.await(readChatModelPdf(new Uint8Array(buffer))),
       fileName: source.fileName,
       sourceVersion,
     };

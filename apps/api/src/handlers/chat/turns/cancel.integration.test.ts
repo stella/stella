@@ -114,9 +114,13 @@ const unwrap = <T>(result: Result<T, unknown>): T =>
     : result.value;
 
 const USER_STOP = { reason: "user-stop", type: "cancelled" } as const;
-const NO_THREAD_NAMES = {
-  added: { refBindings: [], toolCallIds: [] },
-  read: EMPTY_CHAT_THREAD_NAMES_READ,
+/** An answer that adds nothing to what its thread holds. */
+const NOTHING_SHOWN = {
+  matters: { newWorkspaceIds: [] },
+  names: {
+    added: { refBindings: [], toolCallIds: [] },
+    read: EMPTY_CHAT_THREAD_NAMES_READ,
+  },
 };
 
 const seedAcceptedTurn = async () => {
@@ -477,7 +481,7 @@ describe("stopping a chat turn", () => {
     unwrap(
       await finalizeAssistantTurn({
         acceptedSendMode: null,
-        threadNames: NO_THREAD_NAMES,
+        shown: NOTHING_SHOWN,
         existingIds: new Set(),
         execution,
         outcome: { type: "completed" },
@@ -596,7 +600,7 @@ const finalizeAs =
   async ({ execution, threadId }) =>
     await finalizeAssistantTurn({
       acceptedSendMode: null,
-      threadNames: NO_THREAD_NAMES,
+      shown: NOTHING_SHOWN,
       existingIds: new Set(),
       execution,
       outcome,
@@ -721,7 +725,7 @@ describe("a running turn's owner, once the user asked to stop", () => {
       unwrap(
         await finalizeAssistantTurn({
           acceptedSendMode: null,
-          threadNames: NO_THREAD_NAMES,
+          shown: NOTHING_SHOWN,
           existingIds: new Set(),
           execution,
           outcome: { type: "completed" },

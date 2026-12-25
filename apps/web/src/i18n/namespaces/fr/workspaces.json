@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Revenir à l'aperçu",
       "evidence": "Justification",
+      "hiddenText": {
+        "heading": "Texte masqué",
+        "hide": "Masquer le texte",
+        "noneFound": "Aucun texte masqué trouvé. Cette vérification n’indique pas si le document est authentique.",
+        "notChecked": {
+          "encrypted": "La présence de texte masqué n’a pas pu être vérifiée, car ce fichier est protégé par un mot de passe. Importez une copie sans mot de passe.",
+          "tooComplex": "La présence de texte masqué n’a pas pu être vérifiée, car ce fichier est trop complexe. Comparez les réponses de l’IA avec les pages elles-mêmes.",
+          "unfinished": "La présence de texte masqué n’a pas pu être vérifiée, car la vérification a pris trop de temps. Comparez les réponses de l’IA avec les pages elles-mêmes.",
+          "unreadable": "La présence de texte masqué n’a pas pu être vérifiée, car le contenu de ce fichier est illisible. Importez de nouveau le fichier ou demandez une autre copie."
+        },
+        "notYetChecked": "La présence de texte masqué n’a pas encore été vérifiée.",
+        "onPage": "La page {page} contient du texte que vous ne voyez pas. stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
+        "onPages": "{count, plural, one {# page contient du texte que vous ne voyez pas.} many {# de pages contiennent du texte que vous ne voyez pas.} other {# pages contiennent du texte que vous ne voyez pas.}} stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
+        "reasons": {
+          "clipped": "Coupé par le bord d’un cadre",
+          "covered": "Recouvert par un autre élément",
+          "layerOff": "Sur un calque désactivé",
+          "noContrast": "De la même couleur que l’arrière-plan",
+          "notDrawn": "Enregistré dans le fichier, mais pas affiché sur la page",
+          "outsidePage": "Hors des limites de la page",
+          "tooSmall": "Trop petit pour être lu"
+        },
+        "unlisted": "{count, plural, one {# autre passage n’est pas affiché.} many {# d’autres passages ne sont pas affichés.} other {# autres passages ne sont pas affichés.}}"
+      },
       "incorrectPassword": "Mot de passe incorrect. Veuillez réessayer.",
       "nextPage": "Page suivante",
       "pageEditor": {

@@ -101,6 +101,8 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
+    "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
@@ -748,6 +750,8 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
+    "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
@@ -879,6 +883,8 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
+    "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
@@ -2366,6 +2372,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/pdf-engine/build.sh",
       "packages/pdf-engine/prepare-upstream.sh",
       "packages/pdf-engine/standard-font.patch",
+      "packages/pdf-engine/without-text.patch",
       "packages/pdf-engine/editor/pages.patch",
       "apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf",
       "packages/pdf-engine/src/lib.rs",

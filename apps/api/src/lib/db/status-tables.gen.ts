@@ -664,6 +664,11 @@ export const ENUM_COLUMNS = {
   organization_sso_pending_member: ["reason"],
   organization_sso_policy: ["provisioning_mode", "requirement"],
   organization_two_factor_policy: ["requirement"],
+  pdf_hidden_text_checks: [
+    "entity_feature_gate",
+    "not_checked_reason",
+    "outcome",
+  ],
   pdf_signing_sessions: ["close_reason", "entity_feature_gate", "key_type"],
   pending_uploads: ["purpose"],
   push_devices: ["bundle_id", "environment"],

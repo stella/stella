@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import { markdownBookSchema } from "./markdown-book";
+import { markdownBookSchema, readMarkdownBook } from "./markdown-book";
 
 /** The extraction worker's mode that reads a book in Markdown. */
 export const LIBRARY_MARKDOWN_WORKER_MODE = "library-markdown";
@@ -17,3 +17,14 @@ export const markdownWorkerReplySchema = v.pipe(
 export type MarkdownWorkerReply = v.InferOutput<
   typeof markdownWorkerReplySchema
 >;
+
+/** What the worker answers for one file. */
+export const markdownWorkerReplyOf = (
+  bytes: Uint8Array,
+  readerOrigins: ReadonlySet<string>,
+): MarkdownWorkerReply => {
+  const book = readMarkdownBook(bytes, readerOrigins);
+  return book.isOk()
+    ? { type: "book", book: book.value }
+    : { type: "rejected", message: book.error.message };
+};

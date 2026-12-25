@@ -186,6 +186,7 @@ const TaskDetailPanelContent = ({
   const updateMutation = useMutation({
     mutationFn: async (update: TaskUpdate) =>
       await saveTask({ update, workspaceId, entityId: update.taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -258,6 +259,7 @@ const TaskDetailPanelContent = ({
     scope: workflowScope,
     mutationFn: async (update: WorkflowUpdate) =>
       await saveWorkflow({ update, workspaceId, entityId: taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));

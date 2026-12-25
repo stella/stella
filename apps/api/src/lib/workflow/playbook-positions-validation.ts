@@ -245,6 +245,23 @@ export const assertPositionsValid = async ({
     return Result.err(references.error);
   }
 
+  return await assertPositionSourcesReadable({
+    safeDb,
+    accessibleWorkspaceIds,
+    positions,
+    storedPositions,
+  });
+};
+
+/** Every reference passage, and every source not stored yet, is one the caller can read now. */
+export const assertPositionSourcesReadable = async ({
+  safeDb,
+  accessibleWorkspaceIds,
+  positions,
+  storedPositions,
+}: Omit<AssertPositionsValidArgs, "organizationId">): Promise<
+  Result<void, SafeDbError | HandlerError>
+> => {
   // A reference-derived position pins passages by id, and a later run grades
   // them with service access on the author's behalf. Every pinned passage
   // must therefore be one the author's own transaction can read now; a

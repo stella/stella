@@ -3,11 +3,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import {
   OCTET_STREAM_MIME_TYPE,
+  PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 import { encodeText } from "@stll/mojibake/charsets";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { dataBoxDocumentText } from "@/api/lib/email/correspondence/data-box/document-text";
 import { parseDataBoxDocument } from "@/api/lib/email/correspondence/data-box/zfo";
@@ -382,5 +384,41 @@ describe("extractFileText", () => {
     expect(
       await extractFixtureText(new ArrayBuffer(0), PPTX_MIME_TYPE),
     ).toBeNull();
+  });
+});
+
+describe("a PDF that holds text its pages do not show", () => {
+  const contract = (operators: string) => {
+    const pdf = new PdfFixture();
+    pdf.addPage().drawText("First page", { x: 72, y: 700, size: 12 });
+    const page = pdf.addPage();
+    page.drawText("Second page", { x: 72, y: 700, size: 12 });
+    page.operators(
+      `BT ${operators} /Helvetica 12 Tf 72 600 Td (Liability cap) Tj ET`,
+    );
+    return testScannedFile({
+      bytes: pdf.bytes().buffer,
+      mimeType: PDF_MIME_TYPE,
+    });
+  };
+
+  test("is read without that text", async () => {
+    const text = (
+      await extractFileTextResult(contract("1 g"), {
+        zipNameCodePage: "ibm437",
+      })
+    ).unwrap();
+    expect(text).toContain("First page");
+    expect(text).toContain("Second page");
+    expect(text).not.toContain("Liability");
+  });
+
+  test("is read whole when the text shows", async () => {
+    const text = (
+      await extractFileTextResult(contract("0 g"), {
+        zipNameCodePage: "ibm437",
+      })
+    ).unwrap();
+    expect(text).toContain("Liability cap");
   });
 });
