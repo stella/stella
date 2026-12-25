@@ -25,8 +25,11 @@ export const isPropertyIdCheckedFile = (file: string): boolean =>
 
 const PROPERTY_TESTING_MODULE = "@stll/property-testing";
 const PROPERTY_TESTING_PACKAGE_DIR = "packages/property-testing/";
-// Every specifier that can reach the package contains this, relative or not.
-const PROPERTY_TESTING_SPECIFIER_PART = "property-testing";
+// Every specifier that can reach the package's entry matches this, relative or
+// not. A `@stll/property-testing/<name>` helper module does not: it is never
+// the entry, so a file naming only those cannot load `assertProperty`.
+const PROPERTY_TESTING_ENTRY_SPECIFIER_PART =
+  /(?<!@stll\/)property-testing|property-testing(?!\/)/u;
 const PROPERTY_TESTING_ENTRY_DIR = "packages/property-testing/src";
 const ASSERT_PROPERTY = "assertProperty";
 const BUN_TEST_MODULE = "bun:test";
@@ -596,8 +599,8 @@ export const readPropertyIds = (
 
 /**
  * Checks the property ids of the given repository-relative files, skipping
- * files outside the checked set and files that cannot load the package: they
- * neither name its module specifier nor sit inside it.
+ * files outside the checked set and files that cannot load the package's
+ * entry: they neither name its module specifier nor sit inside it.
  */
 export const checkPropertyIdFiles = (
   root: string,
@@ -611,7 +614,7 @@ export const checkPropertyIdFiles = (
     const source = readFileSync(path.join(root, file), "utf-8");
     if (
       !file.startsWith(PROPERTY_TESTING_PACKAGE_DIR) &&
-      !source.includes(PROPERTY_TESTING_SPECIFIER_PART)
+      !PROPERTY_TESTING_ENTRY_SPECIFIER_PART.test(source)
     ) {
       continue;
     }
