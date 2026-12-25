@@ -143,14 +143,17 @@ export const useIdempotentMutation = <
   const captureSubmission = (variables: TVariables) => {
     const operation = idempotencyScope;
     const send = mutationFn;
-    const request = submit.prepare({ body: variables, operation });
+    // Every automatic retry awaits this request, also while its files are read.
+    const captured = submit.capture({ body: variables, operation });
     return {
       [IDEMPOTENT_SUBMISSION]: variables,
       // Query observers refresh pending options on rerender. The lifecycle
       // belongs to the same render that captured the request and its target.
       lifecycle: { onMutate, onSuccess, onError, onSettled },
-      execute: async () =>
-        await submit.run({ body: variables, operation, request, send }),
+      execute: async () => {
+        const request = captured instanceof Promise ? await captured : captured;
+        return await submit.run({ body: variables, operation, request, send });
+      },
     };
   };
   const actions = {
