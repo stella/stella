@@ -108,7 +108,9 @@ const mount = () => {
         <QueryClientProvider client={client}>
           <ImportSkillDialog
             canManageTeam={false}
-            onImported={() => imported.push(true)}
+            onImported={() => {
+              imported.push(true);
+            }}
             onOpenChange={() => undefined}
             open
           />
