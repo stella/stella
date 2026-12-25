@@ -137,7 +137,10 @@ const threadRef = { scope: "global", threadId: THREAD_ID } as const;
 
 /** A thread the server stores, or a new chat it holds no row for. */
 type ServedThread =
-  { type: "stored"; usedAnonymization: boolean } | { type: "new" };
+  | { type: "stored"; usedAnonymization: boolean }
+  | { type: "new" }
+  // Stored, with its first message still in the queue.
+  | { type: "queued" };
 
 const storedThread = (usedAnonymization: boolean) =>
   ({
@@ -195,6 +198,37 @@ const newThread = () =>
     threadRevision: null,
   }) satisfies ThreadResponse;
 
+const queuedThread = () =>
+  ({ ...storedThread(false), messages: [] }) satisfies ThreadResponse;
+
+const waitingMessage = () =>
+  ({
+    attachmentCount: 0,
+    createdAt: "2026-01-01T00:00:20.000Z",
+    id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
+    position: 1,
+    preview: "Run later",
+    refusalCode: null,
+    revision: 0,
+    runTarget: null,
+    senderUserId: user.id,
+    sendMode: CHAT_SEND_MODE.rawOverride,
+  }) satisfies ChatQueueItem;
+
+const servedThread = (thread: ServedThread) => {
+  switch (thread.type) {
+    case "new":
+      return newThread();
+    case "queued":
+      return queuedThread();
+    case "stored":
+      return storedThread(thread.usedAnonymization);
+    default:
+      thread satisfies never;
+      return panic("Unhandled served thread");
+  }
+};
+
 const clients: InstanceType<typeof QueryClient>[] = [];
 /** Every check requested, as the endpoint would receive it. */
 const checks: unknown[] = [];
@@ -244,15 +278,14 @@ const serve = ({
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
-        return Response.json(
-          thread.type === "new"
-            ? newThread()
-            : storedThread(thread.usedAnonymization),
-        );
+        return Response.json(servedThread(thread));
       }
       if (/\/chat\/threads\/[^/]+\/queue$/u.test(pathname)) {
         if (request.method === "GET") {
-          return Response.json({ hold: null, items: [] });
+          return Response.json({
+            hold: null,
+            items: thread.type === "queued" ? [waitingMessage()] : [],
+          });
         }
         queuedMessages.push(await request.json());
         return Response.json({
@@ -605,6 +638,39 @@ test.each(STORED_CHAT_SURFACES)(
     await openCard();
 
     expect(checkButton() === undefined).toBe(true);
+  },
+);
+
+/** The surfaces whose composer takes the reserved commands. */
+const COMMAND_SURFACES = STORED_CHAT_SURFACES.filter(
+  ({ surface }) =>
+    surface === "the chat page" ||
+    surface === "the inspector's chat tab" ||
+    surface === "the chat over a document",
+);
+
+test.each(COMMAND_SURFACES)(
+  "a chat whose only message is queued, on $surface, offers a new chat but no skill to make",
+  async ({ element }) => {
+    serve({ thread: { type: "queued" } });
+    await openSurface(element);
+    await testing.waitFor(() => {
+      const offered = testing.screen
+        .queryAllByRole("button", { name: messages.chat.newChat })
+        .filter((button) => !button.hasAttribute("disabled"));
+      expect(offered.length).toBeGreaterThan(0);
+    });
+    await write("/make-skill");
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryAllByText(messages.chat.makeSkill.emptyThread)
+          .length,
+      ).toBeGreaterThan(0),
+    );
+    expect(turns).toEqual([]);
   },
 );
 

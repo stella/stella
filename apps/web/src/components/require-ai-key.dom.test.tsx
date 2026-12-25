@@ -1209,7 +1209,10 @@ const CanaryComposer = ({
           models={null}
           sendGate={sendGate}
           variant="large"
-          reservedCommands={{ hasPersistedThread: false }}
+          reservedCommands={{
+            hasSentMessages: false,
+            hasSentOrQueuedMessages: false,
+          }}
           onSubmit={async (draft) => {
             if (!(await sendGate.ensureAvailable())) {
               return CHAT_SEND_KEPT;

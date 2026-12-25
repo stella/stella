@@ -390,7 +390,8 @@ export const ChatThreadPage = ({
     startUserMessageEdit,
     holdQueueForMessageEdit,
     editUserMessage,
-    hasMessages,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
     isEmptyChat,
     handleAlwaysAllow,
     handleApproveForRun,
@@ -664,7 +665,7 @@ export const ChatThreadPage = ({
         },
         "rename-chat": (args) => {
           controller.setContent(composerText(""));
-          if (!hasMessages) {
+          if (!hasSentOrQueuedMessages) {
             stellaToast.add({
               title: t("chat.renameUnavailableEmptyThread"),
               type: "info",
@@ -681,7 +682,7 @@ export const ChatThreadPage = ({
         },
         "make-skill": (args) => {
           controller.setContent(composerText(""));
-          if (messages.length === 0) {
+          if (!hasSentMessages) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",
@@ -866,7 +867,7 @@ export const ChatThreadPage = ({
                     />
                   ))}
                   <NewChatButton
-                    hasMessages={hasMessages}
+                    hasSentOrQueuedMessages={hasSentOrQueuedMessages}
                     threadRef={threadRef}
                   />
                 </ChromeHeaderActions>
@@ -1111,7 +1112,8 @@ export const ChatThreadPage = ({
                       mcpOrganizationId={ownerOnly(activeOrganizationId)}
                       models={composerModels.models}
                       reservedCommands={{
-                        hasPersistedThread: hasMessages,
+                        hasSentMessages,
+                        hasSentOrQueuedMessages,
                       }}
                       skillChat={{
                         contextMatterIds: selectedContextMatterIds,
@@ -1298,16 +1300,16 @@ const useChatWebSearchSeed = ({
 };
 
 const NewChatButton = ({
-  hasMessages,
+  hasSentOrQueuedMessages,
   threadRef,
 }: {
-  hasMessages: boolean;
+  hasSentOrQueuedMessages: boolean;
   threadRef: ChatThreadRef;
 }) => {
   const t = useTranslations();
   // Empty draft? Stay put. Otherwise spawn a fresh thread via the
   // /chat/new (or workspace-scoped) redirect helper.
-  if (!hasMessages) {
+  if (!hasSentOrQueuedMessages) {
     return (
       <Button
         disabled

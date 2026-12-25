@@ -984,8 +984,12 @@ export const useChatSession = ({
   useQueryViewError(chatQueueView, "useChatSession:queue");
   const chatQueue: ChatQueue =
     chatQueueView.type === "items" ? chatQueueView.items : EMPTY_CHAT_QUEUE;
-  /** Whether the chat holds a message, sent or still waiting in the queue. */
-  const hasMessages = messages.length > 0 || chatQueue.items.length > 0;
+  /** Whether the chat holds a message that was sent: something to read, name
+   *  the chat after or learn from. */
+  const hasSentMessages = messages.length > 0;
+  /** Whether the chat was begun: a message was sent, or still waits in the
+   *  queue. */
+  const hasSentOrQueuedMessages = hasSentMessages || chatQueue.items.length > 0;
   /** The queue as last read, for decisions made in event handlers. */
   const readQueue = useCallback(
     (): ChatQueue =>
@@ -2891,10 +2895,12 @@ export const useChatSession = ({
     refreshAnswers,
     error,
     messages,
-    hasMessages,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
     /** Nothing was sent here yet; false while the queue is still read. */
     isEmptyChat:
-      !hasMessages && !(threadExists && chatQueueView.type === "pending"),
+      !hasSentOrQueuedMessages &&
+      !(threadExists && chatQueueView.type === "pending"),
     loadOlder,
     olderPages,
     olderCursor,
