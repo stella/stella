@@ -123,6 +123,7 @@ const openRoom = async () => {
   };
 };
 
+// The session of a shared document as its page sees it.
 test("the last words of a shared document are confirmed before the session changes", async () => {
   const { report } = await openRoom();
   act(() => report(1));
