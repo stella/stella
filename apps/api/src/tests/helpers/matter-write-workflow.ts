@@ -21,7 +21,6 @@ type Route =
   | "/v1/lists/:workspaceId/item-comments"
   | "/v1/lists/:workspaceId/item-reviews"
   | "/v1/lists/:workspaceId/item-sources"
-  | "/v1/lists/:workspaceId/items"
   | "/v1/lists/:workspaceId/fact-extractions"
   | "/v1/workspaces/:workspaceId/reports/export";
 
@@ -29,7 +28,6 @@ const METHODS = {
   "/v1/lists/:workspaceId/item-comments": "POST",
   "/v1/lists/:workspaceId/item-reviews": "POST",
   "/v1/lists/:workspaceId/item-sources": "PATCH",
-  "/v1/lists/:workspaceId/items": "PATCH",
   "/v1/lists/:workspaceId/fact-extractions": "POST",
   "/v1/workspaces/:workspaceId/reports/export": "POST",
 } as const satisfies Record<Route, "PATCH" | "POST">;
