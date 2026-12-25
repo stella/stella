@@ -66,7 +66,6 @@ const show = ({ documents, refetchFailed = false }: ShowOptions = {}) => {
         <FormattingProvider locale="en-GB" timeZone="UTC">
           <SimilarDocumentsSection
             entityId={ENTITY_ID}
-            heading={(title) => <h2>{title}</h2>}
             openDocument={openDocument}
             workspaceId={WORKSPACE_ID}
           />

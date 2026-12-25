@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -24,10 +26,28 @@ const workspaceId = "019a0000-0000-7000-8000-000000000301";
 const fieldId = "019a0000-0000-7000-8000-000000000302";
 const clients: InstanceType<typeof QueryClient>[] = [];
 
+const FoldedSection = (file: { fileFieldId: string; workspaceId: string }) => (
+  <DocumentPropertiesSection
+    {...file}
+    openState={useState(false)}
+    unusual={[]}
+  />
+);
+
 const inputElement = (element: HTMLElement) =>
   element instanceof HTMLInputElement
     ? element
     : panic("The field is not an input");
+
+const openSection = (view: ReturnType<typeof render>) =>
+  fireEvent.click(
+    view.getByRole("button", {
+      name: new RegExp(
+        messages.inspector.metadata.documentProperties.heading,
+        "u",
+      ),
+    }),
+  );
 
 afterEach(() => {
   cleanup();
@@ -79,14 +99,12 @@ test("a refused save keeps the typed author, and leaving the field again saves i
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <DocumentPropertiesSection
-            fileFieldId={fieldId}
-            workspaceId={workspaceId}
-          />
+          <FoldedSection fileFieldId={fieldId} workspaceId={workspaceId} />
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,
   );
+  openSection(view);
   const author = async () =>
     inputElement(await view.findByLabelText(messages.common.author));
 
@@ -162,15 +180,13 @@ test("a draft kept for one file is neither shown nor saved in the next", async (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <DocumentPropertiesSection
-            fileFieldId={id}
-            workspaceId={workspaceId}
-          />
+          <FoldedSection fileFieldId={id} workspaceId={workspaceId} />
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>
   );
   const view = render(tree(fieldId));
+  openSection(view);
   const author = () =>
     inputElement(view.getByLabelText(messages.common.author));
 
