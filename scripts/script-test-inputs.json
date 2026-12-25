@@ -629,6 +629,7 @@
     "scripts/typescript-compiler-api-imports.test.ts": ["**"],
     "scripts/ui-playground-selection.test.ts": ["**"],
     "scripts/undeclared-api-client-writes.test.ts": ["**"],
+    "scripts/unresolved-imports.test.ts": [],
     "scripts/unsignalled-skip.test.ts": ["**"],
     "scripts/upload-release-assets.test.ts": [
       "scripts/upload-release-assets.sh"
