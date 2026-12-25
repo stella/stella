@@ -150,7 +150,7 @@ test(
       const { stepRuns } = await readRun();
       const [drafted, , saved] = stepRuns.map(({ output }) => output);
       if (drafted?.kind !== "ai" || saved?.kind !== "create-document") {
-        return panic("The completed run keeps no draft or no document");
+        panic("The completed run keeps no draft or no document");
       }
       const memo = await readEntity(request, matter.id, saved.entityId);
       const file =

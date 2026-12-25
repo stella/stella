@@ -113,7 +113,7 @@ test(
       ),
     );
     if (draft === undefined) {
-      return panic("The conversation holds no drafted document");
+      panic("The conversation holds no drafted document");
     }
     const repeated = await request.post(`${E2E_API_ORIGIN}${uploadPath}`, {
       multipart: {
