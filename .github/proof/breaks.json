@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-file-organize",
+    "file": "apps/api/src/handlers/entities/folder-from-selection/create.ts",
+    "search": "parentId: folderId,",
+    "replace": "parentId,",
+    "expect": "the selected files move into their new folder"
+  }
+]
