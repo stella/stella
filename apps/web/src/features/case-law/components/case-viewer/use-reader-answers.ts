@@ -5,6 +5,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DataTag, QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type {
   ReaderAnswer,
   ReaderAnswerAnchor,
@@ -20,6 +21,7 @@ import { APIError } from "@/lib/errors/api";
 import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   allUnownedReaderClaimsExpired,
@@ -494,102 +496,112 @@ const readerAnswersRecoveryOptions = ({
   ...key
 }: ReaderAnswersRecoveryOptions) => {
   const options = readerAnswersOptions(key);
-  return queryOptions({
-    ...options,
-    retry: false,
-    networkMode: "always",
-    refetchIntervalInBackground: true,
-    refetchInterval: ({ state }) =>
-      readerAnswerPollDelay({
-        answers: state.data ?? [],
-        ownedMessageIds: runtime.ownedMessageIds,
-        now: readerPollingNow(),
-      }),
-    queryFn: async (context) => {
-      const cached = queryClient.getQueryData(options.queryKey) ?? [];
-      const polling = {
-        answers: cached,
-        ownedMessageIds: runtime.ownedMessageIds,
-        now: readerPollingNow(),
-      };
-      const remaining = readerAnswerClaimRemainder(polling);
-      const signal =
-        remaining === null
-          ? context.signal
-          : AbortSignal.any([
-              context.signal,
-              // A cached deadline cannot establish whether the server finished while unmounted.
-              AbortSignal.timeout(
-                Math.max(MIN_RECOVERY_REQUEST_TIMEOUT_MS, remaining),
-              ),
-            ]);
-      const read = options.queryFn;
-      if (typeof read !== "function") {
-        return panic("Reader answers query must own a fetch function");
-      }
-      const fetched = await Result.tryPromise({
-        try: async () => await read({ ...context, signal }),
-        catch: (cause) =>
-          cause instanceof Error
-            ? cause
-            : new ReaderAnswerFailure({
-                kind: "request",
-                message: "Reader answer request failed",
-              }),
-      });
-      const now = readerPollingNow();
-      if (fetched.isOk()) {
-        if (!context.signal.aborted && !runtime.isCancelled()) {
-          setErrors((current) => {
-            const next = new Map(current);
-            for (const answer of fetched.value) {
-              const failure = current.get(answer.id);
-              if (failure?.type !== "stream") {
-                continue;
+  return resourceQueryOptions(
+    queryOptions({
+      ...options,
+      retry: false,
+      networkMode: "always",
+      refetchIntervalInBackground: true,
+      refetchInterval: ({ state }) =>
+        readerAnswerPollDelay({
+          answers: state.data ?? [],
+          ownedMessageIds: runtime.ownedMessageIds,
+          now: readerPollingNow(),
+        }),
+      queryFn: async (context) => {
+        const cached = queryClient.getQueryData(options.queryKey) ?? [];
+        const polling = {
+          answers: cached,
+          ownedMessageIds: runtime.ownedMessageIds,
+          now: readerPollingNow(),
+        };
+        const remaining = readerAnswerClaimRemainder(polling);
+        const signal =
+          remaining === null
+            ? context.signal
+            : AbortSignal.any([
+                context.signal,
+                // A cached deadline cannot establish whether the server finished while unmounted.
+                AbortSignal.timeout(
+                  Math.max(MIN_RECOVERY_REQUEST_TIMEOUT_MS, remaining),
+                ),
+              ]);
+        const read = options.queryFn;
+        if (typeof read !== "function") {
+          return panic("Reader answers query must own a fetch function");
+        }
+        const fetched = await Result.tryPromise({
+          try: async () => await read({ ...context, signal }),
+          catch: (cause) =>
+            cause instanceof Error
+              ? cause
+              : new ReaderAnswerFailure({
+                  kind: "request",
+                  message: "Reader answer request failed",
+                }),
+        });
+        const now = readerPollingNow();
+        if (fetched.isOk()) {
+          if (!context.signal.aborted && !runtime.isCancelled()) {
+            setErrors((current) => {
+              const next = new Map(current);
+              for (const answer of fetched.value) {
+                const failure = current.get(answer.id);
+                if (failure?.type !== "stream") {
+                  continue;
+                }
+                const assistant = answer.messages.findLast(
+                  (message) => message.role === "assistant",
+                );
+                if (
+                  assistant?.id === failure.messageId &&
+                  TERMINAL_READER_ANSWER_STATUSES[assistant.status]
+                ) {
+                  next.delete(answer.id);
+                }
               }
-              const assistant = answer.messages.findLast(
-                (message) => message.role === "assistant",
-              );
-              if (
-                assistant?.id === failure.messageId &&
-                TERMINAL_READER_ANSWER_STATUSES[assistant.status]
-              ) {
-                next.delete(answer.id);
-              }
-            }
-            return next.size === current.size ? current : next;
+              return next.size === current.size ? current : next;
+            });
+          }
+          return projectExpiredReaderAnswers({
+            answers: fetched.value,
+            ownedMessageIds: runtime.ownedMessageIds,
+            now,
           });
         }
-        return projectExpiredReaderAnswers({
-          answers: fetched.value,
-          ownedMessageIds: runtime.ownedMessageIds,
-          now,
+        if (context.signal.aborted || runtime.isCancelled()) {
+          return readQueryResult(fetched);
+        }
+        captureQueryError(fetched.error, {
+          fingerprintKey: "readerAnswersRecoveryOptions.queryFn:failure",
+          scope: {
+            type: "handler",
+            handlerId: "readerAnswersRecoveryOptions.queryFn:failure",
+          },
         });
-      }
-      if (context.signal.aborted || runtime.isCancelled()) {
+        // A failed recovery may time out expired claims, but must preserve newer terminal cache data.
+        const current = {
+          ...polling,
+          answers: queryClient.getQueryData(options.queryKey) ?? cached,
+          now,
+        };
+        const projected = projectExpiredReaderAnswers(current);
+        queryClient.setQueryData(options.queryKey, projected);
+        if (allUnownedReaderClaimsExpired(current)) {
+          return projected;
+        }
         return readQueryResult(fetched);
-      }
-      captureQueryError(fetched.error, {
-        fingerprintKey: "readerAnswersRecoveryOptions.queryFn:failure",
-        scope: {
-          type: "handler",
-          handlerId: "readerAnswersRecoveryOptions.queryFn:failure",
-        },
-      });
-      // A failed recovery may time out expired claims, but must preserve newer terminal cache data.
-      const current = {
-        ...polling,
-        answers: queryClient.getQueryData(options.queryKey) ?? cached,
-        now,
-      };
-      const projected = projectExpiredReaderAnswers(current);
-      queryClient.setQueryData(options.queryKey, projected);
-      if (allUnownedReaderClaimsExpired(current)) {
-        return projected;
-      }
-      return readQueryResult(fetched);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.CASE_LAW_DECISION],
+      scope: {
+        type: "organization",
+        organizationId: key.organizationId,
+        userId: key.userId,
+      },
     },
-  });
+  );
 };
 
 type SaveReaderAnswerLanguageOptions = {
