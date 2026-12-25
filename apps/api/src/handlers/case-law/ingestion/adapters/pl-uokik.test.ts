@@ -1785,6 +1785,28 @@ describe("replaying a stored envelope", () => {
     });
   });
 
+  test("sets a ruling aside when its page does not settle its text", async () => {
+    serveRegister(await registerWithRulings());
+    const { decisions } = await walkCrawl(null);
+    const ruling = rulingNamed(decisions, "Wyrok VI ACa 527_08.pdf");
+    const file =
+      ruling.sourceRawObjects?.["ruling-file"] ?? panic("ruling bytes missing");
+    const covered = new PdfFixture();
+    const page = covered.addPage();
+    page.drawText("WYROK", { x: 72, y: 700, size: 24 });
+    page.drawRectangle({ x: 70, y: 707, width: 120, height: 20, gray: 1 });
+    const { stored } = storedObjectsOf({
+      ...ruling,
+      sourceRawObjects: { "ruling-file": { ...file, bytes: covered.bytes() } },
+    });
+    testFetchState.set(asFetchMock(async () => panic("replay must not fetch")));
+    expect(await plUokikAdapter.reparseStoredRaw?.(stored)).toEqual({
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      detail: "The drawing does not settle the text of page 1 (5 letters)",
+    });
+  });
+
   test("rebuilds the decision the crawl built from its row and page", async () => {
     const entry = entryOf(await capturedEntries(), FILELESS);
     const decision = decisionOf(await buildFrom(entry, await pageOf(FILELESS)));
