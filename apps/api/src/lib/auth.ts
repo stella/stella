@@ -2397,16 +2397,18 @@ export const createAuth = (
         }
 
         const { requestIds, tokenRevocations } = teardown.value;
-        // loss-ok: nothing of a deleted organization is kept, its tokens
-        // included, so this is their one attempt; the response does not wait.
-        detached(
-          async () =>
-            await revokeOrganizationTokens({
-              organizationId,
-              revocations: tokenRevocations,
-            }),
-          "organization-deletion.revoke-tokens",
-        );
+        if (tokenRevocations.length > 0) {
+          // loss-ok: nothing of a deleted organization is kept, its tokens
+          // included, so this is their one attempt; the response does not wait.
+          detached(
+            async () =>
+              await revokeOrganizationTokens({
+                organizationId,
+                revocations: tokenRevocations,
+              }),
+            "organization-deletion.revoke-tokens",
+          );
+        }
 
         // Redis is not part of the durability contract: the request rows
         // are committed and the cleanup reconciler claims every pending one
