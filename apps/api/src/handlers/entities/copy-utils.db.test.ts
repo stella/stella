@@ -230,6 +230,7 @@ const subtree = ({
     kind: "folder",
     name: "Pleadings",
     parentId: null,
+    entityFeatureGate: "open",
     currentVersionId: toSafeId<"entityVersion">(fixtureId("version_root")),
     versions: [version({ id: "version_root" })],
   },
@@ -238,6 +239,7 @@ const subtree = ({
     kind: "document",
     name: "Statement of claim.docx",
     parentId: rootId,
+    entityFeatureGate: "open",
     currentVersionId: toSafeId<"entityVersion">(fixtureId("version_document")),
     versions: [
       version({
@@ -257,6 +259,7 @@ const subtree = ({
     kind: "document",
     name: "Exhibit A.docx",
     parentId: rootId,
+    entityFeatureGate: "open",
     currentVersionId: lastVersions.at(0)?.id ?? null,
     versions: lastVersions,
   },
@@ -571,6 +574,7 @@ const seededSnapshot = ({
   kind: "document",
   name: "Share purchase agreement.docx",
   parentId: null,
+  entityFeatureGate: "open",
   currentVersionId: document.versions.at(-1)?.id ?? null,
   versions: carried.map(
     ({ id, versionNumber, stamp, label, description, createdAt }) =>
