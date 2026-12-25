@@ -212,7 +212,7 @@ let prefillFails = false;
 /** Holds the reply to a save until the test lets it go. */
 let holdSave: Promise<null> | undefined;
 /** How the next saves are answered, in order; any later one succeeds. */
-const saveReplies: ("lost" | "in-progress" | "refused")[] = [];
+const saveReplies: ("lost" | "gateway" | "in-progress" | "refused")[] = [];
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
 const requestKeys: (string | null)[] = [];
@@ -253,6 +253,8 @@ globalThis.fetch = Object.assign(
       switch (reply) {
         case "lost":
           throw new TypeError("Failed to fetch");
+        case "gateway":
+          return new Response("Bad gateway", { status: 502 });
         case "in-progress":
           return Response.json(
             { code: IDEMPOTENCY_IN_PROGRESS_CODE, message: "Still running" },
@@ -953,6 +955,23 @@ test("after a lost reply the chosen work stays and is sent again as the same req
     matters: [{ workspaceId: FIRST_MATTER_ID, timeEntryIds: [FIRST_ENTRY_ID] }],
   });
   expect(requests).toEqual([first, first, first]);
+  expect(requestKeys.at(0)).toBeTruthy();
+  expect(new Set(requestKeys).size).toBe(1);
+});
+
+test("after a gateway answer the chosen work stays and is sent again as the same request", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push("gateway");
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await saveDraft(2);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  const [first] = requests;
+  expect(requests).toEqual([first, first]);
   expect(requestKeys.at(0)).toBeTruthy();
   expect(new Set(requestKeys).size).toBe(1);
 });

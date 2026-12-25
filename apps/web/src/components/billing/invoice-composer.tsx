@@ -315,13 +315,20 @@ type InvoiceComposerProps = {
 type SaveOutcome = "saved" | "refused" | "unconfirmed";
 type SaveProgress = "saving" | SaveOutcome;
 
-/** A repeated request can also find its first attempt still being answered. */
+const FIRST_SERVER_ERROR_STATUS = 500;
+
+/**
+ * A gateway can answer for a server that goes on saving, and a repeated request
+ * can find its first attempt still being answered.
+ */
 const saveOutcomeOf = (error: unknown): SaveOutcome => {
   if (error === null) {
     return "saved";
   }
   return isUnconfirmedWriteError(error) ||
-    (APIError.is(error) && error.code === IDEMPOTENCY_IN_PROGRESS_CODE)
+    (APIError.is(error) &&
+      (error.status >= FIRST_SERVER_ERROR_STATUS ||
+        error.code === IDEMPOTENCY_IN_PROGRESS_CODE))
     ? "unconfirmed"
     : "refused";
 };
