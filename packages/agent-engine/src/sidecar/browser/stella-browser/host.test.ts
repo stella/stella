@@ -650,6 +650,23 @@ describe("the stella browser host", () => {
     expect(methods()).toContain("Browser.close");
   });
 
+  test("stopping while a page loads ends its open with the browser", async () => {
+    const { host, methods, send } = start();
+    const opening = send({
+      action: "open",
+      url: "https://research.example.com/slow",
+    });
+    await waitFor(
+      () => (methods().includes("Page.navigate") ? true : undefined),
+      { description: "the page to be asked for", timeoutMs: 10_000 },
+    );
+    await host.stop();
+    // Not `timedOut`: the wait does not last until the load deadline.
+    expect(await opening).toMatchObject({
+      code: BROWSER_CONTROL_ERROR_CODE.navigationFailed,
+    });
+  });
+
   test("a browser whose pipe ends but that ignores SIGTERM is killed", async () => {
     const { lines, send } = start();
     expect(

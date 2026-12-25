@@ -618,20 +618,24 @@ const navigate = async (
   { client, signal, tab }: ReadContext,
   url: string,
 ): Promise<Navigated> => {
-  const loaded = Promise.withResolvers<boolean>();
+  const loaded = Promise.withResolvers<"loaded" | "timed-out" | "gone">();
   const stopListening = client.on(
     "Page.loadEventFired",
     (_event, sessionId) => {
       if (sessionId === tab.sessionId) {
-        loaded.resolve(true);
+        loaded.resolve("loaded");
       }
     },
   );
+  // A browser that is gone fires no load event: the wait ends with it.
+  const stopWatching = client.onDisconnect(() => {
+    loaded.resolve("gone");
+  });
   const timer = setTimeout(() => {
-    loaded.resolve(false);
+    loaded.resolve("timed-out");
   }, NAVIGATION_TIMEOUT_MS);
   const onAbort = () => {
-    loaded.resolve(false);
+    loaded.resolve("timed-out");
   };
   signal.addEventListener("abort", onAbort, { once: true });
   const outcome = await (async (): Promise<Navigated> => {
@@ -647,8 +651,14 @@ const navigate = async (
       return { type: "failed" };
     }
     // A move within the same document loads nothing.
-    if (started.value.loaderId !== undefined && !(await loaded.promise)) {
-      return signal.aborted ? { type: "stopped" } : { type: "timed-out" };
+    if (started.value.loaderId !== undefined) {
+      const load = await loaded.promise;
+      if (load !== "loaded") {
+        if (signal.aborted) {
+          return { type: "stopped" };
+        }
+        return { type: load === "gone" ? "failed" : "timed-out" };
+      }
     }
     await Bun.sleep(PAGE_SETTLE_MS);
     return { type: "loaded" };
@@ -656,6 +666,7 @@ const navigate = async (
   clearTimeout(timer);
   signal.removeEventListener("abort", onAbort);
   stopListening();
+  stopWatching();
   return outcome;
 };
 
