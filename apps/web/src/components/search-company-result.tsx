@@ -83,20 +83,17 @@ export const useCompanyRegistrySearch = (
     ) {
       return [];
     }
-    return [
-      {
-        registry,
-        options: businessRegistryQueryOptions({
-          organizationId,
-          registry: registry.slug,
-          query,
-        }),
-      },
-    ];
+    return [{ registry, query }];
   });
   // Removing a collapsed country's observer also cancels its in-flight request.
   const results = useQueries({
-    queries: requests.map((request) => request.options),
+    queries: requests.map((request) =>
+      businessRegistryQueryOptions({
+        organizationId,
+        registry: request.registry.slug,
+        query: request.query,
+      }),
+    ),
   });
   const resultsByRegistry = new Map(
     results.map((result, index) => {
