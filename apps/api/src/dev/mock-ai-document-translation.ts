@@ -81,7 +81,9 @@ export const mockTranslatedRows = (
   const rows = request.slice(start + FORMATTED_ROWS.length);
   return {
     items: [...rows.matchAll(FORMATTED_ROW)].map(({ groups }) => ({
-      n: parseIntegerToken(groups?.["ordinal"]).unwrap(),
+      n: parseIntegerToken(groups?.["ordinal"]).unwrap(
+        "a numbered row carries its number",
+      ),
       spans: v
         .parse(inlineSchema, JSON.parse(groups?.["inline"] ?? "[]"))
         .flatMap((token) => (token.type === "text" ? [token] : []))
