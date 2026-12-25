@@ -205,6 +205,11 @@ test.each([
   ["nobody sets it", {}],
   ["the step turns it off", { workflow: ON, job: ON, step: OFF }],
   ["another step has it", { step: ON, run: "bun --filter @stll/api build" }],
+  [
+    "a second step builds too",
+    { step: ON, before: "cd apps/web && bun run build" },
+  ],
+  ["the build is one of two commands", { step: ON, run: `true; ${WEB_BUILD}` }],
   ["the command sets it", { step: ON, run: `${SWITCH}=false ${WEB_BUILD}` }],
   [
     "an earlier command sets it",
