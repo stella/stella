@@ -4,6 +4,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { lookupRegistrationChanges } from "./client.js";
 import { BodaccValidationError } from "./errors.js";
+import { readRegistrationChanges } from "./section.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -58,5 +59,57 @@ describe("lookupRegistrationChanges", () => {
     expect(await rejectionOf(lookup("12345"))).toBeInstanceOf(
       BodaccValidationError,
     );
+  });
+});
+
+describe("readRegistrationChanges", () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const notice = {
+    id: "B2026000001",
+    dateparution: "2026-12-01",
+    registre: ["407333996", "407 333 996"],
+  };
+
+  test.each([
+    { name: "a match", total_count: 1, results: [notice], status: "ok" },
+    {
+      name: "a history longer than one page",
+      total_count: 140,
+      results: Array.from({ length: 100 }, () => notice),
+      status: "ok",
+    },
+    {
+      name: "no match",
+      total_count: 0,
+      results: [],
+      status: "no-covered-notices",
+    },
+    {
+      name: "a count without its notices",
+      total_count: 1,
+      results: [],
+      status: "unavailable",
+    },
+    {
+      name: "another company's notice",
+      total_count: 1,
+      results: [{ ...notice, registre: ["405478462"] }],
+      status: "unavailable",
+    },
+  ])("reads $name as $status", async ({ total_count, results, status }) => {
+    stubFetch(JSON.stringify({ total_count, results }));
+
+    const section = await readRegistrationChanges("407333996", {
+      observer: "unobserved",
+    });
+
+    expect(section).toMatchObject({
+      status,
+      coverageFrom: "2008-01-01",
+      ...(status === "ok" && { totalCount: total_count }),
+    });
   });
 });

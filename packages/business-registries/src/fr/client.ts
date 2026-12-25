@@ -1,4 +1,7 @@
-import { normalizeSiren, validateSiren } from "../recherche-entreprises/validation.js";
+import {
+  normalizeSiren,
+  validateSiren,
+} from "../recherche-entreprises/validation.js";
 import { isRecord } from "../shared/guards.js";
 import {
   performRegistryRequest,
@@ -36,6 +39,7 @@ export type BodaccNotice = {
   url: string | null;
 };
 
+/** Newest notices first; `totalCount` exceeds their number when capped. */
 export type BodaccChanges = { totalCount: number; notices: BodaccNotice[] };
 
 const isBodaccRecord = (value: unknown): boolean =>
@@ -107,19 +111,29 @@ export const lookupRegistrationChanges = async (
       new BodaccAPIError("BODACC sent an unexpected shape", response.status),
   });
 
+  // An answer that contradicts its own count or the requested SIREN proves
+  // neither a match nor an absence.
+  if (
+    data.results.length !== Math.min(data.total_count, MAX_NOTICES) ||
+    !data.results.every((record) =>
+      record.registre.some((entry) => normalizeSiren(entry) === normalized),
+    )
+  ) {
+    throw new BodaccAPIError(
+      "BODACC sent an inconsistent answer",
+      response.status,
+    );
+  }
+
   return {
     totalCount: data.total_count,
-    notices: data.results
-      .filter((record) =>
-        record.registre.some((entry) => normalizeSiren(entry) === normalized),
-      )
-      .map((record) => ({
-        id: record.id,
-        publishedAt: record.dateparution,
-        noticeType: textOrNull(record.typeavis),
-        court: textOrNull(record.tribunal),
-        description: parseDescription(record.modificationsgenerales),
-        url: textOrNull(record.url_complete),
-      })),
+    notices: data.results.map((record) => ({
+      id: record.id,
+      publishedAt: record.dateparution,
+      noticeType: textOrNull(record.typeavis),
+      court: textOrNull(record.tribunal),
+      description: parseDescription(record.modificationsgenerales),
+      url: textOrNull(record.url_complete),
+    })),
   };
 };
