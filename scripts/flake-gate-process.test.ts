@@ -13,6 +13,7 @@ import {
   cleanupFlakeTrial,
   FLAKE_GATE_TRIAL_ENV,
   runFlakeProcess,
+  startCpuLoad,
 } from "./flake-gate-process";
 import { createRustTestListing } from "./flake-gate-rust";
 
@@ -289,3 +290,38 @@ test.skipIf(process.platform !== "linux")(
     expect(cleanupFailure).toBeUndefined();
   },
 );
+
+test("stopping the load ends its processes before their own limit", async () => {
+  // Stopping waits until every process has exited; the limit is far past the
+  // time a test may take.
+  const load = await startCpuLoad({ processes: 2, limitMs: 60_000 });
+  const stopped = await Result.tryPromise(async () => await load.stop());
+  expect(stopped.isOk()).toBe(true);
+});
+
+test("a load that cannot start whole ends the processes it had started", async () => {
+  const started: ReturnType<typeof Bun.spawn>[] = [];
+  const error = await rejectionOf(
+    startCpuLoad({
+      processes: 3,
+      limitMs: 60_000,
+      start: () => {
+        if (started.length === 2) {
+          throw new TypeError("no more processes");
+        }
+        const child = Bun.spawn(["sleep", "60"], {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        });
+        started.push(child);
+        return child;
+      },
+    }),
+  );
+  expect(String(error)).toContain("no more processes");
+  expect(started.map(({ signalCode }) => signalCode)).toEqual([
+    "SIGKILL",
+    "SIGKILL",
+  ]);
+});

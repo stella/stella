@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
@@ -16,9 +18,10 @@ globalThis.ResizeObserver = class ResizeObserver {
   unobserve() {}
   disconnect() {}
 };
-const { act } = await import("react");
+const { act, StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ToastProvider, stellaToast } = await import("./toast");
+const { useMountEffect } = await import("../effects/effects");
 type Root = ReturnType<typeof createRoot>;
 
 afterAll(async () => {
@@ -42,14 +45,16 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-const mount = async () => {
+const mount = async (page: ReactNode = null) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   mounted.push(root);
   await act(async () => {
     root.render(
-      <ToastProvider closeLabel="Close notification">{null}</ToastProvider>,
+      <StrictMode>
+        <ToastProvider closeLabel="Close notification">{page}</ToastProvider>
+      </StrictMode>,
     );
   });
 };
@@ -81,6 +86,43 @@ const actionButton = (label: string) => {
   }
   return button;
 };
+
+// First in this file: the toasts are kept until the first provider listens.
+test("toasts raised before the provider listens are shown once, as they were left", async () => {
+  stellaToast.info("Before all were closed");
+  stellaToast.dismiss();
+  for (let index = 0; index < 40; index += 1) {
+    stellaToast.info("Older than what is kept", { id: `older-${index}` });
+  }
+  for (let index = 20; index < 40; index += 1) {
+    stellaToast.close(`older-${index}`);
+  }
+  stellaToast.success("Taken back", { id: "taken-back" });
+  stellaToast.close("taken-back");
+  stellaToast.loading("Saving", { id: "job", timeout: 0 });
+  stellaToast.update("job", { title: "Saved", type: "success" });
+  let raised = false;
+  const FirstPage = () => {
+    useMountEffect(() => {
+      if (!raised) {
+        raised = true;
+        stellaToast.error("Connection refused", { timeout: 0 });
+      }
+    });
+    return null;
+  };
+  await mount(<FirstPage />);
+  await settle();
+  expect(openToastTitles().toSorted()).toEqual(["Connection refused", "Saved"]);
+
+  await act(async () => {
+    stellaToast.dismiss();
+  });
+  await settle();
+  await mount();
+  await settle();
+  expect(openToastTitles()).toEqual([]);
+});
 
 test("using a toast's action runs it once and closes that toast only", async () => {
   await mount();
