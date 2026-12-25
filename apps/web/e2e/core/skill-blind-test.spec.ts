@@ -166,7 +166,8 @@ test(
     const pick = async (field: string, name: string) => {
       const box = page.getByRole("combobox", { name: field, exact: true });
       await box.fill(name, ready);
-      await page.getByRole("option", { name }).first().click(ready);
+      await page.getByRole("option", { name, exact: true }).click(ready);
+      await expect(box).toHaveValue(name, ready);
     };
 
     // 1. The author picks the matter, how it ended and what the skill gets. A
