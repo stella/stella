@@ -660,6 +660,7 @@ if (!databaseUrl || !runPostgresTests) {
                         client`UPDATE case_law_decisions SET redacted_at = NULL WHERE id = ${decision}::uuid`,
                       );
                       await client`ROLLBACK TO SAVEPOINT refused_clear`;
+                      await client`RELEASE SAVEPOINT refused_clear`;
                       expect(Bun.inspect(refused)).toContain(
                         "Cannot clear redacted_at on an erased case-law decision",
                       );

@@ -2,7 +2,7 @@
  * Publisher removal retries have a dedicated durable lane. Run only
  * against the migrated Postgres test database; skipped elsewhere.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -394,6 +394,61 @@ if (!databaseUrl || !runPostgresTests) {
         ).toEqual([]);
       },
     );
+
+    test("a claimed retry that stays pending keeps its accepted claim", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      const decisionId = createSafeId<"caseLawDecision">();
+      await insertSource(sourceId);
+      await insertDecision({
+        id: decisionId,
+        sourceId,
+        sourceDocumentId: "pending/1",
+        ordinal: "pending",
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ redactedAt: FIXED_NOW, fulltext: null })
+        .where(eq(caseLawDecisions.id, decisionId));
+      await scopedDb(
+        async (tx) =>
+          await retainClaimedErasureTx(tx, {
+            sourceId,
+            decisionId,
+            now: FIXED_NOW,
+            evidence: {
+              type: "existing-redaction",
+              sourceId,
+              decisionId,
+              sourceDocumentId: "pending/1",
+              sourceObservationOrder: null,
+              sourceObservedAt: null,
+              observedAt: FIXED_NOW.toISOString(),
+            },
+          }),
+      );
+      const pending = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
+        scopedDb,
+        sourceId,
+        mode: "claimed-erasures",
+        now: () => FIXED_NOW,
+        signal: AbortSignal.timeout(10_000),
+        remove: async () => Result.ok({ type: "pending" }),
+      });
+      expect(pending.unwrap().retried).toBe(1);
+      expect(
+        (
+          await db
+            .select({ payload: caseLawRemovalReconciliationItems.payload })
+            .from(caseLawRemovalReconciliationItems)
+            .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId))
+        ).at(0)?.payload,
+      ).toMatchObject({ claim: "accepted" });
+      // The next tests ask which source is due first.
+      await db
+        .delete(caseLawRemovalReconciliationItems)
+        .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId));
+    });
 
     test("a claimed retry classifies a restored decision without a publisher probe", async () => {
       const sourceId = createSafeId<"caseLawSource">();

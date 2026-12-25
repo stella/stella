@@ -467,10 +467,20 @@ if (!databaseUrl || !runPostgresTests) {
 
       // While stopped between steps the row still holds its addresses, and
       // packing or compaction may move the objects they name.
+      const movedKeys = corpusKeys({
+        documentId: id,
+        jurisdiction: "CZE",
+        contentHash: sha256Hex("moved"),
+      });
+      heldAddresses.push(
+        movedKeys.textKey,
+        movedKeys.sectionsKey,
+        movedKeys.astKey,
+      );
       const moved = {
-        textS3Key: `${keys.textKey}-moved`,
-        normalizedS3Key: `${keys.sectionsKey}-moved`,
-        astS3Key: `${keys.astKey}-moved`,
+        textS3Key: movedKeys.textKey,
+        normalizedS3Key: movedKeys.sectionsKey,
+        astS3Key: movedKeys.astKey,
       };
       await db
         .update(caseLawDecisions)
