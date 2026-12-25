@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-docx-compare",
+    "file": "apps/web/src/lib/files/upload-entity-version.logic.ts",
+    "search": "    if (delay === null || !finalizeFailureKeepsUpload(attempt.error)) {",
+    "replace": "    if (delay === null || finalizeFailureKeepsUpload(attempt.error)) {",
+    "expect": "the stored version appears after the lost reply"
+  }
+]
