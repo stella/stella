@@ -6,13 +6,16 @@ import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { isOpenWorkLeft, registerOpenWork } from "@/hooks/open-work";
+import {
+  isOpenWorkLeft,
+  leavePhase,
+  registerOpenWork,
+} from "@/hooks/open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import type { ReadDirty } from "@/hooks/unsaved-work-registry";
 import { isLeavingHeldPage } from "@/lib/account/page-document";
-import { isSessionPageOver } from "@/lib/account/session-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -46,10 +49,11 @@ type UnsavedWorkSurface =
 const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
   surface !== "file-upload";
 
-/** An upload has nothing left to go on with once its session is over. */
+/** An upload goes on until the server has changed the session; after that it
+ *  has nothing left to be saved to, like everything else on the page. */
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
-  isOpenWorkLeft() &&
-  (isAskedBeforeSessionChange(surface) || isSessionPageOver());
+  leavePhase() === "page-ends" ||
+  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft());
 
 /** Whoever leaves a held page is asked once about all of its work
  *  (`page-document-install.ts`). */

@@ -268,22 +268,22 @@ export type SettledWork = {
 type SessionChange<T> = (left: SettledWork) => Promise<T>;
 
 const runChange = async <T>(change: SessionChange<T>): Promise<T> => {
-  const state = { isCurrent: true, pageEnds: false };
+  const state = { isCurrent: true };
   setLeavePhase("changing");
   try {
     return await change({
       [SETTLED]: true,
       isCurrent: () => state.isCurrent,
+      // At once: the next document is asked for while the change still runs.
       endPage: () => {
-        state.pageEnds = true;
+        setLeavePhase("page-ends");
       },
     });
   } finally {
     state.isCurrent = false;
     // After a change that failed, the page and the work are still there.
-    // A sign-out, here or in another tab, has ended the page by itself.
     if (leavePhase() !== "page-ends") {
-      setLeavePhase(state.pageEnds ? "page-ends" : "idle");
+      setLeavePhase("idle");
     }
   }
 };

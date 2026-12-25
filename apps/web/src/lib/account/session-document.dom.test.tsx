@@ -27,6 +27,14 @@ const { endSessionPage, listenForSessionDocumentRestore } =
   await import("@/lib/account/session-document");
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { setLeavePhase } = await import("@/hooks/open-work");
+const { leaveOpenWork } = await import("@/hooks/settle-open-work");
+const { claimPage, setPageHost } = await import("@/lib/account/page-document");
+const {
+  endDeletedAccountSession,
+  leaveOrganizationPage,
+  openOrganization,
+  signOutAndRelease,
+} = await import("@/lib/account/session-change");
 const { SESSION_CHANGE } = await import("@/lib/account/session-signal");
 const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
@@ -35,10 +43,13 @@ const { releaseUserStorage } =
 
 const originalFetch = globalThis.fetch;
 let sessionReads = 0;
+let answersRequests = false;
 globalThis.fetch = Object.assign(
   async () => {
     sessionReads += 1;
-    return Response.json({ message: "unavailable" }, { status: 503 });
+    return answersRequests
+      ? Response.json({ success: true })
+      : Response.json({ message: "unavailable" }, { status: 503 });
   },
   { preconnect: () => undefined },
 );
@@ -51,6 +62,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  answersRequests = false;
+  setPageHost(null);
   setLeavePhase("idle");
   document.documentElement.hidden = false;
 });
@@ -163,47 +176,6 @@ describe("session document restoration", () => {
     }
   });
 
-  const leftBySignOutElsewhere = async (
-    surface: Parameters<typeof holdUnsavedWork>[0],
-  ) => {
-    const queryClient = installOwner("member-one");
-    const releaseWork = holdUnsavedWork(surface);
-    const left = Promise.withResolvers<{ asked: boolean; hidden: boolean }>();
-    const stop = installSessionChangeListener(queryClient, {
-      listen: (onSignal) => {
-        onSignal(SESSION_CHANGE.signedOut);
-        return () => undefined;
-      },
-      onRestore: () => () => undefined,
-      isHidden: () => false,
-      onVisible: () => () => undefined,
-      endPage: endSessionPage,
-      reloadDocument: () => {
-        left.resolve({
-          asked: !window.dispatchEvent(
-            new Event("beforeunload", { cancelable: true }),
-          ),
-          hidden: document.documentElement.hidden,
-        });
-      },
-    });
-    try {
-      return await left.promise;
-    } finally {
-      stop();
-      releaseWork();
-      queryClient.clear();
-    }
-  };
-
-  test("a sign-out in another tab ends the page, and nothing on it asks", async () => {
-    const left = { asked: false, hidden: true };
-    expect(await leftBySignOutElsewhere("chat-draft")).toEqual(left);
-    document.documentElement.hidden = false;
-    setLeavePhase("idle");
-    expect(await leftBySignOutElsewhere("file-upload")).toEqual(left);
-  });
-
   test("the subscription ends when removed", () => {
     const reload = spyOn(window.location, "reload").mockImplementation(
       () => undefined,
@@ -219,4 +191,117 @@ describe("session document restoration", () => {
       reload.mockRestore();
     }
   });
+});
+
+/** Whether the browser asks before it drops the page. */
+const isAsked = () =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+/** Every way a session or its organization ends, up to the moment the browser
+ *  goes on to the next document. */
+const ENDINGS: Record<string, (loads: () => void) => Promise<void>> = {
+  "a sign-out": async (loads) => {
+    await leaveOpenWork(async (left) => {
+      await signOutAndRelease(left);
+      loads();
+    });
+  },
+  "a sign-out in another tab": async (loads) => {
+    const queryClient = installOwner("member-one");
+    const left = Promise.withResolvers<undefined>();
+    const stop = installSessionChangeListener(queryClient, {
+      listen: (onSignal) => {
+        onSignal(SESSION_CHANGE.signedOut);
+        return () => undefined;
+      },
+      onRestore: () => () => undefined,
+      isHidden: () => false,
+      onVisible: () => () => undefined,
+      endPage: endSessionPage,
+      reloadDocument: () => {
+        loads();
+        left.resolve(undefined);
+      },
+    });
+    await left.promise;
+    stop();
+    queryClient.clear();
+  },
+  "the deletion of the account": async (loads) => {
+    await endDeletedAccountSession("member-one");
+    loads();
+  },
+  "another organization": async () => {
+    await leaveOpenWork(async (left) => {
+      const opened = await openOrganization({
+        left,
+        organizationId: "organization-two",
+        href: () => "/workspaces",
+      });
+      expect(opened.isOk()).toBe(true);
+    });
+  },
+  "leaving the organization": async () => {
+    await leaveOrganizationPage("leave");
+  },
+  "a stored page whose member is gone": async (loads) => {
+    const reload = spyOn(window.location, "reload").mockImplementation(loads);
+    const stop = listenForSessionDocumentRestore(() => undefined);
+    window.dispatchEvent(pageShow(true));
+    stop();
+    reload.mockRestore();
+    await Promise.resolve();
+  },
+};
+
+const expectSilentOnceOver = async (
+  surface: Parameters<typeof holdUnsavedWork>[0],
+  end: (loads: () => void) => Promise<void>,
+) => {
+  answersRequests = true;
+  setLeavePhase("idle");
+  const asked: boolean[] = [];
+  const loads = () => {
+    asked.push(isAsked());
+  };
+  setPageHost({
+    readSession: async () => await Promise.resolve(null),
+    authFlowStep: () => null,
+    openDocument: async () => {
+      await Promise.resolve();
+      loads();
+    },
+    isTypedTextHeld: () => false,
+  });
+  claimPage({ userId: "member-one", organizationId: "organization-one" });
+  const release = holdUnsavedWork(surface);
+  try {
+    expect(isAsked(), "the browser asks while the session lasts").toBe(true);
+    await end(loads);
+    expect(asked, `${surface} while the next page loads`).toEqual([false]);
+    expect(isAsked(), `${surface} later`).toBe(false);
+  } finally {
+    release();
+  }
+};
+
+for (const [name, end] of Object.entries(ENDINGS)) {
+  test(`nothing on the page asks once ${name} has ended it`, async () => {
+    await expectSilentOnceOver("chat-draft", end);
+    await expectSilentOnceOver("file-upload", end);
+  });
+}
+
+test("an upload is asked about until the server has ended the session", async () => {
+  const release = holdUnsavedWork("file-upload");
+  try {
+    await leaveOpenWork(async (left) => {
+      expect(isAsked()).toBe(true);
+      // The server does not answer, so the page keeps its session.
+      expect((await signOutAndRelease(left)).error).not.toBeNull();
+    });
+    expect(isAsked()).toBe(true);
+  } finally {
+    release();
+  }
 });

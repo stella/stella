@@ -19,7 +19,7 @@ GlobalRegistrator.register({ url: SHOWN });
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { openDocument, startDocument } =
   await import("@/lib/account/document-load");
-const { hideSessionDocument } = await import("@/lib/account/session-document");
+const { endSessionPage } = await import("@/lib/account/session-document");
 
 let loads: string[] = [];
 let releaseWork: (() => void) | undefined;
@@ -147,7 +147,7 @@ test("whoever stays after the router moved on gets the page they had", async () 
 
 test("a page whose session is over is not gone back to", async () => {
   releaseWork = holdUnsavedWork("file-upload");
-  hideSessionDocument();
+  endSessionPage();
   expect(await settles(openDocument("/auth"))).toBe("waits");
 });
 
