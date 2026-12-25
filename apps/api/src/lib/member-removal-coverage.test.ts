@@ -688,6 +688,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Membership composite FK cascades on exact member deletion.",
   "user_files.user_id":
     "Account-scoped record; organization removal does not erase the user account.",
+  "waiting_extraction_starts.requested_by":
+    "Start waiting for a run; the requester's membership and permission are checked again before it starts, and a refused one is deleted.",
   "work_obligation_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "workspace_view_templates.user_id":

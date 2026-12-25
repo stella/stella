@@ -17,6 +17,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import type { ListPurpose } from "@stll/api-contract/list-purposes";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   EllipsisIcon,
@@ -880,7 +881,9 @@ const ListDetailHeading = ({
   const t = useTranslations();
   return (
     <>
-      <h2 className="min-w-0 text-2xl font-light tracking-tight">{name}</h2>
+      <Heading className="min-w-0" level={2} variant="title">
+        {name}
+      </Heading>
       <p className="text-muted-foreground text-sm">
         {description ??
           (checked === null || checked === 0
@@ -1262,7 +1265,9 @@ const ItemSourcesPanel = ({
         <div className="p-4">
           <QueryViewFeedback view={activityView} />
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-medium">{t("common.document")}</h3>
+            <Heading level={3} variant="label">
+              {t("common.document")}
+            </Heading>
             <Button
               aria-label={t("common.close")}
               onClick={onClose}
@@ -1289,9 +1294,9 @@ const ItemSourcesPanel = ({
                 />
               </div>
               <section>
-                <h4 className="mb-2 text-sm font-medium">
+                <Heading className="mb-2" level={4} variant="label">
                   {t("common.history")}
-                </h4>
+                </Heading>
                 <ol className="grid gap-2">
                   {activityData?.items.map((event) => (
                     <li

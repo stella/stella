@@ -3,6 +3,7 @@ import { useFormatter, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -137,9 +138,14 @@ export const TranscribeSidebar = ({
             {t("history.new")}
           </Button>
         </div>
-        <h2 className="text-muted-foreground shrink-0 px-5.5 pt-1 pb-1.5 text-xs font-medium">
+        <Heading
+          className="shrink-0 px-5.5 pt-1 pb-1.5"
+          level={2}
+          tone="muted"
+          variant="note"
+        >
           {t("history.title")}
-        </h2>
+        </Heading>
         <ScrollArea className="min-h-0 flex-1">
           <ul className="flex flex-col gap-0.5 px-3 pb-3">
             {session === null || sessionListed ? null : (

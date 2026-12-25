@@ -57,6 +57,12 @@ export const useRenameChatThread = (threadRef: ChatThreadRef) => {
         );
       return unwrapApiResponse(response);
     },
+    meta: {
+      showsAhead: [
+        { queryKey: groupedKey, exact: true },
+        { queryKey: titleKey, exact: true },
+      ],
+    },
     onMutate: async (nextTitle) => {
       await queryClient.cancelQueries({ queryKey: groupedKey });
       await queryClient.cancelQueries({ queryKey: titleKey });

@@ -13,6 +13,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
 import * as queue from "@/api/lib/lists/verification/run-queue";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
@@ -142,8 +143,11 @@ const checkVerificationPdf = async (check: VerificationPdfCheck) => {
       }),
     });
   const store = startFakeS3();
-  const enqueue = spyOn(queue, "enqueueListVerificationRun").mockResolvedValue(
-    undefined,
+  const enqueue = spyOn(queue, "enqueueListVerificationRun").mockImplementation(
+    committedEnqueue(
+      "enqueueListVerificationRun",
+      async () => await Promise.resolve(),
+    ),
   );
   try {
     store.put(

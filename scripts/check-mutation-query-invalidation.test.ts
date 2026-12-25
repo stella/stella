@@ -6,6 +6,7 @@ import {
   checkBaseline,
   checkMigratedMutationTargets,
   inspectMutationQueryInvalidation,
+  rolledOutFindings,
 } from "./check-mutation-query-invalidation.ts";
 import { inspectMutationQuerySources } from "./mutation-query-census.ts";
 
@@ -1801,4 +1802,124 @@ export const broken = (workspaceId: string) => useResourceQuery({
     },
   ];
   assertInvalidCannotBeBaselined(violations(sources));
+});
+
+test("every save with an onMutate says which reads it shows ahead", () => {
+  const save = (options: string, file = "apps/web/src/save.ts") => [
+    ...validSources,
+    {
+      file,
+      text: `
+import { useMutation } from "@tanstack/react-query";
+const store = (next) => { client.setQueryData(["title"], next); };
+const showPick = (next) => { store(next); };
+export const useSave = () => useMutation(${options});`,
+    },
+  ];
+  const write = 'onMutate: () => { client.setQueryData(["title"], "New"); }';
+  for (const { options, valid } of [
+    { options: "{ mutationFn }", valid: true },
+    {
+      options: `{ mutationFn, meta: { showsAhead: [{ queryKey: ["title"] }] }, ${write} }`,
+      valid: true,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: [] }, onMutate: () => setPending(true) }",
+      valid: true,
+    },
+    { options: `{ mutationFn, ${write} }`, valid: false },
+    { options: "{ mutationFn, onMutate: prepare }", valid: false },
+    { options: "{ mutationFn, onMutate }", valid: false },
+    { options: "{ mutationFn, async onMutate() {} }", valid: false },
+    { options: "{ mutationFn, meta: {}, onMutate: prepare }", valid: false },
+    { options: "{ mutationFn, meta, onMutate: prepare }", valid: false },
+    {
+      options: `{ mutationFn, meta: { showsAhead: [] }, ${write} }`,
+      valid: false,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: [] }, onMutate() { client.setQueriesData(filters, next); } }",
+      valid: false,
+    },
+    // The list has to be there to be read.
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: undefined }, onMutate: prepare }",
+      valid: false,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: open ? [title] : [] }, onMutate: prepare }",
+      valid: false,
+    },
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: titles }, onMutate: prepare }",
+      valid: false,
+    },
+    // Behind a function of the module, called or handed over.
+    {
+      options:
+        "{ mutationFn, meta: { showsAhead: [] }, onMutate: (next) => { showPick(next); } }",
+      valid: false,
+    },
+    {
+      options: "{ mutationFn, meta: { showsAhead: [] }, onMutate: showPick }",
+      valid: false,
+    },
+  ]) {
+    const findings = violations(save(options)).filter(({ id }) =>
+      id.endsWith(":shows-ahead"),
+    );
+    expect({ options, findings: findings.length }).toEqual({
+      options,
+      findings: valid ? 0 : 1,
+    });
+    if (!valid) {
+      assertInvalidCannotBeBaselined(findings);
+    }
+  }
+  // The shared hook hands on what its caller declared.
+  expect(
+    violations(
+      save(
+        "{ ...options, onMutate }",
+        "apps/web/src/lib/idempotency/use-idempotent-mutation.ts",
+      ),
+    ).filter(({ id }) => id.endsWith(":shows-ahead")),
+  ).toEqual([]);
+});
+
+test("a save counts while its rollout is dated only where it was changed", () => {
+  const sources = [
+    ...validSources,
+    {
+      file: "apps/web/src/save.ts",
+      text: `import { useMutation } from "@tanstack/react-query";
+export const useSave = () => useMutation({
+  mutationFn,
+  meta: { showsAhead: [] },
+  onMutate: () => {
+    client.setQueryData(["title"], "New");
+  },
+});`,
+    },
+  ];
+  const findings = violations(sources);
+  expect(findings).toHaveLength(1);
+  const whenChanged = (changed: number) =>
+    rolledOutFindings({
+      findings,
+      enforces: ({ file, line }) =>
+        file === "apps/web/src/save.ts" && line === changed,
+    }).length;
+  expect([1, 2, 3, 4, 5, 6, 7, 8].map(whenChanged)).toEqual([
+    0, 0, 0, 1, 1, 1, 1, 0,
+  ]);
+  const always = findings.map(({ rollout: _rollout, ...finding }) => finding);
+  expect(
+    rolledOutFindings({ findings: always, enforces: () => false }),
+  ).toHaveLength(1);
 });

@@ -13,8 +13,8 @@ import { usePDFStore, usePDFStoreApi } from "@/lib/pdf/pdf-context";
 import type { PDFLayout } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import {
-  getDocumentMarkScrollTop,
   getPDFPageScrollTop,
+  getTargetScrollTop,
 } from "@/lib/pdf/pdf-page-scroll.logic";
 import { readScrollPaddingBlockEnd } from "@/lib/search-match-navigation";
 
@@ -95,20 +95,16 @@ export const usePageVisibility = ({
               viewportTop: viewport.getBoundingClientRect().top,
             })
           : inset + geometry.top(target);
-      const mark = state.scrollTo?.target;
       const pageViewport = state.pages.get(
         getPageIdForNumber(target),
       )?.viewport;
-      viewport.scrollTop =
-        mark?.kind === "documentMark" && pageViewport
-          ? getDocumentMarkScrollTop({
-              pageTop,
-              boxes: mark.boxes,
-              viewport: pageViewport,
-              containerHeight: viewport.clientHeight,
-              obscuredBlockEnd: readScrollPaddingBlockEnd(viewport),
-            })
-          : pageTop;
+      viewport.scrollTop = getTargetScrollTop({
+        pageTop,
+        target: state.scrollTo?.target,
+        viewport: pageViewport,
+        containerHeight: viewport.clientHeight,
+        obscuredBlockEnd: readScrollPaddingBlockEnd(viewport),
+      });
     } else if (
       old?.pdf === pdf &&
       (old.layout !== layout || old.scale !== scale) &&
@@ -200,6 +196,7 @@ export const usePageVisibility = ({
       scrollTo === state.scrollTo &&
       (!state.scrollTo.target ||
         state.scrollTo.target.kind === "documentMark" ||
+        state.scrollTo.target.kind === "displayedBox" ||
         !state.pages.has(state.scrollTo.pageId))
     ) {
       state.setScrollTo(null);

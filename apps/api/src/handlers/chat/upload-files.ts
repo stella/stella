@@ -14,6 +14,7 @@ import {
   isRunOutputMimeType,
 } from "@stll/api-contract/chat-file-types";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -87,6 +88,7 @@ import {
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { createUserFileKey } from "@/api/lib/files/utils";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -460,37 +462,52 @@ export type HydratedFilePart =
 export const canHydrateFilePartAsPlainText = (mimeType: string): boolean =>
   isPlainTextChatFileMimeType(mimeType);
 
-export const createRawChatFilePart = ({
-  bytes,
-  fileName,
-  mimeType,
-}: {
-  bytes: Uint8Array;
-  fileName: string;
-  mimeType: string;
-}): ChatAttachmentPart => {
-  const metadata = { filename: fileName };
+/** A PDF for the model, or the refusal the person sees. */
+export const readChatModelPdf = async (bytes: Uint8Array) =>
+  (await ModelPdf.read(bytes)).mapError(
+    (cause) =>
+      new HandlerError({
+        status: 422,
+        code: CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
+        message: "The PDF contains hidden text that could not be left out",
+        cause,
+      }),
+  );
 
-  if (mimeType.startsWith("image/")) {
-    return {
-      type: "image",
-      source: {
-        type: "url",
-        value: toDataUrl(bytes, mimeType),
-        mimeType,
-      },
-      metadata,
-    };
+export type RawChatFile =
+  | { type: "image"; bytes: Uint8Array; mimeType: string }
+  | { type: "pdf"; pdf: ModelPdf };
+
+export const createRawChatFilePart = (
+  file: RawChatFile,
+  fileName: string,
+): ChatAttachmentPart => {
+  const metadata = { filename: fileName };
+  switch (file.type) {
+    case "image":
+      return {
+        type: "image",
+        source: {
+          type: "url",
+          value: toDataUrl(file.bytes, file.mimeType),
+          mimeType: file.mimeType,
+        },
+        metadata,
+      };
+    case "pdf":
+      return {
+        type: "document",
+        source: {
+          type: "data",
+          value: file.pdf.toBase64(),
+          mimeType: PDF_MIME_TYPE,
+        },
+        metadata,
+      };
+    default:
+      file satisfies never;
+      return panic("Unhandled raw chat file");
   }
-  return {
-    type: "document",
-    source: {
-      type: "data",
-      value: bytes.toBase64(),
-      mimeType,
-    },
-    metadata,
-  };
 };
 
 /**
@@ -687,8 +704,11 @@ export const hydrateFilePart = async ({
     // blocked them above (they cannot be reduced to plain text), so only
     // rawOverride reaches here; send them raw for the model to ingest natively.
     if (sendMode === CHAT_SEND_MODE.rawOverride) {
+      const file: RawChatFile = mimeType.startsWith("image/")
+        ? { type: "image", bytes, mimeType }
+        : { type: "pdf", pdf: yield* Result.await(readChatModelPdf(bytes)) };
       return Result.ok<HydratedFilePart>({
-        part: createRawChatFilePart({ bytes, fileName, mimeType }),
+        part: createRawChatFilePart(file, fileName),
         type: "rawOverride",
       });
     }

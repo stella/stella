@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import type { SkillBuildCheck } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   List,
   ListGroup,
@@ -58,12 +59,12 @@ export const SkillBuildChecks = ({
   const summary = summarizeChecks(checks, locale);
   return (
     <>
-      <h2 className="text-foreground text-base font-semibold">
+      <Heading level={2} variant="section">
         {tNew("checksSummary", {
           checked: format.number(summary.checked),
           total: format.number(summary.total),
         })}
-      </h2>
+      </Heading>
       <div className="w-full overflow-hidden rounded-xl border">
         <Table>
           <TableHeader>

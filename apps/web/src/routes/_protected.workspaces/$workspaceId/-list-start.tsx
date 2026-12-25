@@ -8,6 +8,7 @@ import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { FlutedGlass } from "@stll/ui/fluted-glass";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import {
   List,
@@ -45,9 +46,9 @@ export const ListStart = ({ creating, onChoose }: ListStartProps) => {
       <div className="grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-2">
-            <h2 className="text-3xl font-light tracking-tight text-balance">
+            <Heading level={2} variant="display">
               {t("workspaces.lists.start.title")}
-            </h2>
+            </Heading>
             <p className="text-muted-foreground text-sm">
               {t("workspaces.lists.start.description")}
             </p>

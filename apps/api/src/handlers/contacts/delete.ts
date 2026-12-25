@@ -13,7 +13,10 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import { announceContactSetChanged } from "@/api/lib/resource-realtime";
+import {
+  announceContactSetChanged,
+  announceSignalSetChanged,
+} from "@/api/lib/resource-realtime";
 import {
   flushSearchRepairsAfterCommit,
   flushWorkspaceSearchRepairs,
@@ -183,6 +186,8 @@ export const deleteContactHandler = async function* ({
   });
 
   announceContactSetChanged(organizationId);
+  // The skills bound to a client go with it, and their law signals with them.
+  announceSignalSetChanged(organizationId);
   return Result.ok({});
 };
 

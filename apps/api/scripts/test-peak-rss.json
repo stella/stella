@@ -20765,14 +20765,6 @@
         "job": "measure-3"
       }
     },
-    "src/lib/contact-set-announcement.census.test.ts": {
-      "peakMb": 223,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
     "src/lib/contacts-organization-visibility.postgres.test.ts": {
       "peakMb": 378,
       "baselineMb": 217,
@@ -21891,14 +21883,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-3"
-      }
-    },
-    "src/lib/document-processing-automatic-request.test.ts": {
-      "peakMb": 223,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/lib/document-processing-dispatch.db.test.ts": {
@@ -31461,6 +31445,14 @@
         "job": "measure-2"
       }
     },
+    "src/lib/signal-and-contact-announcements.census.test.ts": {
+      "peakMb": 223,
+      "baselineMb": 223,
+      "source": {
+        "runId": "51597768751",
+        "job": "measure-1"
+      }
+    },
     "src/lib/signals/scout.integration.test.ts": {
       "peakMb": 795,
       "baselineMb": 204,
@@ -33195,14 +33187,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-3"
-      }
-    },
-    "src/lib/workflow/straggler-catchup.db.test.ts": {
-      "peakMb": 804,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/lib/workflow/streaming-answer.test.ts": {
@@ -37387,14 +37371,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
-      }
-    },
-    "src/tests/security/machine-api-key-lifecycle.test.ts": {
-      "peakMb": 339,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
       }
     },
     "src/tests/security/machine-api-key-member-removal.test.ts": {

@@ -1,6 +1,6 @@
 {
   "route": "/workspaces/$workspaceId/$viewId/document",
-  "reason": "Resolve live feature visibility in each bounded document-review transaction; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The document viewer reads the file's bytes once through its signed file-content grant (approved 2026-11-20). The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The document editor reads SharePoint access to show sync conflict and remote-ahead notices on linked documents.",
+  "reason": "Resolve live feature visibility in each bounded document-review transaction; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The document viewer reads the file's bytes once through its signed file-content grant (approved 2026-11-20). The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The document editor reads SharePoint access to show sync conflict and remote-ahead notices on linked documents. A PDF in the viewer reads once what the check for hidden text found in that file (one stored result, no file read).",
   "budget": {
     "depth": 9,
     "requests": [
@@ -15,6 +15,7 @@
       "GET /v1/desktop/presence",
       "GET /v1/docx-suggestions/:id/entity/:id",
       "GET /v1/entities/:id/entity/:id",
+      "GET /v1/entities/:id/entity/:id/field/:id/hidden-text",
       "GET /v1/entities/:id/entity/:id/versions",
       "GET /v1/file-content/:grant",
       "GET /v1/files/:id/document-properties/:id",
@@ -59,6 +60,7 @@
       "GET /v1/desktop/presence": 1,
       "GET /v1/docx-suggestions/:id/entity/:id": 1,
       "GET /v1/entities/:id/entity/:id": 1,
+      "GET /v1/entities/:id/entity/:id/field/:id/hidden-text": 1,
       "GET /v1/entities/:id/entity/:id/versions": 1,
       "GET /v1/file-content/:grant": 1,
       "GET /v1/files/:id/document-properties/:id": 1,

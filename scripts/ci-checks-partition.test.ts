@@ -1595,6 +1595,13 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
       after:
         "bun test scripts/oxlint-plugin-test-coverage.test.ts\nbun scripts/run-custom-lint-tests.ts\n",
     },
+    // The same files and checks, started at the pace of their subprocess slots.
+    "Ratchet guard": {
+      before:
+        "bun test scripts/ratchet-improvements.test.ts scripts/autofix-ratchet-boundary.test.ts scripts/ratchet-derived-totals.test.ts\nbun scripts/ratchet.ts --self-test\nbun scripts/ratchet.ts --check\n",
+      after:
+        "bun test --max-concurrency=4 scripts/ratchet-improvements.test.ts scripts/autofix-ratchet-boundary.test.ts scripts/ratchet-derived-totals.test.ts\nbun scripts/ratchet.ts --self-test\nbun scripts/ratchet.ts --check\n",
+    },
     // The test that seeds the API test environment runs in its own process.
     "Test aggregate inventories": {
       before:

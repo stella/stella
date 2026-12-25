@@ -23,6 +23,7 @@ import {
   memberSafeDb,
   memberScopedDb,
 } from "@/api/tests/helpers/application-role-db";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -86,14 +87,14 @@ const startWhileQueueFails = async (status: BilingualRunStatus) => {
   const scope = { organizationId, workspaceIds: [workspaceId], userId };
   const started: SafeId<"bilingualTranslationRun">[] = [];
   const enqueue = spyOn(queue, "enqueueBilingualRun").mockImplementation(
-    async ({ runId }) => {
+    committedEnqueue("enqueueBilingualRun", async ({ runId }) => {
       started.push(runId);
       await testDb
         .update(bilingualTranslationRuns)
         .set({ status })
         .where(eq(bilingualTranslationRuns.id, runId));
       await Promise.reject(new DOMException("No answer", "TimeoutError"));
-    },
+    }),
   );
   try {
     const answer: unknown = await create.handler(

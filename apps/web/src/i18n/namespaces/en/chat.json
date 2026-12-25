@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "This message has no text to send. Type your question or attach a file, then send it.",
     "sendErrorModelUnavailable": "The configured AI model is no longer available. Ask your workspace admin to update the model in organization settings.",
     "sendErrorNotStarted": "The conversation is still busy. Wait a moment and try again.",
+    "sendErrorPdfHiddenText": "A PDF contains text you cannot see, and stella could not leave it out. Ask for a clean copy, or send your message without the file.",
     "sendErrorPreparationFailed": "Your message could not be prepared. Reopen the chat and try again.",
     "sendErrorProviderBilling": "The AI provider reported a billing problem. Contact your workspace admin.",
     "sendErrorProviderCredentialsRejected": "The AI provider rejected the configured credentials. Ask your workspace admin to check the API key in organization settings.",

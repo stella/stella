@@ -22,7 +22,7 @@ import {
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
-import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
+import { readShownPdfTextLines } from "@/api/lib/files/visible-pdf";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -138,7 +138,7 @@ const readPdfTextInWorker: ReadPdfText = async (bytes, signal) => {
     bytes: bytes.byteLength,
     signal,
     run: async ({ signal: admittedSignal }) =>
-      await readPdfTextLines(bytes, PDF_TEXT_TIMEOUT_MS, {
+      await readShownPdfTextLines(bytes, PDF_TEXT_TIMEOUT_MS, {
         signal: admittedSignal,
         maxRssBytes: PDF_WORKER_RSS_BYTES,
       }),

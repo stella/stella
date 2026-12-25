@@ -1,0 +1,289 @@
+--- a/upstream/crates/core/src/backend.rs
++++ b/upstream/crates/core/src/backend.rs
+@@ -167,4 +167,8 @@
+     /// thick, each at least 4 pt long.
+     pub rules: Vec<crate::geom::Rect>,
++    /// Only from [`Backend::content_styled`]: glyphs outside the clip, not in `glyphs`.
++    pub clipped: Vec<RawGlyph>,
++    /// Only from [`Backend::content_styled`]: glyphs of layers that are off, not in `glyphs`.
++    pub layer_off: Vec<RawGlyph>,
+ }
+ 
+--- a/upstream/crates/core/src/hayro/raster.rs
++++ b/upstream/crates/core/src/hayro/raster.rs
+@@ -646,4 +646,7 @@
+         settings.render_content.remove(hayro_interpret::RenderContent::NO_ZOOM);
+     }
++    if !req.text {
++        settings.render_content.remove(hayro_interpret::RenderContent::TEXT);
++    }
+     settings.hidden_annotations.extend(req.hidden_annot);
+     let (w, h) = (region.w as u16, region.h as u16);
+@@ -656,10 +659,10 @@
+     // scale's that draws this one exactly; or, while one records, the nearest scale's as a sharp
+     // placeholder). A whole page uses a list only if one is there already.
+-    let reuse = whole && req.display_list && {
++    let reuse = whole && req.display_list && req.text && {
+         let mut l = lists().lock().unwrap();
+         let key = ListKey { theme: req.theme, doc: b.id, page: req.page, scale: req.scale.to_bits(), annotations: req.annotations, no_zoom: req.no_zoom, vector: false, layers: layer_key };
+         l.map.get(&key).is_some_and(|e| e.cell.get().is_some_and(Option::is_some)) || serving(&mut l, key, req.scale).is_some()
+     };
+-    if (!whole || reuse) && req.display_list && req.hidden_annot.is_none() {
++    if (!whole || reuse) && req.display_list && req.hidden_annot.is_none() && req.text {
+         let (list, ratio, provisional) = match display_list(b, req, &settings) {
+             Source::Exact(l) => (Some(l), None, false),
+--- a/upstream/crates/core/src/hayro/text.rs
++++ b/upstream/crates/core/src/hayro/text.rs
+@@ -12,5 +12,8 @@
+ };
+ use hayro_interpret::hayro_syntax::object::{Array, Dict, Name, Object};
++use hayro_interpret::OcgVisibility;
+ use kurbo::{Affine, BezPath, PathEl, Rect as KRect};
++use std::collections::HashMap;
++use std::sync::Arc;
+ 
+ /// Glyph-space box of an em, in the 1000-units-per-em space glyph transforms map from.
+@@ -391,8 +394,9 @@
+             // Form appearances can place text outside their /BBox. Such text is clipped
+             // from the page, and must not escape a widget's text-export region.
+-            if self.clips.last().is_some_and(|clip| {
++            let clipped = self.clips.last().is_some_and(|clip| {
+                 let b = q.bbox();
+                 clip.intersect(KRect::new(b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64)).area() <= 0.0
+-            }) {
++            });
++            if clipped && !self.styled {
+                 continue;
+             }
+@@ -404,6 +408,10 @@
+                 None => String::new(),
+             };
++            if clipped {
++                self.out.clipped.push(RawGlyph { text, quad: q, size, invisible, ..Default::default() });
++                continue;
++            }
+             let ink = match &**g {
+-                Glyph::Outline(o) if self.styled && text.chars().next().is_some_and(|c| c.is_alphanumeric()) => {
++                Glyph::Outline(o) if self.styled && text.chars().any(char::is_alphanumeric) => {
+                     (kurbo::Shape::area(&o.outline()).abs() / (advance * 1000.0)) as f32
+                 }
+@@ -445,12 +453,35 @@
+ 
+ pub(crate) fn content(b: &HayroBackend, index: usize) -> PageContent {
+-    collect(b, index, false)
++    collect(b, index, false, b.current_visibility()).0
+ }
+ 
+ pub(crate) fn content_styled(b: &HayroBackend, index: usize) -> PageContent {
+-    collect(b, index, true)
++    let (mut out, hid) = collect(b, index, true, b.current_visibility());
++    if hid {
++        // Both reads place a glyph alike, so what only the second one holds is switched off.
++        let mut drawn = out.glyphs.iter().chain(&out.clipped).map(place).fold(HashMap::new(), |mut m, k| {
++            *m.entry(k).or_insert(0usize) += 1;
++            m
++        });
++        let (every, _) = collect(b, index, true, OcgVisibility::every());
++        out.layer_off = every.glyphs.into_iter().chain(every.clipped).filter(|g| match drawn.get_mut(&place(g)) {
++            Some(n) if *n > 0 => {
++                *n -= 1;
++                false
++            }
++            _ => true,
++        }).collect();
++    }
++    out
+ }
+ 
+-fn collect(b: &HayroBackend, index: usize, styled: bool) -> PageContent {
++/// A glyph's text and box, exactly.
++fn place(g: &RawGlyph) -> (String, [u32; 4]) {
++    let b = g.quad.bbox();
++    (g.text.clone(), [b.x0, b.y0, b.x1, b.y1].map(f32::to_bits))
++}
++
++fn collect(b: &HayroBackend, index: usize, styled: bool, visibility: Arc<OcgVisibility>) -> (PageContent, bool) {
++    let mut hid = false;
+     let mut dev = Collect { cells: Default::default(), painted: Vec::new(), clips: Vec::new(), groups: Vec::new(), stamp: Vec::new(), fills: 0, out: PageContent::default(), calls: 0, styled, marked: Vec::new(), fonts: Vec::new(), seen: Vec::new(), type3: Vec::new() };
+     // The thread's render cache holds the document's parsed fonts: a fresh cache per page spent
+@@ -467,5 +498,5 @@
+             // The document's layer state, so text hidden now isn't extracted.
+             let mut settings = b.settings.clone();
+-            settings.ocg_visibility = Some(b.current_visibility());
++            settings.ocg_visibility = Some(visibility.clone());
+             let mut ctx = Context::new(
+                 page.initial_transform(true).to_kurbo(),
+@@ -476,6 +507,7 @@
+             );
+             interpret_page(page, &mut ctx, &mut dev);
++            hid = ctx.hid_optional_content();
+         })
+     });
+-    dev.out
++    (dev.out, hid)
+ }
+--- a/upstream/crates/core/src/render.rs
++++ b/upstream/crates/core/src/render.rs
+@@ -57,9 +57,12 @@
+     /// editor draws itself while it's moved or typed in. Drawn directly, not from a display list.
+     pub hidden_annot: Option<usize>,
++    /// Draw the text. On by default; without it, what lies under and over the text shows. Drawn
++    /// directly, not from a display list.
++    pub text: bool,
+ }
+ 
+ impl RenderRequest {
+     pub fn page(page: usize, scale: f32) -> Self {
+-        Self { page, theme: PageTheme::Original, scale, region: None, annotations: true, no_zoom: true, threads: 0, display_list: true, provisional_ok: false, background: [255, 255, 255, 255], hidden_annot: None }
++        Self { page, theme: PageTheme::Original, scale, region: None, annotations: true, no_zoom: true, threads: 0, display_list: true, provisional_ok: false, background: [255, 255, 255, 255], hidden_annot: None, text: true }
+     }
+     pub fn threads(mut self, threads: u16) -> Self {
+--- a/upstream/vendor/hayro-interpret/src/context.rs
++++ b/upstream/vendor/hayro-interpret/src/context.rs
+@@ -80,4 +80,9 @@
+ 
+ impl<'a> Context<'a> {
++    /// Whether optional content was left out of what this context has interpreted so far.
++    pub fn hid_optional_content(&self) -> bool {
++        self.ocg_state.hid_content()
++    }
++
+     /// Create a new context.
+     pub fn new(
+--- a/upstream/vendor/hayro-interpret/src/interpret/mod.rs
++++ b/upstream/vendor/hayro-interpret/src/interpret/mod.rs
+@@ -143,4 +143,6 @@
+         /// so by ISO 32000-2 12.5.6.4) and their pop-ups. Without it, an app draws its own.
+         const NO_ZOOM = 1 << 2;
++        /// The page's text. Without it, the rest is drawn as if the page held none.
++        const TEXT = 1 << 3;
+     }
+ }
+--- a/upstream/vendor/hayro-interpret/src/interpret/text.rs
++++ b/upstream/vendor/hayro-interpret/src/interpret/text.rs
+@@ -2,4 +2,5 @@
+ use crate::device::Device;
+ use crate::font::{Glyph, GlyphRun, PositionedGlyph, UNITS_PER_EM, get_glyph};
++use crate::interpret::RenderContent;
+ use crate::interpret::state::TextStateFont;
+ use crate::{DrawMode, FillRule};
+@@ -112,4 +113,5 @@
+ 
+         match render_mode {
++            _ if !ctx.settings.render_content.contains(RenderContent::TEXT) => {}
+             TextRenderingMode::Fill => {
+                 device.draw_glyph_run(&run, fill_props, &DrawMode::Fill(FillRule::NonZero));
+--- a/upstream/vendor/hayro-interpret/src/ocg.rs
++++ b/upstream/vendor/hayro-interpret/src/ocg.rs
+@@ -4,4 +4,5 @@
+ use hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object, ObjectIdentifier};
+ use rustc_hash::FxHashSet;
++use std::cell::Cell;
+ use std::sync::{Arc, OnceLock};
+ 
+@@ -16,4 +17,6 @@
+     inactive: FxHashSet<ObjectIdentifier>,
+     fingerprint: u64,
++    /// Shows all content, whatever its groups and membership rules say.
++    every: bool,
+ }
+ 
+@@ -30,4 +33,5 @@
+                     inactive: FxHashSet::default(),
+                     fingerprint: 0,
++                    every: false,
+                 })
+             })
+@@ -35,4 +39,14 @@
+     }
+ 
++    /// A state that shows all content. Unlike [`Self::all_visible`] it also shows what a
++    /// membership rule hides while its groups are on.
++    pub fn every() -> Arc<Self> {
++        Arc::new(Self {
++            inactive: FxHashSet::default(),
++            fingerprint: u64::MAX,
++            every: true,
++        })
++    }
++
+     /// Create a visibility state from the groups that are off.
+     ///
+@@ -70,4 +84,5 @@
+             inactive: ids.into_iter().collect(),
+             fingerprint,
++            every: false,
+         }
+     }
+@@ -95,5 +110,5 @@
+     /// ask it about a link or an annotation's `/OC` without drawing anything.
+     pub fn evaluate_oc_dict(&self, props: &Dict<'_>, ref_id: Option<ObjectIdentifier>) -> bool {
+-        evaluate_oc_dict_with(&|id| self.is_active(id), props, ref_id)
++        self.every || evaluate_oc_dict_with(&|id| self.is_active(id), props, ref_id)
+     }
+ }
+@@ -118,7 +133,25 @@
+     /// Marked-content frames below this index belong to an enclosing scope.
+     base_depth: usize,
++    hid: Cell<bool>,
+ }
+ 
+ impl OcgState {
++    /// Whether a group or rule has hidden content so far.
++    pub(crate) fn hid_content(&self) -> bool {
++        self.hid.get()
++    }
++
++    fn shows_every(&self) -> bool {
++        matches!(&self.inactive, InactiveSet::Shared(v) if v.every)
++    }
++
++    fn decide(&self, shown: bool) -> bool {
++        let shown = shown || self.shows_every();
++        if !shown {
++            self.hid.set(true);
++        }
++        self.is_visible() && shown
++    }
++
+     fn dummy() -> Self {
+         Self {
+@@ -126,4 +159,5 @@
+             visibility_stack: vec![],
+             base_depth: 0,
++            hid: Cell::new(false),
+         }
+     }
+@@ -135,4 +169,5 @@
+             visibility_stack: vec![],
+             base_depth: 0,
++            hid: Cell::new(false),
+         }
+     }
+@@ -198,4 +233,5 @@
+             visibility_stack: Vec::new(),
+             base_depth: 0,
++            hid: Cell::new(false),
+         }
+     }
+@@ -209,11 +245,10 @@
+ 
+     pub(crate) fn begin_single_oc(&mut self, ocg_id: ObjectIdentifier) {
+-        let is_active = self.is_ocg_active(ocg_id);
+-        let visible = self.is_visible() && is_active;
++        let visible = self.decide(self.is_ocg_active(ocg_id));
+         self.visibility_stack.push(visible);
+     }
+ 
+     pub(crate) fn begin_ocmd(&mut self, ocmd: &Dict<'_>) {
+-        let visible = self.is_visible() && eval_ocmd(ocmd, &|id| self.is_ocg_active(id));
++        let visible = self.decide(eval_ocmd(ocmd, &|id| self.is_ocg_active(id)));
+         self.visibility_stack.push(visible);
+     }
+@@ -222,5 +257,5 @@
+     /// content's `BDC`, for content that isn't drawn through a marked-content operator.
+     pub(crate) fn oc_visible(&self, props: &Dict<'_>, ref_id: Option<ObjectIdentifier>) -> bool {
+-        self.is_visible() && evaluate_oc_dict_with(&|id| self.is_ocg_active(id), props, ref_id)
++        self.decide(evaluate_oc_dict_with(&|id| self.is_ocg_active(id), props, ref_id))
+     }
+ 

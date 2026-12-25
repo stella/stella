@@ -24,6 +24,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Heading } from "@stll/ui/heading";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -541,13 +542,9 @@ const MappingStep = ({
   return (
     <section className="space-y-4">
       <div>
-        <h2
-          className="text-lg font-semibold outline-none"
-          ref={stepHeadingRef}
-          tabIndex={-1}
-        >
+        <Heading level={2} variant="section" ref={stepHeadingRef} tabIndex={-1}>
           {t("contacts.importStudio.stepMap")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm">
           {t("contacts.importStudio.mapDescription")}
         </p>
@@ -738,13 +735,9 @@ const ReviewStep = ({
   return (
     <section className="space-y-4">
       <div>
-        <h2
-          className="text-lg font-semibold outline-none"
-          ref={stepHeadingRef}
-          tabIndex={-1}
-        >
+        <Heading level={2} variant="section" ref={stepHeadingRef} tabIndex={-1}>
           {t("knowledge.playbooks.review.run")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm">
           {t("contacts.importStudio.reviewDescription")}
         </p>

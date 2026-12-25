@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { ReactNode } from "react";
 import { useId, useState } from "react";
 
 import { Result } from "better-result";
@@ -19,6 +19,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -168,6 +169,12 @@ const AddSkillForm = () => {
 
   const { json, valid } = evaluateManifest(form);
 
+  // Takes the value itself: React clears an event's `currentTarget` before it
+  // runs a queued updater.
+  const change = (fields: Partial<ContributeFormState>) => {
+    setForm((prev) => ({ ...prev, ...fields }));
+  };
+
   const setName = (name: string) => {
     setForm((prev) => ({
       ...prev,
@@ -277,7 +284,7 @@ const AddSkillForm = () => {
           id="skill-slug"
           onChange={(event) => {
             setSlugTouched(true);
-            setForm((prev) => ({ ...prev, slug: event.currentTarget.value }));
+            change({ slug: event.currentTarget.value });
           }}
           value={form.slug}
         />
@@ -287,10 +294,7 @@ const AddSkillForm = () => {
         <Textarea
           id="skill-description"
           onChange={(event) =>
-            setForm((prev) => ({
-              ...prev,
-              description: event.currentTarget.value,
-            }))
+            change({ description: event.currentTarget.value })
           }
           value={form.description}
         />
@@ -303,12 +307,7 @@ const AddSkillForm = () => {
         >
           <Input
             id="skill-author"
-            onChange={(event) =>
-              setForm((prev) => ({
-                ...prev,
-                author: event.currentTarget.value,
-              }))
-            }
+            onChange={(event) => change({ author: event.currentTarget.value })}
             value={form.author}
           />
         </FormRow>
@@ -320,10 +319,7 @@ const AddSkillForm = () => {
             dir="ltr"
             id="skill-author-url"
             onChange={(event) =>
-              setForm((prev) => ({
-                ...prev,
-                authorUrl: event.currentTarget.value,
-              }))
+              change({ authorUrl: event.currentTarget.value })
             }
             type="url"
             value={form.authorUrl}
@@ -508,7 +504,7 @@ const AddSkillForm = () => {
               });
             });
           }}
-          setForm={setForm}
+          onChange={change}
         />
       )}
 
@@ -520,9 +516,9 @@ const AddSkillForm = () => {
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">
+          <Heading level={3} variant="label">
             {t("publicTools.contribute.form.manifestPreview")}
-          </h3>
+          </Heading>
           <CopyButton text={json} />
         </div>
         <pre
@@ -574,15 +570,15 @@ const AddSkillForm = () => {
 const GithubSourceFields = ({
   commitStatus,
   form,
+  onChange,
   onRepoChange,
   onResolveLatestCommit,
-  setForm,
 }: {
   commitStatus: CommitStatus;
   form: ContributeFormState;
   onRepoChange: (repo: string) => void;
   onResolveLatestCommit: () => void;
-  setForm: Dispatch<SetStateAction<ContributeFormState>>;
+  onChange: (fields: Partial<ContributeFormState>) => void;
 }) => {
   const t = useTranslations();
   return (
@@ -610,10 +606,7 @@ const GithubSourceFields = ({
           dir="ltr"
           id="skill-directory"
           onChange={(event) =>
-            setForm((prev) => ({
-              ...prev,
-              directory: event.currentTarget.value,
-            }))
+            onChange({ directory: event.currentTarget.value })
           }
           placeholder={t("publicTools.contribute.form.directoryPlaceholder")}
           value={form.directory}
@@ -629,9 +622,7 @@ const GithubSourceFields = ({
             className="font-mono"
             dir="ltr"
             id="skill-rev"
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, rev: event.currentTarget.value }))
-            }
+            onChange={(event) => onChange({ rev: event.currentTarget.value })}
             placeholder={t("publicTools.contribute.form.revPlaceholder")}
             value={form.rev}
           />
@@ -720,7 +711,9 @@ const Section = ({
   children: ReactNode;
 }) => (
   <section className="flex flex-col gap-2">
-    <h2 className="text-base font-semibold">{title}</h2>
+    <Heading level={2} variant="section">
+      {title}
+    </Heading>
     <div className="text-muted-foreground flex flex-col gap-2 text-sm leading-relaxed">
       {children}
     </div>

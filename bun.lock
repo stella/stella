@@ -1716,6 +1716,7 @@
       "name": "@stll/pdf-engine",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "better-result": "catalog:",
       },

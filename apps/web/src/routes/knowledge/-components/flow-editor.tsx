@@ -20,6 +20,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
@@ -1045,7 +1046,9 @@ const TriggerSection = ({
 
   return (
     <div className="space-y-3" {...guideAnchor(GUIDE_ANCHORS.workflowsTrigger)}>
-      <h2 className="text-sm font-semibold">{t("flows.trigger.title")}</h2>
+      <Heading level={2} variant="label">
+        {t("flows.trigger.title")}
+      </Heading>
       <div className="grid gap-1.5">
         <Label htmlFor="flow-trigger-type">
           {t("flows.trigger.typeLabel")}
@@ -1430,7 +1433,9 @@ const StepsSection = ({
   return (
     <div className="space-y-3" {...guideAnchor(GUIDE_ANCHORS.workflowsSteps)}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">{t("flows.steps.title")}</h2>
+        <Heading level={2} variant="label">
+          {t("flows.steps.title")}
+        </Heading>
         <span className="text-muted-foreground text-xs tabular-nums">
           {t("common.stepCount", { count: steps.length })}
         </span>

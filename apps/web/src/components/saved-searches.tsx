@@ -309,8 +309,8 @@ const SavedSearches = ({
               ...(time !== undefined && { time }),
             },
           },
-          send: async (creationPayload) =>
-            api["saved-searches"].post(creationPayload),
+          send: async (creationPayload, replay) =>
+            api["saved-searches"].post(creationPayload, replay),
         }),
       );
     },

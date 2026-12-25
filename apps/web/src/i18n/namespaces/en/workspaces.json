@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Back to peek",
       "evidence": "Justification",
+      "hiddenText": {
+        "heading": "Hidden text",
+        "hide": "Hide text",
+        "noneFound": "No hidden text found. This check does not show whether the document is genuine.",
+        "notChecked": {
+          "encrypted": "This file could not be checked for hidden text because it is protected by a password. Upload a copy without the password.",
+          "tooComplex": "This file could not be checked for hidden text because it is too complex. Compare AI answers with the pages themselves.",
+          "unfinished": "This file could not be checked for hidden text because the check took too long. Compare AI answers with the pages themselves.",
+          "unreadable": "This file could not be checked for hidden text because its content could not be read. Upload the file again or ask for another copy."
+        },
+        "notYetChecked": "Not checked for hidden text yet.",
+        "onPage": "Page {page} contains text you cannot see. stella leaves it out of AI answers. The coding agent on your computer still reads it.",
+        "onPages": "{count, plural, one {# page contains text you cannot see.} other {# pages contain text you cannot see.}} stella leaves it out of AI answers. The coding agent on your computer still reads it.",
+        "reasons": {
+          "clipped": "Cut off by the edge of a frame",
+          "covered": "Covered by something else",
+          "layerOff": "On a layer that is switched off",
+          "noContrast": "The same colour as its background",
+          "notDrawn": "Stored in the file but not drawn on the page",
+          "outsidePage": "Outside the edge of the page",
+          "tooSmall": "Too small to read"
+        },
+        "unlisted": "{count, plural, one {# more passage is not listed.} other {# more passages are not listed.}}"
+      },
       "incorrectPassword": "Incorrect password. Please try again.",
       "nextPage": "Next page",
       "pageEditor": {

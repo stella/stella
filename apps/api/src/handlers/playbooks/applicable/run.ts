@@ -14,16 +14,14 @@ import {
   playbookRunUse,
 } from "@/api/lib/document-review/open-playbook-run";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
-import {
-  PLAYBOOK_RUN_START_OUTCOME,
-  playbookRunStartOutcome,
-} from "@/api/lib/document-review/playbook-run-start";
+import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { LIMITS } from "@/api/lib/limits";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import {
   resolveApplicablePlaybooks,
@@ -68,6 +66,7 @@ const config = {
 // runs; limits skip that playbook, while policy and configuration refusals
 // remain visible in the batch response.
 type AutoRunDependencies = {
+  authorizeExtractionStart: typeof authorizeExtractionStart;
   loadLatestApprovedVersions: typeof loadLatestApprovedVersions;
   openPlaybookRun: typeof openPlaybookRun;
   resolveApplicablePlaybooks: typeof resolveApplicablePlaybooks;
@@ -75,6 +74,7 @@ type AutoRunDependencies = {
 };
 
 const DEFAULT_AUTO_RUN_DEPENDENCIES: AutoRunDependencies = {
+  authorizeExtractionStart,
   loadLatestApprovedVersions,
   openPlaybookRun,
   resolveApplicablePlaybooks,
@@ -100,9 +100,22 @@ export const createAutoRunPlaybooks = (
       workspaceId,
       session,
       user,
+      getOrgAISettings,
       recordAuditEvent,
     }) {
       const organizationId = session.activeOrganizationId;
+
+      const authorized = await dependencies.authorizeExtractionStart({
+        db: scopedDb,
+        getOrgAISettings,
+        organizationId,
+        serviceTier: "standard",
+        userId: user.id,
+        workspaceId,
+      });
+      if (Result.isError(authorized)) {
+        return Result.err(authorized.error.answer);
+      }
 
       const txResult = yield* Result.await(
         safeDb(async (tx) => {
@@ -209,12 +222,11 @@ export const createAutoRunPlaybooks = (
         Result.tryPromise({
           try: async () =>
             await dependencies.startWorkflow({
-              workspaceId,
-              organizationId,
-              userId: user.id,
+              authority: authorized.value,
               scopedDb,
               propertyIds: txResult.materializedPropertyIds,
               extractionRunStore: requestExtractionRunStore,
+              recordAuditEvent,
             }),
           catch: (cause) =>
             new HandlerError({
@@ -228,16 +240,9 @@ export const createAutoRunPlaybooks = (
       // batch's columns with nothing to grade them. Nothing is unwound: the
       // columns are upserted by playbook source id and left stale, so a retry
       // maps back to the same ones instead of materializing a second set.
-      if (
-        playbookRunStartOutcome(started.status) ===
-        PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED
-      ) {
-        return Result.err(
-          new HandlerError({
-            status: 500,
-            message: "Failed to start the review.",
-          }),
-        );
+      const startError = playbookRunStartError(started.status);
+      if (startError !== null) {
+        return Result.err(startError);
       }
 
       // Each playbook the started workflow runs is one use of it.

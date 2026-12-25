@@ -10,7 +10,7 @@ Apply when building or modifying user-facing UI components.
 ## Brand & Visual Identity
 
 Keywords: **crystal-clear, subtle, detail-oriented, high-precision.**
-Visual inspiration: glass-like surfaces. Clean, translucent, precise.
+Clean, solid, precise surfaces; the fluted glass is the one brand material.
 
 Default palette: clean neutral grays on white. Accent palettes
 (Nord, Flexoki) available as user preferences; brand stays
@@ -347,6 +347,10 @@ on-demand help. Prefer a clear label over an unfamiliar icon that needs
 a tooltip to make sense.
 
 ## Typography Polish
+
+Headings are `Heading` (`@stll/ui/heading`): one light `display` or `title`
+leads a screen, and `section`, `label` and `note` only name things.
+`heading-owner` rejects a heading styled by hand.
 
 The base stylesheet applies `-webkit-font-smoothing: antialiased` globally for
 crisper macOS text on light backgrounds. Numbers that change in place

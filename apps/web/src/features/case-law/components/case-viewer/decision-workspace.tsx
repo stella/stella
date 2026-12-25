@@ -65,6 +65,7 @@ import type {
   AnswerMarginItem,
   ProvisionMarginItem,
 } from "@/components/legal-reader/margin-notes";
+import { ReadingPositionHold } from "@/components/legal-reader/reader-position";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { WebDecisionReader as DecisionText } from "@/components/legal-reader/web-decision-reader";
@@ -1316,6 +1317,13 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                 scrollContainerRef={mainRef}
               />
             )}
+            {/* Before the text, so the place is measured and corrected in the
+                commit that draws the model's headnotes above it. */}
+            <ReadingPositionHold
+              key={`reading-position:${decisionId}`}
+              scrollerRef={mainRef}
+              shown={aiHeadnotes !== null}
+            />
             <ReaderScrollViewport ref={attachViewport}>
               <ReaderStatusNotices
                 answerFailures={answers.failureNotices}
@@ -1639,7 +1647,7 @@ const GatedAnalysisInvitation = ({ onRequest }: { onRequest: () => void }) => {
     <div
       aria-label={t("caseLaw.notesFilter.ai")}
       // Pinned while the example notes scroll past beneath it.
-      className="bg-background/75 supports-[backdrop-filter]:bg-background/55 sticky top-4 z-20 mx-2 mt-8 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center shadow-sm backdrop-blur-xl"
+      className="bg-background sticky top-4 z-20 mx-2 mt-8 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center shadow-sm"
       data-slot="gated-analysis-invitation"
       role="region"
     >

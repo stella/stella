@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import {
   DocumentEditor,
   encodedCopy,
+  PdfSources,
   PrintInspection,
   properties,
   RasterPdf,
@@ -14,6 +15,7 @@ import {
   initializePdfEditor,
 } from "@stll/pdf-engine/page-editor";
 
+import { pdfEngineFailure } from "@/api/lib/files/darkline-document";
 import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
 
 /** Signing and annotation callers enforce the permitted incremental changes. */
@@ -127,6 +129,103 @@ export const labelPdfForModel = async (
   const pageCount = inputs.pageCount(source);
   const labels = Array.from({ length: pageCount }, (_, index) => label(index));
   return { content: inputs.labelPages(source, labels), pageCount };
+};
+
+const copyPages = (
+  sources: PdfSources,
+  pages: Iterable<{ source: number; page: number }>,
+): Uint8Array => {
+  const output = sources.output();
+  let saving = false;
+  try {
+    for (const { source, page } of pages) {
+      output.page(
+        source,
+        page,
+        sources.geometry(source, page)[2] ?? panic("Missing PDF page rotation"),
+        new Float64Array(),
+        undefined,
+        new Float64Array(),
+      );
+    }
+    saving = true;
+    return output.save();
+  } finally {
+    if (!saving) {
+      output.free();
+    }
+  }
+};
+
+type RenderedPage = {
+  index: number;
+  raster: { width: number; height: number; rgba: Uint8Array };
+  pointWidth: number;
+  pointHeight: number;
+  lines: string[];
+  /** One box per line, as fractions of the page from its top left. */
+  boxes: Float64Array;
+};
+
+/**
+ * Swaps pages of a PDF for their own rendering with a text layer. The result
+ * is a transient model input: it drops signatures and form logic, so never
+ * persist or deliver it in place of the source file.
+ */
+export const openRenderedPages = async () => {
+  await initializePdfEditor();
+  const rasters = new RasterPdf();
+  const pages: Pick<RenderedPage, "index" | "lines" | "boxes">[] = [];
+  return {
+    [Symbol.dispose]: () => rasters.free(),
+    /** Keeps the compressed page, not the pixels. */
+    add: ({
+      index,
+      raster,
+      pointWidth,
+      pointHeight,
+      lines,
+      boxes,
+    }: RenderedPage) => {
+      rasters.append(
+        raster.width,
+        raster.height,
+        pointWidth,
+        pointHeight,
+        raster.rgba,
+      );
+      pages.push({ index, lines, boxes });
+    },
+    replaceIn: (bytes: Uint8Array) =>
+      Result.try({
+        try: (): Uint8Array => {
+          using sources = new PdfSources();
+          const original = sources.source(bytes);
+          const rendered = sources.source(rasters.finish());
+          const replaced = new Map(
+            pages.map(({ index }, page) => [index, page]),
+          );
+          const pageCount = sources.pageCount(original);
+          const assembled = copyPages(
+            sources,
+            Array.from({ length: pageCount }, (_, index) => {
+              const page = replaced.get(index);
+              return page === undefined
+                ? { source: original, page: index }
+                : { source: rendered, page };
+            }),
+          );
+          using editor = new DocumentEditor(assembled, pageCount);
+          for (const { index, lines, boxes } of pages) {
+            if (lines.length > 0) {
+              editor.layer(index, lines, boxes);
+            }
+          }
+          return editor.save();
+        },
+        catch: pdfEngineFailure("replace pages"),
+      }),
+  };
 };
 
 /** For the isolated reader only. Never persist or deliver the inspection copy. */

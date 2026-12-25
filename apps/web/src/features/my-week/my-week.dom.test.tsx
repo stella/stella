@@ -188,6 +188,7 @@ const serveWeek = ({
   failSubmitDates = [],
   failCreate = false,
   noRate = false,
+  lockedPeriod = false,
   rejectRate,
   moveReply,
   reply,
@@ -197,6 +198,8 @@ const serveWeek = ({
   entries: MyTimeEntry[];
   failCreate?: boolean;
   noRate?: boolean;
+  /** Every write of one entry or suggestion meets a locked period. */
+  lockedPeriod?: boolean;
   rejectRate?: Promise<undefined>;
   /** Drafts the fake API refuses to submit, with the reason it gives. */
   refusals?: Record<string, TimeSubmitRefusal>;
@@ -477,6 +480,12 @@ const serveWeek = ({
       }
       if (request.method === "GET" && path === "/time-entries/me/suggestions") {
         return json(suggestionRange(start, end));
+      }
+      if (lockedPeriod && request.method !== "GET") {
+        return Response.json(
+          { code: "time_period_locked", message: "Changed server diagnostic" },
+          { status: 409 },
+        );
       }
       const decision =
         /^\/time-entries\/([^/]+)\/suggestions\/decisions$/u.exec(path);
@@ -1191,6 +1200,63 @@ describe("my week", () => {
       }
     },
   );
+
+  test.each([
+    { write: "accepting a suggestion", open: acceptLabel, saves: false },
+    {
+      write: "dismissing a suggestion",
+      open: `${messages.common.dismiss}: ${THREAD_TITLE}`,
+      saves: false,
+    },
+    {
+      write: "accepting an edited suggestion",
+      open: `${messages.common.edit}: ${THREAD_TITLE}`,
+      saves: true,
+    },
+    {
+      write: "editing an entry",
+      open: `${messages.common.edit}: Review lease schedule`,
+      saves: true,
+    },
+  ])("$write that is refused says why, once", async ({ open, saves }) => {
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const calls = serveWeek({
+        lockedPeriod: true,
+        entries: [draftEntry()],
+        suggestions: [
+          { matter: SUPPLY_MATTER, date: MONDAY, items: [suggestion] },
+        ],
+      });
+      mount();
+      const action = await findEnabledAction(open);
+      await act(async () => {
+        fireEvent.click(action);
+      });
+      if (saves) {
+        const form = within(await screen.findByRole("dialog"));
+        await act(async () => {
+          fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+            target: { value: "45" },
+          });
+        });
+        await act(async () => {
+          fireEvent.click(
+            form.getByRole("button", { name: messages.common.save }),
+          );
+        });
+      }
+      await waitFor(() => expect(toasts).toHaveBeenCalled());
+      // The write has settled once its control can act again.
+      await findEnabledAction(saves ? messages.common.save : open);
+      expect(toasts.mock.calls).toMatchObject([
+        [{ title: messages.billing.quickEntry.periodLocked }],
+      ]);
+      expect(calls.filter(({ method }) => method !== "GET")).toHaveLength(1);
+    } finally {
+      toasts.mockRestore();
+    }
+  });
 
   test("editing a draft entry saves it in its matter and updates the totals", async () => {
     const calls = serveWeek({

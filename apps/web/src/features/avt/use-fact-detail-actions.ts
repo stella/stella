@@ -87,6 +87,7 @@ export const useFactDetailActions = (scope: ListScope) => {
         }),
       );
     },
+    meta: { showsAhead: [{ queryKey: itemsKey, exact: true }] },
     onMutate: async ({
       targetIds: [itemEntityId],
       changes,

@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Diese Nachricht enthält keinen Text zum Senden. Geben Sie Ihre Frage ein oder hängen Sie eine Datei an und senden Sie die Nachricht dann.",
     "sendErrorModelUnavailable": "Das konfigurierte KI-Modell ist nicht mehr verfügbar. Bitten Sie Ihren Arbeitsbereichs-Admin, das Modell in den Organisationseinstellungen zu aktualisieren.",
     "sendErrorNotStarted": "Die Unterhaltung ist noch beschäftigt. Warten Sie einen Moment und versuchen Sie es erneut.",
+    "sendErrorPdfHiddenText": "Ein PDF enthält Text, den Sie nicht sehen können, und stella konnte ihn nicht weglassen. Bitten Sie um eine bereinigte Kopie oder senden Sie Ihre Nachricht ohne die Datei.",
     "sendErrorPreparationFailed": "Ihre Nachricht konnte nicht vorbereitet werden. Öffnen Sie den Chat erneut und versuchen Sie es noch einmal.",
     "sendErrorProviderBilling": "Der KI-Anbieter hat ein Abrechnungsproblem gemeldet. Wenden Sie sich an Ihren Arbeitsbereichs-Admin.",
     "sendErrorProviderCredentialsRejected": "Der KI-Anbieter hat die hinterlegten Zugangsdaten abgelehnt. Bitten Sie Ihren Arbeitsbereichs-Admin, den API-Schlüssel in den Organisationseinstellungen zu prüfen.",

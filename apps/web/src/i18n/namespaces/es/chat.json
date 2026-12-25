@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Este mensaje no tiene texto para enviar. Escribe tu pregunta o adjunta un archivo y luego envíalo.",
     "sendErrorModelUnavailable": "El modelo de IA configurado ya no está disponible. Pídele al administrador del espacio de trabajo que actualice el modelo en la configuración de la organización.",
     "sendErrorNotStarted": "La conversación sigue ocupada. Espere un momento e inténtelo de nuevo.",
+    "sendErrorPdfHiddenText": "Un PDF contiene texto que no se ve y stella no ha podido excluirlo. Pide una copia limpia o envía el mensaje sin el archivo.",
     "sendErrorPreparationFailed": "No se pudo preparar el mensaje. Vuelva a abrir el chat e inténtelo de nuevo.",
     "sendErrorProviderBilling": "El proveedor de IA informó de un problema de facturación. Contacta con el administrador del espacio de trabajo.",
     "sendErrorProviderCredentialsRejected": "El proveedor de IA rechazó las credenciales configuradas. Pídele al administrador del espacio de trabajo que revise la clave de API en la configuración de la organización.",

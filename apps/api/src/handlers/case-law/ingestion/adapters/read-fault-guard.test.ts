@@ -63,6 +63,7 @@ import {
   euEcjFixture,
   huBhgyFixture,
   italianCrawlFixture,
+  PL_UOKIK_RULING_PDF,
   plCourtsFixture,
   plKioFixture,
   plKisFixture,
@@ -133,7 +134,8 @@ const READ_FAULT_COVERAGE = {
   [ADAPTER_KEYS.UK_FCL]: ukFclFixture,
   [ADAPTER_KEYS.PL_KIS]: plKisFixture,
   [ADAPTER_KEYS.PL_UODO]: plUodoFixture,
-  [ADAPTER_KEYS.PL_UOKIK]: plUokikFixture,
+  // The file is read again for every fault, so one page stands in for sixteen.
+  [ADAPTER_KEYS.PL_UOKIK]: () => plUokikFixture({ file: PL_UOKIK_RULING_PDF }),
   [ADAPTER_KEYS.BR_TJDFT]: brTjdftFixture,
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: czNsSbirkaFixture,
   [ADAPTER_KEYS.CZ_ISIR]: czIsirFixture,

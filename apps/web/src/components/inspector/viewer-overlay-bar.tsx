@@ -2,7 +2,7 @@ import type { PropsWithChildren } from "react";
 
 import { cn } from "@stll/ui/utils";
 
-import { FLOATING_GLASS_CLASS } from "@/components/floating-surface";
+import { FLOATING_SURFACE_CLASS } from "@/components/floating-surface";
 
 /**
  * The glass bar a viewer's controls float in, pinned to the top inline-end
@@ -21,7 +21,7 @@ export const ViewerOverlayBar = ({
 }: PropsWithChildren<{ className?: string | undefined }>) => (
   <div
     className={cn(
-      FLOATING_GLASS_CLASS,
+      FLOATING_SURFACE_CLASS,
       "absolute end-2 top-2 z-10 flex items-center gap-1 rounded-md p-0.5",
       className,
     )}
@@ -40,3 +40,9 @@ export const ViewerOverlayBar = ({
  * its own.
  */
 export const VIEWER_OVERLAY_BAR_TOP_CLEARANCE = "pt-12";
+
+/**
+ * Inline-end space beside the bar with a PDF's zoom and colour controls, for
+ * a row above the pages that starts at the same edge as the bar.
+ */
+export const VIEWER_OVERLAY_BAR_END_CLEARANCE = "pe-34";

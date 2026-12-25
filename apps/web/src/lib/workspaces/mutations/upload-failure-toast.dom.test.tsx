@@ -16,6 +16,10 @@ const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { toAPIError } = await import("@/lib/errors/api");
 const { ACTION_ADMISSION_CODES, ACTION_ADMISSION_REFUSALS } =
   await import("@stll/api-contract/action-admission");
+const { PAGE_MEMBER_CHANGED_CODE } =
+  await import("@stll/api-contract/page-member");
+const { ACTION_FAILURE_EVENT } =
+  await import("@/lib/analytics/recoverable-error-event");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { showUploadFailureToast } = await import("./upload-failure-toast");
 
@@ -267,4 +271,54 @@ test("Retry runs once and leaves the toast open for the retried upload to report
     await flushMicrotasks();
   });
   expect(view.getByText("Uploaded")).toBeDefined();
+});
+
+test("a file refused for its page keeps its retry and leaves the reason to the page's notice", async () => {
+  const view = render(<ToastProvider closeLabel="Close notification" />);
+  const areas: unknown[] = [];
+  const noteArea = (event: Event) => {
+    areas.push(event instanceof CustomEvent ? event.detail : null);
+  };
+  window.addEventListener(ACTION_FAILURE_EVENT, noteArea);
+  let retried = 0;
+  try {
+    await act(async () => {
+      showUploadFailureToast({
+        toastId: stellaToast.loading("Uploading"),
+        title: "Upload failed",
+        type: "error",
+        failures: [
+          {
+            file: new File(["x"], "brief.docx"),
+            error: toAPIError({
+              status: 412,
+              value: { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
+            }),
+            disposition: "retryable",
+          },
+        ],
+        labels: {
+          reasonFallback: "Not stored",
+          additionalFailures: (count) => `and ${String(count)} more`,
+          retryFailed: (count) => `Retry ${String(count)} file`,
+        },
+        onRetry: () => {
+          retried += 1;
+        },
+      });
+      await flushMicrotasks();
+    });
+  } finally {
+    window.removeEventListener(ACTION_FAILURE_EVENT, noteArea);
+  }
+
+  expect(view.getByText("brief.docx").parentElement?.textContent).toBe(
+    "brief.docx: Not stored",
+  );
+  // Nothing failed here: the page's own notice says why.
+  expect(areas).toEqual([]);
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Retry 1 file" }));
+  });
+  expect(retried).toBe(1);
 });

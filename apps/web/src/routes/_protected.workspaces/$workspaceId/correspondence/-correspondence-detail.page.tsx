@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import type { CorrespondenceAuthentication } from "@stll/api-contract/correspondence";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { MatterRef } from "@/components/matter-ref";
@@ -39,7 +40,6 @@ import {
   CorrespondenceDetailShell,
   CorrespondenceSection,
   DetailField,
-  FIELDS_HEADING_CLASS,
   HANDLING_BUTTON,
   handlingActionLabelKey,
 } from "./-correspondence-detail.pending";
@@ -112,9 +112,9 @@ export function CorrespondenceDetailPage() {
     >
       {record.source === "delivery" ? (
         <CorrespondenceSection>
-          <h2 className="text-sm font-medium">
+          <Heading level={2} variant="label">
             {t("correspondence.deliveryAuthentication")}
-          </h2>
+          </Heading>
           <CorrespondenceProvenance record={record} />
           <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
             {AUTHENTICATION_CHECKS.map((check) => (
@@ -148,9 +148,9 @@ export function CorrespondenceDetailPage() {
       ) : (
         <CorrespondenceSection layout="fields">
           {provenance.assertedHeadersLabel !== null && (
-            <h2 className={FIELDS_HEADING_CLASS}>
+            <Heading className="sm:col-span-2" level={2} variant="label">
               {t(provenance.assertedHeadersLabel)}
-            </h2>
+            </Heading>
           )}
           {provenance.assertedHeadersLabel !== null && (
             <DetailField
@@ -239,9 +239,9 @@ export function CorrespondenceDetailPage() {
 
       {filers.length > 0 && (
         <CorrespondenceSection layout="plain">
-          <h2 className="mb-2 text-sm font-medium">
+          <Heading className="mb-2" level={2} variant="label">
             {t("correspondence.filers")}
-          </h2>
+          </Heading>
           <ul className="space-y-1 text-sm">
             {filers.map((filer) => {
               if (filer.type === "shared_mailbox") {

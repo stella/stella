@@ -53,17 +53,6 @@ const templateCategories = api["template-categories"];
 const useTemplateCategoryOps = (): CategoryOps => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const createCategory = resourceMutation({
-    mutation: "createTemplateCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (name: string) =>
-      unwrapApiResponse(
-        await invokeCapability("templates.categories.create", async (request) =>
-          templateCategories.put({ name }, request),
-        ),
-      ),
-  });
   const renameCategory = resourceMutation({
     mutation: "renameTemplateCategory",
     queryClient,
@@ -92,7 +81,26 @@ const useTemplateCategoryOps = (): CategoryOps => {
   });
 
   return useCategoryOps({
-    create: async (name) => await createCategory(name),
+    create: async (name, replay) =>
+      await resourceMutation({
+        mutation: "createTemplateCategory",
+        queryClient,
+        scope: { type: "organization" },
+        mutationFn: async (body: { name: string }) =>
+          unwrapApiResponse(
+            await invokeCapability(
+              "templates.categories.create",
+              async (request) =>
+                templateCategories.put(body, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
+            ),
+          ),
+      })({ name }),
     rename: renameCategory,
     remove: deleteCategory,
     saveFailedTitle: t("templates.categorySaveFailed"),

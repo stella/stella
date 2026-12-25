@@ -12,6 +12,7 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { MegaphoneIcon, RefreshCcwIcon } from "@stll/ui/icons";
 import { MattersNavIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -31,7 +32,7 @@ import { StellaMark } from "@/components/stella-mark";
 import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useSignOut } from "@/hooks/use-sign-out";
+import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -396,14 +397,15 @@ const UnexpectedRouteError = ({
         role="alert"
       >
         <div className="flex flex-col gap-2">
-          <h1
-            className="text-foreground text-xl font-semibold text-balance outline-none"
+          <Heading
+            level={1}
+            variant="title"
             id="route-error-title"
             ref={focusHeading}
             tabIndex={-1}
           >
             {t("routeError.title")}
-          </h1>
+          </Heading>
           <p className="text-muted-foreground max-w-lg text-sm leading-6 text-pretty">
             {description}
           </p>
@@ -480,7 +482,7 @@ const UnexpectedRouteError = ({
 
 const UnauthorizedError = () => {
   const t = useTranslations();
-  const { mutate, isPending } = useSignOut();
+  const { mutate, isPending } = useEndedSessionSignOut();
   const signOut = useLatestCallback(mutate);
 
   useMountEffect(() => {
@@ -524,7 +526,9 @@ export const StatusMessage = ({
   >
     <StellaMark className="text-muted-foreground size-10" />
     <div className="flex flex-col items-center gap-y-1.5">
-      <h1 className="text-foreground text-lg font-medium">{title}</h1>
+      <Heading level={1} variant="title">
+        {title}
+      </Heading>
       {description && (
         <p className="text-muted-foreground text-sm">{description}</p>
       )}
@@ -538,19 +542,27 @@ export {
   PENDING_STATUS_PROPS,
 } from "./default-pending";
 
-export const DefaultNotFoundComponent = () => {
+/** What was asked for is missing, inside a frame that has the main landmark. */
+export const PageNotFound = () => {
   const t = useTranslations();
 
   return (
-    <main className="flex min-h-0 flex-1 items-center justify-center p-6">
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
       <section className="flex max-w-md flex-col items-center gap-4 text-center">
-        <h1 className="text-foreground text-xl font-medium">
+        <Heading level={1} variant="title">
           {t("errors.api.notFound")}
-        </h1>
+        </Heading>
         <Button render={<Link to="/workspaces" />} variant="outline">
           {t("navigation.goToMatters")}
         </Button>
       </section>
-    </main>
+    </div>
   );
 };
+
+/** The same where no frame stands around it. */
+export const DefaultNotFoundComponent = () => (
+  <main className="flex min-h-0 flex-1 flex-col">
+    <PageNotFound />
+  </main>
+);

@@ -15,6 +15,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { ExternalLinkIcon, SearchIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -559,7 +560,9 @@ const GenericExternalReferencePanel = ({
                     {previewText && (
                       <div className="text-foreground text-sm leading-6">
                         {previewTitle && previewTitle !== tab.label ? (
-                          <h2 className="mb-3 font-medium">{previewTitle}</h2>
+                          <Heading className="mb-3" level={2} variant="label">
+                            {previewTitle}
+                          </Heading>
                         ) : null}
                         {fetchedPreview?.format === "markdown" ? (
                           <MessageResponse className="text-sm">

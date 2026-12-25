@@ -25,6 +25,8 @@ import type { PlaybookVersionForPin } from "@/api/lib/document-review/resolve-pl
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+import { extractionStartIdentity } from "@/api/lib/workflow/extraction-start-authority";
+import type { ExtractionStartAuthority } from "@/api/lib/workflow/extraction-start-authority";
 import type { DocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
 import { resolveDocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
 import type {
@@ -241,17 +243,14 @@ const ROUTED_AUDIT_METADATA = {
 // cycle) rather than restated, since a hand-written copy could not tell this
 // path that a new status exists.
 type StartWorkflowFn = (args: {
-  workspaceId: SafeId<"workspace">;
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
+  authority: ExtractionStartAuthority;
   scopedDb: ScopedDb;
   propertyIds: SafeId<"property">[];
 }) => Promise<{ status: WorkflowStartStatus }>;
 
 type RouteClassifiedDocumentsArgs = {
-  workspaceId: SafeId<"workspace">;
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
+  /** Asked for before any column is opened. */
+  authority: ExtractionStartAuthority;
   scopedDb: ScopedDb;
   startWorkflow: StartWorkflowFn;
   // The classifier the calling workflow already resolved (see
@@ -272,13 +271,13 @@ type RouteClassifiedDocumentsArgs = {
 // A per-playbook failure (e.g. the properties cap) skips that one; the batch and
 // the classification workflow that called this never fail because of it.
 export const routeClassifiedDocuments = async ({
-  workspaceId,
-  organizationId,
-  userId,
+  authority,
   scopedDb,
   startWorkflow,
   classifier,
 }: RouteClassifiedDocumentsArgs): Promise<void> => {
+  const { organizationId, userId, workspaceId } =
+    extractionStartIdentity(authority);
   const materializedPropertyIds = await scopedDb(async (tx) => {
     // Push the trigger predicate into the query for this path: only
     // `onClassified` playbooks route, so filtering in SQL avoids fetching the
@@ -418,16 +417,13 @@ export const routeClassifiedDocuments = async ({
   }
 
   const started = await startWorkflow({
-    workspaceId,
-    organizationId,
-    userId,
+    authority,
     scopedDb,
     propertyIds: materializedPropertyIds,
   });
   // Fire-and-forget: there is no caller to answer, so both a deferred start (a
-  // concurrent run holds the workspace; its straggler catch-up, or the next
-  // run, still grades these stale ASK columns) and a failed enqueue are
-  // recorded rather than surfaced.
+  // concurrent run holds the workspace; it is started once that run has ended)
+  // and a failed enqueue are recorded rather than surfaced.
   if (
     playbookRunStartOutcome(started.status) !==
     PLAYBOOK_RUN_START_OUTCOME.QUEUED

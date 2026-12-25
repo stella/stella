@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -88,9 +89,9 @@ export const CadesFileViewer = ({
           {...(hasPdf ? {} : DOCKED_COMPOSER_CLEARANCE)}
           className="space-y-3 p-4"
         >
-          <h2 className="text-base font-medium wrap-break-word">
+          <Heading className="wrap-break-word" level={2} variant="section">
             <BidiText>{data.fileName}</BidiText>
-          </h2>
+          </Heading>
           <p className="text-muted-foreground text-sm">
             {t("signedFile.unverified")}
           </p>
@@ -111,9 +112,9 @@ export const CadesFileViewer = ({
           />
           {data.layers.map(({ id, signers }, index) => (
             <section className="space-y-1 text-sm" key={id}>
-              <h3 className="font-medium">
+              <Heading level={3} variant="label">
                 {t("signedFile.layer", { number: index + 1 })}
-              </h3>
+              </Heading>
               <ul className="list-inside list-disc">
                 {signers.map((signer) => (
                   <li className="wrap-break-word" key={signer.id}>

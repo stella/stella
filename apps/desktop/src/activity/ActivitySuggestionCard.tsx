@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
@@ -24,6 +25,7 @@ import type { DayCalendarRange } from "@stll/ui/day-calendar.logic";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { AiActionIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -374,6 +376,26 @@ const cardAcceptBlockedReason = ({
     : t("entryNeedsDuration");
 };
 
+type CardTitleProps = {
+  icon: ReactNode;
+  timeLabel: ReactNode;
+  title: string;
+};
+
+const CardTitle = ({ icon, timeLabel, title }: CardTitleProps) => (
+  <>
+    <Heading
+      className="flex min-w-0 items-center gap-2"
+      level={2}
+      variant="label"
+    >
+      {icon}
+      <TruncatedText render={<bdi />}>{title}</TruncatedText>
+    </Heading>
+    <p className="text-muted-foreground text-xs tabular-nums">{timeLabel}</p>
+  </>
+);
+
 export const ActivitySuggestionCard = ({
   suggestion,
   times,
@@ -510,15 +532,15 @@ export const ActivitySuggestionCard = ({
     >
       <header className="flex items-start gap-2 px-3.5 pt-3.5 pb-3">
         <div className="min-w-0 flex-1">
-          <h2 className="flex min-w-0 items-center gap-2 font-semibold">
-            {edit.matter === null ? null : (
-              <MatterIcon matter={edit.matter} className="size-4 shrink-0" />
-            )}
-            <TruncatedText render={<bdi />}>{title}</TruncatedText>
-          </h2>
-          <p className="text-muted-foreground text-xs tabular-nums">
-            {timeLabel}
-          </p>
+          <CardTitle
+            icon={
+              edit.matter === null ? null : (
+                <MatterIcon matter={edit.matter} className="size-4 shrink-0" />
+              )
+            }
+            timeLabel={timeLabel}
+            title={title}
+          />
         </div>
         <Button
           aria-label={t("cancel")}

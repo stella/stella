@@ -914,6 +914,7 @@
     "sendErrorMessageEmpty": "Az üzenet nem tartalmaz elküldhető szöveget. Írja be a kérdését, vagy csatoljon egy fájlt, majd küldje el.",
     "sendErrorModelUnavailable": "A beállított AI-modell már nem érhető el. Kérje meg a munkaterület adminisztrátorát, hogy frissítse a modellt a szervezet beállításaiban.",
     "sendErrorNotStarted": "A beszélgetés még foglalt. Várjon egy kicsit, és próbálja újra.",
+    "sendErrorPdfHiddenText": "Az egyik PDF nem látható szöveget tartalmaz, és a stella nem tudta kihagyni. Kérjen tiszta másolatot, vagy küldje el az üzenetet a fájl nélkül.",
     "sendErrorPreparationFailed": "Nem sikerült előkészíteni az üzenetet. Nyissa meg újra a csevegést, és próbálja újra.",
     "sendErrorProviderBilling": "Az AI-szolgáltató számlázási problémát jelzett. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorProviderCredentialsRejected": "Az AI-szolgáltató elutasította a beállított hitelesítő adatokat. Kérje meg a munkaterület adminisztrátorát, hogy ellenőrizze az API-kulcsot a szervezet beállításaiban.",

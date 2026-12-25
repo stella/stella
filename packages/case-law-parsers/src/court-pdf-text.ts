@@ -1,11 +1,16 @@
+import { panic, Result, TaggedError } from "better-result";
 // parser-output-unchanged: span bounds read in a loop (from Infinity and -Infinity) instead of spread Math.min/max arguments; same values.
 /** Shared court text layer. Preserve the font, position and baseline of
  * each printed character for the paragraph and footnote readers. */
-import { panic, Result, TaggedError } from "better-result";
+import { setImmediate } from "node:timers/promises";
 
+import { reportCourtPdf } from "@stll/case-law-parsers/court-pdf-report";
+import type { CourtPdfPageReport } from "@stll/case-law-parsers/court-pdf-report";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { initSync, PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { LETTER_ON_PAGE, lettersOnPage } from "@stll/pdf-engine/letters-shown";
+import { sha256Hex } from "@stll/sha256/bun";
 
 type Box = { x: number; y: number; width: number; height: number };
 type PdfTextChar = {
@@ -228,14 +233,50 @@ const printedLine = (row: PdfTextChar[]): PdfTextLine => {
   return readTrackedLine(line);
 };
 
-const readPage = (pdf: PdfDocument, index: number): PdfTextPage => {
+type ReadPageResult = {
+  page: PdfTextPage;
+  report: CourtPdfPageReport;
+  work: number;
+};
+
+type ReadPageOptions = { pdf: PdfDocument; index: number; mostWork: number };
+
+/** One page, or null where it needs more than the work left. */
+const readPage = ({
+  pdf,
+  index,
+  mostWork,
+}: ReadPageOptions): ReadPageResult | null => {
   using page = pdf.styledPage(index);
   const { fonts, glyphs } = page;
+  const shown = lettersOnPage({ pdf, index, page, mostWork });
+  if (shown.status === "overWork") {
+    return null;
+  }
+  if (shown.status === "tooComplex") {
+    // Not drawn, so none of its letters is settled and the file is refused.
+    const unsure = Math.max(1, page.text.length);
+    return {
+      page: {
+        width: pdf.width(index),
+        height: pdf.height(index),
+        lines: [],
+        text: "",
+      },
+      report: { page: index + 1, absent: 0, unsure },
+      work: 0,
+    };
+  }
+  const { letters, absent, unsure, work } = shown;
   const chars: PdfTextChar[] = [];
   let at = 0;
   for (const char of page.text) {
     const [style = -1, fontSize = 0, x = 0, y = 0, width = 0, height = 0] =
       glyphs.subarray(at, at + 6);
+    at += 6;
+    if (letters[at / 6 - 1] !== LETTER_ON_PAGE.SHOWN) {
+      continue;
+    }
     // Darkline's horizontal quad runs from -220 to 880 font units.
     // Stabilize the inclusive two-point cutoff across f32 quad rounding.
     const baseline = Math.round((y + height / 5) * 1000) / 1000;
@@ -247,7 +288,6 @@ const readPage = (pdf: PdfDocument, index: number): PdfTextPage => {
       fontSize,
       sequenceIndex: chars.length,
     });
-    at += 6;
   }
   // The footnote reader treats a baseline raised by more than two points
   // as its own line. Keep label/value pairs on the same baseline together.
@@ -264,16 +304,57 @@ const readPage = (pdf: PdfDocument, index: number): PdfTextPage => {
   }
   const lines = rows.map(printedLine);
   return {
-    width: pdf.width(index),
-    height: pdf.height(index),
-    lines,
-    text: lines.map((line) => line.text).join("\n"),
+    page: {
+      width: pdf.width(index),
+      height: pdf.height(index),
+      lines,
+      text: lines.map((line) => line.text).join("\n"),
+    },
+    report: { page: index + 1, absent, unsure },
+    work,
   };
 };
 
 export class UnreadableCourtPdfError extends TaggedError(
   "UnreadableCourtPdfError",
 )<{ message: string; cause: unknown }> {}
+
+/** The refusal inside what a court PDF reader threw, or what it threw. */
+export const courtPdfFailure = (thrown: unknown): unknown =>
+  thrown instanceof Error && thrown.cause instanceof UnreadableCourtPdfError
+    ? thrown.cause
+    : thrown;
+
+/**
+ * Why a file that opened needs a person, or undefined for any other failure: a
+ * file that is no PDF holds no text that a reading could cut short.
+ */
+export const unsettledCourtPdf = (failure: unknown): string | undefined =>
+  failure instanceof UnreadableCourtPdfError &&
+  (failure.cause === "unsettled_text" || failure.cause === "over_work_limit")
+    ? failure.message
+    : undefined;
+
+/**
+ * One court PDF's outcome: what `read` makes of it, or the refusal that sets
+ * this file aside. Anything else thrown would fail every file alike and goes on.
+ */
+export const courtPdfOutcome = async <T>(
+  read: () => Promise<T>,
+): Promise<Result<T, UnreadableCourtPdfError>> => {
+  const attempted = await Result.tryPromise({
+    try: read,
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(attempted)) {
+    return Result.ok(attempted.value);
+  }
+  const failure = courtPdfFailure(attempted.error);
+  if (failure instanceof UnreadableCourtPdfError) {
+    return Result.err(failure);
+  }
+  return panic("Reading a court PDF failed", attempted.error);
+};
 
 let initialized = false;
 const openCourtPdf = async (pdfBytes: Uint8Array) => {
@@ -293,17 +374,72 @@ const openCourtPdf = async (pdfBytes: Uint8Array) => {
   }).unwrap("The court PDF could not be opened.");
 };
 
-const textPagesOf = (pdf: PdfDocument) =>
-  Array.from({ length: pdf.pageCount }, (_, index) => readPage(pdf, index));
+/**
+ * The most work one file may take, in pixels drawn and judged: about three
+ * hundred printed pages. Counted in pixels and never in time, so a file has the
+ * same outcome on every machine; it keeps one file well inside a replay tick.
+ */
+const FILE_WORK = 1_500_000_000;
+/** What a page takes at least, so that a file of empty pages ends too. */
+const LEAST_PAGE_WORK = 1_000_000;
+
+/**
+ * The pages' text, or `UnreadableCourtPdfError` when a page's drawing does not
+ * settle what its text is: such a file waits for a person instead of being
+ * stored a few words short. A file that takes more work than one may is set
+ * aside the same way, at the page where it runs out.
+ */
+const textPagesOf = async (pdf: PdfDocument, pdfBytes: Uint8Array) => {
+  const read: ReadPageResult[] = [];
+  let left = FILE_WORK;
+  for (let index = 0; index < pdf.pageCount && left > 0; index += 1) {
+    // Drawing a page holds the thread. Timers, lease renewals and shutdown
+    // signals get their turn before each one.
+    await setImmediate();
+    const page = readPage({ pdf, index, mostWork: left });
+    if (page === null) {
+      break;
+    }
+    read.push(page);
+    left -= Math.max(LEAST_PAGE_WORK, page.work);
+  }
+  const pages = read.flatMap(({ report }) =>
+    report.absent + report.unsure > 0 ? [report] : [],
+  );
+  if (pages.length > 0) {
+    reportCourtPdf({ file: sha256Hex(pdfBytes), pages });
+  }
+  const unsettled = pages.filter(({ unsure }) => unsure > 0);
+  if (read.length < pdf.pageCount) {
+    return Result.err(
+      new UnreadableCourtPdfError({
+        message: `The file is too large to read whole: ${read.length} of ${pdf.pageCount} pages read`,
+        cause: "over_work_limit",
+      }),
+    ).unwrap("The court PDF needs a person to look at it.");
+  }
+  const text: Result<PdfTextPage[], UnreadableCourtPdfError> =
+    unsettled.length > 0
+      ? Result.err(
+          new UnreadableCourtPdfError({
+            message: `The drawing does not settle the text of page ${unsettled
+              .map(({ page, unsure }) => `${page} (${unsure} letters)`)
+              .join(", ")}`,
+            cause: "unsettled_text",
+          }),
+        )
+      : Result.ok(read.map(({ page }) => page));
+  return text.unwrap("The court PDF needs a person to look at it.");
+};
 
 export const readPdfTextPages = async (pdfBytes: Uint8Array) => {
   using pdf = await openCourtPdf(pdfBytes);
-  return textPagesOf(pdf);
+  return await textPagesOf(pdf, pdfBytes);
 };
 
 export const readStandalonePdfTextPages = async (pdfBytes: Uint8Array) => {
   using pdf = await openCourtPdf(pdfBytes);
-  return pdf.hasEmbeddedFiles ? null : textPagesOf(pdf);
+  return pdf.hasEmbeddedFiles ? null : await textPagesOf(pdf, pdfBytes);
 };
 
 // ── Types ────────────────────────────────────────────────

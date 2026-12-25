@@ -25,7 +25,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   blank,
-  "new blank documents follow the current letterhead and saved documents keep the original",
+  "new blank documents, stored once even when sent twice, follow the current letterhead and saved documents keep the original",
   async (verify, databaseUrl) => {
     await withAuthoredDocument(
       databaseUrl,
@@ -74,7 +74,8 @@ testPostgresWriteWorkflow(
             code: 404,
             response: { message: "Not found" },
           },
-          retry: request({ name }),
+          retry: () => request({ name }),
+          replay: "stored-response",
           createdResponse: {
             idKey: "entityId",
             expected: (entityId) => ({ entityId, fileName }),

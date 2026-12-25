@@ -18,7 +18,7 @@ import {
   CODE_QUALITY_CANCEL_JOBS,
 } from "./ci-cancellation-contract";
 import { ciExpressionContext, modelledEvent } from "./ci-expression-context";
-import { renderResultInputs } from "./ci-result-inputs";
+import { readOutcomeScript, renderResultInputs } from "./ci-result-inputs";
 import {
   contextFromNested,
   contextWithPlanOutputs,
@@ -1128,7 +1128,7 @@ const evaluate = ({
   queueDepth,
   job,
   result,
-  script = outcome.run,
+  script = readOutcomeScript(outcome.run),
   releaseTypecheck = job === "release-typecheck",
 }: EvaluateOptions) => {
   const dependencies = Object.fromEntries(

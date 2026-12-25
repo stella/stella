@@ -155,7 +155,13 @@ export const justificationsOptions = ({
       },
     }),
     {
-      resources: [RESOURCE_TYPE.FLOW_RUN, RESOURCE_TYPE.WORKSPACE],
+      // The answer covers each document's current version, which a new or
+      // restored version moves; both are announced as the document.
+      resources: [
+        RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.ENTITY,
+      ],
       scope: { type: "workspace", workspaceId },
     },
   );

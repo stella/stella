@@ -2,12 +2,14 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, desc, eq } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { SIGNAL_KIND, SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member } from "@/api/db/auth-schema";
 import {
   agentSkillCitations,
+  agentSkillLawJobs,
   agentSkills,
   legislationWorkChanges,
   signals,
@@ -21,6 +23,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { signalListConditions } from "@/api/lib/signals/read";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
@@ -205,5 +208,71 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         );
       },
     );
+
+    test("a law change with several signals is announced once to the organization", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient();
+          const owner = await seedSkillMonitorScaling(db, 1);
+          const { organizationId, skillId, userId } = owner;
+          const history = await seedSkillLawHistory(db);
+          try {
+            const legislationDb = transactionScopedDb(db);
+            const body = "§ 204/1 o. s. ř.\n§ 204/2 o. s. ř.";
+            const prepared = await prepareSkillCitations(body, legislationDb);
+            expect(prepared.rows).toHaveLength(2);
+            await owner.scopedDb(async (tx) => {
+              await tx
+                .update(agentSkills)
+                .set({ body, scope: "team", contentHash: "1".repeat(64) })
+                .where(eq(agentSkills.id, skillId));
+              await rewriteSkillCitations(tx, {
+                organizationId,
+                skillId,
+                prepared,
+              });
+            });
+            await history.publish({ other: "(2) Jiná pravidla." });
+            const [work] = await db
+              .select()
+              .from(legislationWorkChanges)
+              .where(eq(legislationWorkChanges.eli, history.eli))
+              .orderBy(desc(legislationWorkChanges.id))
+              .limit(1);
+            using tab = openOrganizationTab({ organizationId, userId });
+            const outcome = await processSkillLawChange(
+              db,
+              work ?? panic("Missing work change"),
+              legislationDb,
+            );
+            const announced = await tab.announcementsOf(RESOURCE_TYPE.SIGNAL);
+            expect(outcome).toMatchObject({ inserted: 2, acknowledged: 1 });
+            expect(announced).toBe(1);
+            // Each signal starts the job of the citation it was found under.
+            const jobs = await db
+              .select({
+                anchor: agentSkillCitations.anchor,
+                provision: agentSkillCitations.provision,
+                title: signals.title,
+              })
+              .from(agentSkillLawJobs)
+              .innerJoin(signals, eq(signals.id, agentSkillLawJobs.signalId))
+              .innerJoin(
+                agentSkillCitations,
+                eq(agentSkillCitations.id, agentSkillLawJobs.citationId),
+              )
+              .where(eq(agentSkillLawJobs.organizationId, organizationId));
+            expect(new Set(jobs.map(({ anchor }) => anchor)).size).toBe(2);
+            for (const { provision, title } of jobs) {
+              expect(title).toBe(provision);
+            }
+          } finally {
+            await history.cleanup();
+            await owner.cleanup();
+          }
+        },
+      );
+    });
   },
 );

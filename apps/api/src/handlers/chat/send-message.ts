@@ -38,7 +38,6 @@ import {
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
@@ -348,7 +347,10 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { createRawChatFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  createRawChatFilePart,
+  readChatModelPdf,
+} from "@/api/handlers/chat/upload-files";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
 import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
@@ -426,6 +428,7 @@ import { FileScanRejectedError } from "@/api/lib/file-scan/scan-upload";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
 import { createFileKey } from "@/api/lib/files/utils";
+import type { ModelPdf } from "@/api/lib/files/visible-pdf";
 import {
   type ZipNameCodePage,
   zipNameCodePageFor,
@@ -4926,11 +4929,10 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
             type: "text",
             content: `The exact ${activeFileFallback.sourceVersion} version of the active file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: activeFileFallback.fileName })} is attached directly as a PDF. Use this attachment for the current question instead of entity-level retrieval.`,
           },
-          createRawChatFilePart({
-            bytes: activeFileFallback.bytes,
-            fileName: activeFileFallback.fileName,
-            mimeType: PDF_MIME_TYPE,
-          }),
+          createRawChatFilePart(
+            { type: "pdf", pdf: activeFileFallback.pdf },
+            activeFileFallback.fileName,
+          ),
         );
         break;
       case "extracted-text":
@@ -5047,7 +5049,7 @@ type ReadActiveFileFallbackForModelProps = {
 type ActiveFileFallbackForModel =
   | {
       type: "pdf";
-      bytes: Uint8Array;
+      pdf: ModelPdf;
       fileName: string;
       sourceVersion: "current" | "historical";
     }
@@ -5151,10 +5153,9 @@ const readActiveFileFallbackForModel = async ({
       return Result.ok(fallback);
     }
 
-    const bytes = new Uint8Array(buffer);
     const fallback: ActiveFileFallbackForModel = {
       type: "pdf",
-      bytes,
+      pdf: yield* Result.await(readChatModelPdf(new Uint8Array(buffer))),
       fileName: source.fileName,
       sourceVersion,
     };

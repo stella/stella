@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq, inArray, ne } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -54,7 +55,11 @@ import { LIMITS } from "@/api/lib/limits";
 import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { announceContactSetChanged } from "@/api/lib/resource-realtime";
+import {
+  announceContactSetChanged,
+  announceSignalSetChanged,
+  broadcastOrganizationResourceSetUpdated,
+} from "@/api/lib/resource-realtime";
 import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
 
 export { ACCOUNT_DELETION_ERROR_CODE };
@@ -414,6 +419,13 @@ export const verifyAndDeleteUser = async (
       // The deletion cleared the account's attorney assignments on contacts.
       for (const organizationId of memberOfOrganizationIds) {
         announceContactSetChanged(organizationId);
+        // It removed the account's skills, whose law signals others may see.
+        announceSignalSetChanged(organizationId);
+        // The member list, and every name read through it, lost the account.
+        broadcastOrganizationResourceSetUpdated(
+          organizationId,
+          RESOURCE_TYPE.ORGANIZATION,
+        );
       }
 
       if (s3KeysToDelete.length > 0) {

@@ -717,6 +717,8 @@ export const LIMITS = {
   fileDerivativeDeferDelayMs: 30_000,
   /** Hard timeout for adding a searchable text layer to one PDF. */
   ocrPdfGenerationTimeoutMs: 2 * 60_000,
+  /** Hard timeout for comparing a PDF's text with what its pages show. */
+  visiblePdfTimeoutMs: 2 * 60_000,
   /** Hard timeout (ms) for the sandboxed extraction subprocess. */
   extractionTimeoutMs: 30_000,
   /** Searching one document's text for the organization's listed terms. With

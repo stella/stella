@@ -17,10 +17,13 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
+import { authorizeSignalReplay } from "@/api/lib/signals/replay-authorization";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // A repeated request, sent after a lost reply, gets the stored answer.
+  idempotency: { type: "replay" },
   description:
     "Snooze an inbox signal until a later time; it returns to the open feed " +
     "once that time passes.",
@@ -97,6 +100,7 @@ const snoozeSignal = createSafeRootHandler(
     });
     return Result.ok(serializeSignal(row));
   },
+  { authorize: authorizeSignalReplay },
 );
 
 export default snoozeSignal;

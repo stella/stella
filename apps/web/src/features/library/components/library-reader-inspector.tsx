@@ -12,6 +12,7 @@ import { ExternalCitationLink } from "@stll/decision-reader/citation-link";
 import { Badge } from "@stll/ui/badge";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   BookTextIcon,
   CalendarIcon,
@@ -250,7 +251,9 @@ const BookDetailsTab = ({
             <Badge>{libraryJurisdictionName(format, work.jurisdiction)}</Badge>
           ) : null}
         </div>
-        <h3 className="text-sm leading-snug font-semibold">{work.title}</h3>
+        <Heading level={3} variant="label">
+          {work.title}
+        </Heading>
         {work.authors.length > 0 ? (
           <p className="text-muted-foreground">{work.authors.join(", ")}</p>
         ) : null}

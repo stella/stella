@@ -21,6 +21,7 @@ import {
   memberSafeDb,
   memberScopedDb,
 } from "@/api/tests/helpers/application-role-db";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
@@ -83,8 +84,11 @@ testRlsWriteWorkflow(
           }
         },
       });
-    const enqueue = spyOn(queue, "enqueueDocumentReviewRun").mockResolvedValue(
-      undefined,
+    const enqueue = spyOn(queue, "enqueueDocumentReviewRun").mockImplementation(
+      committedEnqueue(
+        "enqueueDocumentReviewRun",
+        async () => await Promise.resolve(),
+      ),
     );
     try {
       await testDb.insert(playbookDefinitions).values({

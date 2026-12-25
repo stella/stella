@@ -1,5 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
+import { frontmatterEnd } from "./frontmatter-fence";
+
 /**
  * Whether the model may pick a skill by itself (`auto`) or the skill runs only
  * when the user invokes it (`manual`).
@@ -84,15 +86,14 @@ export const parseSkillFile = (
       return skillFileError("Skill file missing frontmatter");
     }
 
-    let end = normalizedSource.indexOf("\n---\n", 4);
-    if (end === -1 && normalizedSource.endsWith("\n---")) {
-      end = normalizedSource.length - "\n---".length;
-    }
-    if (end === -1) {
+    const end = frontmatterEnd(normalizedSource);
+    if (end === null) {
       return skillFileError("Skill file missing frontmatter terminator");
     }
 
-    const frontmatter = yield* parseFrontmatter(normalizedSource.slice(4, end));
+    const frontmatter = yield* parseFrontmatter(
+      normalizedSource.slice("---\n".length, end - "\n---".length),
+    );
 
     return Result.ok({
       metadata: {
@@ -106,7 +107,7 @@ export const parseSkillFile = (
         version:
           frontmatter.version ?? frontmatter.metadata?.["version"] ?? null,
       },
-      body: normalizedSource.slice(end + "\n---".length).trim(),
+      body: normalizedSource.slice(end).trim(),
     });
   });
 
