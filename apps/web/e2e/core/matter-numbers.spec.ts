@@ -24,9 +24,9 @@ test(
       name: "Name pattern",
       exact: true,
     });
+    // The switch is also named by the sentence that explains it.
     const showNumber = page.getByRole("switch", {
-      name: "Show the number next to the matter name",
-      exact: true,
+      name: /^Show the number next to the matter name/u,
     });
     const save = page.getByRole("button", {
       name: "Save changes",
