@@ -373,6 +373,10 @@
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
+    "scripts/load-verdict-tables.test.ts": [
+      "apps/api/scripts/**",
+      "apps/api/src/**"
+    ],
     "scripts/local-readiness-curl.test.ts": ["**"],
     "scripts/local-run-e2e-workflow.test.ts": ["**"],
     "scripts/lockfile-workspace-versions.test.ts": ["**"],
@@ -547,6 +551,10 @@
       "scripts/render-web-build-args.sh"
     ],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
+    "scripts/request-wait-census.test.ts": [
+      "apps/api/src/**",
+      "apps/web/src/**"
+    ],
     "scripts/require-hook-deps.test.ts": ["**"],
     "scripts/require-json-import-attribute.test.ts": ["**"],
     "scripts/resolution-ranges.test.ts": ["**"],
@@ -577,6 +585,7 @@
     "scripts/sha256-migration-ledger.test.ts": ["**"],
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
+    "scripts/slow-tests.test.ts": ["**"],
     "scripts/source-fingerprint-baseline.test.ts": ["**"],
     "scripts/source-globs.test.ts": ["**"],
     "scripts/sparse-checkout-dependencies.test.ts": ["**"],

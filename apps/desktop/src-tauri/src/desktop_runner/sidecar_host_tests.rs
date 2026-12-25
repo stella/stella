@@ -16,8 +16,10 @@ use std::{
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::harness::{HarnessHost, HarnessReports};
-use super::journal::SharedJournal;
+use super::harness::{
+  Forwarded, HarnessHost, HarnessReports, JournaledRun, RunSink, ServedAccount,
+};
+use super::journal::{Decision, SharedJournal};
 use super::lifecycle::{self, Agents, Computer, Phase, StartedRunner};
 use super::lifecycle_tests::on;
 use super::quit::QUIT_LIMIT;
@@ -35,7 +37,8 @@ use crate::harness_sidecar::{
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, RunApproval,
+  ApprovalDecision, Harness, HarnessReport, LinkedFolderReport, RejectReason,
+  RunAnswer, RunApproval, RunInput, RunSiteGrants, RunStart, RunTokenRefresh,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -1729,6 +1732,11 @@ struct App {
 
 impl App {
   async fn open(place: &Place) -> Self {
+    Self::open_waiting(place, lifecycle::TOLD_LIMIT).await
+  }
+
+  /// An app whose endings wait `told_within` for the API.
+  async fn open_waiting(place: &Place, told_within: Duration) -> Self {
     let host = place.host(None, Duration::from_secs(3600));
     let mut setup = setup(&host);
     let own = std::mem::replace(&mut setup.journal_dir, journal_dir(place));
@@ -1746,7 +1754,7 @@ impl App {
     let orders = agents.orders.subscribe();
     let owned = (Arc::clone(&desk), Arc::clone(&agents));
     let owner = tokio::spawn(async move {
-      lifecycle::follow(&owned.0, orders, &owned.1.phase).await;
+      lifecycle::follow(&owned.0, orders, &owned.1.phase, told_within).await;
     });
     Self {
       desk,
@@ -1772,12 +1780,7 @@ impl App {
   async fn at_work(&self, place: &Place, id: &str, model: &str) -> Connection {
     self.decide(on(ACCOUNT));
     let mut connection = connect(&self.gateway, &[], "ready").await;
-    connection.send(run_start(id, model)).await;
-    until_type(&mut connection, "run.event").await;
-    until("the holder was acked for the event", || {
-      place.acks(id) == vec![1]
-    })
-    .await;
+    start_working(place, &mut connection, id, model).await;
     connection
   }
 
@@ -1797,6 +1800,21 @@ impl App {
   }
 }
 
+/// Start a run and see its first event journaled.
+async fn start_working(
+  place: &Place,
+  connection: &mut Connection,
+  id: &str,
+  model: &str,
+) {
+  connection.send(run_start(id, model)).await;
+  until_type(connection, "run.event").await;
+  until("the holder was acked for the event", || {
+    place.acks(id) == vec![1]
+  })
+  .await;
+}
+
 /// The next message of type `kind`; reports and background counts arrive in
 /// between whenever they change.
 async fn until_type(connection: &mut Connection, kind: &str) -> Value {
@@ -1814,9 +1832,21 @@ async fn until_type(connection: &mut Connection, kind: &str) -> Value {
 
 /// An app that left a run at work when it went; the holder that runs it.
 fn gone_app(place: &Place, id: &str) -> rustix::process::Pid {
+  gone_app_with(place, id, None)
+}
+
+/// The same with `another` run beside the first.
+fn gone_app_with(
+  place: &Place,
+  id: &str,
+  another: Option<&str>,
+) -> rustix::process::Pid {
   run(async {
     let app = App::open(place).await;
-    app.at_work(place, id, "wait").await;
+    let mut connection = app.at_work(place, id, "wait").await;
+    if let Some(another) = another {
+      start_working(place, &mut connection, another, "wait").await;
+    }
     app.go(place).await;
   });
   place.fixture.last_process().unwrap()
@@ -1977,4 +2007,196 @@ fn another_account_starts_only_once_the_first_ones_agents_ended() {
     .await;
     app.go(&place).await;
   });
+}
+
+/// What ends the agents while the runner is on its way to `Connected`.
+#[derive(Debug, Clone, Copy)]
+enum EndedBy {
+  AnotherAccount,
+  TurnedOff,
+  Quit,
+}
+
+/// Where the runner stands when the ending starts.
+#[derive(Debug, Clone, Copy)]
+enum HeldBack {
+  /// Before the welcome, which then names one of the two runs held.
+  Welcome,
+  /// Amid the resume.
+  Resume,
+}
+
+/// Longer than any computer takes for the steps below, so none of them
+/// depends on how fast it is.
+const PATIENT: Duration = Duration::from_secs(120);
+
+/// The host, holding the runner where it stops the run `held`: amid the resume,
+/// when that run is one the API dropped.
+struct HoldingHost {
+  host: SidecarHarnessHost,
+  held: String,
+  reached: tokio::sync::watch::Sender<bool>,
+  goes_on: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl HarnessHost for HoldingHost {
+  fn cancel(&self, run_id: &str) -> Forwarded {
+    if run_id != self.held {
+      return self.host.cancel(run_id);
+    }
+    self.reached.send_replace(true);
+    tokio::task::block_in_place(|| self.goes_on.lock().unwrap().recv_timeout(PATIENT))
+      .unwrap();
+    Ok(())
+  }
+
+  fn sidecar_version(&self) -> String {
+    self.host.sidecar_version()
+  }
+
+  fn start(&self, start: RunStart, sink: RunSink) -> Result<(), RejectReason> {
+    self.host.start(start, sink)
+  }
+
+  fn input(&self, input: RunInput) -> Forwarded {
+    self.host.input(input)
+  }
+
+  fn approval(&self, approval: RunApproval) -> Forwarded {
+    self.host.approval(approval)
+  }
+
+  fn answer(&self, answer: RunAnswer) -> Forwarded {
+    self.host.answer(answer)
+  }
+
+  fn site_grants(&self, grants: RunSiteGrants) -> Forwarded {
+    self.host.site_grants(grants)
+  }
+
+  fn interrupt(&self, run_id: &str) -> Forwarded {
+    self.host.interrupt(run_id)
+  }
+
+  fn token(&self, refresh: RunTokenRefresh) -> Forwarded {
+    self.host.token(refresh)
+  }
+
+  fn connecting(&self, account: ServedAccount<'_>) {
+    self.host.connecting(account);
+  }
+
+  fn reattach(&self, runs: Vec<JournaledRun>) {
+    self.host.reattach(runs);
+  }
+}
+
+/// An app that went on with the runs an earlier one left, and ends them while
+/// the runner is `held_back`: the API still hears how the one it keeps ended.
+fn the_api_hears_the_end(held_back: HeldBack, ended_by: EndedBy) {
+  let place = Place::new();
+  let id = run_id();
+  let dropped = run_id();
+  let holder = match held_back {
+    HeldBack::Welcome => gone_app_with(&place, &id, Some(&dropped)),
+    HeldBack::Resume => gone_app(&place, &id),
+  };
+  run(async {
+    let app = App::open_waiting(&place, PATIENT).await;
+    let (go_on, goes_on) = std::sync::mpsc::channel();
+    let (reached, mut amid_resume) = tokio::sync::watch::channel(false);
+    let journal = {
+      let mut setup = app.desk.setup.lock().unwrap();
+      setup.timing.welcome_timeout = PATIENT;
+      if matches!(held_back, HeldBack::Resume) {
+        setup.host = Arc::new(HoldingHost {
+          host: app.desk.host.clone(),
+          held: dropped.clone(),
+          reached,
+          goes_on: Mutex::new(goes_on),
+        });
+      }
+      Arc::clone(&setup.journal)
+    };
+    app.decide(on(ACCOUNT));
+    let mut connection = app.gateway.accept().await;
+    connection.hello().await;
+    if matches!(held_back, HeldBack::Resume) {
+      journal
+        .insert(dropped.clone(), Decision::Accepted, 0)
+        .unwrap();
+      connection.welcome(&[(id.as_str(), 1)]).await;
+      tokio::time::timeout(WAIT, amid_resume.wait_for(|reached| *reached))
+        .await
+        .expect("the runner resumes")
+        .unwrap();
+    }
+
+    let quit = {
+      let agents = Arc::clone(&app.agents);
+      match ended_by {
+        EndedBy::AnotherAccount => {
+          app.decide(on("another-account"));
+          None
+        }
+        EndedBy::TurnedOff => {
+          app.decide(AgentAccess::Off);
+          None
+        }
+        EndedBy::Quit => {
+          Some(tokio::spawn(
+            async move { agents.end_to_quit(PATIENT).await },
+          ))
+        }
+      }
+    };
+    until("every run's end is journaled", || {
+      let ended = |id: &str| journal.get(id).is_some_and(|record| record.finished());
+      ended(&id) && (matches!(held_back, HeldBack::Resume) || ended(&dropped))
+    })
+    .await;
+    assert!(app.desk.telling(), "the ending waits for the API");
+    assert_eq!(app.desk.setup.lock().unwrap().account, ACCOUNT);
+
+    match held_back {
+      HeldBack::Welcome => connection.welcome(&[(id.as_str(), 1)]).await,
+      HeldBack::Resume => go_on.send(()).unwrap(),
+    }
+    let finished = until_type(&mut connection, "run.finished").await;
+    assert_eq!(
+      (finished["runId"].as_str(), finished["outcome"].as_str()),
+      (Some(id.as_str()), Some("cancelled"))
+    );
+    connection
+      .send(json!({"type": "ack", "runId": id, "seq": finished["seq"]}))
+      .await;
+    assert_eq!(connection.closed().await, Some(1000));
+    until("the holder exited", || !is_running(holder)).await;
+
+    if let Some(quit) = quit {
+      assert_eq!(quit.await.unwrap(), Shutdown::Ended);
+    }
+    if matches!(ended_by, EndedBy::AnotherAccount) {
+      let mut connection = app.gateway.accept().await;
+      // Nothing of the first account's journal is sent under this one.
+      assert_eq!(connection.hello().await["activeRuns"], json!([]));
+      app.decide(AgentAccess::Off);
+    }
+    app.shows(Phase::Off).await;
+    app.go(&place).await;
+  });
+}
+
+#[test]
+fn an_ending_before_the_welcome_still_tells_the_api_how_each_run_ended() {
+  for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
+    the_api_hears_the_end(HeldBack::Welcome, ended_by);
+  }
+}
+
+#[test]
+fn an_ending_during_the_resume_still_tells_the_api_how_each_run_ended() {
+  for ended_by in [EndedBy::AnotherAccount, EndedBy::TurnedOff, EndedBy::Quit] {
+    the_api_hears_the_end(HeldBack::Resume, ended_by);
+  }
 }

@@ -5,6 +5,7 @@ import { createStoredStyleSet } from "@/api/handlers/style-sets/storage";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import {
   createStellaStyleEditorPreset,
   createStyleSetEditorBuffer,
@@ -18,6 +19,8 @@ import {
 const config = {
   effect: "write",
   contract: "patch",
+  // Storing the package is too long for one transaction.
+  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason:
@@ -40,7 +43,14 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session,
+    user,
+    body,
+    recordAuditEvent,
+    requestReceipt,
+  }) {
     const name = yield* normalizeStyleSetName(body.name);
     const source = createStellaStyleEditorPreset();
     const buffer = yield* Result.await(
@@ -58,7 +68,7 @@ export default createSafeRootHandler(
       }),
     );
     const file = yield* Result.await(scanStyleSetPackage(buffer, name));
-    const row = yield* Result.await(
+    const created = yield* Result.await(
       createStoredStyleSet({
         safeDb,
         organizationId: session.activeOrganizationId,
@@ -66,9 +76,11 @@ export default createSafeRootHandler(
         name,
         file,
         recordAuditEvent,
+        requestReceipt,
       }),
     );
 
-    return Result.ok({ id: row.id, name: row.name, updatedAt: row.updatedAt });
+    return Result.ok(created);
   },
+  { authorize: authorizeOrganizationReplay },
 );

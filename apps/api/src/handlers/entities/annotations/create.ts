@@ -35,6 +35,11 @@ import {
   annotationVisibilitySchema,
 } from "@/api/lib/legal-search/reader-annotations/schema";
 import type { CreateAnnotationRequest } from "@/api/lib/legal-search/reader-annotations/schema";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 /** One page's share of the passage: UTF-16 offsets into its extracted text. */
@@ -120,6 +125,7 @@ const config = {
     "matter. Resending the same requestId returns the mark it already made.",
   permissions: { legalReaderAnnotation: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({
     entityId: resourceIdSchema("entity"),
@@ -138,11 +144,16 @@ const createDocumentAnnotation = createSafeHandler(
     body,
     params: { entityId, fieldId },
     recordAuditEvent,
+    request: { signal },
     safeDb,
     session,
     user,
     workspaceId,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal,
+    });
     const organizationId = session.activeOrganizationId;
     const field = yield* Result.await(
       safeDb(async (tx) => {
@@ -166,14 +177,15 @@ const createDocumentAnnotation = createSafeHandler(
     }
     const pdfOffsetVersion =
       body.spans[0]?.pdfOffsetVersion ?? PDF_OFFSET_VERSION;
-    const placed = yield* Result.await(
-      placeMatterDocumentSpans({
+    const placed = yield* (
+      await placeMatterDocumentSpans({
         field,
         organizationId,
+        signal: budget.signal,
         spans: body.spans,
         workspaceId,
-      }),
-    );
+      })
+    ).mapError(budget.explain);
     const shared = {
       spans: placed.spans,
       targetId: fieldId,
@@ -185,22 +197,27 @@ const createDocumentAnnotation = createSafeHandler(
       body.kind === "highlight"
         ? { ...shared, kind: "highlight", color: body.color, style: body.style }
         : { ...shared, kind: "comment", body: body.body };
-    return yield* createReaderAnnotationHandler({
-      body: request,
-      organizationId,
-      placement: {
-        type: "matter-document",
-        entityId,
-        fieldId,
-        workspaceId,
-        pdfOffsetVersion,
-        pageTextSha256ByAnchorId: placed.pageTextSha256ByAnchorId,
-      },
-      recordAuditEvent,
-      replayIdentity: "spans",
-      safeDb,
-      userId: user.id,
-    });
+    return await budget.store(
+      async () =>
+        await Result.gen(() =>
+          createReaderAnnotationHandler({
+            body: request,
+            organizationId,
+            placement: {
+              type: "matter-document",
+              entityId,
+              fieldId,
+              workspaceId,
+              pdfOffsetVersion,
+              pageTextSha256ByAnchorId: placed.pageTextSha256ByAnchorId,
+            },
+            recordAuditEvent,
+            replayIdentity: "spans",
+            safeDb,
+            userId: user.id,
+          }),
+        ),
+    );
   },
 );
 

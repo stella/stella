@@ -201,6 +201,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/money/src/cents.ts",
     "packages/money/src/format.ts",
     "packages/money/src/index.ts",
+    "packages/money/src/minor-unit-amount.ts",
     "packages/permissions/src/index.ts",
     "packages/permissions/src/role-grants.ts",
     "packages/portable-path/src/index.ts",
@@ -853,6 +854,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/money/src/cents.ts",
     "packages/money/src/format.ts",
     "packages/money/src/index.ts",
+    "packages/money/src/minor-unit-amount.ts",
     "packages/permissions/src/index.ts",
     "packages/permissions/src/role-grants.ts",
     "packages/portable-path/src/index.ts",
@@ -999,6 +1001,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/money/src/cents.ts",
     "packages/money/src/format.ts",
     "packages/money/src/index.ts",
+    "packages/money/src/minor-unit-amount.ts",
     "packages/permissions/src/index.ts",
     "packages/permissions/src/role-grants.ts",
     "packages/portable-path/src/index.ts",
@@ -1345,7 +1348,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "request-replay-routes",
     outputKind: "committed",
-    outputs: ["apps/web/src/lib/idempotency/replay-routes.gen.ts"],
+    outputs: [
+      "apps/web/src/lib/idempotency/replay-routes.gen.ts",
+      "apps/web/src/lib/request-timeouts.gen.ts",
+    ],
     inputs: [
       "apps/api/package.json",
       "apps/api/src/**",
