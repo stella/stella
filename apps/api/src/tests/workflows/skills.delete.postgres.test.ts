@@ -1,7 +1,10 @@
 import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
+import {
+  RESOURCE_TYPE,
+  SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+} from "@stll/api-contract";
 
 import { type SafeDb, safeDbFromScoped } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
@@ -13,6 +16,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
@@ -99,6 +103,8 @@ testPostgresWriteWorkflow(
           },
         });
         const first = deletion(skillId, "export-scaling");
+        // The signals of a deleted skill leave every open Inbox.
+        using colleague = openOrganizationTab({ organizationId, userId });
         await verify({
           read,
           before: {
@@ -122,6 +128,7 @@ testPostgresWriteWorkflow(
             events: [first],
           },
         });
+        expect(await colleague.announcementsOf(RESOURCE_TYPE.SIGNAL)).toBe(1);
 
         const response = await race(async ({ block }) => {
           await createScopedDb(

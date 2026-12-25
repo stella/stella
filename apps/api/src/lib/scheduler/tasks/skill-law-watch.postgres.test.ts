@@ -240,7 +240,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               .where(eq(legislationWorkChanges.eli, history.eli))
               .orderBy(desc(legislationWorkChanges.id))
               .limit(1);
-            const tab = openOrganizationTab({ organizationId, userId });
+            using tab = openOrganizationTab({ organizationId, userId });
             const outcome = await processSkillLawChange(
               db,
               work ?? panic("Missing work change"),

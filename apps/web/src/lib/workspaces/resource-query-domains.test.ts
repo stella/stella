@@ -10,6 +10,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
+  type ResourceType,
 } from "@stll/api-contract";
 import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { deferred } from "@stll/test-kit";
@@ -466,56 +467,61 @@ test.each([
   },
 );
 
-test.each([
-  { change: "a signal", resource: RESOURCE_TYPE.SIGNAL },
-  { change: "a deleted matter", resource: RESOURCE_TYPE.WORKSPACE },
-  { change: "a deleted skill", resource: RESOURCE_TYPE.AGENT_SKILL },
-])(
-  "$change reaches the Inbox rows, its badge and an open signal",
-  ({ resource }) => {
-    const client = createClient();
-    const inbox = [
-      entityViewRowsOptions({
-        organizationId: ORGANIZATION,
-        userId: USER,
-        scope: { type: "organization" },
-        layout: INBOX_LAYOUT,
-        inboxView: SIGNAL_VIEW.OPEN,
-      }),
-      inboxCountOptions(ORGANIZATION, USER),
-      inboxSignalOptions(ORGANIZATION, USER, "signal-one"),
-    ];
-    for (const { queryKey, meta } of inbox) {
-      client.getQueryCache().build(client, { queryKey, meta });
-    }
-    const reached = organizationResourceQueryActions({
-      queryClient: client,
-      organizationId: ORGANIZATION,
-      resources: [resource],
-      owner: captureSessionQueryOwner(client),
-    }).map(({ queryKey }) => hashKey(queryKey));
-    expect(reached.toSorted()).toEqual(
-      inbox.map(({ queryKey }) => hashKey(queryKey)).toSorted(),
-    );
-  },
-);
-
-test("a member who leaves reaches the Inbox rows that name them", () => {
+/** The Inbox reads that an announcement of the organization reaches. */
+const inboxReadsReachedBy = (resources: readonly ResourceType[]) => {
   const client = createClient();
-  const { queryKey, meta } = entityViewRowsOptions({
-    organizationId: ORGANIZATION,
-    userId: USER,
-    scope: { type: "organization" },
-    layout: INBOX_LAYOUT,
-    inboxView: SIGNAL_VIEW.OPEN,
-  });
-  client.getQueryCache().build(client, { queryKey, meta });
-  expect(
+  const inbox = {
+    rows: entityViewRowsOptions({
+      organizationId: ORGANIZATION,
+      userId: USER,
+      scope: { type: "organization" },
+      layout: INBOX_LAYOUT,
+      inboxView: SIGNAL_VIEW.OPEN,
+    }),
+    badge: inboxCountOptions(ORGANIZATION, USER),
+    signal: inboxSignalOptions(ORGANIZATION, USER, "signal-one"),
+  };
+  for (const { queryKey, meta } of Object.values(inbox)) {
+    client.getQueryCache().build(client, { queryKey, meta });
+  }
+  const reached = new Set(
     organizationResourceQueryActions({
       queryClient: client,
       organizationId: ORGANIZATION,
-      resources: [RESOURCE_TYPE.ORGANIZATION],
+      resources,
       owner: captureSessionQueryOwner(client),
-    }).map((action) => hashKey(action.queryKey)),
-  ).toEqual([hashKey(queryKey)]);
+    }).map(({ queryKey }) => hashKey(queryKey)),
+  );
+  return Object.entries(inbox)
+    .filter(([, { queryKey }]) => reached.has(hashKey(queryKey)))
+    .map(([read]) => read);
+};
+
+test.each([
+  { change: "a signal or a deleted skill", resource: RESOURCE_TYPE.SIGNAL },
+  { change: "a deleted matter", resource: RESOURCE_TYPE.WORKSPACE },
+])(
+  "$change reaches the Inbox rows, its badge and an open signal",
+  ({ resource }) => {
+    expect(inboxReadsReachedBy([resource])).toEqual([
+      "rows",
+      "badge",
+      "signal",
+    ]);
+  },
+);
+
+test("a skill's text, drafts, files and comments cause no Inbox read", () => {
+  const skillSets = Object.values(RESOURCE_TYPE).filter((type) =>
+    type.startsWith(RESOURCE_TYPE.AGENT_SKILL),
+  );
+  expect(skillSets).toContain(RESOURCE_TYPE.AGENT_SKILL_COMMENT);
+  expect(inboxReadsReachedBy(skillSets)).toEqual([]);
+});
+
+test("a member who leaves reaches the Inbox rows and the signal that name them", () => {
+  expect(inboxReadsReachedBy([RESOURCE_TYPE.ORGANIZATION])).toEqual([
+    "rows",
+    "signal",
+  ]);
 });
