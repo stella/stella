@@ -32,7 +32,7 @@ const recordingOwner = (response = Response.json({ ready: true })) => {
   const calls: FetchCall[] = [];
   const fetcher = createWebApiFetcher(async (url, init) => {
     calls.push({ init, url });
-    return response;
+    return response.clone();
   });
   return { calls, fetcher };
 };
