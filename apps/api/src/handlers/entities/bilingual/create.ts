@@ -34,12 +34,12 @@ import { createBilingualDocxFromScanned } from "@/api/lib/file-scan/document-par
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const CONVERSION_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;

@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
 
-import { EDGE_RESPONSE_LIMIT_MS } from "../apps/api/src/lib/request-time-limits.ts";
+import { EDGE_RESPONSE_LIMIT_MS } from "../apps/api/src/lib/load/request-time-limits.ts";
 import {
   parseSource,
   staticPropertyName,
@@ -209,7 +209,7 @@ test("no further handler holds a request longer than the network edge", () => {
   expect(
     [...longer].toSorted(compareCodeUnit),
     "longer work is a background run; take a handler off the list once it is one",
-  ).toEqual(LONGER_THAN_THE_EDGE);
+  ).toEqual([...LONGER_THAN_THE_EDGE]);
 });
 
 test("a call of the web client states its limit where the client reads it", () => {

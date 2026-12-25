@@ -1,5 +1,5 @@
-import { createRequestBudget } from "@/api/lib/request-budget";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 
 /** The whole time a request may work, for a caller that is no request. */
 export const testRequestBudget = () =>

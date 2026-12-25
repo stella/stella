@@ -36,12 +36,12 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
+import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";

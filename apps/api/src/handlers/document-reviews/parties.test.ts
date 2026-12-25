@@ -22,7 +22,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { detectReviewParties } from "@/api/lib/document-review/parties";
 import type { fetchAndPrepareReviewFiles } from "@/api/lib/document-review/prepare-review-files";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,

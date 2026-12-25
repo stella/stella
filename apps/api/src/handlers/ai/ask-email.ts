@@ -19,11 +19,11 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
 import type {
   EntityGlobalSearchHit,
   GlobalSearchHit,

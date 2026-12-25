@@ -6,11 +6,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createRequestBudget,
   RequestOutOfTimeError,
-} from "@/api/lib/request-budget";
+} from "@/api/lib/load/request-budget";
 import {
   callerTimeoutFor,
   EDGE_RESPONSE_LIMIT_MS,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
 
 const WORK_MS = 55_000;
 

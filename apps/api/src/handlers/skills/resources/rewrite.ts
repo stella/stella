@@ -44,11 +44,11 @@ import {
 } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;

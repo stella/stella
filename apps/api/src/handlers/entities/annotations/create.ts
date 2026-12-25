@@ -35,11 +35,11 @@ import {
   annotationVisibilitySchema,
 } from "@/api/lib/legal-search/reader-annotations/schema";
 import type { CreateAnnotationRequest } from "@/api/lib/legal-search/reader-annotations/schema";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 /** One page's share of the passage: UTF-16 offsets into its extracted text. */

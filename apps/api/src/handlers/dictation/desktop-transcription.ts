@@ -65,12 +65,12 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
-import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
+import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { readVocabularyHandler } from "@/api/lib/workspaces/vocabulary/read";
 
 // Its own invitation: dictation alone keeps speech on the computer, and only

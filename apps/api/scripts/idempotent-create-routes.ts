@@ -8,7 +8,7 @@ import {
 } from "@stll/scripts/src/idempotent-create-routes";
 
 import { apiRoutes } from "@/api/api-routes";
-import { callerTimeoutFor } from "@/api/lib/request-time-limits";
+import { callerTimeoutFor } from "@/api/lib/load/request-time-limits";
 
 import {
   formattedLikeRepository,
@@ -36,6 +36,9 @@ export const mountedCreateRouteCensus = async () => {
   });
 };
 
+/** Writes a number with the digit groups the lint rules ask of a literal. */
+const GROUPED_DIGITS = new Intl.NumberFormat("en-US");
+
 /**
  * How long the web waits for each route whose handler declares it. Every
  * such route is listed: one that declares more than the network edge allows
@@ -60,7 +63,7 @@ const webRequestTimeouts = () =>
     .toSorted((left, right) => compareCodeUnit(left.route, right.route))
     .map(
       ({ route, timeoutMs }) =>
-        `${JSON.stringify(route)}: ${String(timeoutMs).replaceAll(/(?<=\d)(?=(?:\d{3})+$)/gu, "_")}`,
+        `${JSON.stringify(route)}: ${GROUPED_DIGITS.format(timeoutMs).replaceAll(",", "_")}`,
     )
     .join(", ");
 

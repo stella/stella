@@ -34,9 +34,9 @@ import {
   PROVIDER_DATA_POLICY,
 } from "@/api/lib/chat/provider-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { admittedDispatchSignal } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { ModelDispatchScope } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const PROVIDER_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;

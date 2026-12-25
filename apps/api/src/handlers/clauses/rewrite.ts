@@ -39,8 +39,8 @@ import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { createRequestBudget } from "@/api/lib/request-budget";
-import { requestTimeoutFor } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 

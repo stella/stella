@@ -32,13 +32,13 @@ import {
 } from "@/api/lib/api-handlers";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { hasMemberPermission } from "@/api/lib/permission-authorization";
-import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
+import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 import {

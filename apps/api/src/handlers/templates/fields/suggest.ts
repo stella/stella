@@ -15,8 +15,8 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { createRequestBudget } from "@/api/lib/request-budget";
-import { requestTimeoutFor } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   SUGGEST_TIMEOUT_MS,

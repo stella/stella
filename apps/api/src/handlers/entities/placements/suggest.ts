@@ -32,16 +32,16 @@ import {
 import { readDocumentDescriptions } from "@/api/lib/document-understanding/read-record";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
   createRequestBudget,
   type RequestBudget,
-} from "@/api/lib/request-budget";
+} from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";

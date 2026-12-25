@@ -43,11 +43,11 @@ import type { ParagraphScopeRefusal } from "@/api/lib/lists/verification/paragra
 import { failUnqueuedVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { enqueueListVerificationRun } from "@/api/lib/lists/verification/run-queue";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
-import { createRequestBudget } from "@/api/lib/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
-} from "@/api/lib/request-time-limits";
+} from "@/api/lib/load/request-time-limits";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
 import {
   ModelRunCapError,
