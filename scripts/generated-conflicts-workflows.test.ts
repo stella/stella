@@ -804,6 +804,13 @@ describe("resolve", () => {
     expect(regenerate?.run).toContain('if [[ -n "$GENERATOR_IDS" ]]');
   });
 
+  test("bounds the branch checkout within the dispatch follow window", () => {
+    const checkout = (job?.steps ?? []).find(
+      (step) => step.name === "Checkout the branch",
+    );
+    expect(checkout?.["timeout-minutes"]).toBe(5);
+  });
+
   test("never runs in a default-branch context and saves no cache", () => {
     // Branch code runs here. On a branch ref its caches and artifacts are
     // branch-scoped, so main, release and deploy runs never restore them.
