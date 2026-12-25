@@ -7,10 +7,11 @@ import "@/api/tests/setup-env";
 
 import { SKILL_REF_HREF_PREFIX } from "@stll/api-contract";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { MEMBER_ACCESS_LOST_CODE } from "@stll/api-contract/refusal-constants";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
-import { user as authUser } from "@/api/db/auth-schema";
+import { member, user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillResources,
@@ -26,6 +27,7 @@ import { initBuiltinReportTemplates } from "@/api/handlers/reports/builtin-templ
 import { reportExportStart } from "@/api/handlers/reports/report-export-queue";
 import { createConditionPreviewHandler } from "@/api/handlers/templates/condition-decisions/get";
 import { createFillTemplateToWorkspace } from "@/api/handlers/templates/fills/create";
+import { isHttpStatusResponse } from "@/api/http/status";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { openMemberCalls } from "@/api/lib/ai-execution/member-action";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
@@ -40,6 +42,7 @@ import {
 import { resolveAiFields } from "@/api/lib/docx/resolve-ai-fields";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
 import {
   buildTemplateFillAiWiring,
   WEB_FILL_MS,
@@ -58,10 +61,7 @@ import {
   type ProofDeps,
 } from "@/api/tests/helpers/ai-text-work";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import {
-  type ComputerBehaviour,
-  createComputerBell,
-} from "@/api/tests/helpers/completion-computer";
+import { createComputerBell } from "@/api/tests/helpers/completion-computer";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createTestHandlerContext,
@@ -104,10 +104,15 @@ const {
   runExport,
   setPolicy,
   setAgents,
+  disconnect,
   serving,
   seedAiTemplates,
 } = createAiTextWork({
   world: () => ({ db: testDb, ids, store }),
+  cloudObjects: () => [
+    conditionAnswer("answer", 1),
+    conditionAnswer("consumer", 1),
+  ],
 });
 
 testState.beforeAll(() => {
@@ -131,6 +136,11 @@ testState.beforeAll(async () => {
 afterAll(async () => {
   store.stop();
   await releaseAgentAuthTestDb();
+});
+
+/** What a place answers a yes/no condition, to a fill and to its preview. */
+const conditionAnswer = (id: string, noul: 0 | 1) => ({
+  answers: [{ id, answer: { type: "noul", noul }, evidence: null }],
 });
 
 /** The built-in report with a summary that a model writes. */
@@ -162,17 +172,134 @@ describe("work of many AI texts on the member's computer", () => {
       )
       .returning();
 
-  /** The model work of one export, as its worker opens it. */
+  /** Neither a key nor a cloud model, in a deployment that allows its own. */
+  const withoutCloud = () => {
+    testState.setConfig("USE_MOCK_AI", false);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+  };
+  const setRole = async (role: "member" | "external") => {
+    await testDb
+      .update(member)
+      .set({ role })
+      .where(
+        and(eq(member.organizationId, ids.orgA), eq(member.userId, ids.userA1)),
+      );
+  };
+
+  /** A decision model that says yes, and how often it was asked. */
+  const countingDecisionModel = () => {
+    const asked = { times: 0 };
+    const decisionModel = asTestRaw<DecisionModel>({
+      provider: "typesafe",
+      model: "jev-test",
+      keySource: "byok",
+      ask: async ({ questions }: { questions: Record<string, unknown> }) => {
+        asked.times += 1;
+        return await Promise.resolve(
+          Result.ok({
+            answers: Object.fromEntries(
+              Object.keys(questions).map((id) => [
+                id,
+                { type: "noul", noul: 1 },
+              ]),
+            ),
+            model: "jev-test",
+            usage: { inputTokens: 1, outputTokens: 1 },
+          }),
+        );
+      },
+    });
+    return { asked, decisionModel };
+  };
+
+  /** Store a template whose one section stands or falls with a condition. */
+  const seedConditionTemplate = async () => {
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", [
+      '{% if consumer | checkbox | ai("Is this a consumer contract?") %}',
+      "Consumer terms.",
+      "{% endif %}",
+    ]);
+    await testDb
+      .update(templates)
+      .set({
+        manifest: {
+          version: 1,
+          fields: [
+            {
+              path: "consumer",
+              inputType: "boolean",
+              aiPrompt: "Is this a consumer contract?",
+            },
+          ],
+          clauseSlots: [],
+        },
+      })
+      .where(eq(templates.id, templateId));
+    return templateId;
+  };
+
+  type PreviewOptions = {
+    templateId: SafeId<"template">;
+    decisionModel?: DecisionModel | null;
+  };
+
+  /** What the form shows of the template's one condition before the fill. */
+  const previewCondition = async (
+    completionDeps: ProofCompletionDeps,
+    { decisionModel, templateId }: PreviewOptions,
+  ) => {
+    const previewed: unknown = await createConditionPreviewHandler({
+      completionDeps,
+      decideConditions: async (options) =>
+        await decideTemplateConditions({ ...options, client: decisionModel }),
+    }).handler(
+      asTestRaw<never>(
+        createTestHandlerContext<Record<string, unknown>>({
+          audit: NO_AUDIT,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          safeDb: memberSafeDb(),
+          scopedDb: driverScopedDb(
+            createScopedDb(markRlsDatabase(testDb), [], ids.orgA, ids.userA1),
+          ),
+          getOrgAISettings: async () =>
+            await Promise.resolve(keylessSettings(ORG_AI_CONFIG_STATUS.ok)),
+          params: { templateId },
+          body: { values: {} },
+          request: new Request("https://api.example.test/conditions"),
+        }),
+      ),
+    );
+    // Refused as a whole, it shows no answer either.
+    if (isHttpStatusResponse(previewed)) {
+      return { state: "undecided", reason: "refused" };
+    }
+    return v.parse(
+      v.object({ conditions: v.tuple([v.object({ decision: v.unknown() })]) }),
+      previewed,
+    ).conditions[0].decision;
+  };
+
+  type OpenWorkOptions = {
+    decisionModel?: DecisionModel | null;
+    /** An export unless named: a fill waits in its request. */
+    work?: "export" | "fill";
+  };
+
+  /** The model work of one export or fill, as its caller opens it. */
   const openWork = async (
     completionDeps: ProofCompletionDeps,
-    decisionModel?: DecisionModel,
+    { decisionModel, work = "export" }: OpenWorkOptions = {},
   ) => {
+    const actionKind =
+      work === "fill" ? "templates.fill" : "report-export.background";
     const settings = aiWorkSettings(keylessSettings(ORG_AI_CONFIG_STATUS.ok));
     const { managedAIResidency, orgAIConfig } = settings;
     const { calls } = await openMemberCalls({
-      actionKind: "report-export.background",
+      actionKind,
       completionDeps,
-      mode: "background",
+      mode: work === "fill" ? "request" : "background",
       organizationId: ids.orgA,
       reads: null,
       safeDb: memberSafeDb(),
@@ -184,7 +311,7 @@ describe("work of many AI texts on the member's computer", () => {
       admission: admitFixtureModelDispatch({
         userId: ids.userA1,
         organizationId: ids.orgA,
-        actionKind: "report-export.background",
+        actionKind,
         modelTier: MANAGED_MODEL_TIER.standard,
       }),
       calls,
@@ -224,6 +351,25 @@ describe("work of many AI texts on the member's computer", () => {
           await Promise.resolve(keylessSettings(ORG_AI_CONFIG_STATUS.ok)),
       },
     });
+
+  /** A computer whose member gets a read-only role while it writes the last text. */
+  const servingWhileDemoted = async () => {
+    const served = await serving([
+      {
+        type: "answer",
+        text: "Written.",
+        beforeAnswer: async () => await setRole("external"),
+      },
+    ]);
+    return {
+      deps: served.deps,
+      received: served.computer.received,
+      [Symbol.asyncDispose]: async () => {
+        await served[Symbol.asyncDispose]();
+        await setRole("member");
+      },
+    };
+  };
 
   /** A computer whose member leaves the matter while it writes the last text. */
   const servingWhileLeaving = async () => {
@@ -405,74 +551,146 @@ describe("work of many AI texts on the member's computer", () => {
     expect(served.cloud.dispatches).toBe(0);
   });
 
-  test("a condition AI decides is answered on the computer, in a fill and before one", async () => {
+  test("a condition AI decides is answered on the computer by the fill, and left open before it", async () => {
     withoutKey();
-    const answerFor = (id: string): ComputerBehaviour => ({
-      type: "answer",
-      text: JSON.stringify({
-        answers: [{ id, answer: { type: "noul", noul: 1 }, evidence: null }],
-      }),
-    });
-    const templateId = createSafeId<"template">();
-    await seedTemplate(templateId, "document", [
-      '{% if consumer | checkbox | ai("Is this a consumer contract?") %}',
-      "Consumer terms.",
-      "{% endif %}",
+    const templateId = await seedConditionTemplate();
+    await using served = await serving([
+      { type: "answer", text: JSON.stringify(conditionAnswer("answer", 1)) },
     ]);
-    {
-      await using served = await serving([answerFor("answer")]);
-      const filled = await fillTemplate(served.deps, templateId);
-      expect(filled.paragraphs.map(({ text }) => text)).toContain(
-        "Consumer terms.",
-      );
-      expect(served.computer.received).toHaveLength(1);
-      expect(served.cloud.dispatches).toBe(0);
-    }
-    await testDb
-      .update(templates)
-      .set({
-        manifest: {
-          version: 1,
-          fields: [
-            {
-              path: "consumer",
-              inputType: "boolean",
-              aiPrompt: "Is this a consumer contract?",
-            },
-          ],
-          clauseSlots: [],
-        },
-      })
-      .where(eq(templates.id, templateId));
-    await using served = await serving([answerFor("consumer")]);
-    const previewed: unknown = await createConditionPreviewHandler({
-      completionDeps: served.deps,
-    }).handler(
-      asTestRaw<never>(
-        createTestHandlerContext<Record<string, unknown>>({
-          audit: NO_AUDIT,
-          session: { activeOrganizationId: ids.orgA },
-          user: { id: ids.userA1 },
-          safeDb: memberSafeDb(),
-          scopedDb: driverScopedDb(
-            createScopedDb(markRlsDatabase(testDb), [], ids.orgA, ids.userA1),
-          ),
-          getOrgAISettings: async () =>
-            await Promise.resolve(
-              keylessSettings(ORG_AI_CONFIG_STATUS.ownKeyRequired),
-            ),
-          params: { templateId },
-          body: { values: {} },
-          request: new Request("https://api.example.test/conditions"),
-        }),
-      ),
-    );
-    expect(previewed).toMatchObject({
-      conditions: [
-        { path: "consumer", decision: { state: "decided", value: true } },
-      ],
+    expect(await previewCondition(served.deps, { templateId })).toEqual({
+      state: "undecided",
+      reason: "no-backend",
     });
+    expect(served.computer.received).toEqual([]);
+    const filled = await fillTemplate(served.deps, templateId);
+    expect(filled.paragraphs.map(({ text }) => text)).toContain(
+      "Consumer terms.",
+    );
+    expect(served.computer.received).toHaveLength(1);
     expect(served.cloud.dispatches).toBe(0);
+  });
+
+  test("a preview names no answer from another place than the fill asks", async () => {
+    const templateId = await seedConditionTemplate();
+    const places = {
+      cloudModel: [true, false],
+      decisions: [true, false],
+      computer: ["ready", "full", "away"],
+      switchedOff: ["nobody", "member", "organization"],
+    } as const;
+    const seen = { computer: 0, decision_model: 0, generative_model: 0 };
+    for (const cloudModel of places.cloudModel) {
+      for (const decisions of places.decisions) {
+        for (const computer of places.computer) {
+          for (const switchedOff of places.switchedOff) {
+            const at = { cloudModel, decisions, computer, switchedOff };
+            if (cloudModel) {
+              withCloudModel();
+            } else {
+              withoutCloud();
+            }
+            // The computer says no and everything else yes.
+            await using served = await serving([
+              {
+                type: "answer",
+                text: JSON.stringify(conditionAnswer("answer", 0)),
+              },
+            ]);
+            if (computer === "away") {
+              await disconnect(served.binding.desktopId);
+            }
+            if (switchedOff === "member") {
+              await setAgents("off");
+            }
+            if (switchedOff === "organization") {
+              await setPolicy("off");
+            }
+            const { asked, decisionModel } = countingDecisionModel();
+            const model = decisions ? decisionModel : null;
+            const full = (safeDb: SafeDb): ProofDeps => {
+              const base = served.deps(safeDb);
+              return {
+                ...base,
+                control: {
+                  ...base.control,
+                  countOpenCompletionRuns: async () =>
+                    await Promise.resolve(
+                      Result.ok(MAX_OPEN_COMPLETIONS_PER_MEMBER),
+                    ),
+                },
+              };
+            };
+            const preview = previewCondition(
+              computer === "full" ? full : served.deps,
+              { templateId, decisionModel: model },
+            );
+            const shown = v.parse(
+              v.variant("state", [
+                v.object({ state: v.literal("undecided") }),
+                v.object({
+                  state: v.literal("decided"),
+                  decidedBy: v.string(),
+                  value: v.boolean(),
+                }),
+              ]),
+              await preview,
+            );
+            const sent = asked.times + served.cloud.dispatches;
+            expect({ at, received: served.computer.received }).toEqual({
+              at,
+              received: [],
+            });
+            // A computer that was only full is free by the time of the fill.
+            const work = await openWork(served.deps, {
+              decisionModel: model,
+              work: "fill",
+            });
+            const filled = await work.decideAiCondition?.({
+              prompt: "Is this a consumer contract?",
+              fieldPath: "consumer",
+              values: {},
+            });
+            const onComputer = served.computer.received.length > 0;
+            expect({ at, onComputer }).toEqual({
+              at,
+              onComputer: computer !== "away" && switchedOff === "nobody",
+            });
+            if (onComputer) {
+              seen.computer += 1;
+              expect(filled).toMatchObject({ value: false });
+              expect({ at, shown, sent }).toEqual({
+                at,
+                shown: { state: "undecided" },
+                sent: 0,
+              });
+            } else if (shown.state === "decided") {
+              expect({ at, filled }).toMatchObject({
+                at,
+                filled: { decidedBy: shown.decidedBy, value: shown.value },
+              });
+              if (shown.decidedBy === "decision_model") {
+                seen.decision_model += 1;
+              } else {
+                seen.generative_model += 1;
+              }
+            } else {
+              expect({ at, filled }).toMatchObject({
+                at,
+                filled: { decidedBy: "undecided" },
+              });
+            }
+            await setAgents("on");
+            await setPolicy("preferred");
+          }
+        }
+      }
+    }
+    // Of nine states of the computer two take the condition.
+    expect(seen).toEqual({
+      computer: 8,
+      decision_model: 14,
+      generative_model: 7,
+    });
   });
 
   test("a fill into a matter sends nothing once its member has left the matter", async () => {
@@ -521,6 +739,48 @@ describe("work of many AI texts on the member's computer", () => {
     expect(served.received).toHaveLength(1);
     expect(await documents()).toBe(before);
     expect(JSON.stringify(response)).toContain("no longer have access");
+  });
+
+  test("a fill tells a member whose role changed meanwhile that the role is why nothing was stored", async () => {
+    withoutKey();
+    const before = await documents();
+    await using served = await servingWhileDemoted();
+    const response = JSON.stringify(
+      await saveFill(served.deps, { templateId: FILLED_TEMPLATE }),
+    );
+    expect(served.received).toHaveLength(1);
+    expect(await documents()).toBe(before);
+    expect(response).toContain(MEMBER_ACCESS_LOST_CODE.role);
+    expect(response).not.toContain("access to a matter");
+  });
+
+  test("a fill says agents were turned off only for the texts after one the computer wrote", async () => {
+    withoutKey();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(2));
+    const codes = async (deps: ProofCompletionDeps) =>
+      (await fillTemplate(deps, templateId)).aiFieldErrors.map(
+        ({ code }) => code,
+      );
+    await using served = await serving([
+      {
+        type: "answer",
+        text: "Written.",
+        beforeAnswer: async () => await setAgents("off"),
+      },
+    ]);
+    try {
+      expect(await codes(served.deps)).toEqual([
+        AI_FAILURE_CODES.local_runner_turned_off,
+      ]);
+      expect(await codes(served.deps)).toEqual([
+        AI_FAILURE_CODES.role_not_configured,
+        AI_FAILURE_CODES.role_not_configured,
+      ]);
+      expect(served.computer.received).toHaveLength(1);
+    } finally {
+      await setAgents("on");
+    }
   });
 
   test("an agent's fill stores neither a document nor a version for a member who left the matter meanwhile", async () => {
@@ -626,27 +886,7 @@ describe("work of many AI texts on the member's computer", () => {
 
   test("a condition asks the decision model only once no computer takes it", async () => {
     withCloudModel();
-    let asked = 0;
-    const decisionModel = asTestRaw<DecisionModel>({
-      provider: "typesafe",
-      model: "jev-test",
-      keySource: "byok",
-      ask: async ({ questions }: { questions: Record<string, unknown> }) => {
-        asked += 1;
-        return await Promise.resolve(
-          Result.ok({
-            answers: Object.fromEntries(
-              Object.keys(questions).map((id) => [
-                id,
-                { type: "noul", noul: 1 },
-              ]),
-            ),
-            model: "jev-test",
-            usage: { inputTokens: 1, outputTokens: 1 },
-          }),
-        );
-      },
-    });
+    const { asked, decisionModel } = countingDecisionModel();
     const condition = {
       prompt: "Is this a consumer contract?",
       fieldPath: "consumer",
@@ -667,21 +907,21 @@ describe("work of many AI texts on the member's computer", () => {
           }),
         },
       ]);
-      const work = await openWork(served.deps, decisionModel);
+      const work = await openWork(served.deps, { decisionModel });
       expect(await work.decideAiCondition?.(condition)).toMatchObject({
         decidedBy: "generative_model",
         value: true,
       });
-      expect(asked).toBe(0);
+      expect(asked.times).toBe(0);
       expect(work.ranOn()).toMatchObject({ target: "desktop" });
     }
     await using none = await cloudAlone(async () => await Promise.resolve());
-    const work = await openWork(none.deps, decisionModel);
+    const work = await openWork(none.deps, { decisionModel });
     expect(await work.decideAiCondition?.(condition)).toMatchObject({
       decidedBy: "decision_model",
       value: true,
     });
-    expect(asked).toBe(1);
+    expect(asked.times).toBe(1);
     expect(work.ranOn()).toEqual({ target: "cloud" });
   });
 
@@ -701,19 +941,32 @@ describe("work of many AI texts on the member's computer", () => {
         },
       },
     ]);
-    const { generateAiValue } = await openWork((safeDb) => ({
-      ...served.deps(safeDb),
-      answerMs: 90_000,
-      now: () => {
-        looked.at.resolve(undefined);
-        return workTime.now();
-      },
-    }));
+    let stopped = 0;
+    const { generateAiValue } = await openWork((safeDb) => {
+      const base = served.deps(safeDb);
+      return {
+        ...base,
+        answerMs: 90_000,
+        control: {
+          ...base.control,
+          cancelRun: async (options) => {
+            stopped += 1;
+            return await base.control.cancelRun(options);
+          },
+        },
+        now: () => {
+          looked.at.resolve(undefined);
+          return workTime.now();
+        },
+      };
+    });
     for (const fieldPath of ["first", "second"]) {
       expect(
         await generateAiValue?.({ prompt: "Write", fieldPath, values: {} }),
       ).toEqual({ type: "drafted", value: "Written." });
     }
+    // An answer that arrives while its run is being stopped is still taken.
+    expect(stopped).toBe(0);
     expect(served.cloud.dispatches).toBe(0);
   });
 
@@ -1143,7 +1396,11 @@ describe("work of many AI texts on the member's computer", () => {
         }),
         await queueExport(templateId),
       );
-      expect(failed).toMatchObject({ status: "failed", resultS3Key: null });
+      expect(failed).toMatchObject({
+        status: "failed",
+        resultS3Key: null,
+        errorCode: MEMBER_ACCESS_LOST_CODE.matter,
+      });
       expect(served.computer.received).toHaveLength(1);
       expect(served.cloud.dispatches).toBe(0);
     } finally {
@@ -1171,6 +1428,21 @@ describe("work of many AI texts on the member's computer", () => {
     } finally {
       await setAgents("on");
     }
+  });
+
+  test("an export names the role of a member who may no longer create documents", async () => {
+    withoutKey();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "report", fieldMarkers(2));
+    await using served = await servingWhileDemoted();
+    expect(
+      await runExport(served.deps, await queueExport(templateId)),
+    ).toMatchObject({
+      status: "failed",
+      resultS3Key: null,
+      errorCode: MEMBER_ACCESS_LOST_CODE.role,
+    });
+    expect(served.received).toHaveLength(1);
   });
 
   test("an export sends nothing of a matter its member left before the first text", async () => {

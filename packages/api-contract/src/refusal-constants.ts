@@ -36,6 +36,22 @@ export const CHAT_LOCAL_RUN_REFUSAL = {
 export type ChatLocalRunRefusal =
   (typeof CHAT_LOCAL_RUN_REFUSAL)[keyof typeof CHAT_LOCAL_RUN_REFUSAL];
 
+/** Why a member may start no AI work, whatever would run it. */
+export const MEMBER_AI_REFUSAL_CODE = {
+  /** The organization gives AI only to members with a seat. */
+  seatRequired: "ai_member_assignment_required",
+  /** The organization's stored AI settings cannot be read. */
+  settingsUnreadable: "ai_config_stored_unreadable",
+} as const;
+
+/** What a member lost while work they started was still going. */
+export const MEMBER_ACCESS_LOST_CODE = {
+  /** A matter the work reads or writes. */
+  matter: "matter_access_lost",
+  /** The permission their role gave them there. */
+  role: "member_role_insufficient",
+} as const;
+
 export const TIME_ENTRY_RATE_REQUIRED_CODE = "time_entry_rate_required";
 /** The same refusal for a member who cannot add the missing rate. Only the
  * desktop batch answers it: that client does not know the member's role. */

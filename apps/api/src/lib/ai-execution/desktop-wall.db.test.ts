@@ -1989,7 +1989,7 @@ const COMPUTER_FAILURES: Record<
   },
   "switched off by the member, still connected": {
     agents: "off",
-    code: AI_FAILURE_CODES.local_runner_turned_off,
+    code: AI_FAILURE_CODES.role_not_configured,
   },
 };
 

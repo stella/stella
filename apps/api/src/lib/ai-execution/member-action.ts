@@ -5,12 +5,17 @@ import type { ModelTask } from "@stll/ai-catalog";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import type { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
-import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
+import {
+  CHAT_LOCAL_RUN_REFUSAL,
+  MEMBER_ACCESS_LOST_CODE,
+} from "@stll/api-contract/refusal-constants";
+import { SWITCHED_OFF_ON_COMPUTER } from "@stll/api-contract/report-export-error";
 import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { UsageServiceTier } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
@@ -256,10 +261,20 @@ export const openMemberAction = async ({
 export const matterAccessLostError = () =>
   new HandlerError({
     status: 404,
-    code: "not_found",
+    code: MEMBER_ACCESS_LOST_CODE.matter,
     message:
       "You no longer have access to a matter this reads. Reload the page, " +
       "then try again.",
+  });
+
+/** What a member reads whose role no longer allows what an AI action does. */
+export const memberRoleInsufficientError = () =>
+  new HandlerError({
+    status: 403,
+    code: MEMBER_ACCESS_LOST_CODE.role,
+    message:
+      "Your role in this organization no longer allows this. Ask an " +
+      "organization admin to change it, then try again.",
   });
 
 type RequireMattersReadableOptions = MattersRead &
@@ -278,22 +293,36 @@ const requireMattersReadable = async ({
 }: RequireMattersReadableOptions): Promise<
   Result<void, HandlerError | SafeDbError>
 > => {
-  const readable = await safeDb(
-    async (tx) =>
-      await readableMattersOfMember({
-        db: tx,
-        organizationId,
-        permissions,
-        userId,
-        workspaceIds,
-      }),
-  );
-  if (Result.isError(readable)) {
-    return Result.err(readable.error);
+  const holdsAll = async (tx: Transaction, needed: PermissionInput) => {
+    const matters = await readableMattersOfMember({
+      db: tx,
+      organizationId,
+      permissions: needed,
+      userId,
+      workspaceIds,
+    });
+    return workspaceIds.every((id) => matters.has(id));
+  };
+  const lost = await safeDb(async (tx) => {
+    if (await holdsAll(tx, permissions)) {
+      return null;
+    }
+    return (await holdsAll(tx, { workspace: ["read"] })) ? "role" : "matter";
+  });
+  if (Result.isError(lost)) {
+    return Result.err(lost.error);
   }
-  return workspaceIds.every((id) => readable.value.has(id))
-    ? Result.ok(undefined)
-    : Result.err(matterAccessLostError());
+  switch (lost.value) {
+    case null:
+      return Result.ok(undefined);
+    case "role":
+      return Result.err(memberRoleInsufficientError());
+    case "matter":
+      return Result.err(matterAccessLostError());
+    default:
+      lost.value satisfies never;
+      return panic("Unknown loss of a member's access");
+  }
 };
 
 /**
@@ -504,23 +533,21 @@ const placesInOrder = (count: number) => {
 
 /** What work that began on a computer says once it was switched off there. */
 const SWITCHED_OFF = {
-  feature_off: {
-    code: AI_FAILURE_CODES.local_runner_turned_off,
-    status: 409,
-    message:
-      "Agents on your computer was turned off, so the agent stopped. Turn it " +
-      "on in Settings, then try again.",
-  },
-  organization_off: {
-    code: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
-    status: 409,
-    message:
-      "Your organization does not allow AI to run on members' computers.",
-  },
+  feature_off: AI_FAILURE_CODES.local_runner_turned_off,
+  organization_off: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
 } as const;
 
+const switchedOffError = (reason: keyof typeof SWITCHED_OFF) => {
+  const code = SWITCHED_OFF[reason];
+  return new HandlerError({
+    code,
+    status: 409,
+    message: SWITCHED_OFF_ON_COMPUTER[code],
+  });
+};
+
 /** Why a call kept on the computer asks no cloud model that is there. */
-const keptOnComputer = () => new HandlerError(SWITCHED_OFF.feature_off);
+const keptOnComputer = () => switchedOffError("feature_off");
 
 type CallsBeforeCloudOptions = {
   deps: MemberCall["deps"] & {
@@ -814,7 +841,7 @@ export const openMemberCalls = async ({
       (Result.isError(first) && first.error.reason.type === "busy" && pinned());
     const answered = waits ? await tryInOrder(options) : first;
     if (Result.isError(answered)) {
-      state.refusal = refusalOfStopped(answered.error, cloudUsable);
+      state.refusal = refusalOfStopped(answered.error, session.hasBegun());
       return Result.err(state.refusal);
     }
     if (mode === "background" && cloudUsable && !session.hasBegun()) {
@@ -850,18 +877,15 @@ export const openMemberCalls = async ({
 };
 
 /**
- * The refusal of a call kept on the computer although the organization has a
- * cloud model: a switched-off computer's own text would say it has none.
+ * The refusal of a call whose computer was switched off after it began the
+ * work: that is what happened, whether or not a cloud model is there.
  */
 const refusalOfStopped = (
   error: ActionUnavailableError,
-  cloudUsable: boolean,
+  hasBegun: boolean,
 ): ActionUnavailableError =>
-  cloudUsable &&
+  hasBegun &&
   (error.reason.type === "organization_off" ||
     error.reason.type === "feature_off")
-    ? refusedByCloud(
-        error.reason,
-        new HandlerError(SWITCHED_OFF[error.reason.type]),
-      )
+    ? refusedByCloud(error.reason, switchedOffError(error.reason.type))
     : error;

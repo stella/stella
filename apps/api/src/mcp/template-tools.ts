@@ -1845,7 +1845,11 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   });
   if (Result.isError(persistence)) {
     await releaseClaim();
-    if (lostDocumentAuthority(persistence.error)) {
+    const lost = lostDocumentAuthority(persistence.error);
+    if (lost === "role") {
+      return errorResult("Forbidden");
+    }
+    if (lost === "matter") {
       return notFoundResult("Matter not found or not accessible");
     }
     return internalFailureResult(

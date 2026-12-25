@@ -68,7 +68,8 @@ test("failed exports preserve worker reasons when adding or settling their toast
           workspaceId: "workspace-example",
           userId: "user-example",
         };
-        queryClient.setQueryData(reportExportDetailOptions(key).queryKey, {
+        // The key without its type: a newer API can send a code unknown here.
+        queryClient.setQueryData([...reportExportDetailOptions(key).queryKey], {
           status: "failed",
           error,
           errorCode,

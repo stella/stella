@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,6 +8,7 @@ import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets
 import {
   matterAccessLostError,
   type MemberCallsDeps,
+  memberRoleInsufficientError,
 } from "@/api/lib/ai-execution/member-action";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -368,14 +369,24 @@ export const createFillTemplateToWorkspace = (
             encryption: serverBuiltFileEncryption(),
             parentId,
           }),
-        catch: (cause) =>
-          lostDocumentAuthority(cause)
-            ? matterAccessLostError()
-            : new HandlerError({
+        catch: (cause) => {
+          const lost = lostDocumentAuthority(cause);
+          switch (lost) {
+            case "matter":
+              return matterAccessLostError();
+            case "role":
+              return memberRoleInsufficientError();
+            case null:
+              return new HandlerError({
                 status: 500,
                 message: "Failed to store the filled document",
                 cause,
-              }),
+              });
+            default:
+              lost satisfies never;
+              return panic("Unknown loss of a member's authority");
+          }
+        },
       }),
     );
 

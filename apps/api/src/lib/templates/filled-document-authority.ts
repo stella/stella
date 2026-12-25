@@ -32,9 +32,17 @@ export const filledDocumentAuthority = ({
   },
 });
 
-/** Whether a document was not stored because its member may no longer do so. */
-export const lostDocumentAuthority = (error: unknown): boolean =>
-  CurrentWorkspaceMemberPermissionError.is(error) ||
-  (error instanceof Error &&
-    error.cause !== undefined &&
-    lostDocumentAuthority(error.cause));
+/**
+ * What the member lost when their document was not stored for want of
+ * authority; null for any other failure.
+ */
+export const lostDocumentAuthority = (
+  error: unknown,
+): CurrentWorkspaceMemberPermissionError["lost"] | null => {
+  if (CurrentWorkspaceMemberPermissionError.is(error)) {
+    return error.lost;
+  }
+  return error instanceof Error && error.cause !== undefined
+    ? lostDocumentAuthority(error.cause)
+    : null;
+};

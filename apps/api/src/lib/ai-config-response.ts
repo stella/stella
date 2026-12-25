@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { AzureFoundryDeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { MEMBER_AI_REFUSAL_CODE } from "@stll/api-contract/refusal-constants";
 
 import { normalizeProviderRegion } from "@/api/lib/ai-config";
 import type {
@@ -82,7 +83,8 @@ const azureFoundryDeploymentsResponse = (
     : { status: "needs-validation" };
 };
 
-export const AI_CONFIG_UNREADABLE_ERROR_CODE = "ai_config_stored_unreadable";
+export const AI_CONFIG_UNREADABLE_ERROR_CODE =
+  MEMBER_AI_REFUSAL_CODE.settingsUnreadable;
 
 /**
  * The org has a stored AI config that cannot be decrypted. Every caller must
@@ -108,7 +110,7 @@ export const ownAIKeyRequiredError = () =>
   });
 
 export const AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE =
-  "ai_member_assignment_required";
+  MEMBER_AI_REFUSAL_CODE.seatRequired;
 
 export const memberAssignmentRequiredError = () =>
   new HandlerError({

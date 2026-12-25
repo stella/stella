@@ -203,7 +203,8 @@ export const refusedByComputer = (
     case "feature_off":
       return classifyFailure(
         new ActionUnavailableError(gap, {
-          code: AI_FAILURE_CODES.local_runner_turned_off,
+          // Nothing ran, so nothing was stopped: there is no AI to ask.
+          code: AI_FAILURE_CODES.role_not_configured,
           status: 403,
           message:
             "Agents on your computer is off, and your organization has no " +

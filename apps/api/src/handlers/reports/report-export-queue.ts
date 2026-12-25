@@ -16,6 +16,10 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  isReportExportErrorCode,
+  type ReportExportErrorCode,
+} from "@stll/api-contract/report-export-error";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -81,7 +85,6 @@ import {
 } from "@/api/lib/docx/ai-field-generator";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
-import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -688,8 +691,7 @@ const runExport = async ({
 
   if ("usageRejection" in filled) {
     if (filled.usageRejection instanceof ActionUnavailableError) {
-      const { code, message } = filled.usageRejection;
-      await markExportFailedRow(actor, message, code);
+      await markExportRefused(actor, filled.usageRejection);
       return;
     }
     await markExportFailedRow(
@@ -702,11 +704,11 @@ const runExport = async ({
     // Text that nothing could write is what left the report incomplete, and
     // its reason says what to do before the next export.
     const refusal = ai?.refusal() ?? null;
-    await markExportFailedRow(
-      actor,
-      refusal?.message ?? filled.error,
-      refusal?.code,
-    );
+    if (refusal === null) {
+      await markExportFailedRow(actor, filled.error);
+    } else {
+      await markExportRefused(actor, refusal);
+    }
     return;
   }
   if ("requiredFieldsRejection" in filled) {
@@ -1290,7 +1292,7 @@ const completeExport = async (
 const markExportFailedRow = async (
   actor: ExportActor,
   message: string,
-  code?: HandlerErrorCode,
+  code: ReportExportErrorCode | null = null,
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
     // audit: skip — failure bookkeeping on the already-audited export row.
@@ -1299,7 +1301,7 @@ const markExportFailedRow = async (
       .set({
         status: "failed",
         error: message.slice(0, ERROR_MESSAGE_MAX_CHARS),
-        errorCode: code ?? null,
+        errorCode: code,
       })
       .where(
         and(
@@ -1309,6 +1311,28 @@ const markExportFailedRow = async (
         ),
       );
   });
+};
+
+const UNKNOWN_REFUSAL = failureSink({
+  event: "report_export.unknown_refusal_code",
+  expected: [],
+});
+
+/** Fail an export whose AI texts were refused, with the code clients translate. */
+const markExportRefused = async (
+  actor: ExportActor,
+  refusal: ActionUnavailableError,
+): Promise<void> => {
+  const { code, message } = refusal;
+  if (isReportExportErrorCode(code)) {
+    await markExportFailedRow(actor, message, code);
+    return;
+  }
+  observeFailure(refusal, {
+    sink: UNKNOWN_REFUSAL,
+    ctx: { organizationId: actor.organizationId },
+  });
+  await markExportFailedRow(actor, message);
 };
 
 /** Last-resort failure marker used from the worker `failed` handler and the

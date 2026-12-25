@@ -79,15 +79,14 @@ type CurrentWorkspaceMemberPermissionOptions = WorkspaceMemberLookup & {
   permissions: PermissionInput;
 };
 
-/**
- * Recheck the authority a deferred member action needs now. Archived and
- * deleting matters cannot receive new model work or output publications.
- */
-export const hasCurrentActiveWorkspaceMemberPermission = async ({
+/** What a member no longer has: the matter, or the role that allowed the action. */
+type LostMemberAuthority = "matter" | "role";
+
+const lostActiveWorkspaceMemberAuthority = async ({
   db,
   permissions,
   ...lookup
-}: CurrentWorkspaceMemberPermissionOptions): Promise<boolean> => {
+}: CurrentWorkspaceMemberPermissionOptions): Promise<LostMemberAuthority | null> => {
   const held = await holdMemberAccessOnTx(db, {
     organizationId: lookup.organizationId,
     userId: lookup.userId,
@@ -97,7 +96,7 @@ export const hasCurrentActiveWorkspaceMemberPermission = async ({
     held.type === "not-member" ||
     held.workspaceIds.at(0) !== lookup.workspaceId
   ) {
-    return false;
+    return "matter";
   }
   const workspace = (
     await db
@@ -112,13 +111,23 @@ export const hasCurrentActiveWorkspaceMemberPermission = async ({
       .limit(1)
   ).at(0);
   const authority = await resolveWorkspaceMemberAuthority(lookup, db);
-  return (
-    authority !== null &&
-    workspaceAcceptsWrites(workspace?.status) &&
-    isMemberRole(authority.role) &&
+  if (authority === null || !workspaceAcceptsWrites(workspace?.status)) {
+    return "matter";
+  }
+  return isMemberRole(authority.role) &&
     hasCurrentMemberPermission(authority.role, permissions)
-  );
+    ? null
+    : "role";
 };
+
+/**
+ * Recheck the authority a deferred member action needs now. Archived and
+ * deleting matters cannot receive new model work or output publications.
+ */
+export const hasCurrentActiveWorkspaceMemberPermission = async (
+  options: CurrentWorkspaceMemberPermissionOptions,
+): Promise<boolean> =>
+  (await lostActiveWorkspaceMemberAuthority(options)) === null;
 
 /**
  * The same recheck for work that only reads matters, archived or not: those of
@@ -177,25 +186,21 @@ export const readableMattersOfMember = async ({
 
 export class CurrentWorkspaceMemberPermissionError extends TaggedError(
   "CurrentWorkspaceMemberPermissionError",
-)<{ message: string }> {}
+)<{ message: string; lost: LostMemberAuthority }> {}
 
 export const requireCurrentActiveWorkspaceMemberPermission = async (
   options: CurrentWorkspaceMemberPermissionOptions,
 ): Promise<void> => {
-  const authorization = (await hasCurrentActiveWorkspaceMemberPermission(
-    options,
-  ))
-    ? Result.ok(undefined)
-    : Result.err(
-        new CurrentWorkspaceMemberPermissionError({
-          message:
-            "The queued action requester is no longer authorized in this matter",
-        }),
-      );
-  if (authorization.isOk()) {
-    return;
+  const lost = await lostActiveWorkspaceMemberAuthority(options);
+  if (lost !== null) {
+    abortTransaction(
+      new CurrentWorkspaceMemberPermissionError({
+        message:
+          "The queued action requester is no longer authorized in this matter",
+        lost,
+      }),
+    );
   }
-  abortTransaction(authorization.error);
 };
 
 type CurrentOrganizationMemberPermissionOptions = {

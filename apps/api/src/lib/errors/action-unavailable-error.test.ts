@@ -55,10 +55,12 @@ const COMPUTER_GAPS = {
 const FALLBACK = { status: 502, message: "Rewrite failed" } as const;
 
 describe("what a member reads when nothing can run an AI action", () => {
-  test("every state of the computer answers for itself, never as missing AI", () => {
+  test("every state of the computer answers for itself, and only one switched off by the member as missing AI", () => {
     for (const gap of Object.values(COMPUTER_GAPS)) {
       const refusal = refusedByComputer(gap, CLOUD_REFUSAL, NOW);
-      expect(refusal.code).not.toBe(AI_FAILURE_CODES.role_not_configured);
+      expect(refusal.code === AI_FAILURE_CODES.role_not_configured).toBe(
+        gap.type === "feature_off",
+      );
       expect(refusal.message).not.toContain("not configured");
       // It tells them what to do next, and a client never sends it again by
       // itself for a state only the member can change.
@@ -113,7 +115,7 @@ describe("what a member reads when nothing can run an AI action", () => {
       refusedByComputer(COMPUTER_GAPS.feature_off, CLOUD_REFUSAL, NOW),
     ).toMatchObject({
       status: 403,
-      code: AI_FAILURE_CODES.local_runner_turned_off,
+      code: AI_FAILURE_CODES.role_not_configured,
       message: expect.stringContaining("Turn it on in Settings"),
     });
   });

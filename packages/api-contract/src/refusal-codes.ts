@@ -149,6 +149,8 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
   TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "./refusal-constants";
@@ -229,6 +231,8 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
+  | ValueOf<typeof MEMBER_ACCESS_LOST_CODE>
+  | ValueOf<typeof MEMBER_AI_REFUSAL_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
   | ValueOf<typeof ORGANIZATION_GROUP_ERROR>
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
@@ -357,8 +361,6 @@ export type StructuralApiRefusalCode =
   | "ai_config_provider_invalid"
   | "ai_config_provider_unavailable"
   | "ai_config_provider_validation_failed"
-  | "ai_config_stored_unreadable"
-  | "ai_member_assignment_required"
   | "already_reviewed"
   | "anonymization_term_conflict"
   | "anonymization_term_limit_reached"
