@@ -36,6 +36,7 @@ const tags = {
   markdownSave: "@core-markdown-save",
   editTogether: "@core-docx-together",
   bilingualColumns: "@core-document-bilingual",
+  clauseRestore: "@core-clause-restore",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -65,6 +66,9 @@ export const documentsArea = {
     [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
+    [tags.clauseRestore]: {
+      screens: ["/knowledge/clauses", "/knowledge/templates"],
+    },
   },
   required: {
     // The reply to the first start is lost on purpose; the repeated one counts.
@@ -252,8 +256,27 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    // The first restore request is cut on purpose; the repeated one counts.
+    [tags.clauseRestore]: [
+      "restore-clause",
+      "clause",
+      "navigation",
+      "sync-outdated-clauses",
+      "navigation",
+      "template-clauses",
+      "download",
+    ],
   },
   writes: {
+    "restore-clause": {
+      pattern:
+        /^POST \/v1\/clauses\/(?<clauseId>[^/]+)\/versions\/[^/]+\/restore$/u,
+      domain: "clauses",
+    },
+    "sync-outdated-clauses": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/sync$/u,
+      domain: "templates",
+    },
     "start-playbook": {
       pattern: /^POST \/v1\/playbooks\/from-starter$/u,
       domain: "playbooks",
