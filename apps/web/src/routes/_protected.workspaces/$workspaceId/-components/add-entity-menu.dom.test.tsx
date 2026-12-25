@@ -11,8 +11,8 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 const originalFetch = globalThis.fetch;
-const { Suspense } = await import("react");
-const { act, cleanup, render, screen, waitFor } =
+const { Suspense, useState } = await import("react");
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -36,14 +36,20 @@ afterAll(async () => {
 });
 
 const WORKSPACE_ID = "matter-fixture";
+const OTHER_WORKSPACE_ID = "other-matter-fixture";
+const STYLE_SET_ID = "style-set-fixture";
+const OPEN_OTHER_MATTER = "Open the other matter";
 
 const mount = async ({
   sharepoint,
   toolbarMode,
+  defaultStyleSetId = null,
 }: {
   sharepoint: "enabled" | "absent";
   toolbarMode: "menu" | "files-bar";
+  defaultStyleSetId?: string | null;
 }) => {
+  const creates: { path: string; key: string | null; body: unknown }[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -58,11 +64,46 @@ const mount = async ({
             })
           : new Response(null, { status: 404 });
       }
-      if (pathname === `/v1/properties/${WORKSPACE_ID}`) {
+      if (request.method === "PUT") {
+        creates.push({
+          path: pathname,
+          key: request.headers.get("Idempotency-Key"),
+          body: await request.json(),
+        });
+        throw new TypeError("The answer was lost");
+      }
+      if (pathname === "/v1/style-sets") {
+        return Response.json({
+          items: [{ id: STYLE_SET_ID, name: "Firm style" }],
+          nextCursor: null,
+        });
+      }
+      if (pathname === "/v1/organization-settings/document-designs") {
+        return Response.json({
+          configured: false,
+          letterheads: [],
+          designs: [
+            {
+              id: "design-fixture",
+              name: "Letters",
+              isDefault: true,
+              options: {
+                styleSetId: defaultStyleSetId,
+                stationery: { type: "none" },
+                body: "blank",
+                cover: false,
+                contents: false,
+                annex: false,
+              },
+            },
+          ],
+        });
+      }
+      if (pathname.startsWith("/v1/properties/")) {
         return Response.json([
           {
             id: "prop-file",
-            workspaceId: WORKSPACE_ID,
+            workspaceId: pathname.slice("/v1/properties/".length),
             name: "File",
             content: { version: 1, type: "file" },
             tool: { type: "manual-input" },
@@ -87,20 +128,32 @@ const mount = async ({
     },
   });
   queryClient.setQueryData(roleOptions.queryKey, "member");
-  queryClient.setQueryData(
-    entitySummariesCountOptions(WORKSPACE_ID).queryKey,
-    3,
-  );
+  for (const workspaceId of [WORKSPACE_ID, OTHER_WORKSPACE_ID]) {
+    queryClient.setQueryData(
+      entitySummariesCountOptions(workspaceId).queryKey,
+      3,
+    );
+  }
 
-  const rootRoute = router.createRootRoute({
-    component: () => (
-      <AddEntityMenu
-        showTaskOption={false}
-        toolbarMode={toolbarMode}
-        workspaceId={WORKSPACE_ID}
-      />
-    ),
-  });
+  const MenuOfOpenMatter = () => {
+    const [workspaceId, setWorkspaceId] = useState(WORKSPACE_ID);
+    return (
+      <>
+        <button
+          onClick={() => setWorkspaceId(OTHER_WORKSPACE_ID)}
+          type="button"
+        >
+          {OPEN_OTHER_MATTER}
+        </button>
+        <AddEntityMenu
+          showTaskOption={false}
+          toolbarMode={toolbarMode}
+          workspaceId={workspaceId}
+        />
+      </>
+    );
+  };
+  const rootRoute = router.createRootRoute({ component: MenuOfOpenMatter });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({
       initialEntries: [`/workspaces/${WORKSPACE_ID}`],
@@ -136,6 +189,7 @@ const mount = async ({
       </FormattingProvider>
     </IntlProvider>,
   );
+  return { creates };
 };
 
 test("files-bar mode shows Upload files and SharePoint import beside Add when SharePoint is enabled", async () => {
@@ -168,3 +222,46 @@ test("files-bar mode hides SharePoint import when the integration is unavailable
     ).toBe(true);
   });
 });
+
+test.each([
+  { route: "blank-document", defaultStyleSetId: null },
+  { route: "blank-document-from-style-set", defaultStyleSetId: STYLE_SET_ID },
+])(
+  "a $route tried again in another matter is a new request there",
+  async ({ route, defaultStyleSetId }) => {
+    const { creates } = await mount({
+      sharepoint: "absent",
+      toolbarMode: "menu",
+      defaultStyleSetId,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.add }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.styleSets.newDocument,
+      }),
+    );
+    const create = async (attempt: number) => {
+      const button = await screen.findByRole("button", {
+        name: messages.styleSets.create,
+      });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(button);
+      await waitFor(() => expect(creates).toHaveLength(attempt));
+    };
+    await create(1);
+    await create(2);
+    fireEvent.click(screen.getByText(OPEN_OTHER_MATTER));
+    await create(3);
+
+    const [first, repeated, elsewhere] = creates;
+    expect(first?.path).toBe(`/v1/entities/${WORKSPACE_ID}/${route}`);
+    expect(first?.key).toBeString();
+    expect(repeated).toEqual(first);
+    expect(elsewhere?.path).toBe(`/v1/entities/${OTHER_WORKSPACE_ID}/${route}`);
+    expect(elsewhere?.body).toEqual(first?.body);
+    expect(elsewhere?.key).toBeString();
+    expect(elsewhere?.key).not.toBe(first?.key);
+  },
+);

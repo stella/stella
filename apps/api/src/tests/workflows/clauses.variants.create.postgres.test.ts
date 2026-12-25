@@ -11,7 +11,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   createVariant,
-  "a new variant joins its clause last and leaves the wording templates use",
+  "a new variant joins its clause last, once even when it is sent twice, and leaves the wording templates use",
   async (verify, databaseUrl) => {
     await withClauseWorkflow(
       databaseUrl,
@@ -47,7 +47,8 @@ testPostgresWriteWorkflow(
           before,
           refused: input(createSafeId<"clause">()),
           refusal: { code: 404, response: { message: "Clause not found" } },
-          retry: input(target.id),
+          retry: () => input(target.id),
+          replay: "stored-response",
           created: (id) => ({
             ...before,
             variants: [
