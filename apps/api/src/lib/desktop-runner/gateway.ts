@@ -252,9 +252,9 @@ const createAccessRounds = ({
     }
     after = page.value.next;
     for (const owner of page.value.owners) {
-      // db-await-in-loop: one short transaction per account under its own lock
       const ended = await Result.tryPromise(
         async () =>
+          // db-await-in-loop: one short transaction per account under its own lock
           await endRunsWithoutAccess({ db, doorbell, runBell, owner, now }),
       );
       if (ended.isErr()) {

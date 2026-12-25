@@ -963,12 +963,12 @@ const storeBackgroundTasks = async (
     case "applied":
       context.announceBackgroundTasks(binding);
       return;
-    case "not_current":
-      close(state, DESKTOP_RUNNER_CLOSE.superseded);
-      return;
     case "unknown_run":
       // A run the API already forgot, or never routed here: its chat shows
       // nothing for it.
+      return;
+    case "not_current":
+      close(state, DESKTOP_RUNNER_CLOSE.superseded);
       return;
     case "too_many":
       close(state, policyViolation("run_limit"));
@@ -993,14 +993,14 @@ const storeLateSessionLoss = async (
   switch (recorded) {
     case "applied":
       return;
-    case "not_current":
-      close(state, DESKTOP_RUNNER_CLOSE.superseded);
-      return;
     // A run that names no session to lose, or one whose finish has not
     // arrived yet: the desktop sends the report again after its next
     // `welcome`.
     case "unknown_run":
     case "not_finished":
+      return;
+    case "not_current":
+      close(state, DESKTOP_RUNNER_CLOSE.superseded);
       return;
     default:
       recorded satisfies never;

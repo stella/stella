@@ -55,7 +55,7 @@ export type DesktopRunnerRunState = (typeof DESKTOP_RUNNER_RUN_STATES)[number];
  * organization; `computer_unlinked`, the credential the computer was linked
  * with ended.
  */
-export const DESKTOP_RUNNER_ACCESS_LOSSES = [
+const DESKTOP_RUNNER_ACCESS_LOSSES = [
   "turned_off_by_member",
   "access_removed",
   "computer_unlinked",
