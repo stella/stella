@@ -279,7 +279,7 @@ describe("workflow finalization state reads", () => {
   test("answers the documents a run read to that run only", async () => {
     let holder = requestId;
     const store = createWorkflowRunStateStore({
-      send: async (command) => {
+      send: async (...[command]) => {
         if (command === "GET") {
           return holder;
         }
