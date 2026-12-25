@@ -2,6 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 
 import { installDocxDocumentCacheInvalidation } from "@/components/docx/docx-document-cache";
+import { followOpenedDocument } from "@/components/inspector/opened-document";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
 import {
   DefaultErrorComponent,
@@ -160,6 +161,10 @@ export function getRouter() {
     routeNavigationTiming?.cancel();
     return resolveCaughtRouteTemplate(router.state.matches);
   };
+
+  if (typeof window !== "undefined") {
+    followOpenedDocument(router);
+  }
 
   let hasResolvedInitialRoute = false;
   if (routeNavigationTiming !== undefined) {
