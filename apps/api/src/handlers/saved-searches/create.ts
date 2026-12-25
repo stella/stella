@@ -5,9 +5,10 @@ import { savedSearches } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 
 import {
@@ -32,6 +33,27 @@ const config = {
   },
 } satisfies HandlerConfig;
 
+type ReadCriteriaOptions = {
+  criteria: unknown;
+  getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
+};
+
+/** The criteria, once every matter they name is open to the person. */
+const readCriteria = async ({
+  criteria,
+  getActiveWorkspaceIds,
+}: ReadCriteriaOptions) =>
+  await Result.gen(async function* () {
+    const valid = yield* validateSavedSearchCriteria(criteria);
+    if (valid.workspaceIds.length === 0) {
+      return Result.ok(valid);
+    }
+    const activeWorkspaceIds = yield* Result.await(
+      Result.tryPromise(async () => await getActiveWorkspaceIds()),
+    );
+    return validateSavedSearchWorkspaceAccess(valid, activeWorkspaceIds);
+  });
+
 const createSavedSearch = createSafeRootHandler(
   config,
   async function* ({
@@ -46,24 +68,9 @@ const createSavedSearch = createSafeRootHandler(
     if (Result.isError(name)) {
       return Result.err(name.error);
     }
-    const criteria = validateSavedSearchCriteria(body.criteria);
-    if (Result.isError(criteria)) {
-      return Result.err(criteria.error);
-    }
-    let accessibleCriteria = criteria.value;
-    if (criteria.value.workspaceIds.length > 0) {
-      const activeWorkspaceIds = yield* Result.await(
-        Result.tryPromise(async () => await getActiveWorkspaceIds()),
-      );
-      const accessValidation = validateSavedSearchWorkspaceAccess(
-        criteria.value,
-        activeWorkspaceIds,
-      );
-      if (Result.isError(accessValidation)) {
-        return Result.err(accessValidation.error);
-      }
-      accessibleCriteria = accessValidation.value;
-    }
+    const accessibleCriteria = yield* Result.await(
+      readCriteria({ criteria: body.criteria, getActiveWorkspaceIds }),
+    );
 
     const created = yield* Result.await(
       safeDb(async (tx) => {
@@ -122,7 +129,12 @@ const createSavedSearch = createSafeRootHandler(
 
     return Result.ok(toSavedSearchResponse(created));
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplayWith(
+      async ({ body, getActiveWorkspaceIds }) =>
+        await readCriteria({ criteria: body.criteria, getActiveWorkspaceIds }),
+    ),
+  },
 );
 
 export default createSavedSearch;
