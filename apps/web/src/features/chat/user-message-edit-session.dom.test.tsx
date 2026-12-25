@@ -90,6 +90,11 @@ afterAll(async () => {
 afterEach(() => {
   mock.restore();
   testing.cleanup();
+  // The composer's draft outlives the page, and a page that closes with an
+  // open edit adds to it; each test starts from none.
+  useChatDraftStore
+    .getState()
+    .clearDraft(getChatThreadKey(COMPOSER_THREAD_REF));
   routeRequest = undefined;
   __resetChatRequestStateForTests();
 });
@@ -591,7 +596,10 @@ describe("a new answer to a question that is not sent", () => {
         );
       });
       expect(told).toHaveBeenCalledTimes(1);
-      expect(field()).toHaveProperty("value", "Seller");
+      // The refusal is told before the card opens again.
+      await testing.waitFor(() => {
+        expect(field()).toHaveProperty("value", "Seller");
+      });
       expect(server.posted.length > 0).toBe(movesOn === "never");
 
       testing.fireEvent.click(
@@ -712,7 +720,10 @@ describe("a chat that moves on while the send gate is asked", () => {
       });
       expect(server.posted).toEqual([]);
       expect(shownIds(page)).toEqual(movedOn);
-      expect(field()).toHaveProperty("value", "Seller");
+      // The refusal is told before the card opens again.
+      await testing.waitFor(() => {
+        expect(field()).toHaveProperty("value", "Seller");
+      });
       // Words left in an open card go into the composer with the page.
       testing.fireEvent.click(
         card.getByRole("button", { name: translations.common.cancel }),
@@ -815,10 +826,6 @@ describe("an edit whose message the server no longer holds", () => {
 
   afterEach(() => {
     composer = recordComposer();
-    // The composer's draft outlives the page; each test starts from none.
-    useChatDraftStore
-      .getState()
-      .clearDraft(getChatThreadKey(COMPOSER_THREAD_REF));
     mock.restore();
   });
 
