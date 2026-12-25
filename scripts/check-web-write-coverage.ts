@@ -18,7 +18,6 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
-import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 import { compareCodeUnit } from "@stll/collation";
 
 import contractPackage from "../packages/api-contract/package.json" with { type: "json" };
@@ -508,10 +507,7 @@ const standingGapsSchema = v.record(
       of: gapTextSchema,
       announcedBy: gapTextSchema,
     }),
-    v.strictObject({
-      kind: v.literal("user-event"),
-      event: v.picklist(Object.values(REALTIME_EVENT_TYPE)),
-    }),
+    v.strictObject({ kind: v.literal("user-event"), event: gapTextSchema }),
     v.strictObject({ kind: v.literal("reason"), reason: gapTextSchema }),
   ]),
 );
