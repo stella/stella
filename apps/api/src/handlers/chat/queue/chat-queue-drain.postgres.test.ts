@@ -539,6 +539,31 @@ if (!databaseUrl || !enabled) {
       }
     });
 
+    test.each<{ queuedFor: ChatRunTarget; movedTo: ChatRunTarget }>([
+      { queuedFor: CODEX, movedTo: CHAT_CLOUD_RUN_TARGET },
+      { queuedFor: CHAT_CLOUD_RUN_TARGET, movedTo: CODEX },
+    ])(
+      "a message that names its place ($queuedFor.kind) runs there after the thread moved",
+      async ({ movedTo, queuedFor }) => {
+        const fixture = await seedThread(queuedFor);
+        try {
+          await enqueue(fixture, queuedFor);
+          await db
+            .update(chatThreads)
+            .set(storedChatRunTarget(movedTo))
+            .where(eq(chatThreads.id, fixture.threadId));
+          const { drainer, routed, sent } = drainerWith(ROUTED);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(routed).toEqual(queuedFor.kind === "local" ? [queuedFor] : []);
+          expect(sent).toEqual([{ named: queuedFor, placed: queuedFor }]);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
     test("a message queued for stella runs there on a thread that runs on a computer", async () => {
       const fixture = await seedThread(CODEX);
       try {

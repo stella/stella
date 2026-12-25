@@ -355,7 +355,7 @@
     },
     "runOn": {
       "checkFailed": "Non è stato possibile controllare il tuo computer",
-      "chipLabel": "In esecuzione su: {place}",
+      "chipLabel": "Esegui su: {place}",
       "cloud": "Cloud",
       "localPlace": "Il tuo computer, {harness}",
       "startedInCloud": "Questa nuova chat è stata avviata nel cloud perché {harness} sul tuo computer non è disponibile ({state})",

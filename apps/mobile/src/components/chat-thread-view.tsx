@@ -503,6 +503,7 @@ const ThreadMessages = ({
     },
     onStartUnread: messages.readStartAgain,
     place,
+    seat: seat.type,
     source,
     threadId,
   });

@@ -8,6 +8,7 @@ import {
   type ChatRunTarget,
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
+import type { ChatThreadSeat } from "@stll/api-contract/chat-thread-seat";
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 
 import { ApiRequestError } from "./api-request";
@@ -95,6 +96,24 @@ const messagePlace = ({ runTarget, source }: ReadChatPlace): MessagePlace => {
   }
 };
 
+type QueuedRunTargetOptions = {
+  /** The place shown as the message was queued. */
+  readonly shown: ReadChatPlace;
+  readonly seat: ChatThreadSeat["type"];
+};
+
+/**
+ * Where a message queued from here runs once its turn comes: the place shown
+ * now, named also for a thread that has one of its own, which may move before
+ * then. A server that takes no place gets none, and in a colleague's thread
+ * the place is theirs to choose.
+ */
+export const queuedRunTarget = ({
+  shown: { runTarget, source },
+  seat,
+}: QueuedRunTargetOptions): ChatRunTarget | undefined =>
+  source === PLACE_NOT_TAKEN || seat !== "owner" ? undefined : runTarget;
+
 type SendToPlaceOptions = {
   readonly place: ChatPlace;
   /** Aborted once the member leaves the thread. */
@@ -113,7 +132,10 @@ type SendToPlaceOptions = {
  */
 export const sendToPlace = async <TSent, TFailure extends RequestFailure>(
   { onLeft, onUnread, place, signal, wait = waited }: SendToPlaceOptions,
-  send: (named: MessagePlace) => Promise<Result<TSent, TFailure>>,
+  send: (
+    named: MessagePlace,
+    shown: ReadChatPlace,
+  ) => Promise<Result<TSent, TFailure>>,
 ): Promise<Result<TSent, RequestFailure | TFailure>> => {
   const read = await readPlace(
     place,
@@ -121,7 +143,7 @@ export const sendToPlace = async <TSent, TFailure extends RequestFailure>(
       await Promise.race([start, wait(START_WAIT_MS), aborted(signal)]),
   );
   if (read !== null && !signal.aborted) {
-    return await send(messagePlace(read));
+    return await send(messagePlace(read), read);
   }
   if (signal.aborted) {
     onLeft();

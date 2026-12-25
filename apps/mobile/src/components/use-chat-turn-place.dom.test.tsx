@@ -89,6 +89,15 @@ void mock.module("expo/fetch", () => ({
     return answerSend();
   },
 }));
+const previousFetch = globalThis.fetch;
+// What is not streamed, a queued message for one, goes out by the global one.
+globalThis.fetch = Object.assign(
+  async (input: string | URL | Request, init?: RequestInit) => {
+    sent.push(await new Request(input, init).json());
+    return answerSend();
+  },
+  { preconnect: previousFetch.preconnect },
+);
 
 const { act, Suspense } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -142,6 +151,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  globalThis.fetch = previousFetch;
   await unregisterDomEnvironment();
 });
 
@@ -156,6 +166,7 @@ const open = async (
   first: ChatPlace,
   readStart: () => Promise<ReadChatPlace | null> = async () =>
     await Promise.resolve(null),
+  seat: "owner" | "cowork" = "owner",
 ) => {
   const heard: { refused: unknown[]; reads: number } = {
     refused: [],
@@ -186,11 +197,12 @@ const open = async (
       },
       onStartUnread: () => undefined,
       place,
+      seat,
       source,
       threadId: THREAD_ID,
     });
     show(turn);
-    return <ChatRunsOn place={place} seat="owner" />;
+    return <ChatRunsOn place={place} seat={seat} />;
   };
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -286,6 +298,47 @@ const CODEX: ReadChatPlace["runTarget"] = {
   reasoningEffort: null,
 };
 
+type Turn = ReturnType<typeof useChatTurn>;
+const DRAFT = { files: [], text: "And the annex" };
+/** The two ways a message is queued: at once, and when its send met a turn. */
+const QUEUED_BY = [
+  {
+    by: "the queue button",
+    asks: (turn: Turn) => turn.queue(DRAFT, () => undefined),
+  },
+  {
+    by: "a send refused for the turn ahead of it",
+    asks: (turn: Turn) => turn.send(DRAFT, () => undefined, "as-thread"),
+  },
+];
+test.each(
+  QUEUED_BY.flatMap((queued) =>
+    [CLOUD.runTarget, CODEX].map((runTarget) => ({
+      ...queued,
+      runTarget,
+      place: runTarget.kind,
+    })),
+  ),
+)(
+  "a message queued by $by names the $place its thread shows, wherever the thread runs by then",
+  async ({ asks, runTarget }) => {
+    answerSend = () =>
+      Response.json({ code: "chat_turn_running" }, { status: 409 });
+    const thread = await open({ type: "read", runTarget, source: "chat" });
+    await thread.does(asks);
+    expect(sent.at(-1)).toMatchObject({ send: { runTarget } });
+  },
+);
+
+test("a message queued in a colleague's thread names no place", async () => {
+  answerSend = () => new Response(null, { status: 500 });
+  const thread = await open(CLOUD, undefined, "cowork");
+  await thread.does((turn) => turn.queue(DRAFT, () => undefined));
+  expect(sent).toHaveLength(1);
+  expect(sent.at(0)).toHaveProperty("send");
+  expect(sent.at(0)).not.toHaveProperty("send.runTarget");
+});
+
 /** The place of a thread as a server that names no source says it. */
 const placeFromOldServer = async (page: object) => {
   const read = await readChatThread({
@@ -306,7 +359,6 @@ const placeFromOldServer = async (page: object) => {
   return read.unwrap().place;
 };
 
-type Turn = ReturnType<typeof useChatTurn>;
 const ANSWERED = "00000000-0000-7000-8000-0000000000b1";
 const ASKED = "00000000-0000-7000-8000-0000000000b2";
 const TURNS_ON_OLD_SERVERS: {
@@ -336,6 +388,12 @@ const TURNS_ON_OLD_SERVERS: {
     caption: "Runs on: Your computer, Codex",
     page: { runTarget: CODEX },
     what: "a follow-up",
+  },
+  {
+    asks: (turn) => turn.queue(DRAFT, () => undefined),
+    caption: "Runs on: Your computer, Codex",
+    page: { runTarget: CODEX },
+    what: "a queued message",
   },
   {
     asks: (turn) =>

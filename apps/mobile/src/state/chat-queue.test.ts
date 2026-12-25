@@ -63,8 +63,10 @@ describe("a send the server refused", () => {
       messageId: "0198c0de-0000-7000-8000-0000000000bb",
       text: "Check the annex.",
     };
+    const runTarget = { kind: "cloud", approvals: "ask" } as const;
     const { threadId, runId, ...forwarded } = chatSendBody({
       ...message,
+      runTarget,
       runId: "0198c0de-0000-7000-8000-0000000000cc",
       threadId: "0198c0de-0000-7000-8000-0000000000dd",
     }).forwardedProps;
@@ -72,7 +74,7 @@ describe("a send the server refused", () => {
       threadId: "0198c0de-0000-7000-8000-0000000000dd",
       runId: "0198c0de-0000-7000-8000-0000000000cc",
     });
-    expect(queuedChatSend(message)).toEqual(forwarded);
+    expect(queuedChatSend({ ...message, runTarget })).toEqual(forwarded);
   });
 });
 
@@ -186,6 +188,7 @@ describe("queueing a message", () => {
         ...phone,
         ...SAID,
         newMessageId: newMessageId(),
+        runTarget: undefined,
       });
       return Result.isError(queued) ? queued.error.undelivered : "queued";
     };

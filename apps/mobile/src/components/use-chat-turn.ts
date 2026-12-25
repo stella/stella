@@ -16,6 +16,7 @@ import {
   CHAT_TURN_STEERING_EVENT,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
+import type { ChatThreadSeat } from "@stll/api-contract/chat-thread-seat";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { useChanged } from "@/components/changes";
@@ -48,6 +49,7 @@ import {
   type ChatPlace,
   isShownStale,
   type MessagePlace,
+  queuedRunTarget,
   sendToPlace,
 } from "@/state/chat-place";
 import { queueChatMessage, queuesInstead } from "@/state/chat-queue";
@@ -250,6 +252,7 @@ export const useChatTurn = ({
   onSettled,
   onStartUnread,
   place,
+  seat,
   source,
   threadId,
 }: {
@@ -267,6 +270,8 @@ export const useChatTurn = ({
   onStartUnread: () => void;
   /** Where the thread's next message runs, as it says above the box. */
   place: ChatPlace;
+  /** Whether the thread is the member's own, or a colleague's they work in. */
+  seat: ChatThreadSeat["type"];
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -291,8 +296,10 @@ export const useChatTurn = ({
   const { enqueue, queue } = useTurnQueue({
     anonymized,
     commands,
+    seat,
     setSendError,
     showFailure,
+    shownPlace,
     signedOut,
     thread,
   });
@@ -600,15 +607,19 @@ function stopTurn({
 function useTurnQueue({
   anonymized,
   commands,
+  seat,
   setSendError,
   showFailure,
+  shownPlace: { onStartUnread, place },
   signedOut,
   thread: { matterId, source, threadId },
 }: {
   anonymized: boolean;
   commands: ChatCommandLedger;
+  seat: ChatThreadSeat["type"];
   setSendError: (refusal: SendRefusal | undefined) => void;
   showFailure: ShowFailure;
+  shownPlace: ShownPlace;
   signedOut: (error: ApiError) => boolean;
   thread: {
     matterId: string | undefined;
@@ -619,8 +630,8 @@ function useTurnQueue({
   const changed = useChanged();
   /**
    * Queues the draft on the server: it is sent once the thread is free, after
-   * what is queued ahead of it. `onRefused` hands the draft back when the
-   * server did not queue it either.
+   * what is queued ahead of it, where the thread shows that it runs now.
+   * `onRefused` hands the draft back when the server did not queue it either.
    */
   const enqueue = async ({
     draft,
@@ -631,16 +642,27 @@ function useTurnQueue({
     mode: DraftSendMode;
     onRefused: ReturnDraft;
   }): Promise<QueuedChatItem | undefined> => {
-    const queued = await queueChatMessage({
-      ...draft,
-      anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-      commands,
-      fetch,
-      matterId,
-      newMessageId: randomUUID(),
-      source,
-      threadId,
-    });
+    const queued = await sendToPlace(
+      {
+        // Leaving the thread takes back nothing that was queued.
+        onLeft: () => undefined,
+        onUnread: onStartUnread,
+        place,
+        signal: new AbortController().signal,
+      },
+      async (_named, shown) =>
+        await queueChatMessage({
+          ...draft,
+          anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
+          commands,
+          fetch,
+          matterId,
+          newMessageId: randomUUID(),
+          runTarget: queuedRunTarget({ shown, seat }),
+          source,
+          threadId,
+        }),
+    );
     if (Result.isError(queued)) {
       if (!signedOut(queued.error.error)) {
         onRefused(showFailure(queued.error, draft.files.length > 0));
