@@ -253,12 +253,15 @@ ts-rs = "12.0.1"
 
 [[test]]
 name = "allocation_clipboard"
+harness = false
 required-features = ["allocation-tests"]
 
 [[test]]
 name = "allocation_session_gate"
+harness = false
 required-features = ["allocation-tests"]
 
 [[test]]
 name = "allocation_session_upload"
+harness = false
 required-features = ["allocation-tests"]
