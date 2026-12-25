@@ -1754,8 +1754,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Retains native grant deduplication by subject and scope.",
   "src/handlers/entities/bilingual/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
-  "src/handlers/entities/blank-document/create.ts":
-    "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/from-legal-source/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/ocr/create.ts":

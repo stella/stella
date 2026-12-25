@@ -91,6 +91,11 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/client-invoices/:clientId" },
   { method: "PUT", path: "/v1/contacts" },
   { method: "PUT", path: "/v1/docx-suggestions/:workspaceId/entity/:entityId" },
+  { method: "PUT", path: "/v1/entities/:workspaceId/blank-document" },
+  {
+    method: "PUT",
+    path: "/v1/entities/:workspaceId/blank-document-from-style-set",
+  },
   { method: "PUT", path: "/v1/entity-views" },
   { method: "PUT", path: "/v1/expenses/:workspaceId" },
   { method: "PUT", path: "/v1/firm-billing-codes" },
