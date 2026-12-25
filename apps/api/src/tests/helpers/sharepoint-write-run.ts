@@ -64,20 +64,20 @@ export const carryOutWriteRun = async (
   runId: SafeId<"sharepointWriteRun">,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<void> => {
-  await processSharepointWriteRun(
-    sharepointWriteRunActor(
+  await processSharepointWriteRun({
+    actor: sharepointWriteRunActor(
       { ...owner, runId },
       applicationRoleDatabase(testDb),
     ),
     signal,
-  );
+  });
 };
 
 type StartedWrite = { run: { id: SafeId<"sharepointWriteRun"> } };
 
 /** What the tests read of an audit event. */
 export type WriteRunAuditEvent = {
-  metadata?: Record<string, unknown> | null | undefined;
+  metadata?: { operation?: unknown } | null | undefined;
 };
 
 type FinishWriteOptions = {

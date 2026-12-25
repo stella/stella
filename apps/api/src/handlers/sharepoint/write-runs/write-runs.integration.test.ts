@@ -2,7 +2,8 @@
  * Background writes to SharePoint: who may still carry one out when it
  * starts, that none is carried out twice, and who reads how it ended.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { DelayedError } from "bullmq";
 import {
   afterAll,
   beforeEach,
@@ -20,11 +21,13 @@ import {
   SHAREPOINT_WRITE_RUN_OUTCOME,
   SHAREPOINT_WRITE_RUN_STATUS,
 } from "@stll/api-contract/sharepoint";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
 import {
   entities,
+  entityVersions,
   organizationSettings,
   sharepointConnections,
   sharepointFileLinks,
@@ -36,20 +39,30 @@ import { env } from "@/api/env";
 import getSharepointWriteRun from "@/api/handlers/sharepoint/write-runs/get";
 import {
   closeAbandonedSharepointWriteRuns,
+  deleteExpiredSharepointWriteRuns,
   reconcileQueuedSharepointWriteRuns,
   refuseUnstartedSharepointWriteRuns,
   RUN_TIMEOUT_MS,
 } from "@/api/handlers/sharepoint/write-runs/run-queue";
+import {
+  processSharepointWriteRun,
+  processSharepointWriteRunJob,
+  sharepointWriteRunActor,
+} from "@/api/handlers/sharepoint/write-runs/worker";
 import { HttpStatusResponse } from "@/api/http/status";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import {
   createFakeGraph,
   type FakeGraph,
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
 import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
@@ -57,7 +70,9 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   connectSharepointMember,
+  currentDocumentFile,
   importSharepointDocument,
+  writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import {
   carryOutWriteRun,
@@ -65,6 +80,7 @@ import {
   type WriteRunOwner,
 } from "@/api/tests/helpers/sharepoint-write-run";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -85,8 +101,10 @@ const DRIVE_ID = "b!engagementLetters";
 const ITEM_ID = "01LETTER";
 const TAGS = { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
-const NOW = new Date("2026-12-20T10:00:00Z");
+const FOLDER_ID = "01LETTERS";
+const NEW_FILE_NAME = "Engagement letter copy";
 const MINUTES_PER_HOUR = 60;
+const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 const MS_PER_MINUTE = 60_000;
 /** Dated by the database's own clock, which the sweeps read. */
 const minutesAgo = (minutes: number) =>
@@ -133,21 +151,43 @@ const seedUnpushedDocument = async (): Promise<SafeId<"entity">> => {
   return imported.entityId;
 };
 
-type SeedRun = Partial<PgInsertValue<typeof sharepointWriteRuns>>;
+type SeedRun = Partial<
+  Omit<PgInsertValue<typeof sharepointWriteRuns>, "entityId">
+> & { entityId?: SafeId<"entity"> };
 
 const seedRun = async (values: SeedRun = {}) => {
   const id = createSafeId<"sharepointWriteRun">();
+  const entityId = values.entityId ?? (await seedUnpushedDocument());
   await testDb.insert(sharepointWriteRuns).values({
     id,
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
-    entityId: values.entityId ?? (await seedUnpushedDocument()),
+    entityId,
+    entityVersionId: (await currentDocumentFile(fixture, entityId)).versionId,
     kind: SHAREPOINT_WRITE_RUN_KIND.update,
     requestedBy: ids.userA1,
     ...values,
   });
   return id;
 };
+
+/** A run a worker holds, whose heartbeat was renewed `beatMinutes` ago. */
+const runningSince = (startedMinutes: number, beatMinutes: number) => ({
+  status: SHAREPOINT_WRITE_RUN_STATUS.running,
+  startedAt: minutesAgo(startedMinutes),
+  heartbeatAt: minutesAgo(beatMinutes),
+});
+
+const actorOf = (runId: SafeId<"sharepointWriteRun">) =>
+  sharepointWriteRunActor(
+    {
+      runId,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    },
+    applicationRoleDatabase(testDb),
+  );
 
 const carryOut = async (runId: SafeId<"sharepointWriteRun">) => {
   await withOutboundTestFetch(
@@ -173,6 +213,7 @@ const readAs = async (
       scopedDb: executeRowsScopedDb(
         createScopedDb(testDb, [ids.wsA1], ids.orgA, userId),
       ),
+      audit: NO_AUDIT,
       params: { workspaceId: ids.wsA1, runId },
     }),
   );
@@ -237,18 +278,194 @@ describe("carrying out a write to SharePoint", () => {
     expect(graph.writes()).toBe(writes);
   });
 
-  test("a second delivery of a started run ends it as unknown and sends nothing", async () => {
-    const runId = await seedRun({
-      status: SHAREPOINT_WRITE_RUN_STATUS.running,
-      startedAt: NOW,
-    });
+  test("a second delivery leaves a run its worker still carries out alone", async () => {
+    const runId = await seedRun(runningSince(5, 0));
 
     await carryOut(runId);
 
     expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.running,
+      finishedAt: null,
+    });
+    expect(graph.requests).toEqual([]);
+  });
+
+  /** Carries the run out with `act` in the middle of its upload. */
+  const carryOutWith = async (
+    runId: SafeId<"sharepointWriteRun">,
+    act: (signal: AbortSignal | null | undefined) => Promise<void>,
+  ) => {
+    const fetch: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        if (init?.method === "PUT") {
+          await act(init.signal);
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    await withOutboundTestFetch(
+      fetch,
+      async () =>
+        await processSharepointWriteRun({
+          actor: actorOf(runId),
+          signal: new AbortController().signal,
+          heartbeatIntervalMs: 5,
+        }),
+    );
+  };
+
+  test("a long upload keeps its run from the sweep", async () => {
+    const runId = await seedRun();
+    const stale = async () =>
+      (await closeAbandonedSharepointWriteRuns(sweepDb())) > 0;
+
+    await carryOutWith(runId, async () => {
+      await testDb
+        .update(sharepointWriteRuns)
+        .set({ heartbeatAt: minutesAgo(2) })
+        .where(eq(sharepointWriteRuns.id, runId));
+      const before = (await readWriteRun(owner(), runId)).heartbeatAt;
+      await waitForExternalState({
+        description: "the worker renews its run's heartbeat in the database",
+        read: async () =>
+          (await readWriteRun(owner(), runId)).heartbeatAt?.getTime() !==
+          before?.getTime(),
+      });
+      expect(await stale()).toBe(false);
+    });
+
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+      outcome: SHAREPOINT_WRITE_RUN_OUTCOME.pushed,
+    });
+  });
+
+  test("an upload whose run was ended meanwhile is stopped", async () => {
+    const runId = await seedRun();
+    let stopped = false;
+
+    await carryOutWith(runId, async (signal) => {
+      await testDb
+        .update(sharepointWriteRuns)
+        .set({
+          status: SHAREPOINT_WRITE_RUN_STATUS.unknown,
+          finishedAt: sql`now()`,
+        })
+        .where(eq(sharepointWriteRuns.id, runId));
+      const upload = signal ?? panic("The upload carries no signal");
+      if (!upload.aborted) {
+        const aborted = Promise.withResolvers<undefined>();
+        upload.addEventListener("abort", () => aborted.resolve(undefined), {
+          once: true,
+        });
+        await aborted.promise;
+      }
+      stopped = true;
+      upload.throwIfAborted();
+    });
+
+    expect(stopped).toBe(true);
+    expect(graph.writes()).toBe(0);
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
       status: SHAREPOINT_WRITE_RUN_STATUS.unknown,
-      outcome: null,
-      errorHttpCode: null,
+    });
+  });
+
+  test("while its organization's slots are taken a run waits and stays queued", async () => {
+    const runId = await seedRun();
+    const delayed: number[] = [];
+
+    const refusal = await processSharepointWriteRunJob({
+      actor: actorOf(runId),
+      job: {
+        moveToDelayed: async (timestamp) => {
+          delayed.push(timestamp);
+          await Promise.resolve();
+        },
+      },
+      admission: async () =>
+        await Promise.resolve(
+          Result.err(
+            new ActionAdmissionError({
+              message: "Every background slot is taken",
+              reason: "busy",
+            }),
+          ),
+        ),
+    }).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(DelayedError);
+    expect(delayed).toHaveLength(1);
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.queued,
+    });
+    expect(graph.requests).toEqual([]);
+  });
+
+  test("a push whose version is no longer the current one sends nothing", async () => {
+    const entityId = await seedUnpushedDocument();
+    const runId = await seedRun({ entityId });
+    await writeLocalVersion(fixture, entityId);
+
+    await carryOut(runId);
+
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+      outcome: SHAREPOINT_WRITE_RUN_OUTCOME.superseded,
+    });
+    expect(graph.writes()).toBe(0);
+  });
+
+  /** A save as a new file, chosen before a newer version was saved. */
+  const seedOvertakenSave = async () => {
+    const entityId = await seedUnpushedDocument();
+    const { bytes, name } = graph.item(DRIVE_ID, ITEM_ID);
+    await testDb
+      .delete(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    const extension = /\.[^.]+$/u.exec(name)?.[0] ?? "";
+    const runId = await seedRun({
+      entityId,
+      kind: SHAREPOINT_WRITE_RUN_KIND.create,
+      driveId: DRIVE_ID,
+      parentItemId: FOLDER_ID,
+      fileName: `${NEW_FILE_NAME}${extension}`,
+    });
+    await writeLocalVersion(fixture, entityId);
+    return { bytes, runId, versionId };
+  };
+
+  test("a new file holds the version the member saved, not a newer one", async () => {
+    const { bytes, runId } = await seedOvertakenSave();
+
+    await carryOut(runId);
+
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+      outcome: SHAREPOINT_WRITE_RUN_OUTCOME.created,
+    });
+    expect(
+      graph.children(DRIVE_ID, FOLDER_ID).map(({ item }) => item.bytes),
+    ).toEqual([bytes]);
+  });
+
+  test("a save whose version was deleted before it started is refused", async () => {
+    const { runId, versionId } = await seedOvertakenSave();
+    await testDb
+      .update(entityVersions)
+      .set({ deletedAt: sql`now()` })
+      .where(eq(entityVersions.id, versionId));
+
+    await carryOut(runId);
+
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.refused,
+      errorHttpCode: 409,
     });
     expect(graph.requests).toEqual([]);
   });
@@ -309,12 +526,7 @@ describe("runs no worker drives", () => {
       createdAt: minutesAgo(MINUTES_PER_HOUR - 1),
     });
 
-    expect(
-      await refuseUnstartedSharepointWriteRuns({
-        db: sweepDb(),
-        now: SWEPT_AT,
-      }),
-    ).toBe(1);
+    expect(await refuseUnstartedSharepointWriteRuns(sweepDb())).toBe(1);
 
     expect(await readWriteRun(owner(), old)).toMatchObject({
       status: SHAREPOINT_WRITE_RUN_STATUS.refused,
@@ -326,23 +538,36 @@ describe("runs no worker drives", () => {
     });
   });
 
+  test("a queued run whose member is gone is refused at once", async () => {
+    const runId = await seedRun({ requestedBy: null });
+
+    expect(await refuseUnstartedSharepointWriteRuns(sweepDb())).toBe(1);
+
+    expect(await readWriteRun(owner(), runId)).toMatchObject({
+      status: SHAREPOINT_WRITE_RUN_STATUS.refused,
+      startedAt: null,
+    });
+  });
+
   test("a run that outlived its worker ends as unknown and is not queued again", async () => {
     const entityId = await seedUnpushedDocument();
-    const running = { entityId, status: SHAREPOINT_WRITE_RUN_STATUS.running };
-    const dead = await seedRun({
-      ...running,
-      startedAt: minutesAgo(MINUTES_PER_HOUR),
+    const silent = await seedRun({ entityId, ...runningSince(10, 4) });
+    const overdue = await seedRun({
+      entityId,
+      ...runningSince(MINUTES_PER_HOUR, 0),
     });
     const alive = await seedRun({
-      ...running,
-      startedAt: minutesAgo(RUN_TIMEOUT_MS / MS_PER_MINUTE),
+      entityId,
+      ...runningSince(RUN_TIMEOUT_MS / MS_PER_MINUTE, 1),
     });
 
-    expect(await closeAbandonedSharepointWriteRuns(sweepDb())).toBe(1);
+    expect(await closeAbandonedSharepointWriteRuns(sweepDb())).toBe(2);
 
-    expect(await readWriteRun(owner(), dead)).toMatchObject({
-      status: SHAREPOINT_WRITE_RUN_STATUS.unknown,
-    });
+    for (const dead of [silent, overdue]) {
+      expect(await readWriteRun(owner(), dead)).toMatchObject({
+        status: SHAREPOINT_WRITE_RUN_STATUS.unknown,
+      });
+    }
     expect(await readWriteRun(owner(), alive)).toMatchObject({
       status: SHAREPOINT_WRITE_RUN_STATUS.running,
     });
@@ -351,11 +576,7 @@ describe("runs no worker drives", () => {
   test("only queued runs go back to the queue, under their own id", async () => {
     const entityId = await seedUnpushedDocument();
     const queued = await seedRun({ entityId });
-    await seedRun({
-      entityId,
-      status: SHAREPOINT_WRITE_RUN_STATUS.running,
-      startedAt: NOW,
-    });
+    await seedRun({ entityId, ...runningSince(5, 0) });
     const added: { runId: string; userId: string }[] = [];
 
     await reconcileQueuedSharepointWriteRuns({
@@ -371,6 +592,30 @@ describe("runs no worker drives", () => {
 
     expect(added).toEqual([{ runId: queued, userId: ids.userA1 }]);
   });
+});
+
+test("ended runs are deleted after thirty days, and none that still goes on", async () => {
+  const entityId = await seedUnpushedDocument();
+  const ended = (minutes: number) => ({
+    entityId,
+    status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+    outcome: SHAREPOINT_WRITE_RUN_OUTCOME.pushed,
+    startedAt: minutesAgo(minutes),
+    finishedAt: minutesAgo(minutes),
+  });
+  await seedRun(ended(31 * MINUTES_PER_DAY));
+  const kept = [
+    await seedRun(ended(29 * MINUTES_PER_DAY)),
+    await seedRun({ entityId, createdAt: minutesAgo(31 * MINUTES_PER_DAY) }),
+  ];
+
+  expect(await deleteExpiredSharepointWriteRuns(sweepDb())).toBe(1);
+
+  const left = await testDb
+    .select({ id: sharepointWriteRuns.id })
+    .from(sharepointWriteRuns)
+    .where(eq(sharepointWriteRuns.entityId, entityId));
+  expect(left.map(({ id }) => id).toSorted()).toEqual(kept.toSorted());
 });
 
 test("only the member who started a write reads how it ended", async () => {

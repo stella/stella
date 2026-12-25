@@ -673,6 +673,12 @@ export const sharepointWriteRuns = p.pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
     entityId: safeUuid<"entity">("entity_id").notNull(),
+    /**
+     * The version that was current when the member asked, and the only one the
+     * run sends. No foreign key: the run records what was asked for, and one
+     * whose version was deleted meanwhile is refused when it starts.
+     */
+    entityVersionId: safeUuid<"entityVersion">("entity_version_id").notNull(),
     kind: p
       .text("kind", { enum: SHAREPOINT_WRITE_RUN_KINDS })
       .notNull()
@@ -710,6 +716,8 @@ export const sharepointWriteRuns = p.pgTable(
     errorHint: p.varchar("error_hint", { length: 1000 }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     startedAt: timestamptz("started_at"),
+    /** Renewed while a worker carries the run out; a stale one lost it. */
+    heartbeatAt: timestamptz("heartbeat_at"),
     finishedAt: timestamptz("finished_at"),
   },
   (table) => [
@@ -729,8 +737,13 @@ export const sharepointWriteRuns = p.pgTable(
     // The reconciler's read of runs that outlived their worker.
     p
       .index("sharepoint_write_runs_running_idx")
-      .on(table.startedAt, table.id)
+      .on(table.heartbeatAt, table.id)
       .where(sql`${table.status} = 'running'`),
+    // The reconciler's read of ended runs past their retention.
+    p
+      .index("sharepoint_write_runs_finished_idx")
+      .on(table.finishedAt, table.id)
+      .where(sql`${table.finishedAt} IS NOT NULL`),
     p
       .foreignKey({
         columns: [table.workspaceId, table.organizationId],
@@ -792,6 +805,7 @@ export const sharepointWriteRuns = p.pgTable(
         queued: {
           absent: [
             table.startedAt,
+            table.heartbeatAt,
             table.finishedAt,
             table.outcome,
             table.errorHttpCode,
@@ -801,7 +815,7 @@ export const sharepointWriteRuns = p.pgTable(
           ],
         },
         running: {
-          required: [table.startedAt],
+          required: [table.startedAt, table.heartbeatAt],
           absent: [
             table.finishedAt,
             table.outcome,

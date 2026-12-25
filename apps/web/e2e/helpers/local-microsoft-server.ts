@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as v from "valibot";
@@ -40,7 +41,13 @@ const hostOf = (pathname: string) => {
 const readRequestBody = async (req: IncomingMessage): Promise<Buffer> => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    // No encoding is set on the request, so it yields bytes.
+    const bytes: unknown = chunk;
+    chunks.push(
+      bytes instanceof Buffer
+        ? bytes
+        : panic("The request body was not read as bytes"),
+    );
   }
   return Buffer.concat(chunks);
 };

@@ -115,43 +115,45 @@ sharepoint_write_runs.id                                           pUuid        
 sharepoint_write_runs.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:671
 sharepoint_write_runs.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:674
 sharepoint_write_runs.entity_id                                    safeUuid            fk,not null       sharepoint.ts:675
-sharepoint_write_runs.kind                                         text                not null          sharepoint.ts:676
-sharepoint_write_runs.drive_id                                     text                null              sharepoint.ts:681  `create`: Microsoft Graph id of the drive the new file goes to.
-sharepoint_write_runs.parent_item_id                               text                null              sharepoint.ts:683  `create`: Microsoft Graph id of the folder the new file goes to.
-sharepoint_write_runs.sibling_item_id                              text                null              sharepoint.ts:685  `create`: a file whose folder the new file goes to, wherever it is then.
-sharepoint_write_runs.file_name                                    text                null              sharepoint.ts:687  `create`: the new file's name.
-sharepoint_write_runs.access_warning_confirmed                     boolean             default,not null  sharepoint.ts:689  `create`: the member confirmed who can read the file in the matter.
-sharepoint_write_runs.requested_by                                 text                fk,null           sharepoint.ts:694  Member whose Microsoft grant performs the write.
-sharepoint_write_runs.status                                       text                default,not null  sharepoint.ts:697
-sharepoint_write_runs.outcome                                      text                null              sharepoint.ts:703  `completed`: what the write did.
-sharepoint_write_runs.error_http_code                              integer             null              sharepoint.ts:707  `refused`: the refusal as a request would have answered it.
-sharepoint_write_runs.error_code                                   varchar             null              sharepoint.ts:708
-sharepoint_write_runs.error_message                                varchar             null              sharepoint.ts:709
-sharepoint_write_runs.error_hint                                   varchar             null              sharepoint.ts:710
-sharepoint_write_runs.created_at                                   timestamptz         default,not null  sharepoint.ts:711
-sharepoint_write_runs.started_at                                   timestamptz         null              sharepoint.ts:712
-sharepoint_write_runs.finished_at                                  timestamptz         null              sharepoint.ts:713
+sharepoint_write_runs.entity_version_id                            safeUuid            not null          sharepoint.ts:681  The version that was current when the member asked, and the only one the run sends.
+sharepoint_write_runs.kind                                         text                not null          sharepoint.ts:682
+sharepoint_write_runs.drive_id                                     text                null              sharepoint.ts:687  `create`: Microsoft Graph id of the drive the new file goes to.
+sharepoint_write_runs.parent_item_id                               text                null              sharepoint.ts:689  `create`: Microsoft Graph id of the folder the new file goes to.
+sharepoint_write_runs.sibling_item_id                              text                null              sharepoint.ts:691  `create`: a file whose folder the new file goes to, wherever it is then.
+sharepoint_write_runs.file_name                                    text                null              sharepoint.ts:693  `create`: the new file's name.
+sharepoint_write_runs.access_warning_confirmed                     boolean             default,not null  sharepoint.ts:695  `create`: the member confirmed who can read the file in the matter.
+sharepoint_write_runs.requested_by                                 text                fk,null           sharepoint.ts:700  Member whose Microsoft grant performs the write.
+sharepoint_write_runs.status                                       text                default,not null  sharepoint.ts:703
+sharepoint_write_runs.outcome                                      text                null              sharepoint.ts:709  `completed`: what the write did.
+sharepoint_write_runs.error_http_code                              integer             null              sharepoint.ts:713  `refused`: the refusal as a request would have answered it.
+sharepoint_write_runs.error_code                                   varchar             null              sharepoint.ts:714
+sharepoint_write_runs.error_message                                varchar             null              sharepoint.ts:715
+sharepoint_write_runs.error_hint                                   varchar             null              sharepoint.ts:716
+sharepoint_write_runs.created_at                                   timestamptz         default,not null  sharepoint.ts:717
+sharepoint_write_runs.started_at                                   timestamptz         null              sharepoint.ts:718
+sharepoint_write_runs.heartbeat_at                                 timestamptz         null              sharepoint.ts:720  Renewed while a worker carries the run out; a stale one lost it.
+sharepoint_write_runs.finished_at                                  timestamptz         null              sharepoint.ts:721
 ```
 
-## sharepoint_sync_conflicts · `sharepointSyncConflicts` · sharepoint.ts:867
+## sharepoint_sync_conflicts · `sharepointSyncConflicts` · sharepoint.ts:881
 
 A document version SharePoint did not take, kept for a person's decision: the file changed there first (SharePoint's version then replaces it as the current ve…
 
 ```text
-sharepoint_sync_conflicts.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:870
-sharepoint_sync_conflicts.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:871
-sharepoint_sync_conflicts.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:872
-sharepoint_sync_conflicts.id                                           pUuid               pk,not null       sharepoint.ts:873
-sharepoint_sync_conflicts.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:874
-sharepoint_sync_conflicts.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:877
-sharepoint_sync_conflicts.link_id                                      safeUuid            fk,not null       sharepoint.ts:878
-sharepoint_sync_conflicts.entity_id                                    safeUuid            fk,not null       sharepoint.ts:881
-sharepoint_sync_conflicts.local_version_id                             safeUuid            fk,not null       sharepoint.ts:883  The version SharePoint did not take, or that a pull landed on.
-sharepoint_sync_conflicts.remote_version_id                            safeUuid            fk,null           sharepoint.ts:888  The version holding SharePoint's file that replaced the local one as current.
-sharepoint_sync_conflicts.user_id                                      text                fk,null           sharepoint.ts:894  The member whose push SharePoint refused; null when a pull found the version never pushed.
-sharepoint_sync_conflicts.reason                                       text                not null          sharepoint.ts:897
-sharepoint_sync_conflicts.status                                       text                default,not null  sharepoint.ts:901
-sharepoint_sync_conflicts.resolution                                   text                null              sharepoint.ts:907  `resolved`: how the conflict was closed.
-sharepoint_sync_conflicts.created_at                                   timestamptz         default,not null  sharepoint.ts:910
-sharepoint_sync_conflicts.updated_at                                   timestamptz         default,not null  sharepoint.ts:911
+sharepoint_sync_conflicts.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:884
+sharepoint_sync_conflicts.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:885
+sharepoint_sync_conflicts.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:886
+sharepoint_sync_conflicts.id                                           pUuid               pk,not null       sharepoint.ts:887
+sharepoint_sync_conflicts.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:888
+sharepoint_sync_conflicts.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:891
+sharepoint_sync_conflicts.link_id                                      safeUuid            fk,not null       sharepoint.ts:892
+sharepoint_sync_conflicts.entity_id                                    safeUuid            fk,not null       sharepoint.ts:895
+sharepoint_sync_conflicts.local_version_id                             safeUuid            fk,not null       sharepoint.ts:897  The version SharePoint did not take, or that a pull landed on.
+sharepoint_sync_conflicts.remote_version_id                            safeUuid            fk,null           sharepoint.ts:902  The version holding SharePoint's file that replaced the local one as current.
+sharepoint_sync_conflicts.user_id                                      text                fk,null           sharepoint.ts:908  The member whose push SharePoint refused; null when a pull found the version never pushed.
+sharepoint_sync_conflicts.reason                                       text                not null          sharepoint.ts:911
+sharepoint_sync_conflicts.status                                       text                default,not null  sharepoint.ts:915
+sharepoint_sync_conflicts.resolution                                   text                null              sharepoint.ts:921  `resolved`: how the conflict was closed.
+sharepoint_sync_conflicts.created_at                                   timestamptz         default,not null  sharepoint.ts:924
+sharepoint_sync_conflicts.updated_at                                   timestamptz         default,not null  sharepoint.ts:925
 ```

@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import {
   isRedirectStatus,
   outboundRequests,
+  type OutboundUrlLength,
   SafeOutboundFetchError,
   validateOutboundFetchTarget,
 } from "@/api/lib/safe-outbound-fetch";
@@ -79,7 +80,7 @@ type RequestTarget = {
   headers?: Headers | Record<string, string> | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
-  urlMaxChars?: number | undefined;
+  urlLength?: OutboundUrlLength | undefined;
 };
 
 /**
@@ -90,7 +91,7 @@ const routeOf = async ({
   headers: askedHeaders,
   signal,
   url,
-  urlMaxChars,
+  urlLength,
 }: RequestTarget) => {
   const asked = URL.parse(url.toString());
   if (asked === null || isLoopback(asked.hostname)) {
@@ -105,7 +106,7 @@ const routeOf = async ({
     resolveAddresses: async () =>
       await Promise.resolve(Result.ok([CHECKED_ADDRESS])),
     signal,
-    urlMaxChars,
+    urlLength,
   });
   if (Result.isError(checked)) {
     return { type: "refused", error: checked.error } as const;

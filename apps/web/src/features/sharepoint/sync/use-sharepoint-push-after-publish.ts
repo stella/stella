@@ -43,6 +43,7 @@ import {
   SHAREPOINT_WRITE_WAIT,
   waitForSharepointWriteRun,
 } from "./sharepoint-write-run";
+import { useUnconfirmedWriteNotice } from "./use-sharepoint-write-wait";
 
 export type SharepointPublishSync = {
   /**
@@ -61,9 +62,15 @@ export type SharepointPublishSync = {
   conflictPrompt: SharepointConflictPromptState;
 };
 
+/** How a push can end; `created` is a new file's outcome. */
+type PushedOutcome = Exclude<
+  SharepointWriteRunOutcome,
+  typeof SHAREPOINT_WRITE_RUN_OUTCOME.created
+>;
+
 type PushVersionOptions = {
   onConflict: () => void;
-  onResult?: (result: SharepointWriteRunOutcome) => void;
+  onResult?: (result: PushedOutcome) => void;
 };
 
 // A refusal resolves rather than rejects, so it refreshes the document
@@ -77,7 +84,7 @@ const createSharepointPush = (queryClient: QueryClient) =>
       stillCurrent: () => boolean,
     ) =>
       await Result.gen(async function* () {
-        const { run } = yield* Result.await(
+        const started = yield* Result.await(
           invokeCapability("sharepoint.links.push", async (request) => {
             const { data, error } = await api.sharepoint
               .links({ workspaceId })({ entityId })
@@ -88,7 +95,7 @@ const createSharepointPush = (queryClient: QueryClient) =>
         const write = yield* Result.await(
           waitForSharepointWriteRun({
             workspaceId,
-            runId: run.id,
+            started,
             stillWaiting: stillCurrent,
           }),
         );
@@ -99,7 +106,7 @@ const createSharepointPush = (queryClient: QueryClient) =>
           workspaceId,
           entityId,
         }).queryKey;
-        if (write.type === SHAREPOINT_WRITE_WAIT.left || !stillCurrent()) {
+        if (write.type !== SHAREPOINT_WRITE_WAIT.ended || !stillCurrent()) {
           return Result.ok(write);
         }
         await queryClient.cancelQueries({ queryKey: linkKey, exact: true });
@@ -131,6 +138,7 @@ export const useSharepointPushAfterPublish = (
   // published there.
   const member = useMaybeAuthenticatedUser();
   const push = createSharepointPush(queryClient);
+  const notifyUnconfirmed = useUnconfirmedWriteNotice();
 
   const failed = (error: unknown) => {
     getAnalytics().captureError(error, {
@@ -199,10 +207,23 @@ export const useSharepointPushAfterPublish = (
     }
     if (Result.isOk(pushed.value)) {
       const write = pushed.value.value;
-      if (write.type === SHAREPOINT_WRITE_WAIT.ended) {
-        onResult?.(write.outcome);
+      switch (write.type) {
+        case SHAREPOINT_WRITE_WAIT.ended:
+          if (write.outcome === SHAREPOINT_WRITE_RUN_OUTCOME.created) {
+            notifyUnconfirmed();
+            return;
+          }
+          onResult?.(write.outcome);
+          return;
+        case SHAREPOINT_WRITE_WAIT.unconfirmed:
+          notifyUnconfirmed();
+          return;
+        case SHAREPOINT_WRITE_WAIT.left:
+          return;
+        default:
+          write satisfies never;
+          return panic("Unhandled SharePoint push outcome");
       }
-      return;
     }
     const refusal = pushed.value.error;
     const reaction = sharepointPushRefusal(refusal.code);
@@ -303,8 +324,6 @@ export const useSharepointPushAfterPublish = (
               case SHAREPOINT_WRITE_RUN_OUTCOME.superseded:
                 notSaved();
                 return;
-              case SHAREPOINT_WRITE_RUN_OUTCOME.created:
-                return panic("A pushed version creates no SharePoint file");
               default:
                 result satisfies never;
                 panic("Unhandled SharePoint push result");

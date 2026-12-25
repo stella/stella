@@ -16,8 +16,9 @@ import { splitSharepointFileName } from "@stll/api-contract/sharepoint-file-name
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { sharepointAccessWarning } from "@/api/handlers/sharepoint/access-warning";
 import {
-  readCurrentFile,
+  type DocumentVersionRef,
   readDocumentLink,
+  readVersionFileField,
 } from "@/api/handlers/sharepoint/file-links";
 import {
   getSharepointDriveItem,
@@ -72,7 +73,7 @@ const nothingToSaveError = () =>
     status: 409,
     code: SHAREPOINT_REFUSAL_CODE.noFileContent,
     message:
-      "The document's current version holds no file content to save to SharePoint",
+      "The document version holds no file content to save to SharePoint, or was deleted",
     hint: "Save a file to the document, then save it to SharePoint.",
   });
 
@@ -91,18 +92,20 @@ type ReadUnsavedDocumentOptions = {
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   entityId: SafeId<"entity">;
-  /** The new file's name; it keeps the document's extension. */
+  version: DocumentVersionRef;
+  /** The new file's name; it keeps the version's extension. */
   fileName: string;
   accessWarningConfirmed: boolean;
 };
 
-/** The document's current file and the access confirmation, or why neither is saved. */
+/** The version's file and the access confirmation, or why neither is saved. */
 export const readUnsavedDocument = async ({
   safeDb,
   organizationId,
   workspaceId,
   userId,
   entityId,
+  version,
   fileName,
   accessWarningConfirmed,
 }: ReadUnsavedDocumentOptions) =>
@@ -133,12 +136,13 @@ export const readUnsavedDocument = async ({
     if (accessWarning.type === "unconfirmed") {
       return Result.err(accessWarning.refusal);
     }
-    const current = yield* Result.await(
+    const found = yield* Result.await(
       safeDb(
-        async (tx) => await readCurrentFile(tx, { workspaceId, entityId }),
+        async (tx) =>
+          await readVersionFileField(tx, { workspaceId, entityId, version }),
       ),
     );
-    if (current === null) {
+    if (found === null) {
       return Result.err(nothingToSaveError());
     }
     const file = yield* Result.await(
@@ -146,7 +150,8 @@ export const readUnsavedDocument = async ({
         safeDb,
         workspaceId,
         entityId,
-        fileFieldId: current.fieldId,
+        fileFieldId: found.fieldId,
+        entityVersionId: found.versionId,
         allowReadOnly: true,
       }),
     );
@@ -166,7 +171,17 @@ export type NewFileFolder = { driveId: string } & (
   | { type: "beside"; siblingItemId: string }
 );
 
-const findFolder = async (graphAccess: GraphAccess, folder: NewFileFolder) => {
+type FindFolderOptions = {
+  graphAccess: GraphAccess;
+  folder: NewFileFolder;
+  signal: AbortSignal;
+};
+
+const findFolder = async ({
+  graphAccess,
+  folder,
+  signal,
+}: FindFolderOptions) => {
   if (folder.type === "folder") {
     return Result.ok({
       driveId: folder.driveId,
@@ -177,6 +192,7 @@ const findFolder = async (graphAccess: GraphAccess, folder: NewFileFolder) => {
     graphAccess,
     driveId: folder.driveId,
     itemId: folder.siblingItemId,
+    signal,
   });
   if (Result.isError(sibling)) {
     return Result.err(sibling.error);
@@ -202,6 +218,8 @@ type SaveAsNewFileOptions = {
   /** Records what the Microsoft connection does, outside any matter. */
   recordConnectionEvent: AuditRecorder;
   entityId: SafeId<"entity">;
+  /** The version the member saved; a newer one is left alone. */
+  entityVersionId: SafeId<"entityVersion">;
   fileName: string;
   folder: NewFileFolder;
   accessWarningConfirmed: boolean;
@@ -213,6 +231,7 @@ export const saveAsNewFile = async ({
   inputSafeDb,
   recordConnectionEvent,
   entityId,
+  entityVersionId,
   fileName,
   folder,
   accessWarningConfirmed,
@@ -232,6 +251,7 @@ export const saveAsNewFile = async ({
         workspaceId,
         userId,
         entityId,
+        version: { type: "chosen", id: entityVersionId },
         fileName,
         accessWarningConfirmed,
       }),
@@ -248,7 +268,7 @@ export const saveAsNewFile = async ({
      * body rather than from the generator around it.
      */
     const saveFile = async (graphAccess: GraphAccess) => {
-      const parent = await findFolder(graphAccess, folder);
+      const parent = await findFolder({ graphAccess, folder, signal });
       if (Result.isError(parent)) {
         return Result.err(parent.error);
       }
@@ -260,6 +280,7 @@ export const saveAsNewFile = async ({
         version: { id: file.entityVersionId, bytes },
         destination: { ...parent.value, fileName },
         now: new Date(),
+        signal,
       });
       if (Result.isError(saved)) {
         return Result.err(saved.error);

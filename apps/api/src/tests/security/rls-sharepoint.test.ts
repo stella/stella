@@ -197,6 +197,7 @@ beforeAll(async () => {
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
       entityId: ids.entityA1,
+      entityVersionId: ids.entityVersionA1,
       kind: SHAREPOINT_WRITE_RUN_KIND.update,
       requestedBy: ids.userA1,
     },
@@ -205,6 +206,7 @@ beforeAll(async () => {
       organizationId: ids.orgB,
       workspaceId: ids.wsB1,
       entityId: ids.entityB1,
+      entityVersionId: ids.entityVersionB1,
       kind: SHAREPOINT_WRITE_RUN_KIND.update,
       requestedBy: ids.userB1,
     },
@@ -652,25 +654,34 @@ describe("sharepoint_write_runs RLS", () => {
     ).toEqual([{ requestedBy: ids.userB1 }]);
   });
 
-  test("a run cannot be written for another organization's document", async () => {
-    const forged = await refusalOf(
-      async () =>
-        await scopedQuery(
-          [ids.wsA1],
-          ids.orgA,
-          async (tx) =>
-            await tx.insert(sharepointWriteRuns).values({
-              organizationId: ids.orgA,
-              workspaceId: ids.wsA1,
-              entityId: ids.entityB1,
-              kind: SHAREPOINT_WRITE_RUN_KIND.update,
-              requestedBy: ids.userA1,
-            }),
-          ids.userA1,
-        ),
-    );
-    expect(isPgError(forged, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(true);
-  });
+  // The policies keep a run in the caller's own organization and matter; its
+  // foreign key keeps the document in that matter.
+  test.each([
+    ["in that organization's matter", "orgB", PG_ERROR.INSUFFICIENT_PRIVILEGE],
+    ["in the caller's own matter", "orgA", PG_ERROR.FOREIGN_KEY_VIOLATION],
+  ] as const)(
+    "a run cannot be written for another organization's document: %s",
+    async (_, named, code) => {
+      const forged = await refusalOf(
+        async () =>
+          await scopedQuery(
+            [ids.wsA1],
+            ids.orgA,
+            async (tx) =>
+              await tx.insert(sharepointWriteRuns).values({
+                organizationId: ids[named],
+                workspaceId: named === "orgA" ? ids.wsA1 : ids.wsB1,
+                entityId: ids.entityB1,
+                entityVersionId: ids.entityVersionB1,
+                kind: SHAREPOINT_WRITE_RUN_KIND.update,
+                requestedBy: ids.userA1,
+              }),
+            ids.userA1,
+          ),
+      );
+      expect(isPgError(forged, code)).toBe(true);
+    },
+  );
 });
 
 describe("sharepoint_sync_conflicts RLS", () => {

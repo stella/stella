@@ -71,7 +71,12 @@ import {
 } from "./sharepoint-link-status.logic";
 import { postSharepointLink } from "./sharepoint-save-dialog";
 import { sharepointCopyName } from "./sharepoint-save.logic";
+import { SHAREPOINT_WRITE_WAIT } from "./sharepoint-write-run";
 import { useSettledCurrentVersion } from "./use-settled-current-version";
+import {
+  useSharepointWriteWait,
+  useUnconfirmedWriteNotice,
+} from "./use-sharepoint-write-wait";
 
 /** Who opens the dialog: the editor after a refused push, or a "choose" button. */
 export type SharepointConflictPromptState = {
@@ -103,6 +108,8 @@ type KeptDocument = { entityId: string; fileName: string };
 type KeptCopyReport =
   | { type: "not_requested" }
   | { type: "saved" }
+  /** Nothing says whether SharePoint has the copy. */
+  | { type: "unanswered" }
   | { type: "failed"; error: Error };
 
 /**
@@ -126,11 +133,13 @@ const saveCopyBesideOriginal = async ({
   originalId,
   copy,
   confirmAccessWarning,
+  stillWaiting,
 }: {
   workspaceId: string;
   originalId: string;
   copy: KeptDocument;
   confirmAccessWarning: boolean;
+  stillWaiting: () => boolean;
 }): Promise<KeptCopyOutcome> => {
   const saved = await Result.tryPromise({
     try: async () =>
@@ -145,6 +154,7 @@ const saveCopyBesideOriginal = async ({
           fileName: sharepointCopyName(copy.fileName),
           ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
+        stillWaiting,
       }),
     catch: (cause) =>
       cause instanceof Error
@@ -156,7 +166,18 @@ const saveCopyBesideOriginal = async ({
           }),
   });
   if (Result.isOk(saved)) {
-    return { type: "saved" };
+    switch (saved.value) {
+      case SHAREPOINT_WRITE_WAIT.ended:
+        return { type: "saved" };
+      case SHAREPOINT_WRITE_WAIT.unconfirmed:
+        return { type: "unanswered" };
+      // The member no longer waits to hear of it.
+      case SHAREPOINT_WRITE_WAIT.left:
+        return NOT_REQUESTED;
+      default:
+        saved.value satisfies never;
+        return panic("Unhandled SharePoint copy outcome");
+    }
   }
   // The organization asks who will read the copy: nothing was saved, so the
   // member confirms and the same copy goes again.
@@ -170,6 +191,7 @@ const saveCopyBesideOriginal = async ({
 const useKeptBothReport = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const notifyUnconfirmed = useUnconfirmedWriteNotice();
   return (report: KeptCopyReport) => {
     switch (report.type) {
       case "saved":
@@ -183,6 +205,13 @@ const useKeptBothReport = () => {
           type: "success",
           title: t("sharepoint.conflict.keptBoth"),
         });
+        return;
+      case "unanswered":
+        stellaToast.add({
+          type: "success",
+          title: t("sharepoint.conflict.keptBoth"),
+        });
+        notifyUnconfirmed();
         return;
       case "failed":
         stellaToast.add({
@@ -270,6 +299,7 @@ const useConflictDecision = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const reportKeptBoth = useKeptBothReport();
+  const startWait = useSharepointWriteWait();
   return useResourceMutation({
     resource: { mutation: "resolveSharepointConflict" },
     mutationFn: async (variables: DecisionVariables) => {
@@ -301,6 +331,7 @@ const useConflictDecision = ({
               originalId: entityId,
               copy: resolved.keptDocument,
               confirmAccessWarning: false,
+              stillWaiting: startWait(),
             })
           : NOT_REQUESTED;
       return { decision, comparedVersion, result: resolved.result, savedCopy };
@@ -363,6 +394,7 @@ type ConfirmedCopyVariables = SharepointDocumentRef & {
 /** Saves a kept copy again once the member confirmed who will read it. */
 const useConfirmedCopySave = (onSaved: () => void) => {
   const reportKeptBoth = useKeptBothReport();
+  const startWait = useSharepointWriteWait();
   return useResourceMutation({
     resource: { mutation: "createSharepointLink" },
     mutationFn: async ({
@@ -376,6 +408,7 @@ const useConfirmedCopySave = (onSaved: () => void) => {
         originalId,
         copy: { entityId, fileName },
         confirmAccessWarning: true,
+        stillWaiting: startWait(),
       }),
     onSuccess: (outcome) => {
       if (outcome.type === "unconfirmed") {

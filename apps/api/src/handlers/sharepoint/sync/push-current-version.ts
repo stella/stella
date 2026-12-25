@@ -1,6 +1,7 @@
 /**
- * Writes a linked document's current version to its SharePoint file, as the
- * member whose Microsoft account writes it. When the file changed there first,
+ * Writes a version of a linked document to its SharePoint file, as the member
+ * whose Microsoft account writes it. Only the document's current version is
+ * written: a newer one supersedes it, so no older text lands last. When the file changed there first,
  * its content is brought over the refused version instead.
  */
 import { Result } from "better-result";
@@ -13,8 +14,9 @@ import {
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
-  readCurrentFile,
+  type DocumentVersionRef,
   readDocumentLink,
+  readVersionFileField,
 } from "@/api/handlers/sharepoint/file-links";
 import type { GraphAccess } from "@/api/handlers/sharepoint/graph-client";
 import { notLinkedError } from "@/api/handlers/sharepoint/links/link-view";
@@ -82,7 +84,7 @@ const nothingToPushError = () =>
     status: 409,
     code: SHAREPOINT_REFUSAL_CODE.noFileContent,
     message:
-      "The document's current version holds no file content to write to SharePoint",
+      "The document version holds no file content to write to SharePoint, or was deleted",
     hint: "Save a file to the document, then push it.",
   });
 
@@ -103,6 +105,7 @@ type ReadPushTargetOptions = {
   safeDb: ContentReadDb;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
+  version: DocumentVersionRef;
 };
 
 /** The synced link and the version to write, or why nothing is written. */
@@ -110,6 +113,7 @@ export const readPushTarget = async ({
   safeDb,
   workspaceId,
   entityId,
+  version,
 }: ReadPushTargetOptions) =>
   await Result.gen(async function* () {
     const found = yield* Result.await(
@@ -124,17 +128,18 @@ export const readPushTarget = async ({
     if (link === null) {
       return Result.err(notSyncedError());
     }
-    const current = yield* Result.await(
+    const file = yield* Result.await(
       safeDb(
-        async (tx) => await readCurrentFile(tx, { workspaceId, entityId }),
+        async (tx) =>
+          await readVersionFileField(tx, { workspaceId, entityId, version }),
       ),
     );
-    return current === null
+    return file === null
       ? Result.err(nothingToPushError())
-      : Result.ok({ link, current });
+      : Result.ok({ link, ...file });
   });
 
-type PushCurrentVersionOptions = {
+type PushVersionOptions = {
   /** Its authority is checked again as a pulled version is stored. */
   writer: PullWriter;
   /** Reads as the member can read now. */
@@ -144,17 +149,20 @@ type PushCurrentVersionOptions = {
   /** Whether the member may write a version of the document now. */
   mayWriteVersion: () => Promise<boolean>;
   entityId: SafeId<"entity">;
+  /** The version that was current when the member asked. */
+  entityVersionId: SafeId<"entityVersion">;
   signal: AbortSignal;
 };
 
-export const pushCurrentVersion = async ({
+export const pushVersion = async ({
   writer,
   inputSafeDb,
   recordConnectionEvent,
   mayWriteVersion,
   entityId,
+  entityVersionId,
   signal,
-}: PushCurrentVersionOptions): Promise<
+}: PushVersionOptions): Promise<
   Result<
     Exclude<PushOutcome["type"], typeof PUSH_OUTCOME.refused>,
     HandlerError | SafeDbError
@@ -162,22 +170,24 @@ export const pushCurrentVersion = async ({
 > =>
   await Result.gen(async function* () {
     const { organizationId, safeDb, userId, workspaceId } = writer;
-    const { link, current } = yield* Result.await(
-      readPushTarget({ safeDb: inputSafeDb, workspaceId, entityId }),
+    const { link, versionId, fieldId } = yield* Result.await(
+      readPushTarget({
+        safeDb: inputSafeDb,
+        workspaceId,
+        entityId,
+        version: { type: "chosen", id: entityVersionId },
+      }),
     );
-    const { versionId, fieldId } = current;
     const file = yield* Result.await(
       resolveEntityVersionFile({
         safeDb: inputSafeDb,
         workspaceId,
         entityId,
         fileFieldId: fieldId,
+        entityVersionId: versionId,
         allowReadOnly: true,
       }),
     );
-    if (file.entityVersionId !== versionId) {
-      return Result.ok(PUSH_OUTCOME.superseded);
-    }
     const scanned = yield* Result.await(
       readEntityVersionFile(file, organizationId, signal),
     );
@@ -193,6 +203,7 @@ export const pushCurrentVersion = async ({
         writer,
         recognise: recognisePushConservatively,
         now: new Date(),
+        signal,
       });
     /**
      * Brings SharePoint's file over the refused version. Null when the

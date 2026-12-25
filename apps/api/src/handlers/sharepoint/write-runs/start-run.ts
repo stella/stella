@@ -66,6 +66,8 @@ type StartSharepointWriteRunOptions = {
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   entityId: SafeId<"entity">;
+  /** The version the member sees as current; the run sends no other. */
+  entityVersionId: SafeId<"entityVersion">;
   write: SharepointWrite;
 };
 
@@ -82,6 +84,7 @@ export const startSharepointWriteRun = async ({
   workspaceId,
   userId,
   entityId,
+  entityVersionId,
   write,
 }: StartSharepointWriteRunOptions): Promise<
   Result<StartedRun, SafeDbError>
@@ -94,6 +97,7 @@ export const startSharepointWriteRun = async ({
       organizationId,
       workspaceId,
       entityId,
+      entityVersionId,
       requestedBy: userId,
       ...writeColumns(write),
     });

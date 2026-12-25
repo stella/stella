@@ -11,6 +11,7 @@ import {
 import path from "node:path";
 
 import {
+  OUTBOUND_URL_LENGTH,
   outboundRequests,
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
@@ -128,7 +129,10 @@ test.each([
 
 test("a longer Microsoft address passes where the caller admits it", async () => {
   const url = `https://graph.microsoft.com/${"x".repeat(3000)}`;
-  await outboundRequests.stream({ ...requestTo(url), urlMaxChars: 4096 });
+  await outboundRequests.stream({
+    ...requestTo(url),
+    urlLength: OUTBOUND_URL_LENGTH.long,
+  });
   expect(spies.resolvedStream).toHaveBeenCalledTimes(1);
 });
 

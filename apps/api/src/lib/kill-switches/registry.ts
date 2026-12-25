@@ -199,6 +199,12 @@ export const KILL_SWITCHES = {
     offHint:
       "Report export is turned off. Do not retry until it is turned back on.",
   },
+  "sharepoint-writes": {
+    default: KILL_SWITCH_STATE.on,
+    owner: "apps/api/src/handlers/sharepoint/write-runs",
+    offHint:
+      "Saving to SharePoint is turned off. Do not retry until it is turned back on.",
+  },
   "mcp-tools": {
     default: KILL_SWITCH_STATE.on,
     owner: "apps/api/src/mcp",
@@ -283,6 +289,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "list-fact-extraction.background": "list-fact-extraction",
   "report-export.start": "report-export",
   "report-export.background": "report-export",
+  "sharepoint-write.background": "sharepoint-writes",
   "mcp.services/call": "mcp-tools",
   "mcp.data/call": "mcp-tools",
 } as const satisfies Record<ActionKind, KillSwitchId>;

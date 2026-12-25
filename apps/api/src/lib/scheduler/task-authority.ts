@@ -391,7 +391,7 @@ export const SCHEDULER_TASK_AUTHORITY = {
   ),
   "sharepoint.reconcileWriteRuns": platform(
     "sharepoint-write-run-reconcile.ts",
-    "Closes runs that lost their worker and hands queued ones back to their queue, whose worker resolves the requester's run actor.",
+    "Closes runs that lost their worker, deletes ended ones past their retention, and hands queued ones back to their queue, whose worker resolves the requester's run actor.",
   ),
   "sharepoint.syncPoll": {
     authority: "member-run",

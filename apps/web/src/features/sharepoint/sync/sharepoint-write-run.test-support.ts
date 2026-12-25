@@ -15,7 +15,8 @@ type EndedWrite =
       status: typeof SHAREPOINT_WRITE_RUN_STATUS.refused;
       error: { status: number; code: string };
     }
-  | { status: typeof SHAREPOINT_WRITE_RUN_STATUS.unknown };
+  | { status: typeof SHAREPOINT_WRITE_RUN_STATUS.unknown }
+  | { status: typeof SHAREPOINT_WRITE_RUN_STATUS.running };
 
 /** The API's side of background writes: each start answers with a run id. */
 export const sharepointWriteRunServer = () => {

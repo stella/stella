@@ -37,7 +37,8 @@ const config = {
     "upload opens only on the file as the document last took it: a file that " +
     "changed in SharePoint before then is refused. The outcome pushed means " +
     "the file now holds the version, in_sync that it already did; superseded " +
-    "means another write or push moved the link first. When the file changed " +
+    "means a newer version was saved before the upload, or another write or " +
+    "push moved the link first. When the file changed " +
     "in SharePoint, its content becomes the document's current version once " +
     "nobody edits the document, the refused version stays in the history and " +
     "a sync conflict records both for a decision, unless a member already " +
@@ -85,13 +86,21 @@ const pushSharepointLink = createSafeHandler(
         ),
       );
     }
-    yield* Result.await(readPushTarget({ safeDb, workspaceId, entityId }));
+    const { versionId } = yield* Result.await(
+      readPushTarget({
+        safeDb,
+        workspaceId,
+        entityId,
+        version: { type: "current" },
+      }),
+    );
     return await startSharepointWriteRun({
       safeDb,
       organizationId: session.activeOrganizationId,
       workspaceId,
       userId: user.id,
       entityId,
+      entityVersionId: versionId,
       write: { kind: SHAREPOINT_WRITE_RUN_KIND.update },
     });
   },

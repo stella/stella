@@ -264,6 +264,7 @@ const seedSharepointDocument = async (
           .select({
             id: writeRuns.id,
             entityId: writeRuns.entityId,
+            entityVersionId: writeRuns.entityVersionId,
             kind: writeRuns.kind,
             status: writeRuns.status,
             outcome: writeRuns.outcome,
@@ -336,10 +337,14 @@ const seedSharepointDocument = async (
   const queuedRun = (
     id: string,
     kind: SharepointWriteRunKind,
-    document: LinkedDocument["document"] = target,
+    document: Pick<
+      EntityWorkflow["target"],
+      "id" | "currentVersionId"
+    > = target,
   ) => ({
     id,
     entityId: document.id,
+    entityVersionId: document.currentVersionId,
     kind,
     status: SHAREPOINT_WRITE_RUN_STATUS.queued,
     outcome: null,
@@ -349,13 +354,13 @@ const seedSharepointDocument = async (
 
   /** Carries a started write out, as the queue's worker does. */
   const carryOut = async (runId: string) => {
-    await processSharepointWriteRun(
-      sharepointWriteRunActor(
+    await processSharepointWriteRun({
+      actor: sharepointWriteRunActor(
         { runId, organizationId, workspaceId, userId },
         fixture.database,
       ),
-      new AbortController().signal,
-    );
+      signal: new AbortController().signal,
+    });
   };
 
   return {

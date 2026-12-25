@@ -84,7 +84,7 @@ type PushedWrite = { outcome: SharepointWriteRunOutcome; link: unknown };
  */
 const mount = (
   enabledCapabilities: Microsoft365Capability[],
-  reply?: () => Promise<PushedWrite>,
+  reply?: () => Promise<PushedWrite | "unknown">,
 ) => {
   const pushes: string[] = [];
   let linkReads = 0;
@@ -122,7 +122,12 @@ const mount = (
       if (pathname.endsWith("/push")) {
         pushes.push(pathname);
         if (reply) {
-          return writeRuns.start({ status: "completed", ...(await reply()) });
+          const write = await reply();
+          return writeRuns.start(
+            write === "unknown"
+              ? { status: "unknown" }
+              : { status: "completed", ...write },
+          );
         }
         return enabledCapabilities.includes("files.readwrite")
           ? writeRuns.start({
@@ -255,6 +260,24 @@ test("a superseded automatic publish reports that the version was not saved", as
     await publish(server);
     expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
       { type: "warning", title: messages.sharepoint.conflict.notSavedTitle },
+    ]);
+    expect(server.pushes).toHaveLength(1);
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a publish whose write ended without an answer is reported as not confirmed", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount(WRITE_GRANT, async () => "unknown");
+    await publish(server);
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      {
+        type: "warning",
+        title: messages.sharepoint.save.title,
+        description: messages.sharepoint.import.unconfirmed,
+      },
     ]);
     expect(server.pushes).toHaveLength(1);
   } finally {

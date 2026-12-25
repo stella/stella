@@ -7,9 +7,13 @@
  * nothing repeats it.
  */
 import { Result } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
-import { SHAREPOINT_WRITE_RUN_STATUS } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_WRITE_RUN_LIMIT_MS,
+  SHAREPOINT_WRITE_RUN_STATUS,
+} from "@stll/api-contract/sharepoint";
+import { DAY_IN_MS } from "@stll/time";
 
 import { sharepointWriteRuns } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -37,17 +41,25 @@ const JOB_NAME = "write-to-sharepoint";
 const JOB_ATTEMPTS = 1;
 const HANDOFF_TIMEOUT_MS = 2000;
 
-/** A run ends within this; the worker stops one that takes longer. */
-export const RUN_TIMEOUT_MS = 25 * 60_000;
-/** A run still `running` after this has no worker left. */
+/** The worker stops a run that takes longer. */
+export const RUN_TIMEOUT_MS = SHAREPOINT_WRITE_RUN_LIMIT_MS.running;
+/** How often a worker renews the heartbeat of the run it carries out. */
+export const HEARTBEAT_INTERVAL_MS = 30_000;
+/** A `running` run whose heartbeat is older than this has no worker left. */
+const HEARTBEAT_STALE_MS = 3 * 60_000;
+/** Nor has one still `running` after this, whatever its heartbeat says. */
 const STUCK_RUNNING_MS = RUN_TIMEOUT_MS + 5 * 60_000;
 /**
- * A run no worker took within this is refused: the member has long stopped
- * waiting for it, and nothing was sent.
+ * A run no worker took within this is refused, one still waiting for its
+ * organization's turn included: nothing was sent.
  */
-const STUCK_QUEUED_MS = 60 * 60_000;
+const STUCK_QUEUED_MS = SHAREPOINT_WRITE_RUN_LIMIT_MS.queued;
 /** Runs one sweep closes for each reason; the next sweep takes the rest. */
 const STUCK_BATCH = 100;
+/** Ended runs are kept this long; the audit log keeps what they wrote. */
+const RETENTION_MS = 30 * DAY_IN_MS;
+/** Ended runs one sweep deletes. */
+const RETENTION_BATCH = 500;
 
 export type SharepointWriteRunJobData = {
   runId: string;
@@ -174,7 +186,10 @@ export const reconcileQueuedSharepointWriteRuns = async ({
 
 const MS_PER_SECOND = 1000;
 
-/** Ends runs no worker took in time as refused: they sent nothing. */
+/**
+ * Ends queued runs that will not start as refused: those no worker took in
+ * time, and those whose member is gone. They sent nothing.
+ */
 export const refuseUnstartedSharepointWriteRuns = async (
   db: SweepDb,
 ): Promise<number> => {
@@ -185,7 +200,7 @@ export const refuseUnstartedSharepointWriteRuns = async (
     .where(
       and(
         eq(sharepointWriteRuns.status, queued),
-        sql`${sharepointWriteRuns.createdAt} < now() - make_interval(secs => ${STUCK_QUEUED_MS / MS_PER_SECOND})`,
+        sql`(${sharepointWriteRuns.requestedBy} IS NULL OR ${sharepointWriteRuns.createdAt} < now() - make_interval(secs => ${STUCK_QUEUED_MS / MS_PER_SECOND}))`,
       ),
     )
     .orderBy(asc(sharepointWriteRuns.createdAt), asc(sharepointWriteRuns.id))
@@ -207,7 +222,7 @@ export const refuseUnstartedSharepointWriteRuns = async (
             finishedAt: new Date(),
             errorHttpCode: 503,
             errorMessage:
-              "The write did not start in time; nothing was sent to SharePoint",
+              "The write did not start; nothing was sent to SharePoint",
             errorHint: "Start it again.",
           },
         },
@@ -232,10 +247,10 @@ export const closeAbandonedSharepointWriteRuns = async (
     .where(
       and(
         eq(sharepointWriteRuns.status, running),
-        sql`${sharepointWriteRuns.startedAt} < now() - make_interval(secs => ${STUCK_RUNNING_MS / MS_PER_SECOND})`,
+        sql`(${sharepointWriteRuns.heartbeatAt} < now() - make_interval(secs => ${HEARTBEAT_STALE_MS / MS_PER_SECOND}) OR ${sharepointWriteRuns.startedAt} < now() - make_interval(secs => ${STUCK_RUNNING_MS / MS_PER_SECOND}))`,
       ),
     )
-    .orderBy(asc(sharepointWriteRuns.startedAt), asc(sharepointWriteRuns.id))
+    .orderBy(asc(sharepointWriteRuns.heartbeatAt), asc(sharepointWriteRuns.id))
     .limit(STUCK_BATCH);
   if (abandoned.length === 0) {
     return 0;
@@ -257,4 +272,39 @@ export const closeAbandonedSharepointWriteRuns = async (
       }),
   );
   return closed.length;
+};
+
+/** Deletes runs that ended longer ago than they are kept. */
+export const deleteExpiredSharepointWriteRuns = async (
+  db: SweepDb,
+): Promise<number> => {
+  const expired = await db
+    .select({ id: sharepointWriteRuns.id })
+    .from(sharepointWriteRuns)
+    .where(
+      and(
+        isNotNull(sharepointWriteRuns.finishedAt),
+        sql`${sharepointWriteRuns.finishedAt} < now() - make_interval(secs => ${RETENTION_MS / MS_PER_SECOND})`,
+      ),
+    )
+    .orderBy(asc(sharepointWriteRuns.finishedAt), asc(sharepointWriteRuns.id))
+    .limit(RETENTION_BATCH);
+  if (expired.length === 0) {
+    return 0;
+  }
+  const deleted = await withAggregateTransaction(
+    db,
+    async (tx) =>
+      // audit: skip - expiry of the run's own bookkeeping; the write is audited on the document
+      await tx
+        .delete(sharepointWriteRuns)
+        .where(
+          inArray(
+            sharepointWriteRuns.id,
+            expired.map(({ id }) => id),
+          ),
+        )
+        .returning({ id: sharepointWriteRuns.id }),
+  );
+  return deleted.length;
 };

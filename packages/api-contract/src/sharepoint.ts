@@ -306,6 +306,17 @@ export type SharepointWriteRunStatus =
   (typeof SHAREPOINT_WRITE_RUN_STATUS)[keyof typeof SHAREPOINT_WRITE_RUN_STATUS];
 
 /** What a completed background write to SharePoint did. */
+/**
+ * How long a run can go on. The server ends a run past `queued` or `running`;
+ * `closing` is the time its sweep may take to do so. A reader that waits for
+ * all three has waited for as long as the server may still be writing.
+ */
+export const SHAREPOINT_WRITE_RUN_LIMIT_MS = {
+  queued: 60 * 60_000,
+  running: 25 * 60_000,
+  closing: 15 * 60_000,
+} as const;
+
 export const SHAREPOINT_WRITE_RUN_OUTCOME = {
   /** The new file holds the version, and the document is linked to it. */
   created: "created",

@@ -37,6 +37,8 @@ type ResolveEntityVersionFileOptions = {
   fileFieldId: SafeId<"field">;
   /** Pin a proposal to the version the caller saw before resolving its field. */
   expectedCurrentVersionId?: SafeId<"entityVersion">;
+  /** The version holding the field, when it need not be the current one. */
+  entityVersionId?: SafeId<"entityVersion"> | undefined;
   /**
    * Read-only entities are rejected by default because callers write a new
    * version back. A caller that only reads the bytes (to derive a separate
@@ -65,6 +67,7 @@ export const resolveEntityVersionFile = async ({
   entityId,
   fileFieldId,
   expectedCurrentVersionId,
+  entityVersionId,
   allowReadOnly = false,
   expectMimeType,
 }: ResolveEntityVersionFileOptions): Promise<
@@ -114,10 +117,11 @@ export const resolveEntityVersionFile = async ({
     );
   }
 
+  const versionId = entityVersionId ?? currentVersionId;
   const version = await safeDb((tx) =>
     tx.query.entityVersions.findFirst({
       where: {
-        id: { eq: currentVersionId },
+        id: { eq: versionId },
         entityId: { eq: entityId },
         workspaceId: { eq: workspaceId },
         deletedAt: { isNull: true },
@@ -147,7 +151,10 @@ export const resolveEntityVersionFile = async ({
     return Result.err(
       new HandlerError({
         status: 404,
-        message: "Current document version not found",
+        message:
+          entityVersionId === undefined
+            ? "Current document version not found"
+            : "The document version no longer exists",
       }),
     );
   }
@@ -177,7 +184,7 @@ export const resolveEntityVersionFile = async ({
   return Result.ok({
     entityId,
     workspaceId,
-    entityVersionId: currentVersionId,
+    entityVersionId: versionId,
     fileId: brandPersistedUserFileId(fileContent.id),
     fileName: fileContent.fileName,
     mimeType: fileContent.mimeType,

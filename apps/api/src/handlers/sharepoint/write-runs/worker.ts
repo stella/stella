@@ -24,12 +24,13 @@ import {
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
-import { pushCurrentVersion } from "@/api/handlers/sharepoint/sync/push-current-version";
+import { pushVersion } from "@/api/handlers/sharepoint/sync/push-current-version";
 import {
   type NewFileFolder,
   saveAsNewFile,
 } from "@/api/handlers/sharepoint/sync/save-as-new-file";
 import {
+  HEARTBEAT_INTERVAL_MS,
   RUN_TIMEOUT_MS,
   SHAREPOINT_WRITE_RUN_QUEUE_NAME,
   type SharepointWriteRunJobData,
@@ -44,6 +45,7 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import {
@@ -51,9 +53,11 @@ import {
   documentWriteRefusalHandlerError,
 } from "@/api/lib/entities/authorize-document-write";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
@@ -62,8 +66,8 @@ import { brandPersistedSharepointWriteRunId } from "@/api/lib/safe-id-boundaries
 
 /** Uploads mostly wait for SharePoint; each run holds one file in memory. */
 const WORKER_CONCURRENCY = 4;
-/** Room for the clocks of the API and the database to differ. */
-const CLOCK_TOLERANCE = sql`interval '1 minute'`;
+/** A document has one open push and one open save at most. */
+const OPEN_UPLOADS_MAX = 10;
 const ERROR_TEXT_MAX_CHARS = 1000;
 const INTERNAL_ERROR_STATUS = 500;
 
@@ -74,6 +78,11 @@ const SHAREPOINT_WRITE_RUN_PERMISSIONS = {
 
 const RUN_FAILED_SINK = failureSink({
   event: "sharepoint_write_run.failed",
+  expected: [],
+});
+
+const HEARTBEAT_FAILED_SINK = failureSink({
+  event: "sharepoint_write_run.heartbeat_failed",
   expected: [],
 });
 
@@ -111,6 +120,7 @@ const refusalColumns = (error: HandlerError) => ({
 
 type Run = {
   entityId: SafeId<"entity">;
+  entityVersionId: SafeId<"entityVersion">;
   kind: typeof sharepointWriteRuns.$inferSelect.kind;
   driveId: string | null;
   parentItemId: string | null;
@@ -119,25 +129,15 @@ type Run = {
   accessWarningConfirmed: boolean;
 };
 
-const CLAIM = {
-  claimed: "claimed",
-  /** An earlier delivery took the run and never ended it. */
-  interrupted: "interrupted",
-  /** The run has ended, or was deleted with its document. */
-  ended: "ended",
-} as const;
-
-type Claim =
-  | { type: typeof CLAIM.claimed; run: Run }
-  | { type: typeof CLAIM.interrupted }
-  | { type: typeof CLAIM.ended };
-
 /**
  * Takes a queued run once. A member who may no longer change the document has
- * it refused here, before anything is read or sent.
+ * it refused here, before anything is read or sent. Null when there is nothing
+ * to carry out: the run has ended, was deleted with its document, or an
+ * earlier delivery took it. That one may still be uploading, so only the
+ * sweep, which reads its heartbeat, says whether it lost its worker.
  */
-const claimRun = async (actor: SharepointWriteRunActor): Promise<Claim> =>
-  await actor.writeDb(async (tx): Promise<Claim> => {
+const claimRun = async (actor: SharepointWriteRunActor): Promise<Run | null> =>
+  await actor.writeDb(async (tx) => {
     const authorized = await hasCurrentActiveWorkspaceMemberPermission(
       memberAuthority(actor, tx),
     );
@@ -150,7 +150,7 @@ const claimRun = async (actor: SharepointWriteRunActor): Promise<Claim> =>
         ? {
             from: [SHAREPOINT_WRITE_RUN_STATUS.queued],
             to: SHAREPOINT_WRITE_RUN_STATUS.running,
-            set: { startedAt: now },
+            set: { startedAt: now, heartbeatAt: now },
           }
         : {
             from: [SHAREPOINT_WRITE_RUN_STATUS.queued],
@@ -165,12 +165,15 @@ const claimRun = async (actor: SharepointWriteRunActor): Promise<Claim> =>
             },
           },
       // audit: skip - bookkeeping on the run; nothing is read or sent yet
-      recordTransitionAuditEvent: () => undefined,
+      recordTransitionAuditEvent: async () => undefined,
     });
+    if (!authorized || moved.type !== "transitioned") {
+      return null;
+    }
     const rows = await tx
       .select({
-        status: sharepointWriteRuns.status,
         entityId: sharepointWriteRuns.entityId,
+        entityVersionId: sharepointWriteRuns.entityVersionId,
         kind: sharepointWriteRuns.kind,
         driveId: sharepointWriteRuns.driveId,
         parentItemId: sharepointWriteRuns.parentItemId,
@@ -186,16 +189,65 @@ const claimRun = async (actor: SharepointWriteRunActor): Promise<Claim> =>
         ),
       )
       .limit(1);
-    const row = rows.at(0);
-    if (row?.status !== SHAREPOINT_WRITE_RUN_STATUS.running) {
-      return { type: CLAIM.ended };
-    }
-    if (moved.type !== "transitioned") {
-      return { type: CLAIM.interrupted };
-    }
-    const { status: _status, ...run } = row;
-    return { type: CLAIM.claimed, run };
+    return rows.at(0) ?? panic("A claimed SharePoint write run has its row");
   });
+
+/** Renews the run's heartbeat; false once the run has ended. */
+const renewHeartbeat = async (
+  actor: SharepointWriteRunActor,
+): Promise<boolean> =>
+  await actor.writeDb(async (tx) => {
+    // audit: skip - bookkeeping on the run; the document is unchanged by it
+    const renewed = await tx
+      .update(sharepointWriteRuns)
+      .set({ heartbeatAt: sql`now()` })
+      .where(
+        and(
+          eq(sharepointWriteRuns.id, actor.runId),
+          eq(sharepointWriteRuns.workspaceId, actor.workspaceId),
+          eq(sharepointWriteRuns.status, SHAREPOINT_WRITE_RUN_STATUS.running),
+        ),
+      )
+      .returning({ id: sharepointWriteRuns.id });
+    return renewed.length > 0;
+  });
+
+type WithHeartbeatOptions<T> = {
+  actor: SharepointWriteRunActor;
+  signal: AbortSignal;
+  intervalMs: number;
+  /** Its signal also aborts once the sweep has ended the run. */
+  run: (signal: AbortSignal) => Promise<T>;
+};
+
+const withHeartbeat = async <T>({
+  actor,
+  signal,
+  intervalMs,
+  run,
+}: WithHeartbeatOptions<T>): Promise<T> => {
+  const ended = new AbortController();
+  const stop = startNonOverlappingInterval({
+    initialDelayMs: intervalMs,
+    intervalMs,
+    run: async () => {
+      if (!(await renewHeartbeat(actor))) {
+        ended.abort();
+      }
+    },
+    // The next renewal may land before the sweep takes the run for a lost one.
+    onError: (error) =>
+      observeFailure(error, {
+        sink: HEARTBEAT_FAILED_SINK,
+        ctx: { runId: actor.runId, workspaceId: actor.workspaceId },
+      }),
+  });
+  try {
+    return await run(AbortSignal.any([signal, ended.signal]));
+  } finally {
+    await stop();
+  }
+};
 
 /** The folder a `create` run names; the row's checks require one of the two. */
 const folderOf = ({
@@ -256,6 +308,7 @@ const carryOut = async ({
       workspaceId: null,
     }),
     entityId: run.entityId,
+    entityVersionId: run.entityVersionId,
     signal,
   };
   switch (run.kind) {
@@ -268,7 +321,7 @@ const carryOut = async ({
         accessWarningConfirmed: run.accessWarningConfirmed,
       });
     case SHAREPOINT_WRITE_RUN_KIND.update:
-      return await pushCurrentVersion({
+      return await pushVersion({
         ...shared,
         writer: {
           ...writer,
@@ -290,18 +343,21 @@ const carryOut = async ({
 };
 
 /**
- * Whether an upload this run opened still has no outcome: its attempt row
- * commits before the upload and settles after it.
+ * The document's uploads without an outcome, each named by its attempt and
+ * when that started: an attempt row commits before its upload and settles
+ * after it, and one that starts again gets a new time.
  */
-const hasOpenUpload = async (
+const openUploads = async (
   actor: SharepointWriteRunActor,
   entityId: SafeId<"entity">,
-): Promise<boolean> =>
+): Promise<string[]> =>
   await actor.writeDb(async (tx) => {
     const open = await tx
-      .select({ id: sharepointPushAttempts.id })
+      .select({
+        id: sharepointPushAttempts.id,
+        start: timestampCasToken(sharepointPushAttempts.updatedAt),
+      })
       .from(sharepointPushAttempts)
-      .innerJoin(sharepointWriteRuns, eq(sharepointWriteRuns.id, actor.runId))
       .leftJoin(
         sharepointFileLinks,
         eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
@@ -318,11 +374,10 @@ const hasOpenUpload = async (
             eq(sharepointPushAttempts.entityId, entityId),
             eq(sharepointFileLinks.entityId, entityId),
           ),
-          sql`${sharepointPushAttempts.updatedAt} + ${CLOCK_TOLERANCE} >= ${sharepointWriteRuns.startedAt}`,
         ),
       )
-      .limit(1);
-    return open.length > 0;
+      .limit(OPEN_UPLOADS_MAX);
+    return open.map(({ id, start }) => `${id}@${start}`);
   });
 
 type Ending =
@@ -360,7 +415,7 @@ const endRun = async (actor: SharepointWriteRunActor, ending: Ending) => {
           set: { finishedAt: new Date(), ...endingColumns(ending) },
         },
         // audit: skip - what the write did to the document is audited where it settles
-        recordTransitionAuditEvent: () => undefined,
+        recordTransitionAuditEvent: async () => undefined,
       }),
   );
 };
@@ -369,7 +424,10 @@ const endingOf = async (options: CarryOutOptions): Promise<Ending> => {
   const { actor, run } = options;
   const ctx = { runId: actor.runId, workspaceId: actor.workspaceId };
   const written = await Result.tryPromise({
-    try: async () => await carryOut(options),
+    try: async () => ({
+      openBefore: await openUploads(actor, run.entityId),
+      result: await carryOut(options),
+    }),
     catch: (cause) => cause,
   });
   if (Result.isError(written)) {
@@ -377,13 +435,14 @@ const endingOf = async (options: CarryOutOptions): Promise<Ending> => {
     observeFailure(written.error, { sink: RUN_FAILED_SINK, ctx });
     return { to: SHAREPOINT_WRITE_RUN_STATUS.unknown };
   }
-  if (Result.isOk(written.value)) {
+  const { openBefore, result } = written.value;
+  if (Result.isOk(result)) {
     return {
       to: SHAREPOINT_WRITE_RUN_STATUS.completed,
-      outcome: written.value.value,
+      outcome: result.value,
     };
   }
-  const { error } = written.value;
+  const { error } = result;
   const refusal = HandlerError.is(error)
     ? error
     : new HandlerError({
@@ -395,29 +454,35 @@ const endingOf = async (options: CarryOutOptions): Promise<Ending> => {
   if (refusal.status >= INTERNAL_ERROR_STATUS) {
     observeFailure(refusal, { sink: RUN_FAILED_SINK, ctx });
   }
-  return (await hasOpenUpload(actor, run.entityId))
+  // An upload that was open before this run is another write's.
+  const openAfter = await openUploads(actor, run.entityId);
+  return openAfter.some((upload) => !openBefore.includes(upload))
     ? { to: SHAREPOINT_WRITE_RUN_STATUS.unknown }
     : { to: SHAREPOINT_WRITE_RUN_STATUS.refused, error: refusal };
 };
 
-export const processSharepointWriteRun = async (
-  actor: SharepointWriteRunActor,
-  signal: AbortSignal,
-): Promise<void> => {
-  const claim = await claimRun(actor);
-  switch (claim.type) {
-    case CLAIM.ended:
-      return;
-    case CLAIM.interrupted:
-      await endRun(actor, { to: SHAREPOINT_WRITE_RUN_STATUS.unknown });
-      return;
-    case CLAIM.claimed:
-      break;
-    default:
-      claim satisfies never;
-      panic("Unhandled SharePoint write run claim");
+type ProcessSharepointWriteRunOptions = {
+  actor: SharepointWriteRunActor;
+  signal: AbortSignal;
+  heartbeatIntervalMs?: number;
+};
+
+export const processSharepointWriteRun = async ({
+  actor,
+  signal,
+  heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
+}: ProcessSharepointWriteRunOptions): Promise<void> => {
+  const run = await claimRun(actor);
+  if (run === null) {
+    return;
   }
-  await endRun(actor, await endingOf({ actor, run: claim.run, signal }));
+  await withHeartbeat({
+    actor,
+    signal,
+    intervalMs: heartbeatIntervalMs,
+    run: async (runSignal) =>
+      await endRun(actor, await endingOf({ actor, run, signal: runSignal })),
+  });
   // Whatever the ending, the link may have moved, and a refused push may have
   // made SharePoint's file the current version: open views read them again.
   for (const type of [
@@ -429,14 +494,47 @@ export const processSharepointWriteRun = async (
   }
 };
 
+type SharepointWriteRunJob = Parameters<typeof runBackgroundJob>[0]["job"];
+
+type ProcessSharepointWriteRunJobOptions = {
+  actor: SharepointWriteRunActor;
+  job: SharepointWriteRunJob;
+  admission?: Parameters<typeof runBackgroundJob>[0]["admission"];
+};
+
+/**
+ * Carries a run out in one of its organization's background slots. While none
+ * is free the job waits and the run stays `queued`.
+ */
+export const processSharepointWriteRunJob = async ({
+  actor,
+  job,
+  admission,
+}: ProcessSharepointWriteRunJobOptions): Promise<void> =>
+  await runBackgroundJob({
+    actionKind: "sharepoint-write.background",
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+    organizationStateDb: actor.writeDb,
+    job,
+    signal: new AbortController().signal,
+    // The run's time starts with its slot, not with its wait for one.
+    run: async (signal) =>
+      await processSharepointWriteRun({
+        actor,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(RUN_TIMEOUT_MS)]),
+      }),
+    ...(admission === undefined ? {} : { admission }),
+  });
+
 export const initSharepointWriteRunWorker = () => {
   const worker = new BullMqWorker<SharepointWriteRunJobData>(
     SHAREPOINT_WRITE_RUN_QUEUE_NAME,
-    async ({ data }) => {
-      await processSharepointWriteRun(
-        sharepointWriteRunActor(data),
-        AbortSignal.timeout(RUN_TIMEOUT_MS),
-      );
+    async (job) => {
+      await processSharepointWriteRunJob({
+        actor: sharepointWriteRunActor(job.data),
+        job,
+      });
     },
     {
       errorLog: { event: "sharepoint_write_run.worker_error" },

@@ -1224,7 +1224,7 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
-      "Close writes to SharePoint that lost their worker, and re-drive the ones no queued job owns anymore",
+      "Close writes to SharePoint that lost their worker, re-drive the ones no queued job owns anymore, and delete ended ones past their retention",
     id: "sharepoint.reconcileWriteRuns.fiveMinute",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },

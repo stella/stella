@@ -14,6 +14,7 @@ CREATE TABLE "sharepoint_write_runs" (
 	"organization_id" varchar(128) NOT NULL,
 	"workspace_id" uuid NOT NULL,
 	"entity_id" uuid NOT NULL,
+	"entity_version_id" uuid NOT NULL,
 	"kind" text NOT NULL,
 	"drive_id" text,
 	"parent_item_id" text,
@@ -29,13 +30,14 @@ CREATE TABLE "sharepoint_write_runs" (
 	"error_hint" varchar(1000),
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"started_at" timestamp with time zone,
+	"heartbeat_at" timestamp with time zone,
 	"finished_at" timestamp with time zone,
 	CONSTRAINT "sharepoint_write_runs_kind_check" CHECK ("kind" IN ('create', 'update')),
 	CONSTRAINT "sharepoint_write_runs_status_check" CHECK ("status" IN ('queued', 'running', 'completed', 'refused', 'unknown')),
 	CONSTRAINT "sharepoint_write_runs_outcome_check" CHECK ("outcome" IN ('created', 'pushed', 'in_sync', 'superseded')),
 	CONSTRAINT "sharepoint_write_runs_kind_fields_check" CHECK (("kind" = 'create' AND "drive_id" IS NOT NULL AND "file_name" IS NOT NULL) OR ("kind" = 'update' AND "drive_id" IS NULL AND "parent_item_id" IS NULL AND "sibling_item_id" IS NULL AND "file_name" IS NULL) OR ("kind" NOT IN ('create', 'update'))),
 	CONSTRAINT "sharepoint_write_runs_destination_check" CHECK ("kind" <> 'create' OR pg_catalog.num_nonnulls("parent_item_id", "sibling_item_id") = 1),
-	CONSTRAINT "sharepoint_write_runs_status_fields_check" CHECK (("status" = 'queued' AND "started_at" IS NULL AND "finished_at" IS NULL AND "outcome" IS NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" = 'running' AND "started_at" IS NOT NULL AND "finished_at" IS NULL AND "outcome" IS NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" = 'completed' AND "started_at" IS NOT NULL AND "finished_at" IS NOT NULL AND "outcome" IS NOT NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" = 'refused' AND "finished_at" IS NOT NULL AND "error_http_code" IS NOT NULL AND "error_message" IS NOT NULL AND "outcome" IS NULL) OR ("status" = 'unknown' AND "started_at" IS NOT NULL AND "finished_at" IS NOT NULL AND "outcome" IS NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" NOT IN ('queued', 'running', 'completed', 'refused', 'unknown')))
+	CONSTRAINT "sharepoint_write_runs_status_fields_check" CHECK (("status" = 'queued' AND "started_at" IS NULL AND "heartbeat_at" IS NULL AND "finished_at" IS NULL AND "outcome" IS NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" = 'running' AND "started_at" IS NOT NULL AND "heartbeat_at" IS NOT NULL AND "finished_at" IS NULL AND "outcome" IS NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" = 'completed' AND "started_at" IS NOT NULL AND "finished_at" IS NOT NULL AND "outcome" IS NOT NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" = 'refused' AND "finished_at" IS NOT NULL AND "error_http_code" IS NOT NULL AND "error_message" IS NOT NULL AND "outcome" IS NULL) OR ("status" = 'unknown' AND "started_at" IS NOT NULL AND "finished_at" IS NOT NULL AND "outcome" IS NULL AND "error_http_code" IS NULL AND "error_code" IS NULL AND "error_message" IS NULL AND "error_hint" IS NULL) OR ("status" NOT IN ('queued', 'running', 'completed', 'refused', 'unknown')))
 );--> statement-breakpoint
 ALTER TABLE "sharepoint_write_runs" ADD CONSTRAINT "sharepoint_write_runs_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "sharepoint_write_runs" ADD CONSTRAINT "sharepoint_write_runs_requested_by_user_id_fkey" FOREIGN KEY ("requested_by") REFERENCES "user"("id") ON DELETE SET NULL;--> statement-breakpoint
@@ -45,7 +47,8 @@ CREATE INDEX "sharepoint_write_runs_workspace_organization_idx" ON "sharepoint_w
 CREATE INDEX "sharepoint_write_runs_entity_workspace_idx" ON "sharepoint_write_runs" ("entity_id","workspace_id");--> statement-breakpoint
 CREATE INDEX "sharepoint_write_runs_requested_by_idx" ON "sharepoint_write_runs" ("requested_by");--> statement-breakpoint
 CREATE INDEX "sharepoint_write_runs_queued_idx" ON "sharepoint_write_runs" ("created_at","id") WHERE "status" = 'queued';--> statement-breakpoint
-CREATE INDEX "sharepoint_write_runs_running_idx" ON "sharepoint_write_runs" ("started_at","id") WHERE "status" = 'running';--> statement-breakpoint
+CREATE INDEX "sharepoint_write_runs_running_idx" ON "sharepoint_write_runs" ("heartbeat_at","id") WHERE "status" = 'running';--> statement-breakpoint
+CREATE INDEX "sharepoint_write_runs_finished_idx" ON "sharepoint_write_runs" ("finished_at","id") WHERE "finished_at" IS NOT NULL;--> statement-breakpoint
 ALTER TABLE "sharepoint_write_runs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "sharepoint_write_runs" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "sharepoint_write_runs" TO stella;--> statement-breakpoint

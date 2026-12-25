@@ -101,6 +101,7 @@ const mount = ({
   resolveRefusal = null,
   resolveResult = SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
   copyRefusal = null,
+  copyUnknown = false,
   writeGrant = true,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
   surface = SURFACE.dialog,
@@ -109,6 +110,8 @@ const mount = ({
   resolveRefusal?: { status: number; code: string } | null;
   resolveResult?: (typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT)[keyof typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT];
   copyRefusal?: { status: number; code: string } | null;
+  /** The copy's write ends without an answer. */
+  copyUnknown?: boolean;
   /** Whether the member's Microsoft grant writes files. */
   writeGrant?: boolean;
   /** Whether the organization asks who will read files from SharePoint. */
@@ -176,6 +179,9 @@ const mount = ({
               },
               { status: 409 },
             );
+          }
+          if (copyUnknown) {
+            return writeRuns.start({ status: "unknown" });
           }
           return copyRefusal === null
             ? writeRuns.start({
@@ -341,6 +347,28 @@ test("a copy SharePoint refuses leaves the decision recorded", async () => {
     RESOLVE_PATH,
     COPY_LINK_PATH,
   ]);
+});
+
+test("a copy whose write ended without an answer is reported as not confirmed", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount({ copyUnknown: true });
+
+    await tickCopyBeside();
+    fireEvent.click(screen.getByRole("button", { name: copy.keepBoth }));
+
+    await waitFor(() => expect(server.openChanges).toEqual([false]));
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      { type: "success", title: copy.keptBoth },
+      {
+        type: "warning",
+        title: messages.sharepoint.save.title,
+        description: messages.sharepoint.import.unconfirmed,
+      },
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
 });
 
 const COPY_BESIDE_BODY = {

@@ -553,6 +553,9 @@ export const clearLinkedAgentWrite = async ({
         itemId: link.itemId,
         bytes,
         ifMatch: link.remoteEtag,
+        // The version is stored only after the upload: a caller that leaves
+        // must not cut the two apart.
+        signal: null,
       });
       if (Result.isError(written)) {
         const failure = written.error;

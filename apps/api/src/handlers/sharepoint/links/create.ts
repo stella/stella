@@ -101,7 +101,7 @@ const config = {
     "Start saving a document that has no SharePoint file as a new file in a " +
     "SharePoint or OneDrive folder, with the caller's own Microsoft account, " +
     "which must have granted file write access, and keep the document up to " +
-    "date with it. The file holds the document's current version. A folder " +
+    "date with it. The file holds the version that is current at this call. A folder " +
     "that already holds the name is refused and nothing is replaced. The save " +
     "runs in the background: poll sharepoint.write-runs.get with the returned " +
     "run id until it ends. Refused while the matter is archived. When the " +
@@ -199,13 +199,14 @@ const createSharepointLink = createSafeHandler(
       );
     }
     const organizationId = session.activeOrganizationId;
-    yield* Result.await(
+    const { file } = yield* Result.await(
       readUnsavedDocument({
         safeDb,
         organizationId,
         workspaceId,
         userId: user.id,
         entityId,
+        version: { type: "current" },
         fileName: name.name,
         accessWarningConfirmed: confirmAccessWarning === true,
       }),
@@ -219,6 +220,7 @@ const createSharepointLink = createSafeHandler(
       workspaceId,
       userId: user.id,
       entityId,
+      entityVersionId: file.entityVersionId,
       write: {
         kind: SHAREPOINT_WRITE_RUN_KIND.create,
         fileName: name.name,
