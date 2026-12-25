@@ -45,6 +45,7 @@ type PendingRefresh = {
 const placeRefreshes = (
   queryClient: QueryClient,
   refresh: PendingRefresh,
+  reportMissingOwner: () => void,
 ): PendingRefresh[] => {
   const { queryKey, prepare, context } = refresh;
   if (context.query !== undefined) {
@@ -55,13 +56,7 @@ const placeRefreshes = (
     .findAll({ queryKey, exact: context.match === "exact" })
     .filter(isIdentityOwnedResourceQuery);
   if (owned.length > 0 && context.owner === undefined) {
-    getAnalytics().captureError(
-      new Error("A live refresh named owned queries without their owner"),
-      {
-        fingerprintKey: "realtime-refresh:owner-missing",
-        scope: { type: "handler", handlerId: "realtime-refresh" },
-      },
-    );
+    reportMissingOwner();
   }
   return [
     refresh,
@@ -71,6 +66,24 @@ const placeRefreshes = (
       context: { owner: context.owner, match: "exact" as const, query },
     })),
   ];
+};
+
+/** One report for a scheduler: a caller without an owner repeats at every event. */
+const createMissingOwnerReport = () => {
+  let reported = false;
+  return () => {
+    if (reported) {
+      return;
+    }
+    reported = true;
+    getAnalytics().captureError(
+      new Error("A live refresh named owned queries without their owner"),
+      {
+        fingerprintKey: "realtime-refresh:owner-missing",
+        scope: { type: "handler", handlerId: "realtime-refresh" },
+      },
+    );
+  };
 };
 
 /** Single-flight refreshes retain the subscription and Query that queued them. */
@@ -222,6 +235,7 @@ export const createRealtimeRefreshScheduler = (
       }
     }
   });
+  const reportMissingOwner = createMissingOwnerReport();
   const request = (refresh: PendingRefresh) => {
     if (!isCurrent(refresh)) {
       return;
@@ -240,21 +254,21 @@ export const createRealtimeRefreshScheduler = (
   };
   return {
     refresh: (queryKey, prepare, context = {}) => {
-      for (const refresh of placeRefreshes(queryClient, {
-        queryKey,
-        prepare,
-        context: { ...context },
-      })) {
+      for (const refresh of placeRefreshes(
+        queryClient,
+        { queryKey, prepare, context: { ...context } },
+        reportMissingOwner,
+      )) {
         request(refresh);
       }
     },
     invalidateImmediately: async (queryKey, context = {}) => {
       await Promise.all(
-        placeRefreshes(queryClient, {
-          queryKey,
-          context: { ...context },
-          prepare: undefined,
-        }).map(async (refresh) => await invalidate(refresh, true)),
+        placeRefreshes(
+          queryClient,
+          { queryKey, context: { ...context }, prepare: undefined },
+          reportMissingOwner,
+        ).map(async (refresh) => await invalidate(refresh, true)),
       );
     },
   };
