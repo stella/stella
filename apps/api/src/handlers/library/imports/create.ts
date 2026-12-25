@@ -786,14 +786,12 @@ const addFilesToEdition = async (
       stored.value.flatMap((part) => part.stored.intentIds),
     );
     if (
-      Result.isOk(assembled) &&
-      assembled.value.parseStatus === "ready" &&
-      (await isLibraryRevisionSuperseded({
+      await isLibraryRevisionSuperseded({
         tx,
         organizationId,
         editionId,
         replacesRevisionId: activeRevisionId,
-      }))
+      })
     ) {
       return "superseded" as const;
     }
