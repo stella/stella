@@ -23,7 +23,6 @@ import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
-  MCP_CONNECTION_WRITE_POLICY,
   MCP_RESPONSE_DISPOSITION,
   mcpConnectorAuthorizationReviews,
   mcpConnectors,
@@ -48,7 +47,6 @@ import {
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
 } from "@/api/lib/mcp-upstream/authorization-review";
-import type { REMOVED_MCP_CONNECTION_FIELDS } from "@/api/lib/mcp-upstream/connection-removal";
 import { openConnectorClient } from "@/api/lib/mcp-upstream/connector-client";
 import type { ConnectorEndpoint } from "@/api/lib/mcp-upstream/connector-client";
 import {
@@ -602,88 +600,6 @@ export const loadConnectableMcpConnectorsForUser = async ({
         ? { type: "complete" }
         : { type: "more-available", afterSlug: page.nextCursor },
   }));
-};
-
-/** The credentials a removed connection held (`removeMcpConnections`). */
-export type DeletedMcpConnectionCredentials = Pick<
-  RawConnectionRow,
-  keyof typeof REMOVED_MCP_CONNECTION_FIELDS
->;
-
-/**
- * A deleted connection's credentials joined with its connector's current
- * authorization metadata (organization-level, untouched by a user's own
- * reconnect), in the form revocation takes; null when it cannot be revoked.
- */
-export const revocableMcpConnectionFromDeleted = async ({
-  deleted,
-  organizationId,
-  safeDb,
-}: {
-  deleted: DeletedMcpConnectionCredentials;
-  organizationId: SafeId<"organization">;
-  safeDb: SafeDb;
-}) => {
-  const connectorResult = await safeDb((tx) =>
-    tx
-      .select({
-        slug: mcpConnectors.slug,
-        displayName: mcpConnectors.displayName,
-        description: mcpConnectors.description,
-        url: mcpConnectors.url,
-        authType: mcpConnectors.authType,
-        allowedTools: mcpConnectors.allowedTools,
-        oauthConnectorIssuer: mcpConnectors.oauthIssuer,
-        oauthConnectorConfirmedEndpointOrigins:
-          mcpConnectors.oauthConfirmedEndpointOrigins,
-        oauthReviewApprovedIssuer:
-          mcpConnectorAuthorizationReviews.approvedIssuer,
-        oauthReviewApprovedEndpointOrigins:
-          mcpConnectorAuthorizationReviews.approvedEndpointOrigins,
-        oauthClientId: mcpOAuthClients.clientId,
-        oauthClientSecretEncrypted: mcpOAuthClients.clientSecretEncrypted,
-        oauthClientSecretIv: mcpOAuthClients.clientSecretIv,
-      })
-      .from(mcpConnectors)
-      .leftJoin(
-        mcpConnectorAuthorizationReviews,
-        and(
-          eq(mcpConnectorAuthorizationReviews.connectorId, mcpConnectors.id),
-          eq(mcpConnectorAuthorizationReviews.organizationId, organizationId),
-        ),
-      )
-      .leftJoin(
-        mcpOAuthClients,
-        and(
-          eq(mcpOAuthClients.connectorId, mcpConnectors.id),
-          eq(mcpOAuthClients.organizationId, organizationId),
-          deleted.oauthAuthorizationServerUrl === null
-            ? isNull(mcpOAuthClients.authorizationServerUrl)
-            : eq(
-                mcpOAuthClients.authorizationServerUrl,
-                deleted.oauthAuthorizationServerUrl,
-              ),
-        ),
-      )
-      .where(eq(mcpConnectors.id, deleted.connectorId))
-      .limit(1),
-  );
-  return connectorResult.map((rows): LoadedMcpConnection | null => {
-    const connector = rows.at(0);
-    if (
-      connector === undefined ||
-      deleted.responseDisposition !== MCP_RESPONSE_DISPOSITION.normal
-    ) {
-      return null;
-    }
-    const normalized = normalizeMcpConnectionRow({
-      ...connector,
-      ...deleted,
-      responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
-      writePolicy: MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
-    });
-    return normalized.type === "loaded" ? normalized.connection : null;
-  });
 };
 
 type NormalizeConnectionRowsOptions = {

@@ -1,32 +1,25 @@
 import { panic } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/root";
-import { MCP_RESPONSE_DISPOSITION, mcpUserConnections } from "@/api/db/schema";
+import {
+  MCP_RESPONSE_DISPOSITION,
+  mcpConnectorAuthorizationReviews,
+  mcpConnectors,
+  mcpOAuthClients,
+  mcpUserConnections,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   limitTokenRevocations,
   OWED_WORK_FIRST_TRY,
-  oweWork,
+  type OwedWorkInput,
+  type OwedWorkPayload,
+  oweWorkRows,
 } from "@/api/lib/idempotency/owed-work";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
-/** The columns a removal returns, so exactly the tokens it removed are revoked. */
-export const REMOVED_MCP_CONNECTION_FIELDS = {
-  responseDisposition: mcpUserConnections.responseDisposition,
-  userConnectionId: mcpUserConnections.id,
-  connectorId: mcpUserConnections.connectorId,
-  accessTokenEncrypted: mcpUserConnections.accessTokenEncrypted,
-  accessTokenIv: mcpUserConnections.accessTokenIv,
-  refreshTokenEncrypted: mcpUserConnections.refreshTokenEncrypted,
-  refreshTokenIv: mcpUserConnections.refreshTokenIv,
-  staticTokenEncrypted: mcpUserConnections.staticTokenEncrypted,
-  staticTokenIv: mcpUserConnections.staticTokenIv,
-  expiresAt: mcpUserConnections.expiresAt,
-  oauthResourceUrl: mcpUserConnections.resourceUrl,
-  oauthAuthorizationServerUrl: mcpUserConnections.authorizationServerUrl,
-} as const;
-
-export type McpConnectionRemoval =
+type McpConnectionRemoval =
   /** A person disconnects one tool. */
   | {
       scope: "connection";
@@ -41,31 +34,173 @@ export type McpConnectionRemoval =
       userId: SafeId<"user">;
     }
   /** A person's account is deleted. */
-  | { scope: "account"; userId: SafeId<"user"> };
+  | { scope: "account"; userId: SafeId<"user"> }
+  /** An organization removes a connector. */
+  | {
+      scope: "connector";
+      connectorId: SafeId<"mcpConnector">;
+      organizationId: SafeId<"organization">;
+    };
 
 const removedConnections = (removal: McpConnectionRemoval) => {
-  const own = eq(mcpUserConnections.userId, removal.userId);
   switch (removal.scope) {
     case "connection":
       return and(
-        own,
+        eq(mcpUserConnections.userId, removal.userId),
         eq(mcpUserConnections.organizationId, removal.organizationId),
         eq(mcpUserConnections.id, removal.connectionId),
       );
     case "member":
       return and(
-        own,
+        eq(mcpUserConnections.userId, removal.userId),
         eq(mcpUserConnections.organizationId, removal.organizationId),
       );
     case "account":
-      return own;
+      return eq(mcpUserConnections.userId, removal.userId);
+    case "connector":
+      return and(
+        eq(mcpUserConnections.connectorId, removal.connectorId),
+        eq(mcpUserConnections.organizationId, removal.organizationId),
+      );
     default:
       removal satisfies never;
       return panic("Unhandled connection removal");
   }
 };
 
+type RemovedRow = Pick<
+  typeof mcpUserConnections.$inferSelect,
+  | "accessTokenEncrypted"
+  | "accessTokenIv"
+  | "authorizationServerUrl"
+  | "connectorId"
+  | "id"
+  | "organizationId"
+  | "refreshTokenEncrypted"
+  | "refreshTokenIv"
+  | "responseDisposition"
+  | "userId"
+>;
+
+const unique = <T>(values: readonly T[]) => [...new Set(values)];
+
+const authorizationKey = (
+  row: Pick<RemovedRow, "connectorId" | "organizationId">,
+  authorizationServerUrl: string | null,
+) =>
+  JSON.stringify([row.organizationId, row.connectorId, authorizationServerUrl]);
+
+/** What the removed connections' providers accepted, as it stands now. */
+const readAuthorizations = async (
+  tx: Pick<Transaction, "select">,
+  removed: readonly RemovedRow[],
+) => {
+  const connectorIds = unique(removed.map(({ connectorId }) => connectorId));
+  const organizationIds = unique(removed.map((row) => row.organizationId));
+  const connectors = await tx
+    .select({
+      id: mcpConnectors.id,
+      url: mcpConnectors.url,
+      authType: mcpConnectors.authType,
+      issuer: mcpConnectors.oauthIssuer,
+      confirmedEndpointOrigins: mcpConnectors.oauthConfirmedEndpointOrigins,
+    })
+    .from(mcpConnectors)
+    .where(inArray(mcpConnectors.id, connectorIds));
+  const reviews = await tx
+    .select({
+      connectorId: mcpConnectorAuthorizationReviews.connectorId,
+      organizationId: mcpConnectorAuthorizationReviews.organizationId,
+      approvedIssuer: mcpConnectorAuthorizationReviews.approvedIssuer,
+      approvedEndpointOrigins:
+        mcpConnectorAuthorizationReviews.approvedEndpointOrigins,
+    })
+    .from(mcpConnectorAuthorizationReviews)
+    .where(
+      and(
+        inArray(
+          mcpConnectorAuthorizationReviews.organizationId,
+          organizationIds,
+        ),
+        inArray(mcpConnectorAuthorizationReviews.connectorId, connectorIds),
+      ),
+    );
+  // A client belongs to one authorization server, so that is part of its key.
+  const clients = await tx
+    .select({
+      connectorId: mcpOAuthClients.connectorId,
+      organizationId: mcpOAuthClients.organizationId,
+      authorizationServerUrl: mcpOAuthClients.authorizationServerUrl,
+      clientId: mcpOAuthClients.clientId,
+      clientSecretEncrypted: mcpOAuthClients.clientSecretEncrypted,
+      clientSecretIv: mcpOAuthClients.clientSecretIv,
+    })
+    .from(mcpOAuthClients)
+    .where(
+      and(
+        inArray(mcpOAuthClients.organizationId, organizationIds),
+        inArray(mcpOAuthClients.connectorId, connectorIds),
+      ),
+    );
+  return {
+    connectors: new Map(connectors.map((row) => [row.id, row])),
+    reviews: new Map(reviews.map((row) => [authorizationKey(row, null), row])),
+    clients: new Map(
+      clients.map((row) => [
+        authorizationKey(row, row.authorizationServerUrl),
+        row,
+      ]),
+    ),
+  };
+};
+
+type Authorizations = Awaited<ReturnType<typeof readAuthorizations>>;
+
+export type TokenRevocation = OwedWorkPayload<"mcp_token_revocation">;
+
 const toText = (bytes: Buffer | null) => bytes?.toString("base64") ?? null;
+
+/** What a provider needs to take the tokens back; null when it holds none. */
+const tokenRevocation = (
+  row: RemovedRow,
+  { connectors, reviews, clients }: Authorizations,
+): TokenRevocation | null => {
+  const accessTokenEncrypted = toText(row.accessTokenEncrypted);
+  const accessTokenIv = toText(row.accessTokenIv);
+  const connector = connectors.get(row.connectorId);
+  const review = reviews.get(authorizationKey(row, null));
+  const client = clients.get(authorizationKey(row, row.authorizationServerUrl));
+  if (
+    row.responseDisposition !== MCP_RESPONSE_DISPOSITION.normal ||
+    connector?.authType !== "oauth2" ||
+    accessTokenEncrypted === null ||
+    accessTokenIv === null ||
+    row.authorizationServerUrl === null ||
+    client === undefined
+  ) {
+    return null;
+  }
+  return {
+    userId: brandPersistedUserId(row.userId),
+    connectionId: row.id,
+    connectorId: row.connectorId,
+    accessTokenEncrypted,
+    accessTokenIv,
+    refreshTokenEncrypted: toText(row.refreshTokenEncrypted),
+    refreshTokenIv: toText(row.refreshTokenIv),
+    authorization: {
+      connectorUrl: connector.url,
+      authorizationServerUrl: row.authorizationServerUrl,
+      connectorIssuer: connector.issuer,
+      connectorConfirmedEndpointOrigins: connector.confirmedEndpointOrigins,
+      reviewApprovedIssuer: review?.approvedIssuer ?? null,
+      reviewApprovedEndpointOrigins: review?.approvedEndpointOrigins ?? null,
+      clientId: client.clientId,
+      clientSecretEncrypted: toText(client.clientSecretEncrypted),
+      clientSecretIv: toText(client.clientSecretIv),
+    },
+  };
+};
 
 type RemovedMcpConnection = {
   connectionId: SafeId<"mcpUserConnection">;
@@ -75,67 +210,85 @@ type RemovedMcpConnection = {
 };
 
 /**
- * Removes a person's connections and records their tokens, still encrypted,
- * for revocation (`tokenRevocationWork`). A disconnect starts that work itself
+ * Removes connections and records their tokens, still encrypted, for
+ * revocation (`tokenRevocationWork`). A disconnect starts that work itself
  * after its commit. Otherwise the next `owedWork.run` does, and the tokens,
  * with those already waiting, are kept for a limited time.
  */
 export const removeMcpConnections = async (
-  tx: Pick<Transaction, "delete" | "insert" | "update">,
+  tx: Pick<Transaction, "delete" | "insert" | "select" | "update">,
   removal: McpConnectionRemoval,
 ): Promise<RemovedMcpConnection[]> => {
-  // audit: skip - the caller audits the disconnect, the departure or the account's deletion.
+  const removed: RemovedMcpConnection[] = [];
+  const owed: OwedWorkInput[] = [];
+  // audit: skip - the caller audits the disconnect, the departure or the removal.
   const rows = await tx
     .delete(mcpUserConnections)
     .where(removedConnections(removal))
     .returning({
-      ...REMOVED_MCP_CONNECTION_FIELDS,
+      id: mcpUserConnections.id,
+      connectorId: mcpUserConnections.connectorId,
       organizationId: mcpUserConnections.organizationId,
+      userId: mcpUserConnections.userId,
+      responseDisposition: mcpUserConnections.responseDisposition,
+      accessTokenEncrypted: mcpUserConnections.accessTokenEncrypted,
+      accessTokenIv: mcpUserConnections.accessTokenIv,
+      refreshTokenEncrypted: mcpUserConnections.refreshTokenEncrypted,
+      refreshTokenIv: mcpUserConnections.refreshTokenIv,
+      authorizationServerUrl: mcpUserConnections.authorizationServerUrl,
     });
-  const removed: RemovedMcpConnection[] = [];
-  for (const row of rows) {
-    const { userConnectionId: connectionId, connectorId } = row;
-    const revocable =
-      row.responseDisposition === MCP_RESPONSE_DISPOSITION.normal &&
-      row.accessTokenEncrypted !== null;
-    removed.push({
-      connectionId,
-      connectorId,
-      revocation: revocable ? "owed" : "none",
-    });
-    if (!revocable) {
-      continue;
+  if (rows.length > 0) {
+    const authorizations = await readAuthorizations(tx, rows);
+    for (const row of rows) {
+      const payload = tokenRevocation(row, authorizations);
+      removed.push({
+        connectionId: row.id,
+        connectorId: row.connectorId,
+        revocation: payload === null ? "none" : "owed",
+      });
+      if (payload !== null) {
+        owed.push({
+          kind: "mcp_token_revocation",
+          sourceId: row.id,
+          organizationId: row.organizationId,
+          payload,
+        });
+      }
     }
-    // db-await-in-loop: one row for each of a person's few connections
-    await oweWork(
-      tx,
-      {
-        kind: "mcp_token_revocation",
-        sourceId: connectionId,
-        organizationId: row.organizationId,
-        payload: {
-          userId: removal.userId,
-          connectionId,
-          connectorId,
-          accessTokenEncrypted: toText(row.accessTokenEncrypted),
-          accessTokenIv: toText(row.accessTokenIv),
-          refreshTokenEncrypted: toText(row.refreshTokenEncrypted),
-          refreshTokenIv: toText(row.refreshTokenIv),
-          resourceUrl: row.oauthResourceUrl,
-          authorizationServerUrl: row.oauthAuthorizationServerUrl,
-        },
-      },
-      removal.scope === "connection"
-        ? OWED_WORK_FIRST_TRY.caller
-        : OWED_WORK_FIRST_TRY.task,
-    );
   }
-  if (removal.scope !== "connection") {
-    await limitTokenRevocations(tx, {
-      userId: removal.userId,
-      organizationId:
-        removal.scope === "member" ? removal.organizationId : null,
-    });
+  await oweWorkRows(
+    tx,
+    owed,
+    removal.scope === "connection"
+      ? OWED_WORK_FIRST_TRY.caller
+      : OWED_WORK_FIRST_TRY.task,
+  );
+  switch (removal.scope) {
+    case "connection":
+      break;
+    case "account":
+      await limitTokenRevocations(tx, {
+        by: "account",
+        userId: removal.userId,
+      });
+      break;
+    case "member":
+      await limitTokenRevocations(tx, {
+        by: "member",
+        userId: removal.userId,
+        organizationId: removal.organizationId,
+      });
+      break;
+    case "connector":
+      await limitTokenRevocations(tx, {
+        by: "connector",
+        connectorId: removal.connectorId,
+        organizationId: removal.organizationId,
+      });
+      break;
+    default:
+      removal satisfies never;
+      return panic("Unhandled connection removal");
   }
   return removed;
 };

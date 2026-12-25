@@ -14,6 +14,9 @@ import {
   entityVersions,
   folioCollabRoomTokens,
   legalHolds,
+  mcpConnectorAuthorizationReviews,
+  mcpConnectors,
+  mcpOAuthClients,
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
@@ -55,8 +58,12 @@ const tables = [
   desktopRunners,
   // The signing sessions a legal hold retains stay.
   legalHolds,
-  // A removed connection leaves its tokens for revocation.
+  // A removed connection leaves its tokens for revocation, with what its
+  // provider needs to take them back.
   owedWork,
+  mcpConnectors,
+  mcpConnectorAuthorizationReviews,
+  mcpOAuthClients,
   workspaces,
   workspaceMembers,
   member,
@@ -247,6 +254,23 @@ if (!databaseUrl || !enabled) {
                 workspaceId: scope.workspaceId,
                 userId: scope.userId,
               });
+              await tx.insert(mcpConnectors).values({
+                id: connectorId,
+                slug: `registry-${connectorId}`,
+                organizationId: scope.organizationId,
+                displayName: "Registry",
+                description: "",
+                url: "https://mcp.example.test",
+                authType: "oauth2",
+              });
+              await tx.insert(mcpOAuthClients).values({
+                id: createSafeId<"mcpOAuthClient">(),
+                organizationId: scope.organizationId,
+                connectorId,
+                authorizationServerUrl: "https://auth.example.test",
+                clientId: "client",
+                registrationResponse: {},
+              });
               await tx.insert(mcpUserConnections).values({
                 id: createSafeId<"mcpUserConnection">(),
                 organizationId: scope.organizationId,
@@ -255,6 +279,7 @@ if (!databaseUrl || !enabled) {
                 status: "connected",
                 accessTokenEncrypted: Buffer.from([1]),
                 accessTokenIv: Buffer.from([2]),
+                authorizationServerUrl: "https://auth.example.test",
               });
               await tx.insert(mcpOAuthState).values({
                 state: Bun.randomUUIDv7(),

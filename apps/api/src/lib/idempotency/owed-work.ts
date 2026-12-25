@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -32,7 +32,7 @@ const RETRY_MAX_MINUTES = 6 * 60;
 /** Claims of one row before it is dropped, claims whose process ended included. */
 export const OWED_WORK_MAX_ATTEMPTS = 8;
 
-const encryptedSchema = v.nullable(v.pipe(v.string(), v.base64()));
+const encryptedSchema = v.pipe(v.string(), v.base64());
 
 /** What each kind needs to do its work later, ids rather than content. */
 const OWED_WORK_PAYLOADS = {
@@ -51,18 +51,30 @@ const OWED_WORK_PAYLOADS = {
     commentId: resourceIdSchema("legalListItemComment"),
     workspaceId: resourceIdSchema("workspace"),
   }),
-  /** Still encrypted, as the removed connection stored them. */
+  /**
+   * The tokens still encrypted, as the removed connection stored them, with
+   * the authorization as it stood then: the connector may be gone since.
+   */
   mcp_token_revocation: v.strictObject({
     userId: resourceIdSchema("user"),
     connectionId: resourceIdSchema("mcpUserConnection"),
     connectorId: resourceIdSchema("mcpConnector"),
     accessTokenEncrypted: encryptedSchema,
     accessTokenIv: encryptedSchema,
-    refreshTokenEncrypted: encryptedSchema,
-    refreshTokenIv: encryptedSchema,
-    resourceUrl: v.nullable(v.string()),
-    authorizationServerUrl: v.nullable(v.string()),
-    /** Set once the person left or was deleted: the row is removed then, tried or not. */
+    refreshTokenEncrypted: v.nullable(encryptedSchema),
+    refreshTokenIv: v.nullable(encryptedSchema),
+    authorization: v.strictObject({
+      connectorUrl: v.string(),
+      authorizationServerUrl: v.string(),
+      connectorIssuer: v.nullable(v.string()),
+      connectorConfirmedEndpointOrigins: v.nullable(v.array(v.string())),
+      reviewApprovedIssuer: v.nullable(v.string()),
+      reviewApprovedEndpointOrigins: v.nullable(v.array(v.string())),
+      clientId: v.string(),
+      clientSecretEncrypted: v.nullable(encryptedSchema),
+      clientSecretIv: v.nullable(encryptedSchema),
+    }),
+    /** Set once the person or the connector is gone: the row is removed then, tried or not. */
     keepUntil: v.optional(v.string()),
   }),
   task_assigned: v.strictObject({
@@ -79,7 +91,7 @@ export type OwedWorkPayload<K extends OwedWorkKind> = v.InferOutput<
   Payloads[K]
 >;
 
-type OwedWorkInput = {
+export type OwedWorkInput = {
   [K in OwedWorkKind]: {
     kind: K;
     /** The row the work follows; a kind owes one piece of work per source. */
@@ -94,23 +106,38 @@ export const OWED_WORK_FIRST_TRY = { caller: "caller", task: "task" } as const;
 type OwedWorkFirstTry =
   (typeof OWED_WORK_FIRST_TRY)[keyof typeof OWED_WORK_FIRST_TRY];
 
+/** Rows per insert, far below the parameters one statement may carry. */
+const OWED_WORK_INSERT_BATCH = 500;
+
+/** Records many pieces of work in the transaction that causes them. */
+export const oweWorkRows = async (
+  tx: Pick<Transaction, "insert">,
+  rows: readonly OwedWorkInput[],
+  firstTry: OwedWorkFirstTry,
+): Promise<void> => {
+  const runAt =
+    firstTry === OWED_WORK_FIRST_TRY.task
+      ? sql`now()`
+      : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`;
+  for (let at = 0; at < rows.length; at += OWED_WORK_INSERT_BATCH) {
+    // audit: skip - internal coordination; the write that owes the work is audited.
+    // db-await-in-loop: one insert per batch of rows
+    await tx
+      .insert(owedWork)
+      .values(
+        rows
+          .slice(at, at + OWED_WORK_INSERT_BATCH)
+          .map((row) => ({ ...row, runAt })),
+      );
+  }
+};
+
 /** Records the work in the transaction that causes it. */
 export const oweWork = async (
   tx: Pick<Transaction, "insert">,
-  { kind, sourceId, organizationId, payload }: OwedWorkInput,
-  firstTry: OwedWorkFirstTry = OWED_WORK_FIRST_TRY.caller,
+  work: OwedWorkInput,
 ): Promise<void> => {
-  // audit: skip - internal coordination; the write that owes the work is audited.
-  await tx.insert(owedWork).values({
-    kind,
-    sourceId,
-    organizationId,
-    payload,
-    runAt:
-      firstTry === OWED_WORK_FIRST_TRY.task
-        ? sql`now()`
-        : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`,
-  });
+  await oweWorkRows(tx, [work], OWED_WORK_FIRST_TRY.caller);
 };
 
 type OwedWorkRow = typeof owedWork.$inferSelect;
@@ -312,35 +339,59 @@ export const startOwedWork = (work: OwedWork, key: OwedWorkKey): void => {
   });
 };
 
-/** How long a row keeps the tokens of a person who is gone at most. */
-const DEPARTED_PERSON_TOKENS_HOURS = 24;
+/** How long a row keeps the tokens a person or a connector left, at most. */
+const LEFT_TOKENS_HOURS = 24;
 
-type LimitTokenRevocationsOptions = {
-  userId: SafeId<"user">;
-  /** Null for every organization, when the account is deleted. */
-  organizationId: SafeId<"organization"> | null;
+type TokenRevocationsLeft =
+  | { by: "account"; userId: SafeId<"user"> }
+  | {
+      by: "member";
+      userId: SafeId<"user">;
+      organizationId: SafeId<"organization">;
+    }
+  | {
+      by: "connector";
+      connectorId: SafeId<"mcpConnector">;
+      organizationId: SafeId<"organization">;
+    };
+
+const revocationsLeft = (left: TokenRevocationsLeft) => {
+  switch (left.by) {
+    case "account":
+      return sql`${owedWork.payload} ->> 'userId' = ${left.userId}`;
+    case "member":
+      return and(
+        eq(owedWork.organizationId, left.organizationId),
+        sql`${owedWork.payload} ->> 'userId' = ${left.userId}`,
+      );
+    case "connector":
+      return and(
+        eq(owedWork.organizationId, left.organizationId),
+        sql`${owedWork.payload} ->> 'connectorId' = ${left.connectorId}`,
+      );
+    default:
+      left satisfies never;
+      return panic("Unhandled source of token revocations");
+  }
 };
 
-/** Gives the token revocations a person leaves behind a last moment. */
+/** Gives the token revocations left behind a last moment. */
 export const limitTokenRevocations = async (
   tx: Pick<Transaction, "update">,
-  { userId, organizationId }: LimitTokenRevocationsOptions,
+  left: TokenRevocationsLeft,
 ): Promise<void> => {
-  // audit: skip - internal coordination; the departure or the account's deletion is audited.
+  // audit: skip - internal coordination; what left the tokens behind is audited.
   await tx
     .update(owedWork)
     .set({
-      payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${DEPARTED_PERSON_TOKENS_HOURS}::int))`,
+      payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int))`,
     })
     .where(
       and(
         eq(owedWork.kind, "mcp_token_revocation"),
-        sql`${owedWork.payload} ->> 'userId' = ${userId}`,
-        // The first limit stands when the person's account is deleted later.
+        revocationsLeft(left),
+        // The first limit stands when more is removed later.
         sql`${owedWork.payload} ->> 'keepUntil' IS NULL`,
-        organizationId === null
-          ? undefined
-          : eq(owedWork.organizationId, organizationId),
       ),
     );
 };

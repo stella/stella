@@ -20,6 +20,7 @@ import {
   legalListItems,
   legalLists,
   mcpConnectors,
+  mcpOAuthClients,
   mcpUserConnections,
   notifications,
   owedWork,
@@ -46,11 +47,13 @@ import {
   runOwedWork,
 } from "@/api/lib/idempotency/owed-work";
 import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
-import type { DeletedMcpConnectionCredentials } from "@/api/lib/mcp-upstream/connections";
-import type { McpTokenRevocationOutcome } from "@/api/lib/mcp-upstream/revocation";
+import type {
+  McpTokenRevocationOutcome,
+  RevocableMcpConnection,
+} from "@/api/lib/mcp-upstream/revocation";
 import { createTokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
 import { logger } from "@/api/lib/observability/logger";
-import { createRootSafeDb, createRootScopedDb } from "@/api/lib/root-scoped-db";
+import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   createOwedWorkTask,
@@ -70,6 +73,7 @@ import {
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { tokenRevocationFixture } from "@/api/tests/helpers/token-revocation";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -459,9 +463,8 @@ test("a removed connection's tokens are revoked later, until the provider agrees
     accessTokenIv: Buffer.from([1, 2, 3]),
     refreshTokenEncrypted: Buffer.from([254, 7]),
     refreshTokenIv: Buffer.from([4, 5, 6]),
-    oauthResourceUrl: "https://mcp.example.test",
-    oauthAuthorizationServerUrl: "https://auth.example.test",
   };
+  const authorizationServerUrl = "https://auth.example.test";
   await testDb.insert(mcpConnectors).values({
     id: connectorId,
     slug: `removed-${connectorId}`,
@@ -471,44 +474,36 @@ test("a removed connection's tokens are revoked later, until the provider agrees
     url: "https://mcp.example.test",
     authType: "oauth2",
   });
+  await testDb.insert(mcpOAuthClients).values({
+    id: createSafeId<"mcpOAuthClient">(),
+    organizationId: ids.orgA,
+    connectorId,
+    authorizationServerUrl,
+    clientId: "client",
+    clientSecretEncrypted: Buffer.from([9, 8]),
+    clientSecretIv: Buffer.from([7]),
+    registrationResponse: {},
+  });
   await testDb.insert(mcpUserConnections).values({
     id: connectionId,
     organizationId: ids.orgA,
     connectorId,
     userId: ids.userA1,
     status: "connected",
+    authorizationServerUrl,
     ...stored,
   });
-  const asked: DeletedMcpConnectionCredentials[] = [];
+  const asked: RevocableMcpConnection[] = [];
   const answers: McpTokenRevocationOutcome[] = [
     { type: "discovery_failed", error: new TypeError("unreachable") },
     { type: "attempted", revoked: ["refresh_token"], failed: [] },
   ];
   const task = createOwedWorkTask({
-    mcp_token_revocation: createTokenRevocationWork({
-      createRootSafeDb: (options) =>
-        createRootSafeDb(options, executeRowsDatabase(testDb)),
-      revocableMcpConnectionFromDeleted: async ({ deleted }) => {
-        asked.push(deleted);
-        return await Promise.resolve(
-          Result.ok({
-            type: "none",
-            responseDisposition: "normal",
-            writePolicy: "ask_before_writing",
-            allowedTools: null,
-            connectorId,
-            description: "",
-            displayName: "Registry",
-            slug: "registry",
-            url: "https://mcp.example.test",
-            userConnectionId: connectionId,
-          }),
-        );
-      },
-      revokeMcpConnectionTokens: async () =>
-        await Promise.resolve(
-          answers.shift() ?? panic("The provider was asked again"),
-        ),
+    mcp_token_revocation: createTokenRevocationWork(async ({ connection }) => {
+      asked.push(connection);
+      return await Promise.resolve(
+        answers.shift() ?? panic("The provider was asked again"),
+      );
     }),
   });
 
@@ -527,6 +522,8 @@ test("a removed connection's tokens are revoked later, until the provider agrees
     ),
   ).toBe(0);
   expect(await owed(connectionId)).toHaveLength(1);
+  // The work asks from its own record, also when the connector is gone.
+  await testDb.delete(mcpConnectors).where(eq(mcpConnectors.id, connectorId));
 
   await runDue(task);
   expect(await owed(connectionId)).toEqual([
@@ -540,8 +537,12 @@ test("a removed connection's tokens are revoked later, until the provider agrees
   expect(asked).toHaveLength(2);
   expect(asked.at(1)).toMatchObject({
     ...stored,
-    userConnectionId: connectionId,
     connectorId,
+    url: "https://mcp.example.test",
+    oauthAuthorizationServerUrl: authorizationServerUrl,
+    oauthClientId: "client",
+    oauthClientSecretEncrypted: Buffer.from([9, 8]),
+    oauthClientSecretIv: Buffer.from([7]),
   });
 });
 
@@ -601,17 +602,11 @@ test("one organization's backlog does not hold up another's work", async () => {
       kind: "mcp_token_revocation",
       sourceId: connectionId,
       organizationId,
-      payload: {
+      payload: tokenRevocationFixture({
         userId: ids.userA1,
         connectionId,
         connectorId: createSafeId<"mcpConnector">(),
-        accessTokenEncrypted: null,
-        accessTokenIv: null,
-        refreshTokenEncrypted: null,
-        refreshTokenIv: null,
-        resourceUrl: null,
-        authorizationServerUrl: null,
-      },
+      }),
       runAt: sql`now() - make_interval(mins => ${minutesAgo}::int)`,
     });
     return connectionId;
@@ -650,6 +645,14 @@ test("a deleted account's tokens are revoked later, and leave when their time is
     url: "https://mcp.example.test",
     authType: "oauth2",
   });
+  await testDb.insert(mcpOAuthClients).values({
+    id: createSafeId<"mcpOAuthClient">(),
+    organizationId: ids.orgA,
+    connectorId,
+    authorizationServerUrl: "https://auth.example.test",
+    clientId: "client",
+    registrationResponse: {},
+  });
   const asked: string[] = [];
   const task = createOwedWorkTask({
     mcp_token_revocation: defineOwedWork(
@@ -669,6 +672,7 @@ test("a deleted account's tokens are revoked later, and leave when their time is
     status: "connected",
     accessTokenEncrypted: Buffer.from([1, 2]),
     accessTokenIv: Buffer.from([3]),
+    authorizationServerUrl: "https://auth.example.test",
   });
   await withLostCommitEffects(
     async () =>

@@ -1,39 +1,44 @@
 import { panic, Result, TaggedError } from "better-result";
 
-import { MCP_RESPONSE_DISPOSITION } from "@/api/db/schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import type { SafeId } from "@/api/lib/branded-types";
+import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
+import { getCuratedMcpOAuthApproval } from "@/api/lib/mcp-connectors/catalog-metadata";
+import { resolveMcpIssuerBinding } from "@/api/lib/mcp-upstream/authorization-review";
+import type { TokenRevocation } from "@/api/lib/mcp-upstream/connection-removal";
 import {
-  defineOwedWork,
-  type OwedWorkPayload,
-} from "@/api/lib/idempotency/owed-work";
-import {
-  type DeletedMcpConnectionCredentials,
-  revocableMcpConnectionFromDeleted,
-} from "@/api/lib/mcp-upstream/connections";
-import { revokeMcpConnectionTokens } from "@/api/lib/mcp-upstream/revocation";
-import { createRootSafeDb } from "@/api/lib/root-scoped-db";
+  type RevocableMcpConnection,
+  revokeMcpConnectionTokens,
+} from "@/api/lib/mcp-upstream/revocation";
 
-type Payload = OwedWorkPayload<"mcp_token_revocation">;
+const toBytes = (text: string) => Buffer.from(text, "base64");
+const toBytesOrNull = (text: string | null) =>
+  text === null ? null : toBytes(text);
 
-const toBytes = (text: string | null) =>
-  text === null ? null : Buffer.from(text, "base64");
-
-const deletedConnection = (
-  payload: Payload,
-): DeletedMcpConnectionCredentials => ({
-  // Any other disposition owes no revocation (`removeMcpConnections`).
-  responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
-  userConnectionId: payload.connectionId,
-  connectorId: payload.connectorId,
-  accessTokenEncrypted: toBytes(payload.accessTokenEncrypted),
-  accessTokenIv: toBytes(payload.accessTokenIv),
-  refreshTokenEncrypted: toBytes(payload.refreshTokenEncrypted),
-  refreshTokenIv: toBytes(payload.refreshTokenIv),
-  staticTokenEncrypted: null,
-  staticTokenIv: null,
-  expiresAt: null,
-  oauthResourceUrl: payload.resourceUrl,
-  oauthAuthorizationServerUrl: payload.authorizationServerUrl,
+const revocableConnection = ({
+  authorization,
+  ...tokens
+}: TokenRevocation): RevocableMcpConnection => ({
+  connectorId: tokens.connectorId,
+  url: authorization.connectorUrl,
+  accessTokenEncrypted: toBytes(tokens.accessTokenEncrypted),
+  accessTokenIv: toBytes(tokens.accessTokenIv),
+  refreshTokenEncrypted: toBytesOrNull(tokens.refreshTokenEncrypted),
+  refreshTokenIv: toBytesOrNull(tokens.refreshTokenIv),
+  oauthAuthorizationServerUrl: authorization.authorizationServerUrl,
+  oauthIssuerBinding: resolveMcpIssuerBinding({
+    curatedApproval: getCuratedMcpOAuthApproval(authorization.connectorUrl),
+    connectorIssuer: authorization.connectorIssuer,
+    connectorConfirmedEndpointOrigins:
+      authorization.connectorConfirmedEndpointOrigins,
+    reviewApprovedIssuer: authorization.reviewApprovedIssuer,
+    reviewApprovedEndpointOrigins: authorization.reviewApprovedEndpointOrigins,
+  }),
+  oauthClientId: authorization.clientId,
+  oauthClientSecretEncrypted: toBytesOrNull(
+    authorization.clientSecretEncrypted,
+  ),
+  oauthClientSecretIv: toBytesOrNull(authorization.clientSecretIv),
 });
 
 class TokenRevocationError extends TaggedError("TokenRevocationError")<{
@@ -41,69 +46,56 @@ class TokenRevocationError extends TaggedError("TokenRevocationError")<{
   cause: unknown;
 }> {}
 
-const defaultDependencies = {
-  createRootSafeDb,
-  revocableMcpConnectionFromDeleted,
-  revokeMcpConnectionTokens,
+type RecordedTokens = {
+  organizationId: SafeId<"organization">;
+  payload: TokenRevocation;
 };
-export type TokenRevocationDependencies = typeof defaultDependencies;
 
 /**
  * Asks the provider to revoke a removed connection's tokens. Asking again for
  * a token it already revoked is answered as revoked (RFC 7009, 2.2).
  */
-export const createTokenRevocationWork = (
-  dependencies: TokenRevocationDependencies = defaultDependencies,
-) =>
-  defineOwedWork("mcp_token_revocation", async (owed) => {
-    const { payload } = owed;
-    const { userId } = payload;
-    const resolved = await dependencies.revocableMcpConnectionFromDeleted({
-      deleted: deletedConnection(payload),
-      organizationId: owed.organizationId,
-      safeDb: dependencies.createRootSafeDb({
-        organizationId: owed.organizationId,
-        userId,
-        workspaceIds: [],
-      }),
-    });
-    if (Result.isError(resolved)) {
-      return resolved;
-    }
-    if (resolved.value === null) {
-      return Result.ok();
-    }
-    const outcome = await dependencies.revokeMcpConnectionTokens({
-      connection: resolved.value,
-      organizationId: owed.organizationId,
-      permit: grantThirdPartyOutboundPermit(),
-      userId,
-    });
-    switch (outcome.type) {
-      case "skipped":
-        return Result.ok();
-      case "discovery_failed":
-        return Result.err(
-          new TokenRevocationError({
-            message: "The provider's metadata could not be read",
-            cause: outcome.error,
-          }),
-        );
-      case "attempted": {
-        const [failure] = outcome.failed;
-        return failure === undefined
-          ? Result.ok()
-          : Result.err(
-              new TokenRevocationError({
-                message: `The provider did not revoke the ${failure.tokenType}`,
-                cause: failure.error,
-              }),
-            );
-      }
-      default:
-        outcome satisfies never;
-        return panic("Unhandled token revocation outcome");
-    }
+export const revokeRecordedTokens = async (
+  { organizationId, payload }: RecordedTokens,
+  revoke = revokeMcpConnectionTokens,
+): Promise<Result<void, TokenRevocationError>> => {
+  const outcome = await revoke({
+    connection: revocableConnection(payload),
+    organizationId,
+    permit: grantThirdPartyOutboundPermit(),
+    userId: payload.userId,
   });
+  switch (outcome.type) {
+    case "skipped":
+      return Result.ok();
+    case "discovery_failed":
+      return Result.err(
+        new TokenRevocationError({
+          message: "The provider's metadata could not be read",
+          cause: outcome.error,
+        }),
+      );
+    case "attempted": {
+      const [failure] = outcome.failed;
+      return failure === undefined
+        ? Result.ok()
+        : Result.err(
+            new TokenRevocationError({
+              message: `The provider did not revoke the ${failure.tokenType}`,
+              cause: failure.error,
+            }),
+          );
+    }
+    default:
+      outcome satisfies never;
+      return panic("Unhandled token revocation outcome");
+  }
+};
+
+export const createTokenRevocationWork = (revoke = revokeMcpConnectionTokens) =>
+  defineOwedWork(
+    "mcp_token_revocation",
+    async (owed) => await revokeRecordedTokens(owed, revoke),
+  );
 
 export const tokenRevocationWork = createTokenRevocationWork();

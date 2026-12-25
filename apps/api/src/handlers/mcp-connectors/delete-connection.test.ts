@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { mcpConnectors, mcpOAuthClients } from "@/api/db/schema";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -14,35 +15,66 @@ const connectorId = toSafeId<"mcpConnector">("connector_1");
 const connectionId = toSafeId<"mcpUserConnection">("connection_1");
 
 /** The credentials the DELETE statement returned for the removed row. */
-const deletedRow = {
-  userConnectionId: connectionId,
+const removedRow = {
+  id: connectionId,
   connectorId,
+  organizationId,
+  userId,
   responseDisposition: "normal",
   accessTokenEncrypted: Buffer.from("deleted-access"),
   accessTokenIv: Buffer.from("iv"),
   refreshTokenEncrypted: null,
   refreshTokenIv: null,
-  staticTokenEncrypted: Buffer.from("static"),
-  staticTokenIv: Buffer.from("iv"),
-  expiresAt: null,
-  oauthResourceUrl: null,
-  oauthAuthorizationServerUrl: null,
+  authorizationServerUrl: "https://auth.example.test",
 };
 
-const disconnect = async (deletedRows: unknown[]) => {
+const connector = {
+  id: connectorId,
+  url: "https://mcp.example.test",
+  authType: "oauth2",
+  issuer: "https://auth.example.test",
+  confirmedEndpointOrigins: null,
+};
+
+const client = {
+  connectorId,
+  organizationId,
+  authorizationServerUrl: removedRow.authorizationServerUrl,
+  clientId: "client",
+  clientSecretEncrypted: Buffer.from("client-secret"),
+  clientSecretIv: Buffer.from("iv"),
+};
+
+const storedRows = (table: unknown) => {
+  switch (table) {
+    case mcpConnectors:
+      return [connector];
+    case mcpOAuthClients:
+      return [client];
+    default:
+      return [];
+  }
+};
+
+const disconnect = async (removedRows: unknown[]) => {
   const events: string[] = [];
   const recorded: unknown[] = [];
   const chain: Record<string, unknown> = {};
+  chain["select"] = () => ({
+    from: (table: unknown) => ({
+      where: async () => await Promise.resolve(storedRows(table)),
+    }),
+  });
   chain["delete"] = () => chain;
   chain["where"] = () => chain;
   chain["returning"] = async () => {
     events.push("delete");
-    return await Promise.resolve(deletedRows);
+    return await Promise.resolve(removedRows);
   };
   chain["insert"] = () => chain;
-  chain["values"] = async (row: unknown) => {
+  chain["values"] = async (rows: unknown[]) => {
     events.push("owe");
-    recorded.push(row);
+    recorded.push(...rows);
     await Promise.resolve();
   };
   const context = asTestRaw<Parameters<typeof deleteMcpConnection.handler>[0]>({
@@ -71,7 +103,7 @@ const disconnect = async (deletedRows: unknown[]) => {
 
 describe("disconnect with upstream revocation", () => {
   test("records exactly the tokens the delete removed, still encrypted", async () => {
-    const { answer, events, recorded } = await disconnect([deletedRow]);
+    const { answer, events, recorded } = await disconnect([removedRow]);
 
     expect(answer).toEqual({ id: connectionId });
     expect(events).toEqual(["delete", "owe", "audit"]);
@@ -85,12 +117,22 @@ describe("disconnect with upstream revocation", () => {
           connectionId,
           connectorId,
           accessTokenEncrypted:
-            deletedRow.accessTokenEncrypted.toString("base64"),
-          accessTokenIv: deletedRow.accessTokenIv.toString("base64"),
+            removedRow.accessTokenEncrypted.toString("base64"),
+          accessTokenIv: removedRow.accessTokenIv.toString("base64"),
           refreshTokenEncrypted: null,
           refreshTokenIv: null,
-          resourceUrl: null,
-          authorizationServerUrl: null,
+          authorization: {
+            connectorUrl: connector.url,
+            authorizationServerUrl: removedRow.authorizationServerUrl,
+            connectorIssuer: connector.issuer,
+            connectorConfirmedEndpointOrigins: null,
+            reviewApprovedIssuer: null,
+            reviewApprovedEndpointOrigins: null,
+            clientId: client.clientId,
+            clientSecretEncrypted:
+              client.clientSecretEncrypted.toString("base64"),
+            clientSecretIv: client.clientSecretIv.toString("base64"),
+          },
         },
       }),
     ]);
@@ -98,7 +140,7 @@ describe("disconnect with upstream revocation", () => {
 
   test("a connection without an access token owes no revocation", async () => {
     const { answer, events } = await disconnect([
-      { ...deletedRow, accessTokenEncrypted: null, accessTokenIv: null },
+      { ...removedRow, accessTokenEncrypted: null, accessTokenIv: null },
     ]);
 
     expect(answer).toEqual({ id: connectionId });

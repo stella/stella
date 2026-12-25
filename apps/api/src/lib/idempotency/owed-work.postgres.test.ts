@@ -18,6 +18,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { tokenRevocationFixture } from "@/api/tests/helpers/token-revocation";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -46,17 +47,11 @@ if (!runPostgres || !databaseUrl) {
               kind: "mcp_token_revocation",
               sourceId: connectionId,
               organizationId,
-              payload: {
+              payload: tokenRevocationFixture({
                 userId: mintAuthProviderId<"user">(),
                 connectionId,
                 connectorId: createSafeId<"mcpConnector">(),
-                accessTokenEncrypted: null,
-                accessTokenIv: null,
-                refreshTokenEncrypted: null,
-                refreshTokenIv: null,
-                resourceUrl: null,
-                authorizationServerUrl: null,
-              },
+              }),
             });
           });
           let attempts = 0;
