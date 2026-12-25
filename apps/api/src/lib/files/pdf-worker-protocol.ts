@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import type { HiddenTextReason } from "@/api/lib/files/pdf-visible-text";
 import {
   resolveRuntimeWorkerPath,
   RUNTIME_WORKER_FILES,
@@ -35,7 +36,15 @@ export const PDF_WORKER_OPERATION = {
   glyphPages: "glyph-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
+  /**
+   * What stdin's pages show: a `visiblePdfReportSchema` line. With `copy` as
+   * the next argument the PDF a model may read follows it, or nothing when
+   * that is stdin itself.
+   */
+  visible: "visible",
 } as const;
+
+export const VISIBLE_PDF_COPY_ARGUMENT = "copy";
 
 export const pdfWorkerOperationSchema = v.picklist(
   Object.values(PDF_WORKER_OPERATION),
@@ -100,3 +109,59 @@ export const pdfPagesSchema = v.array(
 );
 
 export type PdfPage = v.InferOutput<typeof pdfPagesSchema>[number];
+
+const HIDDEN_TEXT_REASONS = {
+  notDrawn: "notDrawn",
+  noContrast: "noContrast",
+  clipped: "clipped",
+  covered: "covered",
+  layerOff: "layerOff",
+  outsidePage: "outsidePage",
+  tooSmall: "tooSmall",
+} as const satisfies { [Reason in HiddenTextReason]: Reason };
+
+export const VISIBLE_PDF_REFUSAL = {
+  encrypted: "encrypted",
+  tooComplex: "too_complex",
+  unreadable: "unreadable",
+} as const;
+
+/** A run of text its page does not show, in displayed page points. */
+export const hiddenTextSchema = v.strictObject({
+  pageNumber,
+  text: v.string(),
+  reason: v.picklist(Object.values(HIDDEN_TEXT_REASONS)),
+  box: v.strictObject({
+    left: v.number(),
+    top: v.number(),
+    width: v.number(),
+    height: v.number(),
+  }),
+});
+
+export const visiblePdfReportSchema = v.variant("status", [
+  v.strictObject({
+    status: v.literal("read"),
+    pageCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    hidden: v.array(hiddenTextSchema),
+    /** How many there are; `hidden` lists the first of them. */
+    hiddenTotal: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    /** Null when no page hides text, and any reader of the file will do. */
+    shown: v.nullable(
+      v.strictObject({
+        /** Each page's text in page order, without what it hides. */
+        pages: v.array(v.string()),
+        /** The pages that hide text; the others read as in any reader. */
+        hidingPages: v.array(pageNumber),
+        /** Pages that are a picture without text: only recognition reads them. */
+        scannedPages: v.array(pageNumber),
+      }),
+    ),
+  }),
+  v.strictObject({
+    status: v.literal("refused"),
+    reason: v.picklist(Object.values(VISIBLE_PDF_REFUSAL)),
+  }),
+]);
+
+export type VisiblePdfReport = v.InferOutput<typeof visiblePdfReportSchema>;

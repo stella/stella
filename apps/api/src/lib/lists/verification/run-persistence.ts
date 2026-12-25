@@ -1,10 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import {
   legalListClaims,
   legalListVerificationBlocks,
   legalListVerificationRuns,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -260,4 +261,30 @@ export const failVerificationRun = async ({
   }
   emitVerificationRunFailureMetric(errorCode);
   return true;
+};
+
+/** Fails a run whose queue gave no answer. False only when a worker has taken
+ *  it all the same and works on it or has finished it. */
+export const failUnqueuedVerificationRun = async (
+  tx: Transaction,
+  run: FailVerificationRunArgs["run"],
+): Promise<boolean> => {
+  const failed = await failVerificationRun({
+    tx,
+    run,
+    errorCode: "enqueue_failed",
+    expectedStatus: "queued",
+  });
+  if (failed) {
+    return true;
+  }
+  const taken = await tx.$count(
+    legalListVerificationRuns,
+    and(
+      eq(legalListVerificationRuns.id, run.id),
+      eq(legalListVerificationRuns.workspaceId, run.workspaceId),
+      inArray(legalListVerificationRuns.status, ["running", "completed"]),
+    ),
+  );
+  return taken === 0;
 };

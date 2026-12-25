@@ -268,6 +268,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/annotations":
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/file": "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/hidden-text":
+    "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/similar": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts/:sessionId":

@@ -28,6 +28,7 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -1219,8 +1220,8 @@ const PlaybookEditorForm = ({
         ? await idempotentSubmit.run({
             operation: "api.playbooks",
             body: payload,
-            send: async (creationPayload) =>
-              api.playbooks.post(creationPayload),
+            send: async (creationPayload, replay) =>
+              api.playbooks.post(creationPayload, replay),
           })
         : await api
             .playbooks({
@@ -1734,9 +1735,9 @@ const PlaybookEditorForm = ({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">
+              <Heading level={2} variant="label">
                 {t("knowledge.playbooks.positions")}
-              </h2>
+              </Heading>
               <AddPositionMenu
                 onAdd={addPosition}
                 tourAttributes={tourAnchors.addPosition}

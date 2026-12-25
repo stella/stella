@@ -29,7 +29,10 @@ import {
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
-import type { AuditAction, AuditResourceType } from "@/api/lib/audit-log";
+import type {
+  AuditAction,
+  UnnamedOperationAuditResourceType,
+} from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -76,7 +79,7 @@ const rateEntryId = createSafeId<"rateEntry">();
 type SeedAuditRowOptions = {
   userId: SafeId<"user">;
   action: AuditAction;
-  resourceType: AuditResourceType;
+  resourceType: UnnamedOperationAuditResourceType;
   resourceId: string;
   createdAt: Date;
 };

@@ -6,7 +6,7 @@ import { Button } from "@stll/ui/button";
 import { XIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { FLOATING_GLASS_CLASS } from "@/components/floating-surface";
+import { FLOATING_SURFACE_CLASS } from "@/components/floating-surface";
 
 type FloatingSelectionBarProps = {
   count: number;
@@ -36,7 +36,7 @@ export const FloatingSelectionBar = ({
     >
       <div
         className={cn(
-          FLOATING_GLASS_CLASS,
+          FLOATING_SURFACE_CLASS,
           "pointer-events-auto flex max-w-full items-center gap-1 rounded-xl p-1 whitespace-nowrap",
         )}
         data-slot="floating-selection-bar"

@@ -14,6 +14,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { LIST_SOURCE_KINDS } from "@stll/api-contract/list-source-kinds";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { avtKeys } from "@/features/avt/queries";
@@ -25,6 +26,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const sourceDocumentsApi = (workspaceId: string) =>
   api.lists({ workspaceId: toSafeId<"workspace">(workspaceId) })[
@@ -53,32 +55,42 @@ const setKindMutationKey = (scope: ListScope) =>
 
 /** The kind of each named document on the list, keyed by document id. */
 export const sourceKindsOptions = (key: SourceKindsKey) =>
-  queryOptions({
-    queryKey: sourceKindKeys.documents(key),
-    queryFn: async ({ signal }) => {
-      const pages = await Promise.all(
-        chunkItems(key.documentIds, KIND_READ_CHUNK).map(async (documentIds) =>
-          unwrapApiResponse(
-            await sourceDocumentsApi(key.workspaceId).kinds.post(
-              {
-                listId: toSafeId<"legalList">(key.listId),
-                documentEntityIds: documentIds.map((id) =>
-                  toSafeId<"entity">(id),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: sourceKindKeys.documents(key),
+      queryFn: async ({ signal }) => {
+        const pages = await Promise.all(
+          chunkItems(key.documentIds, KIND_READ_CHUNK).map(
+            async (documentIds) =>
+              unwrapApiResponse(
+                await sourceDocumentsApi(key.workspaceId).kinds.post(
+                  {
+                    listId: toSafeId<"legalList">(key.listId),
+                    documentEntityIds: documentIds.map((id) =>
+                      toSafeId<"entity">(id),
+                    ),
+                  },
+                  { fetch: { signal } },
                 ),
-              },
-              { fetch: { signal } },
-            ),
+              ),
           ),
-        ),
-      );
-      return new Map<string, SourceKind>(
-        pages
-          .flatMap((page) => page.documents)
-          .map((document) => [document.documentEntityId, document.sourceKind]),
-      );
+        );
+        return new Map<string, SourceKind>(
+          pages
+            .flatMap((page) => page.documents)
+            .map((document) => [
+              document.documentEntityId,
+              document.sourceKind,
+            ]),
+        );
+      },
+      enabled: key.documentIds.length > 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.LEGAL_LIST],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    enabled: key.documentIds.length > 0,
-  });
+  );
 
 /** A document's kind from a read that was asked about it. */
 export const sourceKindOf = (

@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Vissza a betekintéshez",
       "evidence": "Indoklás",
+      "hiddenText": {
+        "heading": "Rejtett szöveg",
+        "hide": "Szöveg elrejtése",
+        "noneFound": "Nem található rejtett szöveg. Ez az ellenőrzés nem mutatja meg, hogy a dokumentum valódi-e.",
+        "notChecked": {
+          "encrypted": "A fájlban nem lehetett rejtett szöveget keresni, mert jelszó védi. Töltsön fel egy jelszó nélküli példányt.",
+          "tooComplex": "A fájlban nem lehetett rejtett szöveget keresni, mert túl összetett. Vesse össze az AI válaszait magukkal az oldalakkal.",
+          "unfinished": "A fájlban nem lehetett rejtett szöveget keresni, mert az ellenőrzés túl sokáig tartott. Vesse össze az AI válaszait magukkal az oldalakkal.",
+          "unreadable": "A fájlban nem lehetett rejtett szöveget keresni, mert a tartalma nem olvasható. Töltse fel újra a fájlt, vagy kérjen másik példányt."
+        },
+        "notYetChecked": "A rejtett szöveg ellenőrzése még nem történt meg.",
+        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
+        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
+        "reasons": {
+          "clipped": "Egy keret széle levágja",
+          "covered": "Más elem takarja",
+          "layerOff": "Kikapcsolt rétegen van",
+          "noContrast": "A háttérrel azonos színű",
+          "notDrawn": "A fájlban szerepel, de az oldalon nem jelenik meg",
+          "outsidePage": "Az oldal szélén kívül van",
+          "tooSmall": "Túl kicsi az olvasáshoz"
+        },
+        "unlisted": "{count, plural, one {További # részlet nem szerepel a listában.} other {További # részlet nem szerepel a listában.}}"
+      },
       "incorrectPassword": "Hibás jelszó. Kérjük, próbálja újra.",
       "nextPage": "Következő oldal",
       "pageEditor": {

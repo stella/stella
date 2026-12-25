@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
 import { ClipboardCheckIcon } from "@stll/ui/icons";
 
 import { InspectorTabHeader } from "@/components/inspector/inspector-tab-header";
@@ -23,9 +24,9 @@ export const PlaybookPendingPane = ({
           aria-hidden="true"
           className="text-muted-foreground size-6"
         />
-        <h2 className="text-foreground text-sm font-medium text-balance">
+        <Heading level={2} variant="label">
           {t("knowledge.playbooks.pendingPane.title")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm text-pretty">
           {t("knowledge.playbooks.pendingPane.description")}
         </p>

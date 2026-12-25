@@ -14,7 +14,7 @@ import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   saveRun,
-  "a finished review becomes a draft playbook with the same positions on the reviewed side, and a review still running or in another firm's matter does not",
+  "a finished review saved twice becomes one draft playbook with the same positions on the reviewed side, and a review still running or in another firm's matter does not",
   async (verify, fixture) => {
     const actors = await rlsActors(fixture);
     const { people, request, ids, testDb } = actors;
@@ -80,7 +80,10 @@ testRlsWriteWorkflow(
       { input: input("intern"), refusal: FORBIDDEN },
       {
         input: input("stranger"),
-        refusal: { code: 404, response: { message: "Review run not found" } },
+        refusal: {
+          code: 404,
+          response: { code: "not_found", message: "Review run not found" },
+        },
       },
     ]);
     await verify({
@@ -93,7 +96,8 @@ testRlsWriteWorkflow(
           message: "Only a completed review run can be saved as a playbook.",
         },
       },
-      retry: input("lawyer"),
+      retry: () => input("lawyer"),
+      replay: "stored-response",
       seededIds: library.seededIds,
       created: (id) =>
         library.added({

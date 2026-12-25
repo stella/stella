@@ -4,6 +4,7 @@ import { settledWithin } from "@stll/test-kit";
 
 import * as diffOwner from "@/api/lib/entity-versions/compute-version-diff";
 import * as derivativeOwner from "@/api/lib/file-derivative-queue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // Read once, before any spy: a spy left by a fixture that never got to restore
@@ -44,7 +45,12 @@ export const observeFinishTails = () => {
     spyOn(
       derivativeOwner,
       "enqueuePdfDerivativeOrMarkFailed",
-    ).mockImplementation(observed(derivative)),
+    ).mockImplementation(
+      committedEnqueue(
+        "enqueuePdfDerivativeOrMarkFailed",
+        observed(derivative),
+      ),
+    ),
     spyOn(diffOwner, "computeVersionDiffStats").mockImplementation(
       observed(diff),
     ),

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   SCOUT_KEY,
   SIGNAL_KIND,
@@ -25,6 +26,7 @@ import {
 } from "@/api/lib/permission-authorization";
 import { withSignalRequestAuthorization } from "@/api/lib/signals/proofs/may-create-signal-request";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -286,8 +288,12 @@ describe("signal authorization evidence", () => {
     ).toBeUndefined();
   });
 
-  test("a checked transition records its actor and uses the current row", async () => {
+  test("a checked transition records its actor, uses the current row and is announced", async () => {
     const signalId = await seed(ids.wsA1);
+    using tab = openOrganizationTab({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+    });
     const outcome = await resultTx(safeDbA1(), async (transaction) =>
       withVisibleSignal(
         {
@@ -317,7 +323,9 @@ describe("signal authorization evidence", () => {
         },
       ),
     );
+    const announced = await tab.announcementsOf(RESOURCE_TYPE.SIGNAL);
     expect(outcome.isOk()).toBe(true);
+    expect(announced).toBe(1);
     const row = await testDb.query.signals.findFirst({
       where: { id: { eq: signalId } },
     });

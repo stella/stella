@@ -15,6 +15,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@stll/ui/icons";
 import { StepProgress } from "@stll/ui/step-progress";
 
@@ -251,9 +252,9 @@ export const SsoSetupWizard = ({
         }))}
       />
       <section className="flex min-w-0 flex-col gap-6">
-        <h1 className="text-xl font-semibold">
+        <Heading level={1} variant="title">
           {t(guideStepLabels(kind, step).title)}
-        </h1>
+        </Heading>
         <WizardStepBody
           first={index === 0}
           goNext={next}

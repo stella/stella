@@ -1,10 +1,12 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 
 import {
   invoicePaymentState,
+  type InvoiceSettlement,
+  invoiceSettlement,
   isInvoiceSettled,
 } from "./invoice-payment-amounts";
 
@@ -31,66 +33,185 @@ test("a zero total is settled only once sent or paid, and states so only then", 
   );
 });
 
-test("the document state follows the same settled rule as the invoice status", () => {
-  for (const status of INVOICE_STATUSES) {
-    for (const [totalAmount, paidAmount] of [
-      [0, 0],
-      [100, 0],
-      [100, 40],
-      [100, 100],
-      [100, 150],
-    ] as const) {
-      const state = invoicePaymentState({
-        documentType: "invoice",
-        status,
-        totalAmount,
-        paidAmount,
-        creditedAmount: 0,
-      });
-      expect(state.status === "settled").toBe(
-        isInvoiceSettled({
-          totalAmount,
-          paidAmount,
-          creditedAmount: 0,
-          status,
-        }),
-      );
-      expect(state).toEqual(
-        paidAmount < totalAmount
-          ? { status: "due", amountMinor: cents(totalAmount - paidAmount) }
-          : expect.anything(),
-      );
-    }
+type Standing = {
+  what: string;
+  total: number;
+  paid: number;
+  credited: number;
+  status?: "paid";
+  settlement: InvoiceSettlement;
+  /** What the client is asked for: an amount, "settled", or nothing. */
+  asks: number | "settled" | "nothing";
+};
+
+const OPEN = { kind: "open" } as const;
+const PAID = { kind: "paid" } as const;
+const CREDITED = { kind: "credited" } as const;
+
+// Amounts sit one minor unit either side of each rule.
+const STANDINGS: Standing[] = [
+  {
+    what: "nothing paid",
+    total: 1000,
+    paid: 0,
+    credited: 0,
+    settlement: OPEN,
+    asks: 1000,
+  },
+  {
+    what: "one unit short",
+    total: 1000,
+    paid: 999,
+    credited: 0,
+    settlement: OPEN,
+    asks: 1,
+  },
+  {
+    what: "paid exactly",
+    total: 1000,
+    paid: 1000,
+    credited: 0,
+    settlement: PAID,
+    asks: "settled",
+  },
+  {
+    what: "one unit over",
+    total: 1000,
+    paid: 1001,
+    credited: 0,
+    settlement: { kind: "overpaid", refundAmount: cents(1) },
+    asks: "settled",
+  },
+  {
+    what: "the smallest invoice, unpaid",
+    total: 1,
+    paid: 0,
+    credited: 0,
+    settlement: OPEN,
+    asks: 1,
+  },
+  {
+    what: "the smallest invoice, paid",
+    total: 1,
+    paid: 1,
+    credited: 0,
+    settlement: PAID,
+    asks: "settled",
+  },
+  {
+    what: "partly credited, rest unpaid",
+    total: 1000,
+    paid: 0,
+    credited: 400,
+    settlement: OPEN,
+    asks: 600,
+  },
+  {
+    what: "partly credited, rest paid",
+    total: 1000,
+    paid: 600,
+    credited: 400,
+    settlement: PAID,
+    asks: "settled",
+  },
+  {
+    what: "fully credited, no money received",
+    total: 1000,
+    paid: 0,
+    credited: 1000,
+    settlement: CREDITED,
+    asks: "nothing",
+  },
+  {
+    what: "paid, then fully credited",
+    total: 1000,
+    paid: 1000,
+    credited: 1000,
+    settlement: { kind: "overpaid", refundAmount: cents(1000) },
+    asks: "settled",
+  },
+  {
+    what: "marked paid before payments were recorded",
+    total: 1000,
+    paid: 0,
+    credited: 0,
+    status: "paid",
+    settlement: PAID,
+    asks: 1000,
+  },
+  {
+    what: "marked paid, but the payment recorded is short",
+    total: 1000,
+    paid: 1,
+    credited: 0,
+    status: "paid",
+    settlement: OPEN,
+    asks: 999,
+  },
+  {
+    what: "marked paid, but partly credited with no payment",
+    total: 1000,
+    paid: 0,
+    credited: 1,
+    status: "paid",
+    settlement: OPEN,
+    asks: 999,
+  },
+  {
+    what: "a zero total, sent",
+    total: 0,
+    paid: 0,
+    credited: 0,
+    settlement: OPEN,
+    asks: "settled",
+  },
+  {
+    what: "a zero total, marked paid",
+    total: 0,
+    paid: 0,
+    credited: 0,
+    status: "paid",
+    settlement: PAID,
+    asks: "settled",
+  },
+];
+
+const expectedState = (asks: Standing["asks"]) => {
+  if (typeof asks === "number") {
+    return { status: "due", amountMinor: cents(asks) };
   }
-});
+  return { status: asks === "settled" ? "settled" : "not_payable" };
+};
 
-test("a credit note asks for no payment whatever its balance", () => {
-  expect(
-    invoicePaymentState({
-      documentType: "credit_note",
-      status: "sent",
+describe("how an issued invoice stands", () => {
+  test.each(STANDINGS)(
+    "$what",
+    ({ total, paid, credited, status, settlement, asks }) => {
+      const balance = {
+        status: status ?? ("sent" as const),
+        totalAmount: total,
+        paidAmount: paid,
+        creditedAmount: credited,
+      };
+      expect(invoiceSettlement(balance)).toEqual(settlement);
+      expect(isInvoiceSettled(balance)).toBe(asks === "settled");
+      expect(
+        invoicePaymentState({ ...balance, documentType: "invoice" }),
+      ).toEqual<unknown>(expectedState(asks));
+    },
+  );
+
+  test("a credit note is settled by its refund and never asks for payment", () => {
+    const creditNote = (paidAmount: number) => ({
+      status: "sent" as const,
       totalAmount: -500,
-      paidAmount: 0,
-      creditedAmount: 0,
-    }),
-  ).toEqual({ status: "not_payable" });
-});
-
-test("issued credit notes reduce what is due, and only payments settle the rest", () => {
-  const state = (paidAmount: number, creditedAmount: number) =>
-    invoicePaymentState({
-      documentType: "invoice",
-      status: "sent",
-      totalAmount: 1000,
       paidAmount,
-      creditedAmount,
+      creditedAmount: 0,
     });
-  expect(state(0, 400)).toEqual<unknown>({
-    status: "due",
-    amountMinor: cents(600),
+    expect(invoiceSettlement(creditNote(499))).toEqual(OPEN);
+    expect(invoiceSettlement(creditNote(500))).toEqual(PAID);
+    expect(
+      invoicePaymentState({ ...creditNote(0), documentType: "credit_note" }),
+    ).toEqual({ status: "not_payable" });
   });
-  expect(state(600, 400)).toEqual({ status: "settled" });
-  // A credit note covering the whole invoice leaves nothing due, yet records
-  // no money received.
-  expect(state(0, 1000)).toEqual({ status: "not_payable" });
 });

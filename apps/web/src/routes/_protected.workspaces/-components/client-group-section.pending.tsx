@@ -22,7 +22,7 @@ const CLIENT_GROUP_HEADER_CLASS = "sticky top-0 z-10 col-span-full flex";
 /** The sticky band the matters scroll under. */
 export const CLIENT_GROUP_BAND_CLASS = cn(
   "flex w-full items-center gap-2",
-  "bg-background/95 border-b backdrop-blur-sm",
+  "bg-background border-b",
   "pt-4 pb-2 group-first/client-section:pt-0",
 );
 
@@ -31,7 +31,7 @@ const CLIENT_GROUP_CHEVRON_CLASS =
   "text-muted-foreground size-3.5 shrink-0 transition-transform";
 
 /** The group's name. */
-export const CLIENT_GROUP_TITLE_CLASS = "text-sm font-semibold";
+const CLIENT_GROUP_TITLE_CLASS = "text-sm font-medium";
 
 export const CLIENT_GROUP_COUNT_CLASS =
   "text-muted-foreground text-xs tabular-nums";

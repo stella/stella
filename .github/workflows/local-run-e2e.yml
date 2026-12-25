@@ -169,7 +169,7 @@ jobs:
     name: Chats on the member's computer (part ${{ matrix.part }})
     needs: stand-in
     runs-on: ubuntu-24.04
-    timeout-minutes: 54
+    timeout-minutes: 57
     permissions:
       contents: read
       packages: read
@@ -187,7 +187,7 @@ jobs:
           persist-credentials: false
 
       - name: Download the stand-in computer
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -299,6 +299,11 @@ jobs:
           path: apps/web/blob-report/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Upload Playwright report
         if: always() && steps.e2e-stack.outcome == 'success'

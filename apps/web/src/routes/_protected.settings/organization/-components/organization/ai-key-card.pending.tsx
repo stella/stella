@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, InputFace, LabelFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { EyeIcon } from "@stll/ui/icons";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 
@@ -24,9 +25,9 @@ export const AIKeySectionHeading = ({
   description: PendingTextKey;
 }) => (
   <div>
-    <h3 className="text-base font-medium">
+    <Heading level={3} variant="section">
       <PendingText barClassName="w-28" id={title} />
-    </h3>
+    </Heading>
     <p className="text-muted-foreground text-sm">
       <PendingText barClassName="w-80 max-w-full" id={description} />
     </p>
@@ -136,9 +137,9 @@ export const WebSearchKeyFieldTitle = ({
 }: {
   title: PendingTextKey;
 }) => (
-  <h4 className="text-sm font-medium">
+  <Heading level={4} variant="label">
     <PendingText barClassName="w-24" id={title} />
-  </h4>
+  </Heading>
 );
 
 /** The web search and fetch keys while their stored keys are read. */

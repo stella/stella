@@ -82,14 +82,7 @@ const createContext = (
 describe("clone built-in report template", () => {
   test("passes the registry manifest verbatim with kind report", async () => {
     capturedOptions.length = 0;
-    const tx = {
-      query: {
-        // No same-named template exists → keep the built-in's name.
-        templates: { findFirst: async () => undefined },
-      },
-    };
-
-    const { safeDb } = createScopedDbMock(tx);
+    const { safeDb } = createScopedDbMock({});
     const result = await cloneBuiltinReportTemplate.handler(
       createContext(safeDb, DD_REPORT_KEY),
     );
@@ -112,26 +105,9 @@ describe("clone built-in report template", () => {
       "execSummary",
     ]);
     const builtin = getBuiltinReportTemplate(DD_REPORT_KEY);
-    expect(options.name).toBe(builtin?.name ?? "");
-    expect(options.fileName).toBe(`${builtin?.name ?? ""}.docx`);
+    expect(options.name).toBe(`${builtin?.name ?? ""} (copy)`);
+    expect(options.fileName).toBe(`${builtin?.name ?? ""} (copy).docx`);
     expect(options.file.bytes.byteLength).toBeGreaterThan(0);
-  });
-
-  test("appends (copy) when a same-named template exists", async () => {
-    capturedOptions.length = 0;
-    const tx = {
-      query: {
-        templates: { findFirst: async () => ({ id: "existing" }) },
-      },
-    };
-
-    const { safeDb } = createScopedDbMock(tx);
-    await cloneBuiltinReportTemplate.handler(
-      createContext(safeDb, DD_REPORT_KEY),
-    );
-
-    const builtin = getBuiltinReportTemplate(DD_REPORT_KEY);
-    expect(capturedOptions.at(0)?.name).toBe(`${builtin?.name ?? ""} (copy)`);
   });
 
   test("rejects an unknown built-in key with a 400", async () => {

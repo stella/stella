@@ -697,6 +697,9 @@ export type StructuralApiRefusalCode =
   | "vat_rate_missing"
   | "verification_decision_model_unavailable"
   | "verification_not_found"
+  | "workflow_already_running"
+  | "workflow_service_tier_unavailable"
+  | "workflow_waiting_list_full"
   | "workspace_not_active";
 
 /**

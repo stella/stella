@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 type InspectorTitleProps = {
   /** True when the entity has no name; the placeholder is shown muted. */
@@ -18,37 +18,40 @@ export const InspectorTitle = ({
   onEdit,
   children,
 }: InspectorTitleProps) => {
-  const className = cn(
-    "text-base font-semibold",
-    isEmpty ? "text-muted-foreground" : "text-foreground",
-  );
+  const tone = isEmpty ? "muted" : "default";
   if (onEdit === undefined) {
     return (
-      <h2 className={cn(className, "text-balance")} data-slot="inspector-title">
+      <Heading
+        data-slot="inspector-title"
+        level={2}
+        tone={tone}
+        variant="section"
+      >
         {children}
-      </h2>
+      </Heading>
     );
   }
-  // The heading draws the editable box (hover fill, inset) and the button
-  // runs inline inside it, so the title keeps one typographic treatment and
+  // The box draws the hover fill and the inset, and the button runs inline
+  // inside the heading, so the title keeps one typographic treatment and
   // its colour, and the button's stretched hit area still covers the whole
   // row. The text inside the button is cut at the heading's width; spaces are
   // kept as typed (`whitespace-pre`).
   return (
-    <h2
-      className={cn(
-        className,
-        "hover:bg-accent relative -mx-1 my-0 rounded-sm px-1 text-start",
-      )}
-      data-slot="inspector-title"
-    >
-      <Button
-        className="inline after:absolute after:inset-0"
-        onClick={onEdit}
-        variant="plain"
+    <div className="hover:bg-accent relative -mx-1 rounded-sm px-1 text-start">
+      <Heading
+        data-slot="inspector-title"
+        level={2}
+        tone={tone}
+        variant="section"
       >
-        <TruncatedText className="whitespace-pre">{children}</TruncatedText>
-      </Button>
-    </h2>
+        <Button
+          className="inline after:absolute after:inset-0"
+          onClick={onEdit}
+          variant="plain"
+        >
+          <TruncatedText className="whitespace-pre">{children}</TruncatedText>
+        </Button>
+      </Heading>
+    </div>
   );
 };

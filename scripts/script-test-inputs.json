@@ -239,6 +239,7 @@
     "scripts/code-quality-cache-inputs.test.ts": ["**"],
     "scripts/code-quality-task-budget.test.ts": ["**"],
     "scripts/codemod-icons.test.ts": ["packages/ui/**"],
+    "scripts/committed-side-effects-workflows.test.ts": ["**"],
     "scripts/contract-domain-ledger.test.ts": ["**"],
     "scripts/core-journeys-playwright.test.ts": ["**"],
     "scripts/core-journeys.test.ts": [
@@ -366,6 +367,7 @@
     "scripts/install-packed-cli.test.ts": ["**"],
     "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/journey-coverage.test.ts": ["**"],
+    "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { CogIcon, FileTextIcon, PlusIcon } from "@stll/ui/icons";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
@@ -22,7 +23,9 @@ export const StyleSetsShell = ({
 }) => (
   <div className="flex min-h-0 flex-1 flex-col">
     <div className="border-b px-6 py-3">
-      <h1 className="text-sm font-semibold">{title}</h1>
+      <Heading level={1} variant="label">
+        {title}
+      </Heading>
       <p className="text-muted-foreground text-xs">{description}</p>
     </div>
     {children}
@@ -40,7 +43,9 @@ export const StyleSetSection = ({
 }) => (
   <section className="border-t py-4 first:border-t-0">
     <div className="flex flex-wrap items-center justify-between gap-3 px-6">
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <Heading level={2} variant="label">
+        {title}
+      </Heading>
       {actions}
     </div>
     {children}

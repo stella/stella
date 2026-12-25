@@ -642,7 +642,7 @@ describe("work that outlasts its token", () => {
     });
   });
 
-  test("ends an import with the answer an import would get then", async () => {
+  test("an import that loses its access names the files it stored", async () => {
     await onTestClock(async () => {
       await connect(75);
       await setConnectionEnabled(false);
@@ -662,9 +662,18 @@ describe("work that outlasts its token", () => {
         "01SCHEDULE",
       );
 
-      expect(refused.answer).toBeInstanceOf(HttpStatusResponse);
-      expect(answer).toEqual(refused.answer);
+      expect(answer).toMatchObject({
+        results: [
+          { itemId: LETTER_ID, status: "created" },
+          { itemId: ANNEX_ID, status: "deferred" },
+          { itemId: "01SCHEDULE", status: "deferred" },
+        ],
+      });
       expect(kept).toBe(1);
+      expect(refused.answer).toBeInstanceOf(HttpStatusResponse);
+      const again = await importFiles(ANNEX_ID, "01SCHEDULE");
+      expect(again.answer).toEqual(refused.answer);
+      expect(again.documents).toBe(1);
       expect(
         graph.requests.some(
           (request) =>
@@ -931,7 +940,7 @@ describe("a check that loses its connection", () => {
       expect(await connectionRow()).toEqual({ status: "reconnect_required" });
       expect(
         events
-          .map(({ metadata }) => metadata?.["operation"])
+          .map(({ metadata }) => metadata?.operation)
           .filter((name) => name === "sharepoint_reconnect_required"),
       ).toHaveLength(1);
       expect(await linkRows()).toEqual([{ status, checkFailures: 1 }]);
@@ -1010,7 +1019,7 @@ describe("a token Graph refuses before it ends", () => {
     });
     expect(microsoft.renewals()).toBe(1);
     expect(await connectionRow()).toEqual({ status: "reconnect_required" });
-    expect(events.map(({ metadata }) => metadata?.["operation"])).toEqual([
+    expect(events.map(({ metadata }) => metadata?.operation)).toEqual([
       "sharepoint_reconnect_required",
     ]);
   });

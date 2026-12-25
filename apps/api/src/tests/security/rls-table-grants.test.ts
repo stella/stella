@@ -68,6 +68,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // through the owner transaction; a scoped request reads a visible room's log.
   "folio_collab_room_records",
   "document_citations",
+  // Starts kept behind a running extraction: the run store's owner connection
+  // writes them; a scoped request reads those of its matters.
+  "waiting_extraction_starts",
   "search_document_preview_passages",
   "contact_search_document_preview_passages",
   "workspace_search_document_preview_passages",

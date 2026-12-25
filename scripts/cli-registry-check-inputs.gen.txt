@@ -62,8 +62,11 @@ apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
+apps/api/src/lib/extraction-runs/phase.ts
 apps/api/src/lib/extraction-runs/request-run-store.ts
+apps/api/src/lib/extraction-runs/scope.ts
 apps/api/src/lib/extraction-runs/store.ts
+apps/api/src/lib/extraction-runs/waiting-starts.ts
 apps/api/src/lib/fields/cell-override.ts
 apps/api/src/lib/fields/write-field.ts
 apps/api/src/lib/github/github-write.ts
@@ -82,7 +85,6 @@ apps/api/src/lib/kill-switches/registry.ts
 apps/api/src/lib/lists/column-error-codes.ts
 apps/api/src/lib/lists/fact-details.ts
 apps/api/src/lib/lists/fact-tiers.ts
-apps/api/src/lib/lists/item-operations.ts
 apps/api/src/lib/lists/lock-list-capacity.ts
 apps/api/src/lib/lists/source-decision-history.ts
 apps/api/src/lib/lists/source-kind.ts
@@ -115,6 +117,7 @@ apps/api/src/lib/signals/emit.ts
 apps/api/src/lib/signals/proofs/may-create-signal-request.ts
 apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
+apps/api/src/lib/signals/replay-authorization.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
 apps/api/src/lib/skill-blind-tests/answer-model.ts
@@ -184,6 +187,9 @@ packages/business-registries/src/cpf/validation.ts
 packages/business-registries/src/default-formats.ts
 packages/business-registries/src/fi/registration-history.ts
 packages/business-registries/src/format-clauses.ts
+packages/business-registries/src/fr/client.ts
+packages/business-registries/src/fr/errors.ts
+packages/business-registries/src/fr/section.ts
 packages/calculations/src/index.ts
 packages/chat-limits/src/index.ts
 packages/chat/src/html-to-markdown.ts
@@ -216,6 +222,7 @@ packages/money/src/index.ts
 packages/parameter-store/src/read-parameter.ts
 packages/pdf-engine/image-header.ts
 packages/pdf-engine/image-pdf.ts
+packages/pdf-engine/letters-shown.ts
 packages/pdf-engine/lines.ts
 packages/pdf-engine/page-editor.ts
 packages/pdf-engine/png-pixels.ts

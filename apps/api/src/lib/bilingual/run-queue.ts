@@ -43,6 +43,7 @@ import type {
 } from "@/api/lib/bilingual/contract";
 import type { StoredRow } from "@/api/lib/bilingual/operations";
 import { checkTranslationConsistency } from "@/api/lib/bilingual/rows";
+import { BILINGUAL_RUN_TRANSITIONS } from "@/api/lib/bilingual/transitions";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
@@ -53,6 +54,7 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
+import { transitionBatch } from "@/api/lib/db/transitions";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
@@ -138,6 +140,42 @@ export const enqueueBilingualRun = async (
 ): Promise<void> => {
   const { data, name, opts } = runJob(args);
   await getQueue().add(name, data, opts);
+};
+
+/** Fails a run whose queue gave no answer. False only when a worker has taken
+ *  it all the same and works on it or has finished it. */
+export const failUnqueuedBilingualRun = async (
+  tx: Transaction,
+  {
+    runId,
+    workspaceId,
+  }: Pick<EnqueueBilingualRunArgs, "runId" | "workspaceId">,
+): Promise<boolean> => {
+  const failed = await transitionBatch({
+    tx,
+    spec: BILINGUAL_RUN_TRANSITIONS,
+    ids: [runId],
+    options: {
+      from: ["queued"],
+      to: "failed",
+      guard: eq(bilingualTranslationRuns.workspaceId, workspaceId),
+      set: { errorCode: "enqueue_failed", finishedAt: new Date() },
+    },
+    // audit: skip — status bookkeeping on the run row audited at insert.
+    recordTransitionAuditEvent: () => undefined,
+  });
+  if (failed.length > 0) {
+    return true;
+  }
+  const taken = await tx.$count(
+    bilingualTranslationRuns,
+    and(
+      eq(bilingualTranslationRuns.id, runId),
+      eq(bilingualTranslationRuns.workspaceId, workspaceId),
+      inArray(bilingualTranslationRuns.status, ["running", "completed"]),
+    ),
+  );
+  return taken === 0;
 };
 
 /** Flip abandoned runs to `failed` so the read endpoint stops reporting them

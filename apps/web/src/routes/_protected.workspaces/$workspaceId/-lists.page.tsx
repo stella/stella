@@ -17,6 +17,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import type { ListPurpose } from "@stll/api-contract/list-purposes";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   EllipsisIcon,
@@ -92,6 +93,7 @@ import {
   legalListSourcesOptions,
 } from "@/lib/workspaces/queries/legal-lists";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
+import { ListItemActivityLabel } from "@/routes/_protected.workspaces/$workspaceId/-components/list-item-activity-label";
 import { ListSourceAction } from "@/routes/_protected.workspaces/$workspaceId/-components/list-source-action";
 import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
 import {
@@ -879,7 +881,9 @@ const ListDetailHeading = ({
   const t = useTranslations();
   return (
     <>
-      <h2 className="min-w-0 text-2xl font-light tracking-tight">{name}</h2>
+      <Heading className="min-w-0" level={2} variant="title">
+        {name}
+      </Heading>
       <p className="text-muted-foreground text-sm">
         {description ??
           (checked === null || checked === 0
@@ -1261,7 +1265,9 @@ const ItemSourcesPanel = ({
         <div className="p-4">
           <QueryViewFeedback view={activityView} />
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-medium">{t("common.document")}</h3>
+            <Heading level={3} variant="label">
+              {t("common.document")}
+            </Heading>
             <Button
               aria-label={t("common.close")}
               onClick={onClose}
@@ -1288,9 +1294,9 @@ const ItemSourcesPanel = ({
                 />
               </div>
               <section>
-                <h4 className="mb-2 text-sm font-medium">
+                <Heading className="mb-2" level={4} variant="label">
                   {t("common.history")}
-                </h4>
+                </Heading>
                 <ol className="grid gap-2">
                   {activityData?.items.map((event) => (
                     <li
@@ -1298,7 +1304,7 @@ const ItemSourcesPanel = ({
                       key={event.id}
                     >
                       <p>
-                        <ActivityLabel
+                        <ListItemActivityLabel
                           action={event.action}
                           operation={event.operation}
                         />
@@ -1330,42 +1336,4 @@ const ItemSourcesPanel = ({
       </ScrollArea>
     </aside>
   );
-};
-
-const ActivityLabel = ({
-  operation,
-  action,
-}: {
-  operation: string | null;
-  action: string;
-}) => {
-  const t = useTranslations();
-  if (operation === "source_added") {
-    return `${t("workspaces.overview.activity.actorActions.added")} · ${t("common.document")}`;
-  }
-  if (operation === "source_verified") {
-    return `${t("workspaces.overview.activity.actorActions.reviewed")} · ${t("common.document")}`;
-  }
-  if (operation === "review_recorded") {
-    return t("workspaces.overview.activity.actorActions.reviewed");
-  }
-  if (operation === "generation_candidate_accepted") {
-    return t("workspaces.overview.activity.actorActions.created");
-  }
-  switch (action) {
-    case "create":
-      return t("workspaces.overview.activity.actorActions.created");
-    case "update":
-      return t("workspaces.overview.activity.actorActions.updated");
-    case "delete":
-      return t("workspaces.overview.activity.actorActions.deleted");
-    case "execute":
-      return t("workspaces.overview.activity.actorActions.executed");
-    case "review":
-      return t("workspaces.overview.activity.actorActions.reviewed");
-    case "cancel":
-      return t("workspaces.overview.activity.actorActions.cancelled");
-    default:
-      return t("common.history");
-  }
 };

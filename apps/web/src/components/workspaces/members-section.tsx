@@ -8,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { DialogTrigger } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { PlusIcon, TrashIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
@@ -98,9 +99,9 @@ export const MembersSection = ({ workspaceId }: MembersSectionProps) => {
           TOOLBAR_ROW_HEIGHT,
         )}
       >
-        <h3 className="text-muted-foreground text-sm font-medium">
+        <Heading level={3} tone="muted" variant="label">
           {t("common.members")}
-        </h3>
+        </Heading>
         {canUpdate && <AddMemberButton workspaceId={workspaceId} />}
       </div>
       <MembersList

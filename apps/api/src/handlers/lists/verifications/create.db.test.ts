@@ -45,6 +45,7 @@ import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import * as runQueue from "@/api/lib/lists/verification/run-queue";
 import { listRunSummaries } from "@/api/lib/lists/verification/run-summary";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
@@ -358,6 +359,10 @@ describe("a verification limited to a paragraph range", () => {
 });
 
 describe("a verification whose job was not queued", () => {
+  const NOT_STARTED = {
+    code: 500,
+    response: { message: "The verification could not be started." },
+  };
   const listId = createSafeId<"legalList">();
   const orgAIConfig = {
     providers: [{ provider: "openai", apiKey: "test-api-key" }],
@@ -415,15 +420,18 @@ describe("a verification whose job was not queued", () => {
     const enqueue = spyOn(
       runQueue,
       "enqueueListVerificationRun",
-    ).mockImplementation(async ({ runId }) => {
-      runIds.push(runId);
-      await meanwhile(runId);
-      throw new TypeError("The queue did not answer");
-    });
+    ).mockImplementation(
+      committedEnqueue("enqueueListVerificationRun", async ({ runId }) => {
+        runIds.push(runId);
+        await meanwhile(runId);
+        throw new TypeError("The queue did not answer");
+      }),
+    );
     const request = new Request("https://example.test/lists/verifications");
     const before = await readBudget();
+    let result: unknown;
     try {
-      const result = await createVerification.handler(
+      result = await createVerification.handler(
         createTestHandlerContext<
           Parameters<typeof createVerification.handler>[0]
         >({
@@ -450,16 +458,14 @@ describe("a verification whose job was not queued", () => {
           },
         }),
       );
-      expect(result).toMatchObject({
-        code: 500,
-        response: { message: "The verification could not be started." },
-      });
     } finally {
       enqueue.mockRestore();
     }
     expect(runIds).toHaveLength(1);
     const [runId = createSafeId<"legalListVerificationRun">()] = runIds;
     return {
+      result,
+      runId,
       changes: await testDb
         .select({ metadata: auditLogs.metadata })
         .from(auditLogs)
@@ -481,9 +487,10 @@ describe("a verification whose job was not queued", () => {
   };
 
   test("is stored and recorded as failed, and spends no start", async () => {
-    const { budget, changes, runs } = await startUnqueued(
+    const { budget, changes, result, runs } = await startUnqueued(
       async () => undefined,
     );
+    expect(result).toMatchObject(NOT_STARTED);
     expect(runs).toEqual([{ errorCode: "enqueue_failed", status: "failed" }]);
     expect(budget.after).toEqual(budget.before);
     expect(changes).toEqual([
@@ -497,23 +504,42 @@ describe("a verification whose job was not queued", () => {
   });
 
   test("records no change to a run that was removed meanwhile", async () => {
-    const { changes, runs } = await startUnqueued(async (runId) => {
+    const { changes, result, runs } = await startUnqueued(async (runId) => {
       await testDb
         .delete(legalListVerificationRuns)
         .where(eq(legalListVerificationRuns.id, runId));
     });
+    expect(result).toMatchObject(NOT_STARTED);
     expect(runs).toEqual([]);
     expect(changes).toEqual([]);
   });
 
-  test("leaves a run a worker started meanwhile as it is", async () => {
-    const { changes, runs } = await startUnqueued(async (runId) => {
+  test("leaves a run a worker started meanwhile as it is, and answers with it", async () => {
+    const started = await startUnqueued(async (runId) => {
       await testDb
         .update(legalListVerificationRuns)
         .set({ status: "running", startedAt: new Date(clock.now()) })
         .where(eq(legalListVerificationRuns.id, runId));
     });
+    const { changes, result, runId, runs } = started;
+    expect(result).toEqual({ runId, status: "queued" });
     expect(runs).toEqual([{ errorCode: null, status: "running" }]);
+    expect(changes).toEqual([]);
+  });
+
+  test("answers that nothing started when the run ended meanwhile", async () => {
+    const { changes, result, runs } = await startUnqueued(async (runId) => {
+      await testDb
+        .update(legalListVerificationRuns)
+        .set({
+          status: "failed",
+          errorCode: "access_revoked",
+          finishedAt: new Date(clock.now()),
+        })
+        .where(eq(legalListVerificationRuns.id, runId));
+    });
+    expect(result).toMatchObject(NOT_STARTED);
+    expect(runs).toEqual([{ errorCode: "access_revoked", status: "failed" }]);
     expect(changes).toEqual([]);
   });
 });
