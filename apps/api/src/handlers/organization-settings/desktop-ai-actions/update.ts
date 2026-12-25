@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DESKTOP_AI_ACTION_POLICIES } from "@stll/api-contract/desktop-ai-actions";
 
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { updateDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -21,6 +22,7 @@ const config = {
     "version_conflict. Changes are audited.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   // An agent that could change this could move where its own work runs.
   mcp: { type: "internal", reason: "agent_autonomy_ceiling" },
   body: v.strictObject({

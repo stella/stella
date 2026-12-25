@@ -9,6 +9,7 @@ import {
 import { businessRegistryCredentialSchema } from "@stll/api-contract/domain-schemas";
 
 import { businessRegistryCredentials } from "@/api/db/schema";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -67,6 +68,7 @@ export const saveBusinessRegistryCredential = createSafeRootHandler(
     contract: "patch",
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.accountControl,
+    realtime: organizationRealtimeUpdates,
     mcp: { type: "internal", reason: "provider_secret" },
     body: v.strictObject({
       registry: credentialRegistrySchema,
@@ -156,6 +158,7 @@ export const deleteBusinessRegistryCredential = createSafeRootHandler(
     contract: "patch",
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.accountControl,
+    realtime: organizationRealtimeUpdates,
     mcp: { type: "internal", reason: "provider_secret" },
     query: v.object({ registry: credentialRegistrySchema }),
   },

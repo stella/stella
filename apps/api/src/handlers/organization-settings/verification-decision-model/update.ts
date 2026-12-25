@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadOrgAIConfig } from "@/api/lib/ai-config-loader";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -28,6 +29,7 @@ const config = {
     "administrator's is refused with version_conflict. Changes are audited.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   mcp: { type: "internal", reason: "provider_secret" },
   body: v.strictObject({ enabled: v.boolean() }),

@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { createSamlSsoProviderBodySchema } from "@stll/api-contract/sso";
 
 import { createOrgSamlProvider } from "@/api/db/root";
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
@@ -14,6 +15,7 @@ const config = {
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: organizationRealtimeUpdates,
   mcp: { type: "internal", reason: "provider_secret" },
   body: createSamlSsoProviderBodySchema,
   aggregateMutation: {
