@@ -140,6 +140,34 @@ export const enqueueBilingualRun = async (
   await getQueue().add(name, data, opts);
 };
 
+/** Fails a run whose queue gave no answer. False when a worker has taken it all
+ *  the same: the run is then its worker's. */
+export const failUnqueuedBilingualRun = async (
+  tx: Transaction,
+  {
+    runId,
+    workspaceId,
+  }: Pick<EnqueueBilingualRunArgs, "runId" | "workspaceId">,
+): Promise<boolean> => {
+  const run = and(
+    eq(bilingualTranslationRuns.id, runId),
+    eq(bilingualTranslationRuns.workspaceId, workspaceId),
+  );
+  // audit: skip — status bookkeeping on the run row audited at insert.
+  const failed = await tx
+    .update(bilingualTranslationRuns)
+    .set({
+      status: "failed",
+      errorCode: "enqueue_failed",
+      finishedAt: new Date(),
+    })
+    .where(and(run, eq(bilingualTranslationRuns.status, "queued")))
+    .returning({ id: bilingualTranslationRuns.id });
+  return (
+    failed.length > 0 || (await tx.$count(bilingualTranslationRuns, run)) === 0
+  );
+};
+
 /** Flip abandoned runs to `failed` so the read endpoint stops reporting them
  *  as in flight. */
 const reconcileStuckBilingualRuns = async (
