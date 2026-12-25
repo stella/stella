@@ -38,6 +38,7 @@ import type {
   DocxEditorRef,
   FolioAIEditSnapshot,
 } from "@stll/folio-react";
+import { Temporal } from "@stll/time";
 import {
   useExternalSyncEffect,
   useKeyedState,
@@ -1317,6 +1318,7 @@ const FileChatOverlayInner = ({
         editorBridge: createFolioAgentBridge(),
         input,
         lastSent: lastSentDocxEditSnapshotRef.current,
+        nowMs: () => Temporal.Now.instant().epochMilliseconds,
         reviewEntityId,
         store:
           docxEditorRef === undefined ||

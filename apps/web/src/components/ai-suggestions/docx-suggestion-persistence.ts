@@ -86,6 +86,8 @@ const sendWithReceipt = async <T>(
   target: DocxSuggestionTarget,
   send: () => Promise<T>,
   onFreshSuccess: (value: T) => Promise<void>,
+  /** Asked right before each replay, after any pause. */
+  mayReplay: () => boolean = () => true,
 ) => {
   for (let replays = 0; ; replays++) {
     const result = await Result.tryPromise({
@@ -106,10 +108,15 @@ const sendWithReceipt = async <T>(
       } else if (result.isOk()) {
         await onFreshSuccess(result.value);
       }
-      return { result, replayed: replays > 0 };
+      return { result, unconfirmed: replays > 0 };
     }
     if (replays > 0) {
       await sleep(apiRetryDelayMs(replays - 1, result.error));
+    }
+    if (!mayReplay()) {
+      // The lost response may still have been a commit.
+      await refetchDocxSuggestionsList(target);
+      return { result, unconfirmed: true };
     }
   }
 };
@@ -117,6 +124,9 @@ const sendWithReceipt = async <T>(
 type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   chatThreadId: ChatThreadId | undefined;
   suggestions: readonly ReviewSuggestion[];
+  /** Whether a save whose response was lost may be sent again; always, unless
+   *  given. */
+  mayReplay?: (() => boolean) | undefined;
 };
 
 export const CREATE_DOCX_SUGGESTIONS_ERROR = {
@@ -125,7 +135,7 @@ export const CREATE_DOCX_SUGGESTIONS_ERROR = {
   failed: "failed",
 } as const;
 
-type CreateDocxSuggestionsError =
+export type CreateDocxSuggestionsError =
   | {
       type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit;
       cause: unknown;
@@ -157,6 +167,7 @@ export const createDocxSuggestionsRequest = async ({
   entityId,
   chatThreadId,
   suggestions,
+  mayReplay,
 }: CreateDocxSuggestionsRequestArgs): Promise<CreateDocxSuggestionsResult> => {
   const body = suggestions.flatMap((item) =>
     item.pendingOperation === null
@@ -179,7 +190,7 @@ export const createDocxSuggestionsRequest = async ({
   // Suggestion refs already identify this immutable batch intent across retries.
   const intent = createSubmitIntent(() => first.ref);
   const request = intent.request();
-  const { result, replayed } = await sendWithReceipt(
+  const { result, unconfirmed } = await sendWithReceipt(
     { queryClient, workspaceId, entityId },
     async () => {
       const response = await api["docx-suggestions"]({ workspaceId })
@@ -205,8 +216,9 @@ export const createDocxSuggestionsRequest = async ({
         },
       });
     },
+    mayReplay,
   );
-  if (replayed && result.isErr()) {
+  if (unconfirmed && result.isErr()) {
     return Result.err({
       type: CREATE_DOCX_SUGGESTIONS_ERROR.uncertain,
       cause: result.error,
@@ -396,7 +408,7 @@ export const revertDocxSuggestionRequest = async ({
   }
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
-  const { result, replayed } = await sendWithReceipt(
+  const { result, unconfirmed } = await sendWithReceipt(
     { queryClient, workspaceId, entityId },
     async () => {
       const response = await api["docx-suggestions"]({ workspaceId })
@@ -430,7 +442,7 @@ export const revertDocxSuggestionRequest = async ({
   );
   if (Result.isError(result)) {
     // Reopening the row would take the document past its pending cap.
-    return !replayed &&
+    return !unconfirmed &&
       APIError.is(result.error) &&
       result.error.code === DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE
       ? "pending-limit"

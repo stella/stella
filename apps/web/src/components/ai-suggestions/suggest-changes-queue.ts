@@ -6,6 +6,10 @@ import {
   DOCX_SUGGESTION_SURFACE,
   docxReviewScopeError,
 } from "@stll/api-contract/chat-docx-suggestions";
+import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_LEFT_BEHIND_MS,
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_PLACE_MS,
+} from "@stll/api-contract/chat-local-run-document-call";
 import { executeFolioToolCall } from "@stll/folio-agents";
 import type {
   FolioAgentBridge,
@@ -29,6 +33,7 @@ import {
   resolveDocxSuggestionRequest,
   revertDocxSuggestionRequest,
 } from "@/components/ai-suggestions/docx-suggestion-persistence";
+import type { CreateDocxSuggestionsError } from "@/components/ai-suggestions/docx-suggestion-persistence";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
@@ -55,6 +60,7 @@ import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blo
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/components/chat/chat-ui-tools";
 import { getTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { WEB_API_REQUEST_TIMEOUT_MS } from "@/lib/api";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -248,9 +254,20 @@ const inputOperationSeverity = (operation: {
 const inputOperationArea = (operation: { area?: string | undefined }): string =>
   operation.area ?? REVIEW_UNSPECIFIED_AREA;
 
-type QueueReviewSuggestionsOptions = {
-  barEntityId: string | null;
-  entityId: string;
+/** Who asked for the changes: a cloud chat's model, or a run on the computer. */
+export const SUGGEST_CHANGES_CALLER = {
+  cloud: "cloud",
+  run: "run",
+} as const;
+export type SuggestChangesCaller =
+  (typeof SUGGEST_CHANGES_CALLER)[keyof typeof SUGGEST_CHANGES_CALLER];
+
+/** For the run: how to send an operation that did not say what it had read. */
+const HASH_MISSING =
+  "The operation has no `precondition.blockContentHash`, so it cannot be checked that this is still the paragraph you read. Read the paragraph again and send the operation with its `blockContentHash`.";
+
+type ReviewSuggestionsOptions = {
+  caller: SuggestChangesCaller;
   prepared: readonly PreparedOperation[];
   /**
    * Full editor snapshot the AI generated these ops against. Stored
@@ -264,17 +281,16 @@ type QueueReviewSuggestionsOptions = {
 };
 
 /**
- * Register newly proposed review-mode operations in the local
- * review store as `pending`. They are NOT applied to the document;
- * the panel's Accept handler triggers the per-op apply (and unlock
- * prompt) when the user explicitly chooses to apply each one.
+ * The `pending` suggestions for newly proposed review-mode operations. They
+ * are NOT applied to the document; the panel's Accept handler triggers the
+ * per-op apply (and unlock prompt) when the user explicitly chooses to apply
+ * each one.
  */
-const queueReviewSuggestions = ({
-  barEntityId,
-  entityId,
+const reviewSuggestions = ({
+  caller,
   prepared,
   snapshot,
-}: QueueReviewSuggestionsOptions) => {
+}: ReviewSuggestionsOptions) => {
   const snapshotBlocks = snapshot ? withBlockContentHashes(snapshot) : [];
   const blocksById = new Map(snapshotBlocks.map((b) => [b.id, b]));
   const labelsById = new Map<string, string>();
@@ -288,6 +304,17 @@ const queueReviewSuggestions = ({
   const proposalBatchId = createUuid();
   const items: ReviewSuggestion[] = prepared.flatMap(
     ({ id, reportId, folio }) => {
+      if (
+        caller === SUGGEST_CHANGES_CALLER.run &&
+        folio.precondition === undefined
+      ) {
+        skipped.push({
+          id: reportId,
+          reason: "preconditionFailed",
+          message: HASH_MISSING,
+        });
+        return [];
+      }
       const reason = reviewOperationSkipReason(
         folio,
         blocksById,
@@ -333,12 +360,9 @@ const queueReviewSuggestions = ({
     },
   );
 
-  queueChatReview({ entityId, items, barEntityId });
-
-  // `items` are the suggestions actually appended to the store (client
-  // ids, folio op, comment, severity, area). The caller uses them to
-  // build the background persist-create body; `queuedIds` stays the
-  // model-facing echo.
+  // `items` are the suggestions for the review store (client ids, folio op,
+  // comment, severity, area). The caller also builds the persist-create body
+  // from them; `queuedIds` stays the model-facing echo.
   return { queuedIds, skipped, items };
 };
 
@@ -348,6 +372,31 @@ type PersistQueuedSuggestionsOptions = {
   entityId: string;
   chatThreadId: ChatThreadId | undefined;
   items: readonly ReviewSuggestion[];
+};
+
+const captureCreateError = ({ cause }: CreateDocxSuggestionsError) => {
+  getAnalytics().captureError(cause, {
+    fingerprintKey: "persistQueuedSuggestions:cause",
+    scope: { type: "handler", handlerId: "persistQueuedSuggestions:cause" },
+  });
+};
+
+const notifyCreateError = (error: CreateDocxSuggestionsError) => {
+  switch (error.type) {
+    case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
+      notifyUserError(error, getTranslator()("docxReview.pendingLimitReached"));
+      return;
+    case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
+    case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
+      notifyUserProblem(
+        "reported",
+        getTranslator()("docxReview.persistFailed"),
+      );
+      return;
+    default:
+      error satisfies never;
+      panic("Unhandled DOCX suggestion create error");
+  }
 };
 
 /**
@@ -376,29 +425,12 @@ const persistQueuedSuggestions = async ({
     suggestions: items,
   });
   if (Result.isError(result)) {
-    getAnalytics().captureError(result.error.cause, {
-      fingerprintKey: "persistQueuedSuggestions:cause",
-      scope: { type: "handler", handlerId: "persistQueuedSuggestions:cause" },
-    });
-    switch (result.error.type) {
-      case CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit:
-        notifyUserError(
-          result.error,
-          getTranslator()("docxReview.pendingLimitReached"),
-        );
-        return [];
-      case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
-        notifyUserProblem(
-          "reported",
-          getTranslator()("docxReview.persistFailed"),
-        );
-        return [];
-      case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
-        return [];
-      default:
-        result.error satisfies never;
-        return panic("Unhandled DOCX suggestion create error");
+    captureCreateError(result.error);
+    // The cards stay in this page, so a plain failure takes nothing away.
+    if (result.error.type !== CREATE_DOCX_SUGGESTIONS_ERROR.failed) {
+      notifyCreateError(result.error);
     }
+    return [];
   }
   if (result.value === null) {
     return [];
@@ -483,13 +515,63 @@ const persistQueuedSuggestions = async ({
   return [...serverIds];
 };
 
-/** Who asked for the changes: a cloud chat's model, or a run on the computer. */
-export const SUGGEST_CHANGES_CALLER = {
-  cloud: "cloud",
-  run: "run",
-} as const;
-export type SuggestChangesCaller =
-  (typeof SUGGEST_CHANGES_CALLER)[keyof typeof SUGGEST_CHANGES_CALLER];
+/**
+ * How long after its first request a run's save may still be sent again. The
+ * change was placed at most the place limit after the call was claimed, and
+ * the last request ends before the server counts the call as left behind and
+ * lets the same change be made anew.
+ */
+const RUN_SAVE_REPLAY_MS =
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_LEFT_BEHIND_MS -
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_PLACE_MS -
+  WEB_API_REQUEST_TIMEOUT_MS;
+
+type SaveThenShowOptions = PersistQueuedSuggestionsOptions & {
+  barEntityId: string | null;
+  nowMs: () => number;
+  reviewEntityId: string;
+};
+
+/**
+ * A run is told what the server stored, so the member sees its suggestions,
+ * and can decide on them, only once they are stored. Returns the server ids,
+ * none when the batch is not known to be stored.
+ */
+const saveThenShow = async ({
+  barEntityId,
+  items,
+  nowMs,
+  reviewEntityId,
+  ...store
+}: SaveThenShowOptions): Promise<readonly string[]> => {
+  const replayUntilMs = nowMs() + RUN_SAVE_REPLAY_MS;
+  const result = await createDocxSuggestionsRequest({
+    ...store,
+    suggestions: items,
+    mayReplay: () => nowMs() < replayUntilMs,
+  });
+  if (Result.isError(result)) {
+    captureCreateError(result.error);
+    notifyCreateError(result.error);
+    return [];
+  }
+  if (result.value === null) {
+    return [];
+  }
+  const { refToId, createdAt } = result.value;
+  // A row the list loaded from the server meanwhile stays as it is.
+  queueChatReview({
+    entityId: reviewEntityId,
+    items: items.flatMap((item) => {
+      const id = refToId[item.id];
+      return id === undefined
+        ? []
+        : [{ ...item, id, persisted: true, createdAt }];
+    }),
+    barEntityId,
+  });
+  return Object.values(refToId);
+};
 
 type MakeSuggestChangesOptions = {
   barEntityId: string | null;
@@ -499,47 +581,53 @@ type MakeSuggestChangesOptions = {
   input: SuggestChangesInput;
   /** The document as this page last sent it to a cloud chat's model. */
   lastSent: FolioAIEditSnapshot | null;
+  /** The wall clock, which goes on while the computer sleeps. */
+  nowMs: () => number;
   reviewEntityId: string | undefined;
   /** Where suggestions are saved; null for a document that no matter keeps. */
   store: Omit<PersistQueuedSuggestionsOptions, "items"> | null;
 };
 
-type SnapshotOptions = Pick<
+type SnapshotsOptions = Pick<
   MakeSuggestChangesOptions,
   "caller" | "editorBridge" | "lastSent"
 >;
 
+type Snapshots = {
+  /** What folio reads the operations with; it gives each operation that has
+   *  no precondition the hash its block has here. */
+  parse: FolioAIEditSnapshot;
+  /** What the operations are checked and queued against. */
+  queue: FolioAIEditSnapshot | null;
+};
+
 /**
- * The one text the operations are parsed, checked and queued against. A cloud
- * chat's model read what this page last sent, so folio stamps each operation's
- * precondition against that text. A run's page may have sent nothing (another
- * tab did, or it was reloaded), or something older, so the run's operations
- * meet the document as it stands: their own content hashes say whether a
- * paragraph is still the one the run read.
+ * A cloud chat's model read what this page last sent, so its operations meet
+ * that text; where the page sent none, each of them is skipped. A run's page
+ * may have sent nothing (another tab did, or it was reloaded), or something
+ * older, so the run's operations meet the document as it stands. Only a hash
+ * the run sends itself says that a paragraph is still the one it read, so
+ * folio gets no hashes to fill in a missing one from.
  */
-const snapshotFor = ({ caller, editorBridge, lastSent }: SnapshotOptions) => {
+const snapshotsFor = ({
+  caller,
+  editorBridge,
+  lastSent,
+}: SnapshotsOptions): Snapshots | null => {
+  if (editorBridge === null) {
+    return null;
+  }
   switch (caller) {
     case SUGGEST_CHANGES_CALLER.cloud:
-      return lastSent ?? editorBridge?.snapshot() ?? null;
-    case SUGGEST_CHANGES_CALLER.run:
-      return editorBridge?.snapshot() ?? null;
+      return { parse: lastSent ?? editorBridge.snapshot(), queue: lastSent };
+    case SUGGEST_CHANGES_CALLER.run: {
+      const live = editorBridge.snapshot();
+      return { parse: { ...live, anchors: {} }, queue: live };
+    }
     default:
       caller satisfies never;
       return panic("Unknown suggest_changes caller");
   }
-};
-
-/** Take back a run's suggestions that were not saved: it is told of none. */
-const dropUnsaved = (
-  reviewEntityId: string,
-  items: readonly ReviewSuggestion[],
-) => {
-  const ids = new Set(items.map(({ id }) => id));
-  useReviewStore
-    .getState()
-    .replaceSuggestions(reviewEntityId, (row) =>
-      ids.has(row.id) && row.status === "pending" ? null : row,
-    );
 };
 
 /**
@@ -554,11 +642,12 @@ export const makeSuggestChanges = ({
   editorBridge,
   input,
   lastSent,
+  nowMs,
   reviewEntityId,
   store,
 }: MakeSuggestChangesOptions) => {
   let stored: Promise<readonly string[]> = Promise.resolve([]);
-  const snapshot = snapshotFor({ caller, editorBridge, lastSent });
+  const snapshots = snapshotsFor({ caller, editorBridge, lastSent });
   const place = (batch: FolioDocumentOperationBatch) => {
     if (reviewEntityId === undefined) {
       return null;
@@ -566,43 +655,59 @@ export const makeSuggestChanges = ({
     // Each pending suggestion carries the snapshot for Accept's resolver:
     // recomputing on each Accept would shift block ids after earlier accepts
     // mutate structure.
-    const { queuedIds, skipped, items } = queueReviewSuggestions({
-      barEntityId,
-      entityId: reviewEntityId,
+    const { queuedIds, skipped, items } = reviewSuggestions({
+      caller,
       prepared: prepareOperations(batch.operations),
-      snapshot,
+      snapshot: snapshots?.queue ?? null,
     });
-    // Saved in the background, so the suggestions survive a reload with an
-    // audit trail and the caller gets its `queued` ids at once. A cloud chat's
-    // batch that fails to save stays in this page alone (no server ids, so
-    // resolve and revert never call the server).
-    if (store !== null && items.length > 0) {
-      stored = persistQueuedSuggestions({ ...store, items }).then((ids) => {
-        if (caller === SUGGEST_CHANGES_CALLER.run && ids.length === 0) {
-          dropUnsaved(reviewEntityId, items);
-        }
-        return ids;
-      });
-      detached(
-        trackReviewSessionWrite(
-          reviewEntityId,
-          stored.then(() => undefined),
-        ),
-        "suggest-changes-queue.persist",
-      );
+    const show = () => {
+      queueChatReview({ entityId: reviewEntityId, items, barEntityId });
+    };
+    if (store === null || items.length === 0) {
+      show();
+      return { queued: queuedIds.map((id) => ({ id })), skipped };
     }
+    // Saved in the background, so the suggestions survive a reload with an
+    // audit trail and the caller gets its `queued` ids at once.
+    switch (caller) {
+      // A batch that fails to save stays in this page alone (no server ids,
+      // so resolve and revert never call the server).
+      case SUGGEST_CHANGES_CALLER.cloud:
+        show();
+        stored = persistQueuedSuggestions({ ...store, items });
+        break;
+      case SUGGEST_CHANGES_CALLER.run:
+        stored = saveThenShow({
+          ...store,
+          barEntityId,
+          items,
+          nowMs,
+          reviewEntityId,
+        });
+        break;
+      default:
+        caller satisfies never;
+        return panic("Unknown suggest_changes caller");
+    }
+    detached(
+      trackReviewSessionWrite(
+        reviewEntityId,
+        stored.then(() => undefined),
+      ),
+      "suggest-changes-queue.persist",
+    );
     return { queued: queuedIds.map((id) => ({ id })), skipped };
   };
   const output: FolioToolCallResultFor<typeof SUGGEST_CHANGES_TOOL_NAME> =
     docxReviewScopeError(input) ??
-    (editorBridge === null || snapshot === null
+    (editorBridge === null || snapshots === null
       ? { ok: false, error: "No document is open." }
       : executeFolioToolCall(
           SUGGEST_CHANGES_TOOL_NAME,
           input,
           {
             ...editorBridge,
-            snapshot: () => snapshot,
+            snapshot: () => snapshots.parse,
             applyDocumentOperations: reviewQueueBridge(place),
           },
           FILE_OVERLAY_TOOL_OPTIONS,
