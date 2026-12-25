@@ -14,7 +14,6 @@ import {
 } from "@/api/db/auth-schema";
 import { auditLogs } from "@/api/db/schema";
 import { env } from "@/api/env";
-import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
 import {
   ENFORCED_GRANT_RULES,
   refuseGrantUnlessOrganizationAdmits,
@@ -187,17 +186,24 @@ test("a grant that names no app is decided as a third party's, and stella's own 
     return "granted";
   };
 
-  for (const thirdParty of [null, "client-of-another-company"]) {
-    expect(await rejectionOf(grant(thirdParty))).toMatchObject({
-      body: { refusal: "ai_client_access_not_allowed" },
-    });
-  }
   // stella's own apps are known by their address on an https deployment.
   testState.setConfig("FRONTEND_URL", "https://stella.example");
-  const ownApps = getAiClientPolicyExemptClientIds();
-  expect(ownApps).not.toEqual([]);
-  for (const ownApp of ownApps) {
-    expect(await grant(ownApp)).toBe("granted");
+  const documents = "https://stella.example/v1/mcp/oauth";
+  for (const ownApp of ["mobile", "outlook"]) {
+    expect(
+      await grant(`${documents}/${ownApp}-client-metadata.json`),
+      ownApp,
+    ).toBe("granted");
+  }
+  // The CLI hands its tokens to coding agents, so it counts as an assistant.
+  for (const assistant of [
+    null,
+    "client-of-another-company",
+    `${documents}/cli-client-metadata.json`,
+  ]) {
+    expect(await rejectionOf(grant(assistant))).toMatchObject({
+      body: { refusal: "ai_client_access_not_allowed" },
+    });
   }
 
   const allowed = await db

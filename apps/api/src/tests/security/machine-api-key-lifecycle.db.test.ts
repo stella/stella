@@ -27,9 +27,8 @@ import {
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-// `apikey` denies the scoped role, so no row policy stands behind these
-// routes. Each test goes through the served route and asks the credential
-// verifier what the key still opens.
+// Each test goes through the served route and asks the credential verifier
+// what the key still opens.
 
 // timeout: real email-code sign-ins against the migrated PGlite database.
 setDefaultTimeout(120_000);
@@ -82,7 +81,7 @@ const createFirm = async () => {
 
 const call = async (
   browser: HumanBrowser,
-  path: "" | "/revoke" | "/rotate",
+  path: "" | "?limit=1" | "/revoke" | "/rotate",
   body?: Record<string, unknown>,
 ) =>
   await server.fetch(
@@ -194,6 +193,21 @@ describe("machine keys belong to the organization", () => {
     expect(await opens(key)).not.toBeNull();
     expect(await listed(firm.owner)).toEqual([{ id, enabled: true }]);
     expect(await listed(stranger)).toEqual([{ id: own.id, enabled: true }]);
+  });
+
+  test("another organization's newer key takes no place on a page", async () => {
+    const { owner } = await createFirm();
+    const { id } = await mint(owner);
+    const stranger = await signIn();
+    await createOrganization(stranger);
+    await mint(stranger);
+
+    const page = await call(owner, "?limit=1");
+
+    expect(await page.json()).toMatchObject({
+      items: [{ id }],
+      nextCursor: null,
+    });
   });
 
   test("a minter's own key stays out of reach while another organization is open", async () => {

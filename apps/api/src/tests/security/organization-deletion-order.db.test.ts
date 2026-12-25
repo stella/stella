@@ -63,8 +63,9 @@ test("an organization deletion locks its audit archive, then the organization, b
     firstWrite: firstOf(/^\s*(?:insert into|update|delete from)\s/iu),
     organizationDelete: firstOf(/^delete from "organization"/iu),
   };
-  // Every step ran, so the order below compares real positions.
+  // Every step ran as its own statement, so the order below compares real positions.
   expect(Object.values(steps)).not.toContain(-1);
+  expect(new Set(Object.values(steps)).size).toBe(4);
   expect(
     Object.entries(steps)
       .toSorted(([, left], [, right]) => left - right)
