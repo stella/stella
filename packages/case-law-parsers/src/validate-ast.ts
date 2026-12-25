@@ -1,3 +1,4 @@
+// parser-output-unchanged: document queries filter one iterative element walk instead of walking from the root per selector; they select the same elements in the same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: a source policy reads paragraph input as it reads element text; paragraph callers without a policy are unchanged.
@@ -31,9 +32,15 @@ import {
   replacePublisherBreaks,
 } from "@stll/case-law-parsers/publisher-cell-text";
 import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
-import { type AnyNode, isTag } from "@stll/html/nodes";
+import {
+  type AnyNode,
+  type Element,
+  hasChildren,
+  isTag,
+} from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { flattenInlineText } from "@stll/legal-ast/inline";
@@ -408,6 +415,25 @@ const BOUNDARY_WHITESPACE = "BOUNDARY_WHITESPACE";
 // ── Validator ──────────────────────────────────────────────
 
 /**
+ * Every element of the document, in document order. Queries filter this list:
+ * a selector run from the root shifts a stack as deep as the markup at every
+ * node, which is quadratic on deeply nested markup.
+ */
+const elementsOf = ($: cheerio.CheerioAPI): Element[] => {
+  const elements: Element[] = [];
+  const pending: AnyNode[] = $.root().toArray();
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (isTag(node)) {
+      elements.push(node);
+    }
+    if (hasChildren(node)) {
+      pushEach(pending, node.children.toReversed());
+    }
+  }
+  return elements;
+};
+
+/**
  * Rejoin words broken at a line end. A hyphen the word really holds and the
  * next line repeats ("polsko- -niemiecki") is kept once; a break continued
  * by a lowercase letter ("rozpo- znaniu") loses it. Applied to both sides of
@@ -484,7 +510,8 @@ export const validateAst = (
     }
   } else {
     const $ = options?.document ?? load(source);
-    $("div")
+    $(elementsOf($))
+      .filter("div")
       .filter((_, el) =>
         inlineStyleDeclaresProperty(el, "-aw-headerfooter-type"),
       )
@@ -496,7 +523,8 @@ export const validateAst = (
     replacePublisherBreaks($.root(), PUBLISHER_BREAK.SPACE);
     // The paragraphs of a table cell are read as the cell's text, and the
     // same gluing applies at their boundaries ("U. H.</p><p>doručovací").
-    $("td :is(p, li, div), th :is(p, li, div)").after(" ");
+    const $elements = $(elementsOf($));
+    $elements.filter("td :is(p, li, div), th :is(p, li, div)").after(" ");
 
     // Extract text from content elements, but skip nested
     // elements whose text is already included by a parent
@@ -518,10 +546,10 @@ export const validateAst = (
       normalizedTextCache.set(el, value);
       return value;
     };
-    // Queried from the document root, never as `.find()` on a node: cheerio
+    // Filtered from the document's elements, never as `.find()` on a node: cheerio
     // dedupes a `.find()` context of N children pairwise, which is quadratic on
     // a body or wrapper holding tens of thousands of paragraphs.
-    $(`body :is(${CONTENT_SELECTOR})`).each((_, el) => {
+    $elements.filter(`body :is(${CONTENT_SELECTOR})`).each((_, el) => {
       const $el = $(el);
 
       // Skip <div> wrappers that contain child content
@@ -557,7 +585,7 @@ export const validateAst = (
 
     // Also collect <img> alt text (some courts embed
     // meaningful text in alt attributes).
-    $("body img[alt]").each((_, el) => {
+    $elements.filter("body img[alt]").each((_, el) => {
       const alt = $(el).attr("alt")?.trim();
       if (alt && !seen.has(alt)) {
         seen.add(alt);
