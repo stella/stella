@@ -360,7 +360,7 @@ No text is drawn in capitals: a small heading reads "Firm setup", never
 `text-transform: uppercase`, and Stylelint rejects it in stylesheets. A code
 whose letters are capitals (EN, PDF) is written that way in its value, by the
 code that owns it.
-[test: .oxlint-plugins/**tests**/no-css-capitals.test.ts]
+[test: scripts/stylelint.test.ts]
 
 The base stylesheet applies `-webkit-font-smoothing: antialiased` globally for
 crisper macOS text on light backgrounds. Numbers that change in place
