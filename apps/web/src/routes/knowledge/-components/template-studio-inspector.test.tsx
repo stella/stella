@@ -9,6 +9,8 @@ import { TemplateForm } from "@/components/templates/template-form";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import { resolveActionCapabilities } from "@/lib/organization/feature-access/action-capabilities.logic";
+import { ActionCapabilitiesProvider } from "@/lib/organization/feature-access/capability-actions";
 
 // Regression guard for the Template Studio Fill tab having no AI prefill
 // entry point: Studio's TemplateForm call now passes `prefill={{}}` (see
@@ -33,7 +35,18 @@ const renderWithProviders = (children: ReactNode) =>
               wordEditShortcut: null,
             }}
           >
-            {children}
+            <ActionCapabilitiesProvider
+              value={resolveActionCapabilities({
+                role: "member",
+                ai: true,
+                deepl: undefined,
+                ocr: undefined,
+                desktop: undefined,
+                settings: undefined,
+              })}
+            >
+              {children}
+            </ActionCapabilitiesProvider>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>

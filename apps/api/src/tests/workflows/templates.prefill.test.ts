@@ -63,12 +63,16 @@ testWriteWorkflow(
           refusal: {
             code: 400,
             response: {
+              code: "validation_error",
               message:
                 "Provide at least one source: text, a file, or documents.",
             },
           },
           retry: request(value),
-          success: { fields: [{ path: "firm", value, sourceSnippet: value }] },
+          success: {
+            fields: [{ path: "firm", value, sourceSnippet: value }],
+            ranOn: { target: "cloud" },
+          },
           after: [
             { firm: true, source: true, drafted: false, obsolete: false },
           ],

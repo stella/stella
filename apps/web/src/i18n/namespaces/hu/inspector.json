@@ -685,16 +685,26 @@
         "saveFailed": "Nem sikerült menteni ezt a tulajdonságot.",
         "tooLarge": "A fájl túl nagy a tulajdonságai beolvasásához",
         "unreadable": "A fájl tulajdonságai nem olvashatók be",
-        "unsupportedFormat": "Ez a fájltípus nem tartalmaz dokumentumtulajdonságokat"
+        "unsupportedFormat": "Ez a fájltípus nem tartalmaz dokumentumtulajdonságokat",
+        "unusual": {
+          "comment": "A fájl megjegyzést tartalmaz: „{comment}”",
+          "heading": "Érdemes megnézni",
+          "hiddenTextOnPage": "A(z) {page}. oldalon nem látható szöveg van",
+          "hiddenTextOnPages": "{count, plural, one {# oldalon nem látható szöveg van} other {# oldalon nem látható szöveg van}}",
+          "otherTitle": "A fájl saját címe „{title}”",
+          "savedBeforeCreated": "A fájl szerint előbb mentették, mint ahogy létrejött",
+          "savedInFuture": "A fájl szerint a jövőben mentették"
+        }
       },
+      "foldNotChecked": "Nem sikerült ellenőrizni",
+      "foldNotCheckedYet": "Még nincs ellenőrizve",
+      "foldNotRead": "Nem olvasható",
       "lastUpdatedBy": "Utoljára frissítette",
       "matterColumnsHeading": "Ügyadatok",
-      "noMatterColumns": "Ehhez a dokumentumhoz még nincs rögzítve adat",
       "similarDocuments": {
         "heading": "Hasonló dokumentumok",
         "similarity": "{percent} hasonlóság"
       },
-      "stellaHeading": "A stella alkalmazásban tárolva",
       "versionCurrent": "v{version} (aktuális)"
     },
     "moveToMain": "Áthelyezés a fő nézetbe",
