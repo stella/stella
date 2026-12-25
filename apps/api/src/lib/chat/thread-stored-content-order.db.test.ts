@@ -137,6 +137,18 @@ describe("a chat's row and the matter's", () => {
     });
   });
 
+  test("refuses the chat's settings after the matter is held for update", async () => {
+    const refused = await rejectionOf(
+      db.transaction(async (tx) => {
+        await lockWorkspacesForEntityCap(tx, [ids.wsA1]);
+        await lockChatThreadSettings(tx, eq(chatThreads.id, chat()));
+      }),
+    );
+    expect(refused).toMatchObject({
+      message: "Take the chat's row before the matter row",
+    });
+  });
+
   test("lets a held chat be locked again under the matter", async () => {
     await db.transaction(async (tx) => {
       await lockChatThreadsBeforeMatterOnTx({ threadIds: [chat()], tx });

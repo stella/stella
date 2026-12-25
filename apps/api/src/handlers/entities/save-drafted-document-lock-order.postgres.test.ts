@@ -57,7 +57,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
-// timeout: two PostgreSQL sessions meet at a lock barrier, once with a deadlock to break.
+// timeout: two PostgreSQL sessions meet at a lock barrier.
 setDefaultTimeout(60_000);
 
 const workerState = createTestState({
@@ -228,10 +228,36 @@ const memberDb = (scene: Scene, client: Client): SafeDb =>
     scene.userId,
   );
 
-const saveDraft = async (scene: Scene, client: Client) =>
+/**
+ * Postgres itself cancels the first transaction that stored a document, with
+ * the code of a deadlock and after its last statement: a whole attempt is
+ * rolled back, whichever session a real deadlock would have picked.
+ */
+const cancelFirstSave = (safeDb: SafeDb) => {
+  const cancelledAttempts: string[] = [];
+  const cancelling: SafeDb = async (run, retry) =>
+    await safeDb(async (tx) => {
+      const value = await run(tx);
+      const stored = await tx.select({ id: entities.id }).from(entities);
+      if (stored.length > 0 && cancelledAttempts.length === 0) {
+        cancelledAttempts.push(...stored.map(({ id }) => id));
+        await tx.execute(
+          sql`DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = 'deadlock_detected'; END $$`,
+        );
+      }
+      return value;
+    }, retry);
+  return { cancelledAttempts, safeDb: cancelling };
+};
+
+const saveDraft = async (
+  scene: Scene,
+  client: Client,
+  safeDb = memberDb(scene, client),
+) =>
   await Result.gen(() =>
     uploadEntityHandler({
-      safeDb: memberDb(scene, client),
+      safeDb,
       processEntity: async () => await Promise.resolve(),
       organizationId: scene.organizationId,
       workspaceId: scene.workspaceId,
@@ -329,34 +355,18 @@ describe.skipIf(!runPostgresTests)("saving a drafted document", () => {
     });
   });
 
-  test("is repeated as the same save after a deadlock", async () => {
+  test("is repeated as the same save when Postgres cancels it for a deadlock", async () => {
     await withScene(async (scene, openClient) => {
-      const [other, worker] = [openClient(), openClient()];
-      const [otherPid, workerPid] = [await pidOf(other), await pidOf(worker)];
-      const messageHeld = Promise.withResolvers<undefined>();
-      // The reverse order on purpose, past the owner's check: the message, and
-      // then the chat the save already holds. Only the save's own transaction
-      // locks the message, so the save waits there and nowhere earlier. It has
-      // waited longer, so Postgres cancels it, and only then does this session
-      // get the chat.
-      const reversed = other.db.transaction(async (tx) => {
-        await touchDraftMessage(scene, tx);
-        messageHeld.resolve(undefined);
-        await waitForBlockedPid(scene.observer, {
-          waitingPid: workerPid,
-          holdingPid: otherPid,
-        });
-        return await tx
-          .select({ id: chatThreads.id })
-          .from(chatThreads)
-          .where(eq(chatThreads.id, scene.threadId))
-          .for("update");
-      });
-      await Promise.race([messageHeld.promise, reversed]);
-      const save = saveDraft(scene, worker);
+      const worker = openClient();
+      const { cancelledAttempts, safeDb } = cancelFirstSave(
+        memberDb(scene, worker),
+      );
 
-      expect(await reversed).toHaveLength(1);
-      await expectSavedOnce(scene, await save);
+      const saved = await saveDraft(scene, worker, safeDb);
+
+      await expectSavedOnce(scene, saved);
+      // The cancelled attempt had stored the same document the repeat stores.
+      expect(cancelledAttempts).toEqual([saved.unwrap().entityId]);
     });
   });
 });

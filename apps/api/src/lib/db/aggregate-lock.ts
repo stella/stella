@@ -5413,6 +5413,8 @@ export const lockChatThreadSettings = async (
       .for("update")
   ).at(0);
   if (locked !== undefined) {
+    // The predicate may name the chat by more than its id, so the row says it.
+    assertChatRowBeforeMatterRows(tx, locked.id);
     lockHistory(tx).chatRows.add(locked.id);
   }
   return locked;
