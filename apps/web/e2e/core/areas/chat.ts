@@ -62,6 +62,9 @@ const storedTeamSkill = v.object({
   enabled: v.literal(true),
 });
 
+const blindTestList = v.object({
+  tests: v.array(v.object({ id: v.string() })),
+});
 const skillAccess = v.object({
   nextCursor: v.null(),
   items: v.strictTuple([
@@ -240,6 +243,7 @@ export const chatArea = {
       "navigation",
       "skill-blind-test",
       "delete-skill-blind-test",
+      "skill-blind-tests",
       "navigation",
     ],
     [tags.templateFill]: [
@@ -512,6 +516,17 @@ export const chatArea = {
     },
     "skill-blind-test": {
       pattern: /^GET \/v1\/skill-blind-tests\/(?<testId>[^/]+)$/u,
+    },
+    // Proves a delete: it counts only once the list no longer names the test.
+    "skill-blind-tests": {
+      pattern: /^GET \/v1\/skill-blind-tests\/skills\/(?<skillId>[^/]+)$/u,
+      accepts: ({ value, targets }) => {
+        const listed = v.safeParse(blindTestList, value);
+        return (
+          listed.success &&
+          !listed.output.tests.some(({ id }) => id === targets.get("testId"))
+        );
+      },
     },
     "skill-notes": {
       pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)\/comments$/u,
