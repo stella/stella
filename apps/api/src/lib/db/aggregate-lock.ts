@@ -5475,10 +5475,20 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   threadIds,
   tx,
 }: LockChatThreadsOptions): Promise<void> => {
-  const ordered = [...new Set(threadIds)].toSorted(compareCodeUnit);
-  for (const threadId of ordered) {
-    // db-await-in-loop: the lock order is the order of the statements, over the one or two chats of a save.
-    await lockChatThreadForTurnOnTx({ threadId, tx });
+  const ids = [...new Set(threadIds)];
+  for (const threadId of ids) {
+    assertChatRowBeforeMatterRows(tx, threadId);
+  }
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, ids))
+    .orderBy(asc(chatThreads.id))
+    .limit(ids.length)
+    .for("update");
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
   }
 };
 
