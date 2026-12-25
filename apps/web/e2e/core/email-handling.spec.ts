@@ -135,7 +135,7 @@ test(
     const markNew = page.getByRole("button", { name: "Mark new", exact: true });
     await markHandled.click(ready);
     await expect(
-      page.getByRole("heading", { name: /^That didn't work\./u }),
+      page.getByRole("heading", { name: /^Network error\./u }),
     ).toBeVisible(ready);
     await markHandled.click(ready);
     await expect(markNew).toBeVisible(ready);

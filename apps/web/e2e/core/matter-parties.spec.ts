@@ -98,7 +98,7 @@ test(
     const add = dialog.getByRole("button", { name: "Add party", exact: true });
     await add.click(ready);
     await expect(
-      page.getByRole("heading", { name: /^That didn't work\./u }),
+      page.getByRole("heading", { name: /^Network error\./u }),
     ).toBeVisible(ready);
     await expect(dialog, "the choice stays for another try").toContainText(
       OPPONENT,

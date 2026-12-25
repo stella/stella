@@ -174,7 +174,7 @@ test(
         };
         await decide(APPROVED_FACT, "Accept");
         await expect(
-          page.getByRole("heading", { name: /^That didn't work\./u }),
+          page.getByRole("heading", { name: /^Network error\./u }),
         ).toBeVisible(ready);
         await expect(
           recorded(APPROVED_FACT),
