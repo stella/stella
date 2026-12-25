@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": [
+    "./src/late-react-work-preload.ts",
     "./src/preload.ts"
   ],
   "exports": {

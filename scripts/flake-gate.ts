@@ -2,12 +2,13 @@ import { panic, Result, TaggedError } from "better-result";
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -15,15 +16,28 @@ import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 import {
   gitRenameArguments,
+  parseGitChangedLines,
   parseGitRenames,
 } from "@stll/scripts/src/git-renames";
-import { parseJunitTestCases } from "@stll/scripts/src/junit-test-cases";
+import { trackedPaths } from "@stll/scripts/src/git-tracked-paths";
+import {
+  type JunitTestCase,
+  parseJunitTestCases,
+} from "@stll/scripts/src/junit-test-cases";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import { API_TEST_FILES_ENCODED_ENV } from "../apps/api/scripts/test-file-shards";
 import { selectTestPaths } from "../apps/api/scripts/test-path-filters";
 import { API_TEST_TIMEOUT_MS } from "../apps/api/src/tests/test-timeouts";
-import { analyzeModule, selectApiTestImpact } from "./api-test-impact";
+import {
+  allApiTests,
+  analyzeModule,
+  selectApiTestImpact,
+} from "./api-test-impact";
+import {
+  changedHelperFiles,
+  testsReachedByHelpers,
+} from "./changed-test-helpers";
 import { testFailures } from "./ci-failure-digest";
 import { parseBunTestScript } from "./flake-gate-command";
 import {
@@ -31,6 +45,7 @@ import {
   type FlakeCleanup,
   type FlakeProcessOutcome,
   runFlakeProcess,
+  startCpuLoad,
 } from "./flake-gate-process";
 import {
   createRustTestListing,
@@ -39,6 +54,7 @@ import {
   type RustTarget,
   selectRustTargets,
 } from "./flake-gate-rust";
+import { guardEnforcesFile } from "./guard-rollouts";
 import {
   encodePlanFileList,
   encodePostgresTestSelection,
@@ -54,7 +70,7 @@ import {
 } from "./test-time-limits";
 
 export const REPEATS = 5;
-export const MAX_CHANGED_TEST_FILES = 10;
+export const MAX_REPEATED_TEST_FILES = 10;
 export const BUDGET_MS = 5 * 60 * 1000;
 /**
  * A repeat that the budget ends is a hang, and fails, once it has run this many
@@ -62,6 +78,8 @@ export const BUDGET_MS = 5 * 60 * 1000;
  * is inconclusive.
  */
 const HANG_FACTOR = 3;
+/** Every core also runs a busy process then, so a trial takes about twice as long. */
+const HANG_FACTOR_UNDER_LOAD = 2 * HANG_FACTOR;
 /** Digits only: an epoch-millisecond instant handed over by the CI job. */
 const EPOCH_MS = /^\d{1,16}$/u;
 /**
@@ -102,6 +120,8 @@ class FlakeGateError extends TaggedError("FlakeGateError")<{
 
 type TrialTarget = {
   file: string;
+  /** The changed helper that brought in a file the change does not touch. */
+  reachedBy?: string | undefined;
   cwd: string;
   env: Record<string, string>;
 };
@@ -358,6 +378,14 @@ export type Measurement = {
   runs: number;
   failures: number;
   failedIterations: number[];
+  /** The failed iterations as trials, so that each can be run again. */
+  failedTrials?: (Trial & { iteration: number })[];
+  /** How many runs say how long the file takes. */
+  timedRuns?: number;
+  /** Failed trials the change is not shown to bring: reported, not failed. */
+  notBrought?: NotBroughtTrial[];
+  /** The changed helper that brought in a file this change did not touch. */
+  reachedBy?: string;
   // Trials each Bun test failed in, by full test name: a test that failed in
   // some trials and passed in others is a same-head flake for the quarantine
   // history (scripts/flaky-test-history.ts).
@@ -375,6 +403,31 @@ export type Measurement = {
   // Changed tests that took more than their share of the limit in every run.
   slowTests?: SlowTest[];
 };
+/** Why a failed trial of a file that a helper brought in does not count. */
+type Excuse =
+  /** The same tests fail with the helpers of the merge base. */
+  | { type: "fails-before" }
+  /** Out of time under load, in the first week of that trial. */
+  | { type: "limit-under-load" }
+  | { type: "not-compared"; reason: string };
+type NotBroughtTrial = Trial & {
+  iteration: number;
+  tests: readonly string[];
+  excuse: Excuse;
+};
+const excuseText = (excuse: Excuse): string => {
+  switch (excuse.type) {
+    case "fails-before":
+      return "it fails with the helpers of the merge base too";
+    case "limit-under-load":
+      return "out of time under load, in a file this change does not touch";
+    case "not-compared":
+      return `not compared with the merge base: ${excuse.reason}`;
+    default:
+      excuse satisfies never;
+      return panic("Unknown excuse");
+  }
+};
 export type Report = {
   cleanup: FlakeCleanup;
   results: Measurement[];
@@ -383,6 +436,9 @@ export type Report = {
   elapsedMs: number;
   /** The budget this run had; absent means the default cap. */
   budgetMs?: number;
+  /** The seed of each file's first run; the next runs count up from it. */
+  firstSeed?: number;
+  hasLoad?: boolean;
 };
 const NEVER_REPEATED_IN_PROCESS = "never run twice in one process";
 /** A changed Bun file the gate did not run missed the in-process check too. */
@@ -396,11 +452,22 @@ const markdown = (value: string) =>
     .replaceAll(/\r?\n/gu, " ")
     .replaceAll("`", "\\`");
 const coverage = (measurement: Measurement) => {
-  const { file, runs, planned, failedIterations, durationMs, inconclusive } =
-    measurement;
+  const {
+    file,
+    runs,
+    timedRuns = runs,
+    planned,
+    failedIterations,
+    durationMs,
+    inconclusive,
+    reachedBy,
+  } = measurement;
   const notes: string[] = [];
   if (failedIterations.length > 0) {
     notes.push(`failed iterations ${failedIterations.join(", ")}`);
+  }
+  if (reachedBy !== undefined) {
+    notes.push(`imports the changed ${reachedBy}`);
   }
   if (inconclusive !== undefined) {
     // Rounded down, so it never reads as the factor that would have failed.
@@ -417,7 +484,7 @@ const coverage = (measurement: Measurement) => {
   if (isDomTestFile(file)) {
     notes.push(`${NEVER_REPEATED_IN_PROCESS} (DOM file)`);
   }
-  if (runs < 2 && !file.endsWith(".rs")) {
+  if (timedRuns < 2 && !file.endsWith(".rs")) {
     notes.push("time limits not checked (one run)");
   }
   const near = nearLimit(measurement).length;
@@ -436,11 +503,27 @@ const slowTestMessage = (file: string, { name, ms, limitMs }: SlowTest) => {
 const nearLimit = ({ slowTests = [] }: Measurement) =>
   slowTests.filter(({ limitMs }) => limitMs !== undefined);
 
+const TRIAL_NAMES = {
+  "repeated-in-process": "two passes in one process",
+  shuffled: "a shuffled run",
+  "late-react-work": "a run with React's work late",
+  "under-load": "a run on a busy machine",
+} as const satisfies Record<TrialKind, string>;
+
+/** A trial in words, with what it takes to run it again. */
+const describeTrial = (file: string, { kind, seed }: Trial) => {
+  if (!file.endsWith(".rs")) {
+    return `${TRIAL_NAMES[kind]}, seed ${seed}`;
+  }
+  // Rust tests run in serial order and take no seed.
+  return kind === "under-load" ? TRIAL_NAMES[kind] : "a run in serial order";
+};
+
 export const renderReport = (report: Report) =>
   [
     "## Changed-test flake gate (report only by default)",
     "",
-    `Target: ${REPEATS} runs (Bun: seeded shuffle, the first run twice in one process except DOM files; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
+    `Target: ${REPEATS} runs (Bun: seeded shuffle from ${String(report.firstSeed ?? 1)}, the first run twice in one process, or for DOM files one run with React's work late; one run ${report.hasLoad === true ? "on a busy machine" : "under load only on GitHub"}; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
     "Failures include persistent failures and runner errors; they require investigation before being called flakes.",
     `A repeat the budget ends fails as a hang from ${HANG_FACTOR} times its file's first run; ended sooner it is inconclusive.`,
     report.cleanup.note,
@@ -472,6 +555,18 @@ export const renderReport = (report: Report) =>
             ];
       },
     ),
+    ...report.results.flatMap(({ file, failedTrials = [] }) =>
+      failedTrials.map(
+        ({ iteration, ...trial }) =>
+          `- \`${markdown(file)}\`: iteration ${iteration} was ${describeTrial(file, trial)}`,
+      ),
+    ),
+    ...report.results.flatMap(({ file, notBrought = [] }) =>
+      notBrought.map(
+        ({ tests, excuse, ...trial }) =>
+          `- \`${markdown(file)}\` › ${markdown(tests.join(", ") || "no test named")} failed in ${describeTrial(file, trial)} (reported only: ${markdown(excuseText(excuse))})`,
+      ),
+    ),
     ...report.results.flatMap(({ file, slowTests = [] }) =>
       slowTests.map((test) => `- ${markdown(slowTestMessage(file, test))}`),
     ),
@@ -495,17 +590,22 @@ export const annotationProperty = (value: string) =>
 export const failureAnnotation = ({
   file,
   failedIterations,
-}: {
-  file: string;
-  failedIterations: readonly number[];
-}) =>
-  `::error file=${annotationProperty(file)}::${annotationData(
-    `${file} failed iteration${failedIterations.length === 1 ? "" : "s"} ${failedIterations.join(", ")}`,
+  failedTrials = [],
+}: Pick<Measurement, "failedIterations" | "failedTrials" | "file">) => {
+  const failures = failedIterations.map((iteration) => {
+    const trial = failedTrials.find((failed) => failed.iteration === iteration);
+    return trial === undefined
+      ? String(iteration)
+      : `${iteration} (${describeTrial(file, trial)})`;
+  });
+  return `::error file=${annotationProperty(file)}::${annotationData(
+    `${file} failed iteration${failures.length === 1 ? "" : "s"} ${failures.join(", ")}`,
   )}`;
+};
 
 type RunOptions = {
   target: Target;
-  seed: number;
+  trial: Trial;
   timeoutMs: number;
   onFailureOutput?: ((output: string) => void) | undefined;
   /** The trial was ended at its deadline; it did not exit by itself. */
@@ -519,6 +619,8 @@ export type RunOutcome =
       ranTests: boolean;
       failedTests: readonly string[];
       failureDetails?: readonly { name: string; detail: string }[];
+      /** The report says that every failure was a test out of time. */
+      onlyRanOutOfTime?: boolean;
       /** The report's test times; absent when the trial left none. */
       passedTests?: readonly TestTime[] | undefined;
     }
@@ -527,25 +629,80 @@ export type RunOutcome =
 type BunTarget = Extract<Target, { runner: "bun" | "api" | "web" }>;
 
 /**
- * This trial runs the file twice in one process. A test that leaves shared
- * state behind passes alone and fails the second time. It is every file's
- * first trial, so a tight budget drops shuffles and never this check; its
- * second half needs no further setup. DOM files take no part: they set up
- * their document once per process and remove it at the end.
+ * What a trial changes about the run. A test that passes all of them does not
+ * depend on the order of its file, on what it left behind, on how soon React
+ * runs an effect, or on a machine with nothing else to do.
  */
-export const REPEATED_IN_PROCESS_SEED = 1;
+export type TrialKind =
+  /**
+   * The file twice in one process: a test that leaves shared state behind
+   * passes alone and fails the second time.
+   */
+  | "repeated-in-process"
+  | "shuffled"
+  /** React's scheduled work runs late (`delayReactWork`). */
+  | "late-react-work"
+  /** Every core also runs a busy process. */
+  | "under-load";
 
 const isDomTestFile = (file: string) => /\.dom\.test\.tsx?$/u.test(file);
 
-const runsPerProcess = ({ file }: BunTarget, seed: number) =>
-  seed === REPEATED_IN_PROCESS_SEED && !isDomTestFile(file) ? 2 : 1;
+/**
+ * The trials of a file in the order they run, so that a tight budget drops the
+ * plain shuffles first. DOM files set up their document once per process and
+ * remove it at the end, so they are never repeated in one. Load is for a
+ * machine nobody else works on.
+ */
+export const trialKinds = (
+  { file, runner }: Pick<Target, "file" | "runner">,
+  { hasLoad }: { hasLoad: boolean },
+): readonly TrialKind[] => {
+  const kinds: TrialKind[] = [];
+  if (runner === "rust") {
+    kinds.push("shuffled");
+  } else if (isDomTestFile(file)) {
+    kinds.push("shuffled", "late-react-work");
+  } else {
+    kinds.push("repeated-in-process", "shuffled");
+  }
+  if (hasLoad) {
+    kinds.push("under-load");
+  }
+  while (kinds.length < REPEATS) {
+    kinds.push("shuffled");
+  }
+  return kinds;
+};
 
-export const trialCommand = (target: BunTarget, seed: number) => [
+const LATE_REACT_WORK_PRELOAD = path.join(
+  root,
+  "packages/property-testing/src/late-react-work-preload.ts",
+);
+
+type Trial = { kind: TrialKind; seed: number };
+
+export const trialCommand = (target: BunTarget, { kind, seed }: Trial) => [
   ...target.command,
-  `--rerun-each=${runsPerProcess(target, seed)}`,
+  ...(kind === "late-react-work"
+    ? [`--preload=${LATE_REACT_WORK_PRELOAD}`]
+    : []),
+  `--rerun-each=${kind === "repeated-in-process" ? 2 : 1}`,
   "--randomize",
   `--seed=${seed}`,
 ];
+
+/** A trial that changes how fast the file runs says nothing about its limits. */
+const isTimed = (kind: TrialKind) =>
+  kind === "repeated-in-process" || kind === "shuffled";
+
+/** The type Bun's report gives the failure of a test that ran out of time. */
+const TIME_LIMIT_FAILURE = "TimeoutError";
+
+/** Seeds any 32-bit runner takes; the same commit draws the same ones. */
+export const firstSeedOf = (commit: string): number =>
+  /^[\da-f]{7,}$/u.test(commit)
+    ? Number.parseInt(commit.slice(0, 7), 16)
+    : panic(`Not a commit: ${commit}`);
 
 type ExecutionOutcomeOptions = {
   runner: Target["runner"];
@@ -633,9 +790,35 @@ const recordFailure = (
   }
   // The first trial's line wins: later trials repeat the same failure.
   result.failureDetails = {
-    ...Object.fromEntries(details.map(({ name, detail }) => [name, detail])),
+    ...Object.fromEntries(
+      [...Map.groupBy(details, ({ name }) => name)].map(([name, failures]) => [
+        name,
+        failures.map(({ detail }) => detail).join("; "),
+      ]),
+    ),
     ...result.failureDetails,
   };
+};
+
+type ExecutedOutcome = Extract<RunOutcome, { type: "executed" }>;
+
+/**
+ * Whether the run failed only for tests that ran out of time. The runner's own
+ * report decides, test by test; a failure that it does not hold is another one.
+ */
+const onlyRanOutOfTime = (
+  cases: readonly JunitTestCase[],
+  { failureDetails = [], passed }: ExecutedOutcome,
+) => {
+  const failed = cases.filter(({ failures }) => failures.length > 0);
+  return (
+    !passed &&
+    failed.length > 0 &&
+    failed.length === failureDetails.length &&
+    failed.every(({ failures }) =>
+      failures.every((type) => type === TIME_LIMIT_FAILURE),
+    )
+  );
 };
 
 /** Bun's summary of a clean run that skipped tests and ran none. */
@@ -653,9 +836,24 @@ const skipsEveryBunTest = (outcome: FlakeProcessOutcome) => {
   );
 };
 
-export const runOnce = async ({
+export const runOnce = async (options: RunOptions): Promise<RunOutcome> => {
+  if (options.trial.kind !== "under-load") {
+    return await runTrial(options);
+  }
+  const load = startCpuLoad({
+    processes: availableParallelism(),
+    limitMs: options.timeoutMs,
+  });
+  try {
+    return await runTrial(options);
+  } finally {
+    await load.stop();
+  }
+};
+
+const runTrial = async ({
   target,
-  seed,
+  trial,
   timeoutMs,
   onFailureOutput,
   onDeadline,
@@ -671,11 +869,11 @@ export const runOnce = async ({
       const directory = mkdtempSync(path.join(tmpdir(), "flake-gate-"));
       const reportPath = path.join(directory, "junit.xml");
       let outcome: FlakeProcessOutcome;
-      let passedTests: readonly TestTime[] | undefined;
+      let cases: readonly JunitTestCase[] | undefined;
       try {
         outcome = await runFlakeProcess({
           command: [
-            ...trialCommand(target, seed),
+            ...trialCommand(target, trial),
             "--reporter=junit",
             `--reporter-outfile=${reportPath}`,
           ],
@@ -683,10 +881,8 @@ export const runOnce = async ({
           env: target.env,
           deadline,
         });
-        passedTests = existsSync(reportPath)
-          ? passedTestTimes(
-              parseJunitTestCases(readFileSync(reportPath, "utf-8")),
-            )
+        cases = existsSync(reportPath)
+          ? parseJunitTestCases(readFileSync(reportPath, "utf-8"))
           : undefined;
       } finally {
         rmSync(directory, { force: true, recursive: true });
@@ -699,14 +895,16 @@ export const runOnce = async ({
           reason: "not gated (every test is skipped on this runner)",
         };
       }
+      const execution = executionOutcome({
+        runner: target.runner,
+        outcome,
+        onFailureOutput,
+        onDeadline,
+      });
       return {
-        ...executionOutcome({
-          runner: target.runner,
-          outcome,
-          onFailureOutput,
-          onDeadline,
-        }),
-        passedTests,
+        ...execution,
+        onlyRanOutOfTime: onlyRanOutOfTime(cases ?? [], execution),
+        passedTests: cases === undefined ? undefined : passedTestTimes(cases),
       };
     }
     case "rust": {
@@ -849,50 +1047,25 @@ const checkTimeLimits = async ({
   }
 };
 
-type ExecuteOptions = {
-  targets: readonly Target[];
-  skipped: Skipped[];
-  /** Without it no test is held to its limit. */
-  readSource?: ReadTestSource;
-  run?: typeof runOnce;
-  now?: () => number;
-  budgetMs?: number;
-  reportFailureOutput?: ((output: string) => void) | undefined;
+const FAILURE_OUTPUT_LIMIT = 16_384;
+
+type AttemptOptions = {
+  run: typeof runOnce;
+  report: Report;
+  reportFailureOutput: (output: string) => void;
 };
-export const executeGate = async ({
-  targets,
-  skipped,
-  readSource,
-  run = runOnce,
-  now = () => performance.now(),
-  budgetMs = BUDGET_MS,
-  reportFailureOutput = (output) => {
-    process.stderr.write(output);
-  },
-}: ExecuteOptions): Promise<Report> => {
-  const start = now();
-  const report: Report = {
-    cleanup: cleanupCapability(),
-    results: [],
-    skipped: [...skipped],
-    errors: [],
-    elapsedMs: 0,
-    budgetMs,
-  };
-  const measured: Measured[] = [];
-  const times = new Map<string, (readonly TestTime[] | undefined)[]>();
-  const recordTimes = (file: string, outcome: RunOutcome) => {
-    if (outcome.type !== "executed" || !outcome.passed) {
-      return;
-    }
-    times.set(file, [...(times.get(file) ?? []), outcome.passedTests]);
-  };
+
+/**
+ * Runs trials and keeps a failed one's output. The caller prints it, once it
+ * has judged the trial: a repeat the budget ended early did not fail.
+ */
+const createAttempt = ({
+  run,
+  report,
+  reportFailureOutput,
+}: AttemptOptions) => {
   const reportedFailures = new Set<string>();
-  const failureOutputLimit = 16_384;
-  const remaining = () => Math.max(0, budgetMs - (now() - start));
-  // The caller prints a failed trial's output, once it has judged the trial: a
-  // repeat the budget ended early did not fail.
-  const attempt = async (
+  return async (
     options: RunOptions,
   ): Promise<{ outcome: RunOutcome; printFailure: () => void }> => {
     const failed: { output: string | null } = { output: null };
@@ -902,7 +1075,7 @@ export const executeGate = async ({
       }
       reportedFailures.add(options.target.file);
       reportFailureOutput(
-        `Flake trial failed: ${options.target.file}, seed ${options.seed}\n${failed.output.slice(-failureOutputLimit)}\n`,
+        `Flake trial failed: ${options.target.file}, ${describeTrial(options.target.file, options.trial)}\n${failed.output.slice(-FAILURE_OUTPUT_LIMIT)}\n`,
       );
     };
     const outcome = await Result.tryPromise(async () =>
@@ -928,6 +1101,227 @@ export const executeGate = async ({
       printFailure,
     };
   };
+};
+
+type RepeatRecord = {
+  trial: Trial & { iteration: number };
+  outcome: RunOutcome;
+  excuse: Excuse | null;
+};
+
+/** Counts one repeat that is not left out as inconclusive or only reported. */
+const recordRepeat = (
+  result: Measurement,
+  { trial, outcome, excuse }: RepeatRecord,
+) => {
+  result.runs += 1;
+  result.timedRuns = (result.timedRuns ?? 0) + Number(isTimed(trial.kind));
+  if (outcome.type === "no-tests" || !outcome.passed) {
+    if (excuse !== null) {
+      result.notBrought = [
+        ...(result.notBrought ?? []),
+        {
+          ...trial,
+          tests: outcome.type === "executed" ? outcome.failedTests : [],
+          excuse,
+        },
+      ];
+    } else {
+      result.failures += 1;
+      result.failedIterations.push(trial.iteration);
+      result.failedTrials = [...(result.failedTrials ?? []), trial];
+    }
+  }
+  if (outcome.type === "no-tests") {
+    return;
+  }
+  recordFailure(result, outcome);
+  result.failedTests = {
+    ...result.failedTests,
+    ...Object.fromEntries(
+      outcome.failedTests.map((name) => [
+        name,
+        (result.failedTests[name] ?? 0) + 1,
+      ]),
+    ),
+  };
+};
+
+type WithBaseHelpers = <Outcome>(
+  run: () => Promise<Outcome>,
+) => Promise<Outcome>;
+
+/** While this rollout has a date, a file the change does not touch is only
+ *  reported when its tests run out of time under load. */
+const LIMITS_UNDER_LOAD = "limits-under-load";
+const limitUnderLoadIsEnforced = (file: string) =>
+  guardEnforcesFile({
+    guard: LIMITS_UNDER_LOAD,
+    file,
+    changedLines: new Map(),
+  });
+
+type ExcusesOptions = {
+  run: typeof runOnce;
+  remaining: () => number;
+  withBaseHelpers: WithBaseHelpers | undefined;
+  enforcesLimitUnderLoad: (file: string) => boolean;
+};
+
+/** Whether a run with the base's helpers shows that the failure is an old one:
+ *  every failed test fails there too. A file that does not load shows nothing. */
+const failsLikewise = (
+  { file }: Target,
+  failed: ExecutedOutcome,
+  before: ExecutedOutcome,
+) =>
+  !before.passed &&
+  // Bun names a file it cannot load as the failed test.
+  !before.failedTests.some(
+    (name) => file === name || file.endsWith(`/${name}`),
+  ) &&
+  failed.failedTests.length > 0 &&
+  failed.failedTests.every((name) => before.failedTests.includes(name));
+
+/**
+ * Judges a failed trial of a file that only a changed helper brought in, by
+ * running it again with the helpers of the merge base. Null when it counts.
+ */
+const createExcuses =
+  ({
+    run,
+    remaining,
+    withBaseHelpers,
+    enforcesLimitUnderLoad,
+  }: ExcusesOptions) =>
+  async (
+    target: Target,
+    trial: Trial,
+    outcome: RunOutcome,
+  ): Promise<Excuse | null> => {
+    if (
+      outcome.type !== "executed" ||
+      outcome.passed ||
+      target.reachedBy === undefined
+    ) {
+      return null;
+    }
+    if (
+      trial.kind === "under-load" &&
+      outcome.onlyRanOutOfTime === true &&
+      !enforcesLimitUnderLoad(target.file)
+    ) {
+      return { type: "limit-under-load" };
+    }
+    if (withBaseHelpers === undefined) {
+      return null;
+    }
+    const onBase = async (): Promise<RunOutcome | "no-time"> => {
+      const timeoutMs = remaining();
+      if (timeoutMs <= 0) {
+        return "no-time";
+      }
+      let isCut = false;
+      const repeated = await run({
+        target,
+        trial,
+        timeoutMs,
+        onDeadline: () => {
+          isCut = true;
+        },
+      });
+      return isCut ? "no-time" : repeated;
+    };
+    const compared = await Result.tryPromise(
+      async (): Promise<Excuse | null> => {
+        const before = await withBaseHelpers(onBase);
+        if (before === "no-time") {
+          return { type: "not-compared", reason: "the budget ended" };
+        }
+        if (
+          before.type === "executed" &&
+          failsLikewise(target, outcome, before)
+        ) {
+          return { type: "fails-before" };
+        }
+        return null;
+      },
+    );
+    return compared.isOk()
+      ? compared.value
+      : { type: "not-compared", reason: compared.error.message };
+  };
+
+type ExecuteOptions = {
+  targets: readonly Target[];
+  skipped: Skipped[];
+  /** Without it no test is held to its limit. */
+  readSource?: ReadTestSource;
+  run?: typeof runOnce;
+  now?: () => number;
+  budgetMs?: number;
+  firstSeed?: number;
+  /** Whether this machine may be kept busy for one trial of each file. */
+  hasLoad?: boolean;
+  /** Whether a file that only a changed helper brought in may fail for running
+   *  out of time under load. */
+  enforcesLimitUnderLoad?: (file: string) => boolean;
+  /**
+   * Runs with the changed test helpers as they were on the merge base. With it
+   * a file that only a changed helper brought in fails for a trial that passes
+   * that way; without it every failure counts.
+   */
+  withBaseHelpers?: WithBaseHelpers;
+  reportFailureOutput?: ((output: string) => void) | undefined;
+};
+export const executeGate = async ({
+  targets,
+  skipped,
+  readSource,
+  run = runOnce,
+  now = () => performance.now(),
+  budgetMs = BUDGET_MS,
+  firstSeed = 1,
+  hasLoad = false,
+  enforcesLimitUnderLoad = limitUnderLoadIsEnforced,
+  withBaseHelpers,
+  reportFailureOutput = (output) => {
+    process.stderr.write(output);
+  },
+}: ExecuteOptions): Promise<Report> => {
+  const start = now();
+  const report: Report = {
+    cleanup: cleanupCapability(),
+    results: [],
+    skipped: [...skipped],
+    errors: [],
+    elapsedMs: 0,
+    budgetMs,
+    firstSeed,
+    hasLoad,
+  };
+  const measured: Measured[] = [];
+  const times = new Map<string, (readonly TestTime[] | undefined)[]>();
+  const trialOf = (target: Target, iteration: number): Trial => ({
+    kind:
+      trialKinds(target, { hasLoad }).at(iteration - 1) ??
+      panic(`No trial ${iteration}: ${target.file}`),
+    seed: firstSeed + iteration - 1,
+  });
+  const recordTimes = (file: string, { kind }: Trial, outcome: RunOutcome) => {
+    if (outcome.type !== "executed" || !outcome.passed || !isTimed(kind)) {
+      return;
+    }
+    times.set(file, [...(times.get(file) ?? []), outcome.passedTests]);
+  };
+  const remaining = () => Math.max(0, budgetMs - (now() - start));
+  const attempt = createAttempt({ run, report, reportFailureOutput });
+  const excuseOf = createExcuses({
+    run,
+    remaining,
+    withBaseHelpers,
+    enforcesLimitUnderLoad,
+  });
   for (const target of targets) {
     if (remaining() <= 0) {
       report.skipped.push({
@@ -938,9 +1332,10 @@ export const executeGate = async ({
     }
     const before = now();
     const ended = { atDeadline: false };
+    const trial = trialOf(target, 1);
     const { outcome, printFailure } = await attempt({
       target,
-      seed: 1,
+      trial,
       timeoutMs: remaining(),
       onDeadline: () => {
         ended.atDeadline = true;
@@ -964,11 +1359,25 @@ export const executeGate = async ({
       continue;
     }
     measured.push({ file: target.file, durationMs });
+    const excuse = await excuseOf(target, trial, outcome);
+    const hasFailed = !outcome.passed && excuse === null;
     const first: Measurement = {
       file: target.file,
       runs: 1,
-      failures: Number(!outcome.passed),
-      failedIterations: outcome.passed ? [] : [1],
+      failures: Number(hasFailed),
+      failedIterations: hasFailed ? [1] : [],
+      failedTrials: hasFailed ? [{ iteration: 1, ...trial }] : [],
+      ...(excuse === null
+        ? {}
+        : {
+            notBrought: [
+              { iteration: 1, ...trial, tests: outcome.failedTests, excuse },
+            ],
+          }),
+      timedRuns: Number(isTimed(trial.kind)),
+      ...(target.reachedBy === undefined
+        ? {}
+        : { reachedBy: target.reachedBy }),
       failedTests: Object.fromEntries(
         outcome.failedTests.map((name) => [name, 1]),
       ),
@@ -976,7 +1385,7 @@ export const executeGate = async ({
       planned: 1,
     };
     recordFailure(first, outcome);
-    recordTimes(target.file, outcome);
+    recordTimes(target.file, trial, outcome);
     report.results.push(first);
   }
   const plan = planRepeats(measured, remaining());
@@ -1001,33 +1410,28 @@ export const executeGate = async ({
     ) {
       const timeoutMs = remaining();
       const ended = { atDeadline: false };
+      const trial = trialOf(target, index + 1);
       const { outcome, printFailure } = await attempt({
         target,
-        seed: index + 1,
+        trial,
         timeoutMs,
         onDeadline: () => {
           ended.atDeadline = true;
         },
       });
-      if (ended.atDeadline && timeoutMs < HANG_FACTOR * result.durationMs) {
+      const hangFactor =
+        trial.kind === "under-load" ? HANG_FACTOR_UNDER_LOAD : HANG_FACTOR;
+      if (ended.atDeadline && timeoutMs < hangFactor * result.durationMs) {
         result.inconclusive = { iteration: index + 1, ranMs: timeoutMs };
         break;
       }
       printFailure();
-      result.runs += 1;
-      if (outcome.type === "no-tests" || !outcome.passed) {
-        result.failures += 1;
-        result.failedIterations.push(index + 1);
-      }
-      if (outcome.type === "executed") {
-        recordFailure(result, outcome);
-        recordTimes(result.file, outcome);
-      }
-      for (const name of outcome.type === "executed"
-        ? outcome.failedTests
-        : []) {
-        result.failedTests[name] = (result.failedTests[name] ?? 0) + 1;
-      }
+      recordRepeat(result, {
+        trial: { iteration: index + 1, ...trial },
+        outcome,
+        excuse: await excuseOf(target, trial, outcome),
+      });
+      recordTimes(result.file, trial, outcome);
     }
   }
   if (readSource !== undefined) {
@@ -1037,6 +1441,148 @@ export const executeGate = async ({
   return report;
 };
 
+const gitBytes = async (repository: string, args: readonly string[]) => {
+  const child = Bun.spawn(["git", ...args], {
+    cwd: repository,
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const output = await new Response(child.stdout).bytes();
+  if ((await child.exited) !== 0) {
+    throw new FlakeGateError({ message: `git ${args.join(" ")} failed` });
+  }
+  return output;
+};
+
+const gitOutput = async (repository: string, args: readonly string[]) =>
+  new TextDecoder().decode(await gitBytes(repository, args));
+
+type ChangeSizes = {
+  /** Files the base does not hold under this or an earlier name. */
+  added: ReadonlySet<string>;
+  /** Changed lines per file. A file the diff does not list changes none. */
+  lines: ReadonlyMap<string, number>;
+};
+
+/** How much of each file the commits since the merge base wrote. */
+export const readChangeSizes = async (
+  base: string,
+  repository = root,
+): Promise<ChangeSizes> => {
+  const diff = async (...flags: string[]) =>
+    await gitOutput(repository, [
+      "diff",
+      "-z",
+      "--find-renames",
+      ...flags,
+      `${base}...HEAD`,
+    ]);
+  const added = await diff("--name-only", "--diff-filter=A");
+  return {
+    added: new Set(added.split("\0").filter(Boolean)),
+    lines: parseGitChangedLines(await diff("--numstat")),
+  };
+};
+
+type ReachedTargetsOptions = {
+  root: string;
+  changed: readonly string[];
+  hasDb: boolean;
+  /** How many files still fit beside the changed ones. */
+  room: number;
+  seed: number;
+};
+
+/** An order that follows from the seed alone. */
+const bySeed = (files: readonly string[], seed: number): string[] =>
+  files.toSorted((left, right) =>
+    Bun.hash.wyhash(left, BigInt(seed)) < Bun.hash.wyhash(right, BigInt(seed))
+      ? -1
+      : 1,
+  );
+
+/**
+ * Unchanged test files that import a changed helper, to repeat beside the
+ * changed ones. Which of them get the room depends on the seed, so that a
+ * helper with many importers does not meet the same few every time.
+ */
+export const reachedTargets = ({
+  root: repo,
+  changed,
+  hasDb,
+  room,
+  seed,
+}: ReachedTargetsOptions): { targets: Target[]; skipped: Skipped[] } => {
+  if (room <= 0) {
+    return { targets: [], skipped: [] };
+  }
+  const reached = testsReachedByHelpers({ root: repo, changed });
+  const order = bySeed([...reached.keys()], seed);
+  const targets: Target[] = [];
+  for (const file of order) {
+    if (targets.length === room) {
+      break;
+    }
+    const selection = selectTargets({
+      root: repo,
+      changed: [file],
+      hasDb,
+      apiImpact: allApiTests,
+    });
+    pushEach(
+      targets,
+      selection.targets.map((target) => ({
+        ...target,
+        reachedBy: reached.get(file),
+      })),
+    );
+  }
+  const importers = Map.groupBy(order, (file) => reached.get(file));
+  const skipped: Skipped[] = [];
+  for (const [helper, files] of importers) {
+    const repeated = targets.filter(({ reachedBy }) => reachedBy === helper);
+    if (helper !== undefined && repeated.length < files.length) {
+      skipped.push({
+        file: helper,
+        reason: `changed helper: repeated ${repeated.length} of the ${files.length} unchanged test files that import it`,
+      });
+    }
+  }
+  return { targets, skipped };
+};
+
+type RiskiestTargetsOptions = {
+  targets: readonly Target[];
+  skipped: readonly Skipped[];
+  sizes: ChangeSizes;
+};
+
+/**
+ * Keeps as many targets as the gate repeats: new files first, then those with
+ * the most changed lines. The others are reported as not gated.
+ */
+export const riskiestTargets = ({
+  targets,
+  skipped,
+  sizes: { added, lines },
+}: RiskiestTargetsOptions) => {
+  const ranked = targets.toSorted(
+    (left, right) =>
+      Number(added.has(right.file)) - Number(added.has(left.file)) ||
+      (lines.get(right.file) ?? 0) - (lines.get(left.file) ?? 0),
+  );
+  return {
+    targets: ranked.slice(0, MAX_REPEATED_TEST_FILES),
+    skipped: [
+      ...ranked.slice(MAX_REPEATED_TEST_FILES).map(({ file }) => ({
+        file,
+        reason: `not gated (repeated ${MAX_REPEATED_TEST_FILES} of ${targets.length} changed test files: new ones first, then the most changed lines)`,
+      })),
+      ...skipped,
+    ],
+  };
+};
+
 /**
  * Reads the file before the change at the merge base. A file the base does not
  * hold is new; any other failure to read it is an error of that file.
@@ -1044,18 +1590,8 @@ export const executeGate = async ({
 export const readChangedSource =
   (base: string, repository = root): ReadTestSource =>
   async (file) => {
-    const git = async (args: readonly string[]) => {
-      const child = Bun.spawn(["git", ...args], {
-        cwd: repository,
-        stdout: "pipe",
-        stderr: "inherit",
-      });
-      const output = await new Response(child.stdout).text();
-      if ((await child.exited) !== 0) {
-        throw new FlakeGateError({ message: `git ${args.join(" ")} failed` });
-      }
-      return output;
-    };
+    const git = async (args: readonly string[]) =>
+      await gitOutput(repository, args);
     const mergeBase = (await git(["merge-base", base, "HEAD"])).trim();
     const renames = parseGitRenames(await git(gitRenameArguments(mergeBase)));
     const previous = renames.find(({ to }) => to === file)?.from ?? file;
@@ -1075,7 +1611,168 @@ export const readChangedSource =
     };
   };
 
-if (import.meta.main) {
+type BaseHelpersOptions = {
+  repository: string;
+  base: string;
+  helpers: readonly string[];
+};
+
+/**
+ * Puts the shared test code of the merge base in place for the time of a run,
+ * with the files the change deleted or moved away. A file the change adds
+ * stays: nothing of the merge base imports it.
+ */
+export const baseHelpers = ({
+  repository,
+  base,
+  helpers,
+}: BaseHelpersOptions): WithBaseHelpers => {
+  const readBefore = async () => {
+    if (helpers.length === 0) {
+      return [];
+    }
+    const mergeBase = (
+      await gitOutput(repository, ["merge-base", base, "HEAD"])
+    ).trim();
+    const held = await gitOutput(repository, [
+      "ls-tree",
+      "-z",
+      "--name-only",
+      mergeBase,
+      "--",
+      ...helpers,
+    ]);
+    return await Promise.all(
+      held
+        .split("\0")
+        .filter(Boolean)
+        .map(async (file) => {
+          const absolute = path.join(repository, file);
+          return {
+            absolute,
+            before: await gitBytes(repository, [
+              "show",
+              `${mergeBase}:${file}`,
+            ]),
+            now: existsSync(absolute) ? readFileSync(absolute) : null,
+          };
+        }),
+    );
+  };
+  let versions: ReturnType<typeof readBefore> | undefined;
+  return async (run) => {
+    versions ??= readBefore();
+    const files = await versions;
+    try {
+      for (const { absolute, before } of files) {
+        mkdirSync(path.dirname(absolute), { recursive: true });
+        writeFileSync(absolute, before);
+      }
+      return await run();
+    } finally {
+      for (const { absolute, now } of files) {
+        if (now === null) {
+          rmSync(absolute, { force: true });
+        } else {
+          writeFileSync(absolute, now);
+        }
+      }
+    }
+  };
+};
+
+/** Below the ten minutes the healing run gives one command. */
+const LIMIT_PROBE_BUDGET_MS = 8 * 60_000;
+/** Fewer files than this say nothing about the tests of the repository. */
+const MIN_FILES_WITHIN_LIMIT = 40;
+/** More files than the budget can hold. */
+const LIMIT_PROBE_FILES = 400;
+
+type ProbeLimitsOptions = {
+  targets: readonly Target[];
+  seed: number;
+  run?: typeof runOnce;
+  now?: () => number;
+  budgetMs?: number;
+};
+export type LimitProbe = {
+  /** Files that passed on a busy machine. */
+  within: number;
+  outOfTime: { file: string; tests: readonly string[] }[];
+  /** Files that failed for another reason, which this does not judge. */
+  notJudged: string[];
+};
+
+/** Runs the files once under load, as many as the budget allows. */
+export const probeLimitsUnderLoad = async ({
+  targets,
+  seed,
+  run = runOnce,
+  now = Date.now,
+  budgetMs = LIMIT_PROBE_BUDGET_MS,
+}: ProbeLimitsOptions): Promise<LimitProbe> => {
+  const probe: LimitProbe = { within: 0, outOfTime: [], notJudged: [] };
+  const end = now() + budgetMs;
+  for (const target of targets) {
+    const timeoutMs = end - now();
+    if (timeoutMs <= 0) {
+      break;
+    }
+    const ran = await Result.tryPromise(
+      async () =>
+        await run({ target, trial: { kind: "under-load", seed }, timeoutMs }),
+    );
+    if (ran.isErr() || ran.value.type !== "executed") {
+      probe.notJudged.push(target.file);
+    } else if (ran.value.passed) {
+      probe.within += 1;
+    } else if (ran.value.onlyRanOutOfTime === true) {
+      probe.outOfTime.push({
+        file: target.file,
+        tests: ran.value.failedTests,
+      });
+    } else {
+      probe.notJudged.push(target.file);
+    }
+  }
+  return probe;
+};
+
+export const limitProbePasses = ({ within, outOfTime }: LimitProbe) =>
+  outOfTime.length === 0 && within >= MIN_FILES_WITHIN_LIMIT;
+
+/** The check of the rollout: a sample of the test files that follows from the
+ *  commit, each run once under load with its own limits. */
+const checkLimitsUnderLoad = async () => {
+  const seed = firstSeedOf(
+    (await gitOutput(root, ["rev-parse", "HEAD"])).trim(),
+  );
+  const files = bySeed(
+    trackedPaths(root).filter((file) => TEST_FILE.test(file)),
+    seed,
+  ).slice(0, LIMIT_PROBE_FILES);
+  const { targets } = selectTargets({
+    root,
+    changed: files,
+    hasDb: Boolean(process.env["DATABASE_URL"]),
+    apiImpact: allApiTests,
+  });
+  const probe = await probeLimitsUnderLoad({ targets, seed });
+  console.log(
+    `${probe.within} test files kept their limits under load (at least ${MIN_FILES_WITHIN_LIMIT} are needed).`,
+  );
+  for (const { file, tests } of probe.outOfTime) {
+    console.log(`Out of time under load: ${file} › ${tests.join(", ")}`);
+  }
+  for (const file of probe.notJudged) {
+    console.log(`Not judged: ${file}`);
+  }
+  process.exitCode = limitProbePasses(probe) ? 0 : 1;
+};
+
+if (import.meta.main && process.argv.includes("--limits-under-load")) {
+  await checkLimitsUnderLoad();
+} else if (import.meta.main) {
   const report: Report = {
     cleanup: cleanupCapability(),
     results: [],
@@ -1109,28 +1806,38 @@ if (import.meta.main) {
         throw new FlakeGateError({ message: "Cannot read PR diff" });
       }
     }
-    const selection = selectTargets({
+    const hasDb = Boolean(process.env["DATABASE_URL"]);
+    const firstSeed = firstSeedOf(
+      (await gitOutput(root, ["rev-parse", "HEAD"])).trim(),
+    );
+    const selection = selectTargets({ root, changed, hasDb });
+    const touched =
+      selection.targets.length > MAX_REPEATED_TEST_FILES
+        ? riskiestTargets({ ...selection, sizes: await readChangeSizes(base) })
+        : selection;
+    const reached = reachedTargets({
       root,
       changed,
-      hasDb: Boolean(process.env["DATABASE_URL"]),
+      hasDb,
+      room: MAX_REPEATED_TEST_FILES - touched.targets.length,
+      seed: firstSeed,
     });
-    if (selection.targets.length > MAX_CHANGED_TEST_FILES) {
-      return {
-        cleanup: cleanupCapability(),
-        results: [],
-        skipped: [
-          ...selection.targets.map(({ file }) => ({
-            file,
-            reason: `not gated (more than ${MAX_CHANGED_TEST_FILES} changed test files)`,
-          })),
-          ...selection.skipped,
-        ],
-        errors: [],
-        elapsedMs: 0,
-      } satisfies Report;
-    }
     return executeGate({
-      ...selection,
+      targets: [...touched.targets, ...reached.targets],
+      skipped: [...touched.skipped, ...reached.skipped],
+      firstSeed,
+      // The runner of a pull request is this job's alone.
+      hasLoad: process.env["GITHUB_ACTIONS"] === "true",
+      // The helpers are exchanged in the checkout, so only in a job's own.
+      ...(process.env["GITHUB_ACTIONS"] === "true"
+        ? {
+            withBaseHelpers: baseHelpers({
+              repository: root,
+              base,
+              helpers: changedHelperFiles(changed),
+            }),
+          }
+        : {}),
       readSource: readChangedSource(base),
       budgetMs: gateBudgetMs(process.env["CI_T0"], Date.now()),
     });
