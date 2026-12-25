@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -17,8 +17,9 @@ const {
   Outlet,
   RouterProvider,
 } = await import("@tanstack/react-router");
-const { useTranslations } = await import("use-intl");
-const { useFormattingLocale } = await import("./formatting-context");
+const { useTimeZone, useTranslations } = await import("use-intl");
+const { useFormatter, useFormattingLocale } =
+  await import("./formatting-context");
 const {
   applyClientDocumentLocale,
   initializeRenderedLocale,
@@ -177,6 +178,67 @@ test.each(["ar-SA", "ar-AE"])(
       }
     }),
 );
+
+test("times hydrate in the server's UTC, then follow the reader's own time zone, also after it changes", async () => {
+  const prefs = defaultPresentationPrefs;
+  const messages = await loadLocaleMessages("en");
+  initializeRenderedLocale({ locale: "en", messages, prefs });
+  let readerZone = "America/New_York";
+  const { resolvedOptions } = Intl.DateTimeFormat.prototype;
+  const zoneRead = spyOn(
+    Intl.DateTimeFormat.prototype,
+    "resolvedOptions",
+  ).mockImplementation(function readZone(this: Intl.DateTimeFormat) {
+    return { ...resolvedOptions.call(this), timeZone: readerZone };
+  });
+  const noonInUtc = Date.UTC(2026, 0, 1, 12);
+  const shown: string[] = [];
+  const Zone = () => {
+    const time = useFormatter().dateTime(noonInUtc, {
+      hour: "2-digit",
+      hourCycle: "h23",
+      minute: "2-digit",
+    });
+    const text = `${time} ${useTimeZone() ?? "none"}`;
+    shown.push(text);
+    return <output aria-label="time zone">{text}</output>;
+  };
+  const tree = (
+    <I18nProvider>
+      <Zone />
+    </I18nProvider>
+  );
+  const container = document.createElement("div");
+  // safe-html: React serializes the local Zone fixture without external content.
+  container.innerHTML = renderToString(tree);
+  document.body.append(container);
+  const output = within(container).getByLabelText("time zone");
+  expect(output.textContent).toBe("12:00 UTC");
+  shown.length = 0;
+  const errors: unknown[] = [];
+  const root = await act(async () =>
+    hydrateRoot(container, tree, {
+      onRecoverableError: (error) => {
+        errors.push(error);
+      },
+    }),
+  );
+  try {
+    expect(errors).toEqual([]);
+    expect(shown.at(0)).toBe("12:00 UTC");
+    expect(output.textContent).toBe("07:00 America/New_York");
+
+    readerZone = "Asia/Tokyo";
+    await act(async () => {
+      globalThis.dispatchEvent(new Event("focus"));
+    });
+    expect(output.textContent).toBe("21:00 Asia/Tokyo");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    zoneRead.mockRestore();
+  }
+});
 
 test("formatting preferences propagate only through the peer channel", async () => {
   const hub = createPrefsBroadcastHub();

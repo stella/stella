@@ -18,8 +18,13 @@ for (const [name, value] of Object.entries(BUILD_CONSTANTS)) {
 const originalFetch = globalThis.fetch;
 const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
-const { createMemoryHistory, createRoute, createRouter, RouterProvider } =
-  await import("@tanstack/react-router");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
 const { ApiVersionMismatchReporter } =
   await import("@/components/api-version-mismatch-refresh");
 const { selectLang, useI18nStore } = await import("@/i18n/i18n-store");
@@ -34,6 +39,7 @@ const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { Route: rootRoute } = await import("@/routes/__root");
+const { Route: protectedRoute } = await import("@/routes/_protected");
 
 initializeBrowserPresentationPrefs(
   defaultPresentationPrefs,
@@ -126,6 +132,38 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
     },
   };
 };
+
+test.each([
+  { path: "/law", onServer: true },
+  { path: "/law/cases", onServer: true },
+  { path: "/law/cze/cases/court/2026-01-01/slug", onServer: true },
+  { path: "/auth", onServer: false },
+  { path: "/workspaces/workspace-id", onServer: false },
+  { path: "/", onServer: false },
+])(
+  "the content of $path is drawn on the server: $onServer",
+  async ({ path, onServer }) => {
+    const { ssr } = rootRoute.options;
+    if (typeof ssr !== "function") {
+      throw new TypeError("The root decides per address.");
+    }
+    const { latestLocation } = createRouter({
+      history: createMemoryHistory({ initialEntries: [path] }),
+      routeTree: createRootRoute(),
+    });
+    const drawn = await ssr({
+      location: latestLocation,
+      matches: [],
+      params: { status: "success", value: {} },
+      search: { status: "success", value: {} },
+    });
+    expect(drawn).toBe(onServer);
+  },
+);
+
+test("a member's pages are never drawn on the server", () => {
+  expect(protectedRoute.options.ssr).toBe(false);
+});
 
 test.each([
   { server: "a newer server", serverVersion: "1.3.0", reloads: 1 },

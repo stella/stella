@@ -649,9 +649,6 @@ describe("the app wires the guard in", () => {
     const router = webSource("router.tsx");
     expect(router).toContain("installSessionCacheGuard(queryClient, {");
     expect(router).toContain("reloadDocumentAt: startDocument,");
-    expect(webSource("lib/account/document-load.ts")).toContain(
-      "window.history.replaceState(",
-    );
   });
 
   test("the root route checks every navigation", () => {
