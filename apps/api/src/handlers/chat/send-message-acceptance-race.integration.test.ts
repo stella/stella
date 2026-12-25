@@ -61,7 +61,10 @@ import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -908,13 +911,16 @@ describe("queued message acceptance follows the chat's current place", () => {
         text: "Queued question",
         threadId,
       });
-      baseCtx.session.serverStartedTurn = {
-        type: "queue",
-        queuedMessageId: queuedId,
-        revision: 0,
-        placement: placed.value,
-        onPlaceChanged: () => {
-          placeChangedCalls += 1;
+      baseCtx.session = {
+        ...baseCtx.session,
+        serverStartedTurn: {
+          type: "queue",
+          queuedMessageId: queuedId,
+          revision: 0,
+          placement: placed.value,
+          onPlaceChanged: () => {
+            placeChangedCalls += 1;
+          },
         },
       };
       const refused = await harness.send(baseCtx);
@@ -1024,9 +1030,10 @@ describe("queued message acceptance follows the chat's current place", () => {
             },
           },
         },
+        audit: NO_AUDIT,
         params: { threadId },
-        recordAuditEvent: async () => await Promise.resolve(),
         safeDb,
+        scopedDb,
         session: { activeOrganizationId: ids.orgA },
         user: { id: ids.userA1, email: "a1@example.test" },
       }),
