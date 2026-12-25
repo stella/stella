@@ -87,7 +87,9 @@ test(
         await request.get(`${e2eEnv.webOrigin}/knowledge/tools/${TOOL_SLUG}`),
     );
     const html = bytes.toString("utf-8");
-    expect(html).toContain("<main");
-    expect(html).toContain(TOOL_HEADING);
+    const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    expect(main, "the tool stands in the page's main part").toContain(
+      `${TOOL_HEADING}</h2>`,
+    );
   },
 );

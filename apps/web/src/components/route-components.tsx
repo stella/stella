@@ -538,11 +538,12 @@ export {
   PENDING_STATUS_PROPS,
 } from "./default-pending";
 
-export const DefaultNotFoundComponent = () => {
+/** What was asked for is missing, inside a frame that has the main landmark. */
+export const PageNotFound = () => {
   const t = useTranslations();
 
   return (
-    <main className="flex min-h-0 flex-1 items-center justify-center p-6">
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
       <section className="flex max-w-md flex-col items-center gap-4 text-center">
         <h1 className="text-foreground text-xl font-medium">
           {t("errors.api.notFound")}
@@ -551,6 +552,13 @@ export const DefaultNotFoundComponent = () => {
           {t("navigation.goToMatters")}
         </Button>
       </section>
-    </main>
+    </div>
   );
 };
+
+/** The same where no frame stands around it. */
+export const DefaultNotFoundComponent = () => (
+  <main className="flex min-h-0 flex-1 flex-col">
+    <PageNotFound />
+  </main>
+);
