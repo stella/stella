@@ -1,5 +1,18 @@
 import { panic } from "better-result";
 
+type Look<State, Part> = (state: State) => Part;
+
+type RecordedState<State> = {
+  record: (state: State) => void;
+  /** From the first state on. What an action changes is read with `after`. */
+  read: <Part>(pick: Look<State, Part>) => Promise<NonNullable<Part>>;
+  /** Runs `action`, and reads only what is recorded from its start on. */
+  after: <Part>(
+    action: () => unknown,
+    pick: Look<State, Part>,
+  ) => Promise<NonNullable<Part>>;
+};
+
 /**
  * What a test's harness hands out of an effect: a hook's result, a controller.
  * React shows a state before its effects have run, so a text on the page says
@@ -10,17 +23,17 @@ import { panic } from "better-result";
  * `pick` finds in the state what the test needs. It is asked again until that
  * is there, so it only looks: a pick that makes the harness record is refused.
  */
-export const createRecordedState = <State>(name: string) => {
+export const createRecordedState = <State>(
+  name: string,
+): RecordedState<State> => {
   let recorded: { state: State } | undefined;
   let records = 0;
   let isFirstRead = true;
 
-  type Look<Part> = (state: State) => Part;
-
   /** The part `pick` returns, once it is neither missing nor a throw. */
   const pickAfter = async <Part>(
     seen: number,
-    pick: Look<Part>,
+    pick: Look<State, Part>,
   ): Promise<NonNullable<Part>> => {
     // The library binds to the document, which a test file registers first.
     const { waitFor } = await import("@testing-library/react");
@@ -45,23 +58,18 @@ export const createRecordedState = <State>(name: string) => {
   };
 
   return {
-    record: (state: State) => {
+    record: (state) => {
       recorded = { state };
       records += 1;
     },
-    /** From the first state on. What an action changes is read with `after`. */
-    read: async <Part>(pick: Look<Part>): Promise<NonNullable<Part>> => {
+    read: async (pick) => {
       if (!isFirstRead) {
         return panic(`${name} was read before: read a change with \`after\``);
       }
       isFirstRead = false;
       return await pickAfter(0, pick);
     },
-    /** Runs `action`, and reads only what is recorded from its start on. */
-    after: async <Part>(
-      action: () => unknown,
-      pick: Look<Part>,
-    ): Promise<NonNullable<Part>> => {
+    after: async (action, pick) => {
       isFirstRead = false;
       const seen = records;
       await action();
