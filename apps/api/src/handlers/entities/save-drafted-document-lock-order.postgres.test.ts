@@ -43,7 +43,7 @@ import {
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { uploadEntityHandler } from "@/api/handlers/entities/upload";
 import { UPLOAD_ENTITY_ORIGIN } from "@/api/handlers/entities/upload-origin";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { EMPTY_CHAT_THREAD_NAMES_READ } from "@/api/lib/chat/thread-names";
@@ -290,7 +290,7 @@ const expectSavedOnce = async (
       .select({ id: entities.id })
       .from(entities)
       .where(eq(entities.workspaceId, scene.workspaceId)),
-  ).toEqual([{ id: entityId }]);
+  ).toEqual([{ id: toSafeId<"entity">(entityId) }]);
   expect(scene.store.objects.size).toBe(1);
   const message = await scene.setup.db.query.chatMessages.findFirst({
     where: { id: { eq: scene.draftMessageId } },
