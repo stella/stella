@@ -129,6 +129,8 @@ const SHAREPOINT_CREATE_ATTEMPT_INSERT = `INSERT INTO sharepoint_push_attempts (
 const CORRESPONDENCE_PEC = `INSERT INTO correspondence (id, organization_id, workspace_id, direction, channel, source, source_entity_id, original_signature, certified_email_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'in', 'pec', 'upload', '${ENTITY_ID}', '{"status":"unverified"}', '{"system":"pec"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
 /** A chat turn its owner handed over, waiting for another task to adopt it. */
 const HANDED_OVER_CHAT_TURN = `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, lease_expires_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'handed-over', '${ENTITY_ID}', now() + interval '90 seconds')`;
+/** A queued message that waited an hour for its sender's computer. */
+const WAITED_QUEUED_MESSAGE = `INSERT INTO chat_queued_messages (id, organization_id, user_id, thread_id, position, request, computer_wait_started_at, computer_wait_ended_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', 1, '{}', now() - interval '1 hour', now())`;
 const EXTERNAL_REF_COLUMNS =
   "external_source, external_id, external_change_key, imported_at";
 const EXTERNAL_REF_VALUES = "'fixture', 'external-1', 'change-1', now()";
@@ -2742,6 +2744,11 @@ const SEEDS = {
     "chat_turns",
     "chat_turns_interaction_values_check",
     `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
+  ),
+  chat_queued_messages_computer_wait_check: noRowSeed(
+    "chat_queued_messages",
+    "chat_queued_messages_computer_wait_check",
+    WAITED_QUEUED_MESSAGE,
   ),
   chat_limit_reminders_on_reset_check: noRowSeed(
     "chat_limit_reminders",
