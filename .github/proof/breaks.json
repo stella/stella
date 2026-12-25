@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-contacts-in-bulk",
+    "file": "apps/api/src/handlers/contacts/bulk/delete.ts",
+    "search": "inArray(contacts.id, deletableIds),",
+    "replace": "inArray(contacts.id, deletableIds.slice(1)),",
+    "expect": "the undo removes every contact the import created and no other"
+  },
+  {
+    "tag": "@core-contacts-in-bulk",
+    "file": "apps/api/src/handlers/contacts/bulk/delete.ts",
+    "search": "new Set(clientContacts.map(({ id }) => id));",
+    "replace": "new Set(\n    clientContacts.slice(clientContacts.length).map(({ id }) => id),\n  );",
+    "expect": "the client of a matter is refused and counted"
+  },
+  {
+    "tag": "@core-library-shelf",
+    "file": "apps/api/src/handlers/library/works/collections/update.ts",
+    "search": "        if (uniqueCollectionIds.length > 0) {\n          await tx.insert(",
+    "replace": "        if (uniqueCollectionIds.length > 1) {\n          await tx.insert(",
+    "expect": "the collection holds the book put into it"
+  },
+  {
+    "tag": "@core-library-shelf",
+    "file": "apps/api/src/handlers/library/editions/update.ts",
+    "search": "              : { publisher: body.publisher }),",
+    "replace": "              : {}),",
+    "expect": "the reader names the publisher the owner entered"
+  },
+  {
+    "tag": "@core-library-shelf",
+    "file": "apps/api/src/handlers/library/editions/readings/create.ts",
+    "search": "      unitsMissingBefore: unitsMissing,",
+    "replace": "      unitsMissingBefore: unitsMissing === null ? null : -1,",
+    "expect": "the second reading of the file takes the first one's place"
+  },
+  {
+    "tag": "@core-library-shelf",
+    "file": "apps/api/src/handlers/library/create.ts",
+    "search": "permissions: { libraryWork: [\"create\"] },",
+    "replace": "permissions: { workspace: [\"read\"] },",
+    "expect": "an intern's new book answered"
+  }
+]
