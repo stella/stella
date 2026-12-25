@@ -233,7 +233,7 @@ const PROJECTION_PREFIX = ["active-recovery-projection"];
 const REFRESH_ENTRIES = [
   {
     entry: "refresh",
-    run: (
+    run: async (
       client: QueryClient,
       owner?: ReturnType<typeof captureSessionQueryOwner>,
     ) => {
@@ -242,6 +242,7 @@ const REFRESH_ENTRIES = [
         undefined,
         owner === undefined ? {} : { owner },
       );
+      await Promise.resolve();
     },
   },
   {
@@ -273,11 +274,8 @@ test.each(REFRESH_ENTRIES)(
         scope: { type: "organization", organizationId: "other-organization" },
       },
     );
-    client.getQueryCache().build(client, {
-      queryKey: otherFirm.queryKey,
-      meta: otherFirm.meta,
-    });
-    client.setQueryData(otherFirm.queryKey, 0);
+    await client.prefetchQuery(otherFirm);
+    expect(client.getQueryData(otherFirm.queryKey)).toBe(1);
 
     await run(client, captureSessionQueryOwner(client));
     await view.settled;
