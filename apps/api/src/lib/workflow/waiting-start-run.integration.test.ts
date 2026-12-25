@@ -706,6 +706,36 @@ describe("a start kept behind a run", () => {
     });
   });
 
+  test("that is given up stays until the matter was freed", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      await useUpTries();
+      const runState = rootRunStateStore.getRootWorkflowRunStateStore();
+      const endRun = spyOn(runState, "endRun").mockRejectedValueOnce(
+        new TestQueueError({ message: "The run state did not answer" }),
+      );
+
+      await startWaitingNow();
+
+      expect(endRun).toHaveBeenCalledTimes(1);
+      expect((await waitingStarts()).map(({ id }) => id)).toEqual([runId]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "planning" }),
+      ]);
+      expect(await holderOfMatter()).toBe(runId);
+
+      await startWaitingNow();
+
+      expect(await waitingStarts()).toEqual([]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "failed" }),
+      ]);
+      expect(await holderOfMatter()).toBeNull();
+    });
+  });
+
   test("that is given up leaves the matter to the run that holds it", async () => {
     const other = createSafeId<"extractionRun">();
     await rootRunStateStore.getRootWorkflowRunStateStore().tryClaim({
@@ -796,16 +826,29 @@ describe("a start kept behind a run", () => {
 });
 
 describe("a column", () => {
-  const statusOfColumn = async () =>
+  const statusOfColumn = async (column = propertyId) =>
     (
       await testDb
         .select({ status: properties.status })
         .from(properties)
-        .where(eq(properties.id, propertyId))
+        .where(eq(properties.id, column))
     ).map(({ status }) => status);
 
+  const everyDocument = async () =>
+    (
+      await testDb
+        .select({ id: entities.id })
+        .from(entities)
+        .where(
+          sql`${entities.workspaceId} = ${ids.wsA1} AND ${entities.kind} = 'document'`,
+        )
+    ).map(({ id }) => id);
+
   /** Start a run as a person does, and work its jobs. */
-  const runOver = async (entityIds?: SafeId<"entity">[]) => {
+  const runOver = async (
+    entityIds?: SafeId<"entity">[],
+    propertyIds?: SafeId<"property">[],
+  ) => {
     queued = new Map();
     queueJobs();
     const actor = actorOf(ids.userA1, createSafeId<"extractionRun">());
@@ -818,6 +861,7 @@ describe("a column", () => {
         asTestRaw<Parameters<typeof executeRowsScopedDb>[0]>(actor.inputDb),
       ),
       ...(entityIds && { entityIds }),
+      ...(propertyIds && { propertyIds }),
       extractionRunStore: extractionRuns,
     });
     const jobs = [...queued.values()];
@@ -849,16 +893,57 @@ describe("a column", () => {
 
   test("filled for every document by name is up to date", async () => {
     await withDocuments(1, async () => {
-      const everyDocument = await testDb
-        .select({ id: entities.id })
-        .from(entities)
-        .where(
-          sql`${entities.workspaceId} = ${ids.wsA1} AND ${entities.kind} = 'document'`,
-        );
-      expect((await runOver(everyDocument.map(({ id }) => id))).documents).toBe(
-        everyDocument.length,
-      );
+      const documents = await everyDocument();
+      expect((await runOver(documents)).documents).toBe(documents.length);
       expect(await statusOfColumn()).toEqual(["fresh"]);
+    });
+  });
+
+  test("left out of a run over every document stays stale", async () => {
+    const leftOut = createSafeId<"property">();
+    await testDb.insert(properties).values({
+      id: leftOut,
+      workspaceId: ids.wsA1,
+      name: "Notice period",
+      content: { version: 1, type: "text" },
+      tool: { version: 1, type: "ai-model", prompt: "Notice period" },
+      status: "stale",
+    });
+    await testDb.insert(propertyDependencies).values({
+      id: createSafeId<"propertyDependency">(),
+      workspaceId: ids.wsA1,
+      propertyId: leftOut,
+      dependsOnPropertyId: ids.filePropertyA1,
+    });
+    try {
+      await runOver(await everyDocument(), [propertyId]);
+
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+      expect(await statusOfColumn(leftOut)).toEqual(["stale"]);
+    } finally {
+      await testDb.delete(properties).where(eq(properties.id, leftOut));
+    }
+  });
+
+  test("filled for a choice with other kinds in it is not up to date without every document", async () => {
+    await withDocuments(1, async () => {
+      const [, ...documents] = await everyDocument();
+      const others = (["folder", "task"] as const).map((kind) => ({
+        id: createSafeId<"entity">(),
+        workspaceId: ids.wsA1,
+        kind,
+        name: "Correspondence",
+      }));
+      const otherIds = others.map(({ id }) => id);
+      await testDb.insert(entities).values(others);
+      try {
+        // As many as the matter has documents, and one more.
+        await runOver([...documents, ...otherIds]);
+
+        expect(await statusOfColumn()).toEqual(["stale"]);
+      } finally {
+        await testDb.delete(entities).where(inArray(entities.id, otherIds));
+      }
     });
   });
 });
