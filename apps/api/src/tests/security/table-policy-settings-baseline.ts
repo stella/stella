@@ -227,7 +227,6 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "user",
   "user_files",
   "verification",
-  "waiting_extraction_starts",
   "work_obligation_events",
   "work_obligations",
   "workspace_contacts",
