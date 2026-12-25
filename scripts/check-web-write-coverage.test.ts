@@ -1061,6 +1061,33 @@ describe("what a mutation names and its routes announce", () => {
     ).toEqual([`Stale resource gap, drop it with --write: ${gap.id}`]);
   });
 
+  test("a checked kind takes no plain reason instead", () => {
+    const kindChange = (before: StandingGap, after: StandingGap) =>
+      checkWriteResourceGaps({
+        ...map,
+        gaps: [gap],
+        recorded: { [gap.id]: after },
+        committed: { [gap.id]: before },
+        enforces: () => true,
+      }).errors;
+    const plain = { kind: "reason", reason: "The worker does it." } as const;
+    for (const checked of [
+      { kind: "step", announcedBy: "PUT /tasks/:" },
+      {
+        kind: "announced-before",
+        announcedBy: "PUT /tasks/:",
+        reason: "Changes no field.",
+      },
+      { kind: "other-kind", of: "field", announcedBy: "PUT /tasks/:" },
+      { kind: "user-event", event: "timers.changed" },
+    ] as const) {
+      expect(kindChange(checked, plain)).toEqual([
+        `A gap of the checked kind "${checked.kind}" takes no plain reason instead: ${gap.id}`,
+      ]);
+    }
+    expect(kindChange(plain, plain)).toEqual([]);
+  });
+
   describe("the kind of a recorded gap", () => {
     const routes = new Map<string, RouteAnnouncement>([
       ["PUT /tasks/:", announces("field")],
@@ -1144,6 +1171,22 @@ describe("what a mutation names and its routes announce", () => {
           announcedBy: "POST /tasks/:/timer",
         }),
       ).toEqual([expect.stringContaining("does not announce field")]);
+    });
+
+    test("a user event is one of the person's own channel", () => {
+      const named = "POST /tasks/:/shared";
+      routes.set(named, {
+        type: "none",
+        reason: "Named by resource-set.updated and new-notification.",
+      });
+      expect(
+        errorsOf({ kind: "user-event", event: "resource-set.updated" }, named),
+      ).toEqual([
+        expect.stringContaining("no event of a person's own channel"),
+      ]);
+      expect(
+        errorsOf({ kind: "user-event", event: "new-notification" }, named),
+      ).toEqual([]);
     });
 
     test("a user event is the one the handler declares", () => {

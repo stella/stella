@@ -10,6 +10,8 @@
 
 import { panic } from "better-result";
 
+import { USER_EVENT_READS } from "@stll/api-contract/realtime-events";
+
 /** What a served route declares about the resource sets it changes. */
 export type RouteAnnouncement =
   | { type: "silent" }
@@ -183,6 +185,11 @@ const standingGapProblem = ({
     return `only a route that lacks a resource can be "${standing.kind}"`;
   }
   if (standing.kind === "user-event") {
+    // Only these reach a person's own devices; a matter or organization event
+    // tells nobody of a personal change.
+    if (!Object.hasOwn(USER_EVENT_READS, standing.event)) {
+      return `${standing.event} is no event of a person's own channel`;
+    }
     const announcement = routes.get(missing.route);
     return announcement?.type === "none" &&
       announcement.reason.includes(standing.event)
@@ -262,12 +269,18 @@ export const checkWriteResourceGaps = ({
     }
   }
   const observed = new Set(gaps.map(({ id }) => id));
-  for (const id of Object.keys(recorded)) {
+  for (const [id, { kind }] of Object.entries(recorded)) {
     if (!observed.has(id)) {
       errors.push(`Stale resource gap, drop it with --write: ${id}`);
     }
     if (committed !== null && !Object.hasOwn(committed, id)) {
       errors.push(`The resource gaps only shrink, but this one is new: ${id}`);
+    }
+    const before = committed?.[id]?.kind ?? "reason";
+    if (kind === "reason" && before !== "reason") {
+      errors.push(
+        `A gap of the checked kind "${before}" takes no plain reason instead: ${id}`,
+      );
     }
   }
   return { errors, notes };
