@@ -1,12 +1,29 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
+import * as memberAuthority from "@/api/lib/db/member-authority";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { WORKFLOW_START_STATUSES } from "@/api/lib/workflow-queue";
-import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+import type {
+  startWorkflow,
+  WorkflowStartStatus,
+} from "@/api/lib/workflow-queue";
+import {
+  authorizeExtractionStart,
+  extractionStartIdentity,
+} from "@/api/lib/workflow/extraction-start-authority";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -15,9 +32,18 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { createWorkflowStart } from "./start";
 
-const startWorkflowMock = mock();
+const startWorkflowMock = mock<typeof startWorkflow>();
 
-const workflowStart = createWorkflowStart({ startWorkflow: startWorkflowMock });
+const letMatterBeChanged = (allowed: boolean) =>
+  spyOn(
+    memberAuthority,
+    "hasCurrentActiveWorkspaceMemberPermission",
+  ).mockResolvedValue(allowed);
+
+const workflowStart = createWorkflowStart({
+  authorizeExtractionStart,
+  startWorkflow: startWorkflowMock,
+});
 
 type WorkflowStartCtx = Parameters<typeof workflowStart.handler>[0];
 
@@ -92,7 +118,12 @@ const startWorkspaceWorkflow = async (orgAIConfig: OrgAIConfig = pdfServed) =>
   );
 
 describe("workflow start handler", () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
   beforeEach(() => {
+    letMatterBeChanged(true);
     startWorkflowMock.mockReset();
     startWorkflowMock.mockResolvedValue({ status: "started" });
   });
@@ -101,16 +132,22 @@ describe("workflow start handler", () => {
     const result = await startWorkspaceWorkflow();
 
     expect(result).toEqual({ status: "started" });
-    expect(startWorkflowMock).toHaveBeenCalledWith({
+    const { authority, ...started } =
+      startWorkflowMock.mock.calls.at(0)?.at(0) ??
+      panic("No workflow was started");
+    expect(extractionStartIdentity(authority)).toEqual({
       workspaceId,
       organizationId,
       userId,
+      serviceTier: "standard",
+    });
+    expect(started).toEqual({
       scopedDb,
       entityIds: [entityId],
       entityIdsOrder: [entityId],
       propertyIds: [propertyId],
-      serviceTier: "standard",
       extractionRunStore: requestExtractionRunStore,
+      recordAuditEvent: expect.any(Function),
     });
   });
 
@@ -121,6 +158,15 @@ describe("workflow start handler", () => {
       code: 403,
       response: { code: AI_FAILURE_CODES.role_not_configured },
     });
+    expect(startWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("a person who may not change the matter starts nothing", async () => {
+    letMatterBeChanged(false);
+
+    const result = await startWorkspaceWorkflow();
+
+    expect(result).toMatchObject({ code: 403 });
     expect(startWorkflowMock).not.toHaveBeenCalled();
   });
 
@@ -148,7 +194,7 @@ describe("workflow start handler", () => {
     const rejected: WorkflowStartStatus[] = [];
     for (const { status, result } of outcomes) {
       if ("code" in result) {
-        expect(result.code).toBe(500);
+        expect(result.code).toBe(status === "waiting-list-full" ? 409 : 500);
         rejected.push(status);
         continue;
       }
@@ -157,7 +203,7 @@ describe("workflow start handler", () => {
       expect(status).toBe(result.status);
     }
 
-    expect(rejected).toEqual(["failed"]);
+    expect(rejected).toEqual(["failed", "refused", "waiting-list-full"]);
     // Declared set equals exercised set: every status the queue can answer
     // went through the handler above.
     expect(outcomes.map(({ status }) => status)).toEqual([

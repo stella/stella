@@ -34,6 +34,7 @@ import {
 } from "./scripts/design-lint-policy.ts";
 import type { LintConfig, LintScope } from "./scripts/lint-config.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import activeOrganizationOwnership from "./scripts/ownership/active-organization.ts";
 import gitObjectOwnership from "./scripts/ownership/git-objects.ts";
 import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
@@ -2465,6 +2466,7 @@ const config = {
     "./.oxlint-plugins/no-render-phase-update.ts",
     "./.oxlint-plugins/no-effect-state-write.ts",
     "./.oxlint-plugins/no-ref-callback-state-write.ts",
+    "./.oxlint-plugins/no-current-target-in-updater.ts",
     "./.oxlint-plugins/require-schema-form-options.ts",
     "./.oxlint-plugins/require-router-select.ts",
     "./.oxlint-plugins/require-loader-prefetch.ts",
@@ -2800,6 +2802,18 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // `currentTarget` is cleared before a queued state updater runs. Every
+      // React surface.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-current-target-in-updater.fixture.tsx",
+        ...PRODUCT_FRONTEND_FILES,
+        ...REACT_SURFACE_FILES_BEYOND_PRODUCT,
+      ],
+      rules: {
+        "no-current-target-in-updater/no-current-target-in-updater": "error",
       },
     },
     {
@@ -8347,6 +8361,26 @@ const config = {
         "confine-owner/confine-owner": [
           "error",
           { entries: enforcedOwnershipEntries },
+        ],
+      },
+    },
+    {
+      // The rows above name app paths, so this fixture brings its own.
+      files: [".oxlint-plugins/__fixtures__/confine-owner-receiver.fixture.ts"],
+      rules: {
+        "confine-owner/confine-owner": [
+          "error",
+          {
+            entries: [
+              {
+                ...activeOrganizationOwnership,
+                enforcement: {
+                  ...activeOrganizationOwnership.enforcement,
+                  within: [".oxlint-plugins/__fixtures__/"],
+                },
+              },
+            ],
+          },
         ],
       },
     },

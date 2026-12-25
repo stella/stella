@@ -96,6 +96,7 @@ import {
   areDraftDocsEqual,
   createChatDraftState,
   createEmptyChatDraftDoc,
+  hasTypedChatDraft,
   isEmptyChatDraftDoc,
   nextDraftForEditorUpdate,
   shouldApplyStoredDraftToEditor,
@@ -769,7 +770,12 @@ export const useOptionalChatEditorManager =
 // separate component keeps the flip from re-rendering the provider.
 const UnsentChatDraftGuard = () => {
   const isDirty = useHasUnsentChatDraft();
-  useUnsavedWork({ surface: "chat-draft", guard: "silent-reload", isDirty });
+  useUnsavedWork({
+    surface: "chat-draft",
+    guard: "silent-reload",
+    isDirty,
+    isOwnWork: hasTypedChatDraft,
+  });
   return null;
 };
 

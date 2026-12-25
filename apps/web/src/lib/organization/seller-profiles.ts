@@ -12,6 +12,7 @@ import { sha256Hex } from "@stll/sha256/browser";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { withActiveUpload } from "@/lib/files/active-uploads";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { sellerProfilesQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -133,33 +134,34 @@ const uploadSellerLogo = async ({
   id,
   file,
   mimeType,
-}: Extract<SellerLogoCommand, { type: "upload" }>) => {
-  const logo = api["seller-profiles"]({
-    sellerProfileId: toSafeId<"sellerProfile">(id),
-  }).logo;
-  const body = {
-    mimeType,
-    size: file.size,
-    sha256Hex: await sha256Hex(file),
-  };
-  const upload = await invokeCapability(
-    "seller-profiles.logo.uploads.create",
-    async (request) =>
-      unwrapApiResponse(await logo.uploads.post(body, request)),
-  );
-  await fetchWithTimeout(upload.url, {
-    method: "PUT",
-    headers: upload.headers,
-    body: file,
-    // The response body is never read: storing reports a failed upload.
-    timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
+}: Extract<SellerLogoCommand, { type: "upload" }>) =>
+  await withActiveUpload(async () => {
+    const logo = api["seller-profiles"]({
+      sellerProfileId: toSafeId<"sellerProfile">(id),
+    }).logo;
+    const body = {
+      mimeType,
+      size: file.size,
+      sha256Hex: await sha256Hex(file),
+    };
+    const upload = await invokeCapability(
+      "seller-profiles.logo.uploads.create",
+      async (request) =>
+        unwrapApiResponse(await logo.uploads.post(body, request)),
+    );
+    await fetchWithTimeout(upload.url, {
+      method: "PUT",
+      headers: upload.headers,
+      body: file,
+      // The response body is never read: storing reports a failed upload.
+      timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
+    });
+    return invokeCapability("seller-profiles.logo.update", async (request) =>
+      unwrapApiResponse(
+        await logo.put({ uploadId: upload.uploadId, mimeType }, request),
+      ),
+    );
   });
-  return invokeCapability("seller-profiles.logo.update", async (request) =>
-    unwrapApiResponse(
-      await logo.put({ uploadId: upload.uploadId, mimeType }, request),
-    ),
-  );
-};
 
 export const sendSellerLogoCommand = async (command: SellerLogoCommand) => {
   switch (command.type) {
