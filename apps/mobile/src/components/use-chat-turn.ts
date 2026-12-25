@@ -183,6 +183,15 @@ const signsOutOn =
     return true;
   };
 
+const notifyQueuedSend = (
+  onDraftAccepted: () => void,
+  changed: ReturnType<typeof useChanged>,
+) => {
+  onDraftAccepted();
+  changed("chatQueues");
+  changed("chats");
+};
+
 /**
  * One thread's turn: sending a message and streaming the answer, stopping
  * it, and picking it up again. A phone loses its connection whenever the
@@ -193,15 +202,6 @@ const signsOutOn =
  * answer is over, to load the stored thread in its place; when it did, the
  * live turn gives way to it.
  */
-const notifyQueuedSend = (
-  onDraftAccepted: () => void,
-  changed: ReturnType<typeof useChanged>,
-) => {
-  onDraftAccepted();
-  changed("chatQueues");
-  changed("chats");
-};
-
 export const useChatTurn = ({
   activeTurnId,
   activeTurnSteering,
