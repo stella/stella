@@ -38,6 +38,17 @@ const FILES = {
     import { settle } from "./hangs";
     test("settles", () => settle(true));
   `,
+  "waits.ts": `
+    export const settled = (ready: boolean) =>
+      ready ? Promise.resolve(1) : new Promise<number>(() => {});
+  `,
+  "waits.test.ts": `
+    import { expect, test } from "bun:test";
+    import { settled } from "./waits";
+    test("settles within its own limit", async () => {
+      expect(await settled(true)).toBe(1);
+    }, 500);
+  `,
   "unused.ts": "export const limit = 5;",
   "branches.ts": [
     "export const fee = (hours: number) => {",
@@ -126,6 +137,14 @@ test("a fault that hangs the tests is a timeout and not a noticed fault", async 
     await plant("hangs.ts", "./hangs.test.ts", { minTimeoutMs: 1000 }),
   ).toEqual([["drop !", "timeout"]]);
 }, 20_000);
+
+test("a test that runs into its own limit has not noticed the fault", async () => {
+  expect(await plant("waits.ts", "./waits.test.ts")).toEqual([
+    ["always first branch", "missed"],
+    ["always second branch", "timeout"],
+    ["number plus 1", ["settles within its own limit"]],
+  ]);
+});
 
 test("a module no test loads is not reported as missed", async () => {
   expect(await plant("unused.ts", "./subject.test.ts")).toEqual([

@@ -26,7 +26,8 @@ export type JunitTestCase = {
   /** How long it ran, in milliseconds. */
   readonly ms: number | undefined;
   readonly skipped: boolean;
-  readonly failed: boolean;
+  /** Why it failed: it ran out of time, or anything else. */
+  readonly failure: "timeout" | "error" | undefined;
 };
 
 // XML names are case-sensitive: `&AMP;` is no entity, and stays as written.
@@ -121,7 +122,7 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         line: numberAttribute(rest, "line"),
         ms: seconds === undefined ? undefined : seconds * 1000,
         skipped: false,
-        failed: false,
+        failure: undefined,
       };
       if (selfClosing) {
         cases.push(testCase);
@@ -132,7 +133,13 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
       open =
         tag === "skipped"
           ? { ...open, skipped: true }
-          : { ...open, failed: true };
+          : {
+              ...open,
+              failure:
+                attribute(rest, "type") === "TimeoutError"
+                  ? "timeout"
+                  : "error",
+            };
     }
   }
   return cases;

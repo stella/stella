@@ -169,7 +169,7 @@ test("keeps a reference that is no XML entity as written, and reads paths with `
     line: undefined,
     ms: undefined,
     skipped: false,
-    failed: false,
+    failure: undefined,
   });
 });
 

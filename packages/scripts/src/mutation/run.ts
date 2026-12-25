@@ -34,9 +34,11 @@ export type MutantResult = {
 
 type TestRun = {
   readonly exitCode: number | null;
+  /** Tests that failed, other than by running out of time. */
   readonly failed: readonly string[];
   readonly output: string;
   readonly passed: readonly string[];
+  /** The run, or a test in it with a limit of its own, ran out of time. */
   readonly timedOut: boolean;
 };
 
@@ -50,8 +52,9 @@ const readReport = (xml: string) => {
     cases.map(({ file, fullName }) => `${file} > ${fullName}`);
   const ran = parseJunitTestCases(xml).filter(({ skipped }) => !skipped);
   return {
-    failed: names(ran.filter(({ failed }) => failed)),
-    passed: names(ran.filter(({ failed }) => !failed)),
+    failed: names(ran.filter(({ failure }) => failure === "error")),
+    passed: names(ran.filter(({ failure }) => failure === undefined)),
+    timedOut: ran.some(({ failure }) => failure === "timeout"),
   };
 };
 
@@ -151,13 +154,14 @@ const runTests = async ({
       },
     );
     await child.exited;
+    const cases = existsSync(report)
+      ? readReport(readFileSync(report, "utf-8"))
+      : { failed: [], passed: [], timedOut: false };
     const run: TestRun = {
-      ...(existsSync(report)
-        ? readReport(readFileSync(report, "utf-8"))
-        : { failed: [], passed: [] }),
+      ...cases,
       exitCode: child.exitCode,
       output: readFileSync(stderr, "utf-8"),
-      timedOut: child.signalCode === "SIGKILL",
+      timedOut: cases.timedOut || child.signalCode === "SIGKILL",
     };
     const lcov = path.join(directory, "lcov.info");
     return {
@@ -179,14 +183,14 @@ const outcomeOf = (
   { loaded, run }: { readonly loaded: boolean; readonly run: TestRun },
   baseline: TestRun,
 ): Outcome => {
+  if (loaded && run.failed.length > 0) {
+    return { type: "noticed", by: run.failed };
+  }
   if (run.timedOut) {
     return { type: "timeout" };
   }
   if (!loaded) {
     return { type: "not-loaded" };
-  }
-  if (run.failed.length > 0) {
-    return { type: "noticed", by: run.failed };
   }
   // A fault that ends the run early leaves later tests unasked.
   return run.exitCode === 0 && run.passed.length === baseline.passed.length
