@@ -261,31 +261,3 @@ export const failVerificationRun = async ({
   emitVerificationRunFailureMetric(errorCode);
   return true;
 };
-
-/** Fails a run whose queue gave no answer. False when a worker has taken it all
- *  the same: the run is then its worker's. */
-export const failUnqueuedVerificationRun = async (
-  tx: Transaction,
-  run: FailVerificationRunArgs["run"],
-): Promise<boolean> => {
-  const failed = await failVerificationRun({
-    tx,
-    run,
-    errorCode: "enqueue_failed",
-    expectedStatus: "queued",
-  });
-  if (failed) {
-    return true;
-  }
-  const kept = await tx
-    .select({ id: legalListVerificationRuns.id })
-    .from(legalListVerificationRuns)
-    .where(
-      and(
-        eq(legalListVerificationRuns.id, run.id),
-        eq(legalListVerificationRuns.workspaceId, run.workspaceId),
-      ),
-    )
-    .limit(1);
-  return kept.length === 0;
-};

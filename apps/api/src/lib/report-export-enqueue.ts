@@ -14,7 +14,6 @@ import { and, asc, eq } from "drizzle-orm";
 import type { rootDb } from "@/api/db/root";
 import { reportExports, workspaces } from "@/api/db/schema";
 import type { ReportExportFormat } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
@@ -81,54 +80,6 @@ export const enqueueReportExport = async ({
     REPORT_EXPORT_JOB_NAME,
     { exportId, workspaceId, organizationId, userId, format, aiNarrative },
     { jobId: createBullMqJobId(workspaceId, exportId) },
-  );
-};
-
-type ReportExportRef = Pick<
-  EnqueueReportExportArgs,
-  "exportId" | "workspaceId"
->;
-
-const isExport = ({ exportId, workspaceId }: ReportExportRef) =>
-  and(
-    eq(reportExports.id, exportId),
-    eq(reportExports.workspaceId, workspaceId),
-  );
-
-/** `queued -> running`; false when the export is no longer queued. */
-export const claimReportExport = async (
-  tx: Transaction,
-  ref: ReportExportRef,
-): Promise<boolean> => {
-  // audit: skip — status bookkeeping on the already-audited export row.
-  const claimed = await tx
-    .update(reportExports)
-    .set({ status: "running" })
-    .where(and(isExport(ref), eq(reportExports.status, "queued")))
-    .returning({ id: reportExports.id });
-  return claimed.length > 0;
-};
-
-/** Fails an export whose queue gave no answer. False when a worker has taken it
- *  all the same: the export is then its worker's. */
-export const failUnqueuedReportExport = async (
-  tx: Transaction,
-  ref: ReportExportRef,
-): Promise<boolean> => {
-  // audit: skip — status bookkeeping on the already-audited export row.
-  const failed = await tx
-    .update(reportExports)
-    .set({
-      status: "failed",
-      error: "Failed to enqueue the export.",
-      // The request returns this failure directly; do not send a redundant
-      // background notification for work that never queued.
-      notificationStatus: "suppressed",
-    })
-    .where(and(isExport(ref), eq(reportExports.status, "queued")))
-    .returning({ id: reportExports.id });
-  return (
-    failed.length > 0 || (await tx.$count(reportExports, isExport(ref))) === 0
   );
 };
 

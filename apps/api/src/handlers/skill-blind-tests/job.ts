@@ -6,7 +6,7 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { enqueueSkillBlindTest } from "@/api/lib/skill-blind-tests/run-queue";
-import { failUnqueuedBlindTest } from "@/api/lib/skill-blind-tests/store";
+import { failBlindTest } from "@/api/lib/skill-blind-tests/store";
 import type { BlindTestKey } from "@/api/lib/skill-blind-tests/store";
 
 export const blindTestBusyError = () =>
@@ -43,14 +43,12 @@ export const startBlindTestJob = async (
   if (Result.isOk(enqueued)) {
     return Result.ok();
   }
-  const failed = await safeDb(
-    async (tx) => await failUnqueuedBlindTest(tx, test),
+  const closed = await safeDb(
+    async (tx) => await failBlindTest(tx, test, "enqueue_failed"),
   );
-  if (Result.isError(failed)) {
-    return Result.err(failed.error);
-  }
-  return failed.value
-    ? Result.err(
+  return Result.isError(closed)
+    ? Result.err(closed.error)
+    : Result.err(
         classifyFailure(
           new HandlerError({
             status: 503,
@@ -60,6 +58,5 @@ export const startBlindTestJob = async (
           }),
           "skill_blind_test_enqueue_failed",
         ),
-      )
-    : Result.ok();
+      );
 };
