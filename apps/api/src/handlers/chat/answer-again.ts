@@ -61,6 +61,8 @@ export type AnswerAgain = {
   retainedMessages: TruncationTarget["messagesForPersistence"];
   /** The stored message that asked, and every message after it. */
   removedMessageIds: SafeId<"chatMessage">[];
+  /** Every message of the thread as this answer found it. */
+  storedMessages: TruncationTarget["storedMessages"];
   /** The whole thread as the plan read it. */
   snapshot: TruncationTarget["snapshot"];
 };
@@ -357,6 +359,7 @@ export const authorizeRequestedAnswerAgain = async ({
       removedMessageIds: [messageId, ...history.deleteMessageIdsBeforeLatest],
       retainedMessages,
       snapshot: history.snapshot,
+      storedMessages: history.storedMessages,
       toolCallId,
       userMessageId,
     });

@@ -249,10 +249,15 @@ export const SelectionAIActions = ({
   onExplain,
 }: SelectionAIActionsProps) => (
   <>
-    <CapabilityActionChrome action={{ capability: "ai" }}>
+    <CapabilityActionChrome
+      action={{ capability: "ai", actionKind: "chat.send" }}
+    >
       <span className="bg-border mx-1 h-4 w-px first:hidden" />
     </CapabilityActionChrome>
-    <CapabilityAction action={{ capability: "ai" }} surface="control">
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "chat.send" }}
+      surface="control"
+    >
       {(capabilityProps) => (
         <SelectionAIButton
           explainOptions={explainOptions}
@@ -264,7 +269,9 @@ export const SelectionAIActions = ({
       )}
     </CapabilityAction>
     {explainRefusal !== undefined && (
-      <CapabilityActionChrome action={{ capability: "ai" }}>
+      <CapabilityActionChrome
+        action={{ capability: "ai", actionKind: "chat.send" }}
+      >
         <span className="text-muted-foreground px-2 text-xs">
           {explainRefusal}
         </span>

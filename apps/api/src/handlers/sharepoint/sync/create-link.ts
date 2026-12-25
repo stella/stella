@@ -31,11 +31,13 @@ import {
   type DriveChild,
   getSharepointChildByName,
   type GraphAccess,
+  GraphAccessRefused,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import {
   type CreatedDriveItem,
   createDriveItemWithContent,
+  recordedRefusal,
   type SharepointCreateRefusal,
   UPLOAD_FAILURE,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -340,7 +342,7 @@ const settleRefused = async ({
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-        set: { errorCode: refusal.kind },
+        set: { errorCode: recordedRefusal(refusal) },
       },
       recordTransitionAuditEvent: async () => {
         await Promise.resolve();
@@ -384,7 +386,8 @@ const findOwnFile = async ({
     ...attempt.destination,
   });
   if (Result.isError(child)) {
-    return child.error.status === 404
+    return !GraphAccessRefused.is(child.error) &&
+      child.error.code === SHAREPOINT_REFUSAL_CODE.notFound
       ? Result.ok({ type: FOUND.missing })
       : Result.err(child.error);
   }
@@ -409,7 +412,8 @@ const findOwnFile = async ({
   });
   if (Result.isError(bytes)) {
     // The file grew past the limit after it was listed.
-    return bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
+    return !GraphAccessRefused.is(bytes.error) &&
+      bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
       ? Result.ok({ type: FOUND.other })
       : Result.err(bytes.error);
   }

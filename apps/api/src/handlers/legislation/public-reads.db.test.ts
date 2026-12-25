@@ -1817,6 +1817,8 @@ describe("batched point-in-time statute resolve", () => {
       language: "cs",
       versionValidFrom: "2014-01-01",
       versionValidTo: "2019-12-31",
+      windowDisposition: "effective",
+      windowDispositionBasis: null,
     });
   });
 

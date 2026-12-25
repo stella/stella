@@ -428,6 +428,12 @@
     "extractingContent": "Extracting content…",
     "fileThreadRebound": "This file's chat was started in another session. Your message was kept; send it again to continue there.",
     "fileTooLarge": "File exceeds {maxSize} limit",
+    "filesRefused": {
+      "title": "{count, plural, one {# file was not added} other {# files were not added}}",
+      "tooLarge": "A file can be up to {maxSize}.",
+      "tooMany": "One message can carry up to {count} files.",
+      "unreadable": "stella cannot read this type of file."
+    },
     "focusSuggestion": "Focus suggestion: {topic}",
     "folioCitationFallback": "p. {n}",
     "forkFromHere": "Start a new chat from here",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "This matter isn't available",
       "older": "Older",
-      "previous7Days": "Previous 7 days"
+      "previous7Days": "Previous 7 days",
+      "search": "Search chats"
     },
     "historyContext": {
       "overflow": "+{count, number}",

@@ -15,7 +15,7 @@ import type { SearchProjectionRepairOutcome } from "@/api/lib/search/projection-
  *
  * The repair queue and the search projections are system state rather than
  * one tenant's rows, and the caller holds a request scope, not a connection
- * that can settle them. These three operations run the flush on the owner
+ * that can settle them. These operations run the flush on the owner
  * connection; each one repairs only the sources it is handed, whose marks the
  * caller's own transaction committed. A flush that never runs loses nothing:
  * the marks stay queued for the standing drain.
@@ -28,6 +28,15 @@ export const flushEntitySearchRepairs = async (
     deps: createSearchProjectionRepairDeps(rootDb),
     kind: SEARCH_PROJECTION_KIND.entity,
     sourceIds: entityIds,
+  });
+
+export const flushChatThreadSearchRepairs = async (
+  threadIds: readonly SafeId<"chatThread">[],
+): Promise<SearchProjectionRepairOutcome> =>
+  await flushSearchRepairs({
+    deps: createSearchProjectionRepairDeps(rootDb),
+    kind: SEARCH_PROJECTION_KIND["chat-thread"],
+    sourceIds: threadIds,
   });
 
 export const flushContactSearchRepairs = async (

@@ -12,13 +12,17 @@ const ARCHIVED = "00000000-0000-4000-8000-000000000002";
 const ENDED = "00000000-0000-4000-8000-000000000003";
 const UNREADABLE = "00000000-0000-4000-8000-000000000004";
 const REFUSED_FOR_NOW = "00000000-0000-4000-8000-000000000005";
+const STILL_READING = "00000000-0000-4000-8000-000000000006";
 
 const failure = (status: number) => Response.json({ message: "" }, { status });
-const matterAnswers: Readonly<Record<string, () => Response>> = {
+const matterAnswers: Readonly<
+  Record<string, () => Response | Promise<Response>>
+> = {
   [ARCHIVED]: () => Response.json({ id: ARCHIVED, name: "Tenancy file" }),
   [ENDED]: () => failure(404),
   [UNREADABLE]: () => failure(503),
   [REFUSED_FOR_NOW]: () => failure(403),
+  [STILL_READING]: async () => await Promise.withResolvers<Response>().promise,
 };
 
 let list = Promise.withResolvers<Response>();
@@ -34,7 +38,7 @@ globalThis.fetch = Object.assign(
     if (answer === undefined) {
       throw new Error(`Unexpected request: ${url.pathname}`);
     }
-    return answer();
+    return await answer();
   },
   { preconnect: originalFetch.preconnect },
 );
@@ -45,6 +49,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { useForgetEndedMatters, useMatterAccess } =
   await import("./use-matter-access");
+const { removeMatterQueries } = await import("./delete-matter-queries");
 const { workspacesNavigationOptions } = await import("./queries");
 
 beforeEach(() => {
@@ -58,7 +63,16 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const mount = () => {
+const mount = (
+  workspaceIds: readonly string[] = [
+    LISTED,
+    ARCHIVED,
+    ENDED,
+    UNREADABLE,
+    REFUSED_FOR_NOW,
+    LISTED,
+  ],
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -70,16 +84,9 @@ const mount = () => {
     () =>
       useMatterAccess({
         caller: { organizationId: "organization", userId: "user" },
-        workspaceIds: [
-          LISTED,
-          ARCHIVED,
-          ENDED,
-          UNREADABLE,
-          REFUSED_FOR_NOW,
-          LISTED,
-        ],
-        onEnded: (workspaceIds) => {
-          ended.push(...workspaceIds);
+        workspaceIds,
+        onEnded: (endedIds) => {
+          ended.push(...endedIds);
         },
       }),
     { wrapper },
@@ -115,6 +122,33 @@ test("names only matters the reader can open and forgets only missing ones", asy
     [ARCHIVED]: "Tenancy file",
   });
   expect(ended).toEqual([ENDED]);
+});
+
+test("forgets a matter that closes while its first read is on its way", async () => {
+  const { client, ended, result } = mount([STILL_READING]);
+  await act(async () => {
+    list.resolve(
+      Response.json({
+        items: [],
+        nextCursor: null,
+        workspaces: [],
+        features: { timeBilling: false },
+      }),
+    );
+  });
+  await waitFor(() =>
+    expect(client.getQueryState(["workspaces", STILL_READING])).toMatchObject({
+      fetchStatus: "fetching",
+      status: "pending",
+    }),
+  );
+
+  await act(async () => {
+    await removeMatterQueries(client, STILL_READING);
+  });
+
+  await waitFor(() => expect(ended).toEqual([STILL_READING]));
+  expect(result.current.size).toBe(0);
 });
 
 test("names nothing and forgets nothing when the matter list cannot be read", async () => {

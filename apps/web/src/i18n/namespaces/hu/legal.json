@@ -1405,6 +1405,7 @@
       "addRule": "Szabály",
       "adoptAsIdeal": "Elfogadás ideális szövegként",
       "all": "Minden playbook",
+      "allDescription": "Az Ön saját szabályai a szerződések átnézéséhez. A stella ezek alapján ellenőrzi a dokumentumot, és megjelöli, min kell változtatni.",
       "approval": {
         "approve": "Jóváhagyás",
         "approveFailed": "Nem sikerült jóváhagyni a playbookot",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Nincs mentve: {count, plural, one {# álláspont} other {# álláspont}} figyelmet igényel"
       },
       "buildWithAi": {
-        "description": "Válaszoljon néhány kérdésre a csevegésben, a playbook pedig menet közben mentődik.",
-        "title": "Létrehozás AI-val"
+        "description": "Mondja el, mit fogad el mindig, és mit nem ír alá soha; a stella menet közben megírja a szabályokat.",
+        "title": "Írja meg a sajátját egy csevegésben"
       },
       "check": "Pontos szabály használata AI helyett",
+      "checkContract": "Szerződés ellenőrzése",
+      "checkFirstWords": "Ellenőrizd a csatolt szerződést ezzel a playbookkal: „{name}”.",
       "checkHint": "Mérhető feltételekhez, például: fizetési határidő ≤ 30 nap.",
       "checkKind": {
         "constraint": "A válasz ellenőrzése feltétellel",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Adjon hozzá legalább egy szabályt, alternatív bejegyzést vagy ideális megfogalmazást.",
       "guidanceLabel": "Ellenőrzési utasítások hozzáadása",
       "guidancePlaceholder": "Adjon meg egy kivételt vagy utasítást, amelyet a fenti szabályok nem fednek le.",
-      "homeDescription": "Állítsa be egyszer a felülvizsgálati normákat, majd alkalmazza őket következetesen minden dokumentumra.",
       "idealFromClause": "Záradékkönyvtárból",
       "idealInline": "Egyéni szöveg",
       "idealInlinePlaceholder": "Illessze be az ideális megfogalmazást…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Álláspont eltávolítva",
       "positions": "Álláspontok",
       "recent": "Nemrég használt",
-      "recommended": "Ajánlott kiindulópontok",
+      "recommended": "Kezdje kész playbookkal",
+      "recommendedDescription": "A sajátja lesz, és bármelyik szabályát módosíthatja.",
       "redLinePlaceholder": "Megfogalmazás, amely soha nem elfogadható",
       "referenceStandard": "A referenciából",
       "removeCheck": "Ellenőrzés eltávolítása",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Playbook hozzáadva",
         "browseButton": "Kezdő playbookok böngészése",
+        "checksCount": "{count, plural, one {# pontot ellenőriz} other {# pontot ellenőriz}}",
         "positionCount": "{count, plural, one {# pozíció} other {# pozíció}}",
-        "title": "Kezdő playbookok",
-        "useStarter": "Kiindulópont használata"
+        "title": "Kezdő playbookok"
       },
       "switchToAuto": "Kérdés és formátum automatikus létrehozása",
       "switchToManual": "A kérdés és a válaszformátum testreszabása",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Irányadó határozat",
     "leadingDecisionsExplanation": "Az első említés minden határozatban, hivatkozási tekintély szerint rangsorolva: súlyozott bejövő hivatkozások, a bíróság rangjához, a hivatkozás előjeléhez és korához igazítva.",
     "noVersionInForce": "A kiválasztott napon a jogszabály egyetlen változata sem volt hatályban.",
+    "endNotStated": "záró dátum nincs megadva",
     "openEnded": "jelenleg is",
     "outline": "Tartalom",
     "outlineJumpLabel": "Ugrás rendelkezéshez",

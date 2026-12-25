@@ -7,12 +7,12 @@ import type {
 } from "@stll/api-contract/reader-answers";
 import { READER_ANSWER_DEADLINE_MS } from "@stll/api-contract/reader-answers";
 import { pushEach } from "@stll/collections";
-import { fetchWithTimeout } from "@stll/fetch";
 import {
   iterateBodyWithIdleDeadline,
   readBodyJsonWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { api } from "@/lib/api";
 import { getApiRequestHeaders } from "@/lib/api-request-context";
 import { apiUrl } from "@/lib/api-url";
@@ -116,9 +116,8 @@ export const streamReaderAnswer = async ({
 }: StreamReaderAnswerOptions) => {
   const fetched = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(apiUrl(`/reader/answers${path}`), {
+      await sessionFetch(apiUrl(`/reader/answers${path}`), {
         method: "POST",
-        credentials: "include",
         signal,
         timeout: { type: "headers", ms: READER_ANSWER_DEADLINE_MS },
         headers: {

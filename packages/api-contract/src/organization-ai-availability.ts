@@ -1,3 +1,5 @@
+import type { OWNED_COMPLETION_KINDS } from "./owned-completion-kinds";
+
 export const AI_PROVIDER_CONFIGURATION = {
   allowed: "allowed",
   permissionRequired: "permission_required",
@@ -10,6 +12,22 @@ export const AI_UNAVAILABLE_REASON = {
   memberAssignmentRequired: "member_assignment_required",
   unreadable: "unreadable",
 } as const;
+
+/**
+ * An AI action a client offers, by the kind the API records it under. The
+ * member's computer can run the first group; the others run on a cloud model.
+ */
+export type AIActionKind =
+  | (typeof OWNED_COMPLETION_KINDS)[number]
+  | "case-law.analysis"
+  | "case-law.research-answers"
+  | "cells.translate"
+  | "chat.send"
+  | "document-reviews.start"
+  | "document-translation.start"
+  | "documents.bounding-boxes"
+  | "recording-transcription.start"
+  | "workflow.start";
 
 /**
  * What the member's own computers can do now with the AI actions in
@@ -37,6 +55,27 @@ export type ComputerAIAvailability =
   /** It could not be read; nothing is known about the member's computers. */
   | { status: "unreadable" };
 
+/**
+ * What the server does with a chat turn sent to the member's computer in each
+ * state. It takes one whose computer cannot run it now, and ends it saying
+ * what to do there; it refuses one while turns may not run there at all.
+ */
+export const CHAT_TURN_ON_COMPUTER = {
+  ready: "taken",
+  needs_login: "taken",
+  limited: "taken",
+  harness_unavailable: "taken",
+  offline: "taken",
+  none: "taken",
+  organization_off: "refused",
+  feature_off: "refused",
+  not_permitted: "refused",
+  unreadable: "unknown",
+} as const satisfies Record<
+  ComputerAIAvailability["status"],
+  "taken" | "refused" | "unknown"
+>;
+
 /** Member-visible AI availability, without provider credentials or configuration. */
 export type OrganizationAIAvailability = {
   /**
@@ -55,6 +94,25 @@ export type OrganizationAIAvailability = {
   /** The kinds of AI action a member's computer runs. */
   computerActionKinds: readonly string[];
 };
+
+/**
+ * Whether something can run an AI action of this kind for the member now: a
+ * cloud model, or their own computer while it is ready and runs the kind. It
+ * lives in the contract so that every client asks the same rule.
+ */
+export const canRunAIAction = (
+  {
+    available,
+    computer,
+    computerActionKinds,
+  }: Pick<
+    OrganizationAIAvailability,
+    "available" | "computer" | "computerActionKinds"
+  >,
+  actionKind: AIActionKind,
+): boolean =>
+  available ||
+  (computer.status === "ready" && computerActionKinds.includes(actionKind));
 
 export type AIProviderSettingsResolution =
   | { type: "orgSettings" }

@@ -44,7 +44,11 @@ import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
-import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
+import {
+  CapabilityAction,
+  CapabilityActionChrome,
+} from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { resolveRecentFilePreviewFieldId } from "@/lib/search";
 import type { SearchAISummaryParams } from "@/lib/search";
@@ -58,6 +62,11 @@ import { entityOptions } from "@/lib/workspaces/queries/entities";
 type SearchSummaryData = NonNullable<
   Awaited<ReturnType<typeof api.search.summary.post>>["data"]
 >;
+
+const CONTINUE_IN_CHAT_ACTION = {
+  capability: "ai",
+  actionKind: "chat.send",
+} as const satisfies ActionDescriptor;
 
 type SearchSummaryItemProps = {
   summarizeMutation: UseMutationResult<
@@ -130,7 +139,10 @@ export const SearchSummaryItem = ({
     }
 
     return (
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: "search.summarize" }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <Button
             layout="wrap"
@@ -166,7 +178,10 @@ export const SearchSummaryItem = ({
   }
 
   return (
-    <div className="border-border bg-background mb-2 w-full rounded-md border px-2.5 py-2.5 text-start shadow-xs">
+    <div
+      className="border-border bg-background mb-2 w-full rounded-md border px-2.5 py-2.5 text-start shadow-xs"
+      data-slot="search-summary"
+    >
       <div className="flex w-full items-start gap-3 text-start">
         <span className="bg-background text-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border">
           <AiActionIcon className="size-3.5" />
@@ -184,29 +199,31 @@ export const SearchSummaryItem = ({
           </span>
         </span>
       </div>
-      <div className="border-border/70 mt-2 border-t pt-2">
-        <CapabilityAction action={{ capability: "ai" }} surface="control">
-          {(capabilityProps) => (
-            <Button
-              aria-busy={isOpeningChat || undefined}
-              className="h-auto gap-2 px-1.5 py-1"
-              disabled={isOpeningChat}
-              disabledReason={t("chat.openingChat")}
-              onClick={onOpenChat}
-              size="sm"
-              variant="ghost"
-              {...capabilityProps}
-            >
-              {isOpeningChat ? (
-                <Loader className="size-3.5" size="sm" variant="decorative" />
-              ) : (
-                <MessageSquareIcon className="size-3.5" />
-              )}
-              {t("search.continueInChat")}
-            </Button>
-          )}
-        </CapabilityAction>
-      </div>
+      <CapabilityActionChrome action={CONTINUE_IN_CHAT_ACTION}>
+        <div className="border-border/70 mt-2 border-t pt-2">
+          <CapabilityAction action={CONTINUE_IN_CHAT_ACTION} surface="control">
+            {(capabilityProps) => (
+              <Button
+                aria-busy={isOpeningChat || undefined}
+                className="h-auto gap-2 px-1.5 py-1"
+                disabled={isOpeningChat}
+                disabledReason={t("chat.openingChat")}
+                onClick={onOpenChat}
+                size="sm"
+                variant="ghost"
+                {...capabilityProps}
+              >
+                {isOpeningChat ? (
+                  <Loader className="size-3.5" size="sm" variant="decorative" />
+                ) : (
+                  <MessageSquareIcon className="size-3.5" />
+                )}
+                {t("search.continueInChat")}
+              </Button>
+            )}
+          </CapabilityAction>
+        </div>
+      </CapabilityActionChrome>
     </div>
   );
 };

@@ -446,35 +446,40 @@ const requestedSkillTexts = (
 
 const DATE = "2025-01-31";
 const OPTIONAL_DATES = [DATE, null] as const;
+/** The basis that changes a line of the prompt, and none. */
+const WINDOW_BASES = ["missing-end", null] as const;
 
 const statuteTexts = (fulltexts: readonly string[]): string[] =>
   LEGISLATION_EXPRESSION_KINDS.flatMap((expressionKind) =>
     LEGISLATION_WINDOW_DISPOSITIONS.flatMap((windowDisposition) =>
-      OPTIONAL_DATES.flatMap((versionValidFrom) =>
-        OPTIONAL_DATES.flatMap((versionValidTo) =>
-          fulltexts.flatMap((fulltext) =>
-            [0, 9999].map((omittedProvisionCount) =>
-              buildActiveStatutePrompt({
-                country: longestIn(legislationDocuments.country),
-                documentId: createSafeId<"legislationDocument">(),
-                documentType: longestIn(legislationDocuments.documentType),
-                eli: longestIn(legislationDocuments.eli),
-                expressionKind,
-                fulltext,
-                language: longestIn(legislationDocuments.language),
-                maxTextChars: NO_ROOM,
-                selection: {
-                  omittedProvisionCount,
-                  partial: omittedProvisionCount > 0,
-                  provisions: [],
-                  text: "",
-                },
-                status: longestIn(legislationDocuments.status),
-                title: LONGEST_NAME,
-                versionValidFrom,
-                versionValidTo,
-                windowDisposition,
-              }),
+      WINDOW_BASES.flatMap((windowDispositionBasis) =>
+        OPTIONAL_DATES.flatMap((versionValidFrom) =>
+          OPTIONAL_DATES.flatMap((versionValidTo) =>
+            fulltexts.flatMap((fulltext) =>
+              [0, 9999].map((omittedProvisionCount) =>
+                buildActiveStatutePrompt({
+                  country: longestIn(legislationDocuments.country),
+                  documentId: createSafeId<"legislationDocument">(),
+                  documentType: longestIn(legislationDocuments.documentType),
+                  eli: longestIn(legislationDocuments.eli),
+                  expressionKind,
+                  fulltext,
+                  language: longestIn(legislationDocuments.language),
+                  maxTextChars: NO_ROOM,
+                  selection: {
+                    omittedProvisionCount,
+                    partial: omittedProvisionCount > 0,
+                    provisions: [],
+                    text: "",
+                  },
+                  status: longestIn(legislationDocuments.status),
+                  title: LONGEST_NAME,
+                  versionValidFrom,
+                  versionValidTo,
+                  windowDisposition,
+                  windowDispositionBasis,
+                }),
+              ),
             ),
           ),
         ),

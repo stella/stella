@@ -428,6 +428,12 @@
     "extractingContent": "Tartalom kinyerése…",
     "fileThreadRebound": "A fájlhoz tartozó csevegés már elindult egy másik munkamenetben. Az üzenete megmaradt; küldje el újra, hogy ott folytassa.",
     "fileTooLarge": "A fájl meghaladja a {maxSize} korlátot",
+    "filesRefused": {
+      "title": "{count, plural, one {# fájlt nem sikerült hozzáadni} other {# fájlt nem sikerült hozzáadni}}",
+      "tooLarge": "Egy fájl mérete legfeljebb {maxSize} lehet.",
+      "tooMany": "Egy üzenethez legfeljebb {count} fájl csatolható.",
+      "unreadable": "A stella ezt a fájltípust nem tudja elolvasni."
+    },
     "focusSuggestion": "Javaslat fókuszálása: {topic}",
     "folioCitationFallback": "o. {n}",
     "forkFromHere": "Új csevegés indítása innen",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Ez az ügy nem érhető el",
       "older": "Régebbi",
-      "previous7Days": "Előző 7 nap"
+      "previous7Days": "Előző 7 nap",
+      "search": "Keresés a csevegésekben"
     },
     "historyContext": {
       "overflow": "+{count, number}",

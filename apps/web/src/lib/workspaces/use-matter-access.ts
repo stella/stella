@@ -6,6 +6,7 @@ import { APIError } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import {
   dropEndedMatterAnswers,
+  showMatterPage,
   watchEndedMatters,
 } from "@/lib/workspaces/delete-matter-queries";
 import {
@@ -99,6 +100,15 @@ export const useMatterAccess = ({
   }, [endedKey, forget]);
 
   return names;
+};
+
+/** Tells the cache that a matter's page is on screen, until it leaves. */
+export const useMatterPage = (workspaceId: string): void => {
+  const queryClient = useQueryClient();
+  useExternalSyncEffect(
+    () => showMatterPage(queryClient, workspaceId),
+    [queryClient, workspaceId],
+  );
 };
 
 /** Forgets the answers of matters that close to the member while they work. */

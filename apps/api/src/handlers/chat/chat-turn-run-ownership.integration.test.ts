@@ -205,7 +205,7 @@ const produceUntilCut = ({
     ownership,
     onDeliveryStalled,
     owner: {
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       execution,
       owningAssistantMessage: undefined,
       recordAuditEvent: noAudit,
@@ -306,7 +306,7 @@ describe("a producing run", () => {
       bound: { type: "provider-deadline", deadlineMs: 60_000 },
       mode: "raw",
       owner: {
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         owningAssistantMessage: undefined,
         recordAuditEvent: noAudit,
@@ -671,7 +671,7 @@ describe("a producing run", () => {
       mode: "raw",
       heartbeat: { intervalMs: 1, renewEvery: 1 },
       owner: {
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         owningAssistantMessage: undefined,
         recordAuditEvent: noAudit,
@@ -857,7 +857,7 @@ describe("a producing run", () => {
       heartbeat: { intervalMs: 1, renewEvery: 1000 },
       ownership,
       owner: {
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         owningAssistantMessage: undefined,
         recordAuditEvent: noAudit,

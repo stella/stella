@@ -7,8 +7,8 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
   AiActionIcon,
@@ -59,6 +59,7 @@ import {
 import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { ViewLayoutPatch } from "@/lib/api-contract";
@@ -71,10 +72,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
-import {
-  PLAYBOOK_PICKER_LIMIT,
-  playbooksOptions,
-} from "@/lib/knowledge/queries";
+import { playbooksOptions } from "@/lib/knowledge/queries";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -545,8 +543,7 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
       );
       url.searchParams.set("format", format);
 
-      const response = await fetchWithTimeout(url, {
-        credentials: "include",
+      const response = await sessionFetch(url, {
         headers: {
           "Accept-Language": locale,
         },
@@ -651,6 +648,15 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
   );
 };
 
+/** What a run draws, by where its results land: a column fills in a workflow. */
+const PLAYBOOK_RUN_ACTION_KINDS = {
+  columns: "workflow.start",
+  none: "document-reviews.start",
+} as const satisfies Record<PlaybookRunProjection, AIActionKind>;
+
+/** Auto-run always lands in columns, whatever is chosen for one playbook. */
+const AUTO_RUN_ACTION_KIND = PLAYBOOK_RUN_ACTION_KINDS.columns;
+
 type RunPlaybookControlProps = {
   workspaceId: string;
 };
@@ -688,7 +694,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     isLoading,
     isError,
   } = useQuery({
-    ...playbooksOptions(activeOrganizationId, PLAYBOOK_PICKER_LIMIT),
+    ...playbooksOptions(activeOrganizationId),
     enabled: open,
   });
   const playbooks =
@@ -805,7 +811,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
 
   return (
     <Menu onOpenChange={setOpen} open={open}>
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: AUTO_RUN_ACTION_KIND }}
+        surface="control"
+      >
         {(capabilityProps) => (
           <MenuTrigger
             render={
@@ -825,7 +834,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
       </CapabilityAction>
       <MenuPopup>
-        <CapabilityAction action={{ capability: "ai" }} surface="menu">
+        <CapabilityAction
+          action={{ capability: "ai", actionKind: AUTO_RUN_ACTION_KIND }}
+          surface="menu"
+        >
           {(capabilityProps) => (
             <MenuItem
               closeOnClick={false}
@@ -878,7 +890,10 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         )}
         {playbooks.map((playbook) => (
           <CapabilityAction
-            action={{ capability: "ai" }}
+            action={{
+              capability: "ai",
+              actionKind: PLAYBOOK_RUN_ACTION_KINDS[projection],
+            }}
             surface="menu"
             key={playbook.id}
           >

@@ -1,0 +1,6 @@
+{
+  "metric": "direct-root-connection-imports",
+  "file": "apps/api/scripts/backfill-document-citations.ts",
+  "delta": 1,
+  "reason": "An operator-only backfill pages through extraction IDs across workspaces and delegates writes to the existing version-checked projection."
+}

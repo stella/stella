@@ -16,7 +16,15 @@ const window = fc.record({ opens: bound, closes: bound });
 const readOn = (
   { opens, closes }: { opens: string | null; closes: string | null },
   asked: string,
-) => wordingDayOf({ versionValidFrom: opens, versionValidTo: closes }, asked);
+) =>
+  wordingDayOf(
+    {
+      versionValidFrom: opens,
+      versionValidTo: closes,
+      windowDispositionBasis: null,
+    },
+    asked,
+  );
 
 test("version window: the day read lies in the window and is the asked one inside it", () => {
   assertProperty(
@@ -45,6 +53,24 @@ test("version window: the day read is a fixed point and keeps the order of days"
       expect(read(read(one))).toBe(read(one));
       const [earlier, later] = one <= other ? [one, other] : [other, one];
       expect(read(earlier) <= read(later)).toBe(true);
+    }),
+  );
+});
+
+test("version window: a version that ended on no stated day is read as it opened", () => {
+  assertProperty(
+    "version window: a version that ended on no stated day is read as it opened",
+    fc.property(day, day, (opens, asked) => {
+      expect(
+        wordingDayOf(
+          {
+            versionValidFrom: opens,
+            versionValidTo: null,
+            windowDispositionBasis: "missing-end",
+          },
+          asked,
+        ),
+      ).toBe(opens);
     }),
   );
 });

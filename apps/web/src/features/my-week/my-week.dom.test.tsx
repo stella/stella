@@ -1139,14 +1139,14 @@ describe("my week", () => {
         });
         mount();
 
-        const row = await screen.findByRole("button", { name: acceptLabel });
-        expect(within(row).getByText(SUPPLY_MATTER.name)).toBeTruthy();
+        const accept = await screen.findByRole("button", { name: acceptLabel });
+        expect(accept.closest("li")?.textContent).toContain(SUPPLY_MATTER.name);
         expect(
           screen.getByText(weekTotalsText("30 min", "30 min")),
         ).toBeTruthy();
 
         await act(async () => {
-          fireEvent.click(row);
+          fireEvent.click(accept);
         });
 
         await waitFor(() => {
@@ -1796,6 +1796,7 @@ describe("my week", () => {
     const submitAndApprove = await findEnabledAction(
       messages.timesheets.week.submitAndApprove,
     );
+    submitAndApprove.focus();
     await act(async () => {
       fireEvent.click(submitAndApprove);
     });
@@ -1805,6 +1806,23 @@ describe("my week", () => {
       ).toMatchObject({ approve: true });
     });
     expect(await screen.findByText(/Approved/u)).toBeTruthy();
+    // Nothing is left to submit, yet the pressed button keeps the focus.
+    expect(submitAndApprove.isConnected).toBe(true);
+    expect(document.activeElement === submitAndApprove).toBe(true);
+  });
+
+  test("a week without a draft offers nothing to submit", async () => {
+    serveWeek({ entries: [], suggestions: [] });
+    mount();
+
+    expect(
+      await screen.findByText(messages.timesheets.week.noActivity),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: messages.timesheets.week.submitWeek,
+      }),
+    ).toBeNull();
   });
 
   test("a returned draft shows the approver's reason", async () => {

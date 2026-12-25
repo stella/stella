@@ -1,0 +1,6 @@
+{
+  "metric": "implicit-root-connection-shapes",
+  "file": "apps/api/scripts/backfill-document-citations.ts",
+  "delta": 1,
+  "reason": "One-shot operator backfill script reads cross-tenant extracted_content pages through rootDb under db/backfill-runtime.ts load gating."
+}

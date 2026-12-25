@@ -321,6 +321,12 @@ const CHAT = {
     "claude-code": PROVEN,
     antigravity: NO_STAND_IN,
   },
+  /** An organization without an AI key: nothing in the cloud answers. */
+  "no-cloud-model": {
+    codex: { ...PROVEN, cases: ["on-its-page", "beside-a-page"] },
+    "claude-code": HARNESS_INDEPENDENT,
+    antigravity: HARNESS_INDEPENDENT,
+  },
   "model-menu": {
     codex: ASSERTED,
     "claude-code": ASSERTED,

@@ -16,6 +16,7 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { mountedAuthEndpoints } from "@/api/tests/helpers/mounted-auth-endpoints";
 import {
   addMember,
   createOrganization,
@@ -154,27 +155,6 @@ const REPLACEMENTS: Record<
   },
 };
 
-/** The library's types leave out that an endpoint only the server calls has no path. */
-type AuthEndpoint = {
-  path?: string;
-  options: { method: string | readonly string[] };
-};
-
-/** Every mounted endpoint, read from the server itself. SCIM takes no cookies. */
-const mountedEndpoints = () => {
-  const endpoints: { path: string; method: string }[] = [];
-  for (const endpoint of Object.values<AuthEndpoint>(getAuth().api)) {
-    const { path, options } = endpoint;
-    if (path === undefined || path.startsWith("/scim/")) {
-      continue;
-    }
-    for (const method of [options.method].flat()) {
-      endpoints.push({ path, method });
-    }
-  }
-  return endpoints;
-};
-
 describe("a replaced session", () => {
   for (const [change, replace] of Object.entries(REPLACEMENTS)) {
     test(`no late answer takes the new session after ${change}`, async () => {
@@ -187,7 +167,7 @@ describe("a replaced session", () => {
       const current = jar.sessionToken();
       expect(current).not.toBe(createCookieJar(earlier).sessionToken());
 
-      const endpoints = mountedEndpoints();
+      const endpoints = mountedAuthEndpoints();
       expect(endpoints.length).toBeGreaterThan(50);
       const taking = new Set<string>();
       for (const { path, method } of endpoints) {

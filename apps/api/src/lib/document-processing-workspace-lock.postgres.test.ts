@@ -1041,7 +1041,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { organizationId, workspaceId, userId, source } = fixture;
         const firstReady = Promise.withResolvers<undefined>();
         const releaseFirst = Promise.withResolvers<undefined>();
-        const pending: Promise<void>[] = [];
+        const pending: Promise<unknown>[] = [];
         try {
           if (path === "restore") {
             await setup.db.insert(documentProcessingRuns).values({

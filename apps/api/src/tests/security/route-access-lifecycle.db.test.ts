@@ -4,22 +4,36 @@ import { and, eq } from "drizzle-orm";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
+import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
+import type { PageMember } from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { apiRoutes } from "@/api/api-routes";
-import { member } from "@/api/db/auth-schema";
+import { member, session } from "@/api/db/auth-schema";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import linkConflictCheckMatter from "@/api/handlers/conflict-checks/link";
 import createDesktopTimeEntry from "@/api/handlers/desktop-time-entries/create";
 import { createResponseSet } from "@/api/http/context";
+import type { ResponseSet } from "@/api/http/context";
 import type { RouteEntry } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { AUTH_REJECTION_BODY, getAuth } from "@/api/lib/auth";
+import { PAGE_MEMBER_REJECTION_BODY } from "@/api/lib/auth/page-member";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { databaseContent } from "@/api/tests/helpers/database-content";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -55,6 +69,16 @@ const memberRoutes = apiRoutes.filter(
 const matterRoutes = apiRoutes.filter(
   ({ definition }) => definition.access === "workspace",
 );
+const sessionRoutes = apiRoutes.filter(
+  ({ definition }) => definition.access === "session",
+);
+/** Account routes that go by the open organization, as their config declares. */
+const declaresOrganization = ({ definition: { config } }: RouteEntry) =>
+  "sessionScope" in config;
+const organizationSessionRoutes = sessionRoutes.filter(declaresOrganization);
+const accountSessionRoutes = sessionRoutes.filter(
+  (entry) => !declaresOrganization(entry),
+);
 const routeName = ({ method, path }: RouteEntry) => `${method} ${path}`;
 
 test("matter paths use matter admission or a known operation-level check", () => {
@@ -85,7 +109,18 @@ test("matter paths use matter admission or a known operation-level check", () =>
 type Caller = {
   cookie: string;
   workspaceId?: SafeId<"workspace">;
+  /** The member the calling page shows; none for a caller that names none. */
+  page?: PageMember;
+  /** Takes the answer's headers. */
+  set?: ResponseSet;
 };
+
+const pageHeaders = ({ userId, organizationId }: PageMember) => ({
+  [PAGE_USER_HEADER]: userId,
+  ...(organizationId === null
+    ? {}
+    : { [PAGE_ORGANIZATION_HEADER]: organizationId }),
+});
 
 // Both endpoint factories ask for the body after checking the caller and
 // before validating input or performing a write. Stop at that boundary, even
@@ -95,7 +130,7 @@ const stopBeforeInput = async () => await Promise.reject(bodyBoundary);
 
 const invoke = async (
   entry: RouteEntry,
-  { cookie, workspaceId }: Caller,
+  { cookie, workspaceId, page, set = createResponseSet() }: Caller,
   readBody: () => Promise<unknown> = stopBeforeInput,
 ) => {
   const path =
@@ -106,7 +141,7 @@ const invoke = async (
     ctx: {
       request: new Request(new URL(path, "http://localhost").href, {
         method: entry.method,
-        headers: { cookie },
+        headers: { cookie, ...(page === undefined ? {} : pageHeaders(page)) },
       }),
       server: null,
       routeEntry: entry,
@@ -114,7 +149,7 @@ const invoke = async (
       path,
       params: workspaceId === undefined ? {} : { workspaceId },
       query: {},
-      set: createResponseSet(),
+      set,
     },
     route: entry.path,
     readBody,
@@ -230,3 +265,143 @@ test("mounted member and matter routes recheck the same signed session after eac
   await expectRefusal(memberRoutes, { cookie }, 401);
   await expectRefusal(matterRoutes, caller, 401);
 }, 120_000);
+
+// timeout: every registered route reads its session and member once per phase.
+test("every mounted route refuses a page that shows another member than the session", async () => {
+  expect(sessionRoutes.length).toBeGreaterThan(10);
+  const { owner, organizationId: left } = await createFirm();
+  const organization = await getAuth().api.createOrganization({
+    headers: owner.headers(),
+    body: { name: "Now open", slug: `now-open-${Bun.randomUUIDv7()}` },
+  });
+  const open = brandPersistedOrganizationId(organization.id);
+  await owner.setActiveOrganization(open);
+  const stranger = await createFirm();
+  const workspaceId = createSafeId<"workspace">();
+  await db.insert(workspaces).values({
+    id: workspaceId,
+    organizationId: open,
+    name: "Matter",
+    reference: "AM-1",
+    visibility: MATTER_VISIBILITY.allMembers,
+    status: "active",
+  });
+  const cookie = owner.cookieHeader();
+  const { userId } = owner;
+  const expectPageRefused = async (
+    entries: readonly RouteEntry[],
+    caller: Caller,
+  ) => {
+    for (const entry of entries) {
+      const set = createResponseSet();
+      expect(await invoke(entry, { ...caller, set }), routeName(entry)).toEqual(
+        status(412, PAGE_MEMBER_REJECTION_BODY),
+      );
+      expect(set.headers[SESSION_REFUSED_HEADER], routeName(entry)).toBe(
+        entry.definition.config.effect === "read"
+          ? SESSION_REFUSED_FOR_PAGE_READ
+          : SESSION_REFUSED_FOR_PAGE,
+      );
+    }
+  };
+
+  const before = await databaseContent(db);
+  const leftPage = { userId, organizationId: left };
+  expect(organizationSessionRoutes.map(routeName).toSorted()).toEqual([
+    "GET /v1/auth/sso/organization-providers",
+    "GET /v1/me/two-factor-requirement",
+    "POST /v1/ai-config/validate-provider",
+  ]);
+  await expectPageRefused([...organizationSessionRoutes, ...memberRoutes], {
+    cookie,
+    page: leftPage,
+  });
+  await expectPageRefused(matterRoutes, {
+    cookie,
+    workspaceId,
+    page: leftPage,
+  });
+  const strangerPage = {
+    userId: stranger.owner.userId,
+    organizationId: open,
+  };
+  await expectPageRefused([...sessionRoutes, ...memberRoutes], {
+    cookie,
+    page: strangerPage,
+  });
+  await expectPageRefused(matterRoutes, {
+    cookie,
+    workspaceId,
+    page: strangerPage,
+  });
+  expect(await databaseContent(db)).toEqual(before);
+
+  // Any other account route acts on no organization, and a page outside any
+  // names its user only.
+  await expectAdmission(accountSessionRoutes, { cookie, page: leftPage });
+  for (const page of [
+    { userId, organizationId: open },
+    { userId, organizationId: null },
+  ]) {
+    await expectAdmission([...organizationSessionRoutes, ...memberRoutes], {
+      cookie,
+      page,
+    });
+    await expectAdmission(matterRoutes, { cookie, workspaceId, page });
+  }
+}, 240_000);
+
+type TwoDevices = { device: HumanBrowser; otherDevice: HumanBrowser };
+
+const sessionEndings = {
+  "signed out from another device": async ({ otherDevice }: TwoDevices) => {
+    await getAuth().api.revokeOtherSessions({ headers: otherDevice.headers() });
+  },
+  "past its deadline": async ({ device }: TwoDevices) => {
+    const current =
+      (await getAuth().api.getSession({ headers: device.headers() })) ??
+      panic("The device is signed in");
+    await db
+      .update(session)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(session.id, current.session.id));
+  },
+} satisfies Record<string, (devices: TwoDevices) => Promise<void>>;
+
+// timeout: every registered route reads its session and member once per phase.
+test.each(Object.entries(sessionEndings))(
+  "every mounted route reads the session it is called with: %s",
+  async (_ending, end) => {
+    expect(sessionRoutes.length).toBeGreaterThan(10);
+    const { owner: device, organizationId } = await createFirm();
+    const workspaceId = createSafeId<"workspace">();
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      organizationId,
+      name: "Matter",
+      reference: "AM-1",
+      visibility: MATTER_VISIBILITY.allMembers,
+      status: "active",
+    });
+    const otherDevice = await signInHuman(device.email);
+    await otherDevice.setActiveOrganization(organizationId);
+    const accountRoutes = [...sessionRoutes, ...memberRoutes];
+    const admitted = async (cookie: string) => {
+      await expectAdmission(accountRoutes, { cookie });
+      await expectAdmission(matterRoutes, { cookie, workspaceId });
+    };
+
+    // The same signed cookies throughout, their session snapshot included.
+    const cookie = device.cookieHeader();
+    await admitted(cookie);
+    await end({ device, otherDevice });
+
+    const before = await databaseContent(db);
+    await expectRefusal(accountRoutes, { cookie }, 401);
+    await expectRefusal(matterRoutes, { cookie, workspaceId }, 401);
+    expect(await databaseContent(db)).toEqual(before);
+
+    await admitted(otherDevice.cookieHeader());
+  },
+  240_000,
+);

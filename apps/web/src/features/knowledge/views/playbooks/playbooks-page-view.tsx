@@ -1,31 +1,52 @@
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import {
-  ArrowRightIcon,
+  AiActionIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
   Clock3Icon,
-  RotateCcwIcon,
-  SparklesIcon,
 } from "@stll/ui/icons";
+import {
+  List,
+  ListGroup,
+  ListGroupDescription,
+  ListGroupHeader,
+  ListGroupHeading,
+  ListGroupTitle,
+  ListItem,
+  ListItemActions,
+  ListItemContent,
+  ListItemDescription,
+  ListItemMedia,
+  ListItemTitle,
+} from "@stll/ui/list";
+import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { Loader } from "@stll/ui/loader";
-import { Skeleton } from "@stll/ui/skeleton";
-import { TruncatedText } from "@stll/ui/truncated-text";
+import { ScrollArea } from "@stll/ui/scroll-area";
+import { SearchField } from "@stll/ui/search-field";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionToolbarShell,
+} from "@/components/collection-toolbar.pending";
 import { PlaybookStatusBadge } from "@/components/playbook-status-badge";
+import { Timestamp } from "@/components/timestamp";
 import type {
   KnowledgeActions,
   KnowledgeSource,
 } from "@/features/knowledge/views/knowledge-seam";
 import {
-  PlaybooksLibraryHeading,
-  PlaybooksPageFrame,
-  PlaybooksPageHeader,
-  PlaybooksSectionHeading,
-  PlaybookStarterCardsPending,
+  PLAYBOOK_STARTER_KEYS,
+  PLAYBOOKS_TOOLBAR_SLOT,
+  PlaybooksPageBody,
+  PlaybooksPageColumn,
 } from "@/features/knowledge/views/playbooks/playbooks-page-shape";
 import type {
   KnowledgePlaybook,
@@ -34,244 +55,205 @@ import type {
   PlaybooksSource,
 } from "@/features/knowledge/views/playbooks/playbooks-seam";
 import { useFormatter } from "@/i18n/formatting-context";
-import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 
 type PlaybooksPageViewProps = {
   source: KnowledgeSource<"playbooks">;
   actions: KnowledgeActions<"playbooks">;
-  /** Controls at the end of the page header. */
-  toolbar?: ReactNode;
+  /** The create action at the toolbar's end, where the viewer may create. */
+  create?: ReactNode;
   /** A note after the ready-made playbooks. */
   teaser?: ReactNode;
 };
 
 const RECENT_SKELETON_KEYS = ["recent-a", "recent-b", "recent-c"];
 
+/** From this many playbooks on, the recently used ones save a search; in a
+ *  shorter list they would only repeat rows already in view. */
+const RECENT_FROM_COUNT = 10;
+
+const matchingPlaybooks = <
+  Playbook extends { name: string; description: string | null },
+>(
+  playbooks: readonly Playbook[],
+  query: string,
+) =>
+  filterBySearchQuery({
+    items: playbooks,
+    query,
+    fields: ({ name, description }) => [name, description ?? ""],
+  });
+
+/** The organization's own playbooks first, then the ready-made ones to start
+ *  from; without a playbook yet, the ready-made ones are the page. */
 export const PlaybooksPageView = ({
   source,
   actions,
-  toolbar,
+  create = null,
   teaser,
 }: PlaybooksPageViewProps) => {
   const t = useTranslations();
-  const { recent, library } = source;
+  const [query, setQuery] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
+  const searchQuery = toSearchQuery(query);
+  const searching = searchQuery !== "";
+  const { recent, library, starters } = source;
+
+  // A visitor's page has no library, only the ready-made playbooks.
+  const playbooks =
+    library === undefined ? [] : matchingPlaybooks(library.playbooks, query);
+  const starterItems = matchingPlaybooks(starters.items, query);
+  const showsRecent =
+    !searching &&
+    recent !== undefined &&
+    library !== undefined &&
+    library.playbooks.length >= RECENT_FROM_COUNT &&
+    (recent.status === "loading" || recent.items.length > 0);
+  const builder = searching ? undefined : actions.buildWithAi;
+  // Ready-made playbooks still loading, or not readable, say so in place.
+  const showsStarters =
+    actions.startFrom !== undefined &&
+    (starters.status !== "ready" ||
+      starterItems.length > 0 ||
+      builder !== undefined);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <PlaybooksPageFrame>
-        <PlaybooksPageHeader
-          description={t("knowledge.playbooks.homeDescription")}
-          title={t("common.playbooks")}
-          toolbar={toolbar}
-        />
+    <PlaybooksPageColumn>
+      <CollectionToolbarShell
+        create={create}
+        search={
+          <SearchField
+            ref={searchFieldRef}
+            aria-label={t("inspector.review.searchPlaybooks")}
+            clearLabel={t("common.clearSearch")}
+            groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+            onValueChange={setQuery}
+            placeholder={t("inspector.review.searchPlaybooks")}
+            size="sm"
+            value={query}
+          />
+        }
+        slot={PLAYBOOKS_TOOLBAR_SLOT}
+      />
+      <ScrollArea axis="vertical" className="min-h-0 flex-1">
+        <PlaybooksPageBody>
+          {showsRecent && (
+            <ListGroup aria-labelledby="recent-playbooks-heading">
+              <ListGroupHeader>
+                <ListGroupHeading>
+                  <ListGroupTitle id="recent-playbooks-heading">
+                    {t("knowledge.playbooks.recent")}
+                  </ListGroupTitle>
+                </ListGroupHeading>
+              </ListGroupHeader>
+              <List>
+                {recent.status === "loading"
+                  ? RECENT_SKELETON_KEYS.map((key, index) => (
+                      <ListItemSkeleton index={index} key={key} media />
+                    ))
+                  : recent.items.map((playbook) => (
+                      <RecentPlaybookRow
+                        key={playbook.id}
+                        onSelect={() => actions.open(playbook.id)}
+                        playbook={playbook}
+                      />
+                    ))}
+              </List>
+            </ListGroup>
+          )}
 
-        {actions.startFrom && (
-          <section aria-labelledby="recommended-playbooks-heading">
-            <SectionHeading
-              id="recommended-playbooks-heading"
-              title={t("knowledge.playbooks.recommended")}
-            />
-            <PlaybookStarterCards
-              builder={actions.buildWithAi}
-              onStart={actions.startFrom}
-              starters={source.starters}
-            />
-          </section>
-        )}
-
-        {teaser}
-
-        {recent && (recent.status === "loading" || recent.items.length > 0) && (
-          <section aria-labelledby="recent-playbooks-heading">
-            <SectionHeading
-              id="recent-playbooks-heading"
-              title={t("knowledge.playbooks.recent")}
-            />
-            {recent.status === "loading" ? (
-              <div className="divide-y rounded-xl border">
-                {RECENT_SKELETON_KEYS.map((key) => (
-                  <div
-                    className="flex min-h-16 items-center gap-3 px-4"
-                    key={key}
-                  >
-                    <Skeleton className="size-9 rounded-lg" />
-                    <div className="flex-1 space-y-1.5">
-                      <Skeleton className="h-4 w-48" />
-                      <Skeleton className="h-3 w-28" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <ul className="divide-y rounded-xl border">
-                {recent.items.map((playbook) => (
-                  <RecentPlaybookRow
-                    key={playbook.id}
-                    onSelect={() => actions.open(playbook.id)}
-                    playbook={playbook}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
-        {library && (
-          <section aria-labelledby="all-playbooks-heading">
-            <PlaybooksLibraryHeading
-              id="all-playbooks-heading"
-              refresh={
-                <Button
-                  aria-label={t("common.refresh")}
-                  className="size-11"
-                  onClick={actions.refresh}
-                  size="icon"
-                  title={t("common.refresh")}
-                  variant="ghost"
-                >
-                  <RotateCcwIcon />
-                </Button>
-              }
-            >
-              {t("knowledge.playbooks.all")}
-            </PlaybooksLibraryHeading>
-
-            {library.playbooks.length === 0 && !library.isFetchingNextPage ? (
-              <div className="rounded-xl border border-dashed px-5 py-8">
-                <p className="text-sm font-medium">
-                  {t("knowledge.playbooks.empty")}
-                </p>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  {t("knowledge.playbooks.emptyDescription")}
-                </p>
-              </div>
-            ) : (
-              <ul className="divide-y rounded-xl border">
-                {library.playbooks.map((playbook) => (
+          {playbooks.length > 0 && (
+            <ListGroup aria-labelledby="all-playbooks-heading">
+              <ListGroupHeader>
+                <ListGroupHeading>
+                  <ListGroupTitle id="all-playbooks-heading">
+                    {t("knowledge.playbooks.all")}
+                  </ListGroupTitle>
+                  <ListGroupDescription>
+                    {t("knowledge.playbooks.allDescription")}
+                  </ListGroupDescription>
+                </ListGroupHeading>
+              </ListGroupHeader>
+              <List>
+                {playbooks.map((playbook) => (
                   <PlaybookRow
                     key={playbook.id}
+                    check={actions.renderCheck?.(playbook)}
                     onSelect={() => actions.open(playbook.id)}
                     playbook={playbook}
                   />
                 ))}
-              </ul>
-            )}
+              </List>
+            </ListGroup>
+          )}
 
-            {library.hasNextPage && (
-              <div className="flex justify-center pt-3">
-                <Button
-                  className="min-h-11"
-                  disabled={library.isFetchingNextPage}
-                  disabledReason={t("common.loading")}
-                  onClick={actions.loadMore}
-                  variant="ghost"
-                >
-                  {t("common.loadMore")}
-                </Button>
-              </div>
-            )}
-          </section>
-        )}
-      </PlaybooksPageFrame>
-    </div>
+          {actions.startFrom && showsStarters && (
+            <ListGroup aria-labelledby="recommended-playbooks-heading">
+              <ListGroupHeader>
+                <ListGroupHeading>
+                  <ListGroupTitle id="recommended-playbooks-heading">
+                    {t("knowledge.playbooks.recommended")}
+                  </ListGroupTitle>
+                  <ListGroupDescription>
+                    {t("knowledge.playbooks.recommendedDescription")}
+                  </ListGroupDescription>
+                </ListGroupHeading>
+              </ListGroupHeader>
+              <PlaybookStarters
+                builder={builder}
+                onStart={actions.startFrom}
+                starters={{ ...starters, items: starterItems }}
+              />
+            </ListGroup>
+          )}
+
+          {playbooks.length === 0 && !showsStarters && (
+            <CollectionEmpty
+              elsewhere={null}
+              filters={null}
+              layout="page"
+              noRecords={t("knowledge.playbooks.emptyDescription")}
+              search={{
+                field: searchFieldRef,
+                onClear: () => setQuery(""),
+                query: searchQuery,
+              }}
+            />
+          )}
+
+          {!searching && teaser}
+        </PlaybooksPageBody>
+      </ScrollArea>
+    </PlaybooksPageColumn>
   );
 };
 
-type SectionHeadingProps = {
-  id: string;
-  title: string;
-};
-
-const SectionHeading = ({ id, title }: SectionHeadingProps) => (
-  <PlaybooksSectionHeading id={id}>{title}</PlaybooksSectionHeading>
-);
-
-// The card is drawn by the content of a plain Button: it lights while the
-// button is pointed at and fades while the button is disabled.
-const STARTER_CARD_CLASS =
-  "border-border bg-card group-hover/plain:border-foreground/25 group-hover/plain:bg-muted/30 group-disabled/plain:opacity-60 flex h-full min-h-44 w-full flex-col rounded-xl border p-4";
-
-const PLAYBOOK_ROW_CLASS =
-  "group-hover/plain:bg-muted/50 flex min-h-16 w-full items-center gap-3 px-4 py-3";
-
-type StarterCardActionProps = {
-  isPending: boolean;
-  label: string;
-};
-
-const StarterCardAction = ({ isPending, label }: StarterCardActionProps) => {
-  const t = useTranslations();
-  return (
-    <span className="text-foreground mt-auto flex items-center gap-1 pt-4 text-sm font-medium">
-      {isPending ? (
-        <Loader className="size-4" label={t("common.loading")} size="sm" />
-      ) : (
-        <>
-          {label}
-          <ArrowRightIcon className="size-4 rtl:rotate-180" />
-        </>
-      )}
-    </span>
-  );
-};
-
-type BuildWithAiCardProps = {
-  onStart: () => void;
-  disabled: boolean;
-};
-
-const BuildWithAiCard = ({ onStart, disabled }: BuildWithAiCardProps) => {
-  const t = useTranslations();
-  return (
-    <li>
-      <Button
-        className="group/plain flex h-full min-h-44 w-full"
-        disabled={disabled}
-        disabledReason={t("knowledge.playbooks.creatingFromStarter")}
-        onClick={onStart}
-        variant="plain"
-      >
-        <div className={STARTER_CARD_CLASS}>
-          <span className="bg-muted flex size-10 items-center justify-center rounded-lg">
-            <SparklesIcon className="text-muted-foreground size-5" />
-          </span>
-          <span className="mt-3 font-medium">
-            {t("knowledge.playbooks.buildWithAi.title")}
-          </span>
-          <TruncatedText
-            className="text-muted-foreground mt-1 text-sm"
-            lines={2}
-          >
-            {t("knowledge.playbooks.buildWithAi.description")}
-          </TruncatedText>
-          <StarterCardAction isPending={false} label={t("common.start")} />
-        </div>
-      </Button>
-    </li>
-  );
-};
-
-type PlaybookStarterCardsProps = {
+type PlaybookStartersProps = {
   starters: PlaybooksSource["starters"];
   onStart: (starter: KnowledgePlaybookStarter) => void;
   builder: (() => void) | undefined;
 };
 
-const PlaybookStarterCards = ({
+const PlaybookStarters = ({
   starters,
   onStart,
   builder,
-}: PlaybookStarterCardsProps) => {
+}: PlaybookStartersProps) => {
   const t = useTranslations();
 
   if (starters.status === "loading") {
-    return <PlaybookStarterCardsPending />;
+    return (
+      <List>
+        {PLAYBOOK_STARTER_KEYS.map((key, index) => (
+          <ListItemSkeleton index={index} key={key} media trailing="text" />
+        ))}
+      </List>
+    );
   }
 
   if (starters.status === "error") {
     const { retry } = starters;
     return (
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 px-1">
         <p className="text-muted-foreground text-sm">
           {t("knowledge.catalogue.unavailable")}
         </p>
@@ -286,48 +268,64 @@ const PlaybookStarterCards = ({
 
   const anyPending = starters.pendingStarterId !== null;
   return (
-    <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-      {builder && <BuildWithAiCard disabled={anyPending} onStart={builder} />}
-      {starters.items.map((starter) => {
-        const isPending = starters.pendingStarterId === starter.starterId;
-        return (
-          <li key={starter.starterId}>
+    <List>
+      {builder && (
+        <ListItem
+          render={
             <Button
-              className="group/plain flex h-full min-h-44 w-full"
+              disabled={anyPending}
+              disabledReason={t("knowledge.playbooks.creatingFromStarter")}
+              onClick={builder}
+              variant="plain"
+            />
+          }
+        >
+          <ListItemMedia>
+            <AiActionIcon />
+          </ListItemMedia>
+          <ListItemContent>
+            <ListItemTitle>
+              {t("knowledge.playbooks.buildWithAi.title")}
+            </ListItemTitle>
+            <ListItemDescription>
+              {t("knowledge.playbooks.buildWithAi.description")}
+            </ListItemDescription>
+          </ListItemContent>
+        </ListItem>
+      )}
+      {starters.items.map((starter) => (
+        <ListItem
+          key={starter.starterId}
+          render={
+            <Button
               disabled={anyPending}
               disabledReason={t("knowledge.playbooks.creatingFromStarter")}
               onClick={() => onStart(starter)}
               variant="plain"
-            >
-              <div className={STARTER_CARD_CLASS}>
-                <span className="bg-muted flex size-10 items-center justify-center rounded-lg">
-                  <ClipboardListIcon className="text-muted-foreground size-5" />
-                </span>
-                <span className="mt-3 font-medium" dir="auto">
-                  {starter.name}
-                </span>
-                <TruncatedText
-                  className="text-muted-foreground mt-1 text-sm"
-                  dir="auto"
-                  lines={2}
-                >
-                  {starter.description}
-                </TruncatedText>
-                <span className="text-muted-foreground mt-2 text-xs">
-                  {t("knowledge.playbooks.starters.positionCount", {
-                    count: starter.positionCount,
-                  })}
-                </span>
-                <StarterCardAction
-                  isPending={isPending}
-                  label={t("knowledge.playbooks.starters.useStarter")}
-                />
-              </div>
-            </Button>
-          </li>
-        );
-      })}
-    </ul>
+            />
+          }
+        >
+          <ListItemMedia>
+            <ClipboardListIcon />
+          </ListItemMedia>
+          <ListItemContent>
+            <ListItemTitle>{starter.name}</ListItemTitle>
+            <ListItemDescription>{starter.description}</ListItemDescription>
+          </ListItemContent>
+          <ListItemActions>
+            {starters.pendingStarterId === starter.starterId ? (
+              <Loader label={t("common.loading")} size="sm" />
+            ) : (
+              <span className="text-muted-foreground text-xs">
+                {t("knowledge.playbooks.starters.checksCount", {
+                  count: starter.positionCount,
+                })}
+              </span>
+            )}
+          </ListItemActions>
+        </ListItem>
+      ))}
+    </List>
   );
 };
 
@@ -339,42 +337,22 @@ const RecentPlaybookRow = ({
   onSelect: () => void;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
   return (
-    <li>
-      <Button
-        className="group/plain flex w-full"
-        onClick={onSelect}
-        variant="plain"
-      >
-        <div className={PLAYBOOK_ROW_CLASS}>
-          <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
-            <Clock3Icon className="text-muted-foreground size-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <TruncatedText
-              className="text-sm font-medium"
-              dir="auto"
-              render={<p />}
-            >
-              {playbook.name}
-            </TruncatedText>
-            <TruncatedText
-              className="text-muted-foreground mt-0.5 text-xs"
-              render={<p />}
-            >
-              {t("knowledge.playbooks.lastUsed", {
-                date: format.dateTime(
-                  new Date(playbook.lastUsedAt),
-                  MEDIUM_DATE_SHORT_TIME_FORMAT,
-                ),
-              })}
-            </TruncatedText>
-          </div>
-          <PlaybookStatusBadge status={playbook.status} />
-        </div>
-      </Button>
-    </li>
+    <ListItem render={<Button onClick={onSelect} variant="plain" />}>
+      <ListItemMedia>
+        <Clock3Icon />
+      </ListItemMedia>
+      <ListItemContent>
+        <ListItemTitle>{playbook.name}</ListItemTitle>
+        <ListItemDescription>
+          <Timestamp
+            renderLabel={(date) => t("knowledge.playbooks.lastUsed", { date })}
+            value={playbook.lastUsedAt}
+          />
+        </ListItemDescription>
+      </ListItemContent>
+      <PlaybookStatusBadge status={playbook.status} />
+    </ListItem>
   );
 };
 
@@ -398,44 +376,42 @@ const PlaybookRowDetail = ({ playbook }: { playbook: KnowledgePlaybook }) => {
 
 const PlaybookRow = ({
   playbook,
+  check,
   onSelect,
 }: {
   playbook: KnowledgePlaybook;
+  check: ReactNode;
   onSelect: () => void;
 }) => {
-  const t = useTranslations();
-
+  const nameId = useId();
   return (
-    <li>
-      <Button
-        className="group/plain flex w-full"
-        onClick={onSelect}
-        variant="plain"
-      >
-        <div className={PLAYBOOK_ROW_CLASS}>
-          <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
-            <ClipboardCheckIcon className="text-muted-foreground size-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <TruncatedText
-              className="text-sm font-medium"
-              dir="auto"
-              render={<p />}
-            >
-              {playbook.name}
-            </TruncatedText>
-            <TruncatedText
-              className="text-muted-foreground mt-0.5 text-xs"
-              dir="auto"
-              render={<p />}
-            >
-              <PlaybookRowDetail playbook={playbook} />
-            </TruncatedText>
-          </div>
-          <PlaybookStatusBadge status={playbook.status} />
-          <span className="sr-only">{t("common.edit")}</span>
-        </div>
-      </Button>
-    </li>
+    // The name is the button and its hit area covers the row; what else the
+    // row offers sits above that area, never inside the button.
+    <ListItem
+      aria-labelledby={nameId}
+      className="relative"
+      role="group"
+      surface="pressable"
+    >
+      <ListItemMedia>
+        <ClipboardCheckIcon />
+      </ListItemMedia>
+      <ListItemContent>
+        <Button
+          className="static min-w-0 justify-start after:absolute after:inset-0"
+          onClick={onSelect}
+          variant="plain"
+        >
+          <ListItemTitle id={nameId}>{playbook.name}</ListItemTitle>
+        </Button>
+        <ListItemDescription>
+          <PlaybookRowDetail playbook={playbook} />
+        </ListItemDescription>
+      </ListItemContent>
+      <ListItemActions className="relative z-10">
+        <PlaybookStatusBadge status={playbook.status} />
+        {check}
+      </ListItemActions>
+    </ListItem>
   );
 };

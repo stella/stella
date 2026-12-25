@@ -66,8 +66,8 @@ export const OfficeFileViewer = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const desktopGate = useDesktopActionGate("edit-file");
-  const desktopCapability =
-    useActionCapabilities("desktop").capabilities.desktop;
+  const desktopCapability = useActionCapabilities({ capability: "desktop" })
+    .capabilities.desktop;
   const editIntentStateRef = useRef(INITIAL_OFFICE_EDIT_INTENT_STATE);
   const navigationSequenceRef = useRef(0);
   const [viewerStatus, setViewerStatus] = useState<OfficeViewerStatus>({

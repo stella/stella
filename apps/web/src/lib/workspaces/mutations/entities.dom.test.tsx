@@ -359,6 +359,101 @@ test("tree row completions clear each pending rename independently of refetch", 
   }
 });
 
+test("a tree row is edited from its present name, whether it was created or renamed", async () => {
+  const renames: { entityId: string; name: string }[] = [];
+  const folder = {
+    ...entity("folder"),
+    kind: "folder",
+    name: englishMessages.workspaces.newFolder,
+  } satisfies WorkspaceEntity;
+  const Rows = () => {
+    const [editing, setEditing] = React.useState<string | null>(null);
+    const [nodes, setNodes] = React.useState<WorkspaceEntity[]>([entity("A")]);
+    return (
+      <>
+        <button
+          onClick={() => {
+            setNodes((current) => [...current, folder]);
+            setEditing(folder.entityId);
+          }}
+          type="button"
+        >
+          {englishMessages.workspaces.newFolder}
+        </button>
+        {nodes.map((node) => (
+          <section data-testid={node.entityId} key={node.entityId}>
+            <FilesystemRow
+              node={{ ...node, children: [] }}
+              depth={0}
+              workspaceId="matter"
+              extraColumns={[]}
+              folderStatistics={undefined}
+              gridTemplate="1fr 2rem"
+              isFiltered={false}
+              ancestorIds={new Set()}
+              expandedIds={new Set()}
+              selectedIds={new Set()}
+              editingEntityId={editing}
+              currentFolderId={undefined}
+              onToggleFolder={() => undefined}
+              onNavigateToFolder={() => undefined}
+              onStartEditing={setEditing}
+              onRename={(entityId, name) => {
+                renames.push({ entityId, name });
+              }}
+              onClearSelection={() => undefined}
+              onSelect={() => undefined}
+              onSubfolderCreated={() => undefined}
+              getSelectedDragItems={() => []}
+              getSelectedEntities={() => []}
+              getAncestorIds={() => []}
+            />
+          </section>
+        ))}
+      </>
+    );
+  };
+  const view = await mount(Rows);
+  const field = (id: string) =>
+    within(view.getByTestId(id)).getByRole("textbox");
+  const expectSelected = (id: string, name: string) =>
+    expect(field(id)).toMatchObject({
+      value: name,
+      selectionStart: 0,
+      selectionEnd: name.length,
+    });
+  const expectClosed = (id: string, name: string) => {
+    expect(within(view.getByTestId(id)).queryAllByRole("textbox")).toEqual([]);
+    expect(view.getByTestId(id).textContent).toContain(name);
+  };
+
+  fireEvent.click(
+    view.getByRole("button", {
+      name: englishMessages.workspaces.newFolder,
+    }),
+  );
+  expectSelected("folder", folder.name);
+  fireEvent.keyDown(field("folder"), { key: "Enter" });
+  expectClosed("folder", folder.name);
+
+  await openMenuRename(view.getByTestId("folder"));
+  expectSelected("folder", folder.name);
+  fireEvent.change(field("folder"), { target: { value: "Dropped" } });
+  fireEvent.keyDown(field("folder"), { key: "Escape" });
+  expectClosed("folder", folder.name);
+
+  // A cancelled text is gone, and a file's ending stays outside the field.
+  await openMenuRename(view.getByTestId("folder"));
+  expectSelected("folder", folder.name);
+  fireEvent.keyDown(field("folder"), { key: "Escape" });
+  await openMenuRename(view.getByTestId("A"));
+  expectSelected("A", "A");
+  expect(renames).toEqual([]);
+
+  edit(view.getByTestId("A"), " Renamed ");
+  expect(renames).toEqual([{ entityId: "A", name: "Renamed.md" }]);
+});
+
 test("an aborted rename leaves the form's entered value in place", async () => {
   const Row = () => {
     const rename = useRenameEntity();
