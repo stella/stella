@@ -6,6 +6,8 @@ import {
   CHAT_LOCAL_RUN_STELLA_WRITES,
   CHAT_LOCAL_RUN_WEB_SEARCH,
 } from "@stll/api-contract/chat-run-target";
+import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
+import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import {
@@ -30,6 +32,12 @@ import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-docum
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import {
+  type ModelOfferedSkills,
+  noModelOfferedSkills,
+  offerSkillsToModel,
+  SKILL_INVOCATION,
+} from "@/api/lib/agent-skills/invocation";
 import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -267,6 +275,32 @@ const openFileSection = (
   }
 };
 
+const ONE_PROMPT_SKILL = [
+  {
+    name: "lease-review",
+    description: "Reviews a lease.",
+    source: "installed" as const,
+    version: "1.0",
+  },
+];
+
+const ONE_OFFERED_SKILL = offerSkillsToModel<SkillMetadata>({
+  invokedSkillNames: new Set(),
+  skills: [
+    {
+      name: "lease-review",
+      description: "Reviews a lease.",
+      invocation: SKILL_INVOCATION.auto,
+      version: "1.0",
+    },
+  ],
+});
+
+const offeredSkillsFor = (
+  skills: "none" | "one",
+): ModelOfferedSkills<SkillMetadata> =>
+  skills === "one" ? ONE_OFFERED_SKILL : noModelOfferedSkills();
+
 /** The sections `buildChatSystemPromptParts` joins for one turn. */
 const assemblePrompt = ({
   open,
@@ -282,17 +316,7 @@ const assemblePrompt = ({
   const refRegistry = createChatRefRegistry();
   const shared = {
     promptTarget,
-    skillMetadata:
-      skills === "one"
-        ? [
-            {
-              name: "lease-review",
-              description: "Reviews a lease.",
-              source: "installed" as const,
-              version: "1.0",
-            },
-          ]
-        : [],
+    skillMetadata: skills === "one" ? ONE_PROMPT_SKILL : [],
     userContext: null,
   };
   const pinned = [...scope.pinned];
@@ -439,6 +463,42 @@ describe("a prompt names only the tools of its place", () => {
     expect(toolsNamedIn(`call \`${names.join("` or ")}`)).toEqual(names);
   });
 
+  test("without skills a turn does not offer skill-gated package tools", () => {
+    const context = cloudContext({});
+    const withoutSkills = cloudOffered(context);
+    expect(withoutSkills.has("save_skill_package")).toBe(false);
+    expect(withoutSkills.has("validate_skill_package")).toBe(false);
+    expect(withoutSkills.has("load-skill")).toBe(false);
+    expect(withoutSkills.has("read-skill-resource")).toBe(false);
+
+    const withPlainSkill = cloudOffered(context, ONE_OFFERED_SKILL);
+    expect(withPlainSkill.has("load-skill")).toBe(true);
+    expect(withPlainSkill.has("read-skill-resource")).toBe(true);
+    expect(withPlainSkill.has("save_skill_package")).toBe(false);
+    expect(withPlainSkill.has("validate_skill_package")).toBe(false);
+
+    const withPackageSkill = cloudOffered(
+      context,
+      offerSkillsToModel<SkillMetadata>({
+        invokedSkillNames: new Set(),
+        skills: [
+          {
+            name: "lease-review",
+            description: "Reviews a lease.",
+            invocation: SKILL_INVOCATION.auto,
+            version: "1.0",
+            metadata: {
+              [SKILL_REQUIRED_TOOLS_METADATA_KEY]:
+                "save_skill_package validate_skill_package",
+            },
+          },
+        ],
+      }),
+    );
+    expect(withPackageSkill.has("save_skill_package")).toBe(true);
+    expect(withPackageSkill.has("validate_skill_package")).toBe(true);
+  });
+
   for (const [openName, open] of Object.entries(OPEN_CONTEXTS)) {
     test(`on stella's models, with ${openName} open`, () => {
       for (const [editMode, { bind, editApplyMode }] of Object.entries(
@@ -470,7 +530,7 @@ describe("a prompt names only the tools of its place", () => {
               offeredToolNames: () => chatToolNamesForSkills(context),
             });
             for (const skills of ["none", "one"] as const) {
-              const offered = cloudOffered(context, skills);
+              const offered = cloudOffered(context, offeredSkillsFor(skills));
               for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
                 const prompt = guarded(
                   assemblePrompt({
@@ -710,7 +770,7 @@ describe("a prompt names only the tools of its place", () => {
       }),
       activeFile: file,
     };
-    expect(cloudOffered(context, "none")).toContain("suggest_changes");
+    expect(cloudOffered(context)).toContain("suggest_changes");
     const section = (promptTarget: ChatPromptTarget) =>
       openFileSection(
         { type: "file", file },

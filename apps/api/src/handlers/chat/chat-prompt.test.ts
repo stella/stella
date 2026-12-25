@@ -2092,7 +2092,7 @@ describe("system prompt tool-reference guard", () => {
     "create-document",
     "suggest_changes",
   ]);
-  // Web research tools: registered only when `webResearch` is true.
+  // Web research tools: registered according to `webResearch` ("none" | "search" | "search_and_fetch").
   const WEB_RESEARCH_TOOL_NAMES = new Set([
     WEB_SEARCH_TOOL_NAME,
     FETCH_URL_TOOL_NAME,

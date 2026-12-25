@@ -1,17 +1,19 @@
 import { BUILT_IN_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/chat-tool-policy";
+import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
-import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
+import { chatToolNamesForTurn } from "@/api/handlers/chat/tools/skill-tool-availability";
 import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
-import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
+import {
+  type ModelOfferedSkills,
+  noModelOfferedSkills,
+} from "@/api/lib/agent-skills/invocation";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import {
   chatSkillToolContext,
   TOOL_CONTEXT_WORKSPACE_ID,
 } from "@/api/tests/helpers/chat-skill-tool-context";
-
-const SKILL_LOADERS = Object.values(SKILL_CONTENT_TOOL_NAME);
 
 export const WEB_SEARCH = {
   webSearchEnabled: true,
@@ -36,14 +38,13 @@ export const cloudContext = (
 /** The tools a turn on stella's models can call, its scripts' reads included. */
 export const cloudOffered = (
   context: ChatSkillToolContext,
-  skills: "none" | "one",
+  skillMetadata: ModelOfferedSkills<SkillMetadata> = noModelOfferedSkills(),
 ): ReadonlySet<string> =>
   new Set<string>([
-    ...chatToolNamesForSkills(context),
+    ...chatToolNamesForTurn({ ...context, skillMetadata }),
     ...chatScriptReadToolNames(context).map(
       (name) => `${SCRIPT_FUNCTION_PREFIX}${name}`,
     ),
-    ...(skills === "one" ? SKILL_LOADERS : []),
   ]);
 
 /**
