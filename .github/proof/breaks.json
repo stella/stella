@@ -1,0 +1,58 @@
+[
+  {
+    "tag": "@core-agent-approval",
+    "file": "apps/api/src/lib/agent-auth.ts",
+    "search": "    email !== undefined && normalizeEmail(email) === normalizeEmail(loginHint)",
+    "replace": "    email !== undefined && normalizeEmail(loginHint) !== \"\"",
+    "expect": "a colleague's approval finds no request"
+  },
+  {
+    "tag": "@core-agent-approval",
+    "file": "apps/api/src/lib/agent-auth.ts",
+    "search": "    : { status: \"confirmed\", registrationId: confirmed.id };",
+    "replace": "    : { status: \"not_found\" };",
+    "expect": "the second press finds the approved agent"
+  },
+  {
+    "tag": "@core-agent-approval",
+    "file": "apps/api/src/agent-auth/constants.ts",
+    "search": "export const AGENT_AUTH_SERVICE_SCOPES = [\n  \"stella:read\",\n  \"stella:search\",\n] as const;",
+    "replace": "export const AGENT_AUTH_SERVICE_SCOPES = [\n  \"stella:matters_write\",\n  \"stella:read\",\n  \"stella:search\",\n] as const;",
+    "expect": "the agent may only read and search"
+  },
+  {
+    "tag": "@core-linked-page",
+    "file": "apps/api/src/lib/auth/mcp-web-handoff.ts",
+    "search": "              eq(mcpWebHandoff.codeHash, sha256Hex(code)),\n              isNull(mcpWebHandoff.consumedAt),\n              grantIsLive,",
+    "replace": "              eq(mcpWebHandoff.codeHash, sha256Hex(code)),\n              grantIsLive,",
+    "expect": "a used link opens nothing"
+  },
+  {
+    "tag": "@core-linked-page",
+    "file": "apps/web/src/routes/-agent-claim.page.tsx",
+    "search": "      value: Result.isOk(refusal) ? refusal.value : response.statusText,",
+    "replace": "      value: Result.isOk(refusal) ? response.statusText : \"\",",
+    "expect": "approving an agent asks for a sign-in"
+  },
+  {
+    "tag": "@core-linked-page",
+    "file": "apps/api/src/lib/auth/handoff-step-up-policy.ts",
+    "search": "    changesThreadSharing(request.method, path) ||",
+    "replace": "    changesThreadSharing(\"GET\", path) ||",
+    "expect": "sharing from the linked page asks for a sign-in"
+  },
+  {
+    "tag": "@core-sign-in-recovery",
+    "file": "apps/web/src/routes/auth/-error.page.tsx",
+    "search": "await navigate(afterSignInNavigation(redirectTo))",
+    "replace": "await navigate(afterSignInNavigation(\"/chat\"))",
+    "expect": "the code leads to the matter"
+  },
+  {
+    "tag": "@core-sign-in-recovery",
+    "file": "apps/web/src/routes/auth/-error.page.tsx",
+    "search": "navigate({ to: \"/auth\", search: { redirectTo } })",
+    "replace": "navigate({ to: \"/auth\", search: { redirectTo: \"/chat\" } })",
+    "expect": "trying again leads to the matter"
+  }
+]
