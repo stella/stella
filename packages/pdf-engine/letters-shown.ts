@@ -6,7 +6,7 @@
  * read from the drawing: the page is drawn once with its text and once without
  * it, and a letter is shown where the two differ.
  */
-import { maxOf } from "@stll/collections";
+import { maxOf, minOf } from "@stll/collections";
 
 import {
   type PdfDocument,
@@ -34,6 +34,8 @@ export type LettersOnPage = {
   absent: number;
   /** Letters and digits that keep the file from being read. */
   unsure: number;
+  /** The work the page took: pixels drawn, and pixels its letters hold. */
+  work: number;
 };
 
 /** Pixels per point: a 5-point letter still stands on five rows. */
@@ -111,12 +113,70 @@ const differs = (left: Drawing, right: Drawing, x: number, y: number) => {
   return false;
 };
 
-/** The ink drawn in a zone, in pixels of the text's full colour. */
-const drawnInk = (withText: Drawing, without: Drawing, zone: Zone) => {
+type Point = { x: number; y: number };
+
+/** Twice the area inside the corners, by sign of their turn. */
+const turnOf = (corners: readonly Point[]) => {
+  let sum = 0;
+  let from = corners.at(-1);
+  for (const to of corners) {
+    sum += from === undefined ? 0 : from.x * to.y - to.x * from.y;
+    from = to;
+  }
+  return sum;
+};
+
+type Span = { left: number; right: number };
+type Edge = { from: Point; along: number; down: number; reach: number };
+
+/** The edges around a box, each with the box on its positive side. */
+const edgesOf = (corners: readonly Point[]): Edge[] => {
+  const turn = Math.sign(turnOf(corners));
+  return corners.map((from, at) => {
+    const to = corners[(at + 1) % corners.length] ?? from;
+    const along = turn * (to.x - from.x);
+    const down = turn * (to.y - from.y);
+    return { from, along, down, reach: Math.hypot(along, down) / 2 };
+  });
+};
+
+/** The pixels of one row, from `left` up to `right`, in the box or on its edge. */
+const spanOf = (edges: readonly Edge[], y: number, across: Span): Span => {
+  let { left, right } = across;
+  for (const { from, along, down, reach } of edges) {
+    const room = along * (y + 0.5 - from.y) + reach;
+    const end = from.x - 0.5 + room / down;
+    if (down > 0) {
+      right = Math.min(right, Math.ceil(end));
+    } else if (down < 0) {
+      left = Math.max(left, Math.floor(end) + 1);
+    } else if (room <= 0) {
+      return { left: 0, right: 0 };
+    }
+  }
+  return { left, right };
+};
+
+/** The ink drawn inside the corners, in pixels of the text's full colour. */
+const drawnInk = (
+  withText: Drawing,
+  without: Drawing,
+  corners: readonly Point[],
+) => {
+  const edges = edgesOf(corners);
+  const xs = corners.map(({ x }) => x);
+  const ys = corners.map(({ y }) => y);
+  const across = {
+    left: Math.max(0, Math.floor(minOf(xs))),
+    right: Math.min(withText.width, Math.ceil(maxOf(xs))),
+  };
+  const bottom = Math.min(withText.height, Math.ceil(maxOf(ys)));
   let sum = 0;
   let strongest = 0;
-  for (let y = zone.top; y < zone.bottom; y += 1) {
-    for (let x = zone.left; x < zone.right; x += 1) {
+  const top = Math.max(0, Math.floor(minOf(ys)));
+  for (let y = top; y < bottom; y += 1) {
+    const { left, right } = spanOf(edges, y, across);
+    for (let x = left; x < right; x += 1) {
       const at = (y * withText.width + x) * 4;
       let difference = 0;
       for (let channel = at; channel < at + 3; channel += 1) {
@@ -227,20 +287,38 @@ const canvasOf = (pdf: PdfDocument, index: number, mostScale = SCALE) => {
   };
 };
 type Canvas = ReturnType<typeof canvasOf>;
-type Look = { canvas: Canvas; drawings: ReturnType<typeof drawingsOf> };
+type Look = {
+  canvas: Canvas;
+  drawings: Pick<ReturnType<typeof drawingsOf>, "withText" | "without">;
+};
 
+const release = ({ buffer }: Uint8Array) => {
+  if (buffer instanceof ArrayBuffer) {
+    buffer.transfer(0);
+  }
+};
+
+/**
+ * The page drawn with and without its text. One drawing takes up to
+ * `4 * MAX_PIXELS` bytes and the collector may keep many pages' worth, so the
+ * memory is given back as soon as the page is judged.
+ */
 const drawingsOf = (
   pdf: PdfDocument,
   index: number,
   { width, height }: Canvas,
-) => ({
-  withText: { pixels: pdf.render(index, width, height), width, height },
-  without: {
-    pixels: pdf.renderWithoutText(index, width, height),
-    width,
-    height,
-  },
-});
+) => {
+  const withText = pdf.render(index, width, height);
+  const without = pdf.renderWithoutText(index, width, height);
+  return {
+    withText: { pixels: withText, width, height },
+    without: { pixels: without, width, height },
+    [Symbol.dispose]: () => {
+      release(withText);
+      release(without);
+    },
+  };
+};
 
 /** The pixels a page's letters hold together, each cut to the page. */
 const letterPixels = (
@@ -252,7 +330,8 @@ const letterPixels = (
     const pixels =
       Math.min(width, (glyphs[at + 4] ?? 0) * scale) *
       Math.min(height, (glyphs[at + 5] ?? 0) * scale);
-    sum += Math.max(LEAST_COST, pixels);
+    // A box without a size is not a number, and would hide the others' cost.
+    sum += pixels > LEAST_COST ? pixels : LEAST_COST;
   }
   return sum;
 };
@@ -272,8 +351,22 @@ const lettersWithheld = (page: StyledPage, reason: Withheld): number => {
 };
 
 type Glyph = { x: number; y: number; width: number; height: number };
+/** Read from the page once: each read of a page's field copies it. */
+type Letters = Pick<StyledPage, "glyphs" | "ink" | "invisible" | "quads">;
 
-const glyphAt = ({ glyphs }: StyledPage, at: number): Glyph => {
+/** The corners of a letter's own box, slanted and turned as the letter is. */
+const cornersOf = ({ quads }: Letters, at: number, scale: number): Point[] => {
+  const corners: Point[] = [];
+  for (let corner = at * 8; corner < at * 8 + 8; corner += 2) {
+    corners.push({
+      x: (quads[corner] ?? 0) * scale,
+      y: (quads[corner + 1] ?? 0) * scale,
+    });
+  }
+  return corners;
+};
+
+const glyphAt = ({ glyphs }: Letters, at: number): Glyph => {
   const [x = 0, y = 0, width = 0, height = 0] = glyphs.subarray(
     at * 6 + 2,
     at * 6 + 6,
@@ -299,7 +392,7 @@ const sharedWidth = (one: Glyph, other: Glyph) =>
  * box. The two words meet at one letter each: where more letters overlap, text
  * is set over text and nothing is added.
  */
-const seamInk = (page: StyledPage, chars: readonly string[], at: number) => {
+const seamInk = (page: Letters, chars: readonly string[], at: number) => {
   const own = glyphAt(page, at);
   const overlapping = (from: number, glyph: Glyph) =>
     ([-1, 1] as const).flatMap((step) => {
@@ -334,22 +427,50 @@ const seamInk = (page: StyledPage, chars: readonly string[], at: number) => {
   return sharedWidth(own, other) * own.height * (page.ink[neighbour] ?? 0);
 };
 
+/** Two drawings of the page at this size. */
+const drawingWork = ({ width, height }: Canvas) => 2 * width * height;
+
+type LettersOnPageOptions = {
+  pdf: PdfDocument;
+  index: number;
+  page: StyledPage;
+  /**
+   * The most work this page may take. Counted in pixels and never in time, so
+   * a file has the same outcome on every machine.
+   */
+  mostWork: number;
+};
+
+type PageNotRead =
+  /** The page holds more letters than any page may. */
+  | { status: "tooComplex" }
+  /** The page needs more than `mostWork`. */
+  | { status: "overWork" };
+
 /** Judge every letter of one page by the page's own drawing. */
-export const lettersOnPage = (
-  pdf: PdfDocument,
-  index: number,
-  page: StyledPage,
-): LettersOnPage | { status: "tooComplex" } => {
+export const lettersOnPage = ({
+  pdf,
+  index,
+  page,
+  mostWork,
+}: LettersOnPageOptions): LettersOnPage | PageNotRead => {
   const canvas = canvasOf(pdf, index);
-  if (letterPixels(page, canvas) > LETTERS_BUDGET) {
+  const held = letterPixels(page, canvas);
+  let work = drawingWork(canvas) + held;
+  if (held > LETTERS_BUDGET) {
     return { status: "tooComplex" };
   }
+  if (work > mostWork) {
+    return { status: "overWork" };
+  }
   const { area, pageHeight, scale } = canvas;
-  const { withText, without } = drawingsOf(pdf, index, canvas);
+  using looks = new DisposableStack();
+  const { withText, without } = looks.use(drawingsOf(pdf, index, canvas));
   const isScan = pictureShareOf(page, area) >= SCAN_SHARE;
   const letters: LetterOnPage[] = [];
   const chars = Array.from(page.text);
-  const { glyphs, ink, invisible } = page;
+  const { glyphs, ink, invisible, quads } = page;
+  const own: Letters = { glyphs, ink, invisible, quads };
   const clipped = lettersWithheld(page, Withheld.Clipped);
   let absent = clipped + lettersWithheld(page, Withheld.PaintedOver);
   let unsure = 0;
@@ -384,28 +505,32 @@ export const lettersOnPage = (
     return zone.left < zone.right && zone.top < zone.bottom ? zone : undefined;
   };
 
+  /** The ink of a letter's outline, in square points. */
+  const outlineInk = (at: number) =>
+    (Math.abs(turnOf(cornersOf(own, at, 1))) / 2) * (ink[at] ?? 0);
+
   /** How often the ink of a letter's outline its whole box holds. */
-  const inkRatio = (at: number, { drawings, canvas: on }: Look) => {
-    const { x, y, width, height } = glyphAt(page, at);
-    const drawn = drawnInk(drawings.withText, drawings.without, {
-      left: Math.max(0, Math.floor(x * on.scale)),
-      right: Math.min(on.width, Math.ceil((x + width) * on.scale)),
-      top: Math.max(0, Math.floor((pageHeight - y - height) * on.scale)),
-      bottom: Math.min(on.height, Math.ceil((pageHeight - y) * on.scale)),
-    });
-    return drawn / (width * height * on.scale ** 2 * (ink[at] ?? 0));
-  };
+  const inkRatio = (at: number, { drawings, canvas: on }: Look) =>
+    drawnInk(
+      drawings.withText,
+      drawings.without,
+      cornersOf(own, at, on.scale),
+    ) /
+    (outlineInk(at) * on.scale ** 2);
 
   let closer: Look | undefined;
   let closerPixels = 0;
 
   /** Whether the letter's whole box holds about the ink its outline has. */
   const hasItsInk = (at: number) => {
-    const { width, height } = glyphAt(page, at);
-    const outline = width * height * (ink[at] ?? 0);
-    if (outline === 0) {
+    if ((ink[at] ?? 0) === 0) {
       return true;
     }
+    const outline = outlineInk(at);
+    if (!(outline > 0)) {
+      return false;
+    }
+    const { width, height } = glyphAt(own, at);
     let ratio = inkRatio(at, { drawings: { withText, without }, canvas });
     if (ratio < LEAST_INK) {
       return false;
@@ -415,22 +540,31 @@ export const lettersOnPage = (
     }
     // No pixel of a thin stroke has the text's full colour, so a small letter
     // seems to hold more ink than it does.
-    closerPixels += Math.max(LEAST_COST, width * height * CLOSE_SCALE ** 2);
+    const looked = Math.max(LEAST_COST, width * height * CLOSE_SCALE ** 2);
+    closerPixels += looked;
     if (closerPixels > LETTERS_BUDGET) {
+      return false;
+    }
+    work += looked;
+    if (work > mostWork) {
       return false;
     }
     if (closer === undefined) {
       const closeCanvas = canvasOf(pdf, index, CLOSE_SCALE);
+      work += drawingWork(closeCanvas);
+      if (work > mostWork) {
+        return false;
+      }
       closer = {
         canvas: closeCanvas,
-        drawings: drawingsOf(pdf, index, closeCanvas),
+        drawings: looks.use(drawingsOf(pdf, index, closeCanvas)),
       };
     }
     ratio = inkRatio(at, closer);
     if (ratio < MOST_INK) {
       return ratio >= LEAST_INK;
     }
-    return ratio < MOST_INK * (1 + seamInk(page, chars, at) / outline);
+    return ratio < MOST_INK * (1 + seamInk(own, chars, at) / outline);
   };
 
   const isDrawn = (char: string, at: number) => {
@@ -493,7 +627,10 @@ export const lettersOnPage = (
     }
     at += 1;
   }
+  if (work > mostWork) {
+    return { status: "overWork" };
+  }
   return withoutShape > FEW_LINES
-    ? { status: "read", letters, absent, unsure: unsure + withoutShape }
-    : { status: "read", letters, absent, unsure };
+    ? { status: "read", letters, absent, unsure: unsure + withoutShape, work }
+    : { status: "read", letters, absent, unsure, work };
 };

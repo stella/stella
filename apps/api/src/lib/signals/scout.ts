@@ -16,6 +16,8 @@ import type { EmitSignalsResult, NewSignal } from "@/api/lib/signals/emit";
 
 export type RunScoutArgs = {
   db: ScopedDb;
+  /** Opens the transaction that stores the observation; `db` when omitted. */
+  storeDb?: ScopedDb;
   organizationId: SafeId<"organization">;
   scoutKey: ScoutKey;
   /** Produces signals outside the short transaction that stores them. */
@@ -44,6 +46,7 @@ export type RunScoutResult = EmitSignalsResult & {
  */
 export const runScout = async ({
   db,
+  storeDb = db,
   organizationId,
   scoutKey,
   observe,
@@ -64,7 +67,7 @@ export const runScout = async ({
   let observationAccepted = true;
   try {
     const proposed = await observe();
-    result = await db(async (tx) => {
+    result = await storeDb(async (tx) => {
       observationAccepted = validate ? await validate(tx) : true;
       let admitted = observationAccepted ? proposed : [];
       if (screen && admitted.length > 0) {

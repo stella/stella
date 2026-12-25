@@ -88,11 +88,8 @@ import {
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
-import {
-  finalizeErr,
-  finalizeOk,
-  UploadFinalizeError,
-} from "@/api/lib/uploads/runtime";
+import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
+import type { UploadFinalizeError } from "@/api/lib/uploads/runtime";
 
 type ResolveFileNameProps = {
   tx: Transaction;
@@ -121,14 +118,14 @@ export const resolveEntityCreateFileName = async ({
   };
 };
 
-export type ValidateEntityCreateProps = {
+type ValidateEntityCreateProps = {
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   propertyId: SafeId<"property">;
   parentId: SafeId<"entity"> | null;
 };
 
-export type ValidateEntityCreateCapacityProps = {
+type ValidateEntityCreateCapacityProps = {
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   propertyId?: SafeId<"property"> | null;
@@ -467,7 +464,7 @@ export const checkEntityCreateCapacityForInsert = async ({
   return Result.ok(undefined);
 };
 
-export type FinalizeEntityCreateProps = {
+type FinalizeEntityCreateProps = {
   safeDb: SafeDb;
   recordAuditEvent: AuditRecorder;
   organizationId: SafeId<"organization">;
@@ -840,6 +837,3 @@ export const finalizeEntityCreate = async function* ({
     await promoteResult.value.cleanup();
   }
 };
-
-/** Local re-export so the generic dispatcher can narrow on it. */
-export { UploadFinalizeError };

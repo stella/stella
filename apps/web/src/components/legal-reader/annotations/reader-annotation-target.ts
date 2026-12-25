@@ -19,10 +19,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { decisionChatKey } from "@/features/chat/legal-document-chat-key";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
-import {
-  createChatDraftState,
-  useChatDraftStore,
-} from "@/lib/chat-draft-store";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
@@ -196,25 +193,22 @@ export const askAboutDecisionPassage = ({
   // belongs to.
   const documentKey = decisionChatKey(target.id);
   const threadId = ensureLegalDocumentChatThread({ documentKey });
-  useChatDraftStore.getState().setDraft(
-    getChatThreadKey({ scope: "global", threadId }),
-    createChatDraftState({
-      doc: {
-        type: "doc",
-        content: [
-          {
-            type: "paragraph",
-            content: decisionPassageContent({
-              caseNumber: target.caseNumber,
-              court: target.court,
-              decisionId: target.id,
-              quote,
-            }),
-          },
-        ],
-      },
-    }),
-  );
+  useChatDraftStore
+    .getState()
+    .fillDraft(getChatThreadKey({ scope: "global", threadId }), {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: decisionPassageContent({
+            caseNumber: target.caseNumber,
+            court: target.court,
+            decisionId: target.id,
+            quote,
+          }),
+        },
+      ],
+    });
   useInspectorTabsStore.getState().openChat({
     activeLegalKey: documentKey,
     id: threadId,
