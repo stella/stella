@@ -22,8 +22,8 @@ CREATE INDEX "comments_entity_id_idx" ON "comments" ("workspace_id","entity_id",
 CREATE INDEX "comments_author_idx" ON "comments" ("author_id");--> statement-breakpoint
 ALTER TABLE "comments" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "comments" TO stella;--> statement-breakpoint
-CREATE POLICY "entity_feature_gate_maintenance" ON "comments" AS PERMISSIVE FOR ALL TO "stella_entity_gate" USING (true) WITH CHECK (true);--> statement-breakpoint
-CREATE POLICY "workspace_entity_feature" ON "comments" AS RESTRICTIVE FOR ALL TO "stella" USING (("comments"."entity_feature_gate" = 'open' OR ("comments"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists')))) WITH CHECK (("comments"."entity_feature_gate" = 'open' OR ("comments"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))));--> statement-breakpoint
+CREATE POLICY "entity_feature_gate_maintenance" ON "public"."comments" AS PERMISSIVE FOR ALL TO "stella_entity_gate" USING (true) WITH CHECK (true);--> statement-breakpoint
+CREATE POLICY "workspace_entity_feature" ON "public"."comments" AS RESTRICTIVE FOR ALL TO "stella" USING (("comments"."entity_feature_gate" = 'open' OR ("comments"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists')))) WITH CHECK (("comments"."entity_feature_gate" = 'open' OR ("comments"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))));--> statement-breakpoint
 CREATE POLICY "workspace_select" ON "comments" AS PERMISSIVE FOR SELECT TO "stella" USING (CASE
   WHEN workspace_id = ANY(
     COALESCE(
@@ -122,8 +122,8 @@ CREATE INDEX "comment_mentions_user_idx" ON "comment_mentions" ("user_id");--> s
 CREATE INDEX "comment_mentions_workspace_idx" ON "comment_mentions" ("workspace_id");--> statement-breakpoint
 ALTER TABLE "comment_mentions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "comment_mentions" TO stella;--> statement-breakpoint
-CREATE POLICY "entity_feature_gate_maintenance" ON "comment_mentions" AS PERMISSIVE FOR ALL TO "stella_entity_gate" USING (true) WITH CHECK (true);--> statement-breakpoint
-CREATE POLICY "workspace_entity_feature" ON "comment_mentions" AS RESTRICTIVE FOR ALL TO "stella" USING (("comment_mentions"."entity_feature_gate" = 'open' OR ("comment_mentions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists')))) WITH CHECK (("comment_mentions"."entity_feature_gate" = 'open' OR ("comment_mentions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))));--> statement-breakpoint
+CREATE POLICY "entity_feature_gate_maintenance" ON "public"."comment_mentions" AS PERMISSIVE FOR ALL TO "stella_entity_gate" USING (true) WITH CHECK (true);--> statement-breakpoint
+CREATE POLICY "workspace_entity_feature" ON "public"."comment_mentions" AS RESTRICTIVE FOR ALL TO "stella" USING (("comment_mentions"."entity_feature_gate" = 'open' OR ("comment_mentions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists')))) WITH CHECK (("comment_mentions"."entity_feature_gate" = 'open' OR ("comment_mentions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))));--> statement-breakpoint
 CREATE POLICY "workspace_select" ON "comment_mentions" AS PERMISSIVE FOR SELECT TO "stella" USING (CASE
   WHEN workspace_id = ANY(
     COALESCE(

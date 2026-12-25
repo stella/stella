@@ -4,11 +4,74 @@ import * as v from "valibot";
 
 import { commentMentions, comments, entities } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
+import { listItem } from "@/api/lib/tasks/work-task";
 import { readAuthorIdentities } from "@/api/lib/workspaces/author-identities";
+
+const COMMENT_COLUMNS = {
+  id: comments.id,
+  authorId: comments.authorId,
+  body: comments.body,
+  createdAt: comments.createdAt,
+  editedAt: comments.editedAt,
+};
+
+const UNPROJECTED_COMMENT_COLUMNS = [
+  // The request names both.
+  "entityId",
+  "workspaceId",
+  // Only the row policies read it.
+  "entityFeatureGate",
+] as const satisfies readonly (keyof typeof comments.$inferSelect)[];
+
+const MENTION_COLUMNS = {
+  commentId: commentMentions.commentId,
+  end: commentMentions.end,
+  start: commentMentions.start,
+  userId: commentMentions.userId,
+};
+
+const UNPROJECTED_MENTION_COLUMNS = [
+  // A mention is addressed by its comment and range, never by its own id.
+  "id",
+  // The request names it.
+  "workspaceId",
+  // Only the row policies read it.
+  "entityFeatureGate",
+] as const satisfies readonly (keyof typeof commentMentions.$inferSelect)[];
+
+type MissingColumn =
+  | UnprojectedColumns<
+      typeof comments.$inferSelect,
+      typeof COMMENT_COLUMNS,
+      (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
+    >
+  | UnprojectedColumns<
+      typeof commentMentions.$inferSelect,
+      typeof MENTION_COLUMNS,
+      (typeof UNPROJECTED_MENTION_COLUMNS)[number]
+    >;
+type UnexpectedColumn =
+  | UnbackedProjectionKeys<
+      typeof comments.$inferSelect,
+      typeof COMMENT_COLUMNS,
+      (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
+    >
+  | UnbackedProjectionKeys<
+      typeof commentMentions.$inferSelect,
+      typeof MENTION_COLUMNS,
+      (typeof UNPROJECTED_MENTION_COLUMNS)[number]
+    >;
+
+true satisfies MissingColumn extends never ? true : never;
+true satisfies UnexpectedColumn extends never ? true : never;
 
 const listTaskComments = createSafeHandler(
   {
@@ -27,7 +90,10 @@ const listTaskComments = createSafeHandler(
       reason: "workspace_schema",
       consumesServices: false,
     },
-    params: workspaceParams({ taskId: resourceIdSchema("entity") }),
+    params: v.strictObject({
+      workspaceId: resourceIdSchema("workspace"),
+      taskId: resourceIdSchema("entity"),
+    }),
     query: v.strictObject({ cursor: v.optional(resourceIdSchema("comment")) }),
   },
   async function* ({ params: { taskId }, query, safeDb, user, workspaceId }) {
@@ -40,7 +106,7 @@ const listTaskComments = createSafeHandler(
             and(
               eq(entities.id, taskId),
               eq(entities.workspaceId, workspaceId),
-              eq(entities.kind, "task"),
+              listItem(entities),
             ),
           )
           .limit(1);
@@ -50,13 +116,7 @@ const listTaskComments = createSafeHandler(
         const page = await readCursorPage(
           (limit) =>
             tx
-              .select({
-                id: comments.id,
-                authorId: comments.authorId,
-                body: comments.body,
-                createdAt: comments.createdAt,
-                editedAt: comments.editedAt,
-              })
+              .select(COMMENT_COLUMNS)
               .from(comments)
               .where(
                 and(
@@ -76,12 +136,7 @@ const listTaskComments = createSafeHandler(
           ids.length === 0
             ? []
             : await tx
-                .select({
-                  commentId: commentMentions.commentId,
-                  end: commentMentions.end,
-                  start: commentMentions.start,
-                  userId: commentMentions.userId,
-                })
+                .select(MENTION_COLUMNS)
                 .from(commentMentions)
                 .where(
                   and(

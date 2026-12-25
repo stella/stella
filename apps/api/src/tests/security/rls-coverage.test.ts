@@ -262,6 +262,54 @@ const isInvoicePaymentRecordedInsertFence = (
     .replaceAll("invoice_payments.", "") ===
     `origin='${schema.INVOICE_PAYMENT_ORIGIN.RECORDED}'ANDrecorded_byISNOTNULL`;
 
+const AUTHOR_IS_CALLER =
+  "author_id=selectcurrent_setting'app.user_id',trueascurrent_setting";
+
+/** Each comment table's exact rule that only the comment's author writes. */
+const COMMENT_AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
+  ["comments", AUTHOR_IS_CALLER],
+  [
+    "comment_mentions",
+    `existsselect1fromcommentscwherec.id=comment_mentions.comment_idandc.${AUTHOR_IS_CALLER}`,
+  ],
+]);
+
+/** Author fences only narrow the matter policies, on every write command. */
+const isCommentAuthorFence = (policy: RestrictivePolicy): boolean => {
+  const fence = COMMENT_AUTHOR_FENCES.get(policy.table_name);
+  if (fence === undefined) {
+    return false;
+  }
+  const fences = (expression: string | null) =>
+    expression
+      ?.replaceAll(/::text\b/gu, "")
+      .replaceAll(/["()\s]/gu, "")
+      .replaceAll("public.", "")
+      .toLowerCase() === fence;
+  switch (policy.policy_name) {
+    case `${policy.table_name}_author_insert`:
+      return (
+        policy.command === "a" &&
+        policy.using_expr === null &&
+        fences(policy.check_expr)
+      );
+    case `${policy.table_name}_author_update`:
+      return (
+        policy.command === "w" &&
+        fences(policy.using_expr) &&
+        fences(policy.check_expr)
+      );
+    case `${policy.table_name}_author_delete`:
+      return (
+        policy.command === "d" &&
+        policy.check_expr === null &&
+        fences(policy.using_expr)
+      );
+    default:
+      return false;
+  }
+};
+
 /** Other restrictive policies deny rows unless their canonical fence is exact. */
 const restrictivePolicyViolation = (
   policy: RestrictivePolicy,
@@ -270,7 +318,8 @@ const restrictivePolicyViolation = (
   const expr = policy.command === "a" ? policy.check_expr : policy.using_expr;
   if (
     isCompleteInvoiceFence(policy) ||
-    isInvoicePaymentRecordedInsertFence(policy)
+    isInvoicePaymentRecordedInsertFence(policy) ||
+    isCommentAuthorFence(policy)
   ) {
     return undefined;
   }
@@ -358,6 +407,55 @@ describe("policy coverage", () => {
     ]) {
       expect(
         restrictivePolicyViolation({ ...policy, ...mutation }),
+      ).toBeDefined();
+    }
+  });
+
+  test("a comment author fence is exact on every write command", () => {
+    const author =
+      "(author_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))";
+    const remove = {
+      table_name: "comments",
+      policy_name: "comments_author_delete",
+      command: "d",
+      using_expr: author,
+      check_expr: null,
+    };
+    const update = {
+      ...remove,
+      policy_name: "comments_author_update",
+      command: "w",
+      check_expr: author,
+    };
+    expect(restrictivePolicyViolation(remove)).toBeUndefined();
+    expect(restrictivePolicyViolation(update)).toBeUndefined();
+    for (const using_expr of [
+      `(${author} OR true)`,
+      `(${author} OR (author_id IS NULL))`,
+      author.replace("app.user_id", "app.organization_id"),
+      author.replace("author_id", "workspace_id"),
+      "true",
+      null,
+    ]) {
+      expect(
+        restrictivePolicyViolation({ ...remove, using_expr }),
+      ).toBeDefined();
+    }
+    for (const mutation of [
+      { table_name: "comment_mentions" },
+      { table_name: "entities" },
+      { policy_name: "comments_author_insert" },
+      { command: "w" },
+      { command: "*" },
+    ]) {
+      expect(
+        restrictivePolicyViolation({ ...remove, ...mutation }),
+      ).toBeDefined();
+    }
+    // Whoever may take a row must also be who it is left to.
+    for (const check_expr of ["true", null]) {
+      expect(
+        restrictivePolicyViolation({ ...update, check_expr }),
       ).toBeDefined();
     }
   });

@@ -7,7 +7,7 @@ import { comments } from "@/api/db/schema";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   commentContentEntries,
   notifyMentioned,
@@ -28,13 +28,19 @@ const updateTaskComment = createSafeHandler(
       "under legal hold is refused.",
     permissions: { comment: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Rewrites one of the caller's own comments and the people it names in one transaction, under the organization's legal hold fence and then the comment's row lock; no aggregate state spans comments.",
+    },
     realtime: taskRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "workspace_schema",
       consumesServices: false,
     },
-    params: workspaceParams({
+    params: v.strictObject({
+      workspaceId: resourceIdSchema("workspace"),
       taskId: resourceIdSchema("entity"),
       commentId: resourceIdSchema("comment"),
     }),

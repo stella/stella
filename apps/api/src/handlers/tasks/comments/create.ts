@@ -8,13 +8,14 @@ import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   commentContentEntries,
   notifyMentioned,
   writeCommentMentions,
 } from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { listItem } from "@/api/lib/tasks/work-task";
 
 const createTaskComment = createSafeHandler(
   {
@@ -28,13 +29,21 @@ const createTaskComment = createSafeHandler(
       "them. Pick people from tasks.people.list.",
     permissions: { comment: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Adds one comment and the people it names to one task in one transaction; the foreign key refuses a task deleted meanwhile, and no aggregate state spans comments.",
+    },
     realtime: taskRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "workspace_schema",
       consumesServices: false,
     },
-    params: workspaceParams({ taskId: resourceIdSchema("entity") }),
+    params: v.strictObject({
+      workspaceId: resourceIdSchema("workspace"),
+      taskId: resourceIdSchema("entity"),
+    }),
     body: v.strictObject(commentContentEntries),
   },
   async function* ({
@@ -56,7 +65,7 @@ const createTaskComment = createSafeHandler(
             and(
               eq(entities.id, taskId),
               eq(entities.workspaceId, workspaceId),
-              eq(entities.kind, "task"),
+              listItem(entities),
             ),
           )
           .limit(1);

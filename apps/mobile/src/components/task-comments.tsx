@@ -142,6 +142,7 @@ const CommentRow = ({
   task: TaskCommentsProps;
 }) => {
   const t = useTranslations("tasks");
+  const common = useTranslations("common");
   const format = useFormatter();
   const ui = useUiColors();
   const { end } = useSession();
@@ -149,7 +150,7 @@ const CommentRow = ({
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [deleting, startDeleting] = useTransition();
   const target = { ...task, fetch };
-  const name = comment.authorName ?? t("comments.formerMember");
+  const name = comment.authorName ?? common("formerMember");
   const written = format.dateTime(new Date(comment.createdAt), {
     day: "numeric",
     hour: "numeric",
@@ -197,7 +198,7 @@ const CommentRow = ({
           await updateTaskComment(target, { commentId: comment.id, content })
         }
         source={task.source}
-        submitLabel={t("comments.save")}
+        submitLabel={common("save")}
       />
     );
   }

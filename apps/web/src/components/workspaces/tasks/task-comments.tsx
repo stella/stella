@@ -38,16 +38,17 @@ type TaskCommentsProps = { workspaceId: string; taskId: string };
 export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   const t = useTranslations();
   const canComment = usePermissions({ comment: ["create"] });
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const viewer = { organizationId: activeOrganizationId, userId };
   const comments = useInfiniteQuery(
-    taskCommentsOptions({ workspaceId, taskId }),
+    taskCommentsOptions({ workspaceId, taskId, viewer }),
   );
   const view = queryView(comments);
   useQueryViewError(view, "TaskComments:query");
-  const { activeOrganizationId } = useAuthenticatedUser();
   const peopleView = queryView(
     useQuery({
       ...taskPeopleOptions({
-        organizationId: activeOrganizationId,
+        viewer,
         workspaceId,
       }),
       enabled: canComment,
@@ -55,6 +56,10 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   );
   useQueryViewError(peopleView, "TaskComments:people-query");
   const create = useCreateTaskComment({ workspaceId, taskId });
+  const send = async (content: CommentContent) =>
+    (
+      await Result.tryPromise(async () => await create.mutateAsync(content))
+    ).map(() => undefined);
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
@@ -94,7 +99,7 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       {canComment && (
         <CommentBox
           label={t("folio.comments.addPlaceholder")}
-          onSubmit={create}
+          onSubmit={send}
           people={peopleView}
           submitLabel={t("folio.comment")}
         />

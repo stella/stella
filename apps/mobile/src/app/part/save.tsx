@@ -41,6 +41,7 @@ const SavePartScreen = () => {
 
 const SavePartForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("fileParts");
+  const common = useTranslations("common");
   const scan = useTranslations("scan");
   const tabs = useTranslations("tabs");
   const format = useFormatter();
@@ -126,7 +127,7 @@ const SavePartForm = ({ source }: { source: AccessTokenSource }) => {
           unstable_headerRightItems: () => [
             {
               disabled: !ready,
-              label: scan("save"),
+              label: common("save"),
               onPress: save,
               type: "button",
               variant: "done",

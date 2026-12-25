@@ -158,6 +158,10 @@ import {
   scalingCoverageViolations,
   withNewWriteRoutes,
 } from "./surface";
+import {
+  taskCommentsScalingScenario,
+  taskPeopleScalingScenario,
+} from "./task-comments";
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
@@ -250,6 +254,8 @@ const measuredApiScenarios = [
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
   memberCandidatesScalingScenario,
+  taskCommentsScalingScenario,
+  taskPeopleScalingScenario,
   hiddenTextScalingScenario,
   mobileUpdateScalingScenario,
   pinSyncScalingScenario,

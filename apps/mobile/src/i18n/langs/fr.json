@@ -377,7 +377,6 @@
       "coworkPlaceholder": "Saisissez votre message ici",
       "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
-      "formerMember": "Ancien membre",
       "leave": "Quitter",
       "leaveDescription": "Vous ne verrez plus cette conversation, sauf si elle est de nouveau partagée avec vous.",
       "leaveFailed": "Impossible de quitter la conversation. Réessayez.",
@@ -577,7 +576,9 @@
     "uploadFailed": "Échec du traitement du fichier"
   },
   "common": {
-    "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu."
+    "formerMember": "Ancien membre",
+    "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu.",
+    "save": "Enregistrer"
   },
   "devicePrivacy": {
     "appLock": "Verrouiller par biométrie ou code",
@@ -1154,7 +1155,6 @@
     "pdfFailed": "Le PDF n’a pas pu être créé. Réessayez.",
     "removePage": "Retirer la page {number}",
     "rotatePage": "Faire pivoter la page {number}",
-    "save": "Enregistrer",
     "saveTitle": "Enregistrer dans un dossier",
     "share": "Partager",
     "shareFailed": "Le PDF n’a pas pu être partagé. Réessayez.",
@@ -1328,11 +1328,9 @@
       "deleteTitle": "Supprimer ce commentaire ?",
       "edit": "Modifier le commentaire",
       "edited": "Modifié",
-      "formerMember": "Ancien membre",
       "loadFailed": "Les commentaires n’ont pas été chargés.",
       "noPerson": "Personne de ce nom",
       "peopleFailed": "La liste des personnes n’a pas été chargée.",
-      "save": "Enregistrer",
       "saveFailed": "Le commentaire n’a pas été enregistré. Votre texte est toujours là. Réessayez.",
       "title": "Commentaires"
     },
@@ -1423,7 +1421,6 @@
     "matterTitle": "Dossier",
     "newTimer": "Nouveau minuteur",
     "retry": "Réessayer",
-    "save": "Enregistrer",
     "start": "Démarrer",
     "startFailed": "Le minuteur n’a pas pu être démarré. Réessayez.",
     "startTimer": "Démarrer un minuteur",

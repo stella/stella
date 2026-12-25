@@ -377,7 +377,6 @@
       "coworkPlaceholder": "Rašykite žinutę čia",
       "description": "Pasirinkite, ką kiekvienas asmuo gali daryti: skaityti pokalbį arba bendradarbiauti jame ir siųsti žinutes savo vardu. Keisti jo nustatymus ir bendrinti toliau galite tik jūs.",
       "everyoneInMatter": "Visi šioje byloje",
-      "formerMember": "Buvęs narys",
       "leave": "Išeiti",
       "leaveDescription": "Šio pokalbio nebematysite, nebent jis vėl bus bendrinamas su jumis.",
       "leaveFailed": "Nepavyko išeiti iš pokalbio. Bandykite dar kartą.",
@@ -577,7 +576,9 @@
     "uploadFailed": "Nepavyko apdoroti failo"
   },
   "common": {
-    "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas."
+    "formerMember": "Buvęs narys",
+    "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas.",
+    "save": "Išsaugoti"
   },
   "devicePrivacy": {
     "appLock": "Užrakinti biometriniais duomenimis arba kodu",
@@ -1154,7 +1155,6 @@
     "pdfFailed": "Nepavyko sukurti PDF. Bandykite dar kartą.",
     "removePage": "Pašalinti puslapį {number}",
     "rotatePage": "Pasukti puslapį {number}",
-    "save": "Išsaugoti",
     "saveTitle": "Išsaugoti byloje",
     "share": "Bendrinti",
     "shareFailed": "Nepavyko bendrinti PDF. Bandykite dar kartą.",
@@ -1328,11 +1328,9 @@
       "deleteTitle": "Ištrinti šį komentarą?",
       "edit": "Redaguoti komentarą",
       "edited": "Redaguota",
-      "formerMember": "Buvęs narys",
       "loadFailed": "Komentarai neįkelti.",
       "noPerson": "Nėra nieko tokiu vardu",
       "peopleFailed": "Žmonių sąrašas neįkeltas.",
-      "save": "Išsaugoti",
       "saveFailed": "Komentaras neišsaugotas. Jūsų tekstas liko čia. Bandykite dar kartą.",
       "title": "Komentarai"
     },
@@ -1423,7 +1421,6 @@
     "matterTitle": "Byla",
     "newTimer": "Naujas laikmatis",
     "retry": "Bandyti dar kartą",
-    "save": "Išsaugoti",
     "start": "Paleisti",
     "startFailed": "Nepavyko paleisti laikmačio. Bandykite dar kartą.",
     "startTimer": "Paleisti laikmatį",

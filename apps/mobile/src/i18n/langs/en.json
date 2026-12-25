@@ -377,7 +377,6 @@
       "coworkPlaceholder": "Type your message here",
       "description": "Choose what each person can do: view the chat, or co-work in it and send messages as themselves. Only you can change its settings or share it further.",
       "everyoneInMatter": "Everyone in this matter",
-      "formerMember": "Former member",
       "leave": "Leave chat",
       "leaveDescription": "You will no longer see this chat unless it is shared with you again.",
       "leaveFailed": "You could not leave the chat. Try again.",
@@ -577,7 +576,9 @@
     "uploadFailed": "Failed to process file"
   },
   "common": {
-    "previewTruncated": "The full text is unavailable in this preview."
+    "formerMember": "Former member",
+    "previewTruncated": "The full text is unavailable in this preview.",
+    "save": "Save"
   },
   "devicePrivacy": {
     "appLock": "Lock with biometrics or passcode",
@@ -1154,7 +1155,6 @@
     "pdfFailed": "The PDF could not be made. Try again.",
     "removePage": "Remove page {number}",
     "rotatePage": "Rotate page {number}",
-    "save": "Save",
     "saveTitle": "Save to a matter",
     "share": "Share",
     "shareFailed": "The PDF could not be shared. Try again.",
@@ -1328,11 +1328,9 @@
       "deleteTitle": "Delete this comment?",
       "edit": "Edit comment",
       "edited": "Edited",
-      "formerMember": "Former member",
       "loadFailed": "Comments didn't load.",
       "noPerson": "No one by that name",
       "peopleFailed": "The list of people didn't load.",
-      "save": "Save",
       "saveFailed": "The comment was not saved. Your text is still here. Try again.",
       "title": "Comments"
     },
@@ -1423,7 +1421,6 @@
     "matterTitle": "Matter",
     "newTimer": "New timer",
     "retry": "Try again",
-    "save": "Save",
     "start": "Start",
     "startFailed": "The timer could not be started. Try again.",
     "startTimer": "Start a timer",

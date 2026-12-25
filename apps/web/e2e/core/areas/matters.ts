@@ -197,17 +197,17 @@ export const mattersArea = {
     "create-comment": {
       pattern:
         /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments$/u,
-      domain: "tasks.comments",
+      domain: "tasks",
     },
     "update-comment": {
       pattern:
         /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments\/[^/]+$/u,
-      domain: "tasks.comments",
+      domain: "tasks",
     },
     "delete-comment": {
       pattern:
         /^DELETE \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments\/[^/]+$/u,
-      domain: "tasks.comments",
+      domain: "tasks",
     },
     "create-view": {
       pattern: /^PUT \/v1\/views\/(?<workspaceId>[^/]+)$/u,

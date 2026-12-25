@@ -11,23 +11,22 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type TaskCommentsInput = { workspaceId: string; taskId: string };
 
-export const taskCommentsEndpoint = ({
-  workspaceId,
-  taskId,
-}: TaskCommentsInput) =>
-  api.tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })({
-    taskId: toSafeId<"entity">(taskId),
-  }).comments;
+/** Who reads: the answers say what is the reader's own. */
+type Viewer = { organizationId: string; userId: string };
 
 const readTaskComments = async (
-  input: TaskCommentsInput,
+  { workspaceId, taskId }: TaskCommentsInput,
   { cursor, signal }: { cursor: SafeId<"comment"> | null; signal: AbortSignal },
 ) =>
   unwrapApiResponse(
-    await taskCommentsEndpoint(input).get({
-      query: cursor === null ? {} : { cursor },
-      fetch: { signal },
-    }),
+    await api
+      .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+        taskId: toSafeId<"entity">(taskId),
+      })
+      .comments.get({
+        query: cursor === null ? {} : { cursor },
+        fetch: { signal },
+      }),
   );
 
 export type TaskComment = Awaited<
@@ -39,10 +38,14 @@ const firstPage = (): SafeId<"comment"> | null => null;
 export const taskCommentsOptions = ({
   workspaceId,
   taskId,
-}: TaskCommentsInput) =>
+  viewer,
+}: TaskCommentsInput & { viewer: Viewer }) =>
   resourceQueryOptions(
     infiniteQueryOptions({
-      queryKey: taskKeys.comments(workspaceId, taskId),
+      queryKey: [
+        ...taskKeys.comments(workspaceId, taskId),
+        { organizationId: viewer.organizationId, userId: viewer.userId },
+      ],
       retry: shouldRetryAPIRequest,
       queryFn: async ({ pageParam, signal }) =>
         await readTaskComments(
@@ -61,15 +64,18 @@ export const taskCommentsOptions = ({
 
 /** The people a comment in the matter can name. */
 export const taskPeopleOptions = ({
-  organizationId,
+  viewer,
   workspaceId,
 }: {
-  organizationId: string;
+  viewer: Viewer;
   workspaceId: string;
 }) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: taskKeys.people(workspaceId),
+      queryKey: [
+        ...taskKeys.people(workspaceId),
+        { organizationId: viewer.organizationId, userId: viewer.userId },
+      ],
       retry: shouldRetryAPIRequest,
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
@@ -81,6 +87,9 @@ export const taskPeopleOptions = ({
     {
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId },
-      organizationReads: { organizationId, resources: [RESOURCE_TYPE.USER] },
+      organizationReads: {
+        organizationId: viewer.organizationId,
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );
