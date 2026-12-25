@@ -3,12 +3,14 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import {
   jsonObjectSchema,
@@ -36,10 +38,12 @@ import {
 import { recordTemplateFill } from "@/api/lib/templates/record-use";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {
+  type FillDiagnostics,
   fillDiagnosticsOf,
   templateFillStatus,
 } from "@/api/lib/templates/template-fill-completion";
 import {
+  type FilledDocx,
   fillTemplateDocx,
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
@@ -74,6 +78,122 @@ const resolveDocumentFileName = (
   return DOCX_EXT_RE.test(requestedName)
     ? requestedName
     : `${requestedName}.docx`;
+};
+
+type FillOutcome = Awaited<ReturnType<typeof fillTemplateDocx<HandlerError>>>;
+
+/** The filled document, or why there is none as the route answers it. */
+const filledOrRefusal = (
+  outcome: FillOutcome,
+): Result<FilledDocx, HandlerError> => {
+  if ("usageRejection" in outcome) {
+    // The preflight rejected the AI fill (over quota / no entitlement, or
+    // a member not admitted to AI work); surface the framework's exact
+    // 402/403/500 error body unchanged.
+    return Result.err(outcome.usageRejection);
+  }
+  if ("error" in outcome) {
+    return Result.err(
+      outcome.storedTemplateError ??
+        new HandlerError({
+          status: 400,
+          code: "validation_error",
+          message: outcome.error,
+        }),
+    );
+  }
+  if ("requiredFieldsRejection" in outcome) {
+    const names = outcome.requiredFieldsRejection.map(
+      (field) => field.label ?? field.path,
+    );
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: `Missing required template values: ${names.join(", ")}`,
+        // The message alone loses each field's input type/options; carry
+        // the full rejection so a client can render the right control per
+        // field and retry with all of them at once.
+        requiredFields: outcome.requiredFieldsRejection,
+      }),
+    );
+  }
+  return Result.ok(outcome);
+};
+
+type RecordFillIntoMatterOptions = {
+  scopedDb: ScopedDb;
+  templateId: SafeId<"template">;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  /** The handler's own workspace, which its recorder is bound to. */
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  diagnostics: FillDiagnostics;
+  recordAuditEvent: AuditRecorder;
+};
+
+const recordFillIntoMatter = async ({
+  scopedDb,
+  ...fill
+}: RecordFillIntoMatterOptions) =>
+  await Result.tryPromise({
+    try: async () =>
+      await scopedDb(async (tx) => {
+        await recordTemplateFill({ ...fill, tx, format: "docx" });
+        // The stored document names the operation: a replay of this
+        // bookkeeping counts it once.
+        await recordLibraryUses({
+          tx,
+          organizationId: fill.organizationId,
+          userId: fill.userId,
+          uses: [
+            {
+              item: { kind: "template", id: fill.templateId },
+              operationKey: libraryUseOperationKey("entity", fill.entityId),
+            },
+          ],
+        });
+      }),
+    catch: (cause) =>
+      new HandlerError({
+        status: 500,
+        message: "Template fill audit failed",
+        cause,
+      }),
+  });
+
+/** What the caller learns about where the document differs from the ask. */
+const reportOfFill = (filled: FilledDocx, diagnostics: FillDiagnostics) => {
+  const fillStatus = templateFillStatus(diagnostics);
+  return {
+    // The completion decision over every diagnostic: `partial` when any below
+    // is blocking (a failed AI draft, an undecided AI condition or an
+    // unresolved clause as much as an unmatched placeholder), so the client
+    // reports the document as incomplete instead of as created.
+    completionStatus:
+      fillStatus === "success" ? ("complete" as const) : ("partial" as const),
+    unmatchedPlaceholders: filled.unmatchedPlaceholders,
+    unusedValues: filled.unusedValues,
+    clauseWarnings: filled.clauseWarnings,
+    // Fields whose AI draft failed: unfilled in the saved document, so the
+    // person who filled the template has to write them.
+    aiFieldErrors: filled.aiFieldErrors,
+    // AI-decided conditions nothing settled: their blocks were rendered as
+    // if false, so the person who filled the template has to decide them.
+    undecidedConditions: diagnostics.undecidedConditions.map(
+      ({ path, label, reason }) => ({ path, label, reason }),
+    ),
+    // Directives the renderer could not apply: the saved document renders
+    // them wrong, so the person who filled the template has to fix them.
+    structureErrors: diagnostics.structureErrors.map(
+      ({ directive, message, paragraphIndex }) => ({
+        directive,
+        message,
+        paragraphIndex,
+      }),
+    ),
+  };
 };
 
 const config = {
@@ -167,7 +287,7 @@ export const createFillTemplateToWorkspace = (
       loadStoredTemplateSource({ templateId, organizationId, scopedDb }),
     );
 
-    const filled = yield* Result.await(
+    const outcome = yield* Result.await(
       Result.tryPromise({
         try: async () =>
           await fillTemplateDocx({
@@ -201,40 +321,7 @@ export const createFillTemplateToWorkspace = (
       }),
     );
 
-    if ("usageRejection" in filled) {
-      // The preflight rejected the AI fill (over quota / no entitlement, or
-      // a member not admitted to AI work); surface the framework's exact
-      // 402/403/500 error body unchanged.
-      return Result.err(filled.usageRejection);
-    }
-
-    if ("error" in filled) {
-      return Result.err(
-        filled.storedTemplateError ??
-          new HandlerError({
-            status: 400,
-            code: "validation_error",
-            message: filled.error,
-          }),
-      );
-    }
-
-    if ("requiredFieldsRejection" in filled) {
-      const names = filled.requiredFieldsRejection.map(
-        (field) => field.label ?? field.path,
-      );
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          code: "validation_error",
-          message: `Missing required template values: ${names.join(", ")}`,
-          // The message alone loses each field's input type/options; carry
-          // the full rejection so a client can render the right control per
-          // field and retry with all of them at once.
-          requiredFields: filled.requiredFieldsRejection,
-        }),
-      );
-    }
+    const filled = yield* filledOrRefusal(outcome);
 
     // Nobody would learn of the document, and asking again would store another.
     if (request.signal.aborted) {
@@ -293,47 +380,17 @@ export const createFillTemplateToWorkspace = (
     const entityId = created.value.entityId;
 
     const diagnostics = fillDiagnosticsOf(filled);
-    // The completion decision over every diagnostic: a failed AI draft, an
-    // undecided AI condition or an unresolved clause counts against the fill
-    // the same way an unmatched placeholder does.
-    const fillStatus = templateFillStatus(diagnostics);
 
     yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await scopedDb(async (tx) => {
-            await recordTemplateFill({
-              tx,
-              templateId,
-              organizationId,
-              userId: user.id,
-              // The handler's own workspace, which its recorder is bound to.
-              workspaceId,
-              entityId,
-              format: "docx",
-              diagnostics,
-              recordAuditEvent,
-            });
-            // The stored document names the operation: a replay of this
-            // bookkeeping counts it once.
-            await recordLibraryUses({
-              tx,
-              organizationId,
-              userId: user.id,
-              uses: [
-                {
-                  item: { kind: "template", id: templateId },
-                  operationKey: libraryUseOperationKey("entity", entityId),
-                },
-              ],
-            });
-          }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Template fill audit failed",
-            cause,
-          }),
+      recordFillIntoMatter({
+        scopedDb,
+        templateId,
+        organizationId,
+        userId: user.id,
+        workspaceId,
+        entityId,
+        diagnostics,
+        recordAuditEvent,
       }),
     );
 
@@ -341,35 +398,7 @@ export const createFillTemplateToWorkspace = (
       entityId,
       fieldId: created.value.fieldId,
       fileName: created.value.fileName,
-      // The recorded completion decision: `partial` when any diagnostic
-      // below is blocking, so the client reports the document as incomplete
-      // instead of as created.
-      completionStatus:
-        fillStatus === "success" ? ("complete" as const) : ("partial" as const),
-      unmatchedPlaceholders: filled.unmatchedPlaceholders,
-      unusedValues: filled.unusedValues,
-      clauseWarnings: filled.clauseWarnings,
-      // Fields whose AI draft failed: unfilled in the saved document, so the
-      // person who filled the template has to write them.
-      aiFieldErrors: filled.aiFieldErrors,
-      // AI-decided conditions nothing settled: their blocks were rendered as
-      // if false, so the person who filled the template has to decide them.
-      undecidedConditions: diagnostics.undecidedConditions.map(
-        ({ path, label, reason }) => ({
-          path,
-          label,
-          reason,
-        }),
-      ),
-      // Directives the renderer could not apply: the saved document renders
-      // them wrong, so the person who filled the template has to fix them.
-      structureErrors: diagnostics.structureErrors.map(
-        ({ directive, message, paragraphIndex }) => ({
-          directive,
-          message,
-          paragraphIndex,
-        }),
-      ),
+      ...reportOfFill(filled, diagnostics),
     });
   });
 
