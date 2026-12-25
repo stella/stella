@@ -22,6 +22,7 @@ import {
 import { styleSetEditorSettingsSchema } from "@/api/lib/style-set-editor-contract";
 import * as cleanup from "@/api/lib/style-set-package-cleanup-queue";
 import { buildStyleSetKey } from "@/api/lib/style-sets";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -82,7 +83,12 @@ testPostgresWriteWorkflow(
         const enqueue = spyOn(
           cleanup,
           "enqueueStyleSetPackageCleanup",
-        ).mockResolvedValue(undefined);
+        ).mockImplementation(
+          committedEnqueue(
+            "enqueueStyleSetPackageCleanup",
+            async () => await Promise.resolve(),
+          ),
+        );
         const event = {
           userId: actorUserId,
           action: AUDIT_ACTION.UPDATE,

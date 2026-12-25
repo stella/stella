@@ -231,6 +231,15 @@ const earlyJobs = (
   return offenders;
 };
 
+// A test that replaces an enqueue function takes the queue's own check with it.
+const REPLACED_ENQUEUE =
+  /spyOn\(\s*\w+,\s*"(enqueue\w+)",?\s*\)(?!\s*\.mockImplementation\(\s*committedEnqueue\(\s*"\1")/gu;
+
+const uncheckedStandIns = (sourceText: string): string[] =>
+  [...sourceText.matchAll(REPLACED_ENQUEUE)].flatMap(([, name]) =>
+    name === undefined ? [] : [name],
+  );
+
 const sourceFiles = (): string[] =>
   [
     ...new Bun.Glob("src/**/*.ts").scanSync({ cwd: apiRoot }),
@@ -357,6 +366,41 @@ export const enqueueLeaseRun = async () => {};`,
           ({ line, reason }) => `${file}:${line} ${reason}`,
         ),
       ),
+    ).toEqual([]);
+  });
+
+  test("fixtures prove a stand-in without the queue's check fails the census", () => {
+    expect(
+      uncheckedStandIns(
+        `spyOn(queue, "enqueueLeaseRun").mockResolvedValue(undefined);`,
+      ),
+    ).toEqual(["enqueueLeaseRun"]);
+    expect(
+      uncheckedStandIns(`spyOn(
+        queue,
+        "enqueueLeaseRun",
+      ).mockImplementation(
+        committedEnqueue("enqueueLeaseRun", async () => await work()),
+      );`),
+    ).toEqual([]);
+  });
+
+  test("every stand-in for an enqueue function checks for uncommitted writes", () => {
+    const tests = [
+      ...new Bun.Glob("src/**/*.ts").scanSync({ cwd: apiRoot }),
+    ].filter(
+      (file) =>
+        (file.endsWith(".test.ts") || file.includes("/tests/")) &&
+        !file.endsWith("after-commit.census.test.ts"),
+    );
+    expect(
+      tests
+        .toSorted()
+        .flatMap((file) =>
+          uncheckedStandIns(
+            readFileSync(path.join(apiRoot, file), "utf-8"),
+          ).map((name) => `${file} ${name}`),
+        ),
     ).toEqual([]);
   });
 });
