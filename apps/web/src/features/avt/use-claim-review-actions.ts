@@ -188,6 +188,7 @@ export const useClaimReviewActions = (scope: RunScope) => {
     // A run's review actions reach the server in the order they were taken.
     scope: { id: mutationKey.join(":") },
     mutationFn: recordReview,
+    meta: { showsAhead: [{ queryKey: runKey, exact: true }] },
     onMutate: async ({ targetIds, event }) =>
       await applyOptimistic(targetIds, (review) =>
         predictClaimReview(review, event, { at: now(), actorId }),
@@ -244,6 +245,7 @@ export const useClaimReviewActions = (scope: RunScope) => {
     mutationKey,
     scope: { id: mutationKey.join(":") },
     mutationFn: acceptRoutine,
+    meta: { showsAhead: [{ queryKey: runKey, exact: true }] },
     onMutate: async ({ targetIds }) =>
       await applyOptimistic(targetIds, (review) =>
         predictBulkReviewed(review, { at: now(), actorId }),
