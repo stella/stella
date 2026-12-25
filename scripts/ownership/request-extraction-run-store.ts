@@ -32,10 +32,6 @@ export default {
         reason: "Starts the workflow a caller asked for.",
       },
       {
-        path: "apps/api/src/lib/workflow/new-column-starts.ts",
-        reason: "Keeps a start for columns created behind a run.",
-      },
-      {
         path: "apps/api/src/mcp/knowledge-tools.ts",
         reason: "Starts the workflow an agent tool asked for.",
       },
