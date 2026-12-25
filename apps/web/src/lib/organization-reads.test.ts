@@ -5,6 +5,12 @@ import { afterEach, expect, mock, test } from "bun:test";
 import { RESOURCE_TYPE, type ResourceType } from "@stll/api-contract";
 import { waitFor } from "@stll/test-kit";
 
+import { readerAnnotationsOptions } from "@/components/legal-reader/annotations/reader-annotations-query";
+import { readerAnswersOptions } from "@/features/case-law/components/case-viewer/reader-answers-query";
+import {
+  questionAnswersOptions,
+  questionColumnsOptions,
+} from "@/features/case-law/research/queries";
 import { accountDataExportLatestOptions } from "@/lib/account/account-data-export-queries";
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
@@ -18,6 +24,7 @@ import {
 } from "@/lib/knowledge/queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
+import { searchPreviewOptions } from "@/lib/search";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   organizationAccessOptions,
@@ -96,6 +103,54 @@ const READS = [
     "a workflow",
     flowDetailOptions(organizationId, ITEM),
     [RESOURCE_TYPE.FLOW_DEFINITION],
+  ],
+  [
+    "the marks on a decision",
+    readerAnnotationsOptions({
+      activeOrganizationId: organizationId,
+      targetId: ITEM,
+      targetType: "decision",
+      userId,
+    }),
+    [
+      RESOURCE_TYPE.CASE_LAW_DECISION,
+      RESOURCE_TYPE.USER,
+      RESOURCE_TYPE.ORGANIZATION,
+    ],
+  ],
+  [
+    "the answers on a decision",
+    readerAnswersOptions({ decisionId: ITEM, organizationId, userId }),
+    [RESOURCE_TYPE.CASE_LAW_DECISION],
+  ],
+  [
+    "the question columns",
+    questionColumnsOptions({ activeOrganizationId: organizationId }),
+    [RESOURCE_TYPE.CASE_LAW_DECISION],
+  ],
+  [
+    "the question answers",
+    questionAnswersOptions({
+      activeOrganizationId: organizationId,
+      decisionIds: [ITEM],
+    }),
+    [RESOURCE_TYPE.CASE_LAW_DECISION],
+  ],
+  [
+    "the preview of a search hit",
+    searchPreviewOptions({
+      ...caller,
+      query: "lease",
+      resultId: ITEM,
+      type: "document",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    }),
+    [
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.WORKSPACE,
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.CHAT_MESSAGE,
+    ],
   ],
 ] satisfies readonly (readonly [string, Read, readonly ResourceType[]])[];
 
