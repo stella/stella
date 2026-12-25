@@ -201,7 +201,7 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
           }),
           subagents: true,
           templateAuthoring: false,
-          webResearch: false,
+          webResearch: "none",
         },
       },
       userContext: undefined,

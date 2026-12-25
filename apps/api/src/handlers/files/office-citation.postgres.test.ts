@@ -305,7 +305,7 @@ describe.skipIf(!enabled)("Office citation read outcomes", () => {
             docxEditMode: null,
             templateAuthoring: false,
             documentReview: false,
-            webResearch: false,
+            webResearch: "none",
             folioAgentDocTools: false,
             library: false,
             subagents: false,
