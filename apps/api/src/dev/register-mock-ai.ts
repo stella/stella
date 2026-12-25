@@ -28,6 +28,7 @@ import {
   mockAiCancellationSignal,
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
+import { mockDecisionAnalysis } from "@/api/dev/mock-ai-decision-analysis";
 import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
@@ -1485,6 +1486,27 @@ const mockExtractedFacts = (messages: readonly ModelMessage[]) => {
     }));
 };
 
+/** Answers made from the words of the request; each knows its own schema. */
+const REQUEST_ANSWERS = [
+  // templates.suggest-fields and version summaries
+  mockTemplateAnswer,
+  // case-law.analysis
+  mockDecisionAnalysis,
+] as const;
+
+const answerFromRequest = (
+  properties: Readonly<Record<string, unknown>>,
+  request: string,
+) => {
+  for (const answer of REQUEST_ANSWERS) {
+    const data = answer(properties, request);
+    if (data !== null) {
+      return data;
+    }
+  }
+  return null;
+};
+
 export const mockStructuredData = (
   outputSchema: unknown,
   messages: readonly ModelMessage[] = [],
@@ -1530,14 +1552,12 @@ export const mockStructuredData = (
     }
   }
 
-  // templates.suggest-fields and version summaries — answered from the
-  // request (apps/api/src/dev/mock-ai-templates.ts).
-  const templateAnswer = mockTemplateAnswer(
+  const requestAnswer = answerFromRequest(
     properties,
     getLatestUserText([...messages]),
   );
-  if (templateAnswer !== null) {
-    return templateAnswer;
+  if (requestAnswer !== null) {
+    return requestAnswer;
   }
 
   // playbook.verdict — tier-match. Return a plain "deviation" with no `matched`

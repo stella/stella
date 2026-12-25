@@ -7,6 +7,7 @@ const tags = {
   agentConnect: "@core-agent-connect",
   researchToMatter: "@core-research-to-matter",
   lawBrowse: "@core-law-browse",
+  decisionAnalysis: "@core-decision-analysis",
 } as const;
 
 export const legalArea = {
@@ -45,6 +46,15 @@ export const legalArea = {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
     [tags.publicTools]: ["public-tool-page", "download"],
     [tags.caseLawSearch]: ["search-case-law", "navigation", "decision"],
+    // Reading an analysis makes it when there is none, so the page's own GET
+    // is the write.
+    [tags.decisionAnalysis]: [
+      "analyse-decision",
+      "navigation",
+      "analyse-decision",
+      "decision-analysis",
+      "navigation",
+    ],
     // The reply to the first clearing is lost on purpose; the repeated one
     // counts.
     [tags.lawBrowse]: [
@@ -74,6 +84,10 @@ export const legalArea = {
     ],
   },
   writes: {
+    "analyse-decision": {
+      pattern: /^GET \/v1\/case\/decisions\/(?<decisionId>[^/]+)\/analysis$/u,
+      domain: "case-law.analysis",
+    },
     "record-history": {
       pattern: /^POST \/v1\/search-history$/u,
       domain: "search-history",
@@ -120,6 +134,9 @@ export const legalArea = {
     },
   },
   reads: {
+    "decision-analysis": {
+      pattern: /^GET \/v1\/case\/decisions\/(?<decisionId>[^/]+)\/analysis$/u,
+    },
     "search-history": { pattern: /^GET \/v1\/search-history$/u },
     statute: {
       pattern: /^GET \/v1\/law\/statutes\/by-slug\/(?<statuteSlug>[^/]+)$/u,

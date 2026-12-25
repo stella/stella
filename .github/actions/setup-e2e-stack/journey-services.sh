@@ -79,13 +79,17 @@ for service in "$@"; do
       ;;
 
     # Decisions and statutes, searchable through Postgres. The seeds also write
-    # the search rows, so nothing has to be indexed afterwards.
+    # the search rows, so nothing has to be indexed afterwards. Opening a
+    # decision asks the mock model for its analysis.
     compose:legal) ;;
     prepare:legal)
       api_script scripts/seed-legislation.ts
       api_script scripts/seed-case-law.ts
       ;;
-    environment:legal) echo "FEATURE_PUBLIC_LAW=true" ;;
+    environment:legal)
+      echo "FEATURE_PUBLIC_LAW=true"
+      echo "CASE_LAW_DERIVED_AI=on"
+      ;;
     start:legal) ;;
 
     # Outgoing mail, readable at http://127.0.0.1:8025/api/v1/messages, and a
