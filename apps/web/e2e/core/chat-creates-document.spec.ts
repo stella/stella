@@ -1,8 +1,15 @@
 import { panic } from "better-result";
 
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { sha256Hex } from "@stll/sha256/node";
 
-import { apiDownloadFileField, apiPost } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiGet,
+  apiPost,
+  E2E_API_ORIGIN,
+} from "../helpers/api";
 import {
   findFileFieldForProperty,
   plainDocumentText,
@@ -90,6 +97,50 @@ test(
       "Confidential Information means any information disclosed",
     );
     expect(text).not.toMatch(/@(?:doc|title|clause)\b/u);
+
+    // A browser that lost the answer sends the same draft again.
+    const threadId =
+      new URL(page.url()).pathname.split("/").at(-1) ??
+      panic("The chat has no address");
+    const { messages } = await apiGet<
+      ApiOk<"v1/chat/threads/:threadId/messages", "get">
+    >(request, `/chat/threads/${threadId}/messages`);
+    const [draft] = messages.flatMap(({ id, parts }) =>
+      parts.flatMap((part) =>
+        part.type === "tool-call" && part.name === "create-document"
+          ? [{ messageId: id, toolCallId: part.id }]
+          : [],
+      ),
+    );
+    if (draft === undefined) {
+      return panic("The conversation holds no drafted document");
+    }
+    const repeated = await request.post(`${E2E_API_ORIGIN}${uploadPath}`, {
+      multipart: {
+        ...draft,
+        threadId,
+        propertyId: matter.filePropertyId,
+        name: "Mutual NDA.docx",
+        contentSha256Hex: sha256Hex(bytes),
+        file: {
+          name: "Mutual NDA.docx",
+          mimeType: DOCX_MIME_TYPE,
+          buffer: bytes,
+        },
+      },
+    });
+    expect(
+      { status: repeated.status(), answer: await repeated.json() },
+      "a save sent again answers with the stored document",
+    ).toMatchObject({ status: 200, answer: { entityId: created.entityId } });
+    const afterRepeat = await apiPost<FilesystemTree>(
+      request,
+      `/entities/${matter.id}/filesystem-tree`,
+      {},
+    );
+    expect(afterRepeat.items.map(({ entityId }) => entityId)).toEqual([
+      created.entityId,
+    ]);
 
     await page.reload({ waitUntil: "commit" });
     await expect(transcript.getByText("Mutual NDA.docx")).toBeVisible(ready);
