@@ -16,13 +16,15 @@ import type { Transaction } from "@/api/db/types";
 import {
   checkMemberLinks,
   LINK_CHECK_END,
-  LINK_REVISION_COLUMNS,
   type LinkCheckEnd,
   type LinkCheckResults,
   type LinkCheckTally,
+} from "@/api/handlers/sharepoint/sync/check-links";
+import {
+  LINK_REVISION_COLUMNS,
   type LinkRevision,
   linksAtRevisions,
-} from "@/api/handlers/sharepoint/sync/check-links";
+} from "@/api/handlers/sharepoint/sync/link-revision";
 import type { AuditExecutionContext } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {

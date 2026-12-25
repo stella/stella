@@ -53,6 +53,9 @@ export const keepsLink = (
 
 const SUPERSEDED = { type: PULL_OUTCOME.superseded } as const;
 
+/** A check that pulled, or found the document already holding the file. */
+type KeptLinkCheck = PullOutcome | { type: typeof PULL_OUTCOME.inSync };
+
 type CheckKeptLinkOptions = {
   graphAccess: GraphAccess;
   link: DocumentLink;
@@ -74,7 +77,7 @@ export const checkKeptLink = async ({
   signal,
   onRecorded,
 }: CheckKeptLinkOptions): Promise<
-  Result<PullOutcome, SharepointGraphError | SafeDbError>
+  Result<KeptLinkCheck, SharepointGraphError | SafeDbError>
 > => {
   const { workspaceId, userId, recordAuditEvent } = writer;
   // A push still uploading owns the link and is about to change the file.

@@ -144,6 +144,8 @@ type RunPollOptions = {
   claimedAt?: Date;
   /** Ends the run early, as a server that shuts down does. */
   signal?: AbortSignal;
+  /** The task to run, when not the one on the plain test database. */
+  task?: ReturnType<typeof createSharepointSyncPollTask>;
 };
 
 /** Runs the poll at `due` and answers the counts it logged. */
@@ -153,11 +155,12 @@ const runPoll = async (
   {
     claimedAt = due,
     signal = new AbortController().signal,
+    task = poll,
   }: RunPollOptions = {},
 ) => {
   const reported: unknown[] = [];
   await withOutboundTestFetch(fetch, async () => {
-    await poll(
+    await task(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
         dueAt: DueSlot.of({ nextRunAt: due, lockedAt: claimedAt }),
@@ -1095,6 +1098,7 @@ describe("checks that miss", () => {
       arrange: () => {
         graph.refuseItem(DRIVE_ID, "01LEASE", { status: 500 });
       },
+      etagAfter: TAGS.original.eTag,
       before: 0,
       meanwhile: SHAREPOINT_LINK_LAST_CHECK.read,
       stays: 0,
@@ -1104,6 +1108,7 @@ describe("checks that miss", () => {
       arrange: () => {
         graph.put(DRIVE_ID, "01LEASE", TAGS.original);
       },
+      etagAfter: TAGS.original.eTag,
       before: 2,
       meanwhile: SHAREPOINT_LINK_LAST_CHECK.missed,
       stays: 2,
@@ -1113,13 +1118,14 @@ describe("checks that miss", () => {
       arrange: () => {
         graph.put(DRIVE_ID, "01LEASE", TAGS.renamed);
       },
+      etagAfter: TAGS.renamed.eTag,
       before: 2,
       meanwhile: SHAREPOINT_LINK_LAST_CHECK.missed,
       stays: 2,
     },
   ])(
     "a late check $late leaves what the keeper's own check recorded",
-    async ({ arrange, before, meanwhile, stays }) => {
+    async ({ arrange, before, etagAfter, meanwhile, stays }) => {
       const linkId = await seedLink({ itemId: "01LEASE" });
       await testDb
         .update(sharepointFileLinks)
@@ -1158,6 +1164,7 @@ describe("checks that miss", () => {
       expect(await readLink(linkId)).toMatchObject({
         checkFailures: stays,
         nextCheckAt: at(1),
+        remoteEtag: TAGS.original.eTag,
       });
 
       graph.refuseItem(DRIVE_ID, "01LEASE", null);
@@ -1167,7 +1174,95 @@ describe("checks that miss", () => {
       expect(await readLink(linkId)).toMatchObject({
         checkFailures: 0,
         nextCheckAt: at(2),
+        remoteEtag: etagAfter,
       });
+    },
+  );
+
+  // The keeper asks for a check right after the background one pulled.
+  test.each([
+    {
+      pull: "that wrote a version",
+      file: TAGS.edited,
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      versions: 2,
+    },
+    {
+      pull: "that found the same content",
+      file: {
+        eTag: TAGS.edited.eTag,
+        cTag: null,
+        bytes: fakeGraphBytes(TAGS.original.cTag),
+      },
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      versions: 1,
+    },
+    {
+      pull: "that could not take the file",
+      file: { ...TAGS.edited, size: FILE_SIZE_LIMIT_BYTES.document + 1 },
+      status: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+      versions: 1,
+    },
+  ])(
+    "a check that misses after a pull $pull stays on the link",
+    async ({ file, status, versions }) => {
+      const linkId = await seedLink({ itemId: "01LEASE" });
+      graph.put(DRIVE_ID, "01LEASE", file);
+      await testDb
+        .update(sharepointFileLinks)
+        .set({ checkFailures: 2 })
+        .where(eq(sharepointFileLinks.id, linkId));
+      let recorded = false;
+      const missOncePulled = async () => {
+        const link = await readLink(linkId);
+        // The check's write, then the pull's.
+        if (recorded || link.generation !== 2) {
+          return;
+        }
+        await testDb.transaction(async (tx) => {
+          recorded = await recordLastCheck({
+            tx: testTransaction(tx),
+            link: { id: linkId, ...link },
+            workspaceId: ids.wsA1,
+            userId: ids.userA1,
+            lastCheck: SHAREPOINT_LINK_LAST_CHECK.missed,
+            recordAuditEvent: async () => undefined,
+          });
+        });
+      };
+      // Runs the member's check as soon as the pull's transaction commits.
+      const observed = new Proxy(testDb, {
+        get: (target, key, receiver): unknown => {
+          const value: unknown = Reflect.get(target, key, receiver);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (key !== "transaction") {
+            return value.bind(target);
+          }
+          return async (...args: unknown[]) => {
+            const result: unknown = await Reflect.apply(value, target, args);
+            await missOncePulled();
+            return result;
+          };
+        },
+      });
+
+      await runPoll(graph.fetch, at(0), {
+        task: createSharepointSyncPollTask({
+          database: applicationRoleDatabase(observed),
+          clock: () => 0,
+        }),
+      });
+
+      expect(recorded).toBe(true);
+      const link = await readLink(linkId);
+      expect(link).toMatchObject({
+        status,
+        checkFailures: 2,
+        nextCheckAt: at(1),
+      });
+      expect(await versionCount(link.entityId)).toBe(versions);
     },
   );
 
