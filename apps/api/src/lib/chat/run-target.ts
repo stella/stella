@@ -109,10 +109,12 @@ const threadPlacementBasis = ({
     : "cloud-within-thread";
 
 /**
- * What a turn's place rests on: its thread, the place its member was shown
- * when they queued it and the thread has left since, or the send alone.
+ * What a turn's place rests on: its thread, the place a queued message was
+ * shown or names (`queued-in-place` while the thread runs there,
+ * `queued-off-place` once it left), or the send alone.
  */
-type TurnPlacementBasis = ThreadPlacementBasis | "shown-place" | "named";
+type TurnPlacementBasis =
+  ThreadPlacementBasis | "queued-in-place" | "queued-off-place" | "named";
 
 const threadPlacementTarget = (
   basis: ThreadPlacementBasis,
@@ -144,17 +146,21 @@ class TurnPlacement {
    * Whether a turn prepared for this placement still matches a thread now
    * running at `thread`. A turn that named its own target is unaffected; one
    * that took its place from the thread must still land in the same place and
-   * no wider than the thread's current approval level. One placed where its
-   * member was shown it, off the thread's place, holds to that level too, and
-   * is placed again once the thread is back there.
+   * no wider than the thread's current approval level. A queued message placed
+   * where it was shown or named holds to that level too, and is placed again
+   * once the thread leaves that place or is back there.
    */
   matchesThread(thread: ChatRunTarget): boolean {
     if (this.#basis === "named") {
       return true;
     }
-    if (this.#basis === "shown-place") {
+    if (
+      this.#basis === "queued-in-place" ||
+      this.#basis === "queued-off-place"
+    ) {
       return (
-        !runsInPlace(thread, chatRunPlaceOf(this.#target)) &&
+        runsInPlace(thread, chatRunPlaceOf(this.#target)) ===
+          (this.#basis === "queued-in-place") &&
         isApprovalModeWithin(this.#target.approvals, thread.approvals)
       );
     }
@@ -247,11 +253,91 @@ type QueuedTurnPlace =
   | { type: "no-level" };
 
 /**
- * Where a queued message runs once its turn comes. One that names a target,
- * and one shown the place its thread still runs in, is placed as a send now
- * (`turnRunTarget`): with the thread's settings of now, not those of when it
- * was queued. A thread that moved since leaves the message where its member
- * was shown it, at a level the agent there runs at: Ask at most, and never
+ * The most a queued message may do off its thread's place: Ask, and never more
+ * than the thread. Every organization allows this level.
+ */
+const offPlaceLevel = (thread: ChatRunTarget): DesktopRunnerApprovalMode =>
+  approvalModeWithin({
+    mode: CHAT_LOWEST_APPROVAL_CEILING,
+    ceiling: thread.approvals,
+  });
+
+/**
+ * The highest level within `most` an agent runs at, given those it offers;
+ * `most` itself while they are not known. Undefined when it offers none.
+ */
+const levelOffered = (
+  offered: readonly DesktopRunnerApprovalMode[] | null,
+  most: DesktopRunnerApprovalMode,
+): DesktopRunnerApprovalMode | undefined =>
+  offered === null
+    ? most
+    : DESKTOP_RUNNER_APPROVAL_MODES.findLast(
+        (mode) => offered.includes(mode) && isApprovalModeWithin(mode, most),
+      );
+
+type NamedQueuedTurnOptions<E> = {
+  named: ChatRunTarget;
+  readAgentOnComputer: (
+    harness: ChatLocalRunHarness,
+  ) => Promise<Result<AgentOnComputer, E>>;
+  readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
+  thread: ChatRunTarget;
+};
+
+/** A queued message that names its target: there, at its thread's level. */
+const namedQueuedTurnRunTarget = async <E>({
+  named,
+  readAgentOnComputer,
+  readApprovalCeiling,
+  thread,
+}: NamedQueuedTurnOptions<E>): Promise<Result<QueuedTurnPlace, E>> =>
+  await Result.gen(async function* () {
+    const isInPlace = runsInPlace(thread, chatRunPlaceOf(named));
+    const basis = isInPlace ? "queued-in-place" : "queued-off-place";
+    const withinThread = approvalModeWithin({
+      mode: named.approvals,
+      ceiling: isInPlace ? thread.approvals : offPlaceLevel(thread),
+    });
+    const most = isApprovalModeWithin(
+      withinThread,
+      CHAT_LOWEST_APPROVAL_CEILING,
+    )
+      ? withinThread
+      : approvalModeWithin({
+          mode: withinThread,
+          ceiling: yield* Result.await(readApprovalCeiling()),
+        });
+    // The level it names was offered when it was picked.
+    if (named.kind === "cloud" || most === named.approvals) {
+      return Result.ok<QueuedTurnPlace>({
+        type: "placed",
+        placement: new TurnPlacement({ ...named, approvals: most }, basis),
+      });
+    }
+    const found = yield* Result.await(readAgentOnComputer(named.harness));
+    // It names its model, so routing says what keeps an agent not found.
+    const approvals = levelOffered(
+      found.type === "found" ? found.approvalModes : null,
+      most,
+    );
+    return Result.ok<QueuedTurnPlace>(
+      approvals === undefined
+        ? { type: "no-level" }
+        : {
+            type: "placed",
+            placement: new TurnPlacement({ ...named, approvals }, basis),
+          },
+    );
+  });
+
+/**
+ * Where a queued message runs once its turn comes, with the settings of now,
+ * not those of when it was queued. One that names a target runs there, at the
+ * lowest of the level it names, its thread's and the organization's. One shown
+ * the place its thread still runs in is placed as a send now
+ * (`turnRunTarget`). A thread that moved since leaves the message where it was
+ * shown or named, at a level the agent there runs at: Ask at most, and never
  * above the thread's. Otherwise it says why that place takes no turn.
  */
 export const queuedTurnRunTarget = async <E>({
@@ -271,9 +357,16 @@ export const queuedTurnRunTarget = async <E>({
   /** The thread's stored target. */
   thread: ChatRunTarget;
 }): Promise<Result<QueuedTurnPlace, E>> => {
+  if (send.runTarget !== undefined) {
+    return await namedQueuedTurnRunTarget({
+      named: send.runTarget,
+      readAgentOnComputer,
+      readApprovalCeiling,
+      thread,
+    });
+  }
   if (
     shownPlace === undefined ||
-    send.runTarget !== undefined ||
     threadPlacementBasis(send) !== "thread" ||
     runsInPlace(thread, shownPlace)
   ) {
@@ -281,15 +374,14 @@ export const queuedTurnRunTarget = async <E>({
       (placement) => ({ type: "placed", placement }),
     );
   }
-  // Every organization allows this level, so no ceiling is read for it.
-  const most = approvalModeWithin({
-    mode: CHAT_LOWEST_APPROVAL_CEILING,
-    ceiling: thread.approvals,
-  });
+  const most = offPlaceLevel(thread);
   if (shownPlace.kind === "cloud") {
     return Result.ok({
       type: "placed",
-      placement: new TurnPlacement(chatCloudRunTarget(most), "shown-place"),
+      placement: new TurnPlacement(
+        chatCloudRunTarget(most),
+        "queued-off-place",
+      ),
     });
   }
   return (await readAgentOnComputer(shownPlace.harness)).map((found) => {
@@ -297,18 +389,15 @@ export const queuedTurnRunTarget = async <E>({
       return found;
     }
     const { agent, approvalModes } = found;
-    const approvals =
-      approvalModes === null
-        ? most
-        : DESKTOP_RUNNER_APPROVAL_MODES.findLast(
-            (mode) =>
-              approvalModes.includes(mode) && isApprovalModeWithin(mode, most),
-          );
+    const approvals = levelOffered(approvalModes, most);
     return approvals === undefined
       ? { type: "no-level" }
       : {
           type: "placed",
-          placement: new TurnPlacement({ ...agent, approvals }, "shown-place"),
+          placement: new TurnPlacement(
+            { ...agent, approvals },
+            "queued-off-place",
+          ),
         };
   });
 };

@@ -35,10 +35,12 @@ type QueuedSendPlace =
   | { type: "refused"; code: string };
 
 /**
- * Where a queued message runs now. One queued without a target (the phone's,
- * which names the place it showed) runs where the thread runs, or in the shown
- * place once the thread left it: it then waits for that computer, and the turn
- * is placed there rather than left to guess.
+ * Where a queued message runs now, and at which level. One that names its
+ * target (the web's) keeps that place, agent, model and folder. One queued
+ * without (the phone's, which names the place it showed) runs where the thread
+ * runs, or in the shown place once the thread left it: it then waits for that
+ * computer, and the turn is placed there rather than left to guess. Neither
+ * runs above the thread's level or the organization's limit of now.
  */
 export const placeQueuedSend = async ({
   caller,

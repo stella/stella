@@ -285,9 +285,13 @@ const readVerifiedHeadForSender = async ({
   }
 };
 
-/** The request the send route reads for a queued message, in a run of its own. */
-const queuedSendBody = (
-  send: Omit<QueuedChatSend, "shownPlace">,
+/**
+ * The request the send route reads for a queued message, in a run of its own.
+ * It names no place: the turn carries its placement, and a target named here
+ * would be stored on the thread, over what the member chose since.
+ */
+export const queuedSendBody = (
+  { runTarget: _placed, shownPlace: _shown, ...send }: QueuedChatSend,
   threadId: SafeId<"chatThread">,
 ) => {
   const runId = Bun.randomUUIDv7();
@@ -375,15 +379,13 @@ const sendNextQueuedChatMessage = async ({
       return panic("Unhandled verified head outcome");
   }
   const { caller, head, heldComputerAway, request, threadRunTarget } = verified;
-  // The shown place is read here alone: the send route refuses a message whose
-  // chat has moved, and this one was accepted for the place it names.
-  const { shownPlace, ...send } = parseQueuedChatSend(head.request);
+  const send = parseQueuedChatSend(head.request);
   const placed = await placeQueuedSend({
     caller,
     owner,
     readMemberRunners: dependencies.readMemberRunners,
     send,
-    shownPlace,
+    shownPlace: send.shownPlace,
     thread: threadRunTarget,
   });
   if (placed.isErr()) {
