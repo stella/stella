@@ -9,7 +9,10 @@ import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { legalReaderAnnotations } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditRecorder, AuditResourceType } from "@/api/lib/audit-log";
+import type {
+  AuditRecorder,
+  UnnamedOperationAuditResourceType,
+} from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { requireAnnotationTargetType } from "@/api/lib/legal-search/reader-annotations/schema";
@@ -111,12 +114,15 @@ export const DOCUMENT_ANNOTATION_REACH = {
 const AUDIT_RESOURCE_TYPE_BY_DOCUMENT = {
   decision: AUDIT_RESOURCE_TYPE.CASE_LAW_DECISION_ANNOTATION,
   statute: AUDIT_RESOURCE_TYPE.STATUTE_ANNOTATION,
-} as const satisfies Record<ReaderDocumentTargetType, AuditResourceType>;
+} as const satisfies Record<
+  ReaderDocumentTargetType,
+  UnnamedOperationAuditResourceType
+>;
 
 type AnnotationAuditSubject = {
   metadata: Record<string, string>;
   resourceId: string;
-  resourceType: AuditResourceType;
+  resourceType: UnnamedOperationAuditResourceType;
   workspaceId?: SafeId<"workspace">;
 };
 

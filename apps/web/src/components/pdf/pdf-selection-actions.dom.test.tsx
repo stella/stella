@@ -1,4 +1,4 @@
-import { createRef, useImperativeHandle } from "react";
+import { createRef, use, useImperativeHandle } from "react";
 import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -16,6 +16,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type { DocumentAnnotation } from "@/components/pdf/annotations/document-annotations-query";
 import { toSafeId } from "@/lib/safe-id";
+import type { HiddenTextCheck } from "@/lib/workspaces/queries/hidden-text";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
@@ -33,6 +34,10 @@ const { documentAnnotationsOptions } =
   await import("@/components/pdf/annotations/document-annotations-query");
 const { DOCUMENT_MARK_BOX_ATTRIBUTE } =
   await import("@/components/pdf/annotations/document-mark-boxes");
+const { HiddenTextContext } =
+  await import("@/components/pdf/hidden-text/hidden-text-page-layer");
+const { hiddenTextOptions } =
+  await import("@/lib/workspaces/queries/hidden-text");
 const { PdfSelectionActions } =
   await import("@/components/pdf/pdf-selection-actions");
 const { AuthenticatedUserProvider } =
@@ -91,7 +96,7 @@ const COMMENT = {
 } satisfies DocumentAnnotation;
 
 /** Opens a one-page file with the reader, whose drawing is not under test. */
-const openDocument = async () => {
+const openDocument = async (fileId: string) => {
   const page = {
     canMask: async () => true,
     caret: async () => 0,
@@ -125,7 +130,7 @@ const openDocument = async () => {
   }));
   const opened = await loadPDF({
     buffer: new ArrayBuffer(8),
-    fileId: "file",
+    fileId,
     pageSource: "document",
   });
   return opened.unwrap();
@@ -149,16 +154,50 @@ beforeEach(() => {
   });
 });
 
-test("Escape closes the question over a mark, and the next one its bar", async () => {
+/** The pages the viewer asks to outline, by number. */
+const PagesWithHiddenText = () => {
+  const surface = use(HiddenTextContext);
+  return (
+    <output data-testid="outlined">
+      {surface === null ? "none" : [...surface.findingsByPage.keys()].join(",")}
+    </output>
+  );
+};
+
+type OpenViewerOptions = {
+  comments: DocumentAnnotation[];
+  /** What the server found, or the status it refuses the request with. */
+  hiddenText: HiddenTextCheck | { refusedWith: number };
+  /** The file whose pages the viewer holds. */
+  loadedFieldId?: string;
+};
+
+/** The viewer of one file, with what the server answered about it. */
+const openViewer = async ({
+  comments,
+  hiddenText,
+  loadedFieldId = DOCUMENT.fieldId,
+}: OpenViewerOptions) => {
   // The chat beside the file and the organization's settings never answer.
   spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async () => await Promise.withResolvers<Response>().promise, {
-      preconnect: () => undefined,
-    }),
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const url = input instanceof Request ? input.url : String(input);
+        return "refusedWith" in hiddenText && url.includes("/hidden-text")
+          ? new Response("{}", {
+              headers: { "content-type": "application/json" },
+              status: hiddenText.refusedWith,
+            })
+          : await Promise.withResolvers<Response>().promise;
+      },
+      { preconnect: () => undefined },
+    ),
   );
-  const pdf = await openDocument();
+  const pdf = await openDocument(loadedFieldId);
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    defaultOptions: {
+      queries: { retry: false, retryDelay: 0, staleTime: Infinity },
+    },
   });
   client.setQueryData(
     documentAnnotationsOptions({
@@ -168,8 +207,11 @@ test("Escape closes the question over a mark, and the next one its bar", async (
         userId: READER.id,
       },
     }).queryKey,
-    [COMMENT],
+    comments,
   );
+  if (!("refusedWith" in hiddenText)) {
+    client.setQueryData(hiddenTextOptions(DOCUMENT).queryKey, hiddenText);
+  }
   const store = createRef<Store>();
   const view = render(
     <QueryClientProvider client={client}>
@@ -188,9 +230,11 @@ test("Escape closes the question over a mark, and the next one its bar", async (
                 file={{ buffer: new ArrayBuffer(8), fileId: "file" }}
                 fileFieldId={DOCUMENT.fieldId}
                 fileName="Contract.pdf"
+                underOverlayBar={false}
                 workspaceId={DOCUMENT.workspaceId}
               >
                 <div {...{ [DOCUMENT_MARK_BOX_ATTRIBUTE]: COMMENT.id }} />
+                <PagesWithHiddenText />
               </PdfSelectionActions>
             </PDFProvider>
           </AuthenticatedUserProvider>
@@ -200,6 +244,14 @@ test("Escape closes the question over a mark, and the next one its bar", async (
   );
   await act(async () => {
     store.current?.getState().setDocument(pdf);
+  });
+  return { client, store, view };
+};
+
+test("Escape closes the question over a mark, and the next one its bar", async () => {
+  const { client, view } = await openViewer({
+    comments: [COMMENT],
+    hiddenText: { status: "none_found" },
   });
   const mark = view.container.querySelector(`[${DOCUMENT_MARK_BOX_ATTRIBUTE}]`);
   if (mark === null) {
@@ -231,4 +283,109 @@ test("Escape closes the question over a mark, and the next one its bar", async (
     ).toBe(true),
   );
   client.clear();
+});
+
+const FINDING = {
+  pageNumber: 1,
+  text: "Liability is <b>unlimited</b>",
+  reason: "noContrast",
+  box: { left: 72, top: 72, width: 120, height: 12 },
+} as const;
+
+const HIDDEN = {
+  status: "found",
+  findings: {
+    hiddenTotal: 1,
+    hidden: [FINDING],
+    hidingPages: [1],
+  },
+} satisfies HiddenTextCheck;
+
+test("a page that hides text says so, and shows the text only when asked", async () => {
+  const { client, store, view } = await openViewer({
+    comments: [],
+    hiddenText: HIDDEN,
+  });
+  const words = messages.workspaces.pdf.hiddenText;
+  expect(view.getByText(words.onPage.replace("{page}", "1"))).toBeTruthy();
+  expect(view.queryByText(FINDING.text)).toBeNull();
+  expect(view.getByTestId("outlined").textContent).toBe("none");
+
+  fireEvent.click(
+    view.getByRole("button", { name: messages.fileDetail.showText }),
+  );
+  // The file's words stay words: no markup in them takes effect.
+  expect(view.getByText("Liability is <b>unlimited</b>")).toBeTruthy();
+  expect(view.getByText(words.reasons.noContrast)).toBeTruthy();
+  expect(view.getByTestId("outlined").textContent).toBe("1");
+
+  fireEvent.click(view.getByRole("button", { name: "Page 1" }));
+  expect(store.current?.getState().scrollTo?.target).toEqual({
+    kind: "displayedBox",
+    box: FINDING.box,
+  });
+
+  fireEvent.click(view.getByRole("button", { name: words.hide }));
+  expect(view.getByTestId("outlined").textContent).toBe("none");
+  client.clear();
+});
+
+test("a finding waits until the viewer holds the file it is about", async () => {
+  const { client, store, view } = await openViewer({
+    comments: [],
+    hiddenText: HIDDEN,
+    loadedFieldId: "previous-version",
+  });
+  const show = { name: messages.fileDetail.showText };
+  expect(view.queryByRole("button", show)).toBeNull();
+
+  const pdf = await openDocument(DOCUMENT.fieldId);
+  await act(async () => {
+    store.current?.getState().setDocument(pdf);
+  });
+  expect(view.getByRole("button", show)).toBeTruthy();
+  client.clear();
+});
+
+test.each([404, 500])(
+  "a server that answers %d leaves the file as one without a finding",
+  async (refusedWith) => {
+    const clean = await openViewer({
+      comments: [],
+      hiddenText: { status: "none_found" },
+    });
+    const cleanText = clean.view.container.textContent;
+    clean.client.clear();
+    clean.view.unmount();
+
+    const { client, view } = await openViewer({
+      comments: [],
+      hiddenText: { refusedWith },
+    });
+    await waitFor(() => {
+      expect(
+        client.getQueryState(hiddenTextOptions(DOCUMENT).queryKey)?.status,
+      ).toBe("error");
+    });
+    expect(view.container.textContent).toBe(cleanText);
+    client.clear();
+  },
+);
+
+test("a file without a finding has no line above it", async () => {
+  for (const hiddenText of [
+    { status: "none" },
+    { status: "none_found" },
+    { status: "not_pdf" },
+    { status: "not_checked", reason: "encrypted" },
+  ] as const satisfies HiddenTextCheck[]) {
+    const { client, view } = await openViewer({ comments: [], hiddenText });
+    expect(
+      view.queryByRole("button", {
+        name: messages.fileDetail.showText,
+      }),
+    ).toBeNull();
+    client.clear();
+    await act(async () => cleanup());
+  }
 });

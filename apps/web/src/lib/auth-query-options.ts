@@ -11,9 +11,9 @@ export const sessionOptions = resourceQueryOptions(
   queryOptions({
     retry: false,
     queryKey: rootKeys.session,
-    queryFn: async () => {
-      const { fetchSession } = await import("@/lib/auth-queries");
-      return await fetchSession();
+    queryFn: async ({ client }) => {
+      const { readPageSession } = await import("@/lib/auth-queries");
+      return await readPageSession(client);
     },
     staleTime: STALE_TIME.FIVE.MINUTES,
   }),

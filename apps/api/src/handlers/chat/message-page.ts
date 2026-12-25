@@ -7,7 +7,7 @@ import {
 } from "@stll/api-contract/file-scan-warnings";
 
 import type { Transaction } from "@/api/db/root";
-import type { SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
 import {
   chatMessages,
@@ -23,6 +23,7 @@ import {
   normalizePersistedChatMessageContent,
 } from "@/api/handlers/chat/chat-message-parts";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
+import type { StoredHistory } from "@/api/handlers/chat/stream-message-identity";
 import type {
   ChatMessageMetadata,
   ChatMessageRole,
@@ -363,6 +364,27 @@ export const loadClientMessages = async ({
     return await projectPageRowsOnTx({ rows, tx, threadId });
   });
 };
+
+/**
+ * What a run's client-visible stream reads of the history the run was handed,
+ * once a snapshot needs it: each message as the page serves it, by id, to the
+ * member `safeDb` acts for.
+ */
+export const servedHistoryReader =
+  ({
+    historyIds,
+    safeDb,
+    threadId,
+  }: {
+    /** Every stored message the run was handed except the one it continues. */
+    historyIds: readonly SafeId<"chatMessage">[];
+    safeDb: SafeDb;
+    threadId: SafeId<"chatThread">;
+  }): StoredHistory["loadServed"] =>
+  async () =>
+    (
+      await loadClientMessages({ messageIds: historyIds, safeDb, threadId })
+    ).map((served) => new Map(served.map((message) => [message.id, message])));
 
 type ChatMessagePageRow = {
   content: PersistedChatMessageContent;

@@ -349,6 +349,31 @@ export class PdfDocument {
     }
   }
   /**
+   * The page as `render` draws it, with its text left out.
+   * @param {number} page
+   * @param {number} w
+   * @param {number} h
+   * @returns {Uint8Array}
+   */
+  renderWithoutText(page, w, h) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.pdfdocument_renderWithoutText(retptr, this.__wbg_ptr, page, w, h);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeFromExternrefTable0(r2);
+      }
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
    * @param {number} page
    * @param {number} w
    * @param {number} h
@@ -716,6 +741,93 @@ export class StyledPage {
     }
   }
   /**
+   * Left, top, right and bottom of each picture the page draws, from the top left.
+   * @returns {Float32Array}
+   */
+  get images() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_images(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayF32FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * By character, the share of its box the drawn letter fills; 0 for signs and where the
+   * engine has no outline to draw.
+   * @returns {Float32Array}
+   */
+  get ink() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_ink(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayF32FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * By character, 1 for text the page holds without drawing it (render mode 3).
+   * @returns {Uint8Array}
+   */
+  get invisible() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_invisible(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * By character, the corners of its box in turn, from the top left. A slanted or turned
+   * letter fills less than the upright box around it in `glyphs`.
+   * @returns {Float32Array}
+   */
+  get quads() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_quads(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayF32FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * By character, the number of the glyph it belongs to, for `linesOf`.
+   * @returns {Uint32Array}
+   */
+  get sources() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_sources(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayU32FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
    * @returns {string}
    */
   get text() {
@@ -735,6 +847,23 @@ export class StyledPage {
     }
   }
   /**
+   * What the page holds and does not draw, not in `text`.
+   * @returns {WithheldGlyph[]}
+   */
+  get withheld() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_styledpage_withheld(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayJsValueFromWasm0(r0, r1);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
    * @param {string[]} arg0
    */
   set fonts(arg0) {
@@ -751,6 +880,53 @@ export class StyledPage {
     wasm.__wbg_set_styledpage_glyphs(this.__wbg_ptr, ptr0, len0);
   }
   /**
+   * Left, top, right and bottom of each picture the page draws, from the top left.
+   * @param {Float32Array | number[]} arg0
+   */
+  set images(arg0) {
+    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_images(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * By character, the share of its box the drawn letter fills; 0 for signs and where the
+   * engine has no outline to draw.
+   * @param {Float32Array | number[]} arg0
+   */
+  set ink(arg0) {
+    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_ink(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * By character, 1 for text the page holds without drawing it (render mode 3).
+   * @param {Uint8Array | number[]} arg0
+   */
+  set invisible(arg0) {
+    const ptr0 = passArray8ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_invisible(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * By character, the corners of its box in turn, from the top left. A slanted or turned
+   * letter fills less than the upright box around it in `glyphs`.
+   * @param {Float32Array | number[]} arg0
+   */
+  set quads(arg0) {
+    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_quads(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * By character, the number of the glyph it belongs to, for `linesOf`.
+   * @param {Uint32Array | number[]} arg0
+   */
+  set sources(arg0) {
+    const ptr0 = passArray32ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_sources(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
    * @param {string} arg0
    */
   set text(arg0) {
@@ -761,6 +937,35 @@ export class StyledPage {
     );
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_styledpage_text(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * What the page holds and does not draw, not in `text`.
+   * @param {WithheldGlyph[]} arg0
+   */
+  set withheld(arg0) {
+    const ptr0 = passArrayJsValueToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_withheld(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * The numbered glyphs alone, laid out as lines in reading order.
+   * @param {Uint32Array | number[]} numbers
+   * @returns {PageLine[]}
+   */
+  linesOf(numbers) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      const ptr0 = passArray32ToWasm0(numbers, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      wasm.styledpage_linesOf(retptr, this.__wbg_ptr, ptr0, len0);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v2 = getArrayJsValueFromWasm0(r0, r1);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
 }
 if (Symbol.dispose)
@@ -883,6 +1088,169 @@ export class ViewLine {
 if (Symbol.dispose)
   ViewLine.prototype[Symbol.dispose] = ViewLine.prototype.free;
 
+/**
+ * Why the page does not draw a glyph it holds.
+ * @enum {0 | 1 | 2}
+ */
+export const Withheld = Object.freeze({
+  /**
+   * Outside the clip.
+   */
+  Clipped: 0,
+  0: "Clipped",
+  /**
+   * A shape is painted over it.
+   */
+  PaintedOver: 1,
+  1: "PaintedOver",
+  /**
+   * Its layer is off.
+   */
+  LayerOff: 2,
+  2: "LayerOff",
+});
+
+/**
+ * A glyph's box in displayed page points, from the top left.
+ */
+export class WithheldGlyph {
+  static __wrap(ptr) {
+    const obj = Object.create(WithheldGlyph.prototype);
+    obj.__wbg_ptr = ptr;
+    WithheldGlyphFinalization.register(obj, obj.__wbg_ptr, obj);
+    return obj;
+  }
+  static __unwrap(jsValue) {
+    if (!(jsValue instanceof WithheldGlyph)) {
+      return 0;
+    }
+    return jsValue.__destroy_into_raw();
+  }
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    WithheldGlyphFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_withheldglyph_free(ptr, 0);
+  }
+  /**
+   * @returns {number}
+   */
+  get height() {
+    const ret = wasm.__wbg_get_withheldglyph_height(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+   * @returns {Withheld}
+   */
+  get reason() {
+    const ret = wasm.__wbg_get_withheldglyph_reason(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+   * Its number, for `StyledPage.linesOf`.
+   * @returns {number}
+   */
+  get source() {
+    const ret = wasm.__wbg_get_withheldglyph_source(this.__wbg_ptr);
+    return ret >>> 0;
+  }
+  /**
+   * @returns {string}
+   */
+  get text() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.__wbg_get_withheldglyph_text(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      deferred1_0 = r0;
+      deferred1_1 = r1;
+      return getStringFromWasm0(r0, r1);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+      wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+    }
+  }
+  /**
+   * @returns {number}
+   */
+  get width() {
+    const ret = wasm.__wbg_get_withheldglyph_width(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+   * @returns {number}
+   */
+  get x() {
+    const ret = wasm.__wbg_get_withheldglyph_x(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+   * @returns {number}
+   */
+  get y() {
+    const ret = wasm.__wbg_get_withheldglyph_y(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+   * @param {number} arg0
+   */
+  set height(arg0) {
+    wasm.__wbg_set_withheldglyph_height(this.__wbg_ptr, arg0);
+  }
+  /**
+   * @param {Withheld} arg0
+   */
+  set reason(arg0) {
+    wasm.__wbg_set_withheldglyph_reason(this.__wbg_ptr, arg0);
+  }
+  /**
+   * Its number, for `StyledPage.linesOf`.
+   * @param {number} arg0
+   */
+  set source(arg0) {
+    wasm.__wbg_set_withheldglyph_source(this.__wbg_ptr, arg0);
+  }
+  /**
+   * @param {string} arg0
+   */
+  set text(arg0) {
+    const ptr0 = passStringToWasm0(
+      arg0,
+      wasm.__wbindgen_export,
+      wasm.__wbindgen_export2,
+    );
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_withheldglyph_text(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * @param {number} arg0
+   */
+  set width(arg0) {
+    wasm.__wbg_set_withheldglyph_width(this.__wbg_ptr, arg0);
+  }
+  /**
+   * @param {number} arg0
+   */
+  set x(arg0) {
+    wasm.__wbg_set_withheldglyph_x(this.__wbg_ptr, arg0);
+  }
+  /**
+   * @param {number} arg0
+   */
+  set y(arg0) {
+    wasm.__wbg_set_withheldglyph_y(this.__wbg_ptr, arg0);
+  }
+}
+if (Symbol.dispose)
+  WithheldGlyph.prototype[Symbol.dispose] = WithheldGlyph.prototype.free;
+
 export function init() {
   wasm.init();
 }
@@ -919,6 +1287,14 @@ function __wbg_get_imports() {
     },
     __wbg_viewline_new: function (arg0) {
       const ret = ViewLine.__wrap(arg0);
+      return ret;
+    },
+    __wbg_withheldglyph_new: function (arg0) {
+      const ret = WithheldGlyph.__wrap(arg0);
+      return ret;
+    },
+    __wbg_withheldglyph_unwrap: function (arg0) {
+      const ret = WithheldGlyph.__unwrap(arg0);
       return ret;
     },
     __wbindgen_generic_0000000000000001: function (arg0, arg1) {
@@ -965,6 +1341,10 @@ const ViewLineFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry((ptr) => wasm.__wbg_viewline_free(ptr, 1));
+const WithheldGlyphFinalization =
+  typeof FinalizationRegistry === "undefined"
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry((ptr) => wasm.__wbg_withheldglyph_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
   const idx = wasm.__wbindgen_export6();
@@ -991,6 +1371,11 @@ function getArrayJsValueFromWasm0(ptr, len) {
   }
   wasm.__wbindgen_export4(ptr, len);
   return result;
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+  ptr = ptr >>> 0;
+  return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
 function getArrayU8FromWasm0(ptr, len) {
@@ -1038,6 +1423,17 @@ function getStringFromWasm0(ptr, len) {
   return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
 }
 
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+  if (
+    cachedUint32ArrayMemory0 === null ||
+    cachedUint32ArrayMemory0.byteLength === 0
+  ) {
+    cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+  }
+  return cachedUint32ArrayMemory0;
+}
+
 let cachedUint8ArrayMemory0 = null;
 function getUint8ArrayMemory0() {
   if (
@@ -1051,6 +1447,13 @@ function getUint8ArrayMemory0() {
 
 function isLikeNone(x) {
   return x === undefined || x === null;
+}
+
+function passArray32ToWasm0(arg, malloc) {
+  const ptr = malloc(arg.length * 4, 4) >>> 0;
+  getUint32ArrayMemory0().set(arg, ptr / 4);
+  WASM_VECTOR_LEN = arg.length;
+  return ptr;
 }
 
 function passArray8ToWasm0(arg, malloc) {
@@ -1159,6 +1562,7 @@ function __wbg_finalize_init(instance, module) {
   cachedDataViewMemory0 = null;
   cachedFloat32ArrayMemory0 = null;
   cachedFloat64ArrayMemory0 = null;
+  cachedUint32ArrayMemory0 = null;
   cachedUint8ArrayMemory0 = null;
   wasm.__wbindgen_start();
   return wasm;

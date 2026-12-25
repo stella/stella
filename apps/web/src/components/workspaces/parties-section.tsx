@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { LockIcon, PlusIcon, TrashIcon, XIcon } from "@stll/ui/icons";
 import {
   Select,
@@ -97,9 +98,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
           );
           handleSetClient({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -138,9 +136,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             "parties-section.invalidate",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -155,9 +150,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
       <section className="bg-muted/30 flex flex-col gap-2 rounded-md border p-3">
         <div className="flex items-center gap-2">
           <LockIcon className="text-muted-foreground size-4" />
-          <h3 className="text-sm font-medium">
+          <Heading level={3} variant="label">
             {t("workspaces.parties.personalLabel")}
-          </h3>
+          </Heading>
         </div>
         <p className="text-muted-foreground text-sm">
           {t("workspaces.parties.personalDescription")}
@@ -179,9 +174,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
               TOOLBAR_ROW_HEIGHT,
             )}
           >
-            <h3 className="text-muted-foreground text-sm font-medium">
+            <Heading level={3} tone="muted" variant="label">
               {t("workspaces.parties.client")}
-            </h3>
+            </Heading>
             <ChangeClientDialog
               onCreate={handleCreateAndSetClient}
               onSelect={handleSetClient}
@@ -216,9 +211,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             TOOLBAR_ROW_HEIGHT,
           )}
         >
-          <h3 className="text-muted-foreground text-sm font-medium">
+          <Heading level={3} tone="muted" variant="label">
             {t("workspaces.sections.parties")}
-          </h3>
+          </Heading>
           <AddPartyDialog showTriggerLabel={false} workspaceId={workspaceId} />
         </div>
         <PartiesList workspaceId={workspaceId} />
@@ -409,9 +404,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
           );
           setSelectedContact({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -457,9 +449,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
             "parties-section.invalidate",
           );
           handleClose();
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );

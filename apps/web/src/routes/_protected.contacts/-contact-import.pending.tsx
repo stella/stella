@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode, Ref } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { FileSpreadsheetIcon, UploadIcon } from "@stll/ui/icons";
 import { Step, Steps } from "@stll/ui/steps";
 import { cn } from "@stll/ui/utils";
@@ -80,9 +81,9 @@ export const ContactImportShell = ({
     <header className="border-b px-4 py-4 sm:px-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-4">
         <div>
-          <h1 className="text-xl font-semibold">
+          <Heading level={1} variant="title">
             <PendingText barClassName="w-40" id="contacts.importStudio.title" />
-          </h1>
+          </Heading>
           <p className="text-muted-foreground text-sm">
             <PendingText
               barClassName="w-72"

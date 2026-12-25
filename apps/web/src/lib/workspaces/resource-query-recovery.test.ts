@@ -4,7 +4,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { Result } from "better-result";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   RESOURCE_TYPE,
@@ -14,6 +14,7 @@ import { deferred } from "@stll/test-kit";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
@@ -226,6 +227,80 @@ test("an active identified reader fetches exactly once after successful same-own
     false,
   );
 });
+
+const PROJECTION_PREFIX = ["active-recovery-projection"];
+
+const REFRESH_ENTRIES = [
+  {
+    entry: "refresh",
+    run: async (
+      client: QueryClient,
+      owner?: ReturnType<typeof captureSessionQueryOwner>,
+    ) => {
+      getRealtimeRefreshScheduler(client).refresh(
+        PROJECTION_PREFIX,
+        undefined,
+        owner === undefined ? {} : { owner },
+      );
+      await Promise.resolve();
+    },
+  },
+  {
+    entry: "invalidateImmediately",
+    run: async (
+      client: QueryClient,
+      owner?: ReturnType<typeof captureSessionQueryOwner>,
+    ) => {
+      await getRealtimeRefreshScheduler(client).invalidateImmediately(
+        PROJECTION_PREFIX,
+        owner === undefined ? {} : { owner },
+      );
+    },
+  },
+];
+
+test.each(REFRESH_ENTRIES)(
+  "$entry by a key prefix reads the owner's queries again and no other firm's",
+  async ({ run }) => {
+    const client = createClient();
+    const view = activeProjection(client);
+    const otherFirm = resourceQueryOptions(
+      queryOptions({
+        queryKey: ["active-recovery-projection", "other-organization"],
+        queryFn: async () => 1,
+      }),
+      {
+        resources: [RESOURCE_TYPE.ENTITY],
+        scope: { type: "organization", organizationId: "other-organization" },
+      },
+    );
+    await client.query(otherFirm);
+    expect(client.getQueryData(otherFirm.queryKey)).toBe(1);
+
+    await run(client, captureSessionQueryOwner(client));
+    await view.settled;
+
+    expect(view.reads()).toBe(1);
+    expect(client.getQueryState(otherFirm.queryKey)?.isInvalidated).toBe(false);
+  },
+);
+
+test.each(REFRESH_ENTRIES)(
+  "$entry that names owned queries without an owner is reported once, not dropped",
+  async ({ run }) => {
+    const client = createClient();
+    const view = activeProjection(client);
+    const report = spyOn(getAnalytics(), "captureError");
+    try {
+      await run(client);
+      await run(client);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(view.reads()).toBe(0);
+    } finally {
+      report.mockRestore();
+    }
+  },
+);
 
 test("a retired owner cannot drain retained active-reader work", async () => {
   const client = createClient();

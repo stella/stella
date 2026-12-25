@@ -155,9 +155,7 @@ describe("disabling the org toggle revokes stored tokens", () => {
       microsoft365CalendarReadEnabled: { old: true, new: false },
     });
     expect(events[1]?.action).toBe("delete");
-    expect(events[1]?.metadata?.["operation"]).toBe(
-      "sharepoint_oauth_disconnect",
-    );
+    expect(events[1]?.metadata?.operation).toBe("sharepoint_oauth_disconnect");
     expect(events[1]?.metadata?.["purgedConnections"]).toBe(2);
   });
 });

@@ -1603,6 +1603,7 @@ const useLibraryCatalogMutations = ({
     onError: (error) => {
       notifyUserError(error, t(importFailureMessage(error)));
     },
+    meta: { showsAhead: [] },
     onMutate: (editionId) => {
       setReadingEditionIds((ids) => new Set(ids).add(editionId));
     },

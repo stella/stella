@@ -16,6 +16,7 @@ import {
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogFormState, DialogPanel } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -129,9 +130,9 @@ export const SharepointAccessWarningStep = ({
           aria-labelledby={titleId}
           className="flex flex-col gap-2 text-sm"
         >
-          <h3 className="font-medium" id={titleId}>
+          <Heading level={3} variant="label" id={titleId}>
             {t("sharepoint.accessWarning.title")}
-          </h3>
+          </Heading>
           <p className="text-pretty">
             {t("sharepoint.accessWarning.description")}
           </p>

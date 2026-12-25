@@ -201,7 +201,7 @@ export const boundSchedulerPauses = async (
   return bounded;
 };
 
-export const ensureSchedulerJob = async (
+const ensureSchedulerJob = async (
   definition: SchedulerJobDefinition,
 ): Promise<void> => {
   await upsertSchedulerJob(definition, rootDb);

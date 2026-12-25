@@ -46,6 +46,7 @@ import {
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
 import { logger } from "@/api/lib/observability/logger";
+import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -429,6 +430,7 @@ const draft = async (
           eq(signals.organizationId, organizationId),
         ),
       );
+    announceSignalSetChanged(organizationId);
     const at = publicationInstant(timing);
     if (at !== null && at > now) {
       await tx.insert(jobs).values({

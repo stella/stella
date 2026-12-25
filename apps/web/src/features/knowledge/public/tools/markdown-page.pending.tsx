@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 
 import { PendingText } from "@/components/pending-text";
@@ -28,7 +29,9 @@ export const MarkdownSectionFrame = ({
 }) => (
   <section aria-label={label} className="flex flex-col gap-2">
     <div className="flex items-center justify-between gap-2">
-      <h2 className="text-sm font-semibold">{heading}</h2>
+      <Heading level={2} variant="label">
+        {heading}
+      </Heading>
       {action}
     </div>
     <div className="border-border bg-card rounded-md border p-4">
@@ -95,9 +98,9 @@ export const MarkdownPagePending = () => (
     }
     header={
       <>
-        <h2 className="min-w-0 text-sm font-semibold">
+        <Heading className="min-w-0" level={2} variant="label">
           <FaceLabelPending className="w-40" />
-        </h2>
+        </Heading>
         <ButtonFace className="ms-auto shrink-0" size="icon-xs" variant="ghost">
           <XIcon className="size-3.5" />
         </ButtonFace>

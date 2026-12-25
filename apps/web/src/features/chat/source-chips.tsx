@@ -20,6 +20,7 @@ import {
 } from "@stll/ui/collapsible";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
@@ -207,9 +208,9 @@ const SourceEntryList = ({
         }
         return (
           <section className="contents" key={tier}>
-            <h4 className="text-muted-foreground shrink-0 text-xs font-medium">
+            <Heading className="shrink-0" level={4} tone="muted" variant="note">
               {t(tier)}
-            </h4>
+            </Heading>
             {rows.map((entry) => (
               <CaseLawSourceRow
                 key={`${messageId}-${entry.source.url}`}

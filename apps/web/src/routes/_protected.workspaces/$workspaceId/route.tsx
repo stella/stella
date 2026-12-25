@@ -17,6 +17,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { MatterIcon } from "@stll/ui/matter-icon";
 
 import { RouteDocumentTitle } from "@/components/route-document-title";
@@ -29,7 +30,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { loadRouteResource } from "@/lib/errors/route-resource";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitle, pageTitleLiteral } from "@/lib/page-title";
 import { queryView } from "@/lib/query-view.logic";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
@@ -210,10 +210,12 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
   const unarchive = useUnarchiveWorkspace();
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h1 className="flex items-center gap-2 text-xl font-semibold">
+      <div className="flex items-center gap-2">
         <MatterIcon className="size-5 shrink-0" matter={workspace} />
-        <BidiText>{workspace.name}</BidiText>
-      </h1>
+        <Heading level={1} variant="title">
+          <BidiText>{workspace.name}</BidiText>
+        </Heading>
+      </div>
       <p className="text-muted-foreground text-sm">
         {t("workspaces.archivedReadOnly")}
       </p>
@@ -226,16 +228,7 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
           className="self-start"
           disabled={unarchive.isPending}
           disabledReason={t("common.restoring")}
-          onClick={() =>
-            unarchive.mutate(
-              { workspaceId: workspace.id },
-              {
-                onError: (error) => {
-                  notifyUserError(error, t("errors.actionFailed"));
-                },
-              },
-            )
-          }
+          onClick={() => unarchive.mutate({ workspaceId: workspace.id })}
         >
           {t("workspaces.unarchiveMatter")}
         </Button>

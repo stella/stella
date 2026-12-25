@@ -313,6 +313,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["usage_allocations", "allocated_by_user_id", "set null"],
       ["usage_lane_counters", "user_id", "cascade"],
       ["usage_seat_assignments", "assigned_by_user_id", "set null"],
+      ["waiting_extraction_starts", "requested_by", "cascade"],
       ["work_obligation_events", "actor_user_id", "set null"],
     ] as const
   ).map(([table, column, onDelete]) => ({
@@ -581,13 +582,7 @@ describe("account deletion FK coverage", () => {
     expect(unpurged).toEqual([]);
   });
 
-  test("every manual table has exactly one declared user ownership path", () => {
-    expect(manualOwnershipProblems(ACCOUNT_DELETION_NON_FK_OWNERSHIP)).toEqual(
-      [],
-    );
-  });
-
-  test("every non-FK ownership declaration is required", () => {
+  test("every manual table has exactly one declared user ownership path, and every declaration is needed", () => {
     expect(manualOwnershipProblems(ACCOUNT_DELETION_NON_FK_OWNERSHIP)).toEqual(
       [],
     );

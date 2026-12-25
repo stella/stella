@@ -16,7 +16,8 @@ export type ResourceReads =
       /**
        * Writes of this client that update the reader's cached data in place
        * (an optimistic write the server's answer confirms), so their commit
-       * does not mark it stale. A write whose answer was lost still does, and
+       * does not mark it stale; or writes to a resource it reads that touch
+       * nothing it returns. A write whose answer was lost still does, and
        * so does another client's, through the realtime event.
        */
       keptCurrentBy?: readonly [

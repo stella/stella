@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
+
 import {
   LEGAL_LIST_REVIEW_DECISIONS,
   legalListItemReviews,
@@ -81,7 +83,11 @@ const reviewItem = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
           resourceId: body.itemEntityId,
-          metadata: { operation: "review_recorded", reviewId, decision },
+          metadata: {
+            operation: LEGAL_LIST_ITEM_OPERATION.reviewRecorded,
+            reviewId,
+            decision,
+          },
         });
         return reviewId;
       }),

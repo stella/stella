@@ -57,7 +57,16 @@ export type RenderedPage = {
 
 export type RenderPageResult = Result<RenderedPage, PDFViewerError>;
 
+/** A place on the displayed page, in points from its top left. */
+export type DisplayedPageBox = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
 type ScrollToTarget =
+  | { kind: "displayedBox"; box: DisplayedPageBox }
   | { kind: "documentMark"; boxes: readonly PdfTextBox[] }
   | { kind: "justification"; id: string }
   | { kind: "anonymizeEntity"; entityId: number }

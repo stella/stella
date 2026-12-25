@@ -246,6 +246,7 @@ export const useOptimisticMarkMutations = <
 
   const create = useMutation({
     mutationFn: createRequest,
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onMutate: async (input: TCreate) => {
       // Tells pending marks apart within one reader; only ever advanced on a
       // submit, never while rendering.
@@ -269,6 +270,7 @@ export const useOptimisticMarkMutations = <
 
   const update = useMutation({
     mutationFn: updateRequest,
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onMutate: async (input: TChange) =>
       await patchCache((rows) => {
         const touched = rowsOfSame(rows, input.id);
@@ -281,6 +283,7 @@ export const useOptimisticMarkMutations = <
 
   const remove = useMutation({
     mutationFn: removeRequest,
+    meta: { showsAhead: [{ queryKey, exact: true }] },
     onMutate: async (id: string) =>
       await patchCache((rows) => {
         const touched = rowsOfSame(rows, id);

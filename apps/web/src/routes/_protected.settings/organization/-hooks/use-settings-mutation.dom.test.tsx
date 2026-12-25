@@ -8,27 +8,16 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 
 const ORGANIZATION = "settings-org-a";
-const OTHER_ORGANIZATION = "settings-org-b";
-
-// The organization the server resolves for this session when a write is sent.
-const server = { activeOrganizationId: ORGANIZATION };
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (new URL(request.url).pathname.endsWith("/api/auth/get-session")) {
-      return Response.json({
-        session: {
-          userId: "user",
-          activeOrganizationId: server.activeOrganizationId,
-        },
-        user: { id: "user", email: "admin@example.com", name: "Admin" },
-      });
-    }
     throw new Error(`Unexpected request: ${request.method} ${request.url}`);
   },
   { preconnect: () => undefined },
@@ -46,8 +35,6 @@ const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
-const { SettingsOrganizationChangedError } =
-  await import("@/lib/organization/settings-write");
 const { resourceMutation } = await import("@/lib/workspace-realtime");
 const { resourceQueryOptions } =
   await import("@/lib/workspaces/resource-query-options");
@@ -58,7 +45,6 @@ afterEach(() => {
   testing.cleanup();
   mock.restore();
   resetUserErrorReportDedupeForTests();
-  server.activeOrganizationId = ORGANIZATION;
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -295,7 +281,14 @@ test.each([
         queries: { retry: false },
       },
     });
-    await client.query(sessionOptions);
+    // The refresh after a save takes its organization from the session.
+    client.setQueryData(sessionOptions.queryKey, {
+      ...MEMBER_SESSION,
+      session: {
+        ...MEMBER_SESSION.session,
+        activeOrganizationId: ORGANIZATION,
+      },
+    });
     // The reads after the first stay open until the test releases them.
     const held = Promise.withResolvers<undefined>();
     let reads = 0;
@@ -384,33 +377,3 @@ test.each([
     harness.client.clear();
   },
 );
-
-test("a queued write is not sent once the active organization has changed", async () => {
-  const harness = mountSettingsMutation();
-  await harness.submit(0);
-  await harness.submit(1);
-  expect(harness.sent).toEqual([0]);
-  // The member switches organization while write 0 is in flight.
-  server.activeOrganizationId = OTHER_ORGANIZATION;
-  await harness.settle(0, true);
-  // Write 0 was already sent for the submitting organization; write 1 is not.
-  expect(harness.sent).toEqual([0]);
-  expect(harness.applied).toEqual([0]);
-  expect(harness.inFlight).toEqual([]);
-  expect(harness.errors).toHaveLength(1);
-  expect(SettingsOrganizationChangedError.is(harness.errors[0])).toBe(true);
-  expect(harness.client.isMutating()).toBe(0);
-  harness.unmount();
-  harness.client.clear();
-});
-
-test("a write is not sent when the active organization changed before submission", async () => {
-  const harness = mountSettingsMutation();
-  server.activeOrganizationId = OTHER_ORGANIZATION;
-  await harness.submit(0);
-  expect(harness.sent).toEqual([]);
-  expect(harness.errors).toHaveLength(1);
-  expect(SettingsOrganizationChangedError.is(harness.errors[0])).toBe(true);
-  harness.unmount();
-  harness.client.clear();
-});

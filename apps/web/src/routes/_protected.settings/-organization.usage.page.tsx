@@ -174,6 +174,7 @@ function ManageUsageButton() {
   const [pending, setPending] = useState(false);
   const mutation = useMutation({
     mutationFn: createHostedUsageManagementSession,
+    meta: { showsAhead: [] },
     onMutate: () => setPending(true),
     onSuccess: ({ url }) => {
       window.location.href = url;

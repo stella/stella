@@ -43,6 +43,7 @@ import { VIEWER_OVERLAY_BAR_TOP_CLEARANCE } from "@/components/inspector/viewer-
 import { ZoomControls } from "@/components/inspector/zoom-controls";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
 import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-marks-layer";
+import { HiddenTextPageLayer } from "@/components/pdf/hidden-text/hidden-text-page-layer";
 import { PageAnonymization } from "@/components/pdf/page-anonymization";
 import { PageCitation } from "@/components/pdf/page-citation";
 import { PdfSelectionActions } from "@/components/pdf/pdf-selection-actions";
@@ -333,6 +334,7 @@ const PeekPdfViewerContent = ({
       file={file}
       fileFieldId={fieldId}
       fileName={file.fileName}
+      underOverlayBar={underOverlayBar}
       workspaceId={workspaceId}
     >
       {viewport}
@@ -809,6 +811,7 @@ const PeekPageOverlays = ({
         scale={page.viewport.scale}
       />
       <DocumentMarkPageLayer pageId={pageId} />
+      <HiddenTextPageLayer pageId={pageId} />
     </>
   );
 };

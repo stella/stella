@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Grįžti į peržiūrą",
       "evidence": "Pagrindimas",
+      "hiddenText": {
+        "heading": "Paslėptas tekstas",
+        "hide": "Slėpti tekstą",
+        "noneFound": "Paslėpto teksto nerasta. Ši patikra neparodo, ar dokumentas tikras.",
+        "notChecked": {
+          "encrypted": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes jis apsaugotas slaptažodžiu. Įkelkite kopiją be slaptažodžio.",
+          "tooComplex": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes jis per sudėtingas. Palyginkite DI atsakymus su pačiais puslapiais.",
+          "unfinished": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes patikra truko per ilgai. Palyginkite DI atsakymus su pačiais puslapiais.",
+          "unreadable": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes nepavyko perskaityti jo turinio. Įkelkite failą dar kartą arba paprašykite kitos kopijos."
+        },
+        "notYetChecked": "Paslėptas tekstas dar netikrintas.",
+        "onPage": "{page} puslapyje yra teksto, kurio nematote. „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
+        "onPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote.} few {# puslapiuose yra teksto, kurio nematote.} many {# puslapio yra teksto, kurio nematote.} other {# puslapių yra teksto, kurio nematote.}} „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
+        "reasons": {
+          "clipped": "Nukirptas rėmelio krašto",
+          "covered": "Uždengtas kito elemento",
+          "layerOff": "Išjungtame sluoksnyje",
+          "noContrast": "Tokios pat spalvos kaip fonas",
+          "notDrawn": "Įrašytas faile, bet puslapyje nerodomas",
+          "outsidePage": "Už puslapio krašto",
+          "tooSmall": "Per mažas, kad būtų galima perskaityti"
+        },
+        "unlisted": "{count, plural, one {Dar # ištrauka neįtraukta į sąrašą.} few {Dar # ištraukos neįtrauktos į sąrašą.} many {Dar # ištraukos neįtraukta į sąrašą.} other {Dar # ištraukų neįtraukta į sąrašą.}}"
+      },
       "incorrectPassword": "Neteisingas slaptažodis. Bandykite dar kartą.",
       "nextPage": "Kitas puslapis",
       "pageEditor": {

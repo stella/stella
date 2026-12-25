@@ -116,17 +116,17 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.COE_ECHR]: 2,
 
-  [ADAPTER_KEYS.CZ_ISIR]: 9,
+  [ADAPTER_KEYS.CZ_ISIR]: 11,
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: 4,
 
   [ADAPTER_KEYS.CZ_NS]: 39,
 
-  [ADAPTER_KEYS.CZ_NSS]: 53,
+  [ADAPTER_KEYS.CZ_NSS]: 55,
 
   [ADAPTER_KEYS.CZ_REGIONAL]: 34,
 
-  [ADAPTER_KEYS.CZ_UOHS]: 36,
+  [ADAPTER_KEYS.CZ_UOHS]: 38,
 
   [ADAPTER_KEYS.CZ_US]: 52,
 
@@ -142,21 +142,21 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.PL_KIO]: 37,
 
-  [ADAPTER_KEYS.PL_KIS]: 48,
+  [ADAPTER_KEYS.PL_KIS]: 50,
 
   [ADAPTER_KEYS.PL_NCOURT]: 42,
 
   [ADAPTER_KEYS.PL_NSA]: 13,
 
-  [ADAPTER_KEYS.PL_SN]: 42,
+  [ADAPTER_KEYS.PL_SN]: 44,
 
   [ADAPTER_KEYS.PL_TK]: 16,
 
   [ADAPTER_KEYS.PL_UODO]: 24,
 
-  [ADAPTER_KEYS.PL_UOKIK]: 49,
+  [ADAPTER_KEYS.PL_UOKIK]: 51,
 
-  [ADAPTER_KEYS.SK_COURTS]: 41,
+  [ADAPTER_KEYS.SK_COURTS]: 43,
 
   [ADAPTER_KEYS.SK_US]: 32,
 
@@ -276,17 +276,17 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.COE_ECHR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.COE_ECHR], scope: {"type":"all","reason":"Derive the complete decision from HUDOC listing metadata and the publisher's Word document."} },
 
-  [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."} },
+  [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Read the collection page's tabs, source line breaks and space runs as one space, as a browser shows them, so no paragraph or heading keeps the page's raw indentation."} },
 
   [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. Decode complete named HTML references in stripped publisher text. Retain the printed collection number from either the detail or print page."} },
 
-  [ADAPTER_KEYS.CZ_NSS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NSS], scope: {"type":"all","reason":"Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."} },
+  [ADAPTER_KEYS.CZ_NSS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NSS], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
   [ADAPTER_KEYS.CZ_REGIONAL]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_REGIONAL], scope: {"type":"all","reason":"Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. A section's text field, read only when the section has no structured spans, is read as the HTML fragment it is: its tags leave and its references are decoded once; the AST has no separate feature storage. Retain procedural relationships in metadata outside publisher citation recall."} },
 
-  [ADAPTER_KEYS.CZ_UOHS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_UOHS], scope: {"type":"all","reason":"Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."} },
+  [ADAPTER_KEYS.CZ_UOHS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_UOHS], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
   [ADAPTER_KEYS.CZ_US]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_US], scope: {"type":"all","reason":"Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. Decode complete named HTML references in stripped publisher text. Interpret legacy run breaks and retain evidence of undecodable Word controls in visible text."} },
 
@@ -302,21 +302,21 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.PL_KIO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIO], scope: {"type":"all","reason":"Recount a court's printed paragraph numbers with the shared reading: a run that counts up through the whole reasoning is numbered even where many unnumbered paragraphs sit between its numbers; only paragraph numbering in block text changes and it has no feature storage of its own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. A document the publisher serves as HTML without any markup has every character reference decoded once, as its markup would be read; block text has no separate feature storage."} },
 
-  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."} },
+  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
   [ADAPTER_KEYS.PL_NCOURT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_NCOURT], scope: {"type":"all","reason":"Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
   [ADAPTER_KEYS.PL_NSA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_NSA], scope: {"type":"all","reason":"Classify the thesis heading as publisher head matter when rebuilding the stored dataset sections; AST roles have no separate feature storage. Read letter-spaced emphasis through the one shared reading, once a paragraph's lines are joined: a short spaced word in a text that spaces words, a row of one-letter words no sentence writes, and uneven chunks the document prints nowhere else read as the words they spell; only whitespace in block text changes and it has no feature storage of its own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
-  [ADAPTER_KEYS.PL_SN]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_SN], scope: {"type":"all","reason":"Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."} },
+  [ADAPTER_KEYS.PL_SN]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_SN], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
   [ADAPTER_KEYS.PL_TK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_TK], scope: {"type":"all","reason":"Read the publisher-marked operative formula as a heading and standalone recorded votes as closing text. Only the Tribunal source needs replay."} },
 
   [ADAPTER_KEYS.PL_UODO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UODO], scope: {"type":"all","reason":"A footnote mark links to its footnote; an article's raised index stays a plain mark; links have no separate feature storage. Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
-  [ADAPTER_KEYS.PL_UOKIK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UOKIK], scope: {"type":"all","reason":"Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."} },
+  [ADAPTER_KEYS.PL_UOKIK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UOKIK], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
-  [ADAPTER_KEYS.SK_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_COURTS], scope: {"type":"all","reason":"Any stored decision whose PDF sets the heading of the reasons in bold without its colon, opens a line of plain type with a bold paragraph number, date or amount, or heads its pages with the page number and the docket, can change: its reasons begin at that heading, its paragraphs join over their printed lines and pages and take their printed numbers. Stored decisions do not index the type a line is set in or the headers of their pages."} },
+  [ADAPTER_KEYS.SK_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_COURTS], scope: {"type":"all","reason":"Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."} },
 
   [ADAPTER_KEYS.SK_US]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_US], scope: {"type":"all","reason":"Recompute paragraph text and line breaks from stored markup: retain a line break when its newline survives whitespace trimming and drop it when the newline is removed; paragraph AST has no separate feature storage. Normalize repeated block identities and publisher head-matter order before reading stored decisions; AST identities and roles have no independent feature storage. Multiline preamble titles and document-unique block anchors are rebuilt from stored markup, alongside paragraph text, paragraph numbers and anonymization markers before whitespace trimming, including unpainted non-breaking-space redaction runs and uneven letter-spaced chunks witnessed by intact words; none has feature storage of its own. Recompute printed paragraph labels from stored raw: local duplicate or OCR markers preserve surrounding labels, and Czech and Slovak separate opinions have independent numbering scopes; AST roles and labels have no separate feature storage. Read files that set word gaps as no-break spaces at their text-layer seams: a plain space inside a word joins it, and one after a finished sentence before a numbered point restores the lost line break; paragraph AST has no separate feature storage. In files with plain word gaps too, the court's next numbered point or a part marker run onto a finished sentence opens its own line again, so ruling points and the reasoning are read apart; paragraph roles have no separate feature storage. A page that ends a part before a separate opinion opens a fresh page with the docket may be short, so the page numbers around it leave the text; paragraph text has no separate feature storage. Read letter-spaced emphasis through the one shared reading, once a paragraph's lines are joined: a short spaced word in a text that spaces words, a row of one-letter words no sentence writes, and uneven chunks the document prints nowhere else read as the words they spell; only whitespace in block text changes and it has no feature storage of its own. Printed paragraph labels are read by one grammar: a label opens a paragraph except inside a date wrapped after its day or after a word its number belongs to, sub-paragraphs (`5.5.`) open their own and count as items beside the court's numbering, and positioned-line paragraphs are read by the one line-join owner; block text, boundaries and numbers are recomputed from stored raw and have no feature storage of their own. A paragraph whose last parenthesis a page break leaves open goes on onto the next page; paragraph boundaries are recomputed from stored raw and have no feature storage of their own. Court paragraph numbers are re-read from stored raw: a run that counts up by one from its start to within a closing line of the reasoning's end is numbered however much unnumbered text lies between its numbers, the lead-in before the first number is counted from the end of the operative part, and the one paragraph that opens the reasoning before a printed 2 is numbered 1; paragraph numbers have no feature storage of their own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. Recompute reader and search prose from stored XHTML with single layout-space gaps, preserving spaces in preformatted and table content. The text has no separate feature storage."} },
 

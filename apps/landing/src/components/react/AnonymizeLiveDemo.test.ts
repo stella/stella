@@ -213,12 +213,16 @@ describe("anonymization demo first paint and engine start", () => {
   // A value import would load the browser matcher's wasm with the island,
   // and a failed download would stop the demo from hydrating at all.
   test("the demo module loads the matcher only with the engine", async () => {
-    const source = await Bun.file(
-      new URL("AnonymizeLiveDemo.tsx", import.meta.url),
-    ).text();
-    expect(source).not.toMatch(
-      /^import\s+(?!type\b)[^;]*["']#aho-corasick["']/mu,
-    );
-    expect(source).toContain('import("#aho-corasick")');
+    // The scanner drops type imports, so it reports what the browser loads.
+    const matcherImports = new Bun.Transpiler({ loader: "tsx" })
+      .scanImports(
+        await Bun.file(
+          new URL("AnonymizeLiveDemo.tsx", import.meta.url),
+        ).text(),
+      )
+      .filter(({ path }) => path === "#aho-corasick");
+    expect(matcherImports).toEqual([
+      { kind: "dynamic-import", path: "#aho-corasick" },
+    ]);
   });
 });

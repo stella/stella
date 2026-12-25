@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
+import { Heading } from "@stll/ui/heading";
 import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
@@ -178,13 +179,6 @@ const CreateMatterDialogBody = ({
     );
 
     if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        toActionErrorTitle({
-          error: result.error,
-          fallback: t("errors.actionFailed"),
-        }),
-      );
       return;
     }
 
@@ -222,13 +216,6 @@ const CreateMatterDialogBody = ({
     );
 
     if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        toActionErrorTitle({
-          error: result.error,
-          fallback: t("errors.actionFailed"),
-        }),
-      );
       return;
     }
 
@@ -376,9 +363,9 @@ const CreateMatterDialogBody = ({
 
         {possibleDuplicates.length > 0 && (
           <section className="bg-muted/30 space-y-2 rounded-lg border px-3 py-3">
-            <h3 className="text-sm font-medium">
+            <Heading level={3} variant="label">
               {t("workspaces.possibleDuplicates")}
-            </h3>
+            </Heading>
             <ul className="space-y-1">
               {possibleDuplicates.map((workspace) => (
                 <li

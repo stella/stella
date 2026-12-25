@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   HistoryIcon,
   InboxIcon,
@@ -186,6 +187,7 @@ const TaskDetailPanelContent = ({
   const updateMutation = useMutation({
     mutationFn: async (update: TaskUpdate) =>
       await saveTask({ update, workspaceId, entityId: update.taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -258,6 +260,7 @@ const TaskDetailPanelContent = ({
     scope: workflowScope,
     mutationFn: async (update: WorkflowUpdate) =>
       await saveWorkflow({ update, workspaceId, entityId: taskId }),
+    meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
@@ -414,7 +417,7 @@ const TaskDetailPanelContent = ({
 
   const handleRename = (
     value: string,
-    showError: (message: string) => void,
+    showError: (message: string) => boolean,
   ) => {
     // `mutateAsync`, not a per-call `onError`: that one is dropped when another
     // edit starts first, and the refused name would lose its reason.
@@ -889,10 +892,12 @@ const TaskDetailPanelContent = ({
 
         {workflow && (
           <div className="border-t px-4 py-3">
-            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium">
+            <div className="mb-2 flex items-center gap-1.5">
               <HistoryIcon className="size-3.5" />
-              {t("activity")}
-            </h3>
+              <Heading level={3} variant="note">
+                {t("activity")}
+              </Heading>
+            </div>
             <div className="flex flex-col gap-2">
               {workflow.events.length === 0 && (
                 <p className="text-muted-foreground text-xs">

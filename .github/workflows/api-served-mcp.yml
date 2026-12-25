@@ -90,6 +90,7 @@ jobs:
       # The development stack's Postgres (non-superuser owner, production
       # parity settings) and Valkey, from the CI image mirror when available.
       - name: Start Postgres and Valkey
+        id: services
         timeout-minutes: 6
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
@@ -109,6 +110,11 @@ jobs:
           REDIS_URL: redis://127.0.0.1:6379
           SERVED_MCP_API_LOG: ${{ runner.temp }}/served-api.log
         run: bash scripts/served-mcp-journeys.sh
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.services.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh "$RUNNER_TEMP/served-api.log"
 
       - name: Upload the API log
         if: failure()

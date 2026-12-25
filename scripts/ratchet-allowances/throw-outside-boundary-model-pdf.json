@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 1,
+  "reason": "Preparing the workflow's files reports every failed file by the WorkflowIntegrationError its caller catches; a PDF that cannot be prepared for the model takes the same path as the Office branch beside it."
+}

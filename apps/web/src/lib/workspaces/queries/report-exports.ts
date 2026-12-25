@@ -1,10 +1,13 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import type { QueryOptionsInput } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const REPORT_EXPORTS_PAGE_SIZE = 20;
 const REPORT_EXPORT_HISTORY_POLL_INTERVAL_MS = 2000;
@@ -51,60 +54,84 @@ type ReportExportDetailOptionsInput = QueryOptionsInput<ReportExportDetailKey>;
 export const reportExportsHistoryOptions = (
   key: ReportExportsHistoryOptionsInput,
 ) =>
-  infiniteQueryOptions({
-    queryKey: reportExportsKeys.history(key),
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api
-        .workspaces({
-          workspaceId: toSafeId<"workspace">(key.workspaceId),
-        })
-        .reports.get({
-          query: {
-            limit: key.limit,
-            ...(pageParam === undefined ? {} : { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: reportExportsKeys.history(key),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api
+          .workspaces({
+            workspaceId: toSafeId<"workspace">(key.workspaceId),
+          })
+          .reports.get({
+            query: {
+              limit: key.limit,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      refetchInterval: (query) => {
+        const pages = query.state.data?.pages;
+        if (pages === undefined) {
+          return false;
+        }
+        const hasNonTerminalExport = pages.some((page) =>
+          page.items.some(
+            ({ status }) => status === "queued" || status === "running",
+          ),
+        );
+        return hasNonTerminalExport
+          ? REPORT_EXPORT_HISTORY_POLL_INTERVAL_MS
+          : false;
+      },
+    }),
+    {
+      // The export, and the file of the document it was saved as.
+      resources: [
+        RESOURCE_TYPE.REPORT_EXPORT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    refetchInterval: (query) => {
-      const pages = query.state.data?.pages;
-      if (pages === undefined) {
-        return false;
-      }
-      const hasNonTerminalExport = pages.some((page) =>
-        page.items.some(
-          ({ status }) => status === "queued" || status === "running",
-        ),
-      );
-      return hasNonTerminalExport
-        ? REPORT_EXPORT_HISTORY_POLL_INTERVAL_MS
-        : false;
-    },
-  });
+  );
 
 export const reportExportDetailOptions = (
   key: ReportExportDetailOptionsInput,
 ) =>
-  queryOptions({
-    queryKey: reportExportsKeys.detail(key),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .workspaces({
-          workspaceId: toSafeId<"workspace">(key.workspaceId),
-        })
-        .reports({
-          exportId: toSafeId<"reportExport">(key.exportId),
-        })
-        .get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: reportExportsKeys.detail(key),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .workspaces({
+            workspaceId: toSafeId<"workspace">(key.workspaceId),
+          })
+          .reports({
+            exportId: toSafeId<"reportExport">(key.exportId),
+          })
+          .get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: 0,
+    }),
+    {
+      // The export, and the file of the document it was saved as.
+      resources: [
+        RESOURCE_TYPE.REPORT_EXPORT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-    staleTime: 0,
-  });
+  );
 
 /** How often the recovery page rereads an export that has not settled. */
 const REPORT_EXPORT_RECOVERY_POLL_INTERVAL_MS = 2000;
@@ -131,25 +158,37 @@ export const reportExportRecoveryOptions = ({
   userId,
   workspaceId,
 }: ReportExportRecoveryKey) =>
-  queryOptions({
-    queryKey: reportExportRecoveryKeys.detail({
-      exportId,
-      userId,
-      workspaceId,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: reportExportRecoveryKeys.detail({
+        exportId,
+        userId,
+        workspaceId,
+      }),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .reports({ exportId: toSafeId<"reportExport">(exportId) })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      refetchInterval: (query) => {
+        const status = query.state.data?.status;
+        if (status === "completed" || status === "failed") {
+          return false;
+        }
+        return REPORT_EXPORT_RECOVERY_POLL_INTERVAL_MS;
+      },
+      staleTime: 0,
     }),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .reports({ exportId: toSafeId<"reportExport">(exportId) })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+    {
+      // The export, and the file of the document it was saved as.
+      resources: [
+        RESOURCE_TYPE.REPORT_EXPORT,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
     },
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      if (status === "completed" || status === "failed") {
-        return false;
-      }
-      return REPORT_EXPORT_RECOVERY_POLL_INTERVAL_MS;
-    },
-    staleTime: 0,
-  });
+  );

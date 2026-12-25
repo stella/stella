@@ -5,6 +5,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { ComposerFrame } from "./composer-frame";
+import { Heading } from "./heading";
 import { ScrollArea } from "./scroll-area";
 import { Skeleton } from "./skeleton";
 
@@ -130,9 +131,9 @@ export const LandingGreeting = ({ icon, children }: LandingGreetingProps) => (
     <div className="border-border bg-background text-foreground flex size-12 items-center justify-center rounded-lg border shadow-sm">
       {icon}
     </div>
-    <h1 className="text-foreground max-w-md text-center text-lg font-medium">
+    <Heading className="max-w-md text-center" level={1} variant="title">
       {children}
-    </h1>
+    </Heading>
   </div>
 );
 

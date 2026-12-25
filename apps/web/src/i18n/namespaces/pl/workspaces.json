@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Wróć do podglądu",
       "evidence": "Uzasadnienie",
+      "hiddenText": {
+        "heading": "Ukryty tekst",
+        "hide": "Ukryj tekst",
+        "noneFound": "Nie znaleziono ukrytego tekstu. Ta kontrola nie pokazuje, czy dokument jest autentyczny.",
+        "notChecked": {
+          "encrypted": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ jest chroniony hasłem. Prześlij kopię bez hasła.",
+          "tooComplex": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ jest zbyt złożony. Porównaj odpowiedzi AI z samymi stronami.",
+          "unfinished": "Nie udało się sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ kontrola trwała zbyt długo. Porównaj odpowiedzi AI z samymi stronami.",
+          "unreadable": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ nie udało się odczytać jego treści. Prześlij plik ponownie lub poproś o inną kopię."
+        },
+        "notYetChecked": "Nie sprawdzono jeszcze, czy plik zawiera ukryty tekst.",
+        "onPage": "Strona {page} zawiera tekst, którego nie widać. Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
+        "onPages": "{count, plural, one {# strona zawiera tekst, którego nie widać.} few {# strony zawierają tekst, którego nie widać.} many {# stron zawiera tekst, którego nie widać.} other {# strony zawiera tekst, którego nie widać.}} Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
+        "reasons": {
+          "clipped": "Ucięty krawędzią ramki",
+          "covered": "Zakryty innym elementem",
+          "layerOff": "Na wyłączonej warstwie",
+          "noContrast": "W tym samym kolorze co tło",
+          "notDrawn": "Zapisany w pliku, ale nienarysowany na stronie",
+          "outsidePage": "Poza krawędzią strony",
+          "tooSmall": "Zbyt mały, by go przeczytać"
+        },
+        "unlisted": "{count, plural, one {# kolejny fragment nie jest na liście.} few {# kolejne fragmenty nie są na liście.} many {# kolejnych fragmentów nie ma na liście.} other {# kolejnego fragmentu nie ma na liście.}}"
+      },
       "incorrectPassword": "Nieprawidłowe hasło. Spróbuj ponownie.",
       "nextPage": "Następna strona",
       "pageEditor": {

@@ -21,6 +21,8 @@ import {
   LOCAL_IMAGE_MODES,
   trustedStageCount,
 } from "./ci-service-images";
+import { longestShardBudgetMinutes } from "./e2e-shard-deadline";
+import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 
 const WORKFLOW = ".github/workflows/fixture.yml";
 
@@ -69,6 +71,51 @@ describe("run step fetches", () => {
     expect(report.errors).toEqual([
       `${WORKFLOW}: build: Checkout: partial-clone actions/checkout must use stella/.github/actions/partial-clone-checkout`,
     ]);
+  });
+
+  describe("a plain checkout with full history", () => {
+    const CALLED = ".github/workflows/called.yml";
+    const checkout = (inputs: string) => `      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+${inputs}`;
+    const on = (trigger: string, source: string) =>
+      `on:\n${trigger}\n${source.slice(source.indexOf("jobs:"))}`;
+    const depth = (value: string) =>
+      checkout(`        with:\n          fetch-depth: ${value}\n`);
+    const message = (file: string) =>
+      expect.stringContaining(
+        `${file}: build: Checkout: a queued change can wait for this job`,
+      );
+
+    test.each(["0", '"0"', `\${{ inputs.depth }}`])(
+      "is refused in a workflow the queue runs (depth %s)",
+      (value) => {
+        const source = on("  merge_group:", workflow(depth(value)));
+        expect(check({ [WORKFLOW]: source }).errors).toEqual([
+          message(WORKFLOW),
+        ]);
+      },
+    );
+
+    test("is refused in a workflow such a workflow calls", () => {
+      const report = check({
+        [WORKFLOW]: `on: [pull_request, merge_group]\njobs:\n  call:\n    uses: ./${CALLED}\n`,
+        [CALLED]: on("  workflow_call:", workflow(depth("0"))),
+      });
+      expect(report.errors).toEqual([message(CALLED)]);
+    });
+
+    test("is no finding where no queued change waits, nor is a shallow one", () => {
+      expect(
+        check({
+          [CALLED]: on("  schedule: []", workflow(depth("0"))),
+          [WORKFLOW]: on(
+            "  merge_group:",
+            workflow(`${checkout("")}${depth("1")}`),
+          ),
+        }).errors,
+      ).toEqual([]);
+    });
   });
 
   test("a curl wrapped in retry.sh with a step timeout passes", () => {
@@ -1003,9 +1050,12 @@ runs:
     ]);
   });
 
-  test("a script-directory variable resolves sibling scripts", () => {
+  test.each([
+    `"$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"`,
+    `"\${BASH_SOURCE[0]%/*}"`,
+  ])("a script-directory variable resolves sibling scripts (%s)", (here) => {
     const files = {
-      ".github/actions/tool/fetch.sh": `here="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"\nbash "$here/../../../scripts/retry.sh" bash "$here/fetch-once.sh" "$@"\n`,
+      ".github/actions/tool/fetch.sh": `here=${here}\nbash "$here/../../../scripts/retry.sh" bash "$here/fetch-once.sh" "$@"\n`,
       ".github/actions/tool/fetch-once.sh":
         "curl -fsSL https://example.com/tool -o tool\n",
     };
@@ -1325,13 +1375,13 @@ jobs:
   });
 
   test("an artifact download's worst case follows the script's attempts, pauses and listing", () => {
-    // Three attempts of 60 s, each with 10 s of kill grace, and 5 + 15 s of
-    // pauses; a pattern adds the artifact listing under the same bound.
+    // Attempts of 60, 120 and 180 s, each with 10 s of kill grace, and
+    // 5 + 15 s of pauses; a pattern adds the listing under the first bound.
     expect(artifactDownloadBudgetMs(artifactScript, "--name a")).toBe(
-      (3 * 70 + 20) * 1000,
+      (70 + 130 + 190 + 20) * 1000,
     );
     expect(artifactDownloadBudgetMs(artifactScript, "--pattern 'a-*'")).toBe(
-      (4 * 70 + 20) * 1000,
+      (70 + 70 + 130 + 190 + 20) * 1000,
     );
     expect(() => artifactDownloadBudgetMs("#!/bin/bash\n", "--name a")).toThrow(
       "changed shape",
@@ -1463,6 +1513,20 @@ describe("checkout retry budget", () => {
     expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES - 1 })).toEqual([
       expect.stringContaining("drop the step's timeout-minutes"),
     ]);
+  });
+
+  test("the measured shard deadline counts with its longest value", () => {
+    const steps = [
+      {
+        name: "Shard",
+        run: "true",
+        "timeout-minutes": `\${{ fromJSON(steps.e2e-budget.outputs.minutes) }}`,
+      },
+    ];
+    const longest = longestShardBudgetMinutes(E2E_SHARD_COUNT);
+    const needed = CHECKOUT_RETRY_MINUTES + longest + 1;
+    expect(job({ limit: needed, steps })).toEqual([]);
+    expect(job({ limit: needed - 1, steps })).toHaveLength(1);
   });
 
   test("a job without a deadline passes and an expression does not", () => {

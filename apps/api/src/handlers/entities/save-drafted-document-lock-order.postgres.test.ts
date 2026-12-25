@@ -432,13 +432,16 @@ describe.skipIf(!runPostgresTests)("a settling turn", () => {
           role: "assistant",
         }),
         safeDb,
-        threadId,
-        // The ledger already holds the thread's names, so the turn writes none
-        // and nothing but the message write orders its locks.
-        threadNames: {
-          added: { refBindings: [], toolCallIds: [] },
-          read: { ...EMPTY_CHAT_THREAD_NAMES_READ, source: "ledger" },
+        // The ledger already holds the thread's names and the answer shows no
+        // new matter, so nothing but the message write orders its locks.
+        shown: {
+          matters: { newWorkspaceIds: [] },
+          names: {
+            added: { refBindings: [], toolCallIds: [] },
+            read: { ...EMPTY_CHAT_THREAD_NAMES_READ, source: "ledger" },
+          },
         },
+        threadId,
         userId,
         workspaceId,
       });

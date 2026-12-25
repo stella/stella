@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
@@ -38,14 +39,13 @@ export const SettingsPageHeader = ({
     data-settings-layout={layout}
   >
     <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <h1
-        className={cn(
-          "text-xl font-semibold",
-          layout === "sections" && "max-md:sr-only",
-        )}
+      <Heading
+        className={cn(layout === "sections" && "max-md:sr-only")}
+        level={1}
+        variant="title"
       >
         {title}
-      </h1>
+      </Heading>
       {description !== undefined && description !== "" && (
         <p className="text-muted-foreground text-sm">{description}</p>
       )}

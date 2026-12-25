@@ -222,7 +222,7 @@ describe.each(["original", "derived"] as const)(
         if (prepared?.kind !== "pdf") {
           expect.unreachable("Expected a prepared PDF");
         }
-        const stamped = await inspectPdfPages(prepared.content);
+        const stamped = await inspectPdfPages(prepared.content.bytes);
         expect(stamped.length).toBe(1);
         expect(stamped.at(0)?.width).toBe(612);
         expect(stamped.at(0)?.height).toBe(792);

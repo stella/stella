@@ -27,6 +27,14 @@ type ChatWebSearchToggleProps = {
   size?: "icon-sm" | "icon-xs" | undefined;
 };
 
+const carriesWebSearch = (
+  data: unknown,
+): data is { webSearchEnabled: unknown } =>
+  data !== undefined &&
+  data !== null &&
+  typeof data === "object" &&
+  "webSearchEnabled" in data;
+
 /**
  * Turns the thread's web search on or off: remembers the choice for new
  * chats and flips the thread optimistically until the server confirms. The
@@ -41,7 +49,22 @@ export const useSetChatWebSearch = (
     (state) => state.setEnabledPreference,
   );
 
+  // Every cached query for this thread (the thread page's
+  // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
+  // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
+  const filters = {
+    predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
+  };
   const { mutate } = useMutation({
+    meta: {
+      showsAhead: [
+        {
+          predicate: (query) =>
+            matchesChatThread(query.queryKey, threadRef) &&
+            carriesWebSearch(query.state.data),
+        },
+      ],
+    },
     scope: {
       id: `chat-web-search-toggle:${threadRef.scope}:${threadRef.threadId}`,
     },
@@ -60,23 +83,12 @@ export const useSetChatWebSearch = (
       return unwrapApiResponse(response);
     },
     onMutate: async (nextEnabled) => {
-      // Every cached query for this thread (the thread page's
-      // `chatThreadOptions` and the new-chat hero's draft-meta both hang off
-      // `chatKeys.threadPrefix`) that carries a `webSearchEnabled` field.
       // Flipping them here turns the icon on/off instantly and smoothly
       // instead of snapping only once the PATCH round-trips.
-      const filters = {
-        predicate: (q: Query) => matchesChatThread(q.queryKey, threadRef),
-      };
       await queryClient.cancelQueries(filters);
       const previous = queryClient.getQueriesData(filters);
       queryClient.setQueriesData(filters, (old) =>
-        old !== undefined &&
-        old !== null &&
-        typeof old === "object" &&
-        "webSearchEnabled" in old
-          ? { ...old, webSearchEnabled: nextEnabled }
-          : old,
+        carriesWebSearch(old) ? { ...old, webSearchEnabled: nextEnabled } : old,
       );
       return { previous };
     },

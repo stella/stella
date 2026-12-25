@@ -271,7 +271,8 @@ export const legalListSourcesOptions = ({
       enabled: itemEntityId.length > 0,
     }),
     {
-      resources: [RESOURCE_TYPE.LEGAL_LIST],
+      // A deleted document takes the sources that point at it along.
+      resources: [RESOURCE_TYPE.LEGAL_LIST, RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
     },
   );
@@ -306,5 +307,10 @@ export const legalListActivityOptions = ({
     {
       resources: [RESOURCE_TYPE.LEGAL_LIST, RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
+      // Each entry names who acted.
+      organizationReads: {
+        organizationId: viewer.organizationId,
+        resources: [RESOURCE_TYPE.USER],
+      },
     },
   );

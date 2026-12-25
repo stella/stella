@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { TriangleAlertIcon } from "@stll/ui/icons";
 
 /**
@@ -20,7 +21,9 @@ export const SettingsPageHeader = ({
 }) => (
   <header className="flex items-start gap-4">
     <div className="min-w-0 flex-1">
-      <h1 className="text-xl font-semibold text-balance">{title}</h1>
+      <Heading level={1} variant="title">
+        {title}
+      </Heading>
       {description === undefined ? null : (
         <p className="text-muted-foreground mt-1 text-sm text-pretty">
           {description}

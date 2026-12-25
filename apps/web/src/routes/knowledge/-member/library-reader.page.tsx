@@ -588,7 +588,7 @@ const LibraryReaderHeader = ({
       : 0;
 
   return (
-    <header className="bg-background/95 relative flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xs">
+    <header className="bg-background relative flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4">
       <div className="flex min-w-0 items-center gap-2">
         {editionLabel ? (
           <TruncatedText className="text-muted-foreground max-w-xs text-xs font-medium sm:max-w-sm">

@@ -177,9 +177,6 @@ export const AddEntityMenu = ({
           });
           onFolderCreated?.(data.entityId);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -209,21 +206,23 @@ export const AddEntityMenu = ({
     const response =
       style.type === "stella"
         ? await idempotentSubmit.run({
-            operation: 'api.entities({workspaceId})["blank-document"]',
+            operation: `entities.${workspaceId}.blank-document`,
             body: input,
-            send: async (body) =>
-              api.entities({ workspaceId })["blank-document"].put(body),
+            send: async (body, replay) =>
+              api.entities({ workspaceId })["blank-document"].put(body, replay),
           })
         : await idempotentSubmit.run({
-            operation:
-              'api.entities({workspaceId})["blank-document-from-style-set"]',
+            operation: `entities.${workspaceId}.blank-document-from-style-set`,
             body: {
               ...input,
               styleSetId: toSafeId<"styleSet">(style.styleSetId),
             },
-            send: async (body) => {
+            send: async (body, replay) => {
               const entitiesApi = api.entities({ workspaceId });
-              return entitiesApi["blank-document-from-style-set"].put(body);
+              return entitiesApi["blank-document-from-style-set"].put(
+                body,
+                replay,
+              );
             },
           });
     if (response.error) {

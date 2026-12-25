@@ -46,7 +46,15 @@ impl PdfDocument {
         Ok(self.0.text_page(page).map_err(failure)?.text())
     }
     pub fn render(&self, page: usize, w: u32, h: u32) -> Result<Vec<u8>, JsValue> {
-        self.paint(page, w, h, true, None)
+        self.draw(RenderRequest::page(page, 1.), w, h, None)
+    }
+
+    /// The page as `render` draws it, with its text left out.
+    #[wasm_bindgen(js_name = renderWithoutText)]
+    pub fn render_without_text(&self, page: usize, w: u32, h: u32) -> Result<Vec<u8>, JsValue> {
+        let mut req = RenderRequest::page(page, 1.);
+        req.text = false;
+        self.draw(req, w, h, None)
     }
 
     pub fn paint(
@@ -57,18 +65,31 @@ impl PdfDocument {
         annotations: bool,
         viewport_scale: Option<f32>,
     ) -> Result<Vec<u8>, JsValue> {
+        let mut req = RenderRequest::page(page, 1.);
+        req.annotations = annotations;
+        self.draw(req, w, h, viewport_scale)
+    }
+}
+
+impl PdfDocument {
+    fn draw(
+        &self,
+        req: RenderRequest,
+        w: u32,
+        h: u32,
+        viewport_scale: Option<f32>,
+    ) -> Result<Vec<u8>, JsValue> {
         if w == 0 || h == 0 || w.saturating_mul(h) > 16_777_216 {
             return Err("invalid_size".into());
         }
-        let size = self.0.page_size(page).map_err(failure)?;
+        let size = self.0.page_size(req.page).map_err(failure)?;
         // Mask coordinates use the unrounded viewport. Canvas dimensions
         // include up to one extra pixel on each axis.
         let scale = viewport_scale.unwrap_or_else(|| (w as f32 / size.w).max(h as f32 / size.h));
         if !scale.is_finite() || scale <= 0. {
             return Err("invalid_scale".into());
         }
-        let mut req = RenderRequest::page(page, scale).region(PixelRect { x: 0, y: 0, w, h });
-        req.annotations = annotations;
+        let req = RenderRequest { scale, ..req }.region(PixelRect { x: 0, y: 0, w, h });
         let bitmap = self.0.render(&req, &CancelToken::new()).map_err(failure)?;
         if bitmap.truncated || bitmap.provisional || bitmap.width != w || bitmap.height != h {
             return Err("incomplete_render".into());
@@ -125,6 +146,88 @@ pub struct StyledPage {
     pub text: String,
     pub fonts: Vec<String>,
     pub glyphs: Vec<f32>,
+    /// By character, the corners of its box in turn, from the top left. A slanted or turned
+    /// letter fills less than the upright box around it in `glyphs`.
+    pub quads: Vec<f32>,
+    /// By character, the share of its box the drawn letter fills; 0 for signs and where the
+    /// engine has no outline to draw.
+    pub ink: Vec<f32>,
+    /// By character, 1 for text the page holds without drawing it (render mode 3).
+    pub invisible: Vec<u8>,
+    /// What the page holds and does not draw, not in `text`.
+    pub withheld: Vec<WithheldGlyph>,
+    /// By character, the number of the glyph it belongs to, for `linesOf`.
+    pub sources: Vec<u32>,
+    /// Left, top, right and bottom of each picture the page draws, from the top left.
+    pub images: Vec<f32>,
+    /// Every glyph the page holds, drawn or not, by number.
+    held: Vec<reader_core::backend::RawGlyph>,
+    index: usize,
+    size: reader_core::Size,
+}
+
+#[wasm_bindgen]
+impl StyledPage {
+    /// The numbered glyphs alone, laid out as lines in reading order.
+    #[wasm_bindgen(js_name = linesOf)]
+    pub fn lines_of(&self, numbers: Vec<u32>) -> Vec<PageLine> {
+        let glyphs: Vec<_> = numbers
+            .iter()
+            .filter_map(|n| self.held.get(*n as usize).cloned())
+            .collect();
+        let page = reader_core::TextPage::from_glyphs(self.index, self.size, &glyphs);
+        page.lines
+            .iter()
+            .map(|line| PageLine {
+                text: page.chars[line.chars.clone()].iter().map(|c| c.c).collect(),
+                x: line.bbox.x0,
+                y: line.bbox.y0,
+                width: line.bbox.width(),
+                height: line.bbox.height(),
+            })
+            .collect()
+    }
+}
+
+/// Why the page does not draw a glyph it holds.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum Withheld {
+    /// Outside the clip.
+    Clipped,
+    /// A shape is painted over it.
+    PaintedOver,
+    /// Its layer is off.
+    LayerOff,
+}
+
+/// A glyph's box in displayed page points, from the top left.
+#[wasm_bindgen(getter_with_clone)]
+#[derive(Clone)]
+pub struct WithheldGlyph {
+    /// Its number, for `StyledPage.linesOf`.
+    pub source: u32,
+    pub text: String,
+    pub reason: Withheld,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl WithheldGlyph {
+    fn new(source: usize, g: &reader_core::backend::RawGlyph, reason: Withheld) -> Self {
+        let b = g.quad.bbox();
+        Self {
+            source: source as u32,
+            text: g.text.clone(),
+            reason,
+            x: b.x0,
+            y: b.y0,
+            width: b.width(),
+            height: b.height(),
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -143,16 +246,50 @@ impl PdfDocument {
             })
             .collect();
         let mut text = String::new();
-        let mut glyphs = Vec::with_capacity(content.glyphs.len() * 6);
-        for g in content.glyphs {
-            if g.covered || g.text.is_empty() {
+        let images = content
+            .images
+            .iter()
+            .flat_map(|q| {
+                let b = q.bbox();
+                [b.x0, b.y0, b.x1, b.y1]
+            })
+            .collect();
+        let drawn = content.glyphs.len();
+        let clipped = drawn + content.clipped.len();
+        let mut held = content.glyphs;
+        held.extend(content.clipped);
+        held.extend(content.layer_off);
+        let mut withheld = Vec::new();
+        let mut sources = Vec::new();
+        let mut ink = Vec::new();
+        let mut invisible = Vec::new();
+        let mut glyphs = Vec::with_capacity(drawn * 6);
+        let mut quads = Vec::with_capacity(drawn * 8);
+        for (source, g) in held.iter().enumerate() {
+            if g.text.is_empty() {
+                continue;
+            }
+            let reason = if source >= clipped {
+                Some(Withheld::LayerOff)
+            } else if source >= drawn {
+                Some(Withheld::Clipped)
+            } else {
+                g.covered.then_some(Withheld::PaintedOver)
+            };
+            if let Some(reason) = reason {
+                withheld.push(WithheldGlyph::new(source, g, reason));
                 continue;
             }
             let b = g.quad.bbox();
             let style = styles.get(&g.font).map_or(-1., |i| *i as f32);
-            let width = b.width() / g.text.chars().count() as f32;
+            let count = g.text.chars().count() as f32;
+            let width = b.width() / count;
+            let [top_left, top_right, bottom_right, bottom_left] = g.quad.points;
             for (i, c) in g.text.chars().enumerate() {
                 text.push(c);
+                sources.push(source as u32);
+                ink.push(g.ink);
+                invisible.push(u8::from(g.invisible));
                 glyphs.extend([
                     style,
                     g.size,
@@ -161,12 +298,33 @@ impl PdfDocument {
                     width,
                     b.height(),
                 ]);
+                let (from, to) = (i as f32 / count, (i + 1) as f32 / count);
+                for (start, end, part) in [
+                    (top_left, top_right, from),
+                    (top_left, top_right, to),
+                    (bottom_left, bottom_right, to),
+                    (bottom_left, bottom_right, from),
+                ] {
+                    quads.extend([
+                        start.x + (end.x - start.x) * part,
+                        start.y + (end.y - start.y) * part,
+                    ]);
+                }
             }
         }
         Ok(StyledPage {
             text,
             fonts,
             glyphs,
+            quads,
+            ink,
+            invisible,
+            withheld,
+            sources,
+            images,
+            held,
+            index: page,
+            size: tp.size,
         })
     }
 

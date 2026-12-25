@@ -11,6 +11,7 @@ import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ListEmpty } from "@stll/ui/list";
@@ -416,11 +417,11 @@ const RulePreview = ({
       className="text-muted-foreground flex flex-col gap-2 text-xs"
       aria-live="polite"
     >
-      <h4 className="text-foreground font-medium">
+      <Heading level={4} variant="note">
         {t("matterRulePreviewTitle", {
           date: format.dateTime(calendarDate(date), { dateStyle: "long" }),
         })}
-      </h4>
+      </Heading>
       {content}
     </div>
   );

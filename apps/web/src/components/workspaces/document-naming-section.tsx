@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 
@@ -10,7 +9,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspaceOptions } from "@/lib/workspaces/queries";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type DocumentNamingSectionProps = {
@@ -28,14 +26,7 @@ export const DocumentNamingSection = ({
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const canUpdate = usePermissions({ workspace: ["update"] });
-  const workspaceView = queryView(
-    useQuery(
-      resourceQueryOptions(workspaceOptions(workspaceId), {
-        resources: [RESOURCE_TYPE.WORKSPACE],
-        scope: { type: "workspace", workspaceId },
-      }),
-    ),
-  );
+  const workspaceView = queryView(useQuery(workspaceOptions(workspaceId)));
   const settingsView = queryView(
     useQuery(
       organizationSettingsOptions({

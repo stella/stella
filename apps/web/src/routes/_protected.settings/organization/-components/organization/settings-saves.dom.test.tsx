@@ -189,7 +189,6 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { stellaToast } = await import("@stll/ui/toast");
-const { setPageMember } = await import("@/lib/account/page-member");
 const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
@@ -201,7 +200,6 @@ const { documentTypesOptions } = await import("@/lib/knowledge/queries");
 
 afterEach(() => {
   cleanup();
-  setPageMember(null);
   mock.restore();
   reads.length = 0;
   writes.length = 0;

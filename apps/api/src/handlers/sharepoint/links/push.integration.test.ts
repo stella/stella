@@ -138,7 +138,7 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -1228,9 +1228,7 @@ describe("pushing a document to its file", () => {
     }
 
     expect(
-      events
-        .slice(recordedBefore)
-        .map(({ metadata }) => metadata?.["operation"]),
+      events.slice(recordedBefore).map(({ metadata }) => metadata?.operation),
     ).not.toContain("sharepoint_sync_conflict_recorded");
     expect(await conflictsOf(entityId)).toMatchObject([
       { remoteVersionId: null, status: "open" },

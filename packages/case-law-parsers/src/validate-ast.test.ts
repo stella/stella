@@ -795,7 +795,7 @@ describe("validateAst on deeply nested markup", () => {
   } as const satisfies Record<string, string>;
 
   for (const [shape, html] of Object.entries(DEEP_SHAPES)) {
-    // timeout: parses 200,000-deep HTML markup iteratively (~6.5s on busy runners).
+    // timeout: parses 200,000-deep HTML markup iteratively (seconds on busy runners).
     test(`reads the text ${shape}`, () => {
       const result = validateAst(html, [
         makeBlock({ plainText: "Soud rozhodl takto" }),

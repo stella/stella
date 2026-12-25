@@ -1,29 +1,70 @@
-import type { PDFScrollTo } from "@/lib/pdf/pdf-context";
+import { panic } from "better-result";
+
+import type { DisplayedPageBox, PDFScrollTo } from "@/lib/pdf/pdf-context";
 import { toPDFSearchViewportBox } from "@/lib/pdf/pdf-search";
-import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
 import { getCenteredSearchMatchScrollTop } from "@/lib/search-match-navigation";
 
-type DocumentMarkScrollOptions = {
+type PageViewport = Parameters<typeof toPDFSearchViewportBox>[1] & {
+  scale: number;
+};
+
+/** Where a place on the displayed page is drawn at the page's scale. */
+export const displayedBoxRect = (
+  { left, top, width, height }: DisplayedPageBox,
+  scale: number,
+): DisplayedPageBox => ({
+  left: left * scale,
+  top: top * scale,
+  width: width * scale,
+  height: height * scale,
+});
+
+/** The places a request asks to see; none when the page itself will do. */
+const targetRects = (
+  target: PDFScrollTo["target"],
+  viewport: PageViewport,
+): DisplayedPageBox[] => {
+  switch (target?.kind) {
+    case "displayedBox":
+      return [displayedBoxRect(target.box, viewport.scale)];
+    case "documentMark":
+      return target.boxes
+        .map((box) => toPDFSearchViewportBox(box, viewport))
+        .filter((box) => box !== null);
+    // These scroll to their own element once the page has drawn it.
+    case "justification":
+    case "anonymizeEntity":
+    case "searchMatch":
+    case undefined:
+      return [];
+    default:
+      target satisfies never;
+      return panic("Unhandled PDF scroll target");
+  }
+};
+
+type TargetScrollOptions = {
   pageTop: number;
-  boxes: readonly PDFSearchBox[];
-  viewport: Parameters<typeof toPDFSearchViewportBox>[1];
+  target: PDFScrollTo["target"];
+  /** Undefined until the page has loaded. */
+  viewport: PageViewport | undefined;
   containerHeight: number;
   obscuredBlockEnd: number;
 };
 
 /** Centre the whole passage, or align its first line when it exceeds the visible area. */
-export const getDocumentMarkScrollTop = ({
+export const getTargetScrollTop = ({
   pageTop,
-  boxes,
+  target,
   viewport,
   containerHeight,
   obscuredBlockEnd,
-}: DocumentMarkScrollOptions) => {
+}: TargetScrollOptions) => {
   let top = Infinity;
   let bottom = -Infinity;
-  for (const box of boxes) {
-    const rect = toPDFSearchViewportBox(box, viewport);
-    if (rect && rect.width > 0 && rect.height > 0) {
+  const rects = viewport === undefined ? [] : targetRects(target, viewport);
+  for (const rect of rects) {
+    if (rect.width > 0 && rect.height > 0) {
       top = Math.min(top, rect.top);
       bottom = Math.max(bottom, rect.top + rect.height);
     }

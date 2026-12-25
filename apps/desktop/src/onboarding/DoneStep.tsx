@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { useLocale, useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
 import { IconRow } from "@stll/ui/icon-row";
 import { ListItemDescription, ListItemMedia } from "@stll/ui/list";
 import { Separator } from "@stll/ui/separator";
@@ -107,7 +108,9 @@ export const DoneStep = ({
         taskbarDate={snapshot.taskbarDate}
         trayLocation={snapshot.trayLocation}
       />
-      <h1 className="text-3xl font-light tracking-tight">{t("doneTitle")}</h1>
+      <Heading level={1} variant="display">
+        {t("doneTitle")}
+      </Heading>
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed text-pretty">
         {t(DONE_BODY[DESKTOP_PLATFORM])}
       </p>

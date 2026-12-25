@@ -9,6 +9,7 @@ import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -557,11 +558,10 @@ type SaveRunAsPlaybookArgs = {
 /** Keep the positions a run was executed against as an org playbook. The run
  *  snapshot is the whole input: the endpoint reads it through the caller's own
  *  workspace access and copies it into a draft definition. */
-export const saveRunAsPlaybook = async ({
-  workspaceId,
-  runId,
-  name,
-}: SaveRunAsPlaybookArgs) =>
+export const saveRunAsPlaybook = async (
+  { workspaceId, runId, name }: SaveRunAsPlaybookArgs,
+  request: IdempotentRequest,
+) =>
   unwrapApiResponse(
     await api.playbooks["from-run"].post(
       {
@@ -569,6 +569,9 @@ export const saveRunAsPlaybook = async ({
         runId: toSafeId<"documentReviewRun">(runId),
         ...(name === undefined ? {} : { name }),
       },
-      { fetch: { signal: AbortSignal.timeout(SAVE_AS_PLAYBOOK_TIMEOUT_MS) } },
+      {
+        ...request,
+        fetch: { signal: AbortSignal.timeout(SAVE_AS_PLAYBOOK_TIMEOUT_MS) },
+      },
     ),
   );

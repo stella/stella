@@ -25,12 +25,9 @@ import { usePulse } from "@/hooks/use-pulse";
 import { updateUserResource } from "@/lib/account/update-user";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
-import {
-  authClient,
-  HTTP_TOO_MANY_REQUESTS,
-  isTwoFactorRedirect,
-} from "@/lib/auth-client";
+import { authClient, isTwoFactorRedirect } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
+import { HTTP_TOO_MANY_REQUESTS } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";

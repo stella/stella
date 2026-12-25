@@ -12,7 +12,7 @@ import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   createPlaybook,
-  "a new playbook is a draft every colleague can open with its positions, and one for a document type the firm does not have is refused",
+  "a new playbook sent twice is one draft every colleague can open with its positions, and one for a document type the firm does not have is refused",
   async (verify, fixture) => {
     const actors = await rlsActors(fixture);
     const { people, request } = actors;
@@ -56,7 +56,8 @@ testRlsWriteWorkflow(
           retryable: false,
         },
       },
-      retry: input("lawyer"),
+      retry: () => input("lawyer"),
+      replay: "stored-response",
       seededIds: library.seededIds,
       createdResponse: {
         idKey: "id",

@@ -38,6 +38,7 @@ export const PersonalDataExportCard = () => {
   useQueryViewError(latestView, "PersonalDataExportCard:latest");
 
   const requestExport = useMutation({
+    meta: { showsAhead: [] },
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: latestOptions.queryKey });
     },

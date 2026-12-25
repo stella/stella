@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Voltar para prévia",
       "evidence": "Justificativa",
+      "hiddenText": {
+        "heading": "Texto oculto",
+        "hide": "Ocultar texto",
+        "noneFound": "Nenhum texto oculto encontrado. Esta verificação não indica se o documento é autêntico.",
+        "notChecked": {
+          "encrypted": "Não foi possível verificar se este arquivo tem texto oculto porque ele está protegido por senha. Envie uma cópia sem senha.",
+          "tooComplex": "Não foi possível verificar se este arquivo tem texto oculto porque ele é complexo demais. Compare as respostas da IA com as próprias páginas.",
+          "unfinished": "Não foi possível verificar se este arquivo tem texto oculto porque a verificação demorou demais. Compare as respostas da IA com as próprias páginas.",
+          "unreadable": "Não foi possível verificar se este arquivo tem texto oculto porque o conteúdo não pôde ser lido. Envie o arquivo novamente ou peça outra cópia."
+        },
+        "notYetChecked": "Ainda não foi verificado se há texto oculto.",
+        "onPage": "A página {page} contém texto que não aparece. A stella não o usa nas respostas da IA. Já o agente de programação do seu computador o lê.",
+        "onPages": "{count, plural, one {# página contém texto que não aparece.} many {# de páginas contêm texto que não aparece.} other {# páginas contêm texto que não aparece.}} A stella não o usa nas respostas da IA. Já o agente de programação do seu computador o lê.",
+        "reasons": {
+          "clipped": "Cortado pela borda de um quadro",
+          "covered": "Coberto por outro elemento",
+          "layerOff": "Em uma camada desativada",
+          "noContrast": "Da mesma cor que o fundo",
+          "notDrawn": "Salvo no arquivo, mas não desenhado na página",
+          "outsidePage": "Fora da borda da página",
+          "tooSmall": "Pequeno demais para ler"
+        },
+        "unlisted": "{count, plural, one {Mais # trecho não está na lista.} many {Mais # de trechos não estão na lista.} other {Mais # trechos não estão na lista.}}"
+      },
       "incorrectPassword": "Senha incorreta. Por favor, tente novamente.",
       "nextPage": "Próxima página",
       "pageEditor": {

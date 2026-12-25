@@ -117,9 +117,15 @@ const useTemplateActions = () => {
         await submit.run({
           operation: "template-blank",
           body: { name },
-          send: async (payload) =>
+          send: async (payload, replay) =>
             await invokeCapability("templates.blank.create", async (request) =>
-              api.templates.blank.put(payload, request),
+              api.templates.blank.put(payload, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
             ),
         }),
       ),
@@ -133,11 +139,17 @@ const useTemplateActions = () => {
         await submit.run({
           operation: "template-style-set",
           body: { name, styleSetId: toSafeId<"styleSet">(styleSetId) },
-          send: async (payload) =>
+          send: async (payload, replay) =>
             await invokeCapability(
               "templates.from-style-set.create",
               async (request) =>
-                api.templates["style-set"].put(payload, request),
+                api.templates["style-set"].put(payload, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
             ),
         }),
       ),

@@ -95,7 +95,7 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 };
 
 const operations = () =>
-  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+  events.map(({ metadata }) => metadata?.operation).filter(Boolean);
 
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
@@ -446,7 +446,7 @@ describe("deciding a SharePoint sync conflict", () => {
     expect(
       events.find(
         ({ metadata }) =>
-          metadata?.["operation"] === "sharepoint_sync_conflict_resolved",
+          metadata?.operation === "sharepoint_sync_conflict_resolved",
       )?.metadata,
     ).toMatchObject({ resolution: "kept_both", keptEntityId: kept.entityId });
   });

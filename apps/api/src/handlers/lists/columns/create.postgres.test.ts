@@ -129,7 +129,7 @@ if (!databaseUrl || !runPostgres) {
         const baseContext = {
           audit: auditRecorderDouble((events) => {
             auditedOperations.push(
-              ...events.map((event) => event.metadata?.["operation"]),
+              ...events.map((event) => event.metadata?.operation),
             );
           }),
           workspaceId,

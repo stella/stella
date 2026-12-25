@@ -30,7 +30,7 @@ import {
   DOCKED_CHAT_COLUMN_SLOT,
   useDockedChatSlotRef,
 } from "@/components/chat/docked-chat-stack";
-import { FLOATING_GLASS_TINT_CLASS } from "@/components/floating-surface";
+import { FLOATING_SURFACE_FILL_CLASS } from "@/components/floating-surface";
 
 import "./docked-composer.css";
 
@@ -208,7 +208,7 @@ export const DockedComposer = ({ chips, bar, dock }: DockedComposerProps) => {
             // The veil already blurs the page. Tint just the composer so the
             // controls stay readable over a page of the opposite colour.
             dock !== undefined && [
-              FLOATING_GLASS_TINT_CLASS,
+              FLOATING_SURFACE_FILL_CLASS,
               "-mb-1 rounded-2xl pb-1",
             ],
           )}

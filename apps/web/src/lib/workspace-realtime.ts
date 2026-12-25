@@ -6,6 +6,7 @@ import {
   matchQuery,
   partialMatchKey,
   type QueryClient,
+  type QueryFilters,
   type QueryKey,
   useMutation,
   type UseMutationOptions,
@@ -104,10 +105,24 @@ import {
 type ResourceChangeScopeIdentity =
   { type: "workspace"; workspaceId: string } | { type: "organization" };
 
+type SaveMeta = {
+  /**
+   * The queries this save writes its outcome into before the server answers.
+   * A live event leaves them alone until then. Every save with an `onMutate`
+   * says so, with an empty list when that step writes nothing to the cache.
+   */
+  showsAhead?: readonly QueryFilters[];
+  /** Set by `REPORTS_OWN_FAILURE`. */
+  failureReport?: string;
+  /** Set by `INLINE_FIELD_SAVE`. */
+  draft?: string;
+};
+
 declare module "@tanstack/react-query" {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- module augmentation requires an interface for declaration merging
   interface Register {
     queryMeta: ResourceQueryMeta;
+    mutationMeta: SaveMeta;
   }
 }
 
@@ -1520,6 +1535,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.SELLER_PROFILE]: [],
   // Personal organization-level lists invalidate through their own mutations.
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: [],
+  // Only the Inbox's registered readers show signals.
+  [RESOURCE_TYPE.SIGNAL]: [],
   [RESOURCE_TYPE.STYLE_SET]: [],
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],

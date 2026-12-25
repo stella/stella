@@ -27,7 +27,7 @@ import {
   type AuditAction,
   type AuditEvent,
   createBackgroundAuditRecorder,
-  type NonChatAuditResourceType,
+  type GeneralAuditResourceType,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { transitionScopedBatch } from "@/api/lib/db/transitions";
@@ -184,7 +184,7 @@ type WebhookAuditEventInput = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
   action: AuditAction;
-  resourceType: NonChatAuditResourceType;
+  resourceType: GeneralAuditResourceType;
   resourceId: string;
   /**
    * Provider event id. Lets a reviewer cross-reference the audit row
