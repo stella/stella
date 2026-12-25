@@ -282,6 +282,10 @@ export const SHAREPOINT_WRITE_RUN_KIND = {
 } as const;
 export type SharepointWriteRunKind =
   (typeof SHAREPOINT_WRITE_RUN_KIND)[keyof typeof SHAREPOINT_WRITE_RUN_KIND];
+export const SHAREPOINT_WRITE_RUN_KINDS = [
+  SHAREPOINT_WRITE_RUN_KIND.create,
+  SHAREPOINT_WRITE_RUN_KIND.update,
+] as const;
 
 /** Where a background write to SharePoint stands. */
 export const SHAREPOINT_WRITE_RUN_STATUS = {
