@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { chatToolLabel } from "@stll/api-contract/chat-tool-activity";
 import {
   encodeLocalRunDocument,
   LOCAL_RUN_DOCUMENT_HEADER,
@@ -21,6 +22,7 @@ import type { Fetcher } from "@stll/fetch";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { listStellaTools } from "../harness/stella-tools";
+import { mcpToolCallName } from "../harness/tool-parts";
 import {
   COPY_DOCUMENTS_TOOL_NAME,
   createDocumentCopies,
@@ -480,6 +482,15 @@ describe("the tool among stella's own", () => {
         },
       }),
     });
+
+  test("has a title of its own under the name a chat keeps its calls by", () => {
+    const name = mcpToolCallName({
+      server: "stella",
+      stellaServer: "stella",
+      tool: COPY_DOCUMENTS_TOOL_NAME,
+    });
+    expect(chatToolLabel(name)).toBe(COPY_DOCUMENTS_TOOL_NAME);
+  });
 
   test("is listed as a read, as read_document is, and answered here", async () => {
     const { binding, chat, forwarded, id } = await serving();
