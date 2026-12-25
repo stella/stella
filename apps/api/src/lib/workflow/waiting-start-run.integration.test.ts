@@ -68,6 +68,8 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
+import { workflowQueueJobs } from "@/api/tests/helpers/workflow-queue-jobs";
+import type { QueuedWorkflowJob } from "@/api/tests/helpers/workflow-queue-jobs";
 import { createWorkflowRunRedis } from "@/api/tests/helpers/workflow-run-redis";
 import {
   getRlsFixture,
@@ -87,6 +89,7 @@ let matter: { organizationId: TestIds["orgA"]; workspaceId: TestIds["wsA1"] };
 
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
+  workflowQueueJobs.install();
   database = applicationRoleDatabase(testDb);
   extractionRuns = createExtractionRunStore(executeRowsDatabase(testDb));
   matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 };
@@ -99,18 +102,13 @@ class TestQueueError extends TaggedError("TestQueueError")<{
   message: string;
 }> {}
 
-type WorkflowQueue = NonNullable<Parameters<typeof startWorkflow>[0]["queue"]>;
-type QueuedJob = Parameters<WorkflowQueue["addBulk"]>[0][number];
-
 /** Documents the model was asked about, in order. */
 let asked: string[] = [];
 let duringModelCall: () => Promise<void> = async () => undefined;
 
-let takeJobs: (jobs: QueuedJob[]) => Promise<void> = async () => undefined;
-
 /** Jobs by id, as the queue keeps them: a second job under an id is ignored. */
-let queued = new Map<string, QueuedJob>();
-const enqueue = (jobs: readonly QueuedJob[]) => {
+let queued = new Map<string, QueuedWorkflowJob>();
+const enqueue = (jobs: readonly QueuedWorkflowJob[]) => {
   for (const job of jobs) {
     const id = job.opts?.jobId ?? panic("A workflow job needs its id");
     if (!queued.has(id)) {
@@ -126,21 +124,8 @@ const actorOf = (userId: SafeId<"user">, runId: SafeId<"extractionRun">) =>
     database,
   );
 
-// Not a spy: the queue's client binds the method it is made with, for every
-// test of the file.
-const addBulk =
-  Object.getOwnPropertyDescriptor(Queue.prototype, "addBulk") ??
-  panic("The queue has no addBulk");
-Object.defineProperty(Queue.prototype, "addBulk", {
-  ...addBulk,
-  value: async (jobs: QueuedJob[]) => {
-    await takeJobs(jobs);
-    return [];
-  },
-});
-
 /** What a worker does with one job. */
-const work = async ({ data }: QueuedJob) => {
+const work = async ({ data }: QueuedWorkflowJob) => {
   const actor = actorOf(
     brandPersistedUserId(data.userId),
     brandPersistedExtractionRunId(data.requestId),
@@ -264,7 +249,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  Object.defineProperty(Queue.prototype, "addBulk", addBulk);
+  workflowQueueJobs.restore();
   await releaseRlsFixture();
 });
 
@@ -371,11 +356,11 @@ const queueJobs = ({
   dieAt,
   failAt,
 }: { dieAt?: number; failAt?: number } = {}) => {
-  const batches: QueuedJob[][] = [];
+  const batches: QueuedWorkflowJob[][] = [];
   const died = Promise.withResolvers<undefined>();
   const { promise: never } = Promise.withResolvers<never>();
   let calls = 0;
-  takeJobs = async (batch) => {
+  workflowQueueJobs.takeWith(async (batch) => {
     calls += 1;
     if (calls === dieAt) {
       died.resolve(undefined);
@@ -386,7 +371,7 @@ const queueJobs = ({
     }
     batches.push(batch);
     enqueue(batch);
-  };
+  });
   spyOn(Queue.prototype, "remove").mockImplementation(async (jobId) => {
     queued.delete(jobId);
     return await Promise.resolve(1);
@@ -398,7 +383,7 @@ const queueJobs = ({
 const expectOneRunOf = async (
   documents: readonly SafeId<"entity">[],
   runId: SafeId<"extractionRun">,
-  jobs: readonly QueuedJob[],
+  jobs: readonly QueuedWorkflowJob[],
 ) => {
   for (const job of jobs) {
     await work(job);
@@ -418,15 +403,15 @@ const expectOneRunOf = async (
 
 describe("a start kept behind a run", () => {
   test("is queued by the end of that run, for the person who asked", async () => {
-    const batches: QueuedJob[][] = [];
+    const batches: QueuedWorkflowJob[][] = [];
     const secondBatch = Promise.withResolvers<undefined>();
-    takeJobs = async (jobs) => {
+    workflowQueueJobs.takeWith(async (jobs) => {
       batches.push(jobs);
       if (batches.length === 2) {
         secondBatch.resolve(undefined);
       }
       await Promise.resolve();
-    };
+    });
     const start = async (userId: SafeId<"user">) => {
       const { inputDb } = actorOf(userId, createSafeId<"extractionRun">());
       return await startWorkflow({
