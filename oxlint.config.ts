@@ -3,6 +3,7 @@ import { libraryOverrides } from "@stll/oxlint-config";
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
 import {
   nativeEntries,
+  nativeOwnerScopes,
   nativeRuleId,
   reactNativeRuleModules,
 } from "./.oxlint-plugins/no-native-ui-registry.ts";
@@ -9436,16 +9437,7 @@ const config = {
       ),
     },
     // The files a registry row names as owners of the markup, with its reason.
-    ...nativeEntries().flatMap(({ module, ownerFiles }) =>
-      ownerFiles.length === 0
-        ? []
-        : [
-            {
-              files: [...ownerFiles],
-              rules: { [nativeRuleId(module)]: "off" as const },
-            },
-          ],
-    ),
+    ...nativeOwnerScopes(),
     {
       // A control never contains another control, and neither that rule nor
       // no-native-button can be waived (UNWAIVABLE_RULES in

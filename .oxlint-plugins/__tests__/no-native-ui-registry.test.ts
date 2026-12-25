@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import designLintConfig from "../../lint/design/oxlint.config.ts";
+import { nestedScope } from "../../lint/scopes.ts";
 import oxlintConfig from "../../oxlint.config.ts";
+import { GUARD_ROLLOUTS } from "../../scripts/guard-rollout-policy.ts";
 import {
   isRecord,
   readScopes,
@@ -16,6 +19,7 @@ import {
 } from "../../scripts/product-frontend-files.ts";
 import {
   nativeEntries,
+  nativeOwnerScopes,
   nativeRuleId,
   nativeRuleName,
   NO_NATIVE_UI_PLUGIN,
@@ -336,6 +340,28 @@ describe("no-native-ui production scope", () => {
       }),
     );
     expect(stale).toEqual([]);
+  });
+
+  test("the design pass leaves owners out after it switches the rules on", () => {
+    const { overrides } = designLintConfig;
+    const ownerScopes = nativeOwnerScopes().map(nestedScope);
+    expect(ownerScopes.length).toBeGreaterThan(0);
+    expect(overrides.slice(-ownerScopes.length)).toEqual(ownerScopes);
+  });
+
+  test("a rule's guard is a rollout that names the rule", () => {
+    const guarded = nativeEntries().flatMap(({ module, guard }) =>
+      guard === undefined ? [] : [{ guard, rule: nativeRuleId(module) }],
+    );
+    expect(guarded).not.toEqual([]);
+    expect(
+      guarded.filter(
+        ({ guard, rule }) =>
+          !GUARD_ROLLOUTS.some(
+            ({ id, rules }) => id === guard && rules?.includes(rule) === true,
+          ),
+      ),
+    ).toEqual([]);
   });
 
   test("the passive fixture suppresses every generated rule", () => {

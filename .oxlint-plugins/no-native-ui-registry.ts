@@ -71,6 +71,8 @@ export type NoNativeUiEntry =
       readonly patterns: NativePatterns;
       /** The files oxlint.config.ts leaves out of this rule. */
       readonly owners?: readonly NativeOwners[];
+      /** The rollout in scripts/guard-rollouts that decides which lines count. */
+      readonly guard?: string;
     }
   | { readonly kind: "owned"; readonly rule: string; readonly reason: string }
   | { readonly kind: "no-native"; readonly reason: string }
@@ -605,6 +607,7 @@ export const NO_NATIVE_UI_REGISTRY = {
         "owns its one main landmark, and a div or section inside it",
       { elements: ["main"], roles: ["main"] },
     ),
+    guard: "one-main-landmark",
     owners: [
       {
         files: ["apps/web/src/routes/-protected-pending-skeleton.tsx"],
@@ -1031,6 +1034,8 @@ export type NativeRuleEntry = {
   reactNative: readonly string[];
   /** Files the web rule leaves alone, from the row's owners. */
   ownerFiles: readonly string[];
+  /** The guard rollout that scopes the rule, if it has one. */
+  guard: string | undefined;
 };
 
 const reactNativeColumn = (module: string): ReactNativeColumn | undefined => {
@@ -1062,6 +1067,7 @@ export const nativeEntries = (): NativeRuleEntry[] =>
             patterns: entry.patterns,
             reactNative,
             ownerFiles: (entry.owners ?? []).flatMap(({ files }) => files),
+            guard: entry.guard,
           },
         ];
       }
@@ -1073,10 +1079,27 @@ export const nativeEntries = (): NativeRuleEntry[] =>
               patterns: {},
               reactNative,
               ownerFiles: [],
+              guard: undefined,
             },
           ]
         : [];
     },
+  );
+
+/**
+ * One override per rule with owners, switching it off in their files. Every
+ * config that enables the rules spreads it after them.
+ */
+export const nativeOwnerScopes = () =>
+  nativeEntries().flatMap(({ module, ownerFiles }) =>
+    ownerFiles.length === 0
+      ? []
+      : [
+          {
+            files: [...ownerFiles],
+            rules: { [nativeRuleId(module)]: "off" as const },
+          },
+        ],
   );
 
 /** The generated rules a React Native surface enables: its renderers' rules. */

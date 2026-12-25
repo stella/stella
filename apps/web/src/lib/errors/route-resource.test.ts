@@ -456,7 +456,7 @@ test("the census rejects an unguarded resource route and a layout override", () 
 async function componentSources(): Promise<Map<string, string>> {
   const root = nodePath.join(import.meta.dir, "../..");
   const files = [...new Bun.Glob("**/*.tsx").scanSync(root)].filter(
-    (file) => !/\.test\.tsx$/u.test(file),
+    (file) => !file.endsWith(".test.tsx"),
   );
   return new Map(
     await Promise.all(
