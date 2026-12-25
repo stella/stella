@@ -215,11 +215,15 @@ export const entitiesOptions = (key: EntitiesOptionsInput) =>
       },
     }),
     {
+      // The kind of a sorted column decides the order.
+      // Not refreshed by workspace: the matter only says which rows are asked for.
+      // Not refreshed by signal: rows of one matter list none.
       resources: [
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.PROPERTY,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
@@ -267,11 +271,15 @@ export const entitiesWindowOptions = (key: EntitiesWindowOptionsInput) =>
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
+      // The kind of a sorted column decides the order.
+      // Not refreshed by workspace: the matter only says which rows are asked for.
+      // Not refreshed by signal: rows of one matter list none.
       resources: [
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.PROPERTY,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
@@ -342,11 +350,15 @@ export const filesystemEntitiesOptions = (
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
+      // The kind of a sorted column decides the order.
+      // Not refreshed by workspace: the matter only says which rows are asked for.
+      // Not refreshed by signal: rows of one matter list none.
       resources: [
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.PROPERTY,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
@@ -409,11 +421,15 @@ export const kanbanGroupOptions = (key: KanbanGroupOptionsInput) =>
           : undefined,
     }),
     {
+      // The kind of a sorted column decides the order.
+      // Not refreshed by workspace: the matter only says which rows are asked for.
+      // Not refreshed by signal: rows of one matter list none.
       resources: [
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.PROPERTY,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
@@ -447,7 +463,13 @@ export const groupCountsOptions = (key: GroupCountsOptionsInput) =>
       },
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.FIELD],
+      // A select column's options are its groups.
+      // Not refreshed by workspace: the matter only says which rows are asked for.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.PROPERTY,
+      ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
     },
   );

@@ -116,6 +116,7 @@ test.each([
   { resource: RESOURCE_TYPE.ENTITY_VERSION },
   { resource: RESOURCE_TYPE.CONTACT },
   { resource: RESOURCE_TYPE.USER },
+  { resource: RESOURCE_TYPE.ORGANIZATION },
 ])(
   "a workspace list projection refreshes for its declared $resource dependency without fetching a foreign organization",
   async ({ resource }) => {

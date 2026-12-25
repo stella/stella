@@ -151,14 +151,7 @@ const useReferenceFacts = (reference: ChatReference): ReferenceLiveFacts => {
   // The navigation list is already in flight on every chat surface, so the
   // matter colour is a cache read rather than a fetch.
   const mattersQuery = useQuery({
-    ...resourceQueryOptions(workspacesNavigationOptions(owner), {
-      resources: [RESOURCE_TYPE.WORKSPACE],
-      scope: {
-        type: "organization",
-        organizationId: owner.organizationId,
-        userId: owner.userId,
-      },
-    }),
+    ...workspacesNavigationOptions(owner),
     enabled: matterId !== null && organizationId !== undefined,
   });
   const organizationQuery = useQuery({

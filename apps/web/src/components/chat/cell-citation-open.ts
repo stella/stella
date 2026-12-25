@@ -44,13 +44,7 @@ export const openCellCitation = async ({
   const opened = await Result.tryPromise({
     try: async () => {
       const [views, entity, justifications] = await Promise.all([
-        ensureRouteQueryData(
-          queryClient,
-          resourceQueryOptions(viewsOptions(workspaceId), {
-            resources: [RESOURCE_TYPE.WORKSPACE_VIEW],
-            scope: { type: "workspace", workspaceId },
-          }),
-        ),
+        ensureRouteQueryData(queryClient, viewsOptions(workspaceId)),
         ensureRouteQueryData(
           queryClient,
           resourceQueryOptions(

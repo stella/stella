@@ -34,6 +34,7 @@ export const memoryMattersOptions = (caller: WorkspaceNavigationCaller) =>
     }),
     {
       // A matter carries its client's name.
+      // Not refreshed by workspace_view: a view decides only which one a matter opens in.
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
       scope: {
         type: "organization",

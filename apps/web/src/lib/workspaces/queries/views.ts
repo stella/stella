@@ -47,7 +47,8 @@ export const viewsOptions = (workspaceId: string) =>
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.WORKSPACE_VIEW],
+      // A layout names no column that is gone.
+      resources: [RESOURCE_TYPE.WORKSPACE_VIEW, RESOURCE_TYPE.PROPERTY],
       scope: { type: "workspace", workspaceId },
     },
   );

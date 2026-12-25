@@ -221,6 +221,8 @@ export const workspacesRouteOptions = (
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.CONTACT,
         RESOURCE_TYPE.USER,
+        // A matter lists its people while they are members.
+        RESOURCE_TYPE.ORGANIZATION,
       ],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
@@ -249,6 +251,7 @@ export const workspacesNavigationOptions = (
     {
       // A matter carries its client's name, and the page also names the
       // features the member turned on.
+      // Not refreshed by workspace_view: a view decides only which one a matter opens in.
       resources: [
         RESOURCE_TYPE.WORKSPACE,
         RESOURCE_TYPE.CONTACT,
@@ -277,6 +280,7 @@ export const workspacesWithArchivedOptions = (
     }),
     {
       // A matter carries its client's name.
+      // Not refreshed by workspace_view: a view decides only which one a matter opens in.
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
@@ -296,7 +300,13 @@ export const workspaceOptions = (workspaceId: string) =>
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
+      // How many versions carry its reference decides whether a new
+      // reference asks first.
+      resources: [
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.ENTITY_VERSION,
+      ],
       scope: { type: "workspace", workspaceId },
     },
   );
@@ -369,7 +379,12 @@ export const overviewOptions = ({
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY],
+      // A recent document shows its current version's file.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
       scope: { type: "workspace", workspaceId },
       organizationReads: {
         organizationId,

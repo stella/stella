@@ -82,25 +82,13 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
   useQueryViewError(threadsView, "ChatSwitcher:query");
   // The sidebar's matter list, for each matter chat's colour.
   const mattersView = queryView(
-    useQuery(
-      resourceQueryOptions(
-        {
-          ...workspacesNavigationOptions({
-            organizationId: activeOrganizationId,
-            userId,
-          }),
-          enabled: open,
-        },
-        {
-          resources: [RESOURCE_TYPE.WORKSPACE],
-          scope: {
-            type: "organization",
-            organizationId: activeOrganizationId,
-            userId,
-          },
-        },
-      ),
-    ),
+    useQuery({
+      ...workspacesNavigationOptions({
+        organizationId: activeOrganizationId,
+        userId,
+      }),
+      enabled: open,
+    }),
   );
   const matterColor = (workspaceId: string) =>
     mattersView.type === "items"

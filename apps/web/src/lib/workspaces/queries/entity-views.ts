@@ -108,7 +108,13 @@ export const entityViewRowsOptions = ({
       staleTime: 60_000,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
+      // Not refreshed by field: a row shows its file's name, type and thumbnail; the first two change with the document, the last waits for the next read.
+      // Not refreshed by property: no row is sorted or grouped by a matter's own column.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
       // A row names its assignees while they are members. Every
       // window lists signals, which change through the organization.
       organizationReads: {
@@ -117,6 +123,8 @@ export const entityViewRowsOptions = ({
           RESOURCE_TYPE.USER,
           RESOURCE_TYPE.ORGANIZATION,
           RESOURCE_TYPE.SIGNAL,
+          // A law signal shows while its skill is there.
+          RESOURCE_TYPE.AGENT_SKILL,
         ],
       },
       scope:
