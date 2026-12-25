@@ -11,7 +11,6 @@ import {
   LOCAL_RUN_DOCUMENT_HEADER,
   LOCAL_RUN_DOCUMENT_MAX_BYTES,
   LOCAL_RUN_DOCUMENT_MAX_BYTES_PARAM,
-  type LocalRunDocument,
   localRunHoldsFile,
 } from "@stll/api-contract/local-run-documents";
 import { classifyFailure } from "@stll/errors";
@@ -109,6 +108,7 @@ const originalFileOf = ({
         status: 422,
         code: "validation_error",
         message: "This is a folder, not a document",
+        issues: [{ path: "documentId", message: "Names a folder" }],
         hint: "List its documents with list_documents and pass their ids.",
       }),
     );
@@ -120,6 +120,7 @@ const originalFileOf = ({
         status: 422,
         code: "validation_error",
         message: "This document has no file",
+        issues: [{ path: "documentId", message: "Has no original file" }],
         hint: "Read it with read_document.",
       }),
     );
@@ -230,7 +231,7 @@ export const createReadRunDocumentFile = ({
       const { workspaceId } = document;
 
       const fileName = sanitizeFilename(content.fileName);
-      const described: LocalRunDocument = {
+      const described = encodeLocalRunDocument({
         documentId,
         matterId: workspaceId,
         versionId: version.id,
@@ -239,12 +240,12 @@ export const createReadRunDocumentFile = ({
         path: desktopRunnerAttachmentPath(content.id, fileName),
         sizeBytes: content.sizeBytes,
         sha256: content.sha256Hex,
-        scanWarnings: content.scanWarnings ?? [],
-      };
+        scanWarnings: content.scanWarnings,
+      });
       const headers = {
         [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
         ETag: `"${content.id}"`,
-        [LOCAL_RUN_DOCUMENT_HEADER]: encodeLocalRunDocument(described),
+        [LOCAL_RUN_DOCUMENT_HEADER]: described,
       };
       if (localRunHoldsFile(request.headers.get("if-none-match"), content.id)) {
         return Result.ok(new Response(null, { status: 304, headers }));

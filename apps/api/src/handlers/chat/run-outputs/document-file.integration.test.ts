@@ -62,6 +62,10 @@ const ask = async (
   });
 };
 
+const issuesSchema = v.object({
+  issues: v.array(v.object({ path: v.string() })),
+});
+
 const refusalSchema = v.object({
   code: v.optional(v.string()),
   hint: v.optional(v.string(), ""),
@@ -116,7 +120,7 @@ describe("a document's original file for a run", () => {
       expect(response.status).toBe(304);
       expect(
         decodeLocalRunDocument(response.headers.get(LOCAL_RUN_DOCUMENT_HEADER)),
-      ).toMatchObject({ fileId });
+      ).toMatchObject({ fileId, scanWarnings: [] });
     }
     expect(await api.deliveriesOf(entityId)).toEqual([]);
 
@@ -141,7 +145,11 @@ describe("a document's original file for a run", () => {
     for (const kind of ["folder", "document"] as const) {
       // await-in-loop: one refusal after the other.
       const entityId = await api.addEntity(kind);
-      expect(await refusalOf(await ask(run, entityId))).toEqual([
+      const response = await ask(run, entityId);
+      expect(
+        v.parse(issuesSchema, await response.clone().json()).issues,
+      ).toMatchObject([{ path: "documentId" }]);
+      expect(await refusalOf(response)).toEqual([
         422,
         "validation_error",
         true,
