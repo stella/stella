@@ -42,7 +42,7 @@ const { EditableUserMessage } = await import("./user-message-edit");
 const { createUserMessageEditSessions } =
   await import("@/components/chat/user-message-edit.logic");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const en = (await import("@/i18n/langs/en.json")).default;
 
 const THREAD_ID = "018f0000-0000-7000-8000-0000000000a1";

@@ -3,13 +3,14 @@ import { useRef, useState } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import type { ShouldBlockFn } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
-import { create } from "zustand";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { isOpenWorkLeft, registerOpenWork } from "@/hooks/settle-open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/settle-open-work";
 import { registerTypedText } from "@/hooks/typed-text";
+import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
+import type { ReadDirty } from "@/hooks/unsaved-work-registry";
 import { isLeavingHeldPage } from "@/lib/account/page-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
@@ -18,7 +19,7 @@ import { transformUnknownError } from "@/lib/errors/client";
 // Editors report dirtiness through `useUnsavedWork`; route blocking and the
 // `beforeunload` prompt both go through TanStack's history blocker here (or
 // `holdUnsavedWork`, where no component lives as long as the work), and
-// the stale-client refresh reads `hasUnsavedWork()` before reloading. A sign-out
+// the stale-client refresh reads `unsaved-work-registry.ts` before reloading. A sign-out
 // or another organization asks through `settle-open-work.ts`, where every guard
 // here registers. The
 // `no-direct-unsaved-work-guard` lint rule keeps other modules from
@@ -38,54 +39,6 @@ type UnsavedWorkSurface =
   | "playbook-editor"
   | "skill-editor"
   | "template-studio";
-
-// Open registrations per surface: a surface can be dirty in more than one
-// mounted instance (a chat provider per shell), and each unregisters itself.
-const useUnsavedWorkStore = create<
-  Readonly<Record<UnsavedWorkSurface, number>>
->(() => ({
-  "ai-provider-settings": 0,
-  "chat-draft": 0,
-  "chat-message-edit": 0,
-  "contact-notes": 0,
-  "contact-person-details": 0,
-  "docx-edit-session": 0,
-  "document-docx-editor": 0,
-  "file-upload": 0,
-  "markdown-file": 0,
-  "pdf-page-organizer": 0,
-  "playbook-editor": 0,
-  "skill-editor": 0,
-  "template-studio": 0,
-}));
-
-const adjustRegistrations = (surface: UnsavedWorkSurface, delta: 1 | -1) => {
-  useUnsavedWorkStore.setState((counts) => ({
-    [surface]: counts[surface] + delta,
-  }));
-};
-
-const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
-  adjustRegistrations(surface, 1);
-  return () => adjustRegistrations(surface, -1);
-};
-
-/** Reads an editor that reports a change some time after it was made. */
-type ReadDirty = () => boolean;
-const useLateReportersStore = create<{ readers: readonly ReadDirty[] }>(() => ({
-  readers: [],
-}));
-
-const registerLateReporter = (isDirtyNow: ReadDirty): (() => void) => {
-  useLateReportersStore.setState(({ readers }) => ({
-    readers: [...readers, isDirtyNow],
-  }));
-  return () => {
-    useLateReportersStore.setState(({ readers }) => ({
-      readers: readers.filter((reader) => reader !== isDirtyNow),
-    }));
-  };
-};
 
 /** Only the browser warns about a running upload: it is no unsaved change,
  *  which is what the question before a session change speaks of. */
@@ -122,16 +75,12 @@ const HOLDS_TYPED_TEXT = {
   "template-studio": true,
 } as const satisfies Record<UnsavedWorkSurface, boolean>;
 
-export const hasUnsavedWork = (): boolean =>
-  Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0) ||
-  useLateReportersStore.getState().readers.some((isDirtyNow) => isDirtyNow());
-
 /**
  * For work a module holds beyond any mounted editor: closing the tab asks, and
  * the stale-client refresh waits, until the returned function is called.
  */
 export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
-  const unregister = registerUnsavedWork(surface);
+  const unregister = registerUnsavedWork();
   const unregisterOpen = registerOpenWork({
     asks: "with-the-rest",
     isUnsaved: () => true,
@@ -422,8 +371,8 @@ export const useUnsavedWork = (
     if (!isDirty) {
       return undefined;
     }
-    return registerUnsavedWork(surface);
-  }, [isDirty, surface]);
+    return registerUnsavedWork();
+  }, [isDirty]);
 
   const reportsLate = lateReportsOf(options) !== undefined;
   const [readLateReport] = useState(createLateReportReader);
@@ -434,7 +383,7 @@ export const useUnsavedWork = (
     if (!reportsLate) {
       return undefined;
     }
-    return registerLateReporter(isDirtyNow);
+    return registerUnsavedWork(isDirtyNow);
   }, [isDirtyNow, reportsLate]);
 
   const question = useOpenWork(options, isDirtyNow);

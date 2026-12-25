@@ -89,6 +89,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/lib/errors/route-resource-census",
   "@/lib/errors/page-held",
   "@/lib/errors/page-held-install",
+  "@/lib/errors/page-held-ways-on",
   "@/lib/errors/session-expired",
   "@/lib/errors/session-expired-install",
   "@/lib/errors/telemetry",

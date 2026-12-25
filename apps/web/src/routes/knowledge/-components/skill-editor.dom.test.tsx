@@ -63,7 +63,7 @@ const { SkillResourcePanel } =
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { SkillBreadcrumb } =
   await import("@/components/breadcrumbs/skill-breadcrumb");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { useSkillText } =
   await import("@/components/inspector/skill-history/use-skill-text");
 const { SkillEditor } = await import("./skill-editor");

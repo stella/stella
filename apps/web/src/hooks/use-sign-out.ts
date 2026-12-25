@@ -2,18 +2,19 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import {
-  leaveOpenWork,
-  settleBeforeSessionChange,
-} from "@/hooks/settle-open-work";
 import type { SettledWork } from "@/hooks/settle-open-work";
-import { signOutAndRelease } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { rootKeys } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
-const useSignOutAfter = (settle: typeof settleBeforeSessionChange) => {
+type SignOutOf =
+  /** Open work is saved or asked about first. */
+  | "open-session"
+  /** A page the server no longer answers: the session is over already. */
+  | "ended-session";
+
+const useSignOutOf = (session: SignOutOf) => {
   const analytics = useAnalytics();
   const routeLocation = useLocation();
   const navigate = useNavigate();
@@ -21,6 +22,7 @@ const useSignOutAfter = (settle: typeof settleBeforeSessionChange) => {
   const queryClient = useQueryClient();
 
   const signOut = async (left: SettledWork) => {
+    const { signOutAndRelease } = await import("@/lib/account/session-change");
     const result = await signOutAndRelease(left);
 
     if (result.error) {
@@ -45,7 +47,13 @@ const useSignOutAfter = (settle: typeof settleBeforeSessionChange) => {
   };
 
   return useMutation({
-    mutationFn: async () => await settle(signOut),
+    mutationFn: async () => {
+      const { leaveOpenWork, settleBeforeSessionChange } =
+        await import("@/hooks/settle-open-work");
+      return session === "ended-session"
+        ? await leaveOpenWork(signOut)
+        : await settleBeforeSessionChange(signOut, "sign-out");
+    },
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useSignOut:failure",
@@ -55,10 +63,6 @@ const useSignOutAfter = (settle: typeof settleBeforeSessionChange) => {
   });
 };
 
-export const useSignOut = () =>
-  useSignOutAfter(
-    async (change) => await settleBeforeSessionChange(change, "sign-out"),
-  );
+export const useSignOut = () => useSignOutOf("open-session");
 
-/** For a page the server no longer answers: the session is over already. */
-export const useEndedSessionSignOut = () => useSignOutAfter(leaveOpenWork);
+export const useEndedSessionSignOut = () => useSignOutOf("ended-session");

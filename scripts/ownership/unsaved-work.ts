@@ -5,6 +5,7 @@ export default {
   capability: "Guarding unsaved local work in the web app",
   owner: [
     "apps/web/src/hooks/use-unsaved-work.ts",
+    "apps/web/src/hooks/unsaved-work-registry.ts",
     "apps/web/src/hooks/settle-open-work.ts",
   ],
   summary:

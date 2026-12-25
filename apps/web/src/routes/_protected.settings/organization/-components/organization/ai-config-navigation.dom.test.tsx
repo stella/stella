@@ -330,7 +330,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIConfigForm } = await import("./ai-config-card");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { setPageHost } = await import("@/lib/account/page-document");
 const clients: InstanceType<typeof QueryClient>[] = [];

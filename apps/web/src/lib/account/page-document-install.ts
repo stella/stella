@@ -10,7 +10,6 @@ import {
   setPageHost,
   subscribeToPageHold,
 } from "@/lib/account/page-document";
-import { leaveHeldPageWithWork } from "@/lib/account/session-change";
 import { readPageSession } from "@/lib/auth-queries";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
@@ -84,6 +83,7 @@ export const claimPageForSession = (queryClient: QueryClient) => {
 export const endPageHoldOnNavigation = (
   router: Pick<AnyRouter, "subscribe"> & { history: RouterHistory },
 ) => {
+  const loadLeave = async () => await import("@/lib/account/session-change");
   let unblock: (() => void) | null = null;
   const stopListening = subscribeToPageHold(({ type }) => {
     if (type !== "held") {
@@ -91,12 +91,15 @@ export const endPageHoldOnNavigation = (
       unblock = null;
       return;
     }
+    // Loaded while the server still has this release.
+    detached(loadLeave(), "page-document.prepare-leave");
     unblock ??= router.history.block({
       enableBeforeUnload: false,
       blockerFn: async ({ currentLocation, nextLocation }) => {
         if (!isLeavingHeldPage(currentLocation, nextLocation)) {
           return false;
         }
+        const { leaveHeldPageWithWork } = await loadLeave();
         const { type: outcome } = await leaveHeldPageWithWork();
         return outcome === "stayed";
       },

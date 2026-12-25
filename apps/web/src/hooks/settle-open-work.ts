@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
@@ -21,6 +21,12 @@ import { getAnalytics } from "@/lib/analytics/provider";
  * An upload has a limit of its own.
  */
 export const SAVE_ANSWER_WAIT_MS = 10_000;
+
+/**
+ * How long whoever leaves right after the page appeared waits for the question
+ * to load. What loads the change itself loads after it.
+ */
+const QUESTION_MOUNT_WAIT_MS = 2000;
 
 /** "leave" drops nothing: the work goes with the page, once the session has
  *  changed. */
@@ -90,8 +96,9 @@ export type LeaveWait = {
   readonly cancel: () => void;
 };
 
-/** The root route mounts one. */
+/** The root route mounts one, which loads after the page. */
 let mounted: OpenWorkQuestion | null = null;
+let mounting = Promise.withResolvers<OpenWorkQuestion>();
 
 type AskedWork = Exclude<OpenWork, { asks: "nothing" }>;
 
@@ -105,12 +112,14 @@ export const registerOpenWorkQuestion = (
   question: OpenWorkQuestion,
 ): (() => void) => {
   mounted = question;
+  mounting.resolve(question);
   if (openWork.some(isAskedForHere)) {
     question.prepare();
   }
   return () => {
     if (mounted === question) {
       mounted = null;
+      mounting = Promise.withResolvers();
     }
   };
 };
@@ -143,10 +152,13 @@ const askAboutTheRest = async (
   question: LeaveQuestion,
 ): Promise<LeaveAnswer> => {
   const answer = await Result.tryPromise({
-    try: async () =>
-      mounted === null
-        ? panic("The question about open work is not mounted")
-        : await mounted.ask(question),
+    try: async () => {
+      const { ask } = await withTimeout(async () => await mounting.promise, {
+        label: "Mounting the question about open work",
+        timeoutMs: QUESTION_MOUNT_WAIT_MS,
+      });
+      return await ask(question);
+    },
     catch: (error) => error,
   });
   if (answer.isErr()) {

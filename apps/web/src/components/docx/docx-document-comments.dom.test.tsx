@@ -48,7 +48,7 @@ const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
