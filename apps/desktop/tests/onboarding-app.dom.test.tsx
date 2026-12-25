@@ -148,6 +148,10 @@ const openWindow = async (
         asked.push({ args, command });
         return next;
       }
+      if (command === "onboarding_open_settings") {
+        // Recorded once settings are open: nothing may close the window before.
+        await nextMacrotask();
+      }
       if (command.startsWith("onboarding_")) {
         asked.push({ command });
       }
