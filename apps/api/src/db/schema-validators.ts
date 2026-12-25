@@ -396,6 +396,11 @@ export const fieldContentSchema = v.union([
     scanWarnings: v.exactOptional(
       v.array(v.pipe(v.string(), v.maxLength(256))),
     ),
+    // What the file was called when it arrived, where the document's name
+    // took its place.
+    uploadedFileName: v.exactOptional(
+      v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    ),
   }),
   v.object({
     version: v1,

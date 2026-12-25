@@ -108,7 +108,10 @@ export const readDocumentFile = async (
   };
 };
 
-type NameDocumentFileOptions = DocumentFileOptions & { name: string };
+type NameDocumentFileOptions = DocumentFileOptions & {
+  name: string;
+  uploaded?: NamedDocumentFile | undefined;
+};
 
 export type NamedDocumentFile = {
   fieldId: SafeId<"field">;
@@ -118,7 +121,7 @@ export type NamedDocumentFile = {
 /** Stores the document's name on its own file, for a rename and a new version. */
 export const nameDocumentFile = async (
   tx: Transaction,
-  { workspaceId, entityVersionId, name }: NameDocumentFileOptions,
+  { workspaceId, entityVersionId, name, uploaded }: NameDocumentFileOptions,
 ): Promise<NamedDocumentFile | null> => {
   const documentFile = await readDocumentFile(tx, {
     workspaceId,
@@ -136,7 +139,15 @@ export const nameDocumentFile = async (
     // version that changes it is audited by the caller.
     await tx
       .update(fields)
-      .set({ content: { ...documentFile.content, fileName } })
+      .set({
+        content: {
+          ...documentFile.content,
+          fileName,
+          ...(uploaded?.fieldId === documentFile.fieldId && {
+            uploadedFileName: uploaded.fileName,
+          }),
+        },
+      })
       .where(
         and(
           eq(fields.id, documentFile.fieldId),
@@ -152,6 +163,8 @@ type KeepDocumentNameOptions = {
   entityId: SafeId<"entity">;
   /** The version that was current before. */
   previousVersionId: SafeId<"entityVersion"> | null;
+  /** The file this write brought in and what it was called on arrival. */
+  uploaded?: NamedDocumentFile | undefined;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -167,6 +180,7 @@ export const keepDocumentName = async (
     workspaceId,
     entityId,
     previousVersionId,
+    uploaded,
     recordAuditEvent,
   }: KeepDocumentNameOptions,
 ): Promise<NamedDocumentFile | null> => {
@@ -217,5 +231,10 @@ export const keepDocumentName = async (
     });
     await enqueueEntitySearchRepairs(tx, [entityId]);
   }
-  return await nameDocumentFile(tx, { workspaceId, entityVersionId, name });
+  return await nameDocumentFile(tx, {
+    workspaceId,
+    entityVersionId,
+    name,
+    uploaded,
+  });
 };

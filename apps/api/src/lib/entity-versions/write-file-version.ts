@@ -396,6 +396,20 @@ const findDocumentFileField = async <TField extends RevisionFileField>(
   return candidates.find(({ id }) => id === documentFile?.fieldId);
 };
 
+/**
+ * Whether a policy's file arrives from outside under a name of its own. The
+ * others write back a file stella holds, under a name read earlier.
+ */
+const BRINGS_FILE_NAME = {
+  "replace-current-file": true,
+  "replace-current-file-from-version": true,
+  "append-derived-file-from-version": false,
+  "automatic-docx-edit": false,
+  "linked-file-pull": true,
+  "collaboration-room-publish": false,
+  "pdf-signature": false,
+} as const satisfies Record<FileVersionWritePolicy["type"], boolean>;
+
 type SettleFileNameOptions = Pick<
   WriteFileVersionInput,
   | "tx"
@@ -419,7 +433,12 @@ const settleFileName = async ({
   if (writePolicy.type === "append-derived-file-from-version") {
     return fileName;
   }
-  const documentFile = await keepDocumentName(tx, version);
+  const documentFile = await keepDocumentName(tx, {
+    ...version,
+    uploaded: BRINGS_FILE_NAME[writePolicy.type]
+      ? { fieldId, fileName }
+      : undefined,
+  });
   return documentFile?.fieldId === fieldId ? documentFile.fileName : fileName;
 };
 

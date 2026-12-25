@@ -7,6 +7,7 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { auditLogs, entities, fields, properties } from "@/api/db/schema";
 import { renameEntityHandler } from "@/api/handlers/entities/rename-operation";
 import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
+import { readVersionsHandler } from "@/api/handlers/entities/versions/list";
 import restoreVersion from "@/api/handlers/entities/versions/restore";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -231,6 +232,22 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
           name: DOCUMENT_NAME,
           fileName: DOCUMENT_NAME,
           exhibitName: EXHIBIT_NAME,
+        });
+        const listed = await Result.gen(() =>
+          readVersionsHandler({
+            safeDb: lease.base.safeDb,
+            workspaceId: lease.workspaceId,
+            entityId: lease.target.id,
+            before: undefined,
+            filePropertyId: lease.documentPropertyId,
+          }),
+        );
+        const broughtIn =
+          policyType !== "collaboration-room-publish" &&
+          policyType !== "pdf-signature";
+        expect(Result.unwrap(listed).versions.at(0)?.file).toMatchObject({
+          fileName: DOCUMENT_NAME,
+          uploadedFileName: broughtIn ? "Upload final (3).docx" : null,
         });
         expect(
           await lease.auditOf(
