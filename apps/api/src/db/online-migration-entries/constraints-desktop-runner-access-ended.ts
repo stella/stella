@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-desktop-runner-access-ended",
-  introducedBy: "20261225034352_desktop_runner_access_ended",
+  introducedBy: "20261225062608_desktop_runner_access_ended",
   lifecycle: "pending",
   type: "constraints",
   values: [
