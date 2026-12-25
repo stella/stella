@@ -50,6 +50,7 @@ import {
   serializeOverrideModels,
   serializeProviderDrafts,
   serializeRoleOverrides,
+  withoutKey,
   withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
@@ -63,6 +64,7 @@ import type {
   StoredDecisionModel,
   StoredProviderConfig,
 } from "@/components/ai-config-role-models.logic";
+import { keysOf } from "@/lib/arrays";
 
 const sources = (...providers: CatalogProviderValue[]) =>
   providers.map((provider) => ({ provider }));
@@ -475,12 +477,14 @@ describe("BYOK provider and model configuration", () => {
         serializeProviderDrafts([
           {
             ...createProviderCredentialDraft(provider),
+            apiKey: "fixture-key",
             anthropicWorkspaceId: "  wrkspc_fixture  ",
           },
         ]),
       ).toEqual([
         {
           provider,
+          apiKey: "fixture-key",
           ...(provider === "anthropic"
             ? { anthropicWorkspaceId: "wrkspc_fixture" }
             : {}),
@@ -491,21 +495,29 @@ describe("BYOK provider and model configuration", () => {
         serializeProviderDrafts([
           {
             ...createProviderCredentialDraft(provider),
+            apiKey: "fixture-key",
             anthropicWorkspaceId: "  ",
           },
         ]),
       ).toEqual([
         {
           provider,
+          apiKey: "fixture-key",
           ...(provider === "anthropic" ? { anthropicWorkspaceId: "" } : {}),
           region: "global",
         },
       ]);
       expect(
-        serializeProviderDrafts([createProviderCredentialDraft(provider)]),
+        serializeProviderDrafts([
+          {
+            ...createProviderCredentialDraft(provider),
+            apiKey: "fixture-key",
+          },
+        ]),
       ).toEqual([
         {
           provider,
+          apiKey: "fixture-key",
           region: "global",
         },
       ]);
@@ -1372,12 +1384,13 @@ describe("OpenAI-compatible server", () => {
     expect(
       serializeProviderDrafts([server({ replacingKey: true })]).at(0),
     ).toMatchObject({ apiKey: null });
-    // A new server saved without a key sends no key at all.
+    // A server that shows no key is saved with none, new or stored.
     expect(
       serializeProviderDrafts([
         server({ apiKeyMasked: undefined, replacingKey: true }),
-      ]).at(0),
-    ).not.toHaveProperty("apiKey");
+        server({ apiKeyMasked: undefined }),
+      ]),
+    ).toMatchObject([{ apiKey: null }, { apiKey: null }]);
   });
 
   test("removing the stored key, the address and model declarations are unsaved changes", () => {
@@ -1698,7 +1711,7 @@ type ServerRow = {
   workspace: string | undefined;
 };
 
-const withoutKey = (row: ServerRow): StoredProviderConfig => ({
+const readBack = (row: ServerRow): StoredProviderConfig => ({
   provider: row.provider,
   // The server's mask of every key as short as these.
   apiKeyMasked: row.key === undefined ? undefined : "****",
@@ -1735,16 +1748,24 @@ const draftsOf = (rows: readonly ServerRow[]) => ({
   providers:
     rows.length === 0
       ? []
-      : providerDraftsFromStoredProviders(rows.map(withoutKey)),
+      : providerDraftsFromStoredProviders(rows.map(readBack)),
   roleModels: {},
 });
+
+/** A row that waits for its key is saved once the key is typed. */
+const withAwaitedKey = (
+  draft: ProviderCredentialDraft,
+): ProviderCredentialDraft =>
+  needsKeyRetyped(draft)
+    ? { ...draft, apiKey: "awaited-key", replacingKey: true }
+    : draft;
 
 /** What the server stores for a save: submitted fields over stored ones. */
 const savedOver = (
   rows: readonly ServerRow[],
   drafts: readonly ProviderCredentialDraft[],
 ) =>
-  serializeProviderDrafts(drafts).map((sent) => {
+  serializeProviderDrafts(drafts.map(withAwaitedKey)).map((sent) => {
     const row = rows.find(({ provider }) => provider === sent.provider);
     return {
       provider: sent.provider,
@@ -2026,11 +2047,14 @@ describe("two admins editing one provider", () => {
 
   test("a saved key is asked for again while the row shows another address", () => {
     const row = { ...compatible, key: "first-key", keyId: "first-id" };
-    for (const { provider } of [
-      { provider: "azure_foundry" },
-      { provider: "openai_compatible" },
+    for (const { provider, endpoint } of [
+      {
+        provider: "azure_foundry",
+        endpoint: "https://first.openai.azure.com/openai",
+      },
+      { provider: "openai_compatible", endpoint: row.endpoint },
     ] as const) {
-      const [draft] = draftsOf([{ ...row, provider }]).providers;
+      const [draft] = draftsOf([{ ...row, provider, endpoint }]).providers;
       if (draft === undefined || !("endpoint" in draft)) {
         return panic("The provider has no address");
       }
@@ -2043,6 +2067,9 @@ describe("two admins editing one provider", () => {
         true,
       );
       expect(asksForKey({ ...moved, endpoint: draft.endpoint })).toBe(false);
+      expect(asksForKey({ ...draft, endpoint: `${draft.endpoint}/` })).toBe(
+        false,
+      );
     }
     return undefined;
   });
@@ -2168,13 +2195,170 @@ describe("two admins editing one provider", () => {
         const removes =
           !replaced &&
           base.providers.some((draft) => asksKeyRemoval(draft, mine));
-        expect(saved?.key).toBe(removes ? undefined : stored.key);
+        const theirsKept = removes ? undefined : stored.key;
         // A stored key is never saved for another address than its own.
-        expect(hasUsableProviderDrafts(providers)).toBe(
-          saved?.key === undefined || saved.endpoint === stored.endpoint,
-        );
+        const awaited =
+          theirsKept !== undefined && saved?.endpoint !== stored.endpoint;
+        expect(hasUsableProviderDrafts(providers)).toBe(!awaited);
+        expect(saved?.key).toBe(awaited ? "awaited-key" : theirsKept);
       }),
     );
+  });
+});
+
+describe("an OpenAI-compatible server's key across edits and saves", () => {
+  const ADDRESS = {
+    first: "https://first.example.com/v1",
+    firstWithSlash: "https://first.example.com/v1/",
+    second: "https://second.example.com/v1",
+  } as const;
+  const MODEL = {
+    id: "local",
+    toolCalling: "supported",
+    replyStart: "answer",
+    contextWindowTokens: 32_000,
+  } as const;
+  type StoredServer = { key: string | undefined; address: string };
+  type Row = OpenAICompatibleProviderDraft;
+  const withoutSlash = (address: string) => address.replace(/\/$/u, "");
+  const rowsOf = (stored: StoredServer | undefined): Row[] =>
+    stored === undefined
+      ? []
+      : providerDraftsFromStoredProviders([
+          {
+            provider: "openai_compatible",
+            ...(stored.key === undefined
+              ? {}
+              : { apiKeyMasked: "****", apiKeyId: stored.key }),
+            endpoint: stored.address,
+            openAICompatibleModels: { status: "validated", models: [MODEL] },
+          },
+        ]).flatMap((row) =>
+          row.provider === "openai_compatible" ? [row] : [],
+        );
+
+  /** What the row tells the member about its key. */
+  const shownKey = (row: Row, stored: StoredServer | undefined) => {
+    if (row.apiKey.trim().length > 0) {
+      return row.apiKey.trim();
+    }
+    return asksForKey(row) ? undefined : stored?.key;
+  };
+
+  type RowAction =
+    "remove" | "add" | "type" | "clear" | "replace" | "cancel" | "noKey";
+  const edits: Record<RowAction, (rows: Row[], key: string) => Row[]> = {
+    remove: () => [],
+    add: (rows) =>
+      rows.length > 0
+        ? rows
+        : [
+            {
+              ...createProviderCredentialDraft("openai_compatible"),
+              endpoint: ADDRESS.first,
+              models: [MODEL],
+            },
+          ],
+    // As typing into the key field does, a blank value included.
+    type: (rows, key) =>
+      rows.map((row) =>
+        asksForKey(row)
+          ? { ...row, apiKey: key, replacingKey: true, keyEntry: undefined }
+          : row,
+      ),
+    clear: (rows) =>
+      rows.map((row) =>
+        asksForKey(row) && row.apiKey.length > 0
+          ? { ...row, apiKey: "", replacingKey: true, keyEntry: undefined }
+          : row,
+      ),
+    replace: (rows) =>
+      rows.map((row) =>
+        asksForKey(row) ? row : { ...row, replacingKey: true },
+      ),
+    cancel: (rows) =>
+      rows.map((row) => (canKeepSavedKey(row) ? withSavedKey(row) : row)),
+    noKey: (rows) =>
+      rows.map((row) => (needsKeyRetyped(row) ? withoutKey(row) : row)),
+  };
+
+  /** Runs a save if the form offers one, and answers with what is stored. */
+  const save = (rows: Row[], stored: StoredServer | undefined) => {
+    const [row] = rows;
+    if (row === undefined) {
+      return undefined;
+    }
+    const shown = shownKey(row, stored);
+    const [sent] = serializeProviderDrafts(rows);
+    if (sent?.provider !== "openai_compatible") {
+      return panic("The server's row was not sent");
+    }
+    const address = withoutSlash(sent.endpoint ?? "");
+    const key = sent.apiKey === null ? undefined : (sent.apiKey ?? stored?.key);
+    // The server takes no kept key for an address it was not entered for.
+    expect(
+      sent.apiKey === undefined &&
+        stored?.key !== undefined &&
+        address !== stored.address,
+    ).toBe(false);
+    expect(key).toBe(shown);
+    return { key, address };
+  };
+
+  test("a server's row shows what a save does with its key, and none blocks a save for good", () => {
+    const step = fc.oneof(
+      fc.record({ type: fc.constantFrom(...keysOf(edits)) }),
+      fc.record({
+        type: fc.constant("move" as const),
+        address: fc.constantFrom(...Object.values(ADDRESS)),
+      }),
+      fc.constant({ type: "save" as const }),
+    );
+    assertProperty(
+      "a server's row shows what a save does with its key, and none blocks a save for good",
+      fc.property(fc.array(step, { maxLength: 14 }), (steps) => {
+        let stored: StoredServer | undefined;
+        let rows: Row[] = [];
+        for (const [index, taken] of steps.entries()) {
+          if (taken.type === "move") {
+            rows = rows.map((row) => ({ ...row, endpoint: taken.address }));
+          } else if (taken.type !== "save") {
+            rows = edits[taken.type](rows, `key-${index}`);
+          }
+          for (const row of rows) {
+            const [saved] = rowsOf(stored);
+            // No change to save means the row shows what is stored.
+            if (!hasProviderCredentialChanges({ draft: row, stored: saved })) {
+              expect(shownKey(row, stored)).toBe(stored?.key);
+            }
+            // Only the key of a new address is waited for, and it can be none.
+            if (!hasUsableProviderDrafts([row])) {
+              expect(needsKeyRetyped(row)).toBe(true);
+              expect(withoutSlash(row.endpoint)).not.toBe(stored?.address);
+              expect(save([withoutKey(row)], stored)?.key).toBeUndefined();
+            }
+          }
+          if (
+            taken.type === "save" &&
+            (rows.length === 0 || hasUsableProviderDrafts(rows))
+          ) {
+            stored = save(rows, stored);
+            rows = rowsOf(stored);
+          }
+        }
+      }),
+    );
+  });
+
+  test("a server added again without a key replaces the stored one's key", () => {
+    const stored = { key: "first-key", address: ADDRESS.first };
+    for (const address of Object.values(ADDRESS)) {
+      const rows = edits
+        .add([], "")
+        .map((row) => ({ ...row, endpoint: address }));
+      expect(serializeProviderDrafts(rows)).toMatchObject([{ apiKey: null }]);
+      expect(save(rows, stored)?.key).toBeUndefined();
+    }
   });
 });
 

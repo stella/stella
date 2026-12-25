@@ -17,8 +17,11 @@ const { useState } = await import("react");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { createProviderCredentialDraft } =
-  await import("@/components/ai-config-role-models.logic");
+const {
+  createProviderCredentialDraft,
+  hasUsableProviderDrafts,
+  serializeProviderDrafts,
+} = await import("@/components/ai-config-role-models.logic");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AIProviderRows } = await import("./ai-provider-rows");
 const labels = messages.organization.aiConfig;
@@ -617,6 +620,28 @@ describe("OpenAI-compatible server row", () => {
     enterKey("sk-local-2");
     expect(screen.queryByText(oac.keyRemovedOnSave)).toBeNull();
     expect(serverDraftOf(changes.at(-1)?.at(0))?.apiKey).toBe("sk-local-2");
+  });
+
+  test("a server moved to a new address can be told to take no key", () => {
+    const { changes } = mount({
+      initial: [storedServer({ apiKeyMasked: "sk-l****9f2c" })],
+    });
+    const field = () => screen.getByLabelText(labels.apiKey);
+    fireEvent.change(screen.getByLabelText(labels.baseUrl), {
+      target: { value: "https://keyless.internal.test/v1" },
+    });
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(oac.keyOptional)).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.remove }),
+    );
+    expect(field().getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.getByText(oac.keyRemovedOnSave)).toBeDefined();
+    const [draft] = changes.at(-1) ?? [];
+    expect(draft && hasUsableProviderDrafts([draft])).toBe(true);
+    expect(draft && serializeProviderDrafts([draft])).toMatchObject([
+      { apiKey: null, endpoint: "https://keyless.internal.test/v1" },
+    ]);
   });
 
   test("a server whose address is no longer allowed says so", () => {

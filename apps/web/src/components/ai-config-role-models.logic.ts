@@ -36,6 +36,10 @@ import type {
   OpenAICompatibleReplyStart,
   OpenAICompatibleToolCalling,
 } from "@stll/ai-catalog/deployment-capabilities";
+import {
+  azureFoundryEndpoint,
+  openAICompatibleEndpoint,
+} from "@stll/api-contract/organization-ai-endpoint";
 
 import type { TranslationKey } from "@/i18n/types";
 import { keysOf } from "@/lib/arrays";
@@ -360,30 +364,59 @@ const openAICompatibleModelKey = ({
   `${id}:${toolCalling}:${replyStart}:${String(contextWindowTokens)}`;
 
 /**
- * Whether saving an OpenAI-compatible row removes its stored key: the admin
- * chose to replace the key and left the field empty.
+ * What a save does with a row's key. `awaited` and `missing` cannot be saved:
+ * the first waits for the key of the address the row shows, or for the word
+ * that it takes none; the second for a key its provider cannot do without.
  */
-export const removesStoredKey = (
-  draft: OpenAICompatibleProviderDraft,
-): boolean =>
-  draft.keyEntry !== "retype" &&
-  draft.replacingKey &&
-  draft.apiKeyMasked !== undefined &&
-  draft.apiKey.trim().length === 0;
+export type ProviderKeyIntent =
+  | { type: "keep" }
+  | { type: "store"; apiKey: string }
+  | { type: "none" }
+  | { type: "awaited" }
+  | { type: "missing" };
+
+export const providerKeyIntent = (
+  draft: ProviderCredentialDraft,
+): ProviderKeyIntent => {
+  const apiKey = draft.apiKey.trim();
+  if (apiKey.length > 0) {
+    return { type: "store", apiKey };
+  }
+  if (draft.keyEntry === "retype") {
+    return { type: "awaited" };
+  }
+  if (draft.apiKeyMasked !== undefined && !draft.replacingKey) {
+    return { type: showsSavedAddress(draft) ? "keep" : "awaited" };
+  }
+  return { type: draft.provider === "openai_compatible" ? "none" : "missing" };
+};
+
+const hasKey = (draft: ProviderCredentialDraft): boolean => {
+  const { type } = providerKeyIntent(draft);
+  return type === "keep" || type === "store";
+};
+
+/** Whether a save of the row removes the saved key it shows. */
+export const removesStoredKey = (draft: ProviderCredentialDraft): boolean =>
+  draft.apiKeyMasked !== undefined && providerKeyIntent(draft).type === "none";
 
 /** Whether a row waits for the key of the address it shows. */
 export const needsKeyRetyped = (draft: ProviderCredentialDraft): boolean =>
-  draft.apiKey.trim().length === 0 &&
-  (draft.keyEntry === "retype" ||
-    (!draft.replacingKey &&
-      draft.apiKeyMasked !== undefined &&
-      !showsSavedAddress(draft)));
+  providerKeyIntent(draft).type === "awaited";
 
 /** Whether a row shows a field for a key instead of its saved one. */
 export const asksForKey = (draft: ProviderCredentialDraft): boolean =>
-  draft.replacingKey ||
-  draft.apiKeyMasked === undefined ||
-  needsKeyRetyped(draft);
+  providerKeyIntent(draft).type !== "keep";
+
+/** The row without a key, for a server that takes none. */
+export const withoutKey = (
+  draft: OpenAICompatibleProviderDraft,
+): OpenAICompatibleProviderDraft => ({
+  ...draft,
+  apiKey: "",
+  replacingKey: true,
+  keyEntry: undefined,
+});
 
 /**
  * Whether a row that asks for a key can go back to its saved one: only where
@@ -413,7 +446,7 @@ export const isProviderDraftReadyToCheck = (
 ): boolean =>
   draft.provider === "openai_compatible"
     ? isOpenAICompatibleDraftComplete(draft)
-    : draft.apiKey.trim().length > 0 || !asksForKey(draft);
+    : hasKey(draft);
 
 /**
  * Whether a draft stands for a provider the organization has saved. An
@@ -427,11 +460,32 @@ export const isStoredProviderDraft = (
     ? draft.savedModels !== "unsaved"
     : draft.apiKeyMasked !== undefined;
 
+const ENDPOINT_OF_PROVIDER = {
+  azure_foundry: azureFoundryEndpoint,
+  openai_compatible: openAICompatibleEndpoint,
+} as const;
+
+type AddressedDraft = Extract<ProviderCredentialDraft, { endpoint: string }>;
+
+/** An address as the server stores it, or as typed while it is none. */
+const normalizedAddress = (
+  provider: AddressedDraft["provider"],
+  endpoint: string,
+): string => {
+  const typed = endpoint.trim();
+  const url = URL.parse(typed);
+  const normalized = url === null ? null : ENDPOINT_OF_PROVIDER[provider](url);
+  return normalized?.ok === true ? normalized.baseURL : typed;
+};
+
 const addressOf = (draft: ProviderCredentialDraft): string =>
-  "endpoint" in draft ? draft.endpoint.trim() : "";
+  "endpoint" in draft ? normalizedAddress(draft.provider, draft.endpoint) : "";
 
 const showsSavedAddress = (draft: ProviderCredentialDraft): boolean =>
-  !("endpoint" in draft) || addressOf(draft) === draft.savedEndpoint;
+  !("endpoint" in draft) ||
+  (draft.savedEndpoint !== undefined &&
+    addressOf(draft) ===
+      normalizedAddress(draft.provider, draft.savedEndpoint));
 
 type ProviderCredentialChangesOptions = {
   draft: ProviderCredentialDraft;
@@ -441,13 +495,7 @@ type ProviderCredentialChangesOptions = {
 export const hasUsableOpenAIKey = (
   providers: readonly ProviderCredentialDraft[],
 ): boolean =>
-  providers.some(
-    (draft) =>
-      draft.provider === "openai" &&
-      (draft.replacingKey || !draft.apiKeyMasked
-        ? !!draft.apiKey.trim()
-        : true),
-  );
+  providers.some((draft) => draft.provider === "openai" && hasKey(draft));
 
 const normalizeWorkspaceId = (value: string | undefined) =>
   value?.trim() || undefined;
@@ -460,7 +508,7 @@ const haveProviderSettingsChanged = ({
     const saved = stored?.provider === "azure_foundry" ? stored : undefined;
     return (
       saved === undefined ||
-      draft.endpoint.trim() !== saved.endpoint ||
+      addressOf(draft) !== addressOf(saved) ||
       draft.deployments.map(deploymentKey).join("\n") !==
         saved.deployments.map(deploymentKey).join("\n")
     );
@@ -469,8 +517,9 @@ const haveProviderSettingsChanged = ({
     const saved = stored?.provider === "openai_compatible" ? stored : undefined;
     return (
       saved === undefined ||
-      removesStoredKey(draft) ||
-      draft.endpoint.trim() !== saved.endpoint ||
+      (providerKeyIntent(draft).type === "none" &&
+        saved.apiKeyMasked !== undefined) ||
+      addressOf(draft) !== addressOf(saved) ||
       draft.models.map(openAICompatibleModelKey).join("\n") !==
         saved.models.map(openAICompatibleModelKey).join("\n")
     );
@@ -1225,14 +1274,11 @@ const mergeProviderRow = ({
   stored,
 }: ProviderRowVersions<ProviderCredentialDraft>): ProviderCredentialDraft => {
   const key = mergeKey({ base, edit, stored });
-  const endpoint = <Row extends { endpoint: string }>(
+  const endpoint = <Row extends AddressedDraft>(
     before: Row,
     after: Row,
     now: Row,
-  ) =>
-    after.endpoint.trim() === before.endpoint.trim()
-      ? now.endpoint
-      : after.endpoint;
+  ) => (addressOf(after) === addressOf(before) ? now.endpoint : after.endpoint);
   switch (edit.provider) {
     case "azure_foundry": {
       if (
@@ -1617,15 +1663,24 @@ export const getProviderValues = (
   providers: readonly ProviderCredentialDraft[],
 ): ProviderValue[] => providers.map((providerDraft) => providerDraft.provider);
 
-/** The key change an OpenAI-compatible row saves: a new key, removal, or none. */
-const openAICompatibleKeyChange = (
-  draft: OpenAICompatibleProviderDraft,
-): { apiKey?: string | null } => {
-  const apiKey = draft.apiKey.trim();
-  if (apiKey) {
-    return { apiKey };
+/** The key a save sends: absent keeps the stored one. */
+const serializeKey = (draft: ProviderCredentialDraft): { apiKey?: string } => {
+  const intent = providerKeyIntent(draft);
+  switch (intent.type) {
+    case "keep":
+      return {};
+    case "store":
+      return { apiKey: intent.apiKey };
+    case "none":
+    case "awaited":
+    case "missing":
+      // Saving is offered only once every row's key is settled
+      // (`hasUsableProviderDrafts`).
+      return panic("A provider was serialized without its key");
+    default:
+      intent satisfies never;
+      return panic("Unhandled provider key intent");
   }
-  return removesStoredKey(draft) ? { apiKey: null } : {};
 };
 
 export const serializeOpenAICompatibleModel = ({
@@ -1645,13 +1700,13 @@ export const serializeOpenAICompatibleModel = ({
 const serializeProviderDraft = (
   providerDraft: ProviderCredentialDraft,
 ): SerializedProviderConfig => {
-  const apiKey = providerDraft.apiKey.trim();
-  const replacementKey = apiKey ? { apiKey } : {};
   if (providerDraft.provider === "openai_compatible") {
     const endpoint = providerDraft.endpoint.trim();
     return {
       provider: providerDraft.provider,
-      ...openAICompatibleKeyChange(providerDraft),
+      ...(providerKeyIntent(providerDraft).type === "none"
+        ? { apiKey: null }
+        : serializeKey(providerDraft)),
       ...(endpoint ? { endpoint } : {}),
       ...(providerDraft.models.length > 0
         ? { models: providerDraft.models.map(serializeOpenAICompatibleModel) }
@@ -1662,7 +1717,7 @@ const serializeProviderDraft = (
     const endpoint = providerDraft.endpoint.trim();
     return {
       provider: providerDraft.provider,
-      ...replacementKey,
+      ...serializeKey(providerDraft),
       ...(endpoint ? { endpoint } : {}),
       ...(providerDraft.deployments.length > 0
         ? {
@@ -1677,7 +1732,7 @@ const serializeProviderDraft = (
   }
   return {
     provider: providerDraft.provider,
-    ...replacementKey,
+    ...serializeKey(providerDraft),
     ...(providerDraft.provider === "anthropic" &&
     providerDraft.anthropicWorkspaceId !== undefined
       ? { anthropicWorkspaceId: providerDraft.anthropicWorkspaceId.trim() }
@@ -1724,7 +1779,7 @@ export const hasUsableProviderDrafts = (
       }
       continue;
     }
-    if (asksForKey(providerDraft) && !providerDraft.apiKey.trim()) {
+    if (!hasKey(providerDraft)) {
       return false;
     }
     if (

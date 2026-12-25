@@ -481,6 +481,87 @@ const storedDrafts = (
   };
 };
 
+type UseDialogDraftsOptions = {
+  config: OrganizationAIConfig | undefined;
+  open: boolean;
+};
+
+/** What the dialog edits, and the stored configuration it started from. */
+const useDialogDrafts = ({ config, open }: UseDialogDraftsOptions) => {
+  const [providers, setProviders] = useState<ProviderCredentialDraft[]>(
+    DEFAULT_PROVIDER_DRAFTS,
+  );
+  const [roleModels, setRoleModels] = useState<RoleModelOverrides>({});
+
+  // What the drafts above started from; a save names it.
+  const [base, setBase] = useState<StoredDrafts>(BLANK_DRAFTS);
+  const [baseSource, setBaseSource] = useState<"blank" | "read">("blank");
+
+  const isDirty =
+    JSON.stringify(providers) !== JSON.stringify(base.providers) ||
+    !haveSameRoleModelSelections({
+      current: roleModels,
+      baseline: base.roleModels,
+    });
+
+  const rebaseOnto = (latest: OrganizationAIConfig) => {
+    const stored = storedDrafts(latest);
+    const rebased = rebaseAIConfigDrafts({
+      base,
+      current: { providers, roleModels },
+      // The blank row of an organization without a provider is not stored.
+      stored: latest.configured ? stored : { ...stored, providers: [] },
+    });
+    setBase(stored);
+    setProviders(
+      rebased.providers.length > 0
+        ? rebased.providers
+        : DEFAULT_PROVIDER_DRAFTS,
+    );
+    setRoleModels(rebased.roleModels);
+  };
+
+  // Re-syncs the drafts from `config` when the dialog opens, or when
+  // `configured` flips while it is open and nothing is entered. Later
+  // `config` refetches are ignored, so edits survive. The previous key is
+  // compared during render rather than in an effect; the inequality guard
+  // keeps the render-time setState calls loop-safe. A key-based remount cannot
+  // replace this: the dialog is rendered in more than one place, and
+  // remounting would also reset the mutation and suspend the config query.
+  const syncKey = `${String(open)}:${String(config?.configured)}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (prevSyncKey !== syncKey) {
+    setPrevSyncKey(syncKey);
+    setWasOpen(open);
+
+    if (open && !(wasOpen && isDirty)) {
+      const stored = storedDrafts(config);
+      setBase(stored);
+      setProviders(stored.providers);
+      setRoleModels(stored.roleModels);
+      setBaseSource(config === undefined ? "blank" : "read");
+    } else if (open && baseSource === "blank" && config !== undefined) {
+      // Entered before the first read: what it answers is the start of these
+      // edits, not a change made since.
+      setBaseSource("read");
+      if (config.configured) {
+        rebaseOnto(config);
+      }
+    }
+  }
+
+  return {
+    base,
+    isDirty,
+    providers,
+    rebaseOnto,
+    roleModels,
+    setProviders,
+    setRoleModels,
+  };
+};
+
 type AiConfigDisabledReasonOptions = {
   configStatus: "pending" | "error" | "success";
   defaultsStatus: "pending" | "error" | "empty" | "items";
@@ -537,59 +618,15 @@ export const AIKeyRequiredDialog = ({
       ? configRefusalMessageKey(configView.error)
       : null;
   const config = configView.type === "items" ? configView.items : undefined;
-  const [providers, setProviders] = useState<ProviderCredentialDraft[]>(
-    DEFAULT_PROVIDER_DRAFTS,
-  );
-  const [roleModels, setRoleModels] = useState<RoleModelOverrides>({});
-
-  // What the drafts above started from; a save names it.
-  const [base, setBase] = useState<StoredDrafts>(BLANK_DRAFTS);
-
-  const isDirty =
-    JSON.stringify(providers) !== JSON.stringify(base.providers) ||
-    !haveSameRoleModelSelections({
-      current: roleModels,
-      baseline: base.roleModels,
-    });
-
-  // Re-syncs the drafts from `config` when the dialog opens, or when
-  // `configured` flips while it is open and nothing is entered. Later
-  // `config` refetches are ignored, so edits survive. The previous key is
-  // compared during render rather than in an effect; the inequality guard
-  // keeps the render-time setState calls loop-safe. A key-based remount cannot
-  // replace this: the dialog is rendered in more than one place, and
-  // remounting would also reset the mutation and suspend the config query.
-  const syncKey = `${String(open)}:${String(config?.configured)}`;
-  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
-  const [wasOpen, setWasOpen] = useState(open);
-  if (prevSyncKey !== syncKey) {
-    setPrevSyncKey(syncKey);
-    setWasOpen(open);
-
-    if (open && !(wasOpen && isDirty)) {
-      const stored = storedDrafts(config);
-      setBase(stored);
-      setProviders(stored.providers);
-      setRoleModels(stored.roleModels);
-    }
-  }
-
-  const rebaseOnto = (latest: OrganizationAIConfig) => {
-    const stored = storedDrafts(latest);
-    const rebased = rebaseAIConfigDrafts({
-      base,
-      current: { providers, roleModels },
-      // The blank row of an organization without a provider is not stored.
-      stored: latest.configured ? stored : { ...stored, providers: [] },
-    });
-    setBase(stored);
-    setProviders(
-      rebased.providers.length > 0
-        ? rebased.providers
-        : DEFAULT_PROVIDER_DRAFTS,
-    );
-    setRoleModels(rebased.roleModels);
-  };
+  const {
+    base,
+    isDirty,
+    providers,
+    rebaseOnto,
+    roleModels,
+    setProviders,
+    setRoleModels,
+  } = useDialogDrafts({ config, open });
 
   const updateProviders = (nextProviders: ProviderCredentialDraft[]) => {
     setProviders(nextProviders);

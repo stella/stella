@@ -31,6 +31,8 @@ const AZURE_ENDPOINT = "https://fixture.openai.azure.com/openai";
 let configStatus = 200;
 let availabilityStatus = 200;
 let availabilityHold: Promise<void> | null = null;
+/** Holds the reads of the configuration back until it resolves. */
+let configHold: Promise<void> | null = null;
 let instanceProvisioned = false;
 let computer: OrganizationAIAvailability["computer"] = { status: "none" };
 let answersAsBeforeComputers = false;
@@ -154,8 +156,16 @@ globalThis.fetch = Object.assign(
         }
         orgConfigured = true;
         storedProviders = providers.map(({ provider }) => provider);
-      } else if (configStatus !== 200) {
-        return Response.json({ error: "Forbidden" }, { status: configStatus });
+      } else {
+        if (configHold !== null) {
+          await configHold;
+        }
+        if (configStatus !== 200) {
+          return Response.json(
+            { error: "Forbidden" },
+            { status: configStatus },
+          );
+        }
       }
       if (orgConfigured) {
         return Response.json({
@@ -250,6 +260,7 @@ afterEach(() => {
   providerConfiguration = "allowed";
   availabilityStatus = 200;
   availabilityHold = null;
+  configHold = null;
   instanceProvisioned = false;
   unavailableReason = "provider_not_configured";
   computer = { status: "none" };
@@ -1094,6 +1105,44 @@ test("an Azure key is asked for beside the address it goes to, and the saved one
   );
   expect(dialog.queryByLabelText(aiConfig.newApiKey)).toBeNull();
   expect(dialog.getByText(/azure_foundry\*+tial/u)).toBeDefined();
+  queryClient.clear();
+});
+
+test("a key typed before the configuration was read is saved over it without a word of a change", async () => {
+  configStatus = 200;
+  let answer = () => {};
+  configHold = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const { aiConfig } = messages.organization;
+  fireEvent.change(await dialog.findByLabelText(aiConfig.apiKey), {
+    target: { value: "example-credential" },
+  });
+  orgConfigured = true;
+  storedProviders = ["openai"];
+  await act(async () => {
+    answer();
+    await configHold;
+  });
+  expect(await dialog.findByText(/openai\*+tial/u)).toBeDefined();
+  const save = dialog.getByRole("button", { name: aiConfig.configure });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(submissions).toEqual([
+    expect.objectContaining({
+      revision: "openai",
+      providers: [
+        { provider: "openai", region: "global" },
+        { provider: "google", region: "global", apiKey: "example-credential" },
+      ],
+    }),
+  ]);
   queryClient.clear();
 });
 
