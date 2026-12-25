@@ -32,6 +32,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/api/db/dedicated-connection-timeouts",
   "@/api/db/corpus-schema-lane",
   "@/api/db/currency-exponents",
+  "@/api/db/database-password",
   "@/api/db/database-relations",
   "@/api/db/entity-feature-coverage",
   "@/api/db/entity-feature-gate-metadata",
