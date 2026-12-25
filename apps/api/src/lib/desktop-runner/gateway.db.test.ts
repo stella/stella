@@ -6453,6 +6453,7 @@ describe("chat turns on a computer", () => {
         chatTurnId: turnOf(chatThreadId),
         messages: [{ role: "user", content: "Summarize" }],
         instructions: "You are stella.",
+        historyTrimmed: false,
         resume: undefined,
         abortSignal: new AbortController().signal,
         handOverSignal: new AbortController().signal,
