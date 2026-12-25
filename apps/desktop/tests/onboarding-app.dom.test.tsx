@@ -280,11 +280,14 @@ test("the opening leads to the first step by itself, and nothing leads back to i
     { next: CONNECT },
   );
   const sentence = view.getByRole("heading", { name: BRAND_CLAIM.en });
+  expect(sentence.closest("[inert]")).toBeNull();
 
   // The end of the opening's own animation moves the tour on.
   fireEvent.animationEnd(sentence, { animationName: "opening-whole-length" });
   await view.findByRole("heading", { name: onboarding.connectTitle });
 
+  // It lies over the step until it has slid away, so it must let go of it.
+  expect(sentence.closest("[inert]")).not.toBeNull();
   expect(asked).toEqual([
     {
       args: { from: "welcome", input: "continue" },
