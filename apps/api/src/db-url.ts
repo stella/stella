@@ -131,6 +131,26 @@ export const resolveDatabaseUrl = (
   return `postgres://${auth}@${DB_HOST}:${DB_PORT}/${name}?sslmode=${sslmode}`;
 };
 
+/**
+ * The secret that holds the present password of the process's own database
+ * login, or undefined when the password in the URL is the only one.
+ */
+export const resolveDatabasePasswordSecret = (
+  env: NodeJS.ProcessEnv = process.env,
+) => {
+  const secretArn = env["DB_PASSWORD_SECRET_ARN"]?.trim();
+  if (secretArn === undefined || secretArn === "") {
+    return undefined;
+  }
+  const url = resolveDatabaseUrl(env);
+  if (url === undefined) {
+    return panic(
+      "DB_PASSWORD_SECRET_ARN needs DATABASE_URL or the DB_* components",
+    );
+  }
+  return { secretArn, url };
+};
+
 /** Resolve the RDS instance selected by the deployed maintenance task. */
 export const resolveMaintenanceDatabase = (
   env: NodeJS.ProcessEnv = process.env,
