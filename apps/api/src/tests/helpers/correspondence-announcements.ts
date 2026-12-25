@@ -1,3 +1,4 @@
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 
 import { startSse, stopSse } from "@/api/lib/sse";
@@ -22,7 +23,8 @@ export const recordCorrespondenceAnnouncements = () => {
         const payload = parseRedisPayload(raw);
         if (
           payload?.scope === "workspace" &&
-          payload.event.type === REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED
+          payload.event.type === REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED &&
+          payload.event.resourceType === RESOURCE_TYPE.CORRESPONDENCE
         ) {
           matters.push(payload.id);
         }

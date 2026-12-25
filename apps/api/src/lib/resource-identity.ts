@@ -155,8 +155,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   conflictCheck: { type: "non_resource", reason: "workflow" },
   conflictCheckMatter: { type: "non_resource", reason: "association" },
   contact: { type: "resource", resourceType: RESOURCE_TYPE.CONTACT },
-  // Correspondence is matter-scoped; it has no portable ResourceRef kind.
-  correspondence: { type: "non_resource", reason: "subresource" },
+  correspondence: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.CORRESPONDENCE,
+  },
   correspondenceFiler: { type: "non_resource", reason: "association" },
   correspondenceAttachment: { type: "non_resource", reason: "association" },
   matterInboundAddress: { type: "non_resource", reason: "credential" },

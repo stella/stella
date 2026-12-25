@@ -4,6 +4,7 @@ import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { CorrespondenceActorDisplay } from "@stll/api-contract/correspondence";
 
 import {
@@ -30,6 +31,7 @@ import { reassignActiveTaskAssignmentsAndDropMemberships } from "@/api/lib/accou
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveInboundSender } from "@/api/lib/email/inbound/sender";
+import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -58,6 +60,7 @@ const otherActorDisplay = {
 
 let testDb: TestDatabase;
 let ids: TestIds;
+let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
 const migrationStatements = readFileSync(
   new URL(
     "../../../../drizzle/20260928090000_correspondence_core/migration.sql",
@@ -88,6 +91,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
+  announcements = recordCorrespondenceAnnouncements();
   await testDb.execute(
     sql`ALTER TABLE correspondence FORCE ROW LEVEL SECURITY`,
   );
@@ -104,7 +108,10 @@ beforeAll(async () => {
     sql`ALTER TABLE correspondence_allowed_sender_matters FORCE ROW LEVEL SECURITY`,
   );
 });
-afterAll(releaseRlsFixture);
+afterAll(async () => {
+  announcements.stop();
+  await releaseRlsFixture();
+});
 
 const record = (
   scope: Pick<
@@ -1011,6 +1018,8 @@ describe("correspondence offboarding", () => {
             approvedByDisplay: otherActorDisplay,
           });
 
+          await announcements.take();
+          const announcedByRemoval: string[] = [];
           switch (scope) {
             case "matter": {
               const safeDb = asTestRaw<SafeDb>(
@@ -1036,7 +1045,14 @@ describe("correspondence offboarding", () => {
                   }),
                   dependencies: {
                     broadcastSessionEvent: () => undefined,
-                    broadcastWorkspaceResourceSetUpdated: () => undefined,
+                    broadcastWorkspaceResourceSetUpdated: (
+                      workspaceId,
+                      resourceType,
+                    ) => {
+                      if (resourceType === RESOURCE_TYPE.CORRESPONDENCE) {
+                        announcedByRemoval.push(workspaceId);
+                      }
+                    },
                     closeSessionConnections: () => undefined,
                     revokeWorkspaceSseAccess: async () => undefined,
                   },
@@ -1062,6 +1078,15 @@ describe("correspondence offboarding", () => {
               });
               break;
           }
+          // Each matter whose list lost an assignee hears of it once.
+          const announced = {
+            matter: [ids.wsA2],
+            organization: [ids.wsA1, ids.wsA2],
+            account: [ids.wsA1, ids.wsA2, ids.wsB1],
+          }[scope];
+          expect(
+            [...announcedByRemoval, ...(await announcements.take())].toSorted(),
+          ).toEqual(announced.toSorted());
 
           const rows = await tx
             .select({
