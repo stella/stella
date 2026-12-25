@@ -1,5 +1,3 @@
-// parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
-// parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 /**
  * Word's own hyphen codes, read once for every reader.
  *
@@ -30,7 +28,7 @@ import type {
   TableCell,
 } from "./document-ast.js";
 import type { DecisionSection, EmptyAst } from "./document-types.js";
-import type { Inline } from "./inline.js";
+import type { Inline, InlineTextGap } from "./inline.js";
 
 /** What Word's non-breaking hyphen reads as. */
 export const WORD_NON_BREAKING_HYPHEN = "\u2011";
@@ -69,7 +67,6 @@ const inlineWithWordHyphens = (inline: Inline): Inline => {
       return text === inline.text ? inline : { ...inline, text };
     }
     case "line-break":
-    case "gap":
       return inline;
     case "page-anchor": {
       const label = normalizeWordHyphens(inline.label);
@@ -105,7 +102,8 @@ const inlineWithWordHyphens = (inline: Inline): Inline => {
           };
     }
     default:
-      inline satisfies never;
+      // A decision marks no missing words; only a statute's text holds a gap.
+      inline satisfies InlineTextGap;
       return panic("Unhandled inline kind");
   }
 };
