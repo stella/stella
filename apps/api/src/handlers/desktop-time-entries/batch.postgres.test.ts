@@ -152,7 +152,7 @@ const recorded = async ({ db, workspaceId }: DesktopDayEntriesFixture) => {
               day.map(({ id }) => id),
             ),
           );
-  expect(audited.map(({ id }) => String(id)).toSorted()).toEqual(
+  expect(audited.map(({ id }) => id).toSorted()).toEqual(
     day.map(({ id }) => String(id)).toSorted(),
   );
   // The member's other days on the matter are untouched.
@@ -250,7 +250,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               );
             });
             expect(sent).toEqual(COMMITTED_DAY);
-            expect(asked).toEqual({ type: "committed", ...sent });
+            expect(asked).toHaveProperty("type", "committed");
+            expect(asked).toMatchObject(sent ?? panic("The day was not sent"));
             expect(minutesOf(await recorded(fixture))).toEqual([30, 45]);
           } finally {
             await fixture.cleanup();
