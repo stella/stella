@@ -879,6 +879,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-early-effect-read.fixture.tsx", [
     "no-early-effect-read/no-early-effect-read",
   ]),
+  fixtureRuleOverride("control-state-owner.fixture.ts", [
+    "control-state-owner/control-state-owner",
+  ]),
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
   ]),
@@ -2686,6 +2689,7 @@ const config = {
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
     "./.oxlint-plugins/no-early-effect-read.ts",
+    "./.oxlint-plugins/control-state-owner.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
     "./.oxlint-plugins/due-rows-in-laps.ts",
     "./.oxlint-plugins/stored-cursor-owner.ts",
@@ -5670,6 +5674,17 @@ const config = {
       ],
       rules: {
         "no-early-effect-read/no-early-effect-read": "error",
+      },
+    },
+    {
+      // Whether a control is off has two forms on the page and one owner in
+      // tests, apps/web/src/__fixtures__/disabled-control.ts.
+      files: [
+        "apps/web/src/**/*.test.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/control-state-owner.fixture.ts",
+      ],
+      rules: {
+        "control-state-owner/control-state-owner": "error",
       },
     },
     {
