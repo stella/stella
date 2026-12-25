@@ -240,7 +240,11 @@ const ClientInvoiceSelection = ({
             disabled={saving}
             id="client-invoice-period-start"
             value={periodStart}
-            onChange={(day) => !saving && setPeriodStart(day)}
+            onChange={(day) => {
+              if (!saving) {
+                setPeriodStart(day);
+              }
+            }}
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -252,7 +256,11 @@ const ClientInvoiceSelection = ({
             disabled={saving}
             id="client-invoice-period-end"
             value={periodEnd}
-            onChange={(day) => !saving && setPeriodEnd(day)}
+            onChange={(day) => {
+              if (!saving) {
+                setPeriodEnd(day);
+              }
+            }}
           />
         </div>
         {currency !== undefined && currencies.length > 1 && (

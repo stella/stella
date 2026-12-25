@@ -324,7 +324,7 @@ export const useWorkBeingSaved = <TWork,>(current: TWork) => {
 
 type PrefillReadProblemProps = {
   /** The read that failed, was cancelled or waits for a connection. */
-  query: Pick<UseQueryResult<unknown>, "error" | "fetchStatus" | "refetch">;
+  query: Pick<UseQueryResult, "error" | "fetchStatus" | "refetch">;
 };
 
 /** Says that the unbilled work could not be read. */
