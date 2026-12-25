@@ -27,6 +27,8 @@ import {
   matchesAnyChatThreadQueryKey,
   parseChatThreadQueryKey,
 } from "@/features/chat/chat-query-contract";
+import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
+import type { ChatSurfacePresence } from "@/features/chat/chat-surface-presence";
 import {
   chatThreadSharesOptions,
   isCoworkedChat,
@@ -804,6 +806,50 @@ const trackChatRuntimeRebuildChurn = (threadIdentity: string): void => {
   }
 };
 
+type DropSupersededEntriesArgs = {
+  data: ChatThreadFetched;
+  registryKey: string;
+  seed: ChatRuntimeSeedSignal;
+  threadIdentity: string;
+};
+
+/** Drop the thread's other entries, all idle, that `data` is newer than. */
+const dropSupersededEntries = ({
+  data,
+  registryKey,
+  seed,
+  threadIdentity,
+}: DropSupersededEntriesArgs): void => {
+  for (const [staleKey, entry] of chatRuntimeRegistry) {
+    if (
+      staleKey !== registryKey &&
+      entry.threadIdentity === threadIdentity &&
+      isNewerThreadRead({ data, entry, seed })
+    ) {
+      chatRuntimeRegistry.delete(staleKey);
+    }
+  }
+};
+
+type SendingContextOfArgs = {
+  context: ChatSurfaceContext;
+  existing: ChatRuntimeRegistryEntry | undefined;
+  presence: ChatSurfacePresence;
+};
+
+/**
+ * What the next send describes. A replaced document's editor stays mounted for
+ * a while and still renders its chat; the surface on the page keeps the send.
+ */
+const sendingContextOf = ({
+  context,
+  existing,
+  presence,
+}: SendingContextOfArgs): ChatSurfaceContext =>
+  presence === CHAT_SURFACE_PRESENCE.released && existing !== undefined
+    ? existing.surface.current
+    : context;
+
 export type AcquireChatRuntimeArgs = {
   activeOrganizationId: string;
   context: ChatSurfaceContext;
@@ -815,6 +861,8 @@ export type AcquireChatRuntimeArgs = {
    */
   data: ChatThreadFetched;
   key: ChatThreadKey;
+  /** A released surface shows the thread but never configures its next send. */
+  presence?: ChatSurfacePresence;
   queryClient: QueryClient;
 };
 
@@ -886,6 +934,7 @@ export const acquireChatRuntime = ({
   context,
   data: incoming,
   key,
+  presence = CHAT_SURFACE_PRESENCE.shown,
   queryClient,
 }: AcquireChatRuntimeArgs): ChatRuntime => {
   installChatRuntimeCleanup(queryClient);
@@ -900,6 +949,7 @@ export const acquireChatRuntime = ({
   const data = latestThreadRead(threadIdentity, queryClient, incoming);
   const seed = toChatRuntimeSeedSignal(data);
   const existing = chatRuntimeRegistry.get(registryKey);
+  const sendingContext = sendingContextOf({ context, existing, presence });
   const existingRefreshed =
     existing !== undefined &&
     isNewerThreadRead({ data, entry: existing, seed });
@@ -961,7 +1011,7 @@ export const acquireChatRuntime = ({
     // A handoff can keep the same runtime and transcript while the mounted
     // editor, file field and preferences change together for the next turn.
     advanceAcknowledgedSeed(existing, data);
-    existing.surface.current = context;
+    existing.surface.current = sendingContext;
     return existing.runtime;
   }
   // Priority 4: rebuild. Every entry for this thread is idle here (the
@@ -979,15 +1029,7 @@ export const acquireChatRuntime = ({
     0,
     ...threadRuntimes.map((replaced) => replaced.getSnapshot().turnsStarted),
   ]);
-  for (const [staleKey, entry] of chatRuntimeRegistry) {
-    if (
-      staleKey !== registryKey &&
-      entry.threadIdentity === threadIdentity &&
-      isNewerThreadRead({ data, entry, seed })
-    ) {
-      chatRuntimeRegistry.delete(staleKey);
-    }
-  }
+  dropSupersededEntries({ data, registryKey, seed, threadIdentity });
 
   const refreshPersistedThread = () => {
     detached(
@@ -1011,7 +1053,7 @@ export const acquireChatRuntime = ({
     activeOrganizationId,
     threadRef: key,
   });
-  const surface = { current: context };
+  const surface = { current: sendingContext };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,

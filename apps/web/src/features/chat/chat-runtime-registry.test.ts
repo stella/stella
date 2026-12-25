@@ -58,6 +58,8 @@ import {
   showReadChatMessages,
   showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
+import type { ChatSurfacePresence } from "@/features/chat/chat-surface-presence";
 import {
   commandRefusal,
   UNREAD_APPROVAL_CEILING,
@@ -129,12 +131,14 @@ describe("the runtime a surface shows now", () => {
     queryClient: QueryClient,
     data: ChatThreadFetched,
     surface: ChatSurfaceContext = context,
+    presence: ChatSurfacePresence = CHAT_SURFACE_PRESENCE.shown,
   ) =>
     acquireChatRuntime({
       activeOrganizationId,
       context: surface,
       data,
       key: threadRef,
+      presence,
       queryClient,
     });
 
@@ -546,6 +550,44 @@ describe("the runtime a surface shows now", () => {
     expect(next.docxEditRepresentation).toBeUndefined();
     queryClient.clear();
   });
+
+  test.each([
+    { read: "the same thread read", revision: undefined },
+    { read: "a newer thread read", revision: "after-the-edit" },
+  ])(
+    "a replaced document rendering last, on $read, leaves the next request to the one shown",
+    ({ revision }) => {
+      const queryClient = new QueryClient();
+      const data = buildThreadData();
+      const fileOf = (fieldId: string) => ({
+        entityId: toSafeId<"entity">("11111111-1111-4111-8111-111111111111"),
+        fileFieldId: toSafeId<"field">(fieldId),
+        fileName: "Agreement.docx",
+      });
+      const replaced = fileOf("11111111-1111-4111-8111-111111111112");
+      const shown = fileOf("11111111-1111-4111-8111-111111111113");
+      const replacedSurface = { ...context, getActiveFile: () => replaced };
+      acquireFor(queryClient, data, replacedSurface);
+      acquireFor(queryClient, data, {
+        ...context,
+        getActiveFile: () => shown,
+      });
+      const runtime = acquireFor(
+        queryClient,
+        revision === undefined
+          ? data
+          : buildThreadData({ threadRevision: revision }),
+        replacedSurface,
+        CHAT_SURFACE_PRESENCE.released,
+      );
+      const next = queuedChatSendOf(runtime, {
+        content: "Update the revised terms.",
+        id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d6"),
+      });
+      expect(next.activeFile).toEqual(shown);
+      queryClient.clear();
+    },
+  );
 
   const localTarget = {
     kind: "local",
