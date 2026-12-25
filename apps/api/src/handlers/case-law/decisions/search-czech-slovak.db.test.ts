@@ -497,13 +497,115 @@ describe.each(PATHS)("a search answered by $path", ({ search }) => {
       query: "ecli:sk:nssr:2022:4100000201.1",
       found: "slovakJudgment",
     },
+    { country: "CZE", query: "21Cdo 101/2023", found: "supremeJudgment" },
+    { country: "CZE", query: "21 Cdo 101 / 2023", found: "supremeJudgment" },
+    {
+      country: "CZE",
+      query: "sp. zn. 21 Cdo 101/2023",
+      found: "supremeJudgment",
+    },
+    {
+      country: "CZE",
+      query: "sp.zn. 21 Cdo 101/2023",
+      found: "supremeJudgment",
+    },
+    { country: "CZE", query: "I.ÚS 103/22", found: "constitutionalFinding" },
+    { country: "SVK", query: "4 Cdo 201/2022", found: "slovakJudgment" },
+    { country: "SVK", query: "4 Cdo/201/2022", found: "slovakJudgment" },
+    { country: "SVK", query: "sp. zn. 4Cdo/201/2022", found: "slovakJudgment" },
+    // Two decisions cite this docket; the entry names the one that carries it.
+    { country: "CZE", query: "29 Cdo 53/2018", found: "pledgeNamed" },
   ] as const)(
     "finds the one decision $query names",
     async ({ country, query, found }) => {
-      offerFromEngine(LIMITATION_CZ);
+      const scans = offerFromEngine(LIMITATION_CZ);
       const page = await pageOf(search, { country, query });
       expect(decisionNames(page.hits)).toEqual([found]);
+      // Named by its number: the page claims nothing about words in its text.
+      expect(page.hits).toMatchObject([{ matchedTerms: [], missingTerms: [] }]);
       expect(page.nextCursor).toBeNull();
+      expect(scans).toEqual([]);
+    },
+  );
+
+  test("shows every decision a shared docket names, the higher court first", async () => {
+    offerFromEngine(LIMITATION_CZ);
+    const request = { country: "CZE", query: "sp. zn. 8C 61/2019" } as const;
+    const found = async (narrowed: Partial<Request>) =>
+      decisionNames((await pageOf(search, { ...request, ...narrowed })).hits);
+    expect(await found({})).toEqual(["sharedRegional", "sharedDistrict"]);
+    expect(await found({ court: "Okresní soud v Kolíně" })).toEqual([
+      "sharedDistrict",
+    ]);
+    expect(await found({ dateTo: "2019-12-31" })).toEqual(["sharedRegional"]);
+    // By offset, and past the end nothing takes the answer's place.
+    expect(await found({ limit: 1 })).toEqual(["sharedRegional"]);
+    expect(await found({ limit: 1, offset: 1 })).toEqual(["sharedDistrict"]);
+    expect(await found({ limit: 1, offset: 2 })).toEqual([]);
+  });
+
+  test("puts the decision a docket names above the results for the words around it, on one page only", async () => {
+    offerFromEngine(["pledgeDistrict", "pledgeNamed", "pledgeRegional"]);
+    const request = {
+      country: "CZE",
+      query: "zástavní právo 29 Cdo 53/2018",
+    } as const;
+    expect(await pagesOf(search, request)).toEqual([
+      ["pledgeNamed", "pledgeRegional", "pledgeDistrict"],
+    ]);
+    // The named decision comes on top of a full first page of results.
+    expect(await pagesOf(search, { ...request, limit: 1 })).toEqual([
+      ["pledgeNamed", "pledgeRegional"],
+      ["pledgeDistrict"],
+    ]);
+    const second = await pageOf(search, { ...request, limit: 1, offset: 1 });
+    expect(decisionNames(second.hits)).toEqual(["pledgeDistrict"]);
+  });
+
+  test("shows a judgment in two languages once, named or named among words", async () => {
+    offerFromEngine(["translatedEnglish", "translatedCzech"]);
+    for (const query of ["29 Cdo 56/2018", "zástavní právo 29 Cdo 56/2018"]) {
+      const page = await pageOf(search, { country: "CZE", query });
+      expect(page.hits).toMatchObject([{ caseNumber: "29 Cdo 56/2018" }]);
+      expect(page.nextCursor).toBeNull();
+    }
+  });
+
+  test("finds the decision a docket names when no text holds the words around it", async () => {
+    offerFromEngine([]);
+    expect(
+      await pagesOf(search, {
+        country: "CZE",
+        query: "vydržení sp. zn. 21Cdo 101/2023",
+      }),
+    ).toEqual([["supremeJudgment"]]);
+  });
+
+  test.each([
+    { why: "that nobody holds", query: "29 Cdo 99/2018" },
+    {
+      why: "that nobody holds, among words",
+      query: "zástavní právo 29 Cdo 99/2018",
+    },
+    {
+      why: "whose decision is outside the filters",
+      query: "29 Cdo 53/2018",
+      dateFrom: "2019-01-01",
+    },
+  ])(
+    "searches the text for a docket $why",
+    async ({ why: _why, ...request }) => {
+      offerFromEngine(["pledgeDistrict", "pledgeRegional"]);
+      expect(
+        await pagesOf(search, { ...request, country: "CZE", limit: 1 }),
+      ).toEqual([["pledgeRegional"], ["pledgeDistrict"]]);
+      const past = await pageOf(search, {
+        ...request,
+        country: "CZE",
+        limit: 1,
+        offset: 1,
+      });
+      expect(decisionNames(past.hits)).toEqual(["pledgeDistrict"]);
     },
   );
 
@@ -609,26 +711,68 @@ describe.each(["relevance", "newest"] as const)(
   },
 );
 
-test.each([
-  { country: "CZE", query: "21Cdo 101/2023", found: "supremeJudgment" },
-  { country: "CZE", query: "21 Cdo 101 / 2023", found: "supremeJudgment" },
-  {
+describe("a docket two courts share, newest first", () => {
+  const request = {
     country: "CZE",
-    query: "sp. zn. 21 Cdo 101/2023",
-    found: "supremeJudgment",
-  },
-  { country: "CZE", query: "I.ÚS 103/22", found: "constitutionalFinding" },
-  { country: "SVK", query: "4 Cdo 201/2022", found: "slovakJudgment" },
-  { country: "SVK", query: "sp. zn. 4Cdo/201/2022", found: "slovakJudgment" },
-] as const)(
-  "the corpus index path reads $query as a docket and looks it up without asking the engine",
-  async ({ country, query, found }) => {
+    query: "8 C 61/2019",
+    sort: "newest",
+  } as const satisfies Request;
+
+  test("the corpus index: the higher court first all the same, paged by offset alone", async () => {
     const scans = offerFromEngine(LIMITATION_CZ);
-    const page = await pageOf(searchCorpusIndex, { country, query });
-    expect(decisionNames(page.hits)).toEqual([found]);
+    expect(await pagesOf(searchCorpusIndex, request)).toEqual([
+      ["sharedRegional", "sharedDistrict"],
+    ]);
+    const first = await pageOf(searchCorpusIndex, { ...request, limit: 1 });
+    expect(first.nextCursor).toBeNull();
+    expect(first.total).toEqual({ type: "exact", count: 2 });
     expect(scans).toEqual([]);
-  },
-);
+  });
+
+  test("Postgres: the newer decision first, paged by cursor as well", async () => {
+    expect(await pagesOf(searchPostgres, request)).toEqual([
+      ["sharedDistrict", "sharedRegional"],
+    ]);
+    expect(await pagesOf(searchPostgres, { ...request, limit: 1 })).toEqual([
+      ["sharedDistrict"],
+      ["sharedRegional"],
+    ]);
+  });
+});
+
+test("Postgres describes what a docket names, and with words around it what the words match", async () => {
+  const described = async (request: Omit<Request, "country">) => {
+    const page = await pageOf(searchPostgres, {
+      country: "CZE",
+      facets: ["court"],
+      ...request,
+    });
+    return {
+      shown: decisionNames(page.hits),
+      total: page.total,
+      courts: page.facets?.court
+        .flatMap(({ courts }) => courts)
+        .map(({ value, count }) => `${value}: ${String(count)}`),
+    };
+  };
+  const shared = {
+    total: { type: "exact" as const, count: 2 },
+    courts: ["Krajský soud v Brně: 1", "Okresní soud v Kolíně: 1"],
+  };
+  expect(await described({ query: "8 C 61/2019", limit: 1 })).toEqual({
+    shown: ["sharedRegional"],
+    ...shared,
+  });
+  expect(await described({ query: "8 C 61/2019", describeOnly: true })).toEqual(
+    { shown: [], ...shared },
+  );
+  // No text holds the word, so only the pin is shown and nothing is counted.
+  expect(await described({ query: "vydržení 29 Cdo 53/2018" })).toEqual({
+    shown: ["pledgeNamed"],
+    total: { type: "exact", count: 0 },
+    courts: [],
+  });
+});
 
 describe("Postgres itself matches the words", () => {
   test.each(["promlčení", "promlceni", "PROMLČENÍ", "Promlceni"])(

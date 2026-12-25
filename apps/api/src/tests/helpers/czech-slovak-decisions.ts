@@ -56,7 +56,12 @@ type Entry = {
   text: string;
   /** Its source stopped allowing the decision to be shown. */
   withheld?: true;
+  /** One version of a judgment published in several languages. */
+  version?: { language: string; group: string };
 };
+
+const languageOf = ({ country, version }: Entry): string =>
+  version?.language ?? (country === "CZE" ? "cs" : "sk");
 
 const LIMITATION_CZ = "Promlčení nároku nastalo uplynutím lhůty.";
 const LIMITATION_SK = "Premlčanie nároku nastalo uplynutím lehoty.";
@@ -227,6 +232,85 @@ const ENTRIES = {
     text: LEASE,
   },
 
+  // One docket number, filed at two courts. The higher court has the lower id
+  // and the older decision, so no other order passes for the courts' own.
+  sharedRegional: {
+    idEnd: 51,
+    country: "CZE",
+    court: "Krajský soud v Brně",
+    caseNumber: "8 C 61/2019",
+    ecli: null,
+    decisionDate: "2019-05-10",
+    decisionType: "rozsudek",
+    text: "Náhrada škody byla přiznána.",
+  },
+  sharedDistrict: {
+    idEnd: 52,
+    country: "CZE",
+    court: "Okresní soud v Kolíně",
+    caseNumber: "8 C 61/2019",
+    ecli: null,
+    decisionDate: "2020-05-10",
+    decisionType: "rozsudek",
+    text: "Náhrada škody byla zamítnuta.",
+  },
+
+  // A decision, and two whose text cites its docket beside one nobody holds.
+  pledgeNamed: {
+    idEnd: 53,
+    country: "CZE",
+    court: "Nejvyšší soud",
+    caseNumber: "29 Cdo 53/2018",
+    ecli: "ECLI:CZ:NS:2018:29.CDO.53.2018.1",
+    decisionDate: "2018-06-01",
+    decisionType: "rozsudek",
+    text: "Zástavní právo zaniklo splněním dluhu.",
+  },
+  pledgeRegional: {
+    idEnd: 54,
+    country: "CZE",
+    court: "Krajský soud v Brně",
+    caseNumber: "15 Co 54/2019",
+    ecli: null,
+    decisionDate: "2019-07-01",
+    decisionType: "rozsudek",
+    text: "Zástavní právo řeší 29 Cdo 53/2018 a 29 Cdo 99/2018 shodně.",
+  },
+  pledgeDistrict: {
+    idEnd: 55,
+    country: "CZE",
+    court: "Okresní soud v Kolíně",
+    caseNumber: "7 C 55/2019",
+    ecli: null,
+    decisionDate: "2019-08-01",
+    decisionType: "rozsudek",
+    text: "Zástavní právo řeší 29 Cdo 53/2018 a 29 Cdo 99/2018 shodně.",
+  },
+
+  // One judgment in two languages, both of which hold the Czech words.
+  translatedCzech: {
+    idEnd: 56,
+    country: "CZE",
+    court: "Nejvyšší soud",
+    caseNumber: "29 Cdo 56/2018",
+    ecli: null,
+    decisionDate: "2018-09-01",
+    decisionType: "rozsudek",
+    text: "Zástavní právo trvá.",
+    version: { language: "cs", group: "translated-judgment" },
+  },
+  translatedEnglish: {
+    idEnd: 57,
+    country: "CZE",
+    court: "Nejvyšší soud",
+    caseNumber: "29 Cdo 56/2018",
+    ecli: null,
+    decisionDate: "2018-09-01",
+    decisionType: "rozsudek",
+    text: "The pledge (zástavní právo) subsists.",
+    version: { language: "en", group: "translated-judgment" },
+  },
+
   // "premlčanie": the Slovak decisions. The Czech word is another word.
   slovakOrder: {
     idEnd: 41,
@@ -371,7 +455,9 @@ export const openCzechSlovakDecisions = async (
   const textConfig = { regconfig: "simple", useUnaccent: true };
   await db
     .insert(caseLawFtsConfigs)
-    .values(["cs", "sk"].map((language) => ({ language, ...textConfig })));
+    .values(
+      ["cs", "sk", "en"].map((language) => ({ language, ...textConfig })),
+    );
   await db
     .insert(caseLawCourtWeights)
     .values(
@@ -401,7 +487,8 @@ export const openCzechSlovakDecisions = async (
       ecli: entry.ecli,
       court: entry.court,
       country: entry.country,
-      language: entry.country === "CZE" ? "cs" : "sk",
+      language: languageOf(entry),
+      languageGroupKey: entry.version?.group ?? null,
       decisionDate: entry.decisionDate,
       decisionType: entry.decisionType,
       contentHash: "czech-slovak",
@@ -446,7 +533,7 @@ export const openCzechSlovakDecisions = async (
           documentId: id,
           sourceId: sourceOf(entry),
           jurisdiction: entry.country,
-          language: entry.country === "CZE" ? "cs" : "sk",
+          language: languageOf(entry),
           documentType: entry.decisionType,
           contentHash: "czech-slovak",
           redistributionEligible: true,
