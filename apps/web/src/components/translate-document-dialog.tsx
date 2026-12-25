@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 /**
@@ -95,11 +96,14 @@ type TranslateDocumentDialogProps = TranslateDocumentDialogCommonProps &
         mode?: "trigger" | undefined;
         onOpenChange?: never;
         open?: never;
+        returnFocus?: never;
       }
     | {
         mode: "controlled";
         onOpenChange: (open: boolean) => void;
         open: boolean;
+        /** The control that opened the dialog, when a menu item did. */
+        returnFocus?: RefObject<HTMLButtonElement | null> | undefined;
       }
   );
 
@@ -583,11 +587,15 @@ const TranslationSession = (
         if (nextOpen && translationCapability.type !== "available") {
           return;
         }
-        if (nextOpen && run && !isRunning) {
+        setDialogOpen(nextOpen);
+      }}
+      onOpenChangeComplete={(isNowOpen) => {
+        // A result is shown until it is closed; the next opening starts anew,
+        // whether a button or a menu opened the dialog.
+        if (!isNowOpen && run && !isRunning) {
           setRunId(null);
           setCommentPolicyState({ type: "unchecked" });
         }
-        setDialogOpen(nextOpen);
       }}
       open={open}
     >
@@ -616,7 +624,7 @@ const TranslationSession = (
           )}
         </CapabilityAction>
       )}
-      <DialogPopup>
+      <DialogPopup finalFocus={props.returnFocus}>
         <DialogFormState
           dirty={
             runId === null &&

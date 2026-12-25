@@ -247,7 +247,8 @@ const testTranslationOutput = (
     | "replace"
     | "running-version"
     | "lost-reply"
-    | "reopen",
+    | "reopen"
+    | "reopen-completed",
   engine: TranslationStart["engine"] = "ai",
 ) =>
   test(`${engine} ${output} translation settles on its source after ${transition}`, async () => {
@@ -436,6 +437,7 @@ const testTranslationOutput = (
         break;
       }
       case "complete":
+      case "reopen-completed":
       case "stay":
         break;
       case "replace":
@@ -459,6 +461,7 @@ const testTranslationOutput = (
     }
     const complete =
       transition === "complete" ||
+      transition === "reopen-completed" ||
       transition === "running-version" ||
       transition === "lost-reply";
     if (transition !== "lost-reply") {
@@ -482,6 +485,18 @@ const testTranslationOutput = (
         ).toBeTruthy(),
       );
       expect(runReads).toHaveLength(1);
+      if (transition === "reopen-completed") {
+        fireEvent.click(screen.getByText(messages.common.dismiss));
+        fireEvent.click(screen.getByText(messages.common.open));
+        await waitFor(() =>
+          expect(
+            screen.queryByText(messages.translate.dialog.completed) === null,
+          ).toBeTrue(),
+        );
+        expect(
+          screen.getByLabelText(messages.translate.dialog.bilingualDocument),
+        ).toBeTruthy();
+      }
       return;
     }
     expect(runReads).toHaveLength(0);
@@ -505,6 +520,7 @@ testTranslationOutput("translated", "complete");
 testTranslationOutput("translated", "replace");
 testTranslationOutput("translated", "running-version");
 testTranslationOutput("translated", "reopen");
+testTranslationOutput("translated", "reopen-completed");
 testTranslationOutput("translated", "lost-reply");
 testTranslationOutput("bilingual", "lost-reply");
 testTranslationOutput("translated", "lost-reply", "deepl");

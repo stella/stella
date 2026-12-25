@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { LanguagesIcon, ScanSearchIcon } from "@stll/ui/icons";
-import { MenuItem, MenuSeparator } from "@stll/ui/menu";
+import { MenuItem } from "@stll/ui/menu";
+import { containedHandler } from "@stll/ui/use-contained-handler";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import type { DownloadRendition } from "@/components/inspector/file-download-service.logic";
@@ -45,15 +46,8 @@ export const DocxDocumentActions = ({
   const t = useTranslations();
   const isMobile = useIsMobile();
   const [isTranslating, setIsTranslating] = useState(false);
-  const translation = {
-    disabled: !canCreateEntity,
-    entityId,
-    entityVersionKey,
-    fieldId,
-    isDocx: true,
-    viewId,
-    workspaceId,
-  };
+  const translateOpener = useRef<HTMLButtonElement>(null);
+  const openTranslation = () => setIsTranslating(true);
   const controls = {
     currentPage,
     downloadRenditions,
@@ -62,19 +56,18 @@ export const DocxDocumentActions = ({
     workspaceId,
   };
 
-  if (isMobile) {
-    return (
-      <>
+  return (
+    <>
+      {isMobile ? (
         <PdfViewerControls
           {...controls}
           extraControls={
             <>
-              <MenuSeparator />
               <CapabilityAction action={{ capability: "translation" }}>
                 {(capabilityProps) => (
                   <MenuItem
                     disabled={!canCreateEntity}
-                    onClick={() => setIsTranslating(true)}
+                    onClick={openTranslation}
                     {...capabilityProps}
                   >
                     <LanguagesIcon />
@@ -90,38 +83,64 @@ export const DocxDocumentActions = ({
               )}
             </>
           }
+          menuButtonRef={translateOpener}
           variant="menu"
         />
-        <TranslateDocumentDialog
-          {...translation}
-          mode="controlled"
-          onOpenChange={setIsTranslating}
-          open={isTranslating}
+      ) : (
+        <PdfViewerControls
+          {...controls}
+          extraControls={
+            <>
+              <CapabilityAction
+                action={{ capability: "translation" }}
+                surface="control"
+              >
+                {(capabilityProps) => (
+                  <Button
+                    aria-label={t("common.translate")}
+                    disabled={!canCreateEntity}
+                    disabledReason={t("translate.dialog.waitForDocument")}
+                    onClick={containedHandler(translateOpener, openTranslation)}
+                    ref={translateOpener}
+                    size="icon-xs"
+                    tooltip={t("common.translate")}
+                    variant="ghost"
+                    {...capabilityProps}
+                  >
+                    <LanguagesIcon className="size-3.5" />
+                  </Button>
+                )}
+              </CapabilityAction>
+              {onOpenReview !== null && (
+                <Button
+                  className="ms-1"
+                  onClick={onOpenReview}
+                  size="sm"
+                  variant="outline"
+                >
+                  <ScanSearchIcon className="me-1 size-3.5" />
+                  {t("inspector.review.title")}
+                </Button>
+              )}
+            </>
+          }
+          variant="inline"
         />
-      </>
-    );
-  }
-
-  return (
-    <PdfViewerControls
-      {...controls}
-      extraControls={
-        <>
-          <TranslateDocumentDialog {...translation} />
-          {onOpenReview !== null && (
-            <Button
-              className="ms-1"
-              onClick={onOpenReview}
-              size="sm"
-              variant="outline"
-            >
-              <ScanSearchIcon className="me-1 size-3.5" />
-              {t("inspector.review.title")}
-            </Button>
-          )}
-        </>
-      }
-      variant="inline"
-    />
+      )}
+      {/* One dialog for both widths: a resize must not end a translation. */}
+      <TranslateDocumentDialog
+        disabled={!canCreateEntity}
+        entityId={entityId}
+        entityVersionKey={entityVersionKey}
+        fieldId={fieldId}
+        isDocx
+        mode="controlled"
+        onOpenChange={setIsTranslating}
+        open={isTranslating}
+        returnFocus={translateOpener}
+        viewId={viewId}
+        workspaceId={workspaceId}
+      />
+    </>
   );
 };

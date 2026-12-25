@@ -313,8 +313,11 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
             name: messages.inspector.title,
             exact: true,
           });
-          // A document opens with its panel waiting behind it.
-          if (host.template !== documentRoute) {
+          // A document opens with its panel waiting behind it; its own page
+          // is there before the panel's absence means anything.
+          if (host.template === documentRoute) {
+            await expectDockGeometry(page);
+          } else {
             await expect(inspector).toBeVisible();
             await inspector
               .getByRole("button", { name: messages.common.close, exact: true })

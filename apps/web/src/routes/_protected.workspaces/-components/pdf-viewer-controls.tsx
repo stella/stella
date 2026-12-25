@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -95,9 +95,12 @@ type PdfViewerControlsProps = {
   /** The current PDF the viewer may sign; `null` offers no signing. */
   pdfSignTarget?: PdfSignTarget | null | undefined;
   extraControls?: ReactNode | undefined;
+  /** The button that opens the `menu` variant. */
+  menuButtonRef?: Ref<HTMLButtonElement> | undefined;
 };
 
 type FileActionsMenuProps = {
+  buttonRef: Ref<HTMLButtonElement> | undefined;
   /** `null` while there is no file to download. */
   download: ((variant: DownloadVariant) => void) | null;
   downloadRenditions: readonly DownloadRendition[];
@@ -108,6 +111,7 @@ type FileActionsMenuProps = {
 
 /** The open file's actions behind one toolbar button. */
 const FileActionsMenu = ({
+  buttonRef,
   download,
   downloadRenditions,
   extraItems,
@@ -123,6 +127,7 @@ const FileActionsMenu = ({
             density="toolbar"
             icon={<FileIcon className="size-3.5" />}
             label={t("common.actions")}
+            ref={buttonRef}
           />
         }
       />
@@ -174,6 +179,7 @@ export const PdfViewerControls = ({
   onEditPages,
   pdfSignTarget,
   extraControls,
+  menuButtonRef,
 }: PdfViewerControlsProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -423,6 +429,7 @@ export const PdfViewerControls = ({
   if (variant === "menu") {
     return (
       <FileActionsMenu
+        buttonRef={menuButtonRef}
         download={download}
         downloadRenditions={downloadRenditions}
         extraItems={extraControls}
