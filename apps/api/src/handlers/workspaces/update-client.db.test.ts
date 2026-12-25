@@ -222,15 +222,28 @@ test.each([
 
 test("only a new name refreshes the running timers that show it", async () => {
   const name = "Latest matter name";
-  for (const body of [{ color: "blue" }, { name }]) {
-    const { result, refreshed } = await updateAs(body);
-    expect(result.isOk()).toBe(true);
-    expect(refreshed).toEqual([]);
+  const thisMatter = eq(workspaces.id, workspaceId);
+  try {
+    for (const body of [{ color: "green" }, { name }]) {
+      const { result, refreshed } = await updateAs(body);
+      expect(result.isOk()).toBe(true);
+      expect(refreshed).toEqual([]);
+    }
+    expect(
+      await testDb
+        .select({ color: workspaces.color })
+        .from(workspaces)
+        .where(thisMatter),
+    ).toEqual([{ color: "green" }]);
+    const renamed = await updateAs({ name: "Renamed matter" });
+    expect(renamed.result.isOk()).toBe(true);
+    expect(renamed.refreshed).toEqual([
+      { organizationId: ids.orgA, workspaceId },
+    ]);
+  } finally {
+    await testDb
+      .update(workspaces)
+      .set({ name, color: "blue" })
+      .where(thisMatter);
   }
-  const renamed = await updateAs({ name: "Renamed matter" });
-  expect(renamed.result.isOk()).toBe(true);
-  expect(renamed.refreshed).toEqual([
-    { organizationId: ids.orgA, workspaceId },
-  ]);
-  await updateAs({ name });
 });

@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { createTestClock } from "@stll/test-kit";
@@ -34,6 +35,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import {
   createTestHandlerContext,
+  NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
@@ -179,6 +181,26 @@ const deleteOne = async (contactId: SafeId<"contact">) =>
     }),
   );
 
+/** A deletion that must answer without recording any audit event. */
+const deleteUnaudited = async (
+  contactId: SafeId<"contact">,
+  {
+    userId,
+    matterIds,
+  }: { userId: SafeId<"user">; matterIds: SafeId<"workspace">[] },
+) =>
+  await deleteContact.handler(
+    createTestHandlerContext<Parameters<typeof deleteContact.handler>[0]>({
+      ...deletingScope(),
+      audit: NO_AUDIT,
+      safeDb: asTestRaw<SafeDb>(
+        createSafeDb(testDb, matterIds, organizationId, userId),
+      ),
+      user: { id: userId },
+      params: { contactId },
+    }),
+  );
+
 const contactExists = async (id: SafeId<"contact">) =>
   (await testDb.$count(contacts, eq(contacts.id, id))) === 1;
 
@@ -210,6 +232,17 @@ describe("bulk deletion of contacts with one that another record keeps", () => {
   );
 });
 
+test("one bulk deletion takes at most 500 contacts", () => {
+  const accepts = (count: number) =>
+    v.is(bulkDeleteContacts.config.body, {
+      contactIds: Array.from({ length: count }, () =>
+        createSafeId<"contact">(),
+      ),
+    });
+  expect(accepts(500)).toBe(true);
+  expect(accepts(501)).toBe(false);
+});
+
 test("the client of an archived matter is refused and stays", async () => {
   const clientId = await seedContact("Pavel Dvořák");
   const matterId = await seedClosedMatter(clientId);
@@ -217,17 +250,12 @@ test("the client of an archived matter is refused and stays", async () => {
     .update(workspaces)
     .set({ status: "archived" })
     .where(eq(workspaces.id, matterId));
-  const answer = await deleteContact.handler(
-    createTestHandlerContext<Parameters<typeof deleteContact.handler>[0]>({
-      ...deletingScope(),
-      safeDb: asTestRaw<SafeDb>(
-        createSafeDb(testDb, [matterId], organizationId, colleagueId),
-      ),
-      user: { id: colleagueId },
-      params: { contactId: clientId },
+  expect(
+    await deleteUnaudited(clientId, {
+      userId: colleagueId,
+      matterIds: [matterId],
     }),
-  );
-  expect(answer).toEqual({
+  ).toEqual({
     code: 409,
     response: {
       message: "Reassign or delete 1 matter before deleting this contact",
@@ -239,7 +267,9 @@ test("the client of an archived matter is refused and stays", async () => {
 test("another organization's contact is not found and stays", async () => {
   const otherOrganizationId = await seedOrganization([colleagueId]);
   const foreignId = await seedContact("Eva Malá", otherOrganizationId);
-  expect(await deleteOne(foreignId)).toEqual({
+  expect(
+    await deleteUnaudited(foreignId, { userId: deletingId, matterIds: [] }),
+  ).toEqual({
     code: 404,
     response: { message: "Contact not found" },
   });

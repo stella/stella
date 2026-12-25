@@ -1,4 +1,4 @@
-import { deepStrictEqual, ok, partialDeepStrictEqual } from "node:assert";
+import { deepStrictEqual, match, strictEqual } from "node:assert";
 import * as v from "valibot";
 
 import addColumns from "@/api/handlers/properties/batch/create";
@@ -52,12 +52,23 @@ testRlsWriteWorkflow(
         }),
       }),
     );
-    partialDeepStrictEqual(ambiguous, {
-      code: 422,
-      response: { code: "ai-column-input-required" },
-    });
-    // The new column's id is minted by the request; the stored one is named.
-    ok(JSON.stringify(ambiguous).includes(ids.filePropertyA1));
+    const { code, response } = v.parse(
+      v.object({
+        code: v.number(),
+        response: v.object({ code: v.string(), hint: v.string() }),
+      }),
+      ambiguous,
+    );
+    strictEqual(code, 422);
+    strictEqual(response.code, "ai-column-input-required");
+    // The other column's id is minted by the request.
+    const [stored, minted, ...more] = response.hint
+      .replace("Candidate file columns: ", "")
+      .split(", ")
+      .toSorted((left) => (left === ids.filePropertyA1 ? -1 : 1));
+    strictEqual(stored, ids.filePropertyA1);
+    match(minted ?? "", /^[0-9a-f-]{36}$/u);
+    deepStrictEqual(more, []);
     deepStrictEqual(await columns.read(), columns.before);
     await verify({
       read: columns.read,
