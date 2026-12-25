@@ -166,6 +166,7 @@ import {
   isSuccessfulHandlerResult,
   type NoResourceSetUpdates,
   type OrganizationResourceSetUpdates,
+  type UserResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
 import {
   projectPublicErrorBody,
@@ -1660,6 +1661,7 @@ const createSafeScopedHandler = <
               ...(mutationDigest === undefined ? {} : { mutationDigest }),
               result,
               organizationId: ctx.session.activeOrganizationId,
+              userId: ctx.user.id,
               workspaceId: hasWorkspaceId(ctx) ? ctx.workspaceId : undefined,
             });
           });
@@ -2186,10 +2188,13 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
 
 /**
  * A root handler has no validated matter, so it can only announce
- * organization-wide resource sets.
+ * organization-wide resource sets, or the caller's own.
  */
 type RootHandlerConfig = HandlerConfig & {
-  realtime?: OrganizationResourceSetUpdates | NoResourceSetUpdates;
+  realtime?:
+    | OrganizationResourceSetUpdates
+    | UserResourceSetUpdates
+    | NoResourceSetUpdates;
 };
 
 const rootReplayAuthorizations = new WeakSet<object>();

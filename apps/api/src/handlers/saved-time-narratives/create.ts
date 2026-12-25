@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
 import { savedTimeNarratives } from "@/api/db/schema";
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { savedTimeNarrativeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -25,7 +25,7 @@ const config = {
     "Save a personal named time narrative for reuse across matters in the active organization.",
   permissions: { timeEntry: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: savedTimeNarrativeRealtimeUpdates,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   body: v.object({

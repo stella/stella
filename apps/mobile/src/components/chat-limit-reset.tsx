@@ -1,4 +1,4 @@
-import { Suspense, use, useState, useTransition } from "react";
+import { Suspense, use, useTransition } from "react";
 import type { ContextType } from "react";
 
 import { Result } from "better-result";
@@ -12,6 +12,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { useRevisedLoad } from "@/components/changes";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -96,8 +97,9 @@ const ThreadLimitResetChoice = ({
     }
     return { reminder, failure: null };
   };
-  const [load, setLoad] = useState(
+  const [load, setLoad] = useRevisedLoad(
     async () => await settle(readChatLimitReminder(request), null),
+    ["chatReminders"],
   );
   return (
     <Suspense fallback={null}>

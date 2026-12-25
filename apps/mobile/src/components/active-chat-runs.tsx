@@ -4,7 +4,12 @@ import { panic, Result } from "better-result";
 import { fetch as streamingFetch } from "expo/fetch";
 import { AppState } from "react-native";
 
-import { USER_EVENT_READ, USER_EVENT_READS } from "@stll/api-contract";
+import {
+  REALTIME_EVENT_TYPE,
+  RESOURCE_TYPE,
+  USER_EVENT_READ,
+  USER_EVENT_READS,
+} from "@stll/api-contract";
 import type { UserEventRead, UserRealtimeEvent } from "@stll/api-contract";
 import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -166,18 +171,28 @@ const useRunsStream = (
     [USER_EVENT_READ.CHAT_QUEUES]: () => {
       changed("chatQueues");
     },
+    // Of what only the person reads, the app shows their chats' reminders.
+    [USER_EVENT_READ.RESOURCES]: (event) => {
+      if (
+        event.type === REALTIME_EVENT_TYPE.USER_RESOURCE_SET_UPDATED &&
+        event.resourceType === RESOURCE_TYPE.CHAT_THREAD
+      ) {
+        changed("chatReminders");
+      }
+    },
     [USER_EVENT_READ.TIMERS]: () => {
       changed("timers");
     },
-  } satisfies Record<UserEventRead, () => void>;
-  const onEvent = useLatestCallback(({ type }: UserRealtimeEvent) => {
-    for (const stale of USER_EVENT_READS[type]) {
-      readsAgain[stale]();
+  } satisfies Record<UserEventRead, (event: UserRealtimeEvent) => void>;
+  const onEvent = useLatestCallback((event: UserRealtimeEvent) => {
+    for (const stale of USER_EVENT_READS[event.type]) {
+      readsAgain[stale](event);
     }
   });
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
     changed("chats");
+    changed("chatReminders");
     changed("timers");
   });
   const signOut = useLatestCallback((refused: AccessTokenSource) => {

@@ -25,6 +25,7 @@ export const REALTIME_EVENT_TYPE = {
   SESSION_TAKEN_OVER: "session-taken-over",
   TAKEOVER_REQUESTED: "takeover-requested",
   TIMERS_CHANGED: "timers.changed",
+  USER_RESOURCE_SET_UPDATED: "user-resource-set.updated",
   WORKFLOW_EXTRACTION_PREVIEW: "workflow-extraction-preview",
 } as const;
 
@@ -210,6 +211,17 @@ const timersChangedEventSchema = v.object({
   data: v.null(),
 });
 
+/**
+ * User-channel event announcing that resources only the recipient reads
+ * changed, on any device. It names the resource type and nothing else: the
+ * client re-reads its own queries of that type through the ordinary
+ * authorized endpoints.
+ */
+const userResourceSetUpdatedEventSchema = v.object({
+  type: v.literal(REALTIME_EVENT_TYPE.USER_RESOURCE_SET_UPDATED),
+  resourceType: v.custom<ResourceType>(isResourceType),
+});
+
 const userRealtimeEventSchema = v.variant("type", [
   newNotificationEventSchema,
   chatRunsChangedEventSchema,
@@ -217,6 +229,7 @@ const userRealtimeEventSchema = v.variant("type", [
   chatBackgroundTasksChangedEventSchema,
   chatQueueChangedEventSchema,
   timersChangedEventSchema,
+  userResourceSetUpdatedEventSchema,
 ]);
 
 export type ResourceChange = v.InferOutput<typeof resourceChangeSchema>;
@@ -241,6 +254,8 @@ export const USER_EVENT_READ = {
   CHAT_QUEUES: "chat-queues",
   CHAT_THREADS: "chat-threads",
   NOTIFICATIONS: "notifications",
+  /** The reads of the resource type the event names. */
+  RESOURCES: "resources",
   TIMERS: "timers",
 } as const;
 
@@ -267,6 +282,7 @@ export const USER_EVENT_READS = {
   ],
   [REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED]: [USER_EVENT_READ.CHAT_QUEUES],
   [REALTIME_EVENT_TYPE.TIMERS_CHANGED]: [USER_EVENT_READ.TIMERS],
+  [REALTIME_EVENT_TYPE.USER_RESOURCE_SET_UPDATED]: [USER_EVENT_READ.RESOURCES],
 } as const satisfies Record<
   UserRealtimeEvent["type"],
   readonly UserEventRead[]
@@ -306,6 +322,14 @@ export const timersChangedRealtimeEvent = () =>
   ({
     type: REALTIME_EVENT_TYPE.TIMERS_CHANGED,
     data: null,
+  }) as const satisfies UserRealtimeEvent;
+
+export const userResourceSetUpdatedRealtimeEvent = (
+  resourceType: ResourceType,
+) =>
+  ({
+    type: REALTIME_EVENT_TYPE.USER_RESOURCE_SET_UPDATED,
+    resourceType,
   }) as const satisfies UserRealtimeEvent;
 
 export const resourceUpdatedRealtimeEvent = (resource: ResourceRef) =>

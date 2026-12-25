@@ -10,7 +10,7 @@ import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { featureEnrolments } from "@/api/db/schema";
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { personalAccountRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -30,7 +30,7 @@ const config = {
   // permissions-exempt: this mutation changes only the caller's own preference under user + organization RLS.
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: personalAccountRealtimeUpdates,
   access: "write",
   mcp: { type: "internal", reason: "ui_navigation_state" },
   params: v.object({ featureId: v.picklist(SELF_SERVE_FEATURE_IDS) }),

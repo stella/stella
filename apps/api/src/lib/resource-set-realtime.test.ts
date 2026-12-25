@@ -30,6 +30,7 @@ import {
   announceResourceSetUpdates,
   noResourceSetUpdates,
   organizationResourceSetUpdates,
+  userResourceSetUpdates,
   workspaceResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
 import { WRITE_TOOL_REALTIME } from "@/api/mcp/tool-realtime";
@@ -66,6 +67,12 @@ type Announcement =
       mutationDigest?: string;
       id: SafeId<"organization">;
       type: ResourceType;
+    }
+  | {
+      audience: "user";
+      id: SafeId<"user">;
+      organizationId: SafeId<"organization">;
+      type: ResourceType;
     };
 
 const recorder = () => {
@@ -93,6 +100,9 @@ const recorder = () => {
               ? {}
               : { mutationDigest: broadcastOptions.mutationDigest }),
           });
+        },
+        user: (id, organizationId, type) => {
+          announcements.push({ audience: "user", id, organizationId, type });
         },
       },
     });
@@ -510,6 +520,39 @@ describe("an organization handler's declared resource sets", () => {
     ]);
   });
 
+  for (const outcome of ["committed", "refused"] as const) {
+    test(`a ${outcome} personal write reaches ${outcome === "committed" ? "only the caller's own tabs" : "nobody"}`, async () => {
+      const { announcements, announce } = recorder();
+      const endpoint = createSafeRootHandler(
+        {
+          ...baseConfig,
+          realtime: userResourceSetUpdates(RESOURCE_TYPE.SAVED_TIME_NARRATIVE),
+        },
+        async function* () {
+          return outcome === "refused"
+            ? Result.err(new HandlerError({ status: 404, message: "Gone" }))
+            : Result.ok({ ok: true });
+        },
+        { announce },
+      );
+
+      await endpoint.handler(asTestRaw(requestContext()));
+
+      expect(announcements).toEqual(
+        outcome === "refused"
+          ? []
+          : [
+              {
+                audience: "user",
+                id: USER_ID,
+                organizationId: ORGANIZATION_ID,
+                type: RESOURCE_TYPE.SAVED_TIME_NARRATIVE,
+              },
+            ],
+      );
+    });
+  }
+
   test("a root handler cannot declare a matter-scoped set", () => {
     createSafeRootHandler(
       {
@@ -532,6 +575,7 @@ describe("announceResourceSetUpdates", () => {
       realtime: workspaceResourceSetUpdates(RESOURCE_TYPE.ENTITY),
       result: { ok: true },
       organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
       workspaceId: undefined,
     });
     expect(announcements).toEqual([]);
@@ -549,6 +593,7 @@ for (const [handler, tool] of [
       realtime: handler.config.realtime,
       result: { id: "membership" },
       organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
       workspaceId: WORKSPACE_ID,
     });
     expect(announcements).toEqual([
@@ -562,6 +607,7 @@ for (const [handler, tool] of [
       realtime: handler.config.realtime,
       result: new Response(null, { status: 409 }),
       organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
       workspaceId: WORKSPACE_ID,
     });
     expect(announcements).toHaveLength(1);

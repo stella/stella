@@ -1,9 +1,12 @@
+import { panic } from "better-result";
+
 import type { ResourceType } from "@stll/api-contract";
 
 import { HttpStatusResponse } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   broadcastOrganizationResourceSetUpdated,
+  broadcastUserResourceSetUpdated,
   broadcastWorkspaceResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
 
@@ -18,6 +21,15 @@ export type OrganizationResourceSetUpdates = {
 /** Announce these resource sets to every open tab of the handler's matter. */
 export type WorkspaceResourceSetUpdates = {
   scope: "workspace";
+  resourceTypes: ResourceTypes;
+};
+
+/**
+ * Announce these resource sets to the caller's own open tabs only: for what no
+ * colleague reads.
+ */
+export type UserResourceSetUpdates = {
+  scope: "user";
   resourceTypes: ResourceTypes;
 };
 
@@ -41,6 +53,7 @@ export type NoResourceSetUpdates = {
 export type ResourceSetRealtime =
   | OrganizationResourceSetUpdates
   | WorkspaceResourceSetUpdates
+  | UserResourceSetUpdates
   | NoResourceSetUpdates;
 
 export const organizationResourceSetUpdates = (
@@ -50,6 +63,10 @@ export const organizationResourceSetUpdates = (
 export const workspaceResourceSetUpdates = (
   resourceTypes: ResourceTypes,
 ): WorkspaceResourceSetUpdates => ({ scope: "workspace", resourceTypes });
+
+export const userResourceSetUpdates = (
+  resourceTypes: ResourceTypes,
+): UserResourceSetUpdates => ({ scope: "user", resourceTypes });
 
 export const noResourceSetUpdates = (reason: string): NoResourceSetUpdates => ({
   scope: "none",
@@ -75,17 +92,21 @@ const resourceTypesOf = (
 type ResourceSetBroadcasts = {
   workspace: typeof broadcastWorkspaceResourceSetUpdated;
   organization: typeof broadcastOrganizationResourceSetUpdated;
+  user: typeof broadcastUserResourceSetUpdated;
 };
 
 const DEFAULT_BROADCASTS: ResourceSetBroadcasts = {
   workspace: broadcastWorkspaceResourceSetUpdated,
   organization: broadcastOrganizationResourceSetUpdated,
+  user: broadcastUserResourceSetUpdated,
 };
 
 type AnnounceResourceSetUpdatesOptions = {
   realtime: ResourceSetRealtime | undefined;
   result: unknown;
   organizationId: SafeId<"organization">;
+  /** The caller, whose own tabs a personal change reaches. */
+  userId: SafeId<"user">;
   /** The matter the request proved access to; absent for root handlers. */
   workspaceId: SafeId<"workspace"> | undefined;
   broadcasts?: ResourceSetBroadcasts;
@@ -100,6 +121,7 @@ export const announceResourceSetUpdates = ({
   realtime,
   result,
   organizationId,
+  userId,
   workspaceId,
   broadcasts = DEFAULT_BROADCASTS,
   mutationDigest,
@@ -113,18 +135,29 @@ export const announceResourceSetUpdates = ({
   }
   const resourceTypes = resourceTypesOf(realtime.resourceTypes);
   const options = mutationDigest === undefined ? {} : { mutationDigest };
-  if (realtime.scope === "workspace") {
-    // Root handlers cannot declare a workspace scope (see the factory types);
-    // a missing matter here means there is no audience to announce to.
-    if (workspaceId === undefined) {
+  switch (realtime.scope) {
+    case "workspace":
+      // Root handlers cannot declare a workspace scope (see the factory types);
+      // a missing matter here means there is no audience to announce to.
+      if (workspaceId === undefined) {
+        return;
+      }
+      for (const resourceType of resourceTypes) {
+        broadcasts.workspace(workspaceId, resourceType, options);
+      }
       return;
-    }
-    for (const resourceType of resourceTypes) {
-      broadcasts.workspace(workspaceId, resourceType, options);
-    }
-    return;
-  }
-  for (const resourceType of resourceTypes) {
-    broadcasts.organization(organizationId, resourceType, options);
+    case "organization":
+      for (const resourceType of resourceTypes) {
+        broadcasts.organization(organizationId, resourceType, options);
+      }
+      return;
+    case "user":
+      for (const resourceType of resourceTypes) {
+        broadcasts.user(userId, organizationId, resourceType);
+      }
+      return;
+    default:
+      realtime satisfies never;
+      return panic("Unknown realtime scope");
   }
 };

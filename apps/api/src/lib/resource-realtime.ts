@@ -7,10 +7,15 @@ import {
   resourceSetUpdatedRealtimeEvent,
   type ResourceType,
   resourceUpdatedRealtimeEvent,
+  userResourceSetUpdatedRealtimeEvent,
 } from "@stll/api-contract";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import { broadcast, broadcastToOrganization } from "@/api/lib/sse";
+import {
+  broadcast,
+  broadcastToOrganization,
+  broadcastToUser,
+} from "@/api/lib/sse";
 
 /**
  * Broadcast a resource fact within an already-authorized workspace scope.
@@ -114,5 +119,19 @@ export const broadcastOrganizationResourceSetUpdated = (
   broadcastToOrganization(
     organizationId,
     resourceSetUpdatedRealtimeEvent(resourceType, mutationDigest),
+  );
+};
+
+/** Tell the person's own open tabs in the organization that what only they
+ *  read changed. */
+export const broadcastUserResourceSetUpdated = (
+  userId: SafeId<"user">,
+  organizationId: SafeId<"organization">,
+  resourceType: ResourceType,
+): void => {
+  broadcastToUser(
+    userId,
+    organizationId,
+    userResourceSetUpdatedRealtimeEvent(resourceType),
   );
 };

@@ -4,6 +4,7 @@ import { CONTACT_DELETION_RESOURCE_TYPES } from "@/api/lib/resource-realtime";
 import {
   noResourceSetUpdates,
   organizationResourceSetUpdates,
+  userResourceSetUpdates,
   workspaceResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
 
@@ -11,9 +12,23 @@ import {
 // (`realtime` on the config). Shared here because several handler families
 // announce the same sets; the wrapper in `lib/api-handlers.ts` broadcasts them.
 
-/** What only its owner reads: a set event would reach every colleague too. */
-export const personalRealtimeUpdates = noResourceSetUpdates(
-  "Personal: only the caller reads what changes, so no colleague's tab has anything to refresh.",
+/** What an account keeps for itself: enrolments, site notes, approvals. */
+export const personalAccountRealtimeUpdates = userResourceSetUpdates(
+  RESOURCE_TYPE.USER,
+);
+
+/** The member's own reminder on a chat. */
+export const chatLimitReminderRealtimeUpdates = userResourceSetUpdates(
+  RESOURCE_TYPE.CHAT_THREAD,
+);
+
+/** A skill being built, which only its author opens. */
+export const skillBuildRealtimeUpdates = userResourceSetUpdates(
+  RESOURCE_TYPE.AGENT_SKILL,
+);
+
+export const savedTimeNarrativeRealtimeUpdates = userResourceSetUpdates(
+  RESOURCE_TYPE.SAVED_TIME_NARRATIVE,
 );
 
 /** Looks at an identity provider for the settings form that asks. */

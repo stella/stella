@@ -21,6 +21,7 @@ import {
   timersChangedRealtimeEvent,
   USER_EVENT_READ,
   USER_EVENT_READS,
+  userResourceSetUpdatedRealtimeEvent,
   type WorkspaceRealtimeEvent,
 } from "./realtime-events";
 import { RESOURCE_TYPE, resourceRef } from "./resource-ref";
@@ -280,6 +281,23 @@ describe("user realtime events", () => {
     ).toBeNull();
     expect(parseWorkspaceRealtimeEvent(event)).toBeNull();
     expect(USER_EVENT_READS[event.type]).toEqual([USER_EVENT_READ.TIMERS]);
+  });
+
+  test("a personal change names its resource type only, on the user channel only", () => {
+    const event = userResourceSetUpdatedRealtimeEvent(
+      RESOURCE_TYPE.SAVED_TIME_NARRATIVE,
+    );
+
+    expect(parseUserRealtimeEvent(event)).toEqual(event);
+    expect(
+      parseUserRealtimeEvent({ ...event, id: "narrative-1", text: "Draft" }),
+    ).toEqual(event);
+    expect(
+      parseUserRealtimeEvent({ ...event, resourceType: "unknown" }),
+    ).toBeNull();
+    expect(parseWorkspaceRealtimeEvent(event)).toBeNull();
+    expect(parseOrganizationRealtimeEvent(event)).toBeNull();
+    expect(USER_EVENT_READS[event.type]).toEqual([USER_EVENT_READ.RESOURCES]);
   });
 
   test("a runs change reads the chats again, since an ended run makes its chat unread", () => {

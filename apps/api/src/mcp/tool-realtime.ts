@@ -160,6 +160,7 @@ export const runToolWithRealtime = async ({
           realtime,
           result: response,
           organizationId: context.organizationId,
+          userId: context.userId,
           workspaceId,
         });
       }

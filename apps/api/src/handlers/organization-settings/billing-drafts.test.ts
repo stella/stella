@@ -342,11 +342,13 @@ test("billing configuration announces organization and contact sets only after c
       realtime: updateBillingDraftConfiguration.config.realtime,
       result,
       organizationId,
+      userId: mintAuthProviderId<"user">(),
       workspaceId: undefined,
       broadcasts: {
         organization: (_organizationId, resourceType) => {
           announced.push(resourceType);
         },
+        user: () => panic("Organization settings are not personal"),
         workspace: () => panic("Root settings must not announce a matter"),
       },
     });

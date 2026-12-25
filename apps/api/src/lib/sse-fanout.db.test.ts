@@ -33,6 +33,7 @@ import {
   resourceUpdatedRealtimeEvent,
   timersChangedRealtimeEvent,
   type UserRealtimeEvent,
+  userResourceSetUpdatedRealtimeEvent,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
 
@@ -140,6 +141,7 @@ const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
     chatRunsChangedRealtimeEvent(),
     chatThreadsChangedRealtimeEvent(),
     timersChangedRealtimeEvent(),
+    userResourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.USER),
   ],
   session: [
     {

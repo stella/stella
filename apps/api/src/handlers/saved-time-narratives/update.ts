@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { savedTimeNarratives } from "@/api/db/schema";
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { savedTimeNarrativeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -24,7 +24,7 @@ const config = {
     "Update a personal saved time narrative in the active organization.",
   permissions: { timeEntry: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: savedTimeNarrativeRealtimeUpdates,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   params: savedTimeNarrativeParamsSchema,

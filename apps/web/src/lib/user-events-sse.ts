@@ -6,6 +6,7 @@ import { hashKey, useQueryClient } from "@tanstack/react-query";
 import {
   parseOrganizationRealtimeEvent,
   parseUserRealtimeEvent,
+  REALTIME_EVENT_TYPE,
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
   USER_EVENT_READ,
@@ -348,6 +349,20 @@ export const useUserEventRefreshes = ({
       owner,
     });
 
+  // What only the person reads, changed in another of their tabs or devices.
+  const ownResources = (
+    owner: ResourceQueryOwner,
+    event: UserRealtimeEvent,
+  ): UserEventRefresh[] =>
+    event.type === REALTIME_EVENT_TYPE.USER_RESOURCE_SET_UPDATED
+      ? organizationResourceQueryActions({
+          queryClient,
+          organizationId,
+          resources: [event.resourceType],
+          owner,
+        })
+      : [];
+
   const refreshes = {
     [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: () => [activeChatRuns()],
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => [backgroundTasks()],
@@ -357,17 +372,20 @@ export const useUserEventRefreshes = ({
       ...sharedChatThreads(),
     ],
     [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
+    [USER_EVENT_READ.RESOURCES]: ownResources,
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
     UserEventRead,
-    (owner: ResourceQueryOwner) => UserEventRefresh[]
+    (owner: ResourceQueryOwner, event: UserRealtimeEvent) => UserEventRefresh[]
   >;
 
   useUserEventsSSE(
     { organizationId, userId },
     {
-      onEvent: ({ type }, owner) =>
-        USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
+      onEvent: (event, owner) =>
+        USER_EVENT_READS[event.type].flatMap((read) =>
+          refreshes[read](owner, event),
+        ),
       onResync: (owner) => [
         notifications(),
         activeChatRuns(),

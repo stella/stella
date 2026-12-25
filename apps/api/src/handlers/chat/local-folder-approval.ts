@@ -7,7 +7,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { personalAccountRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { loadFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
@@ -22,7 +22,7 @@ const config = {
   // Whoever may send a chat turn may let it work in their own folder.
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: personalAccountRealtimeUpdates,
   mcp: { type: "internal", reason: "assistant_chat" },
   params: v.object({
     desktopId: v.pipe(v.string(), v.uuid()),

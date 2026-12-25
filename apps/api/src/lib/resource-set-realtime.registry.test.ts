@@ -184,7 +184,8 @@ describe("realtime declarations on capability handlers", () => {
         return [`${entry.id}: a matter-scoped set needs a matter handler`];
       }
       return declaration.scope === "workspace" ||
-        declaration.scope === "organization"
+        declaration.scope === "organization" ||
+        declaration.scope === "user"
         ? []
         : [`${entry.id}: unknown scope`];
     });
