@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -14,7 +14,9 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { storedProviders } from "@/api/tests/helpers/stored-ai-config";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import readAIConfig from "./read-ai-config";
@@ -24,41 +26,15 @@ type SaveContext = Parameters<typeof updateAIConfig.handler>[0];
 type ReadContext = Parameters<typeof readAIConfig.handler>[0];
 
 const organizationId = toSafeId<"organization">("org_test");
-const model = {
-  id: "local-chat",
-  toolCalling: "supported",
-  replyStart: "answer",
-  contextWindowTokens: 32_768,
-} as const;
 const idOf = (provider: string) => `stored-id-${provider}`;
+const testFetchState = createTestFetch();
 const keyOf = (provider: string) => ({
   apiKey: `key-of-${provider}`,
   apiKeyId: idOf(provider),
 });
 
 const stored = {
-  providers: [
-    ...(["google", "openrouter", "openai", "bedrock", "mistral"] as const).map(
-      (provider) => ({
-        provider,
-        ...keyOf(provider),
-        region: "global" as const,
-      }),
-    ),
-    { provider: "anthropic", ...keyOf("anthropic"), region: "global" },
-    {
-      provider: "azure_foundry",
-      ...keyOf("azure_foundry"),
-      baseURL: "https://example.openai.azure.com/openai",
-      deployments: [{ name: "chat-prod", family: "openai" }],
-    },
-    {
-      provider: "openai_compatible",
-      ...keyOf("openai_compatible"),
-      baseURL: "https://models.example.com/v1",
-      models: [model],
-    },
-  ],
+  providers: storedProviders(keyOf),
   overrideModels: null,
   decision: {
     provider: "openai",
@@ -121,6 +97,75 @@ test("a save that keeps every key keeps their ids", async () => {
     providers: stored.providers.map(({ provider }) => ({ provider })),
   });
   expect(saved).toEqual(stored);
+});
+
+test("a decision key entered anew is stored without an id", async () => {
+  testFetchState.set(
+    Object.assign(
+      mock(
+        asFetchMock(async () =>
+          Response.json({
+            model: "gpt-6-luna",
+            answers: [{ type: "predicate", name: "probe", probability: 0.99 }],
+            usage: { input_tokens: 10, output_tokens: 0 },
+          }),
+        ),
+      ),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    const { decision, providers } = await save({
+      providers: [{ provider: "openai" }],
+      decision: {
+        provider: "openai",
+        apiKey: "entered-key",
+        region: "eu",
+        modelId: "gpt-6-luna",
+      },
+    });
+    expect(decision).toEqual({
+      provider: "openai",
+      apiKey: "entered-key",
+      region: "eu",
+      modelId: "gpt-6-luna",
+    });
+    expect(providers).toEqual([
+      { provider: "openai", ...keyOf("openai"), region: "global" },
+    ]);
+  } finally {
+    testFetchState.restore();
+  }
+});
+
+test("a server whose key is removed keeps no id", async () => {
+  const probe = spyOn(
+    outbound,
+    "safeOutboundFetchStreamWithHeadersTimeout",
+  ).mockImplementation(async () =>
+    Result.ok({
+      body: new Response(JSON.stringify({ data: [{ id: "local-chat" }] })).body,
+      headers: new Headers({ "content-type": "application/json" }),
+      ok: true,
+      status: 200,
+    }),
+  );
+  try {
+    const { providers } = await save({
+      providers: [
+        { provider: "openai_compatible", apiKey: null },
+        { provider: "openai" },
+      ],
+    });
+    const server = providers.find(
+      ({ provider }) => provider === "openai_compatible",
+    );
+    expect(server).toBeDefined();
+    expect(server?.apiKey).toBeUndefined();
+    expect(server?.apiKeyId).toBeUndefined();
+  } finally {
+    probe.mockRestore();
+  }
 });
 
 test("a key entered anew is stored without an id, a kept one beside it with its own", async () => {

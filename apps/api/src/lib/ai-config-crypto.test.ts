@@ -13,6 +13,8 @@ const { normalizeOrgAIConfig } = await import("@/api/lib/ai-config");
 const captureModule = await import("@/api/lib/analytics/capture");
 const { installRecordingAnalytics, installRecordingLogger } =
   await import("@/api/tests/helpers/recording-telemetry");
+const { storedDecisions, storedProviders } =
+  await import("@/api/tests/helpers/stored-ai-config");
 const { assertSettingsFailureConfidential } =
   await import("@/api/tests/helpers/settings-failure-confidentiality");
 
@@ -667,40 +669,15 @@ test("encrypted configuration schema accepts catalog defaults without custom ove
 
 describe("the id of a stored key", () => {
   const key = { apiKey: "fixture-key", apiKeyId: "fixture-id" };
-  const providers = [
-    ...(["google", "openrouter", "openai", "bedrock", "mistral"] as const).map(
-      (provider) => ({ ...key, provider, region: "global" as const }),
-    ),
-    { ...key, provider: "anthropic", region: "global" },
-    {
-      ...key,
-      provider: "azure_foundry",
-      baseURL: "https://example.openai.azure.com/openai",
-      deployments: [{ name: "chat-prod", family: "openai" }],
-    },
-    {
-      ...key,
-      provider: "openai_compatible",
-      baseURL: "https://models.example.com/v1",
-      models: [
-        {
-          id: "local-chat",
-          toolCalling: "supported",
-          replyStart: "answer",
-          contextWindowTokens: 32_768,
-        },
-      ],
-    },
+  const providers: OrgAIConfig["providers"] = [
+    ...storedProviders(() => key),
     {
       ...key,
       provider: "huggingface",
       baseURL: "https://endpoint.example.com/v1",
     },
-  ] satisfies OrgAIConfig["providers"];
-  const decisions = [
-    { ...key, provider: "typesafe", modelId: "decision-model" },
-    { ...key, provider: "openai", region: "eu", modelId: "gpt-6-luna" },
-  ] satisfies OrgAIConfig["decision"][];
+  ];
+  const decisions = storedDecisions(key);
 
   test("is read with every provider and decision model", async () => {
     const organizationId = toSafeId<"organization">("org_stored_key_ids");
