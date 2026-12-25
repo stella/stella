@@ -194,6 +194,9 @@ type ReadingPositionHoldProps = {
  * holding the first paragraph there would push the title out of view.
  */
 export class ReadingPositionHold extends Component<ReadingPositionHoldProps> {
+  /** The scroller this one held; its hold ends with the text it was for. */
+  private held: HTMLElement | null = null;
+
   override getSnapshotBeforeUpdate(
     previous: ReadingPositionHoldProps,
   ): (() => void) | null {
@@ -205,13 +208,15 @@ export class ReadingPositionHold extends Component<ReadingPositionHoldProps> {
       scroller.scrollTop > 0
         ? readingAnchor(scroller)
         : selectedBlock(scroller);
-    return anchor === null
-      ? null
-      : holdReadingPosition({
-          anchor,
-          scroller,
-          top: anchor.getBoundingClientRect().top,
-        });
+    if (anchor === null) {
+      return null;
+    }
+    this.held = scroller;
+    return holdReadingPosition({
+      anchor,
+      scroller,
+      top: anchor.getBoundingClientRect().top,
+    });
   }
 
   override componentDidUpdate(
@@ -220,6 +225,12 @@ export class ReadingPositionHold extends Component<ReadingPositionHoldProps> {
     correct: (() => void) | null,
   ) {
     correct?.();
+  }
+
+  override componentWillUnmount() {
+    if (this.held !== null) {
+      releaseHold.get(this.held)?.();
+    }
   }
 
   override render() {

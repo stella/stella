@@ -206,3 +206,15 @@ test("a decision just opened keeps its title in view", async () => {
   await finishAnalysis(scroller);
   expect(scroller.scrollTop).toBe(0);
 });
+
+test("the hold on the place ends when the decision is left", async () => {
+  const { scroller, view } = await openDecision();
+  act(() => {
+    scroller.scrollTop = 480;
+  });
+  await finishAnalysis(scroller);
+  expect(scroller.style.overflowAnchor).toBe("none");
+
+  view.unmount();
+  expect(scroller.style.overflowAnchor).toBe("");
+});
