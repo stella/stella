@@ -91,6 +91,10 @@ export const REPLAY_CAPABLE_ROUTES = [
     method: "POST",
     path: "/v1/workspaces/:workspaceId/recording-transcriptions/runs",
   },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/reports/templates/clone-builtin",
+  },
   { method: "PUT", path: "/v1/billing-codes/:workspaceId" },
   { method: "PUT", path: "/v1/clause-categories" },
   { method: "PUT", path: "/v1/clauses" },
