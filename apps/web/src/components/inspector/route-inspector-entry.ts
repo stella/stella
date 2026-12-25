@@ -2,7 +2,7 @@ import { createContext, use, useState } from "react";
 
 import { useRouterState } from "@tanstack/react-router";
 
-import { useMountEffect } from "@stll/ui/effects";
+import { useMountLayoutEffect } from "@stll/ui/effects";
 
 /**
  * What a route's page does with the member's inspector when it is entered.
@@ -66,7 +66,8 @@ export const useRouteInspectorReservation = ({
 /**
  * For what a route shows in place of its page (an error, not found): no tab
  * will come while it is on screen, so the pane does not stay open and empty.
+ * Declined before paint, or the pane would show for one frame.
  */
 export const useDeclineInspectorPane = () => {
-  useMountEffect(use(DeclineInspectorPaneContext));
+  useMountLayoutEffect(use(DeclineInspectorPaneContext));
 };
