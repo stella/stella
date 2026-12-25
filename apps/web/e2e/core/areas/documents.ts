@@ -32,6 +32,7 @@ const tags = {
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
+  playbookCatalogue: "@core-playbook-catalogue",
   newDocument: "@core-document-new",
   markdownSave: "@core-markdown-save",
   editTogether: "@core-docx-together",
@@ -69,6 +70,7 @@ export const documentsArea = {
       queues: ["document-translation-runs"],
     },
     [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
+    [tags.playbookCatalogue]: { screens: ["/knowledge/playbooks/catalogue"] },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
     [tags.fileNewDocuments]: {
@@ -101,6 +103,16 @@ export const documentsArea = {
       "navigation",
       "playbook",
       "table-rows",
+    ],
+    // The reply to the first start is lost on purpose; the repeated one counts.
+    [tags.playbookCatalogue]: [
+      "start-playbook",
+      "playbooks",
+      "playbook",
+      "navigation",
+      "playbook",
+      "navigation",
+      "playbooks",
     ],
     [tags.close]: published,
     [tags.fullscreen]: published,

@@ -37,7 +37,6 @@
   "screen:/guidance/$guidanceId": "legal",
   "screen:/knowledge": "documents",
   "screen:/knowledge/company-formats/$registry/$companyId": "documents",
-  "screen:/knowledge/playbooks/catalogue": "documents",
   "screen:/knowledge/tools": "chat",
   "screen:/knowledge/tools/contribute": "chat",
   "screen:/knowledge/tools/skills/$skillId/changes": "chat",
