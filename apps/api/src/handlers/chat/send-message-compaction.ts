@@ -6,6 +6,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import type { UsageEventLane } from "@/api/db/schema";
 import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
 import {
+  CHAT_HISTORY_FILE_WEIGHT,
   chatThreadNeedsCompaction,
   compactChatMessagesForModel,
   historyWithoutSummary,
@@ -249,8 +250,18 @@ export const historyForResponse = async ({
         : historyForStepCompaction(turn);
     }
     case "computer":
+      // Files live in the computer run's folder; messages carry only their path line.
+      return historyWithoutSummary({
+        ...input,
+        fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      });
     case "local_consult":
-      return historyWithoutSummary(input);
+      // Local consult hydrates text files inline (`filesPlace: "in_messages"`)
+      // and passes binary files directly to completion models.
+      return historyWithoutSummary({
+        ...input,
+        fileWeight: CHAT_HISTORY_FILE_WEIGHT.inline,
+      });
     default:
       place satisfies never;
       return panic("Unhandled chat turn place");

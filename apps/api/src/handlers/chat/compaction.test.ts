@@ -4,7 +4,9 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
+import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { readFailureBrand } from "@stll/errors";
+import { assertProperty, fc } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
@@ -20,9 +22,11 @@ import {
 } from "@/api/lib/chat/compaction-summary";
 import {
   compactionGenerationRequest,
+  estimateTextTokens,
   resolveCompactionTriggerTokens,
   resolvePreserveTokensForTrigger,
 } from "@/api/lib/chat/compaction-tokens";
+import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -36,12 +40,15 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
+  CHAT_HISTORY_FILE_WEIGHT,
   chatThreadNeedsCompaction,
   compactChatMessages,
   compactChatMessagesForModel,
   compactModelMessages,
   compactModelMessagesForModel,
   computeThreadContextUsage,
+  estimateAttachmentPathLineTokens,
+  historyWithoutSummary,
   isModelCompactionSummaryMessage,
   MODEL_COMPACTION_CHECKPOINT_NOTE,
   omitSummarizedAttachments,
@@ -1673,5 +1680,134 @@ describe("chatThreadNeedsCompaction", () => {
         triggerTokens: DEFAULT_TRIGGER_TOKENS,
       }),
     ).toBe(false);
+  });
+});
+
+describe("historyWithoutSummary", () => {
+  test("keeps all messages for the largest run attachment count when files live in the run folder", () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < MAX_RUN_ATTACHMENTS + 4; index += 1) {
+      const filename = `exhibit-${index}.pdf`;
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [
+            { type: "text", content: `Review ${filename}` },
+            createChatAttachmentPart({
+              filename,
+              mimeType: "application/pdf",
+              url: `https://files.example/${index}`,
+            }),
+          ],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${filename}.`,
+        }),
+      );
+    }
+
+    const computer = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+    expect(computer.notice).toBeNull();
+    expect(computer.messages).toHaveLength(messages.length);
+
+    // Inline weighting still trims the same conversation at the 64k trigger.
+    const inline = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.inline,
+      messages,
+    });
+    expect(inline.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(inline.messages.length).toBeLessThan(messages.length);
+  });
+
+  test("trims long text on a computer turn from a user message with the trimmed notice", () => {
+    const bigText = "x".repeat(40_000);
+    const messages: ChatMessage[] = Array.from({ length: 10 }, (_, index) => [
+      textMessage({ id: `u_${index}`, role: "user", text: bigText }),
+      textMessage({ id: `a_${index}`, role: "assistant", text: bigText }),
+    ]).flat();
+
+    const trimmed = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+
+    expect(trimmed.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(trimmed.messages.length).toBeLessThan(messages.length);
+    expect(trimmed.messages.at(0)?.role).toBe("user");
+    expect(trimmed.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
+  });
+
+  test("keeps all messages on a computer turn whenever text plus file path lines fit", () => {
+    const turnArb = fc.record({
+      files: fc.array(
+        fc.stringMatching(/^[a-z0-9_-]{1,24}\.(pdf|docx|png)$/u),
+        { minLength: 0, maxLength: 3 },
+      ),
+      userText: fc.string({ minLength: 1, maxLength: 160 }),
+      assistantText: fc.string({ minLength: 1, maxLength: 160 }),
+    });
+
+    assertProperty(
+      "chat.history-without-summary.folder-path-fits",
+      fc.property(
+        fc.array(turnArb, { minLength: 1, maxLength: 24 }),
+        fc.integer({ min: 200, max: 12_000 }),
+        (turns, triggerTokens) => {
+          const messages: ChatMessage[] = [];
+          let expectedTokens = 0;
+
+          for (const [turnIndex, turn] of turns.entries()) {
+            const fileParts = turn.files.map((filename, fileIndex) =>
+              createChatAttachmentPart({
+                filename,
+                mimeType: "application/pdf",
+                url: `https://files.example/${turnIndex}/${fileIndex}`,
+              }),
+            );
+            const userMsg: ChatMessage = {
+              id: `u_${turnIndex}`,
+              role: "user",
+              parts: [{ type: "text", content: turn.userText }, ...fileParts],
+            };
+            const assistantMsg = textMessage({
+              id: `a_${turnIndex}`,
+              role: "assistant",
+              text: turn.assistantText,
+            });
+            messages.push(userMsg, assistantMsg);
+
+            expectedTokens +=
+              MESSAGE_OVERHEAD_TOKENS +
+              estimateTextTokens(turn.userText) +
+              fileParts.reduce(
+                (sum, part) => sum + estimateAttachmentPathLineTokens(part),
+                0,
+              );
+            expectedTokens +=
+              MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(turn.assistantText);
+          }
+
+          const result = historyWithoutSummary({
+            fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+            messages,
+            triggerTokens,
+          });
+
+          if (expectedTokens <= triggerTokens) {
+            expect(result.notice).toBeNull();
+            expect(result.messages).toEqual(messages);
+          } else {
+            expect(result.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
+            expect(result.messages.at(0)?.role).toBe("user");
+          }
+        },
+      ),
+    );
   });
 });
