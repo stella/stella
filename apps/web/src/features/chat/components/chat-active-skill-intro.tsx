@@ -1,3 +1,4 @@
+import { Heading } from "@stll/ui/heading";
 import { SkillIcon } from "@stll/ui/icons";
 
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
@@ -26,12 +27,9 @@ export const ChatActiveSkillIntro = ({
           aria-hidden="true"
           className="text-muted-foreground size-5"
         />
-        <h2
-          className="text-foreground text-base font-medium text-balance"
-          dir="auto"
-        >
+        <Heading level={2} variant="section" dir="auto">
           {title}
-        </h2>
+        </Heading>
         {description !== undefined && (
           <p className="text-muted-foreground text-sm text-pretty" dir="auto">
             {description}

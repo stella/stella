@@ -72,6 +72,7 @@ jobs:
 
       - name: Build production web
         env:
+          VITE_BETA_FEATURES_ENABLED: "true"
           VITE_FEATURE_INBOX: "true"
           VITE_PUBLIC_LAW_ENABLED: "true"
           VITE_PUBLIC_TOOLS_ENABLED: "true"
@@ -168,6 +169,11 @@ jobs:
           path: apps/web/blob-report/second-run-${{ matrix.part }}.zip
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
 
       - name: Upload server logs
         if: ${{ failure() && steps.e2e-stack.outcome != 'skipped' }}

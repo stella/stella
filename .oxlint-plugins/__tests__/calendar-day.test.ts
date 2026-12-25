@@ -82,6 +82,104 @@ describe.serial("calendar-day/no-viewer-day-comparison", () => {
   });
 });
 
+describe.serial("calendar-day/no-local-day-format", () => {
+  const RULE = "no-local-day-format";
+  const declarations = [
+    'import { MEDIUM_DATE_FORMAT, UTC_MEDIUM_DATE_FORMAT } from "@/lib/relative-time";',
+    'import { MEDIUM_DATE } from "./dates";',
+    "declare const format: { dateTime: (...args: unknown[]) => string };",
+    "declare const plainDateEpoch: (date: string) => number;",
+    "declare const row: { dueAt: string; dueDate: string; paidOn: string; sentAt: string };",
+    'const LONG = { dateStyle: "long" } as const;',
+  ];
+
+  test("rejects a stored day formatted in the reader's zone", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          ...declarations,
+          "format.dateTime(new Date(row.dueAt), LONG);",
+          'format.dateTime(new Date(row.dueDate), { dateStyle: "long" });',
+          "format.dateTime(new Date(row.paidOn));",
+          "format.dateTime(plainDateEpoch(row.dueDate), { ...LONG });",
+          `format.dateTime(new Date(\`\${row.dueDate}T00:00:00Z\`), LONG);`,
+          "format.dateTime(new Date(row.dueDate), MEDIUM_DATE_FORMAT);",
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([7, 8, 9, 10, 11, 12]);
+  });
+
+  test("follows the day through names, fields and the platform's formatters", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          ...declarations,
+          "const { dueDate, paidOn: paid } = row;",
+          "const due = new Date(row.dueDate);",
+          "const stored = row.dueAt;",
+          "const maybe = stored === null ? null : parseDeterministicDate(stored);",
+          'const formatter = new Intl.DateTimeFormat("en", LONG);',
+          "format.dateTime(due, LONG);",
+          "format.dateTime(new Date(dueDate), LONG);",
+          "format.dateTime(new Date(paid), LONG);",
+          "format.dateTime(maybe, LONG);",
+          'due.toLocaleDateString("en", LONG);',
+          "new Date(row.dueDate).toLocaleString();",
+          "formatter.format(due);",
+          'new Intl.DateTimeFormat("en").formatToParts(new Date(row.paidOn));',
+          "const show = ({ dueDate: day }: typeof row) => format.dateTime(new Date(day), LONG);",
+          "format.dateTime(due, { ...LONG, timeZone: undefined });",
+          'format.dateTime(due, { ...LONG, timeZone: "Europe/Prague" });',
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+  });
+
+  test("permits the same spellings in UTC and of an instant", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          ...declarations,
+          "declare const zone: string;",
+          "const { sentAt } = row;",
+          "const sent = new Date(sentAt);",
+          "const due = new Date(row.dueDate);",
+          'const formatter = new Intl.DateTimeFormat("en", { ...LONG, timeZone: "UTC" });',
+          "format.dateTime(sent, LONG);",
+          'sent.toLocaleDateString("en", LONG);',
+          "formatter.format(due);",
+          'due.toLocaleDateString("en", { timeZone: "UTC" });',
+          "format.dateTime(due, { ...LONG, timeZone: zone });",
+          "[1200].map((amount) => amount.toLocaleString());",
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([]);
+  });
+
+  test("permits a day in a named zone, an instant and options it cannot read", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          ...declarations,
+          "format.dateTime(new Date(row.dueAt), UTC_MEDIUM_DATE_FORMAT);",
+          'format.dateTime(new Date(row.dueDate), { ...LONG, timeZone: "UTC" });',
+          "format.dateTime(plainDateEpoch(row.dueDate), MEDIUM_DATE);",
+          "format.dateTime(new Date(row.sentAt), LONG);",
+          `format.dateTime(new Date(\`\${row.dueDate}T09:00:00Z\`), LONG);`,
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe.serial("calendar-day/no-wall-clock-scheduler-decision", () => {
   const RULE = "no-wall-clock-scheduler-decision";
 

@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
+
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -124,9 +126,9 @@ export const InvoiceAdvanceDeductionsSection = ({
   }
   return (
     <section className="flex flex-col gap-2 rounded-lg border p-4">
-      <h3 className="text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("billing.invoices.deduction.deductedAdvances")}
-      </h3>
+      </Heading>
       <ul className="flex flex-col divide-y">
         {invoice.advanceDeductions.map((deduction) => (
           <li
@@ -197,9 +199,9 @@ export const AdvanceDeductedBySection = ({
   }
   return (
     <section className="flex flex-col gap-2 rounded-lg border p-4">
-      <h3 className="text-sm font-medium">
+      <Heading level={3} variant="label">
         {t("billing.invoices.deduction.deductedBy")}
-      </h3>
+      </Heading>
       <ul className="flex flex-col divide-y">
         {listing.rows.map((use) => (
           <li

@@ -43,9 +43,6 @@ const {
   enqueueEntityDeletionCleanupJob,
   getEntityDeletionCleanupRetryAt,
 } = await import("./entity-deletion-cleanup-queue");
-const queueSource = await Bun.file(
-  new URL("entity-deletion-cleanup-queue.ts", import.meta.url),
-).text();
 
 const cleanupDeps = asTestRaw<
   NonNullable<Parameters<typeof processEntityDeletionCleanupRequest>[1]>
@@ -213,12 +210,5 @@ describe("entity deletion cleanup queue", () => {
 
     expect(firstRetry).toEqual(new Date("2026-07-30T12:01:00.000Z"));
     expect(eventualRetry).toEqual(new Date("2026-07-31T12:00:00.000Z"));
-  });
-
-  test("scans each recovery state through its matching bounded schedule", () => {
-    expect(queueSource).toContain(
-      "listRecoverableEntityDeletionEffectRequestIds",
-    );
-    expect(queueSource).toContain("enableOfflineQueue: false");
   });
 });

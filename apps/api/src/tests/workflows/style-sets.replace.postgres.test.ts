@@ -20,6 +20,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as cleanup from "@/api/lib/style-set-package-cleanup-queue";
 import { buildStyleSetKey, styleSetColumns } from "@/api/lib/style-sets";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -94,10 +95,18 @@ testPostgresWriteWorkflow(
         const storage = startFakeS3();
         const bucket = envBase.S3_BUCKET;
         // Observe the two cleanup handoffs without dispatching a background worker.
+        const accepted: Parameters<
+          typeof cleanup.enqueueStyleSetPackageCleanup
+        >[0][] = [];
         const enqueue = spyOn(
           cleanup,
           "enqueueStyleSetPackageCleanup",
-        ).mockResolvedValue(undefined);
+        ).mockImplementation(
+          committedEnqueue("enqueueStyleSetPackageCleanup", async (job) => {
+            accepted.push(job);
+            await Promise.resolve();
+          }),
+        );
         const event = {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
@@ -138,7 +147,7 @@ testPostgresWriteWorkflow(
             row,
             original: s3Key === originalKey,
             count: storage.objects.size,
-            handoffs: enqueue.mock.calls.map(([job]) => ({
+            handoffs: accepted.map((job) => ({
               ...job,
               s3Key: job.s3Key === s3Key ? "current" : job.s3Key,
             })),

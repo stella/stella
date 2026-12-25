@@ -41,6 +41,7 @@ import {
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -650,11 +651,11 @@ const SsoNewPeople = ({
       </SettingsPanel>
       {pendingMembers.length > 0 && (
         <SettingsPanel inset="flush">
-          <h3 className="text-foreground px-4 pt-3 text-sm font-medium">
+          <Heading className="mx-4 mt-3" level={3} variant="label">
             {t("settings.organization.sso.active.pendingTitle", {
               count: String(pendingMembers.length),
             })}
-          </h3>
+          </Heading>
         </SettingsPanel>
       )}
       {pendingMembers.map((pending) => (

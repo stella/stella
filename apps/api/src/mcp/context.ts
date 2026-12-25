@@ -168,6 +168,7 @@ import {
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import type { withTimeout } from "@/api/lib/with-timeout";
 import type { startWorkflow } from "@/api/lib/workflow-queue";
+import type { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import type { materializePlaybookRun } from "@/api/lib/workflow/materialize-playbook-run";
 import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 import type {
@@ -242,6 +243,7 @@ export type McpRequestContext = {
     /** Replaces the shipped skill catalog, for a skill shape no shipped skill has yet. */
     listShippedSkillMetadata?: typeof listSkillMetadata;
     materializePlaybookRun?: typeof materializePlaybookRun;
+    authorizeExtractionStart?: typeof authorizeExtractionStart;
     startWorkflow?: typeof startWorkflow;
     enqueueDocumentReviewRun?: typeof enqueueDocumentReviewRun;
     admitDocumentReview?: ModelActionAdmitter;

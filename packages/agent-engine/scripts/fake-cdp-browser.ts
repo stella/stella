@@ -172,6 +172,10 @@ const answer = (
             params: { timestamp: 1 },
             sessionId,
           });
+          // A browser that goes right after the page has loaded.
+          if (String(params["url"]).includes("gone-after-load")) {
+            output.end(() => process.exit(0));
+          }
         },
         String(params["url"]).includes("slow") ? 1000 : 10,
       );

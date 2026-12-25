@@ -7,6 +7,7 @@ import requestExport from "@/api/handlers/account-exports/create";
 import latestExport from "@/api/handlers/account-exports/get";
 import { ACCOUNT_EXPORT_LIMITS } from "@/api/lib/account-export/constants";
 import * as exportQueue from "@/api/lib/account-export/enqueue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -19,10 +20,12 @@ testRlsWriteWorkflow(
   requestExport,
   "a person asking for their data gets one export even when they ask twice, and a colleague who used up the hour's requests waits",
   async (verify) => {
-    using queue = spyOn(
-      exportQueue,
-      "enqueueAccountExport",
-    ).mockResolvedValue();
+    using queue = spyOn(exportQueue, "enqueueAccountExport").mockImplementation(
+      committedEnqueue(
+        "enqueueAccountExport",
+        async () => await Promise.resolve(),
+      ),
+    );
     await withFirms(async ({ db, people, accountEvents }) => {
       const { owner, lawyer } = people;
       const spent = Array.from(

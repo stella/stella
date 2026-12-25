@@ -69,6 +69,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -717,10 +718,12 @@ const observeDesktopEnqueues = (fixture: DesktopCloseFixture) => {
   const spy = spyOn(
     enqueueOwner,
     "enqueueDocumentProcessingRun",
-  ).mockImplementation(async (runId) => {
-    calls.push(runId);
-    await enqueue(runId);
-  });
+  ).mockImplementation(
+    committedEnqueue("enqueueDocumentProcessingRun", async (runId) => {
+      calls.push(runId);
+      await enqueue(runId);
+    }),
+  );
   const assertJob = async (runId: Parameters<typeof enqueue>[0]) => {
     const job = await queue.getJob(
       createBullMqJobId(enqueueOwner.DOCUMENT_PROCESSING_QUEUE_NAME, runId),

@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode, Ref } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, InputFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import {
   AnonymizationIcon,
   BusinessRegistryIcon,
@@ -77,12 +78,12 @@ export function PublicToolsIndexShell({
       <div className="mx-auto flex w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
         <section className="pb-4">
           <div className="max-w-3xl">
-            <h1 className="text-foreground max-w-2xl text-3xl leading-tight font-semibold tracking-tight text-balance">
+            <Heading className="max-w-2xl" level={1} variant="display">
               <PendingText
                 barClassName="w-64 max-w-full"
                 id="publicTools.discovery.heroTitle"
               />
-            </h1>
+            </Heading>
             <Prose tone="muted" size="lede" className="mt-2">
               <PendingText
                 barClassName="w-72 max-w-full"
@@ -119,12 +120,9 @@ export function PublicToolsIndexShell({
           <div className="flex flex-col gap-5">
             <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
               <div>
-                <h2
-                  className="text-foreground text-2xl font-semibold tracking-tight"
-                  id="all-tools-heading"
-                >
+                <Heading level={2} variant="section" id="all-tools-heading">
                   <PendingText id="publicTools.discovery.allTitle" />
-                </h2>
+                </Heading>
                 <Prose tone="muted" size="sm" className="mt-1">
                   <PendingText
                     barClassName="w-56 max-w-full"
@@ -155,12 +153,9 @@ export function CatalogueGroupShell({
   return (
     <section aria-labelledby={`catalogue-group-${group}`}>
       <div className="mb-4 max-w-2xl">
-        <h3
-          className="text-foreground text-lg font-semibold"
-          id={`catalogue-group-${group}`}
-        >
+        <Heading level={3} variant="label" id={`catalogue-group-${group}`}>
           <PendingText id={PUBLIC_TOOL_GROUP_LABEL_KEY[group]} />
-        </h3>
+        </Heading>
         <Prose tone="muted" size="sm" className="mt-1">
           <PendingText
             barClassName="w-52 max-w-full"

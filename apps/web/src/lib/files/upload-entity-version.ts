@@ -87,64 +87,69 @@ const sendEntityVersion = async ({
   }
 
   // The page holds the bytes until this settles, so a reload must prompt.
-  return await withActiveUpload(async () => {
-    signal?.throwIfAborted();
-    const sha256Hex = await hashActiveUploadFile(fileToUpload);
-    signal?.throwIfAborted();
+  return await withActiveUpload(
+    async () => {
+      signal?.throwIfAborted();
+      const sha256Hex = await hashActiveUploadFile(fileToUpload);
+      signal?.throwIfAborted();
 
-    const wsClient = api.uploads({
-      workspaceId: toSafeId<"workspace">(workspaceId),
-    });
-    const presign = await wsClient.presign.post(
-      {
-        purpose: "entity_version",
-        entityId: toSafeId<"entity">(entityId),
-        name: fileToUpload.name,
-        mimeType: fileToUpload.type || "application/octet-stream",
-        size: fileToUpload.size,
-        sha256Hex,
-      },
-      signal ? { fetch: { signal } } : undefined,
-    );
-    const { uploadId, url, headers } = unwrapApiResponse(presign);
+      const wsClient = api.uploads({
+        workspaceId: toSafeId<"workspace">(workspaceId),
+      });
+      const presign = await wsClient.presign.post(
+        {
+          purpose: "entity_version",
+          entityId: toSafeId<"entity">(entityId),
+          name: fileToUpload.name,
+          mimeType: fileToUpload.type || "application/octet-stream",
+          size: fileToUpload.size,
+          sha256Hex,
+        },
+        signal ? { fetch: { signal } } : undefined,
+      );
+      const { uploadId, url, headers } = unwrapApiResponse(presign);
 
-    const finalized = await completeEntityVersionUpload({
-      abort: async () => await abortUpload(workspaceId, uploadId),
-      finalize: async () => {
-        const response = await wsClient({ uploadId }).finalize.post(
-          undefined,
-          signal ? { fetch: { signal } } : undefined,
-        );
-        return unwrapApiResponse(response).finalizedResult;
-      },
-      put: async () =>
-        await fetchWithTimeout(url, {
-          method: "PUT",
-          headers,
-          body: fileToUpload,
-          signal,
-          timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
-        }),
-      wait: async (milliseconds) =>
-        await sleep(milliseconds, signal ? { signal } : {}),
-    });
-    if (Result.isError(finalized)) {
-      return signal?.aborted === true
-        ? { type: ENTITY_VERSION_UPLOAD_RESULT.cancelled }
-        : {
-            type: ENTITY_VERSION_UPLOAD_RESULT.failed,
-            error: finalized.error,
-          };
-    }
-    if (finalized.value.type !== "entity_version") {
-      return panic("Entity version upload finalized with another purpose");
-    }
-    return {
-      type: ENTITY_VERSION_UPLOAD_RESULT.uploaded,
-      entityVersionId: finalized.value.entityVersionId,
-      fileId: finalized.value.fileId,
-    };
-  });
+      const finalized = await completeEntityVersionUpload({
+        abort: async () => await abortUpload(workspaceId, uploadId),
+        finalize: async () => {
+          const response = await wsClient({ uploadId }).finalize.post(
+            undefined,
+            signal ? { fetch: { signal } } : undefined,
+          );
+          return unwrapApiResponse(response).finalizedResult;
+        },
+        put: async () =>
+          await fetchWithTimeout(url, {
+            method: "PUT",
+            headers,
+            body: fileToUpload,
+            signal,
+            timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
+          }),
+        wait: async (milliseconds) =>
+          await sleep(milliseconds, signal ? { signal } : {}),
+      });
+      if (Result.isError(finalized)) {
+        return signal?.aborted === true
+          ? { type: ENTITY_VERSION_UPLOAD_RESULT.cancelled }
+          : {
+              type: ENTITY_VERSION_UPLOAD_RESULT.failed,
+              error: finalized.error,
+            };
+      }
+      if (finalized.value.type !== "entity_version") {
+        return panic("Entity version upload finalized with another purpose");
+      }
+      return {
+        type: ENTITY_VERSION_UPLOAD_RESULT.uploaded,
+        entityVersionId: finalized.value.entityVersionId,
+        fileId: finalized.value.fileId,
+      };
+    },
+    {
+      isDone: ({ type }) => type !== ENTITY_VERSION_UPLOAD_RESULT.failed,
+    },
+  );
 };
 
 /** Upload transformed bytes as a new version through the canonical file path. */

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
@@ -29,7 +30,9 @@ export const DetailSection = ({
 }) => (
   <section className={cn("rounded-lg border p-4", className)}>
     {notice}
-    <h2 className="text-muted-foreground mb-3 text-sm font-medium">{title}</h2>
+    <Heading className="mb-3" level={2} tone="muted" variant="label">
+      {title}
+    </Heading>
     {children}
   </section>
 );

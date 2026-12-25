@@ -8,6 +8,7 @@ import {
   readChatAnswers,
   readChatHistory,
 } from "../helpers/chat-history";
+import { ask, converse, openedThread, retryOf } from "../helpers/chat-page";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -18,29 +19,6 @@ import { CORE_WORKFLOW } from "./workflows";
 test.use({ viewport: { width: 1280, height: 1600 } });
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-
-const THREAD_ROUTE = /\/chat\/(?:workspaces\/[0-9a-f-]{36}\/)?[0-9a-f-]{36}$/u;
-
-const ask = async (page: Page, question: string) => {
-  await page
-    .locator('[role="textbox"][contenteditable="true"]')
-    .fill(question, ready);
-  await page.getByRole("button", { name: "Send message" }).click(ready);
-};
-
-/** The path of the chat's own page, once its first message opened it. */
-const openedThread = async (page: Page) => {
-  await expect(page).toHaveURL(THREAD_ROUTE, ready);
-  return new URL(page.url()).pathname;
-};
-
-/** Retry shows on the latest answer only, and only once it has finished. */
-const retryOf = (page: Page, question: string) =>
-  page
-    .getByRole("log")
-    .locator("[data-chat-turn-id]")
-    .filter({ has: page.getByText(question, { exact: true }) })
-    .getByRole("button", { name: "Retry", exact: true });
 
 /** The page shows these messages and no other, in this order. */
 const expectShownTurns = async (
@@ -53,17 +31,6 @@ const expectShownTurns = async (
     saved.map(({ text }) => text),
     ready,
   );
-};
-
-/** A new chat with these questions answered, one after the other. */
-const converse = async (page: Page, questions: readonly string[]) => {
-  await page.goto("/chat", { waitUntil: "commit" });
-  for (const question of questions) {
-    await ask(page, question);
-    await expect(page).toHaveURL(THREAD_ROUTE, ready);
-    await expect(retryOf(page, question)).toBeVisible(ready);
-  }
-  return await openedThread(page);
 };
 
 type Answers = {

@@ -10,6 +10,7 @@ import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
@@ -542,11 +543,11 @@ const CountrySection = ({
               className={cn(expanded && "rotate-90")}
             />
           </Button>
-          <h2 className="text-base font-semibold" id={headingId}>
+          <Heading level={2} variant="section" id={headingId}>
             <CountryLink country={country}>
               {jurisdictionName(country.country)}
             </CountryLink>
-          </h2>
+          </Heading>
           <ReviewStatusBadge
             tone={CASE_LAW_COVERAGE_AVAILABILITY_TONES[country.availability]}
           >

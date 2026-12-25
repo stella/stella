@@ -7,8 +7,9 @@ import { Temporal } from "@stll/time";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
-const { captureDesktopAccountLink, stashDesktopAccountLink } =
-  await import("@/lib/desktop-bridge");
+const { captureDesktopAccountLink } = await import("@/lib/desktop-bridge");
+const { stashDesktopAccountLink } =
+  await import("@/lib/account/desktop-account-link-stash");
 const { browserStateStorage } = await import("@/lib/account/browser-storage");
 const tabStorage = browserStateStorage("session");
 

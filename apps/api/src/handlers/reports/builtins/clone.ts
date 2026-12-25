@@ -31,10 +31,13 @@ import { workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
+import type { CreatedTemplate } from "@/api/lib/templates/create-template";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // Storing the file is too long for one transaction.
+  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason: "Clones a report template without delivering stored-file bytes.",
@@ -43,8 +46,8 @@ const config = {
     "Copy one built-in report template into the organization so it can be " +
     "edited in Template Studio and picked like any other template. Pass the " +
     "built-in's key. The clone keeps the built-in's fill manifest verbatim, " +
-    "so it fills identically, and its name gains a (copy) suffix when a " +
-    "template of that name already exists.",
+    "so it fills identically, and its name is the built-in's with a (copy) " +
+    "suffix.",
   permissions: { workspace: ["read"], template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -64,12 +67,23 @@ const defaultCloneBuiltinReportTemplateDependencies = {
   createStoredTemplate,
 } satisfies CloneBuiltinReportTemplateDependencies;
 
+const clonedTemplate = ({ id }: Pick<CreatedTemplate, "id">) => ({
+  templateId: id,
+});
+
 export const createCloneBuiltinReportTemplate = (
   dependencies: CloneBuiltinReportTemplateDependencies = defaultCloneBuiltinReportTemplateDependencies,
 ) =>
   createSafeHandler(
     config,
-    async function* ({ safeDb, session, user, body, recordAuditEvent }) {
+    async function* ({
+      safeDb,
+      session,
+      user,
+      body,
+      recordAuditEvent,
+      requestReceipt,
+    }) {
       const builtin = getBuiltinReportTemplate(body.key);
       if (!builtin) {
         return Result.err(
@@ -91,20 +105,8 @@ export const createCloneBuiltinReportTemplate = (
 
       const organizationId = session.activeOrganizationId;
 
-      // Name collision: the built-in ships with a fixed name, so a second clone
-      // would duplicate it. Append " (copy)" when a same-named template already
-      // exists (RLS scopes the lookup to the caller's organization). The table
-      // has no name-uniqueness constraint, so further clones are allowed to share
-      // the "(copy)" name rather than growing an unbounded numbering scheme.
-      const existing = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.templates.findFirst({
-            where: { name: { eq: builtin.name } },
-            columns: { id: true },
-          }),
-        ),
-      );
-      const name = existing ? `${builtin.name} (copy)` : builtin.name;
+      // The built-in keeps its name in the same picker, so a copy never shares it.
+      const name = `${builtin.name} (copy)`;
 
       const fileName = `${name}.docx`;
       // The built-in's bytes are stored like any upload: scanned first.
@@ -125,12 +127,10 @@ export const createCloneBuiltinReportTemplate = (
         fileName,
         kind: "report",
         recordAuditEvent,
+        requestReceipt,
+        responseOf: clonedTemplate,
       });
-      if (Result.isError(created)) {
-        return Result.err(created.error);
-      }
-
-      return Result.ok({ templateId: created.value.id });
+      return created.map(clonedTemplate);
     },
   );
 

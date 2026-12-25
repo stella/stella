@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { repoRelativePath } from "@stll/portable-path";
+
 import { PropertyTestConfigError } from "./index";
 import { parsePinnedSeeds, readPinnedSeeds } from "./pinned-seeds";
 import {
@@ -12,14 +14,33 @@ import {
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
-test("every property id matches its enclosing test across workspaces", async () => {
-  const files = await Array.fromAsync(
-    new Bun.Glob(PROPERTY_ID_FILE_PATTERN).scan({ cwd: REPO_ROOT }),
+const TEST_FILES = [
+  ...new Bun.Glob(PROPERTY_ID_FILE_PATTERN).scanSync({ cwd: REPO_ROOT }),
+];
+// Every file is read, so the shards keep each test's share of the repository
+// far below its time limit.
+const SHARD_COUNT = 12;
+const SHARDS = Array.from({ length: SHARD_COUNT }, (_, shard) => ({
+  shard,
+  files: TEST_FILES.filter((_file, index) => index % SHARD_COUNT === shard),
+}));
+
+test("the shards hold every test file of the repository once", () => {
+  expect(TEST_FILES).toContain(repoRelativePath(REPO_ROOT, import.meta.path));
+  expect(SHARDS.flatMap(({ files }) => files).toSorted()).toEqual(
+    TEST_FILES.toSorted(),
   );
-  expect(
-    checkPropertyIdFiles(REPO_ROOT, files).map(({ message }) => message),
-  ).toEqual([]);
 });
+
+test.each(SHARDS)(
+  "every property id matches its enclosing test across workspaces: shard $shard",
+  ({ files }) => {
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      checkPropertyIdFiles(REPO_ROOT, files).map(({ message }) => message),
+    ).toEqual([]);
+  },
+);
 
 test("every pinned seed names an existing test using its explicit property id", () => {
   for (const [key, entries] of Object.entries(readPinnedSeeds().unwrap())) {
