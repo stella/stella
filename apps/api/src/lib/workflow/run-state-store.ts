@@ -333,8 +333,6 @@ export const requireWorkflowFinalizationManifest = ({
   );
 };
 
-const readVersionPrefix = (requestId: string) => `${requestId}:`;
-
 export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
   const getOptionalString = async (
     workspaceId: SafeId<"workspace">,
@@ -476,52 +474,17 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
         ]),
       }),
 
-    /**
-     * Keep the version of a document the run reads. The entry names its run, so
-     * one written late says nothing about the run that followed.
-     */
-    recordReadVersion: async ({
-      entityVersionId,
-      requestId,
-      runLockTtlSec,
-      workspaceId,
-    }: {
-      entityVersionId: SafeId<"entityVersion">;
-      requestId: string;
-      runLockTtlSec: number;
-      workspaceId: SafeId<"workspace">;
-    }): Promise<void> => {
-      const key = workflowKey(workspaceId, "read-versions");
-      await redis.send("SADD", [
-        key,
-        `${readVersionPrefix(requestId)}${entityVersionId}`,
-      ]);
-      await redis.send(
-        "EXPIRE",
-        coordinationExpireArguments(key, runLockTtlSec),
-      );
-    },
-
-    /** The versions of documents this run has read. */
-    readReadVersionIds: async ({
-      requestId,
-      workspaceId,
-    }: {
-      requestId: string;
-      workspaceId: SafeId<"workspace">;
-    }): Promise<SafeId<"entityVersion">[]> => {
-      const prefix = readVersionPrefix(requestId);
-      const entries = parseStringSetReply({
+    /** The version of each document the current run has read to its end. */
+    readReadVersionIds: async (
+      workspaceId: SafeId<"workspace">,
+    ): Promise<SafeId<"entityVersion">[]> => {
+      const members = parseStringSetReply({
         command: "SMEMBERS",
         reply: await redis.send("SMEMBERS", [
           workflowKey(workspaceId, "read-versions"),
         ]),
       });
-      return [...entries].flatMap((entry) =>
-        entry.startsWith(prefix)
-          ? [brandPersistedEntityVersionId(entry.slice(prefix.length))]
-          : [],
-      );
+      return [...members].map((id) => brandPersistedEntityVersionId(id));
     },
 
     /** Whether the run this matter is held for has done this document. */
@@ -599,6 +562,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
         await resetCompletionState({
           redis,
           completedEntitiesKey: workflowKey(workspaceId, "completed-entities"),
+          readVersionsKey: workflowKey(workspaceId, "read-versions"),
           transitionalCompletedKey: workflowKey(workspaceId, "completed"),
           setModeKey: workflowKey(workspaceId, "set-mode"),
           runStateTtlSec: runLockTtlSec,
@@ -656,11 +620,13 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
 
     recordEntityCompletion: async ({
       entityId,
+      readVersionId,
       requestId,
       runLockTtlSec,
       workspaceId,
     }: {
       entityId: SafeId<"entity">;
+      readVersionId: SafeId<"entityVersion"> | null;
       requestId: string;
       runLockTtlSec: number;
       workspaceId: SafeId<"workspace">;
@@ -674,10 +640,12 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
           total: workflowKey(workspaceId, "total"),
           transitionalCompleted: workflowKey(workspaceId, "completed"),
           setMode: workflowKey(workspaceId, "set-mode"),
+          readVersions: workflowKey(workspaceId, "read-versions"),
         },
         activeRequestId: requestId,
         transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
         entityId,
+        readVersionId,
         runStateTtlSec: runLockTtlSec,
       }),
 

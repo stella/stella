@@ -1736,6 +1736,8 @@ const failEntity = async ({
     actor,
     extractionRuns,
     entityId: brandPersistedEntityId(data.entityId),
+    // Not read to its end, so its columns stay for the next run.
+    readVersionId: null,
     runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
   });
 };
@@ -1794,6 +1796,8 @@ export const processWorkflowEntityRun = async ({
       actor,
       extractionRuns,
       entityId: brandedEntityId,
+      // Noted with the completion this repeats.
+      readVersionId: null,
       runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
     });
     return;
@@ -1809,24 +1813,29 @@ export const processWorkflowEntityRun = async ({
     return;
   }
 
-  // Before the first read of its content: a version that becomes current while
-  // the document is worked on is one this run did not read.
+  // One version for the whole document: every level reads and fills it, and it
+  // is what the run says it has read. One that becomes current meanwhile is for
+  // the next run.
   const document = await actor.inputDb((tx) =>
     tx.query.entities.findFirst({
       columns: { currentVersionId: true },
       where: { id: { eq: brandedEntityId } },
     }),
   );
-  if (document?.currentVersionId) {
-    await getRootWorkflowRunStateStore().recordReadVersion({
-      entityVersionId: document.currentVersionId,
-      requestId: actor.runId,
+  const entityVersionId = document?.currentVersionId ?? null;
+  if (entityVersionId === null) {
+    // The document was deleted, so there is nothing to read.
+    await onEntityCompleted({
+      actor,
+      extractionRuns,
+      entityId: brandedEntityId,
+      readVersionId: null,
       runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
-      workspaceId: actor.workspaceId,
     });
+    return;
   }
 
-  for (let level = 0; level < executionPlan.length; level++) {
+  for (const [level, batches] of executionPlan.entries()) {
     const isStillCurrentRequest = await isCurrentWorkflowRequest({
       requestId: actor.runId,
       workspaceId: actor.workspaceId,
@@ -1840,8 +1849,7 @@ export const processWorkflowEntityRun = async ({
     // start a new batch (or call onEntityCompleted) after the abort.
     signal.throwIfAborted();
 
-    const batches = executionPlan[level];
-    if (!batches || batches.length === 0) {
+    if (batches.length === 0) {
       continue;
     }
 
@@ -1869,6 +1877,7 @@ export const processWorkflowEntityRun = async ({
           actor,
           admission,
           entityId: brandedEntityId,
+          entityVersionId,
           batch,
           level,
           signal: batchSignal,
@@ -1894,6 +1903,7 @@ export const processWorkflowEntityRun = async ({
     actor,
     extractionRuns,
     entityId: brandedEntityId,
+    readVersionId: entityVersionId,
     runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
   });
 };
@@ -1902,6 +1912,7 @@ type ProcessOneBatchArgs = {
   actor: WorkflowRunActor;
   admission: ModelDispatchAdmission;
   entityId: SafeId<"entity">;
+  entityVersionId: SafeId<"entityVersion">;
   batch: PropertyBatch;
   level: number;
   signal: AbortSignal;
@@ -1988,6 +1999,7 @@ const processOneBatch = async ({
   actor,
   admission,
   entityId,
+  entityVersionId,
   batch: rawBatch,
   level,
   signal,
@@ -2006,18 +2018,21 @@ const processOneBatch = async ({
     return;
   }
 
-  const entityRow = await actor.inputDb((tx) =>
-    tx.query.entities.findFirst({
-      columns: { currentVersionId: true },
-      where: { id: { eq: entityId } },
+  const version = await actor.inputDb((tx) =>
+    tx.query.entityVersions.findFirst({
+      columns: { id: true },
+      where: {
+        id: { eq: entityVersionId },
+        entityId: { eq: entityId },
+        deletedAt: { isNull: true },
+      },
     }),
   );
 
-  if (!entityRow?.currentVersionId) {
-    return; // Entity deleted mid-workflow
+  if (!version) {
+    return; // The document, or this version of it, was deleted mid-workflow
   }
 
-  const entityVersionId = entityRow.currentVersionId;
   const propertyIds = rawBatch.properties.map((p) => p.id);
 
   // Get existing field content for skip logic
@@ -2549,6 +2564,8 @@ type OnEntityCompletedArgs = {
   actor: WorkflowRunActor;
   extractionRuns: ExtractionRunStore;
   entityId: SafeId<"entity">;
+  /** The version read to its end; null where the document was not. */
+  readVersionId: SafeId<"entityVersion"> | null;
   runLockTtlSec: number;
 };
 
@@ -2556,6 +2573,7 @@ const onEntityCompleted = async ({
   actor,
   extractionRuns,
   entityId,
+  readVersionId,
   runLockTtlSec,
 }: OnEntityCompletedArgs) => {
   const { workspaceId, organizationId, runId: requestId } = actor;
@@ -2571,6 +2589,7 @@ const onEntityCompleted = async ({
   // the run to finalize while an entity is still mid-flight.
   const result = await runStateStore.recordEntityCompletion({
     entityId,
+    readVersionId,
     requestId,
     runLockTtlSec,
     workspaceId,
@@ -2775,10 +2794,8 @@ const finishWorkflow = async (
     // stay stale for the start that asks for them, and so does the plan when a
     // document or a version came after the run read the matter.
     try {
-      const readVersionIds = await runStateStore.readReadVersionIds({
-        requestId,
-        workspaceId,
-      });
+      const readVersionIds =
+        await runStateStore.readReadVersionIds(workspaceId);
       await actor.writeDb(async (tx) => {
         await markPropertiesFresh({
           tx,

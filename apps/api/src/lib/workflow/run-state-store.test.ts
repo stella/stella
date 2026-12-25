@@ -225,6 +225,7 @@ describe("workflow finalization state reads", () => {
         args: [
           `workflow-run:{${workspaceId}}:completed-entities`,
           `workflow-run:{${workspaceId}}:completed`,
+          `workflow-run:{${workspaceId}}:read-versions`,
         ],
       },
       {

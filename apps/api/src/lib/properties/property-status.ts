@@ -8,7 +8,7 @@ type MarkPropertiesFreshParams = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
   propertyIds: readonly SafeId<"property">[];
-  /** The version of each document the run read. */
+  /** The version of each document the run read to its end. */
   readVersionIds: readonly SafeId<"entityVersion">[];
 };
 
@@ -44,7 +44,14 @@ export const markPropertiesFresh = async ({
                 eq(entities.workspaceId, workspaceId),
                 eq(entities.kind, "document"),
                 isNotNull(entities.currentVersionId),
-                sql`${entities.currentVersionId} <> ALL(string_to_array(${readVersionIds.join(",")}, ',')::uuid[])`,
+                notExists(
+                  tx
+                    .select({ one: sql`1` })
+                    .from(
+                      sql`unnest(string_to_array(${readVersionIds.join(",")}, ',')::uuid[]) AS read_version(id)`,
+                    )
+                    .where(sql`read_version.id = ${entities.currentVersionId}`),
+                ),
               ),
             ),
         ),

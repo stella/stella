@@ -984,6 +984,104 @@ describe("a column", () => {
     });
   });
 
+  /** A second column, filled from the first, so a run has two levels. */
+  const withSecondLevel = async (
+    run: (column: SafeId<"property">) => Promise<void>,
+  ) => {
+    const column = createSafeId<"property">();
+    await testDb.insert(properties).values({
+      id: column,
+      workspaceId: ids.wsA1,
+      name: "Jurisdiction",
+      content: { version: 1, type: "text" },
+      tool: { version: 1, type: "ai-model", prompt: "Jurisdiction" },
+      status: "stale",
+    });
+    await testDb.insert(propertyDependencies).values({
+      id: createSafeId<"propertyDependency">(),
+      workspaceId: ids.wsA1,
+      propertyId: column,
+      dependsOnPropertyId: propertyId,
+    });
+    try {
+      await run(column);
+    } finally {
+      await testDb.delete(fields).where(eq(fields.propertyId, column));
+      await testDb
+        .delete(propertyDependencies)
+        .where(eq(propertyDependencies.propertyId, column));
+      await testDb.delete(properties).where(eq(properties.id, column));
+    }
+  };
+
+  test("stays stale for a document whose job fails after its first level, and the next run reaches it", async () => {
+    await withDocuments(1, async () => {
+      await withSecondLevel(async (column) => {
+        const requester = sql`${workspaceMembers.workspaceId} = ${ids.wsA1} AND ${workspaceMembers.userId} = ${ids.userA1}`;
+        const memberships = await testDb
+          .select()
+          .from(workspaceMembers)
+          .where(requester);
+        const total = (await everyDocument()).length;
+        // While the first level of the last document is read, its requester
+        // leaves the matter; its second level is refused.
+        duringModelCall = async () => {
+          if (asked.length === 2 * total - 1) {
+            duringModelCall = async () => undefined;
+            await testDb.delete(workspaceMembers).where(requester);
+          }
+        };
+        try {
+          await runOver();
+        } finally {
+          await testDb
+            .insert(workspaceMembers)
+            .values(memberships)
+            .onConflictDoNothing();
+        }
+        expect(asked).toHaveLength(2 * total - 1);
+        expect(await statusOfColumn(column)).toEqual(["stale"]);
+
+        expect((await runOver()).status).toBe("started");
+        expect(await statusOfColumn(column)).toEqual(["fresh"]);
+        expect(await testDb.$count(fields, eq(fields.propertyId, column))).toBe(
+          total,
+        );
+      });
+    });
+  });
+
+  test("reads one version of a document through every level, and the next run reaches the version that came between them", async () => {
+    await withDocuments(1, async (documents) => {
+      await withSecondLevel(async (column) => {
+        const revised = documents.at(1) ?? panic("The matter has no document");
+        const [planned] = await testDb
+          .select({ versionId: entities.currentVersionId })
+          .from(entities)
+          .where(eq(entities.id, revised));
+        const plannedVersion = planned?.versionId ?? panic("No version");
+        let versionId: SafeId<"entityVersion"> | undefined;
+        duringModelCall = async () => {
+          if (asked.at(-1) === plannedVersion) {
+            duringModelCall = async () => undefined;
+            versionId = await addVersion(revised);
+          }
+        };
+
+        await runOver();
+
+        const added = versionId ?? panic("The version was not added");
+        expect(asked.filter((id) => id === plannedVersion)).toHaveLength(2);
+        expect(asked).not.toContain(added);
+        expect(await statusOfColumn(column)).toEqual(["stale"]);
+
+        await runOver();
+        expect(asked.filter((id) => id === added)).toHaveLength(2);
+        expect(await statusOfColumn(column)).toEqual(["fresh"]);
+      });
+    });
+  });
+
   test("is up to date for a version that became current before its document was read", async () => {
     await withDocuments(2, async (documents) => {
       const revised = documents.at(-1) ?? panic("The matter has no document");
@@ -1099,6 +1197,7 @@ test("the last job of a run ends it, also when an earlier try only recorded the 
       .getRootWorkflowRunStateStore()
       .recordEntityCompletion({
         entityId: brandPersistedEntityId(lastJob.data.entityId),
+        readVersionId: null,
         requestId: runId,
         runLockTtlSec: 60,
         workspaceId: matter.workspaceId,
