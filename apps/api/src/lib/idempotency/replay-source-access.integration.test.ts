@@ -32,9 +32,11 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+
 /** A lawyer who works on both of the organization's matters. */
 const twoMatters = async () => {
-  const actors = await rlsActors(await getRlsFixture());
+  const actors = await rlsActors(fixture);
   const { ids, people, request, testDb } = actors;
   const { userId } = people.lawyer;
   let open: AccessibleWorkspace[] = [ids.wsA1, ids.wsA2].map((id) => ({
@@ -148,7 +150,7 @@ const expectAnswerFollowsAccess = async <Input extends { request: Request }>({
 
 // timeout: the first suite initializes the shared PGlite schema
 beforeAll(async () => {
-  await getRlsFixture();
+  fixture = await getRlsFixture();
 }, 120_000);
 afterAll(releaseRlsFixture);
 

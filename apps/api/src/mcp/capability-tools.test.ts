@@ -2980,7 +2980,11 @@ describe("capability executor execution", () => {
       execute: async () => [],
       select: () => ({
         from: () => ({
-          where: async () => [{ size: 0, matches: 0 }],
+          where: () =>
+            Object.assign(Promise.resolve([{ size: 0, matches: 0 }]), {
+              // The caller's membership, read before the create runs.
+              limit: async () => [{ id: "member_1" }],
+            }),
         }),
       }),
       insert: () => ({
