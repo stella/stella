@@ -462,6 +462,31 @@ describe("which advances a final invoice can deduct", () => {
     ).toEqual({ id: invoiceId });
   });
 
+  test("a refused replacement leaves the old deductions, the total and what is left of each advance", async () => {
+    const kept = await seedPaidAdvance(1210);
+    const short = await seedPaidAdvance(605);
+    const invoiceId = await createFinalDraft();
+    expect(
+      await deduct(invoiceId, [{ advanceInvoiceId: kept, amount: 1000 }]),
+    ).toEqual({ id: invoiceId });
+    const before = await storedDeductions(invoiceId);
+    // The first replacement would fit; the second is one cent over its advance.
+    expect(
+      await deduct(invoiceId, [
+        { advanceInvoiceId: kept, amount: 500 },
+        { advanceInvoiceId: short, amount: 606 },
+      ]),
+    ).toMatchObject({ code: 409, ...REFUSED });
+    expect(before.map(({ gross }) => Number(gross))).toEqual([1000]);
+    expect(await storedDeductions(invoiceId)).toEqual(before);
+    // 24.20 less the 10.00 it still deducts.
+    expect(await storedTotal(invoiceId)).toBe(cents(1420));
+    const offered = await offeredAdvances(await createFinalDraft());
+    expect([offered.get(kept)?.left, offered.get(short)?.left]).toEqual([
+      210, 605,
+    ]);
+  });
+
   test("the same advance is never taken off twice in one request", async () => {
     const advanceId = await seedPaidAdvance(1210);
     const invoiceId = await createFinalDraft();
