@@ -269,18 +269,16 @@ export const deleteUploadedChatFiles = async ({
       where: { id: { eq: threadId } },
       columns: { organizationId: true },
     });
-    // A write whose answer was lost holds this lock until it commits, and a
-    // message it queued keeps its files.
-    if (
-      !thread ||
-      !(await lockChatThreadWithLegalHoldFence({
-        organizationId: thread.organizationId,
-        threadId,
-        tx,
-      }))
-    ) {
+    if (!thread) {
       return Result.ok({ requestIds: [] });
     }
+    // A write whose answer was lost holds this lock until it commits, and a
+    // message it queued keeps its files.
+    await lockChatThreadWithLegalHoldFence({
+      organizationId: thread.organizationId,
+      threadId,
+      tx,
+    });
     const hold = await requireNoHold({
       tx,
       organizationId: thread.organizationId,
