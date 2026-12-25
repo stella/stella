@@ -317,7 +317,6 @@ const LoadedChatTabPanel = ({
     threadRef,
     stored: { type: "items", items: data },
     queryKey: threadQueryOptions.queryKey,
-    opensNewChats: true,
   });
   const { getRunTarget } = composerModels;
   const sendGate = useChatSendGate(composerModels);

@@ -132,7 +132,7 @@ test(
 );
 
 test(
-  "New chat from the search dialog opens beside the page on the member's computer, which nobody chose, and answers there",
+  "New chat from the search dialog opens beside the page on the member's computer and answers there",
   {
     tag: localRunTags({
       group: "chat",
@@ -157,7 +157,7 @@ test(
     await expect(composer(page)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
-    // This browser remembers no place: the server found the ready agent.
+    // Nothing was picked here: the server says where the chat starts.
     await expectRunOn(page, ON_COMPUTER);
     await expect(cloudNotice(page)).toHaveCount(0);
 

@@ -83,8 +83,6 @@ const {
   queuedChatSendStatus,
   settleQueuedChatSend,
 } = await import("@/features/chat/queued-chat-sends");
-const { useChatRunOnPreferenceStore } =
-  await import("@/features/chat/run-on-preference-store");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { DockedChatStackProvider } =
@@ -313,7 +311,6 @@ afterEach(() => {
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
-  useChatRunOnPreferenceStore.setState({ byOrganization: {} });
   // What a case left waiting or refused is not the next one's question.
   settleQueuedChatSend(threadRef, "sent");
   queueChatSend(threadRef, "");

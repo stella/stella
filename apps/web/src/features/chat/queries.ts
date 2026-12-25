@@ -16,9 +16,11 @@ import {
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
+  CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_SOURCE,
   type ChatContextUsage,
   chatContextUsageSchema,
+  type ChatLastRunOn,
   type ChatRunTarget,
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
@@ -38,7 +40,7 @@ import {
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
-import { lastRunOnQuery } from "@/features/chat/run-on-preference-store";
+import { settleLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -59,6 +61,7 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   chatKeys,
   getChatRuntimeContextKind,
+  matchesChatDraftMetaKey,
   parseChatThreadQueryKey,
 } from "./chat-query-contract";
 import type {
@@ -235,6 +238,8 @@ type ThreadFetch = {
   runTarget?: ChatRunTarget | undefined;
   /** Whether that is the thread's own, or where the server would start it. */
   runTargetSource?: ChatRunTargetSource | undefined;
+  /** The last choice that start was decided on; null: never chose. */
+  lastRunOn?: ChatLastRunOn | null | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
    *  thread (nothing to meter yet). */
   context: ValidatedChatContext | null;
@@ -306,6 +311,9 @@ const fetchThreadMessages = async (
     signal: AbortSignal;
   },
 ): Promise<ThreadFetch> => {
+  if (allowMissingThread) {
+    await settleLastRunOn(activeOrganizationId);
+  }
   const response = await api.chat
     .threads({ threadId: key.threadId })
     .messages.get({
@@ -314,7 +322,7 @@ const fetchThreadMessages = async (
         ...(key.scope === "workspace"
           ? { workspaceId: toSafeId<"workspace">(key.workspaceId) }
           : {}),
-        ...lastRunOnQuery(activeOrganizationId),
+        placeChoice: CHAT_PLACE_CHOICE.offered,
       },
       fetch: { signal },
     });
@@ -365,6 +373,7 @@ const fetchThreadMessages = async (
     reasoningEffort: data.reasoningEffort,
     runTarget: data.runTarget,
     runTargetSource: data.runTargetSource,
+    lastRunOn: data.lastRunOn,
     context: readChatContext(data.context),
   };
 };
@@ -1437,12 +1446,13 @@ export const chatDraftMetaOptions = ({
     queryKey: chatKeys.draftMeta(activeOrganizationId, threadRef),
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async ({ signal }) => {
+      await settleLastRunOn(activeOrganizationId);
       const response = await api.chat
         .threads({ threadId: threadRef.threadId })
         .messages.get({
           query: {
             allowMissingThread: true,
-            ...lastRunOnQuery(activeOrganizationId),
+            placeChoice: CHAT_PLACE_CHOICE.offered,
           },
           fetch: { signal },
         });
@@ -1456,12 +1466,25 @@ export const chatDraftMetaOptions = ({
         // or where the server starts one that stores none.
         runTarget: data.runTarget,
         runTargetSource: data.runTargetSource,
+        lastRunOn: data.lastRunOn,
         // The draft's cache-stable context floor (system prompt + tools), so
         // the hero meter shows the honest baseline instead of 0% before send.
         context: readChatContext(data.context),
       };
     },
   });
+
+/** Forgets where unopened drafts start, so each is asked for again. */
+export const removeUnshownDraftStarts = (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+): void => {
+  queryClient.removeQueries({
+    type: "inactive",
+    predicate: ({ queryKey }) =>
+      matchesChatDraftMetaKey(queryKey, activeOrganizationId),
+  });
+};
 
 type ChatThreadTitleOptionsArgs = {
   activeOrganizationId: string;

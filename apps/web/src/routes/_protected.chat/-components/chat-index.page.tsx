@@ -265,7 +265,6 @@ export function ChatIndexPage() {
     threadRef,
     stored: draftMetaView,
     queryKey: draftMetaQueryKey,
-    opensNewChats: true,
   });
   const { getRunTarget } = composerModels;
   const sendGate = useChatSendGate(composerModels);

@@ -1171,7 +1171,7 @@ const documentSendBlock = ({
 
 type OverlayComposerOptions = Omit<
   Parameters<typeof useChatComposerModels>[0],
-  "runOn" | "opensNewChats"
+  "runOn"
 > & {
   activeLegal: ActiveLegalDocument | undefined;
   hasDocxEditSurface: boolean;
@@ -1191,7 +1191,6 @@ const useOverlayComposerModels = ({
   const composer = useChatComposerModels({
     ...options,
     runOn,
-    opensNewChats: runOn === "choice",
   });
   const composerModels = composer.models;
   const readerTargetPending =

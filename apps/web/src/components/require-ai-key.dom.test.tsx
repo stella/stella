@@ -1182,6 +1182,7 @@ const TURN_TARGETS = {
     models: { state: { type: "ready" } },
     runTarget: CODEX_TARGET,
     getRunTarget: () => CODEX_TARGET,
+    awaitStart: CHAT_PINNED_TO_CLOUD.awaitStart,
   },
   /** The chat's stored choice is not read yet. */
   notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: { type: "loading" } } },

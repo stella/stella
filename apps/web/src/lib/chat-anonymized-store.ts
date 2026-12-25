@@ -172,6 +172,10 @@ export const useChatAnonymizedStore = create<ChatAnonymizedStore>()(
 
 followStorageOwner(useChatAnonymizedStore);
 
+/** How a chat with no choice of its own sends. */
+export const getDefaultChatSendMode = (): ChatSendMode =>
+  useChatAnonymizedStore.getState().defaultSendMode;
+
 export const getChatSendMode = (threadRef: ChatThreadRef): ChatSendMode => {
   const { defaultSendMode, sendModes } = useChatAnonymizedStore.getState();
   return sendModes[getChatThreadKey(threadRef)] ?? defaultSendMode;

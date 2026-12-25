@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic, type Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
@@ -14,12 +14,14 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
+  type ChatLastRunOn,
   type ChatLocalRunReadiness,
   type ChatLocalRunTarget,
   type ChatRunTarget,
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import type { ChatSendIntent } from "@stll/api-contract/chat-send-intent";
+import { DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE } from "@stll/api-contract/desktop-runner";
 import { useLatestCallback } from "@stll/ui/effects";
 
 import {
@@ -48,18 +50,17 @@ import {
   type DesktopLaunchCause,
   needsDesktopLaunch,
 } from "@/features/chat/desktop-launch.logic";
+import { rememberLastRunOn } from "@/features/chat/last-run-on";
 import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import {
   applyChatModelChange,
   localRunnersOptions,
+  removeUnshownDraftStarts,
 } from "@/features/chat/queries";
-import {
-  rememberedRunTarget,
-  rememberRunTarget,
-} from "@/features/chat/run-on-preference-store";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useChatAnonymized } from "@/lib/chat-anonymized-store";
 import { detached } from "@/lib/detached";
+import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { type QueryView, queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -71,7 +72,12 @@ type StoredChatModels = {
   runTarget?: ChatRunTarget | undefined;
   /** Whether that is the chat's own, or where the server starts it. */
   runTargetSource?: ChatRunTargetSource | undefined;
+  /** The member's last choice, which that start was decided on. */
+  lastRunOn?: ChatLastRunOn | null | undefined;
 };
+
+/** How long a send waits for the read of where its chat starts. */
+const START_READ_WAIT_MS = 10_000;
 
 /**
  * The read of the stored choice: a `QueryView`, or the data a surface that
@@ -93,14 +99,6 @@ type UseChatComposerModelsOptions = {
    * no Run on, and its turns run on stella whatever the thread stores.
    */
   runOn?: "choice" | "cloud_only";
-  /**
-   * For a surface that mostly opens new chats (the new-chat page, an
-   * inspector chat tab): before the chat's first read, its row lays out for
-   * the member's last Run on choice, and a send runs there. On every surface,
-   * a chat that stores no place starts where its first read says; this only
-   * says where turns run while that read is pending or failed.
-   */
-  opensNewChats?: boolean;
 };
 
 export type ChatComposerModels = {
@@ -114,6 +112,12 @@ export type ChatComposerModels = {
   awaitPendingSelection: () => Promise<
     Result<void, ModelPersistError | ComposerChoiceSuperseded>
   >;
+  /**
+   * Gate a send on the first read of the chat, which says where it runs:
+   * until then the row shows no more than a default. Bounded; an error was
+   * shown, and the message stays in the composer.
+   */
+  awaitStart: () => Promise<Result<void, ClientOperationError>>;
   /**
    * Opens stella desktop when a send that starts a turn (`intent`, from
    * `chatSendIntent`) runs it on the member's computer and none of their
@@ -136,7 +140,7 @@ export type ChatComposerModels = {
  * nobody has read.
  */
 type ThreadStart =
-  | { type: "undecided"; remembered: ChatRunTarget | null }
+  | { type: "undecided" }
   | {
       type: "decided";
       runTarget: ChatRunTarget;
@@ -157,15 +161,27 @@ type ThreadChoice = {
 
 type StartOptions = { start: ThreadStart; anonymized: boolean };
 
+/** `read`'s outcome, or `timed_out` once a send has waited long enough. */
+const withinStartWait = async <T>(
+  read: Promise<T>,
+): Promise<T | "timed_out"> => {
+  const elapsed = Promise.withResolvers<"timed_out">();
+  const timer = setTimeout(() => {
+    elapsed.resolve("timed_out");
+  }, START_READ_WAIT_MS);
+  const outcome = await Promise.race([read, elapsed.promise]);
+  clearTimeout(timer);
+  return outcome;
+};
+
 /** The start as decided, read when a send or a pick happens. */
 const startOf = ({ start, anonymized }: StartOptions): ChatRunTarget | null => {
   switch (start.type) {
-    case "undecided":
-      return start.remembered;
     case "decided":
       return newChatRunTarget({ ...start, anonymized });
     case "picked":
       return start.target;
+    case "undecided":
     case "stored":
       return null;
     default:
@@ -176,11 +192,9 @@ const startOf = ({ start, anonymized }: StartOptions): ChatRunTarget | null => {
 
 /** The start once the chat reads as `stored`; settled, it is the same again. */
 const startAfterRead = ({
-  activeOrganizationId,
   start,
-  stored: { runTarget, runTargetSource },
+  stored: { lastRunOn, runTarget, runTargetSource },
 }: {
-  activeOrganizationId: string;
   start: ThreadStart;
   stored: StoredChatModels;
 }): ThreadStart => {
@@ -196,13 +210,14 @@ const startAfterRead = ({
   if (runTarget === undefined || runTargetSource === undefined) {
     return { type: "stored" };
   }
-  const remembered = rememberedRunTarget(activeOrganizationId);
   return {
     type: "decided",
     runTarget,
     runTargetSource,
     remembered:
-      remembered?.kind === CHAT_RUN_TARGET_KIND.local ? remembered : null,
+      lastRunOn?.kind === CHAT_RUN_TARGET_KIND.local
+        ? { ...lastRunOn, approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE }
+        : null,
   };
 };
 
@@ -307,7 +322,6 @@ export const useChatComposerModels = ({
   stored: storedView,
   queryKey,
   runOn = "choice",
-  opensNewChats = false,
 }: UseChatComposerModelsOptions): ChatComposerModels => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -343,13 +357,7 @@ export const useChatComposerModels = ({
           refetch,
           failed,
         }),
-        start: {
-          type: "undecided",
-          remembered:
-            runOn === "choice" && opensNewChats
-              ? (rememberedRunTarget(activeOrganizationId) ?? null)
-              : null,
-        },
+        start: { type: "undecided" },
         startOn: (target) => {
           created.start = { type: "picked", target };
         },
@@ -361,11 +369,7 @@ export const useChatComposerModels = ({
   // render that shows it.
   const settledStart = (read: StoredChatModels | undefined): ThreadStart =>
     runOn === "choice" && read !== undefined
-      ? startAfterRead({
-          activeOrganizationId,
-          start: thread.start,
-          stored: read,
-        })
+      ? startAfterRead({ start: thread.start, stored: read })
       : thread.start;
   thread.start = settledStart(stored);
   const anonymized = useChatAnonymized(threadRef);
@@ -386,11 +390,8 @@ export const useChatComposerModels = ({
     (stored === undefined
       ? undefined
       : choiceOf(stored, { start: thread.start, anonymized }));
-  // Before the first read, a surface that opens new chats lays its row out
-  // for the member's last Run on choice, which this browser holds and a new
-  // chat starts on when it can: the web search switch, for one, is absent for
-  // a chat on the member's computer, so it does not show and then leave. The
-  // menus and the model chip stay pending until the read says where it starts.
+  // Before the first read the row lays out for the cloud with its menus and
+  // model chip pending, and a send waits for that read (`awaitStart`).
   const choiceTarget = useEffectiveRunTarget(
     activeOrganizationId,
     runOn === "choice"
@@ -410,6 +411,44 @@ export const useChatComposerModels = ({
       ),
     );
   });
+  const awaitStart = useLatestCallback(
+    async (): Promise<Result<void, ClientOperationError>> => {
+      const isKnown = () =>
+        runOn === "cloud_only" ||
+        thread.start.type !== "undecided" ||
+        queryClient.getQueryData(queryKey) !== undefined;
+      if (isKnown()) {
+        return Result.ok(undefined);
+      }
+      const waited = await withinStartWait(
+        Result.tryPromise(async () => {
+          // Joins the read under way; a failed one is made again.
+          await queryClient.refetchQueries(
+            { queryKey, exact: true },
+            { cancelRefetch: false, throwOnError: true },
+          );
+        }),
+      );
+      if (isKnown()) {
+        return Result.ok(undefined);
+      }
+      const timedOut = waited === "timed_out";
+      const error = new ClientOperationError({
+        action: "chat.readStart",
+        cause: timedOut || Result.isOk(waited) ? undefined : waited.error,
+        message: "Where the chat starts could not be read",
+      });
+      notifyUserError(
+        error,
+        t(
+          timedOut
+            ? "chat.sendErrorTimedOut"
+            : "chat.sendErrorConnectionFailed",
+        ),
+      );
+      return Result.err(error);
+    },
+  );
   const desktop = useDesktopLaunch(activeOrganizationId);
   // Called only inside the member's own pick or send. A turn sent while the
   // launch waits holds its request for it; nothing else awaits it.
@@ -464,7 +503,13 @@ export const useChatComposerModels = ({
               // Said only while the chat shows its start, not a pick.
               startedInCloud: desired === null ? cloudStart : null,
               select: (target) => {
-                rememberRunTarget(activeOrganizationId, target);
+                detached(
+                  rememberLastRunOn(activeOrganizationId, target),
+                  "chat-composer.remember-run-on",
+                );
+                // A draft read before this pick, and shown by no composer
+                // now, starts from it when it is opened again.
+                removeUnshownDraftStarts(queryClient, activeOrganizationId);
                 // Picking the member's computer while none is connected
                 // opens stella desktop now, so it is ready by the send.
                 openDesktopIfOffline({ type: "pick" }, target);
@@ -476,6 +521,7 @@ export const useChatComposerModels = ({
     runTarget,
     getRunTarget,
     awaitPendingSelection: owner.settled,
+    awaitStart,
     openDesktopForSend,
   };
 };

@@ -154,9 +154,9 @@ import {
 } from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
+import { settleLastRunOn } from "@/features/chat/last-run-on";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
 import { invalidateGroupedChatThreads } from "@/features/chat/queries";
-import { lastRunOnQuery } from "@/features/chat/run-on-preference-store";
 import { useCommandActions } from "@/features/command-palette/hooks/use-command-actions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
@@ -174,7 +174,10 @@ import { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { defaultCaseLawCountryForLocale } from "@/lib/case-law-route";
-import { getChatSendMode } from "@/lib/chat-anonymized-store";
+import {
+  getChatSendMode,
+  getDefaultChatSendMode,
+} from "@/lib/chat-anonymized-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -890,7 +893,9 @@ export const SearchDialog = ({
   const [caseLawExpansion, setCaseLawExpansion] =
     useState<CaseLawExpansion | null>(null);
   const [supplementalPreview, setSupplementalPreview] =
-    useState<SupplementalPreview>({ type: "internal" });
+    useState<SupplementalPreview>({
+      type: "internal",
+    });
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const [previewEnabled, setPreviewEnabled] = useState(true);
@@ -1350,6 +1355,7 @@ export const SearchDialog = ({
 
   const createSummaryChatMutation = useMutation({
     mutationFn: async (vars: CreateSearchSummaryChatVars) => {
+      await settleLastRunOn(searchRecentsScope.organizationId);
       const response = await api.search.summary.chat.post({
         query: vars.query,
         title: vars.title,
@@ -1367,7 +1373,7 @@ export const SearchDialog = ({
         ...(vars.updatedFrom ? { updatedFrom: vars.updatedFrom } : {}),
         ...(vars.updatedTo ? { updatedTo: vars.updatedTo } : {}),
         ...(vars.limit !== undefined ? { limit: vars.limit } : {}),
-        ...lastRunOnQuery(searchRecentsScope.organizationId),
+        sendMode: getDefaultChatSendMode(),
       });
 
       return unwrapApiResponse(response);

@@ -235,7 +235,15 @@ test(
     expect(await chosenPermission(page)).toEqual(["ask"]);
 
     // Back in the cloud, the next new chat starts there.
+    const remembered = page.waitForResponse(
+      (response) =>
+        response.ok() &&
+        new URL(response.url()).pathname ===
+          "/v1/organization-settings/my-chat-run-on",
+      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+    );
     await chooseRunOn(page, { place: "cloud" });
+    await remembered;
     await openNewChat(page);
     await expectRunOn(page, { place: "cloud" });
   },
