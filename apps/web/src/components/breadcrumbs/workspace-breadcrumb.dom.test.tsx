@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -114,11 +115,7 @@ const sendReference = async () => {
       organizationId: user.activeOrganizationId,
       userId: user.id,
     }).queryKey,
-    {
-      matterNumberingEnabled: true,
-      matterNumberPadding: 3,
-      matterNumberPattern: "{year}/{number}",
-    },
+    { ...citationCheckSettings("hidden"), matterNumberingEnabled: true },
   );
   const root = router.createRootRoute({ component: router.Outlet });
   // The number is edited on the matter's own route, found by its id.
