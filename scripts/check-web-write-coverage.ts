@@ -15,21 +15,19 @@ import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 
-import contractPackage from "../packages/api-contract/package.json" with { type: "json" };
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { AUTH_ROUTE_EFFECTS } from "./auth-client-routes";
 import { BASELINE_PATHS } from "./baseline-paths";
 import { canonicalBaseRef } from "./canonical-base";
-import { isMutationQueryCensusSource } from "./mutation-query-census";
 import {
   inspectWebWrites,
   type ServedRoute,
   type WebWrite,
 } from "./web-write-coverage";
+import { webWriteSources } from "./web-write-sources";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE = BASELINE_PATHS.webWriteCoverage;
-const WEB_SOURCES = "apps/web/src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}";
 const RERUN = "bun run check:web-write-coverage";
 
 const baselineSchema = v.record(
@@ -289,37 +287,12 @@ const authRoutes = async (): Promise<ServedRoute[]> => {
   });
 };
 
-/** The contract modules, whose constants name some of the auth routes. */
-const contractModules = () =>
-  new Map(
-    Object.entries(contractPackage.exports).map(([name, source]) => {
-      const file = path.posix.join("packages/api-contract", source);
-      return [
-        path.posix.join(contractPackage.name, name),
-        { file, text: readFileSync(path.join(ROOT, file), "utf-8") },
-      ];
-    }),
-  );
-
-const webWrites = async (auth: readonly ServedRoute[]): Promise<WebWrite[]> => {
-  const files = [...new Bun.Glob(WEB_SOURCES).scanSync({ cwd: ROOT })].toSorted(
-    compareCodeUnit,
-  );
-  const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
-  return inspectWebWrites({
-    sources: files
-      .filter(isMutationQueryCensusSource)
-      .map((file) => ({ file, text: read(file) })),
-    fixtures: new Map(
-      files
-        .filter((file) => !isMutationQueryCensusSource(file))
-        .map((file) => [file, () => read(file)]),
-    ),
-    packages: contractModules(),
+const webWrites = async (auth: readonly ServedRoute[]): Promise<WebWrite[]> =>
+  inspectWebWrites({
+    ...webWriteSources(),
     routes: await servedRoutes(),
     authRoutes: auth,
   });
-};
 
 const git = (args: readonly string[]): string => {
   const result = Bun.spawnSync(["git", ...args], { cwd: ROOT });

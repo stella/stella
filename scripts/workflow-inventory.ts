@@ -28,7 +28,8 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree";
 import { writeCapabilities } from "./capability-document";
-import { registeredWorkflow, workflowTest } from "./workflow-evidence";
+import { webUncalledWrites } from "./journey-free-surfaces";
+import { registeredWorkflow, workflowTest } from "./workflow-registration";
 
 const root = nodePath.resolve(import.meta.dir, "..");
 const read = (file: string) =>
@@ -176,7 +177,11 @@ const modelActionReport = (
   return lines;
 };
 
-export const workflowInventory = (details: boolean) => {
+export const workflowInventory = (
+  details: boolean,
+  /** The writes the web app never calls: `webUncalledWrites`. */
+  uncalled: ReadonlySet<string>,
+) => {
   const lines = [
     "# Workflow inventory",
     "Source references only. Missing bindings can have other tests. No test results are inferred.",
@@ -327,6 +332,7 @@ export const workflowInventory = (details: boolean) => {
           ? found.join(", ")
           : `missing registration in ${paths.join(" or ")}`,
         ...invalid.map((file) => `unrecognized registration in ${file}`),
+        ...(uncalled.has(id) ? ["no call in the web app"] : []),
       ].join(" | "),
     ),
   );
@@ -337,6 +343,7 @@ export const workflowInventory = (details: boolean) => {
   lines.push(
     `${String(postgres.length)} writes have a PostgreSQL registration. ${String(rows.length - missing.length - postgres.length)} have only a standard registration.`,
     `${String(missing.length)} writes lack a recognized workflow registration.`,
+    `${String(uncalled.size)} writes have no call in the web app.`,
     "",
     "| Domain | Missing | Writes | Missing capability IDs |",
     "| --- | ---: | ---: | --- |",
@@ -363,5 +370,10 @@ if (import.meta.main) {
   if (!Bun.argv.includes("--report")) {
     panic("Usage: bun scripts/workflow-inventory.ts --report [--details]");
   }
-  process.stdout.write(workflowInventory(Bun.argv.includes("--details")));
+  process.stdout.write(
+    workflowInventory(
+      Bun.argv.includes("--details"),
+      webUncalledWrites(read(coverage)),
+    ),
+  );
 }

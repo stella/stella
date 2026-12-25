@@ -3,12 +3,16 @@
 //
 // - A page that only sends its visitor on (`webRedirects`). The table test
 //   `apps/web/src/routes/-redirect-routes.dom.test.tsx` opens each one.
+// - A resource none of whose writes the web app calls, once each of its writes
+//   has a registered server workflow test.
 // - A page the build of the journeys does not serve: the older tools pages,
 //   while that build has the public Knowledge pages on.
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
+
+import { regExpEscape } from "@stll/text-normalize";
 
 import { webRedirects, webScreens } from "../apps/web/e2e/core/screens";
 import {
@@ -17,6 +21,10 @@ import {
   staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree";
+import { capabilityRoutes, resourceOf } from "./capability-document";
+import { inspectWebWrites } from "./web-write-coverage";
+import { webWriteSources } from "./web-write-sources";
+import { registeredWorkflow, workflowTest } from "./workflow-registration";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const JOURNEYS = ".github/workflows/core-journeys.yml";
@@ -24,11 +32,133 @@ const ROUTES = "apps/web/src/routes/";
 /** The switch that moves the tools pages, and the guard of their old address. */
 const PUBLIC_KNOWLEDGE = "VITE_PUBLIC_KNOWLEDGE_ENABLED";
 const OLD_TOOLS_GUARD = "legacyToolsRoutesServed";
+/** The scan follows writes only, so a write served by GET is looked up by name. */
+const READ_METHOD = "GET";
+/** Generated tables name every route the API serves; they call none. */
+const GENERATED = ".gen.ts";
+/** The scan's method of a client value that escaped before one was chosen. */
+const ANY_METHOD = "ANY";
 
 const read = (file: string) => {
   const absolute = path.join(ROOT, file);
   return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
 };
+
+const partsOf = (route: string) => {
+  const [method = "", address = ""] = route.split(" ");
+  return { method, segments: address.split("/") };
+};
+
+/**
+ * Whether a call the scan found may reach `route`. A parameter on either side
+ * takes any segment, and `*` stands for what the scan could not read.
+ */
+export const mayReach = (call: string, route: string) => {
+  const called = partsOf(call);
+  const served = partsOf(route);
+  if (called.method !== ANY_METHOD && called.method !== served.method) {
+    return false;
+  }
+  const open = called.segments.at(-1) === "*";
+  const known = open ? called.segments.slice(0, -1) : called.segments;
+  return (
+    (open
+      ? known.length <= served.segments.length
+      : known.length === served.segments.length) &&
+    known.every((segment, index) => {
+      const other = served.segments[index] ?? "";
+      return (
+        segment === other ||
+        segment === "*" ||
+        segment.startsWith(":") ||
+        other.startsWith(":")
+      );
+    })
+  );
+};
+
+/** The route written out as an address, for a request made without the client. */
+const writtenOut = (route: string) => {
+  const address = partsOf(route)
+    .segments.filter((segment) => segment !== "" && segment !== "v1")
+    .map((segment) =>
+      segment.startsWith(":")
+        ? String.raw`(?:\$\{[^}]*\}|[^/"'\x60?\s]+)`
+        : regExpEscape(segment),
+    )
+    .join("/");
+  return new RegExp(
+    String.raw`(?:["'\x60}]|/v1)/${address}(?:["'\x60?]|\$\{)`,
+    "u",
+  );
+};
+
+/** Whether a source names the last fixed part of the route anywhere. */
+const named = (route: string, text: string) => {
+  const last = partsOf(route).segments.findLast(
+    (segment) => segment !== "" && !segment.startsWith(":"),
+  );
+  return last === undefined || text.includes(last);
+};
+
+type UncalledOptions = {
+  catalog: string;
+  /** The routes the web app calls, as `inspectWebWrites` names them. */
+  calls: ReadonlySet<string>;
+  sources: readonly { text: string }[];
+};
+
+/** The write capabilities the web app never calls. */
+export const uncalledWrites = ({ catalog, calls, sources }: UncalledOptions) =>
+  new Set(
+    [...capabilityRoutes(catalog)]
+      .filter(
+        ([, routes]) =>
+          routes.length > 0 &&
+          routes.every((route) =>
+            partsOf(route).method === READ_METHOD
+              ? !sources.some(({ text }) => named(route, text))
+              : ![...calls].some((call) => mayReach(call, route)) &&
+                !sources.some(({ text }) => writtenOut(route).test(text)),
+          ),
+      )
+      .map(([id]) => id),
+  );
+
+/** What the web app calls, and the writes that leaves uncalled. */
+export const webUncalledWrites = (catalog: string) => {
+  const files = webWriteSources();
+  return uncalledWrites({
+    catalog,
+    calls: new Set(
+      inspectWebWrites({ ...files, routes: [] })
+        .filter(({ client }) => client === "api")
+        .map(({ route }) => route),
+    ),
+    sources: files.sources.filter(({ file }) => !file.endsWith(GENERATED)),
+  });
+};
+
+/** Whether the write has a server workflow test the evidence check accepts. */
+const hasWorkflowTest = (id: string) =>
+  [workflowTest(id), workflowTest(id, true)].some((file) => {
+    const source = read(file);
+    return source !== undefined && registeredWorkflow(id, file, source);
+  });
+
+/** The resources whose every write is uncalled and tested on the server. */
+export const serverOnlyResources = ({
+  catalog,
+  uncalled,
+  tested = hasWorkflowTest,
+}: {
+  catalog: string;
+  uncalled: ReadonlySet<string>;
+  tested?: (id: string) => boolean;
+}) =>
+  [...Map.groupBy(capabilityRoutes(catalog).keys(), resourceOf)]
+    .filter(([, ids]) => ids.every((id) => uncalled.has(id) && tested(id)))
+    .map(([resource]) => resource);
 
 const switches = v.optional(v.record(v.string(), v.unknown()), {});
 const journeyBuild = v.object({
@@ -118,7 +248,11 @@ const unservedScreens = () => {
   );
 };
 
-export const journeyFreeSurfaces = () =>
-  [...webRedirects().keys(), ...unservedScreens()].map(
-    (screen) => `screen:${screen}`,
-  );
+export const journeyFreeSurfaces = (catalog: string) => [
+  ...[...webRedirects().keys()].map((screen) => `screen:${screen}`),
+  ...serverOnlyResources({
+    catalog,
+    uncalled: webUncalledWrites(catalog),
+  }).map((resource) => `write:${resource}`),
+  ...unservedScreens().map((screen) => `screen:${screen}`),
+];

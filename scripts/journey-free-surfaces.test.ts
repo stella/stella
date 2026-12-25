@@ -1,6 +1,72 @@
 import { expect, test } from "bun:test";
 
-import { isGuardedBy, journeysBuiltWith } from "./journey-free-surfaces";
+import {
+  isGuardedBy,
+  journeysBuiltWith,
+  mayReach,
+  serverOnlyResources,
+  uncalledWrites,
+} from "./journey-free-surfaces";
+
+const row = (id: string, route: string) =>
+  `| \`${id}\` | write | stella:documents_write | — | generic invoke | \`${route}\` |`;
+const CATALOG = [
+  row("notes.create", "POST /v1/notes/:matterId"),
+  row("notes.delete", "DELETE /v1/notes/:matterId/:noteId"),
+  row("labels.create", "POST /v1/labels"),
+  row("senders.list", "GET /v1/mail/allowed-senders"),
+].join("\n");
+
+const serverOnly = ({
+  calls = [],
+  text = "",
+  untested = [],
+}: { calls?: string[]; text?: string; untested?: string[] } = {}) =>
+  serverOnlyResources({
+    catalog: CATALOG,
+    uncalled: uncalledWrites({
+      catalog: CATALOG,
+      calls: new Set(calls),
+      sources: [{ text }],
+    }),
+    tested: (id) => !untested.includes(id),
+  });
+
+test("a resource no web code writes is settled by the server tests of all its writes", () => {
+  expect(serverOnly()).toEqual(["notes", "labels", "senders"]);
+  expect(serverOnly({ untested: ["notes.delete"] })).toEqual([
+    "labels",
+    "senders",
+  ]);
+});
+
+test.each([
+  ["the same route", { calls: ["DELETE /v1/notes/:/:"] }],
+  ["an address the scan could not finish", { calls: ["POST /v1/notes/*"] }],
+  ["a method the scan could not read", { calls: ["ANY /v1/notes/:"] }],
+  [
+    "an address written out",
+    { text: `fetch(\`\${API}/v1/notes/\${matterId}\`, { method })` },
+  ],
+])("a resource needs a journey again once the web calls it by %s", (_, web) => {
+  expect(serverOnly(web)).toEqual(["labels", "senders"]);
+});
+
+test("a write served by GET counts as called once the web names it", () => {
+  expect(serverOnly({ text: 'mail["allowed-senders"].get()' })).toEqual([
+    "notes",
+    "labels",
+  ]);
+});
+
+test("a call reaches a route only with its method and as many segments", () => {
+  const route = "POST /v1/notes/:matterId";
+  expect(mayReach("POST /v1/notes/:", route)).toBe(true);
+  expect(mayReach("PUT /v1/notes/:", route)).toBe(false);
+  expect(mayReach("POST /v1/notes", route)).toBe(false);
+  expect(mayReach("POST /v1/notes/:/:", route)).toBe(false);
+  expect(mayReach("POST /v1/labels/:", route)).toBe(false);
+});
 
 const SWITCH = "VITE_NEW_PAGES";
 const WEB_BUILD = "bun --filter @stll/web build";

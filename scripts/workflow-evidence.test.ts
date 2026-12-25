@@ -5,15 +5,14 @@ import { writeCapabilities } from "./capability-document";
 import {
   missingBrowserOutcomes,
   missingEvidence,
-  registeredWorkflow,
   workflowScope,
-  workflowTest,
 } from "./workflow-evidence";
 import {
   modelActionInventory,
   workflowInventory,
   writeInventory,
 } from "./workflow-inventory";
+import { registeredWorkflow, workflowTest } from "./workflow-registration";
 
 const id = "matters.archive";
 const file = workflowTest(id);
@@ -444,11 +443,14 @@ test("a different write cannot stand in for an update using the same helper", ()
 // Every section panics when its source yields nothing, so building the report
 // from the repository notices a source that moved.
 test("the detailed report covers the repository's surfaces and every desktop window", () => {
-  const report = workflowInventory(true);
+  const report = workflowInventory(true, new Set([id]));
   const windows = report
     .split("\n## ")
     .find((section) => section.startsWith("Desktop named windows"));
   expect(windows?.match(/^- .+$/gmu)?.join("\n")).toBe(
     NAMED_WINDOWS.map((label) => `- ${label}`).join("\n"),
   );
+  expect(report.match(/^- .* no call in the web app$/gmu)).toEqual([
+    expect.stringContaining(`- ${id} | `),
+  ]);
 });

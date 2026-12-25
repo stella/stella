@@ -46,3 +46,28 @@ export const catalogWrites = (markdown: string) => {
 export const writeCapabilities = (markdown: string) => [
   ...catalogWrites(markdown).keys(),
 ];
+
+/** The resource a capability writes: its id without the action. */
+export const resourceOf = (capability: string) =>
+  capability.split(".").slice(0, -1).join(".");
+
+/** Each write capability with its documented routes, as `METHOD /path`. */
+export const capabilityRoutes = (markdown: string) => {
+  const routes = new Map<string, string[]>(
+    writeCapabilities(markdown).map((id) => [id, []]),
+  );
+  for (const line of markdown.split("\n")) {
+    const id = /^\| `([^`]+)` \|/u.exec(line)?.at(1);
+    const listed = id === undefined ? undefined : routes.get(id);
+    if (listed === undefined) {
+      continue;
+    }
+    const cell = line.split("|").at(-2) ?? "";
+    for (const [, route] of cell.matchAll(/`([A-Z]+ \/[^`]+)`/gu)) {
+      if (route !== undefined) {
+        listed.push(route);
+      }
+    }
+  }
+  return routes;
+};
