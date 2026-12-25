@@ -142,7 +142,7 @@ export const applyWorkspaceRealtimeQueryActions = (
 };
 
 const getWorkspaceSSEUrl = (workspaceId: string) =>
-  apiUrl(`/workspaces/${workspaceId}/events`);
+  apiUrl(`/workspaces/${encodeURIComponent(workspaceId)}/events`);
 
 /**
  * Ask the stream URL why the browser gave up on it. The response headers are

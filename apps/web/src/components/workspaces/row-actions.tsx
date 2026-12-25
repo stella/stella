@@ -2220,7 +2220,9 @@ const downloadEntityAsZip = async (
   const responseResult = await Result.tryPromise(
     async () =>
       await sessionFetch(
-        apiUrl(`/entities/${workspaceId}/zip/${entity.entityId}`),
+        apiUrl(
+          `/entities/${encodeURIComponent(workspaceId)}/zip/${encodeURIComponent(entity.entityId)}`,
+        ),
         {
           timeoutMs: 60_000,
         },

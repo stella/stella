@@ -4,7 +4,9 @@
 // - A page that only sends its visitor on (`webRedirects`). The table test
 //   `apps/web/src/routes/-redirect-routes.dom.test.tsx` opens each one.
 // - A resource none of whose writes the web app calls, once each of its writes
-//   has a registered server workflow test.
+//   has a registered server workflow test. This speaks of the browser journey
+//   alone: the mobile app, the desktop app and the Outlook add-in may well
+//   send such a write, and its server workflow test is what covers them.
 // - A queue whose worker sends to phones, once a test registered with
 //   `testPhoneDelivery` follows a write to the message the phone receives.
 // - A queue whose job waits longer than a journey may, once a test registered
@@ -15,8 +17,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
-
-import { regExpEscape } from "@stll/text-normalize";
 
 import { QUEUE_AUTHORITY } from "../apps/api/src/lib/member-run-queues";
 import { webRedirects, webScreens } from "../apps/web/e2e/core/screens";
@@ -30,6 +30,11 @@ import {
 import { capabilityRoutes, resourceOf } from "./capability-document";
 import { inspectWebWrites } from "./web-write-coverage";
 import { webWriteSources } from "./web-write-sources";
+import {
+  addressReaches,
+  type WebSource,
+  writtenAddresses,
+} from "./web-written-addresses";
 import { registeredWorkflow, workflowTest } from "./workflow-registration";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -96,22 +101,6 @@ export const mayReach = (call: string, route: string) => {
   );
 };
 
-/** The route written out as an address, for a request made without the client. */
-const writtenOut = (route: string) => {
-  const address = partsOf(route)
-    .segments.filter((segment) => segment !== "" && segment !== "v1")
-    .map((segment) =>
-      segment.startsWith(":")
-        ? String.raw`(?:\$\{[^}]*\}|[^/"'\x60?\s]+)`
-        : regExpEscape(segment),
-    )
-    .join("/");
-  return new RegExp(
-    String.raw`(?:["'\x60}]|/v1)/${address}(?:["'\x60?]|\$\{)`,
-    "u",
-  );
-};
-
 /** Whether a source names the last fixed part of the route anywhere. */
 const named = (route: string, text: string) => {
   const last = partsOf(route).segments.findLast(
@@ -124,12 +113,21 @@ type UncalledOptions = {
   catalog: string;
   /** The routes the web app calls, as `inspectWebWrites` names them. */
   calls: ReadonlySet<string>;
-  sources: readonly { text: string }[];
+  sources: readonly WebSource[];
 };
 
 /** The write capabilities the web app never calls. */
-export const uncalledWrites = ({ catalog, calls, sources }: UncalledOptions) =>
-  new Set(
+export const uncalledWrites = ({
+  catalog,
+  calls,
+  sources,
+}: UncalledOptions) => {
+  const addresses = [...writtenAddresses(sources)];
+  const isWrittenOut = (route: string) =>
+    addresses.some((address) =>
+      addressReaches(address, partsOf(route).segments.join("/")),
+    );
+  return new Set(
     [...capabilityRoutes(catalog)]
       .filter(
         ([, routes]) =>
@@ -138,11 +136,12 @@ export const uncalledWrites = ({ catalog, calls, sources }: UncalledOptions) =>
             partsOf(route).method === READ_METHOD
               ? !sources.some(({ text }) => named(route, text))
               : ![...calls].some((call) => mayReach(call, route)) &&
-                !sources.some(({ text }) => writtenOut(route).test(text)),
+                !isWrittenOut(route),
           ),
       )
       .map(([id]) => id),
   );
+};
 
 /** What the web app calls, and the writes that leaves uncalled. */
 export const webUncalledWrites = (catalog: string) => {

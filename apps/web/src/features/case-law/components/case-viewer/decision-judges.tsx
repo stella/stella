@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract/api-version";
 import { BidiText } from "@stll/ui/bidi-text";
 import { ReviewAuthorAvatar } from "@stll/ui/review-author-avatar";
 
@@ -68,27 +69,21 @@ export const DecisionJudges = ({
   );
 };
 
-/**
- * One slash and then something that is not a slash: an API-root-relative
- * path. `//host/x` and `/\host/x` are network-path references that resolve
- * against the scheme rather than the API root, so they are not addresses of
- * this API and never reach the URL helper.
- */
-const API_ROOT_RELATIVE_PATH = /^\/(?![/\\])/u;
+/** Every portrait is served below this path, relative to the API root. */
+const PORTRAITS = `${STELLA_API_VERSION_PREFIX}/case/judges/` as const;
 
 /**
  * Where the browser fetches one portrait from.
  *
  * The read hands over a path relative to the API root with the version
  * prefix already on it, so it is composed with `browserApiRootUrl` rather
- * than `apiUrl`, which would prepend `/v1` a second time. The leading slash
- * is rebuilt because that is the shape the helper takes; a read that lost it
- * is an API defect, not a portrait with a different address.
+ * than `apiUrl`, which would prepend `/v1` a second time. A path anywhere
+ * else is an API defect, not a portrait with a different address.
  */
 export const judgePortraitSrc = (path: string): string =>
-  API_ROOT_RELATIVE_PATH.test(path)
-    ? browserApiRootUrl(`/${path.slice(1)}`)
-    : panic(`Judge portrait path is not API-root-relative: ${path}`);
+  path.startsWith(PORTRAITS)
+    ? browserApiRootUrl(`${PORTRAITS}${path.slice(PORTRAITS.length)}`)
+    : panic(`Not the path of a judge portrait: ${path}`);
 
 /**
  * The design system's avatar, not `UserIdentityAvatar`: a judge is the

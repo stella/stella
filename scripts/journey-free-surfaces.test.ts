@@ -30,7 +30,7 @@ const serverOnly = ({
     uncalled: uncalledWrites({
       catalog: CATALOG,
       calls: new Set(calls),
-      sources: [{ text }],
+      sources: [{ file: "apps/web/src/notes.ts", text }],
     }),
     tested: (id) => !untested.includes(id),
   });
@@ -51,6 +51,7 @@ test.each([
     "an address written out",
     { text: `fetch(\`\${API}/v1/notes/\${matterId}\`, { method })` },
   ],
+  ["an address put together", { text: 'fetch(API + "/v1/notes/" + matterId)' }],
 ])("a resource needs a journey again once the web calls it by %s", (_, web) => {
   expect(serverOnly(web)).toEqual(["labels", "senders"]);
 });

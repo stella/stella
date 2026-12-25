@@ -661,6 +661,7 @@
       "apps/web/src/lib/pdf/viewer-loader.ts"
     ],
     "scripts/web-raw-json-api-census.test.ts": ["**"],
+    "scripts/web-written-addresses.test.ts": ["**"],
     "scripts/workflow-api-probes.test.ts": ["**"],
     "scripts/workflow-app-token-permissions.test.ts": ["**"],
     "scripts/workflow-cache-policy.test.ts": ["**"],
