@@ -1014,6 +1014,39 @@ describe("a column", () => {
     }
   };
 
+  test("added while a run is continued stays stale, and the next run fills it for every document", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async () => {
+      const documents = await everyDocument();
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const finished = [...queued.values()].slice(0, 2);
+      for (const job of finished) {
+        await work(job);
+      }
+
+      await withSecondLevel(async (column) => {
+        queueJobs();
+        await startWaitingNow();
+        for (const job of [...queued.values()].slice(finished.length)) {
+          await work(job);
+        }
+
+        expect(await runsOfMatter()).toEqual([
+          expect.objectContaining({ id: runId, status: "completed" }),
+        ]);
+        expect(await statusOfColumn()).toEqual(["fresh"]);
+        expect(await statusOfColumn(column)).toEqual(["stale"]);
+
+        expect((await runOver()).documents).toBe(documents.length);
+        expect(await statusOfColumn(column)).toEqual(["fresh"]);
+        expect(await testDb.$count(fields, eq(fields.propertyId, column))).toBe(
+          documents.length,
+        );
+      });
+    });
+  });
+
   test("stays stale for a document whose job fails after its first level, and the next run reaches it", async () => {
     await withDocuments(1, async () => {
       await withSecondLevel(async (column) => {
