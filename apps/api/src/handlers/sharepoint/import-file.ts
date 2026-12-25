@@ -131,7 +131,7 @@ export type SharepointImportResult = {
     }
   | { status: "unchanged"; entityId: SafeId<"entity">; name: string }
   | { status: "failed"; code: string; message: string }
-  /** Not started within this request's time budget; send it again. */
+  /** Not imported before this request ended; send it again. */
   | { status: "deferred" }
 );
 
