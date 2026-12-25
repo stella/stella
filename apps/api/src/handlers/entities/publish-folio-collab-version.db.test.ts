@@ -13,6 +13,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -35,7 +36,9 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
+import * as extractionOwner from "@/api/lib/search/process-extraction";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -51,8 +54,11 @@ import type {
 } from "@/api/tests/security/test-utils";
 
 import publishFolioCollabVersion from "./publish-folio-collab-version";
+import restoreVersion from "./versions/restore";
 
 const GENERATION = 3;
+/** The file every document starts with. */
+const ORIGINAL_SHA256 = "a".repeat(64);
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 let testDb: TestDatabase;
@@ -139,7 +145,7 @@ const openRoom = async () => {
       mimeType: DOCX_MIME_TYPE,
       sizeBytes: 2048,
       encrypted: false,
-      sha256Hex: "a".repeat(64),
+      sha256Hex: ORIGINAL_SHA256,
       pdfFileId: null,
     },
   });
@@ -195,6 +201,49 @@ const publish = async (
         roomId,
         ...cut,
       },
+      safeDb: safeDbFromScoped(scopedDb),
+      scopedDb,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      workspaceId,
+    }),
+  );
+};
+
+/** Stores what the room holds as its next checkpoint; answers the object's key. */
+const saveCheckpoint = async ({ roomId, workspaceId }: Room) => {
+  const fileId = createSafeId<"userFile">();
+  const key = createFileKey({
+    fileId,
+    mimeType: DOCX_MIME_TYPE,
+    organizationId: ids.orgA,
+    workspaceId,
+  });
+  store.put(envBase.S3_BUCKET, key, checkpointBytes, DOCX_MIME_TYPE);
+  await testDb
+    .update(folioCollabRooms)
+    .set({
+      docxCheckpointFileId: fileId,
+      docxCheckpointSha256Hex: sha256Hex(checkpointBytes),
+      docxCheckpointSizeBytes: checkpointBytes.byteLength,
+      docxCheckpointUpdatedAt: new Date("2026-11-02T00:00:00Z"),
+    })
+    .where(eq(folioCollabRooms.id, roomId));
+  return `${envBase.S3_BUCKET}/${key}`;
+};
+
+const restore = async (
+  { entityId, workspaceId }: Room,
+  versionId: SafeId<"entityVersion">,
+) => {
+  const scopedDb = driverScopedDb(
+    async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
+      await fixture.scopedQuery([workspaceId], ids.orgA, run, ids.userA1),
+  );
+  return await restoreVersion.handler(
+    createTestHandlerContext<Parameters<typeof restoreVersion.handler>[0]>({
+      audit: async () => undefined,
+      params: { workspaceId, entityId, versionId },
       safeDb: safeDbFromScoped(scopedDb),
       scopedDb,
       session: { activeOrganizationId: ids.orgA },
@@ -277,6 +326,39 @@ test("the checkpoint becomes the current version, and the room goes on from it",
     baseVersionId: document.current,
     checkpoint: null,
   });
+});
+
+test("an older version restored while a room edits stays current, and the room's text is kept", async () => {
+  const room = await openRoom();
+  await publish(room, Bun.randomUUIDv7());
+  const key = await saveCheckpoint(room);
+
+  const extraction = spyOn(
+    extractionOwner,
+    "processExtraction",
+  ).mockResolvedValue(undefined);
+  try {
+    expect(await restore(room, room.versionId)).toMatchObject({
+      versionNumber: 3,
+    });
+  } finally {
+    extraction.mockRestore();
+  }
+  const restored = await readDocument(room);
+
+  expect(await publish(room, Bun.randomUUIDv7())).toMatchObject({
+    code: 409,
+    response: { code: "folio_collab_base_version_changed" },
+  });
+
+  expect(await readDocument(room)).toEqual(restored);
+  expect(restored.sha256Hex).toBe(ORIGINAL_SHA256);
+  const [kept] = await testDb
+    .select({ checkpoint: folioCollabRooms.docxCheckpointSha256Hex })
+    .from(folioCollabRooms)
+    .where(eq(folioCollabRooms.id, room.roomId));
+  expect(kept?.checkpoint).toBe(sha256Hex(checkpointBytes));
+  expect(store.objects.get(key)?.bytes).toEqual(checkpointBytes);
 });
 
 test.each([
