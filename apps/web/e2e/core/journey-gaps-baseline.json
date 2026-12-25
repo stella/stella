@@ -20,7 +20,6 @@
   "screen:/admin/members": "access",
   "screen:/admin/tools": "access",
   "screen:/admin/usage": "access",
-  "screen:/agent-claim": "access",
   "screen:/auth/error": "access",
   "screen:/auth/handoff": "access",
   "screen:/auth/organization": "access",
