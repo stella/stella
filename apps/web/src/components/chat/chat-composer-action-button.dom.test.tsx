@@ -115,6 +115,27 @@ test("a stop on its way says Stopping and takes no second click", () => {
   expect(stops).toBe(0);
 });
 
+test("Send shows the Enter arrow only while there is something to send", () => {
+  const Composer = (props: { canSend: boolean; isGenerating: boolean }) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <ChatComposerActionButton
+        {...props}
+        onSend={() => undefined}
+        onStop={() => undefined}
+      />
+    </IntlProvider>
+  );
+  const arrow = () =>
+    document.querySelector('[data-slot="button-enter-arrow"]');
+  const ui = render(<Composer canSend={false} isGenerating={false} />);
+  expect(arrow()).toBeNull();
+  ui.rerender(<Composer canSend isGenerating={false} />);
+  expect(arrow()).not.toBeNull();
+  // The button stops the turn now; Enter does not.
+  ui.rerender(<Composer canSend isGenerating />);
+  expect(arrow()).toBeNull();
+});
+
 test("an empty draft keeps Send reachable and names what to do", () => {
   let sends = 0;
   const ui = render(
