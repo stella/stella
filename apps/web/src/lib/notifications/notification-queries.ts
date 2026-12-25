@@ -1,11 +1,13 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { firstNotificationPage } from "@stll/ui/notification-history";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type NotificationsKey = {
   organizationId: string;
@@ -30,18 +32,25 @@ export const notificationsOptions = ({
   organizationId,
   userId,
 }: NotificationsKey) =>
-  infiniteQueryOptions({
-    queryKey: notificationKeys.list({ organizationId, userId }),
-    initialPageParam: stringCursorSeed(),
-    queryFn: async ({ pageParam, signal }) =>
-      unwrapApiResponse(
-        await api.notifications.get({
-          query: { ...(pageParam ? { cursor: pageParam } : {}) },
-          fetch: { signal },
-        }),
-      ),
-    getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: notificationKeys.list({ organizationId, userId }),
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) =>
+        unwrapApiResponse(
+          await api.notifications.get({
+            query: { ...(pageParam ? { cursor: pageParam } : {}) },
+            fetch: { signal },
+          }),
+        ),
+      getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
+    }),
+    {
+      // A notification loses its link with the matter it points at.
+      resources: [RESOURCE_TYPE.WORKSPACE],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 /**
  * Drop every page but the first and refetch it.
