@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { SKILL_PROPOSAL_GENERATION_TIMEOUT_MS } from "@stll/api-contract/agent-skills";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
@@ -58,7 +59,6 @@ const GENERATOR =
   "apps/api/src/handlers/skills/proposals/suggest-improvements/create.ts";
 const FOCUS_MAX_CHARS = 2000;
 const SUMMARY_MAX_CHARS = 600;
-const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 
 const config = {
@@ -255,7 +255,7 @@ export const createSuggestSkillImprovements = (
               userId: user.id,
               dataClass: "customer",
               admission: configuredModelAdmission({ modelAdmission }),
-              deadlineMs: GENERATION_TIMEOUT_MS,
+              deadlineMs: SKILL_PROPOSAL_GENERATION_TIMEOUT_MS,
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
               task: "short-text",
               serviceTier: "flex",

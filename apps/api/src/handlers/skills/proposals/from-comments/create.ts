@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
+import {
+  SKILL_PROPOSAL_COMMENTS_MAX,
+  SKILL_PROPOSAL_GENERATION_TIMEOUT_MS,
+} from "@stll/api-contract/agent-skills";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -49,7 +52,6 @@ import { preservesFrontmatter } from "../frontmatter-guard";
 
 const INSTRUCTIONS_MAX_CHARS = 2000;
 const SUMMARY_MAX_CHARS = 600;
-const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 
 const fromCommentsParamsSchema = v.object({
@@ -341,7 +343,7 @@ export const createCreateProposalFromComments = (
               userId: user.id,
               dataClass: "customer",
               admission: configuredModelAdmission({ modelAdmission }),
-              deadlineMs: GENERATION_TIMEOUT_MS,
+              deadlineMs: SKILL_PROPOSAL_GENERATION_TIMEOUT_MS,
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
               task: "short-text",
               serviceTier: "flex",
