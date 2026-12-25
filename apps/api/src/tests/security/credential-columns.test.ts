@@ -290,12 +290,22 @@ const organizationCredentialTables = () => {
 };
 
 /**
+ * A statement without its string literals and comments, whose text may read
+ * like SQL. Quoted names are matched first, so they stay as they are.
+ */
+const withoutLiterals = (query: string) =>
+  query.replaceAll(
+    /"(?:[^"]|"")*"|'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//gu,
+    (part) => (part.startsWith('"') ? part : " "),
+  );
+
+/**
  * The tables one executed statement deletes from or updates. PostgreSQL runs
  * every write of a WITH clause, whether or not the statement reads it.
  */
 const writtenTables = (query: string) =>
   [
-    ...query.matchAll(
+    ...withoutLiterals(query).matchAll(
       /(?:^|\bas \(|\) )(?:delete from|update) "(?<table>[^"]+)"/gu,
     ),
   ].flatMap(({ groups }) => groups?.["table"] ?? []);
@@ -550,6 +560,26 @@ describe("stored credential column classifications", () => {
     expect(
       writtenTables('select "b" from "a" where "c" = $1 for update of "a"'),
     ).toEqual([]);
+    expect(
+      writtenTables(
+        'insert into "a" ("b") values ($1) on conflict ("b") do update set "b" = $2',
+      ),
+    ).toEqual([]);
+  });
+
+  test("a table named in a literal or a comment is not written", () => {
+    for (const query of [
+      `select 'as (delete from "mcp_oauth_state")'`,
+      `select ') update "mcp_oauth_state"'`,
+      `select 'it''s as (delete from "mcp_oauth_state")'`,
+      'select 1 -- as (delete from "mcp_oauth_state")',
+      'select 1 /* as (delete from "mcp_oauth_state") */',
+    ]) {
+      expect(writtenTables(query), query).toEqual([]);
+    }
+    expect(
+      writtenTables(`delete from "it's" where "b" = 'c' or "d" = 'e'`),
+    ).toEqual(["it's"]);
   });
 
   test("member removal handles every organization credential table", async () => {

@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -7,6 +15,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { entityVersions, fields, owedWork } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import * as storedFiles from "@/api/lib/file-scan/stored-file";
@@ -17,21 +26,30 @@ import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 
-const versionId = createSafeId<"entityVersion">();
-const revisedFileId = Bun.randomUUIDv7();
+let versionId: SafeId<"entityVersion">;
+let revisedFileId: string;
 let testDb: TestDatabase;
 let ids: TestIds;
 
 beforeAll(async () => {
-  ({ testDb, ids } = await getRlsFixture());
+  testDb = await getTestDb();
+});
+
+beforeEach(async () => {
+  // Organizations, people and matters of its own for every test.
+  ids = createTestIds();
+  await setupRlsTestData(testDb, ids);
+  versionId = createSafeId<"entityVersion">();
+  revisedFileId = Bun.randomUUIDv7();
   await testDb.insert(entityVersions).values({
     id: versionId,
     workspaceId: ids.wsA1,
@@ -57,10 +75,13 @@ beforeAll(async () => {
   });
 });
 
+// A run of the queue takes any organization's work, so none is left behind.
+afterEach(async () => {
+  await testDb.delete(owedWork);
+});
+
 afterAll(async () => {
-  await testDb.delete(owedWork).where(eq(owedWork.sourceId, versionId));
-  await testDb.delete(entityVersions).where(eq(entityVersions.id, versionId));
-  await releaseRlsFixture();
+  await releaseTestDb();
 });
 
 const storedCount = async () =>

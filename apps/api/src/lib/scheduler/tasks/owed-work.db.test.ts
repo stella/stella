@@ -81,10 +81,11 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { tokenRevocationFixture } from "@/api/tests/helpers/token-revocation";
 import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -96,14 +97,17 @@ let store: FakeS3;
 
 // timeout: starting the test database initializes the PGlite schema
 testState.beforeAll(async () => {
-  ({ testDb, ids } = await getRlsFixture());
+  testDb = await getTestDb();
 }, 120_000);
 
 testState.beforeAll(() => {
   store = startFakeS3();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Organizations, people and matters of its own for every test.
+  ids = createTestIds();
+  await setupRlsTestData(testDb, ids);
   connectOwner(null);
 });
 
@@ -114,7 +118,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   store.stop();
-  await releaseRlsFixture();
+  await releaseTestDb();
 });
 
 const featureAccessSnapshot = () =>
@@ -285,12 +289,6 @@ test("a flow an upload triggers starts later, once", async () => {
     expect(await runs()).toEqual(started);
   } finally {
     queue.mockRestore();
-    await testDb
-      .delete(flowRuns)
-      .where(eq(flowRuns.definitionId, definitionId));
-    await testDb
-      .delete(flowDefinitions)
-      .where(eq(flowDefinitions.id, definitionId));
   }
 });
 
@@ -501,8 +499,7 @@ test("a colleague a comment mentions is told later, once", async () => {
 test("a colleague made the assignee is told later, once, unless it was taken back", async () => {
   await testDb
     .insert(workspaceMembers)
-    .values({ workspaceId: ids.wsA1, userId: ids.userA2 })
-    .onConflictDoNothing();
+    .values({ workspaceId: ids.wsA1, userId: ids.userA2 });
   const assign = async () => {
     const taskId = createSafeId<"entity">();
     await testDb.insert(entities).values({
@@ -681,14 +678,7 @@ test("work of a matter that was archived, or is another organization's, ends unr
     .update(workspaces)
     .set({ status: "archived" })
     .where(eq(workspaces.id, ids.wsA1));
-  try {
-    await runDue(task);
-  } finally {
-    await testDb
-      .update(workspaces)
-      .set({ status: "active" })
-      .where(eq(workspaces.id, ids.wsA1));
-  }
+  await runDue(task);
 
   expect(ran).toEqual([open]);
   expect(await testDb.$count(owedWork)).toBe(0);

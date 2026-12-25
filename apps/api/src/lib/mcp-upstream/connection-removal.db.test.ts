@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import {
@@ -21,10 +28,11 @@ import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const AUTHORIZATION_SERVER = "https://auth.example.test";
@@ -40,16 +48,21 @@ let ids: TestIds;
 
 // timeout: starting the test database initializes the PGlite schema
 beforeAll(async () => {
-  ({ testDb, ids } = await getRlsFixture());
+  testDb = await getTestDb();
 }, 120_000);
+
+beforeEach(async () => {
+  // Organizations, people and matters of its own for every test.
+  ids = createTestIds();
+  await setupRlsTestData(testDb, ids);
+});
 
 afterEach(async () => {
   await testDb.delete(owedWork);
-  await testDb.delete(mcpUserConnections);
 });
 
 afterAll(async () => {
-  await releaseRlsFixture();
+  await releaseTestDb();
 });
 
 const connector = async (organizationId: SafeId<"organization">) => {

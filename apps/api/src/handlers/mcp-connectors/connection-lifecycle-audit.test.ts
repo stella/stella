@@ -265,25 +265,32 @@ describe("per-user MCP connection audit trail", () => {
         safeDb: async (operation) =>
           Result.ok(
             await operation({
-              ...chainResolving({
-                // Never signed in, so there is no token to revoke.
-                returning: [
-                  {
-                    id: connectionId,
-                    connectorId,
-                    organizationId,
-                    userId,
-                    responseDisposition: "normal",
-                    accessTokenEncrypted: null,
-                    accessTokenIv: null,
-                    refreshTokenEncrypted: null,
-                    refreshTokenIv: null,
-                    authorizationServerUrl: null,
-                  },
-                ],
-              }),
-              select: () => ({
-                from: () => ({ where: async () => await Promise.resolve([]) }),
+              ...chainResolving({}),
+              returning: () => undefined,
+              $with: () => ({ as: () => ({}) }),
+              with: () => ({
+                select: () => ({
+                  from: () => ({
+                    leftJoin: () => ({
+                      leftJoin: async () =>
+                        await Promise.resolve([
+                          // Never signed in, so there is no token to revoke.
+                          {
+                            id: connectionId,
+                            connectorId,
+                            organizationId,
+                            userId,
+                            responseDisposition: "normal",
+                            accessTokenEncrypted: null,
+                            accessTokenIv: null,
+                            refreshTokenEncrypted: null,
+                            refreshTokenIv: null,
+                            authorizationServerUrl: null,
+                          },
+                        ]),
+                    }),
+                  }),
+                }),
               }),
             }),
           ),

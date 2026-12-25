@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { mcpConnectors, mcpOAuthClients } from "@/api/db/schema";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -14,7 +13,7 @@ const userId = toSafeId<"user">("user_1");
 const connectorId = toSafeId<"mcpConnector">("connector_1");
 const connectionId = toSafeId<"mcpUserConnection">("connection_1");
 
-/** The credentials the DELETE statement returned for the removed row. */
+/** What the deleting statement returned: the credentials and the connector. */
 const removedRow = {
   id: connectionId,
   connectorId,
@@ -26,14 +25,12 @@ const removedRow = {
   refreshTokenEncrypted: null,
   refreshTokenIv: null,
   authorizationServerUrl: "https://auth.example.test",
-};
-
-const connector = {
-  id: connectorId,
-  url: "https://mcp.example.test",
-  authType: "oauth2",
-  issuer: "https://auth.example.test",
-  confirmedEndpointOrigins: null,
+  connectorUrl: "https://mcp.example.test",
+  connectorAuthType: "oauth2",
+  connectorIssuer: "https://auth.example.test",
+  connectorConfirmedEndpointOrigins: null,
+  reviewApprovedIssuer: null,
+  reviewApprovedEndpointOrigins: null,
 };
 
 const client = {
@@ -45,32 +42,31 @@ const client = {
   clientSecretIv: Buffer.from("iv"),
 };
 
-const storedRows = (table: unknown) => {
-  switch (table) {
-    case mcpConnectors:
-      return [connector];
-    case mcpOAuthClients:
-      return [client];
-    default:
-      return [];
-  }
-};
-
 const disconnect = async (removedRows: unknown[]) => {
   const events: string[] = [];
   const recorded: unknown[] = [];
   const chain: Record<string, unknown> = {};
+  // The authorization clients are the one read beside the deletion.
   chain["select"] = () => ({
-    from: (table: unknown) => ({
-      where: async () => await Promise.resolve(storedRows(table)),
+    from: () => ({ where: async () => await Promise.resolve([client]) }),
+  });
+  chain["$with"] = () => ({ as: (deletion: unknown) => deletion });
+  chain["with"] = (deletion: unknown) => ({
+    select: () => ({
+      from: () => ({
+        leftJoin: () => ({
+          leftJoin: async () => {
+            expect(deletion).toBe(chain);
+            events.push("delete");
+            return await Promise.resolve(removedRows);
+          },
+        }),
+      }),
     }),
   });
   chain["delete"] = () => chain;
   chain["where"] = () => chain;
-  chain["returning"] = async () => {
-    events.push("delete");
-    return await Promise.resolve(removedRows);
-  };
+  chain["returning"] = () => chain;
   chain["insert"] = () => chain;
   chain["values"] = async (rows: unknown[]) => {
     events.push("owe");
@@ -123,9 +119,9 @@ describe("disconnect with upstream revocation", () => {
           refreshTokenEncrypted: null,
           refreshTokenIv: null,
           authorization: {
-            connectorUrl: connector.url,
+            connectorUrl: removedRow.connectorUrl,
             authorizationServerUrl: removedRow.authorizationServerUrl,
-            connectorIssuer: connector.issuer,
+            connectorIssuer: removedRow.connectorIssuer,
             connectorConfirmedEndpointOrigins: null,
             reviewApprovedIssuer: null,
             reviewApprovedEndpointOrigins: null,
