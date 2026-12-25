@@ -39,7 +39,7 @@ const config = {
   contract: "patch",
   idempotency: { type: "replay" },
   realtime: noResourceSetUpdates(
-    "Claim comments refresh through the claim's own comment query; no listed resource set changes",
+    "The writers of marks announce a change to a shared one where the rows change",
   ),
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   description:

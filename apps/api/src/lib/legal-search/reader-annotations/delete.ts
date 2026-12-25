@@ -7,6 +7,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { wholeAnnotationSql } from "@/api/lib/legal-search/reader-annotations/group";
+import { announceAnnotationChange } from "@/api/lib/legal-search/reader-annotations/realtime";
+import { requireAnnotationVisibility } from "@/api/lib/legal-search/reader-annotations/schema";
 import {
   ANNOTATION_TARGET_RETURNING,
   returnedAnnotationAuditSubject,
@@ -63,6 +65,10 @@ export const deleteReaderAnnotationRows = async ({
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
       ...returnedAnnotationAuditSubject(annotationId, first),
+    });
+    announceAnnotationChange({
+      visibilities: [requireAnnotationVisibility(first.visibility)],
+      workspaceId: first.workspaceId,
     });
   }
   return mutatedRows;
