@@ -1,3 +1,7 @@
+import { expect } from "bun:test";
+
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { createMembershipSafeDb } from "@/api/db/scoped";
 import deleteContact from "@/api/handlers/contacts/delete";
 import {
@@ -12,6 +16,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
@@ -91,7 +96,10 @@ testPostgresWriteWorkflow(
             ],
           },
         };
+        // A skill bound to the contact goes with it, and so do its signals.
+        using colleague = openOrganizationTab({ organizationId, userId });
         await verify(scenario);
+        expect(await colleague.announcementsOf(RESOURCE_TYPE.SIGNAL)).toBe(1);
       },
     );
   },

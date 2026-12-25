@@ -57,6 +57,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import {
   announceContactSetChanged,
+  announceSignalSetChanged,
   broadcastOrganizationResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
 import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
@@ -418,6 +419,8 @@ export const verifyAndDeleteUser = async (
       // The deletion cleared the account's attorney assignments on contacts.
       for (const organizationId of memberOfOrganizationIds) {
         announceContactSetChanged(organizationId);
+        // It removed the account's skills, whose law signals others may see.
+        announceSignalSetChanged(organizationId);
         // The member list, and every name read through it, lost the account.
         broadcastOrganizationResourceSetUpdated(
           organizationId,

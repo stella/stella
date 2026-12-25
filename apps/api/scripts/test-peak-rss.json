@@ -20773,14 +20773,6 @@
         "job": "measure-3"
       }
     },
-    "src/lib/contact-set-announcement.census.test.ts": {
-      "peakMb": 223,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
     "src/lib/contacts-organization-visibility.postgres.test.ts": {
       "peakMb": 378,
       "baselineMb": 217,
@@ -31467,6 +31459,14 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
+      }
+    },
+    "src/lib/signal-and-contact-announcements.census.test.ts": {
+      "peakMb": 223,
+      "baselineMb": 223,
+      "source": {
+        "runId": "51597768751",
+        "job": "measure-1"
       }
     },
     "src/lib/signals/scout.integration.test.ts": {

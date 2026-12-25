@@ -75,8 +75,8 @@ export const announceContactSetChanged = (
 /**
  * Tell every open Inbox of the organization that its signals changed. It names
  * no signal: each Inbox reads again what its own reader may see. Delivered once
- * the caller's transaction commits; the census of announced sets holds every
- * signal writer to it.
+ * the caller's transaction commits. `signal-and-contact-announcements.census.test.ts`
+ * holds every signal writer to it and lists what it cannot see.
  */
 export const announceSignalSetChanged = (
   organizationId: SafeId<"organization">,

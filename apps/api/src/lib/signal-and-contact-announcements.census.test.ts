@@ -2,11 +2,23 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
 /**
- * Every write to one of these tables must tell the organization's open tabs
- * that the set changed, or they keep showing rows that were deleted or
+ * Whoever writes `signals` or `contacts` tells the organization's open tabs
+ * that the set changed (`announceSignalSetChanged`,
+ * `announceContactSetChanged`), or they keep showing rows that were deleted or
  * changed. A writer either announces itself, is announced by the handler that
  * commits its transaction, or is exempt for a stated reason. A new writer
  * fails here until it picks one.
+ *
+ * It reads each file for a direct Drizzle write and for a call of the
+ * announcement, so it does not see:
+ * - a second write in a file that already announces one;
+ * - a table imported under another name or passed on as a value;
+ * - raw SQL;
+ * - rows the database removes or clears itself: a matter takes its signals
+ *   along, an account its name on them;
+ * - a change of who may see a row. A law signal shows while its skill does, so
+ *   whatever deletes a skill announces the signals too: `skills/delete.ts`, a
+ *   client's deletion (its bound skills go with it) and the account deletion.
  */
 type AnnouncedSet = {
   writes: RegExp;

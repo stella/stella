@@ -114,7 +114,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                       summary: "Lhůta",
                     }),
                 });
-              const tab = openOrganizationTab({ organizationId, userId });
+              using tab = openOrganizationTab({ organizationId, userId });
               const drafted = await run("2098-02-01T10:00:00Z");
               const announced = await tab.announcementsOf(RESOURCE_TYPE.SIGNAL);
               expect(drafted).toBe("drafted");
