@@ -1360,7 +1360,10 @@ export const withExecutorSavepoint = async <T>(
           if (outcome.isErr() || outcome.value.type === "rollback") {
             await tx.execute(sql`ROLLBACK TO SAVEPOINT ${name}`);
             // The scope shares its handle, so its record goes back by hand.
-            lockHistory(tx).role = roleBefore;
+            const history = histories.get(tx);
+            if (history !== undefined) {
+              history.role = roleBefore;
+            }
           }
           await tx.execute(sql`RELEASE SAVEPOINT ${name}`);
           if (outcome.isErr()) {

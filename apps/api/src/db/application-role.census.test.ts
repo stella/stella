@@ -32,16 +32,24 @@ const UNRECORDED_SWITCHES = [
   },
 ];
 
+// A value is an interpolation, a statement parameter, a variable joined to the
+// statement, a quoted name or a bare one.
 const ROLE_SWITCHES = [
-  /\bset_config\(\s*'role'\s*,\s*([^,]+?)\s*,/giu,
-  /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?ROLE(?:\s*=\s*|\s+TO\s+|\s+)(\$\{[^`]*?\}|"[^"]+"|'[^']+'|\w+)/giu,
+  /\bset_config\s*\(\s*'(?:role|session_authorization)'\s*,\s*([^,]+?)\s*,/giu,
+  /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?(?:"?ROLE"?|SESSION\s+AUTHORIZATION|"?session_authorization"?)(?:\s*=\s*|\s+TO\s+|\s+)'?(\$\{[^`]*?\}|\$\d+|["'`]\s*\+\s*[\w.]+|"[^"]+"|'[^']+'|\w+)/giu,
 ];
+
+/** An expression that can only be the name of another role. */
+const OTHER_ROLE_NAME =
+  /^'?\$\{\s*(?:sql\.(?:raw|identifier)\(\s*)?stella[A-Z]\w*\.name\s*\)?\s*\}'?$/u;
+
+const LITERAL_ROLE = /^(?:'\w[\w-]*'|"\w[\w-]*"|\w[\w-]*)$/u;
 
 /** A role that is spelled out and is not the application's. */
 const namesAnotherRole = (role: string) =>
-  role.includes("${")
-    ? /\bstella[A-Z]\w*\.name\b/u.test(role)
-    : role.replaceAll(/["']/gu, "").toLowerCase() !== stella.name;
+  LITERAL_ROLE.test(role)
+    ? role.replaceAll(/["']/gu, "").toLowerCase() !== stella.name
+    : OTHER_ROLE_NAME.test(role);
 
 /** The roles a source switches to that are, or may be, the application's. */
 const applicationRoleSwitches = (sourceText: string): string[] =>
@@ -65,6 +73,18 @@ describe("application role census", () => {
     `SET SESSION ROLE "stella"`,
     `set role \${sql.identifier(stella.name)}`,
     `SET LOCAL ROLE \${sql.identifier(role)}`,
+    `SELECT set_config('role', $1, true)`,
+    `SELECT set_config ('role', $1, true)`,
+    `SELECT set_config('role', \${reads ? stellaIngestion.name : stella.name}, true)`,
+    `SELECT set_config('session_authorization', 'stella', true)`,
+    `SET LOCAL ROLE $1`,
+    `SET LOCAL ROLE '\${role}'`,
+    `SET LOCAL "role" = 'stella'`,
+    `SET LOCAL ROLE \${reads ? stellaIngestion.name : stella.name}`,
+    `sql.raw("SET LOCAL ROLE " + role)`,
+    `SET SESSION AUTHORIZATION stella`,
+    `SET LOCAL SESSION AUTHORIZATION 'stella'`,
+    `SET SESSION SESSION AUTHORIZATION \${role}`,
   ])("%s is a switch", (sourceText) => {
     expect(applicationRoleSwitches(sourceText)).toHaveLength(1);
   });
@@ -75,6 +95,10 @@ describe("application role census", () => {
     `SELECT set_config('role', 'stella_ingestion', true)`,
     `SET LOCAL ROLE stella_ingestion`,
     `SET LOCAL ROLE = stella_ingestion`,
+    `SET LOCAL ROLE \${sql.identifier(stellaIngestion.name)}`,
+    `SELECT set_config('role', '\${sql.raw(stellaIngestion.name)}', true)`,
+    `SET SESSION AUTHORIZATION stella_ingestion`,
+    `RESET SESSION AUTHORIZATION; RESET ROLE`,
   ])("%s is not", (sourceText) => {
     expect(applicationRoleSwitches(sourceText)).toEqual([]);
   });
