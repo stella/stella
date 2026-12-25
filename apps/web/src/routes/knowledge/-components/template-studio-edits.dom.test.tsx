@@ -17,8 +17,12 @@ const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
-const { applyStudioChange, studioDirectives, suggestionChange } =
-  await import("./template-studio-edits");
+const {
+  applyStudioChange,
+  caretOutsideMarkers,
+  studioDirectives,
+  suggestionChange,
+} = await import("./template-studio-edits");
 const { buildReplacementSuggestions } =
   await import("./template-studio-suggestions");
 
@@ -333,3 +337,42 @@ test.each(["text", "field", "slot", "selection", "reopen"])(
     }
   },
 );
+
+test.each([
+  ["the next paragraph begins with a marker", "{{a}}\n{{b}} pays rent", "pays"],
+  ["markers follow each other", "{{a}}{{b}}{{c}} pays rent", "pays"],
+  ["only markers follow", "Rent of {{a}}\n{{b}}", "Rent of"],
+])(
+  "leaving a marker's settings opens no other marker when %s",
+  async (_, text, beside) => {
+    const { view } = await openEditor(text.replace("\n", ""));
+    const lineEnd = text.indexOf("\n");
+    const state =
+      lineEnd === -1
+        ? view.state
+        : view.state.apply(view.state.tr.split(lineEnd + 1));
+    expect(state.doc.childCount).toBe(lineEnd === -1 ? 1 : 2);
+    const markers = studioDirectives(state);
+    const [first] = markers;
+    if (!first) {
+      throw new Error("No marker found");
+    }
+    const caret = caretOutsideMarkers(state, first);
+    if (caret === null) {
+      throw new Error("No caret found");
+    }
+    expect(
+      markers.some(({ from, to }) => caret.from >= from && caret.from <= to),
+    ).toBe(false);
+    expect(caret.$from.parent.textContent).toContain(beside);
+  },
+);
+
+test("a text of markers alone has no caret beside them", async () => {
+  const { view } = await openEditor("{{a}}{{b}}");
+  const [first] = studioDirectives(view.state);
+  if (!first) {
+    throw new Error("No marker found");
+  }
+  expect(caretOutsideMarkers(view.state, first)).toBeNull();
+});
