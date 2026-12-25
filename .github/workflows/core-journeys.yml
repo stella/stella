@@ -57,7 +57,7 @@ jobs:
           # What the production build leaves out, in a build of its own.
           - part: 4
             select: --project=core-flagged
-            services: features collab
+            services: features collab usage
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
@@ -92,6 +92,7 @@ jobs:
             echo "VITE_COLLAB_URL=ws://localhost:3002"
             echo "VITE_FEATURE_FOLIO_COLLAB=true"
             echo "VITE_FEATURE_GOVERNED_WORKFLOW=true"
+            echo "VITE_FEATURE_USAGE=true"
           } >> "$GITHUB_ENV"
 
       - name: Build production web
