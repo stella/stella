@@ -26,6 +26,7 @@ test("a log's tests keep the file of their own task", () => {
   expect(loggedTests(log)).toEqual([
     { file: "src/a.test.ts", name: "group > first", ms: 812.5 },
     { file: "src/b.test.ts", name: "second", ms: 700 },
+    { file: "src/b.test.ts", name: "quick", ms: 3 },
     { file: "scripts/c.test.ts", name: "third", ms: 501 },
   ]);
 });
@@ -67,6 +68,22 @@ test.each([
   });
   const within = [limitMs / 2, limitMs / 2 - 1, limitMs / 2 - 2];
   expect(find(name, within)).toEqual({ slow: [], unread: [] });
+});
+
+test("a usually fast test stays unnamed after several slow runs", () => {
+  const times = [100, 110, 120, 130, 140, 3000, 3100, 3200];
+  const runs = times.map((ms) =>
+    loggedTests(
+      stamped(["##[group]src/a.test.ts:", `(pass) plain [${ms.toFixed(2)}ms]`]),
+    ),
+  );
+  expect(
+    findSlowTests({
+      measured: measuredTests(runs),
+      files: [FILE],
+      readSource: () => SOURCE,
+    }),
+  ).toEqual({ slow: [], unread: [] });
 });
 
 test("one slow machine names no test, and neither do too few runs", () => {

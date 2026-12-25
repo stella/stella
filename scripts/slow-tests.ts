@@ -46,7 +46,7 @@ const FILE = /^(?:##\[group\]|::group::)?(\S+\.test\.tsx?):$/u;
 const PASSED = /^\(pass\) (.*) \[([\d.]+)ms\]$/u;
 
 /**
- * The passed tests of a job log that took long enough to matter. Turbo starts
+ * The passed tests of a job log, fast ones too: they say what is usual. Turbo starts
  * each line of a package with its task, so tasks that ran side by side keep
  * their own current file.
  */
@@ -64,11 +64,7 @@ export const loggedTests = (log: string): LoggedTest[] => {
     }
     const [, name, ms] = PASSED.exec(text) ?? [];
     const current = files.get(task);
-    if (
-      name !== undefined &&
-      current !== undefined &&
-      Number(ms) >= MIN_REPORTED_MS
-    ) {
+    if (name !== undefined && current !== undefined) {
       tests.push({ file: current, name, ms: Number(ms) });
     }
   }
@@ -154,6 +150,9 @@ export const findSlowTests = ({
       continue;
     }
     const usual = usualMs(test.runs);
+    if (usual < MIN_REPORTED_MS) {
+      continue;
+    }
     const logged = test.file.replace(/^(?:\.{1,2}\/)+/u, "");
     const name = test.name.split(" > ").at(-1) ?? test.name;
     const candidates = (
