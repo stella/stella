@@ -32,14 +32,17 @@
 // scripts/guard-rollouts.
 //
 // `no-local-day-format`: a stored calendar day has no time zone, so formatting
-// it in the reader's zone names the day before to everyone west of UTC. In a
-// `<format>.dateTime(<value>, <options>)` call the value is such a day when it
-// is `plainDateEpoch(…)`, `new Date(`…T00:00:00Z`)`, or `new Date(<x>.<name>)`
-// with a name that ends in `Date` or `On` or is `dueAt`. Its options must then
-// set `timeZone`: the `UTC_*_FORMAT` constants of
-// `apps/web/src/lib/relative-time.ts` do. Options that this file does not show
-// are read by name only when they come from that module. Its first week is the
-// dated rollout of the same name.
+// it in the reader's zone names the day before to everyone west of UTC. Read in
+//   <format>.dateTime(<value>, <options>)
+//   <value>.toLocaleDateString(<locale>, <options>)   toLocaleString
+//   new Intl.DateTimeFormat(<locale>, <options>).format(<value>)   formatToParts
+// The value is such a day when it is `plainDateEpoch(…)`, or `new Date(…)` or
+// `parseDeterministicDate(…)` of a midnight `…T00:00:00Z` template or of a field
+// that ends in `Date` or `On` or is `dueAt`, read in place, destructured or
+// through a `const`. Its options must then set `timeZone` to UTC: the
+// `UTC_*_FORMAT` constants of `apps/web/src/lib/relative-time.ts` do. Options
+// that this file does not show are read by name only when they come from that
+// module. Its first week is the dated rollout of the same name.
 //
 // Existing sites of the first two are budgeted per file, enclosing function and
 // spelling in scripts/calendar-day-ledger.json (no line numbers, a reason per
@@ -47,7 +50,7 @@
 // the code no longer reaches, until the row is lowered or removed. Regenerate
 // with `bun scripts/calendar-day-ledger.ts --write`.
 
-import type { Context, ESTree, Plugin } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import ledger from "../scripts/calendar-day-ledger.json" with { type: "json" };
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -60,7 +63,9 @@ import {
   isAstNode,
   isIdentifier,
   isIdentifierReference,
+  isMemberAccess,
   memberPropertyName,
+  patternKeyFor,
   repoRelativeFilename,
   resolveVariable,
   stableInitializer,
@@ -351,20 +356,85 @@ const PINNED_FORMAT_PREFIX = "UTC_";
 const DAY_FIELD_NAME = /(?:Date|On)$|^dueAt$/u;
 const UTC_MIDNIGHT = /T00:00(?::00(?:\.0+)?)?Z$/u;
 
-/** The spelling of a stored calendar day passed to a formatter, or null. */
-const storedDayValue = (value: unknown): string | null => {
-  const node = unwrapExpression(value);
-  const callee = unwrapExpression(node?.callee);
-  const args = Array.isArray(node?.arguments) ? node.arguments : [];
-  if (
-    node?.type === "CallExpression" &&
-    isIdentifier(callee, "plainDateEpoch")
-  ) {
-    return "plainDateEpoch(…)";
-  }
-  if (node?.type !== "NewExpression" || !isIdentifier(callee, "Date")) {
+/** Calls and constructions that read a stored day as an instant. */
+const DAY_PARSERS = new Set(["Date", "parseDeterministicDate"]);
+
+/** The field a destructured binding or parameter reads: `{ dueDate: due }`. */
+const destructuredField = (variable: Variable): string | null => {
+  const definition = variable.defs.at(0);
+  const node: unknown = definition?.node;
+  if (variable.defs.length !== 1 || !isAstNode(node)) {
     return null;
   }
+  const parameters = Array.isArray(node.params) ? node.params : [];
+  const patterns: unknown[] =
+    node.type === "VariableDeclarator" ? [node.id] : parameters;
+  for (const candidate of patterns) {
+    const pattern =
+      isAstNode(candidate) && candidate.type === "AssignmentPattern"
+        ? candidate.left
+        : candidate;
+    const key = isAstNode(pattern)
+      ? patternKeyFor(pattern, definition?.name)
+      : null;
+    if (key !== null) {
+      return key;
+    }
+  }
+  return null;
+};
+
+/** The field that holds the stored day a parser is given, or null. */
+const storedDayField = (context: Context, value: unknown): string | null => {
+  const node = unwrapExpression(value);
+  if (node?.type === "MemberExpression") {
+    const name = memberPropertyName(node);
+    return name !== null && DAY_FIELD_NAME.test(name) ? `….${name}` : null;
+  }
+  const variable = isIdentifierReference(node)
+    ? resolveVariable(context, node)
+    : null;
+  if (variable === null) {
+    return null;
+  }
+  const field = destructuredField(variable);
+  if (field !== null) {
+    return DAY_FIELD_NAME.test(field) ? field : null;
+  }
+  const initializer = stableInitializer(variable);
+  return initializer === null ? null : storedDayField(context, initializer);
+};
+
+/** The spelling of a stored calendar day passed to a formatter, or null. */
+const storedDayValue = (context: Context, value: unknown): string | null => {
+  const node = unwrapExpression(value);
+  if (node === null) {
+    return null;
+  }
+  if (isIdentifierReference(node)) {
+    const variable = resolveVariable(context, node);
+    const initializer = variable === null ? null : stableInitializer(variable);
+    return initializer === null ? null : storedDayValue(context, initializer);
+  }
+  if (node.type === "ConditionalExpression") {
+    return (
+      storedDayValue(context, node.consequent) ??
+      storedDayValue(context, node.alternate)
+    );
+  }
+  if (node.type !== "CallExpression" && node.type !== "NewExpression") {
+    return null;
+  }
+  const callee = unwrapExpression(node.callee);
+  const args = Array.isArray(node.arguments) ? node.arguments : [];
+  if (isIdentifier(callee, "plainDateEpoch")) {
+    return "plainDateEpoch(…)";
+  }
+  const parser = getPropertyName(callee);
+  if (!isIdentifier(callee) || parser === null || !DAY_PARSERS.has(parser)) {
+    return null;
+  }
+  const spelling = node.type === "NewExpression" ? `new ${parser}` : parser;
   const source = unwrapExpression(args.at(0));
   if (source?.type === "TemplateLiteral" && Array.isArray(source.quasis)) {
     const last: unknown = source.quasis.at(-1);
@@ -376,17 +446,71 @@ const storedDayValue = (value: unknown): string | null => {
         ? last.value.raw
         : null;
     return typeof text === "string" && UTC_MIDNIGHT.test(text)
-      ? "new Date(`…T00:00:00Z`)"
+      ? `${spelling}(\`…T00:00:00Z\`)`
       : null;
   }
-  const name =
-    source?.type === "MemberExpression" ? memberPropertyName(source) : null;
-  return name !== null && DAY_FIELD_NAME.test(name)
-    ? `new Date(….${name})`
+  const field = storedDayField(context, source);
+  return field === null ? null : `${spelling}(${field})`;
+};
+
+const LOCALE_FORMATTERS = new Set(["toLocaleDateString", "toLocaleString"]);
+const INTL_FORMATTERS = new Set(["format", "formatToParts"]);
+
+/** The arguments of `Intl.DateTimeFormat(…)`, in place or through a `const`. */
+const intlFormatterArguments = (
+  context: Context,
+  value: unknown,
+): unknown[] | null => {
+  const node = unwrapExpression(value);
+  if (isIdentifierReference(node)) {
+    const variable = resolveVariable(context, node);
+    const initializer = variable === null ? null : stableInitializer(variable);
+    return initializer === null
+      ? null
+      : intlFormatterArguments(context, initializer);
+  }
+  if (node?.type !== "CallExpression" && node?.type !== "NewExpression") {
+    return null;
+  }
+  return isMemberAccess(node.callee, "Intl", "DateTimeFormat") &&
+    Array.isArray(node.arguments)
+    ? node.arguments
     : null;
 };
 
-/** Whether the options are seen to leave the time zone to the reader's. */
+/** The value and the options of a call that writes a date for a person. */
+const dateFormatting = (
+  context: Context,
+  node: unknown,
+): { value: unknown; options: unknown } | null => {
+  const call = memberCall(node);
+  if (call === null) {
+    return null;
+  }
+  if (call.method === "dateTime") {
+    return { value: call.args.at(0), options: call.args.at(1) };
+  }
+  if (LOCALE_FORMATTERS.has(call.method)) {
+    return { value: call.object, options: call.args.at(1) };
+  }
+  if (!INTL_FORMATTERS.has(call.method)) {
+    return null;
+  }
+  const formatter = intlFormatterArguments(context, call.object);
+  return formatter === null
+    ? null
+    : { value: call.args.at(0), options: formatter.at(1) };
+};
+
+/** Only UTC names the stored day; `undefined` is the reader's zone again. */
+const isAnotherZone = (value: unknown): boolean => {
+  const zone = staticStringValue(value);
+  return zone === null
+    ? isIdentifier(unwrapExpression(value), "undefined")
+    : zone !== "UTC";
+};
+
+/** Whether the options are seen to name no time zone, or one other than UTC. */
 const leavesZoneOpen = (context: Context, value: unknown): boolean => {
   if (value === undefined) {
     return true;
@@ -424,7 +548,8 @@ const leavesZoneOpen = (context: Context, value: unknown): boolean => {
     return property.type === "SpreadElement"
       ? leavesZoneOpen(context, property.argument)
       : property.computed !== true &&
-          getPropertyName(property.key) !== "timeZone";
+          (getPropertyName(property.key) !== "timeZone" ||
+            isAnotherZone(property.value));
   });
 };
 
@@ -514,20 +639,20 @@ export default {
         schema: [],
         messages: {
           localDay:
-            "`{{pattern}}` is a calendar day without a time zone: format it with a `UTC_*_FORMAT` of @/lib/relative-time, or it reads as the day before west of UTC.",
+            '`{{pattern}}` is a calendar day without a time zone: format it with `timeZone: "UTC"` (in the web app a `UTC_*_FORMAT` of @/lib/relative-time), or it reads as the day before west of UTC.',
         },
       },
       createOnce(context) {
         return {
           CallExpression(node) {
-            const call = memberCall(node);
-            if (call?.method !== "dateTime") {
+            const formatting = dateFormatting(context, node);
+            if (formatting === null) {
               return;
             }
-            const pattern = storedDayValue(call.args.at(0));
+            const pattern = storedDayValue(context, formatting.value);
             if (
               pattern === null ||
-              !leavesZoneOpen(context, call.args.at(1)) ||
+              !leavesZoneOpen(context, formatting.options) ||
               !guardEnforcesLine({
                 file: repoRelativeFilename(context),
                 guard: LOCAL_DAY_FORMAT_RULE,
