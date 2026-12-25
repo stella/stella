@@ -82,9 +82,19 @@ type TakenStart =
   /** `last-try-used`: it had all its tries, and none of them began a run. */
   | { type: "last-try-used" | "taken"; start: WaitingStart };
 
+export type ReleaseMatter = (
+  run: Matter & Pick<WaitingStart, "id">,
+) => Promise<void>;
+
 /** How a start leaves: its run holds the work, there is none, or it will not run. */
 type WaitingStartEnd =
-  { type: "started" | "nothing-to-do" } | { type: "failed"; errorCode: string };
+  | { type: "started" | "nothing-to-do" }
+  | {
+      type: "failed";
+      errorCode: string;
+      /** Frees the matter where the run of this start still holds it. */
+      releaseMatter: ReleaseMatter;
+    };
 
 /** What came of it; `lost`: the lease had passed to another process. */
 type WaitingStartSettlement = "started" | "nothing-to-do" | "failed" | "lost";
@@ -243,6 +253,9 @@ const settleStart = async (
     const settlement =
       end.type === "failed" && phase === "begun" ? "started" : end.type;
     if (end.type === "failed" && settlement === "failed") {
+      // Before the start is gone: where this fails, the start is still there
+      // and the next try gives up again.
+      await end.releaseMatter({ id, organizationId, workspaceId });
       if (phase === undefined) {
         await tx.insert(extractionRuns).values({
           id,

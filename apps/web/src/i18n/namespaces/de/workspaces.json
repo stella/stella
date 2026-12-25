@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Dateien organisieren",
       "actionSelected": "Ausgewählte organisieren ({count, number})",
-      "aiUnavailable": "KI-Vorschläge konnten nicht generiert werden. Überprüfen Sie die KI-Konfiguration und versuchen Sie es erneut.",
       "apply": "Änderungen anwenden",
       "applying": "Dateien werden reorganisiert…",
       "collapseFolder": "Ordner einklappen",

@@ -25,6 +25,10 @@ export const searchTitles = async (
   return hits.map(({ title }) => title).toSorted();
 };
 
+/** The field of the global search. A page's own pickers are comboboxes too. */
+export const globalSearchInput = (page: Page) =>
+  page.getByRole("dialog").locator('[data-slot="command-input"]');
+
 /** Opens the global search from the keyboard and returns its input. */
 export const openGlobalSearch = async (page: Page) => {
   await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
@@ -32,7 +36,7 @@ export const openGlobalSearch = async (page: Page) => {
   });
   await page.keyboard.press("ControlOrMeta+k");
 
-  const input = page.getByRole("combobox").first();
+  const input = globalSearchInput(page);
   await expect(input).toBeVisible({ timeout: HYDRATION_TIMEOUT_MS });
   return input;
 };

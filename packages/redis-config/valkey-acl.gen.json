@@ -101,7 +101,6 @@
       "RPOPLPUSH",
       "RPUSH",
       "SADD",
-      "SCAN",
       "SCARD",
       "SCRIPT|LOAD",
       "SELECT",

@@ -122,10 +122,13 @@ export const TabFacetBar = ({
 
 export const MetadataPanelSkeleton = () => (
   <div className="flex min-h-0 flex-1 flex-col">
-    <div className="flex flex-col gap-px p-2">
+    <div className="flex flex-col px-2 py-3">
       {[0, 1, 2, 3].map((i) => (
-        <div className="flex flex-col gap-1.5 px-2 py-2" key={i}>
-          <Skeleton className="h-3 w-20" />
+        <div
+          className="grid h-8 grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-x-3 px-2"
+          key={i}
+        >
+          <Skeleton className="h-4 w-20" />
           <Skeleton className="h-4 w-full" />
         </div>
       ))}
