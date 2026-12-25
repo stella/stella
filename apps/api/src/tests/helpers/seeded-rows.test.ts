@@ -16,10 +16,12 @@ import {
 
 let testDb: TestDatabase;
 const ids = createTestIds();
+let restore: () => Promise<void>;
 
 beforeAll(async () => {
   testDb = await getTestDb();
   await setupRlsTestData(testDb, ids);
+  restore = await captureSeededRows(testDb);
 });
 
 afterAll(releaseTestDb);
@@ -42,9 +44,37 @@ const rowDigests = async () => {
   return digests;
 };
 
+const sequencePositions = async () => {
+  const { rows } = await testDb.$client.query<{
+    name: string;
+    position: string | null;
+  }>(
+    `SELECT sequencename AS name, last_value::text AS position FROM pg_sequences
+     WHERE schemaname = 'public' ORDER BY name`,
+  );
+  return rows;
+};
+
+test("restores where every sequence stood, used or not", async () => {
+  const seeded = await sequencePositions();
+  expect(seeded.length).toBeGreaterThan(0);
+
+  for (let round = 0; round < 2; round += 1) {
+    await testDb.$client.exec(
+      `SELECT setval(format('%I.%I', schemaname, sequencename)::regclass,
+         coalesce(last_value, start_value) + 20000)
+       FROM pg_sequences WHERE schemaname = 'public'`,
+    );
+    expect(await sequencePositions()).not.toEqual(seeded);
+
+    await restore();
+
+    expect(await sequencePositions()).toEqual(seeded);
+  }
+});
+
 test("restores inserted, updated, deleted and cascaded rows, every time", async () => {
   const seeded = await rowDigests();
-  const restore = await captureSeededRows(testDb);
 
   for (let round = 0; round < 2; round += 1) {
     await testDb.insert(user).values({

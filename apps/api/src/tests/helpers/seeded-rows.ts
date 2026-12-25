@@ -6,6 +6,11 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 const CAPTURE_SEEDED_ROWS = `
   CREATE SCHEMA seeded_rows;
   CREATE TABLE seeded_rows.written (relation regclass PRIMARY KEY);
+  CREATE TABLE seeded_rows.sequences AS
+    SELECT format('%I.%I', schemaname, sequencename)::regclass AS sequence,
+      coalesce(last_value, start_value) AS position,
+      last_value IS NOT NULL AS used
+    FROM pg_sequences WHERE schemaname = 'public';
   CREATE FUNCTION seeded_rows.note_write() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
     AS $$
@@ -34,6 +39,7 @@ const CAPTURE_SEEDED_ROWS = `
         );
       END LOOP;
       DELETE FROM seeded_rows.written;
+      PERFORM setval(sequence, position, used) FROM seeded_rows.sequences;
     END $$;
 
   DO $$
@@ -58,9 +64,9 @@ const CAPTURE_SEEDED_ROWS = `
 `;
 
 /**
- * Remembers every row the database holds now. The returned function puts those
- * rows back after whatever was written since, so cases that share one seeded
- * database each start from it, in any order.
+ * Remembers every row the database holds now, and where its sequences stand.
+ * The returned function puts both back after whatever was written since, so
+ * cases that share one seeded database each start from it, in any order.
  */
 export const captureSeededRows = async ({
   $client: client,

@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -68,6 +68,7 @@ import { listingOnlyBackfillComplete } from "@/api/lib/scheduler/tasks/case-law-
 import { isRecord } from "@/api/lib/type-guards";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { captureSeededRows } from "@/api/tests/helpers/seeded-rows";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -126,6 +127,8 @@ const decision = (
   };
 };
 
+let restoreSeededRows: () => Promise<void>;
+
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
@@ -179,7 +182,13 @@ beforeAll(async () => {
     FROM generate_series(0, ${BULK_MONTH_DECISIONS - 1}) AS i
   `);
   await client.query("VACUUM ANALYZE case_law_decisions");
+  restoreSeededRows = await captureSeededRows({ $client: client });
 }, propertyTestTimeout(DB_TEST_TIMEOUT_MS)); // timeout: the full schema push runs on an embedded Postgres
+
+// Every case starts from the seeded rows, whatever ran before it.
+beforeEach(async () => {
+  await restoreSeededRows();
+});
 
 afterAll(async () => {
   await client.close();
@@ -516,6 +525,7 @@ test(
 test(
   "a month several ranges long serves every decision once, from its own range",
   async () => {
+    await refreshUntilDone(refreshDb);
     const ranges = (await listedShards()).filter(
       (shard) => shard.year === "2024" && shard.month === "06",
     );
@@ -554,6 +564,7 @@ test(
 test(
   "moving decisions between months keeps natural-month counts consistent",
   async () => {
+    await refreshUntilDone(refreshDb);
     const june = and(
       eq(caseLawDecisions.country, "CZE"),
       sql`${caseLawDecisions.decisionDate} >= '2024-06-01' AND ${caseLawDecisions.decisionDate} < '2024-07-01'`,
@@ -595,6 +606,7 @@ test(
 test(
   "a deleted month's rows leave the shard table",
   async () => {
+    await refreshUntilDone(refreshDb);
     await db
       .delete(caseLawDecisions)
       .where(eq(caseLawDecisions.id, removableId));
