@@ -284,13 +284,15 @@ test(
     });
     await expect(notice.title).toBeVisible(ready);
 
-    const isFinalize = (url: string) =>
-      new RegExp(`/v1/uploads/${matter.id}/[^/]+/finalize/?$`, "u").test(url);
-    const finalized = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" && isFinalize(response.url()),
-      transfer,
-    );
+    const finalizing = `/v1/uploads/${matter.id}/[^/]+/finalize/?$`;
+    const finalizeAnswer = async () =>
+      await page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new RegExp(finalizing, "u").test(response.url()),
+        transfer,
+      );
+    const finalized = finalizeAnswer();
     upload.release();
     const refused = await finalized;
     expect(refused.status()).toBe(412);
@@ -301,7 +303,12 @@ test(
 
     await notice.switchBack.click(ready);
     await expect(notice.title).toBeHidden(ready);
-    await page.getByRole("button", { name: /^Retry 1 file$/u }).click(ready);
+    // The file is listed before the page hears that it is stored.
+    const [stored] = await Promise.all([
+      finalizeAnswer(),
+      page.getByRole("button", { name: /^Retry 1 file$/u }).click(ready),
+    ]);
+    expect(stored.status()).toBe(200);
     const theirs = await outside(first);
     await expect
       .poll(async () => await filesIn(theirs, matter), transfer)
