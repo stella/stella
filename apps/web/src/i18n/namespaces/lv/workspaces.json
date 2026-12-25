@@ -1109,6 +1109,7 @@
       "addingMember": "Dalībnieks tiek pievienots…",
       "alreadyOnMatter": "Jau ir šajā lietā",
       "noMembersFound": "Dalībnieki nav atrasti",
+      "noOneLeftToAdd": "Jūsu organizācijā nav neviena cita, ko pievienot.",
       "removeMemberConfirm": "Vai noņemt šo dalībnieku no lietas?",
       "selectMemberToAdd": "Atlasiet pievienojamo dalībnieku."
     },

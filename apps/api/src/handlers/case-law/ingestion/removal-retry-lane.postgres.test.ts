@@ -395,20 +395,16 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
-    test("a claimed retry classifies a restored decision without a publisher probe", async () => {
+    test("a claimed retry that stays pending keeps its accepted claim", async () => {
       const sourceId = createSafeId<"caseLawSource">();
       const decisionId = createSafeId<"caseLawDecision">();
       await insertSource(sourceId);
       await insertDecision({
         id: decisionId,
         sourceId,
-        sourceDocumentId: "restored/1",
-        ordinal: "restored",
+        sourceDocumentId: "pending/1",
+        ordinal: "pending",
       });
-      await db
-        .update(caseLawSources)
-        .set({ config: {} })
-        .where(eq(caseLawSources.id, sourceId));
       await db
         .update(caseLawDecisions)
         .set({ redactedAt: FIXED_NOW, fulltext: null })
@@ -423,7 +419,7 @@ if (!databaseUrl || !runPostgresTests) {
               type: "existing-redaction",
               sourceId,
               decisionId,
-              sourceDocumentId: "restored/1",
+              sourceDocumentId: "pending/1",
               sourceObservationOrder: null,
               sourceObservedAt: null,
               observedAt: FIXED_NOW.toISOString(),
@@ -448,15 +444,59 @@ if (!databaseUrl || !runPostgresTests) {
             .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId))
         ).at(0)?.payload,
       ).toMatchObject({ claim: "accepted" });
-      const retryNow = new Date(FIXED_NOW.getTime() + 60_000);
+      // The next tests ask which source is due first.
+      await db
+        .delete(caseLawRemovalReconciliationItems)
+        .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId));
+    });
+
+    test("a claimed retry classifies a restored decision without a publisher probe", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      const decisionId = createSafeId<"caseLawDecision">();
+      await insertSource(sourceId);
+      await insertDecision({
+        id: decisionId,
+        sourceId,
+        sourceDocumentId: "restored/1",
+        ordinal: "restored",
+      });
+      await db
+        .update(caseLawSources)
+        .set({ config: {} })
+        .where(eq(caseLawSources.id, sourceId));
       await db
         .update(caseLawDecisions)
         .set({
-          redactedAt: null,
           fulltext: "Restored decision",
           sourceObservationOrder: 2n,
         })
         .where(eq(caseLawDecisions.id, decisionId));
+      await scopedDb(
+        async (tx) =>
+          await retainClaimedErasureTx(tx, {
+            sourceId,
+            decisionId,
+            now: FIXED_NOW,
+            evidence: {
+              type: "existing-redaction",
+              sourceId,
+              decisionId,
+              sourceDocumentId: "restored/1",
+              sourceObservationOrder: null,
+              sourceObservedAt: null,
+              observedAt: FIXED_NOW.toISOString(),
+            },
+          }),
+      );
+      expect(
+        (
+          await db
+            .select({ payload: caseLawRemovalReconciliationItems.payload })
+            .from(caseLawRemovalReconciliationItems)
+            .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId))
+        ).at(0)?.payload,
+      ).toMatchObject({ claim: "accepted" });
+      const retryNow = new Date(FIXED_NOW.getTime() + 60_000);
       expect(
         await selectDueErasureSources({
           scopedDb,
