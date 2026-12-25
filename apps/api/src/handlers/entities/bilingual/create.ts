@@ -35,6 +35,7 @@ import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -42,6 +43,8 @@ import {
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const CONVERSION_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
+/** What storing the finished document may still take. */
+const STORE_RESERVE_MS = 5000;
 
 /** IETF-style language tag; doubles as the cloned style suffix in folio. */
 const LANGUAGE_TAG_PATTERN = "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$";
@@ -112,6 +115,10 @@ export const createBilingualEntityHandler = (
       recordAuditEvent,
       request,
     }) {
+      const budget = createRequestBudget({
+        workMs: CONVERSION_TIMEOUT_MS,
+        signal: request.signal,
+      });
       if (body.sourceLang.toLowerCase() === body.targetLang.toLowerCase()) {
         return Result.err(
           new HandlerError({
@@ -121,8 +128,8 @@ export const createBilingualEntityHandler = (
         );
       }
 
-      const loaded = yield* Result.await(
-        dependencies.loadEntityVersionDocxBuffer({
+      const loaded = yield* (
+        await dependencies.loadEntityVersionDocxBuffer({
           safeDb,
           organizationId: session.activeOrganizationId,
           workspaceId,
@@ -130,8 +137,10 @@ export const createBilingualEntityHandler = (
           fileFieldId: body.fieldId,
           // Only the bytes are read; the copy becomes a separate document.
           allowReadOnly: true,
-        }),
-      );
+          signal: budget.signal,
+        })
+      ).mapError(budget.explain);
+      const layoutMs = yield* budget.remaining();
 
       const conversion = await Result.tryPromise({
         try: async () =>
@@ -145,13 +154,14 @@ export const createBilingualEntityHandler = (
             {
               label: "bilingual-docx",
               signal: request.signal,
-              timeoutMs: CONVERSION_TIMEOUT_MS,
+              timeoutMs: layoutMs,
             },
           ),
         catch: (error: unknown) => error,
       });
 
       if (conversion.isErr()) {
+        yield* budget.remaining();
         captureError(
           conversion.error,
           handlerErrorContext(
@@ -223,6 +233,8 @@ export const createBilingualEntityHandler = (
         );
       }
 
+      // Nothing is stored yet; storing starts only with the time to finish it.
+      yield* budget.remaining(STORE_RESERVE_MS);
       const created = await dependencies.createEntityFromBuffer({
         authority: CALLER_AUTHORIZED,
         scopedDb,

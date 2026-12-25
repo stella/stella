@@ -69,6 +69,7 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import type { RequestBudget } from "@/api/lib/request-budget";
 
 /** What an import does with one drive item, given what the matter holds. */
 export type SharepointImportPlan =
@@ -293,6 +294,9 @@ const findImportedCopy = async ({
   return repaired.value === null ? linked : await findLinkedCopy(lookup);
 };
 
+/** The time a file must still have when its document starts to be stored. */
+const FILE_STORE_RESERVE_MS = 5000;
+
 const failed = (
   { driveId, itemId }: { driveId: string; itemId: string },
   error: HandlerError,
@@ -381,6 +385,7 @@ const unchangedItem = async ({
 };
 
 type ImportFileOptions = {
+  budget: RequestBudget;
   graphAccess: Parameters<typeof getSharepointDriveItem>[0]["graphAccess"];
   ref: { driveId: string; itemId: string };
   target: ImportTarget;
@@ -603,17 +608,24 @@ const storeItem = async ({
  * Imports one item. Lost access or Graph throttling is an error of its own:
  * the request ends there, and the caller regains access or waits and sends
  * the rest again. That converges, since items already copied at their current
- * content are no-ops.
+ * content are no-ops. A file the budget does not reach comes back deferred,
+ * before anything of it is stored.
  */
 export const importSharepointFile = async ({
+  budget,
   graphAccess,
   ref,
   target,
 }: ImportFileOptions): Promise<
   Result<SharepointImportResult, SharepointGraphError | SafeDbError>
 > => {
-  const item = await getSharepointDriveItem({ graphAccess, ...ref });
+  const deferred = { ...ref, status: "deferred" } as const;
+  const { signal } = budget;
+  const item = await getSharepointDriveItem({ graphAccess, ...ref, signal });
   if (Result.isError(item)) {
+    if (Result.isError(budget.remaining())) {
+      return Result.ok(deferred);
+    }
     return endsSharepointBatch(item.error)
       ? item
       : Result.ok(failed(ref, item.error));
@@ -669,8 +681,12 @@ export const importSharepointFile = async ({
     graphAccess,
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+    signal,
   });
   if (Result.isError(bytes)) {
+    if (Result.isError(budget.remaining())) {
+      return Result.ok(deferred);
+    }
     return endsSharepointBatch(bytes.error)
       ? bytes
       : Result.ok(failed(ref, bytes.error));
@@ -706,6 +722,9 @@ export const importSharepointFile = async ({
   });
   if (Result.isError(inspected)) {
     return Result.ok(failed(ref, inspected.error));
+  }
+  if (Result.isError(budget.remaining(FILE_STORE_RESERVE_MS))) {
+    return Result.ok(deferred);
   }
   const store = {
     ref,

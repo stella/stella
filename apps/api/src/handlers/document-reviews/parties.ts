@@ -43,6 +43,10 @@ import { fetchAndPrepareReviewFiles } from "@/api/lib/document-review/prepare-re
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cloneOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
+  createRequestBudget,
+  type RequestBudget,
+} from "@/api/lib/request-budget";
+import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/request-time-limits";
@@ -87,13 +91,18 @@ const config = {
 } satisfies WorkspaceHandlerConfig;
 
 type DetectAdmittedPartiesOptions = {
+  budget: RequestBudget;
   ctx: Parameters<typeof admitFiniteAction>[0]["ctx"];
   detectParties: typeof detectReviewParties;
-  request: Omit<DetectReviewPartiesArgs, "abortSignal" | "admission">;
+  request: Omit<
+    DetectReviewPartiesArgs,
+    "abortSignal" | "admission" | "deadlineMs"
+  >;
 };
 
 /** Only a cache miss calls the model, so only a cache miss draws an action. */
 const detectAdmittedParties = async ({
+  budget,
   ctx,
   detectParties,
   request,
@@ -103,14 +112,13 @@ const detectAdmittedParties = async ({
       actionKind: "document-reviews.parties",
       ctx,
       async *handler({ actionSignal, modelAdmission }) {
+        const deadlineMs = yield* budget.remaining();
         const detected = yield* Result.await(
           detectParties({
             ...request,
             admission: modelAdmission,
-            abortSignal: AbortSignal.any([
-              actionSignal,
-              AbortSignal.timeout(TIMEOUT_MS),
-            ]),
+            abortSignal: actionSignal,
+            deadlineMs,
           }).then((result) =>
             // `WorkflowIntegrationError.cause` carries the provider's own
             // failure: classify against that so an exhausted quota or a
@@ -211,6 +219,10 @@ export const createReviewParties = ({
 } = {}) =>
   createSafeHandler(config, async function* (ctx) {
     const { safeDb, workspaceId, body, session, getOrgAISettings, user } = ctx;
+    const budget = createRequestBudget({
+      workMs: TIMEOUT_MS,
+      signal: ctx.request.signal,
+    });
     const organizationId = session.activeOrganizationId;
     const targetRef = { ...body.target, workspaceId };
 
@@ -321,6 +333,7 @@ export const createReviewParties = ({
               await checked.prepareReviewFiles(
                 [checked.file],
                 checked.organizationId,
+                budget.signal,
               ),
             catch: (cause) =>
               new HandlerError({
@@ -330,7 +343,7 @@ export const createReviewParties = ({
               }),
           });
           if (Result.isError(preparedResult)) {
-            return Result.err(preparedResult.error);
+            return Result.err(budget.explain(preparedResult.error));
           }
           const target = preparedResult.value.at(0);
           if (target?.kind !== "docx") {
@@ -340,6 +353,7 @@ export const createReviewParties = ({
           const serviceTier = "standard" as const;
           const { parties } = yield* Result.await(
             detectAdmittedParties({
+              budget,
               ctx: admittedContext,
               detectParties: checked.detectParties,
               request: {

@@ -12,6 +12,7 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
 import type { ParagraphRange } from "@stll/legal-ast/paragraph-range";
 
+import type { Transaction } from "@/api/db/types";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
   ACCOUNT_ACCESS,
@@ -42,6 +43,7 @@ import type { ParagraphScopeRefusal } from "@/api/lib/lists/verification/paragra
 import { failUnqueuedVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { enqueueListVerificationRun } from "@/api/lib/lists/verification/run-queue";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -193,6 +195,7 @@ const scopeRefusalError = (
 };
 
 type ResolveRunScopeArgs = {
+  signal: AbortSignal;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   file: {
@@ -220,6 +223,7 @@ const resolveRunScope = async ({
   workspaceId,
   file,
   paragraphs,
+  signal,
 }: ResolveRunScopeArgs): Promise<
   Result<RunScope, HandlerError<422> | HandlerError<502>>
 > => {
@@ -240,7 +244,7 @@ const resolveRunScope = async ({
           pdfFileId: file.pdfFileId,
           sizeBytes: file.sizeBytes,
         },
-        signal: AbortSignal.timeout(SCOPE_READ_TIMEOUT_MS),
+        signal,
         admissionWaitMs: LIMITS.documentBytesAdmissionWaitMs,
       }),
     catch: (cause) =>
@@ -296,18 +300,57 @@ const resolveRunScope = async ({
   });
 };
 
+type VerificationTargetIds = {
+  entityId: SafeId<"entity">;
+  fileFieldId: SafeId<"field">;
+  listId: SafeId<"legalList">;
+  workspaceId: SafeId<"workspace">;
+};
+
+const readVerificationTarget = async (
+  tx: Transaction,
+  { entityId, fileFieldId, listId, workspaceId }: VerificationTargetIds,
+) => {
+  const entity = await tx.query.entities.findFirst({
+    where: { id: { eq: entityId }, workspaceId: { eq: workspaceId } },
+    columns: { id: true, name: true },
+    with: {
+      currentVersion: {
+        columns: { id: true },
+        with: {
+          fields: {
+            where: { id: { eq: fileFieldId } },
+            columns: { id: true, content: true },
+            limit: 1,
+          },
+        },
+      },
+    },
+  });
+  const list = await tx.query.legalLists.findFirst({
+    where: { id: { eq: listId }, workspaceId: { eq: workspaceId } },
+    columns: { id: true },
+  });
+  return { entity, list };
+};
+
 const createVerification = createSafeHandler(
   config,
   async function* ({
     body,
     modelAdmission,
     recordAuditEvent,
+    request,
     safeDb,
     session,
     user,
     workspaceId,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: SCOPE_READ_TIMEOUT_MS,
+      signal: request.signal,
+    });
     const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
     const accessError = orgAIConfigStatusError(orgAIConfigStatus);
     if (accessError) {
@@ -316,29 +359,15 @@ const createVerification = createSafeHandler(
     const organizationId = session.activeOrganizationId;
     const { listId, entityId, fileFieldId } = body;
     const target = yield* Result.await(
-      safeDb(async (tx) => {
-        const entity = await tx.query.entities.findFirst({
-          where: { id: { eq: entityId }, workspaceId: { eq: workspaceId } },
-          columns: { id: true, name: true },
-          with: {
-            currentVersion: {
-              columns: { id: true },
-              with: {
-                fields: {
-                  where: { id: { eq: fileFieldId } },
-                  columns: { id: true, content: true },
-                  limit: 1,
-                },
-              },
-            },
-          },
-        });
-        const list = await tx.query.legalLists.findFirst({
-          where: { id: { eq: listId }, workspaceId: { eq: workspaceId } },
-          columns: { id: true },
-        });
-        return { entity, list };
-      }),
+      safeDb(
+        async (tx) =>
+          await readVerificationTarget(tx, {
+            entityId,
+            fileFieldId,
+            listId,
+            workspaceId,
+          }),
+      ),
     );
     const version = target.entity?.currentVersion;
     const field = version?.fields.at(0);
@@ -375,14 +404,15 @@ const createVerification = createSafeHandler(
         }),
       );
     }
-    const runScope = yield* Result.await(
-      resolveRunScope({
+    const runScope = yield* (
+      await resolveRunScope({
         organizationId,
         workspaceId,
         file,
         paragraphs: body.paragraphs,
-      }),
-    );
+        signal: budget.signal,
+      })
+    ).mapError(budget.explain);
     const model = getTanStackTextModelInfoForTask(
       VERIFICATION_MODEL_TASK,
       orgAIConfig,

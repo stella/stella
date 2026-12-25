@@ -236,6 +236,11 @@ export type RequestReplayRoute = {
   readonly path: string;
 };
 
+/** A route's own time limit, or that it keeps the fetcher's. */
+export type RequestTimeout =
+  | { readonly type: "declared"; readonly ms: number }
+  | { readonly type: "default" };
+
 export type ApiClientOptions = {
   /** An unenrolled route returns undefined. An undeclared status rejects the response. */
   readonly responseContract?: (request: {
@@ -267,10 +272,10 @@ export type ApiClientOptions = {
   /** Only declared method/template pairs may carry an Idempotency-Key. */
   readonly requestReplayRoutes?: readonly RequestReplayRoute[];
   /**
-   * How long to wait for a route, by `METHOD /route/:template`, where the
-   * fetcher's own limit is too short for it. A call's `timeoutMs` goes first.
+   * How long to wait for a route, by `METHOD /route/:template`. A call's
+   * `timeoutMs` goes first.
    */
-  readonly requestTimeouts?: ReadonlyMap<string, number>;
+  readonly requestTimeout?: (route: string) => RequestTimeout;
   /** Observes the same unread response with its declared route, before decoding. */
   readonly onScopedResponse?: ScopedResponseObserver;
   /** Fetch settings every request starts from; credentials default to `include`. */
@@ -693,9 +698,9 @@ const send = async (
     init.headers = outgoingHeaders;
   }
 
-  const routeTimeoutMs = config.options.requestTimeouts?.get(routeKey);
-  if (routeTimeoutMs !== undefined && init.timeoutMs === undefined) {
-    init.timeoutMs = routeTimeoutMs;
+  const routeTimeout = config.options.requestTimeout?.(routeKey);
+  if (routeTimeout?.type === "declared" && init.timeoutMs === undefined) {
+    init.timeoutMs = routeTimeout.ms;
   }
 
   const query = queryString(options.query);

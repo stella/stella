@@ -11,6 +11,13 @@ const REPLY_MARGIN_MS = 5000;
 /** The longest wait a request may hold; longer work belongs in a background run. */
 export const REQUEST_WORK_LIMIT_MS = EDGE_RESPONSE_LIMIT_MS - REPLY_MARGIN_MS;
 
+/**
+ * How long a caller waits for a route that declares `declaredMs`: a longer
+ * answer can never pass the edge, so waiting longer is no use.
+ */
+export const callerTimeoutFor = (declaredMs: number): number =>
+  Math.min(declaredMs, EDGE_RESPONSE_LIMIT_MS);
+
 /** How long a caller waits for a request whose longest wait is `workMs`. */
 export const requestTimeoutFor = (workMs: number): number =>
   workMs + REPLY_MARGIN_MS;

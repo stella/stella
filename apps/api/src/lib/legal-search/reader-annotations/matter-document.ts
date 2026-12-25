@@ -27,10 +27,8 @@ import type {
 } from "@/api/lib/legal-search/reader-annotations/matter-document.logic";
 import type { MatterDocumentRef } from "@/api/lib/legal-search/reader-annotations/target";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 
 /** Long enough for the largest document a matter may hold to download. */
-const MARKED_PDF_READ_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 export type MarkedDocumentField = {
   content: (typeof fields.$inferSelect)["content"];
@@ -146,6 +144,7 @@ const spanRefusalError = ({
 type PlaceMatterDocumentSpansOptions = {
   field: MarkedDocumentField;
   organizationId: SafeId<"organization">;
+  signal: AbortSignal;
   spans: readonly DocumentPageSpan[];
   workspaceId: SafeId<"workspace">;
 };
@@ -160,6 +159,7 @@ type PlaceMatterDocumentSpansOptions = {
 export const placeMatterDocumentSpans = async ({
   field,
   organizationId,
+  signal,
   spans,
   workspaceId,
 }: PlaceMatterDocumentSpansOptions): Promise<
@@ -180,7 +180,7 @@ export const placeMatterDocumentSpans = async ({
         }),
         mimeType: PDF_MIME_TYPE,
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
-        signal: AbortSignal.timeout(MARKED_PDF_READ_TIMEOUT_MS),
+        signal,
       }),
     catch: (cause) =>
       new HandlerError({

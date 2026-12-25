@@ -11,6 +11,7 @@ import { contactExtractionUploads } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { aiHandlerError } from "@/api/lib/ai-error";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -24,6 +25,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -129,8 +131,13 @@ const extractProcuracao = createSafeRootHandler(
     body,
     user,
     safeDb,
+    request,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: EXTRACT_TIMEOUT_MS,
+      signal: request.signal,
+    });
     const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
       await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
@@ -216,7 +223,7 @@ const extractProcuracao = createSafeRootHandler(
         );
       }
 
-      const objectHead = await headObject(key);
+      const objectHead = await headObject(key, budget.signal);
       if (Result.isError(objectHead)) {
         return Result.err(
           S3ObjectMissingError.is(objectHead.error)
@@ -254,7 +261,7 @@ const extractProcuracao = createSafeRootHandler(
           await readTenantS3ArrayBuffer({
             key,
             scope: { organizationId, workspaceId: null },
-            signal: AbortSignal.timeout(30_000),
+            signal: budget.signal,
           }),
         catch: (cause) =>
           new HandlerError({
@@ -283,7 +290,7 @@ const extractProcuracao = createSafeRootHandler(
           await extractFileText(
             scanned.value,
             { source: "contacts-extract-procuracao" },
-            { zipNameCodePage },
+            { signal: budget.signal, zipNameCodePage },
           ),
         catch: (cause) =>
           new HandlerError({
@@ -326,6 +333,10 @@ const extractProcuracao = createSafeRootHandler(
 
       const normalizedText = text.trim();
       const truncated = normalizedText.length > MAX_SOURCE_CHARS;
+      const deadline = budget.remaining();
+      if (Result.isError(deadline)) {
+        return deadline;
+      }
       const generated = await Result.tryPromise({
         try: async () =>
           await generateTanStackObjectForTask({
@@ -346,15 +357,14 @@ const extractProcuracao = createSafeRootHandler(
             system: SYSTEM_PROMPT,
             prompt: buildPrompt(normalizedText.slice(0, MAX_SOURCE_CHARS)),
             outputSchema: extractProcuracaoOutputSchema,
-            deadlineMs: EXTRACT_TIMEOUT_MS,
+            deadlineMs: deadline.value,
             serviceTier: "standard",
           }),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
-          return new HandlerError({
+          return aiHandlerError(cause, {
             status: 500,
             message: "Failed to extract contacts from the document.",
-            cause,
           });
         },
       });
@@ -387,7 +397,7 @@ const extractProcuracao = createSafeRootHandler(
             );
         }),
       );
-      return Result.err(extractionResult.error);
+      return Result.err(budget.explain(extractionResult.error));
     }
 
     const finalized = yield* Result.await(

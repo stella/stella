@@ -33,13 +33,11 @@ import {
 } from "@/api/lib/document-review/review-document-messages";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import { requestBudgetBytesForTask } from "@/api/lib/workflow/request-budget";
 
 const MODEL_TASK = "pdf";
-const TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
 
 // Bumped whenever `SYSTEM_PROMPT` or `proposedPartySchema` changes shape, so
 // a row cached under an earlier prompt is recomputed instead of read as
@@ -99,6 +97,7 @@ export type DetectReviewPartiesArgs = {
   serviceTier: AIRequestServiceTier;
   usageMetering: AIUsageMetering;
   abortSignal: AbortSignal;
+  deadlineMs: number;
 };
 
 /** Reads one document and answers with its parties. No references, no
@@ -115,6 +114,7 @@ export const detectReviewParties = async ({
   serviceTier,
   usageMetering,
   abortSignal,
+  deadlineMs,
 }: DetectReviewPartiesArgs): Promise<
   Result<ReviewParty[], WorkflowIntegrationError>
 > => {
@@ -177,7 +177,7 @@ export const detectReviewParties = async ({
           },
         ],
         abortSignal,
-        deadlineMs: TIMEOUT_MS,
+        deadlineMs,
         outputSchema: proposedPartiesSchema,
       });
       return normalizeParties(output.parties);

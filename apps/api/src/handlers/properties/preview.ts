@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { serializeAITool } from "@/api/lib/markdown/ai-tool";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -161,6 +162,10 @@ const previewProperty = createSafeHandler(
     request,
     body,
   }) {
+    const budget = createRequestBudget({
+      workMs: PREVIEW_TIMEOUT_MS,
+      signal: request.signal,
+    });
     const selectOptionsValid =
       body.contentType === "single-select" ||
       body.contentType === "multi-select"
@@ -271,10 +276,7 @@ const previewProperty = createSafeHandler(
 
     const generateResult = await generateFn({
       admission: configuredModelAdmission({ modelAdmission }),
-      abortSignal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
-      ]),
+      abortSignal: budget.signal,
       batch,
       entityVersionId: currentVersionId,
       organizationId: session.activeOrganizationId,

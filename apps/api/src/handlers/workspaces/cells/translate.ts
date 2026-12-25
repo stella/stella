@@ -29,6 +29,7 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 
 import {
@@ -156,6 +157,10 @@ const cellsTranslate = createSafeHandler(
     workspaceId,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: TIMEOUT_MS,
+      signal: request.signal,
+    });
     const {
       managedAIResidency,
       orgAIConfig,
@@ -264,10 +269,7 @@ const cellsTranslate = createSafeHandler(
       orgAIConfig,
       managedAIResidency,
       promptCachingEnabled,
-      abortSignal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(TIMEOUT_MS),
-      ]),
+      abortSignal: budget.signal,
       scopeKey: workspaceId,
       usageMetering: {
         actionType: "chat",

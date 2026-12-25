@@ -1,9 +1,15 @@
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
-import { repoRelativePath } from "@stll/portable-path";
 
 import { EDGE_RESPONSE_LIMIT_MS } from "../apps/api/src/lib/request-time-limits.ts";
 import {
@@ -13,6 +19,7 @@ import {
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
   createRequestWaitCensus,
+  isRouteTable,
   type RequestWait,
 } from "./request-wait-census.ts";
 
@@ -32,6 +39,8 @@ const NOT_FOLLOWED = ["mcp/", "handlers/chat/tools/"];
  */
 const TRANSPORT_CEILINGS: ReadonlySet<string> = new Set([
   "handlers/chat/upload-files.ts",
+  "handlers/dictation/elevenlabs-provider.ts",
+  "handlers/dictation/provider.ts",
   "lib/document-translation/ai.ts",
   "lib/entities/create-from-buffer.ts",
   "lib/entity-versions/create-entity-version-from-buffer.ts",
@@ -39,6 +48,25 @@ const TRANSPORT_CEILINGS: ReadonlySet<string> = new Set([
   "lib/files/existing-object.ts",
   "lib/openai-compatible/transport.ts",
   "lib/s3.ts",
+  "lib/workflow/ai-generate-batch.ts",
+]);
+
+/** Limits no request waits for, each with what it bounds instead. */
+const BOUNDS_NO_REQUEST: ReadonlyMap<string, string> = new Map([
+  ["lib/dev-otp-store.ts#TTL_MS", "how long a code of the local stack is kept"],
+  [
+    "lib/dictation/kept-transcript-delete.ts#KEPT_TRANSCRIPT_DELETE_TIMEOUT_MS",
+    "a deletion that goes on after the dictation is answered",
+  ],
+  [
+    "lib/legal-search/corpus-index-client.ts#SETTLEMENT_SCAN_TIMEOUT_MS",
+    "a maintenance read on the client that also searches",
+  ],
+  [
+    "lib/observability/failure-shadow.ts#AGGREGATE_WINDOW_MS",
+    "when counted failures are next logged",
+  ],
+  ["lib/s3-presign.ts#CLIENT_MAX_AGE_MS", "the age of a cached client"],
 ]);
 
 /** The same ceiling, named by a handler that reads a stored file itself. */
@@ -54,6 +82,7 @@ const ANSWERS_BEFORE_WORK: ReadonlySet<string> = new Set([
   "handlers/library/editions/readings/create.ts",
   "handlers/library/imports/create.ts",
   "handlers/sanctions/search.ts",
+  "handlers/sanctions/search.ts#createPublicSanctionsSearchHandler",
 ]);
 
 /**
@@ -68,6 +97,7 @@ const LONGER_THAN_THE_EDGE: readonly string[] = [
   "handlers/dictation/recording-cleanup.ts",
   "handlers/document-reviews/propose-positions.ts",
   "handlers/documents/compare.ts",
+  "handlers/entities/pdf-signing-signature.ts",
   "handlers/library/imports/uploads/commits/create.ts",
   "handlers/library/imports/uploads/previews/create.ts",
   "handlers/lists/verifications/claim-rechecks/bulk/create.ts",
@@ -93,23 +123,30 @@ const census = createRequestWaitCensus({
   stopAt: NOT_FOLLOWED,
 });
 
-const reached = [...new Bun.Glob("handlers/**/*routes.ts").scanSync(API_ROOT)]
-  .flatMap((table) => census.handlersOf(path.join(API_ROOT, table)))
-  .map((file) => ({
-    handler: repoRelativePath(API_ROOT, file),
-    ...census.waitsOf(file),
-  }));
+const mounted = new Map(
+  [...new Bun.Glob("handlers/**/*.ts").scanSync(API_ROOT)]
+    .filter(isRouteTable)
+    .flatMap((table) => census.handlersOf(path.join(API_ROOT, table)))
+    .map((handler) => [handler.id, handler]),
+);
+const reached = [...mounted.values()].map((handler) => ({
+  handler: handler.id,
+  ...census.waitsOf(handler),
+}));
+
+const boundsRequest = ({ site }: RequestWait) => !BOUNDS_NO_REQUEST.has(site);
 
 const isTransport = ({ file, site }: RequestWait) =>
   TRANSPORT_CEILINGS.has(file) || site.endsWith(TRANSPORT_CEILING_NAME);
 
 const handlers = reached
   .filter(({ handler }) => !ANSWERS_BEFORE_WORK.has(handler))
-  .map(({ handler, waits, declaredMs }) => ({
+  .map(({ handler, waits, budgetMs, declaredMs }) => ({
     handler,
+    budgetMs,
     declaredMs,
     longest: waits
-      .filter((wait) => !isTransport(wait))
+      .filter((wait) => boundsRequest(wait) && !isTransport(wait))
       .toSorted((left, right) => right.ms - left.ms)
       .at(0),
   }));
@@ -121,26 +158,42 @@ test("every exemption still covers a wait longer than the default", () => {
       .map((wait) => ({ handler, wait })),
   );
   const files = new Set(long.map(({ wait }) => wait.file));
+  const sites = new Set(long.map(({ wait }) => wait.site));
   const early = new Set(
-    long.filter(({ wait }) => !isTransport(wait)).map(({ handler }) => handler),
+    long
+      .filter(({ wait }) => boundsRequest(wait) && !isTransport(wait))
+      .map(({ handler }) => handler),
   );
   expect({
     ceilings: [...TRANSPORT_CEILINGS].filter((file) => !files.has(file)),
     answers: [...ANSWERS_BEFORE_WORK].filter((file) => !early.has(file)),
-  }).toEqual({ ceilings: [], answers: [] });
+    elsewhere: [...BOUNDS_NO_REQUEST.keys()].filter((site) => !sites.has(site)),
+  }).toEqual({ ceilings: [], answers: [], elsewhere: [] });
 });
 
-test("a handler that can outlast the default wait declares how long to wait", () => {
-  const undeclared = handlers.flatMap(({ handler, declaredMs, longest }) =>
-    longest === undefined ||
-    LONGER_THAN_THE_EDGE.includes(handler) ||
-    longest.ms <= (declaredMs ?? DEFAULT_REQUEST_TIMEOUT_MS)
-      ? []
-      : [`${handler} waits ${String(longest.ms)} ms at ${longest.site}`],
+test("a handler takes every wait beyond the default from its request budget", () => {
+  const refused = handlers.flatMap(
+    ({ handler, budgetMs, declaredMs, longest }) => {
+      if (LONGER_THAN_THE_EDGE.includes(handler)) {
+        return [];
+      }
+      if (longest !== undefined && longest.ms > DEFAULT_REQUEST_TIMEOUT_MS) {
+        return [
+          `${handler} waits ${String(longest.ms)} ms of its own at ${longest.site}`,
+        ];
+      }
+      if (declaredMs !== undefined && budgetMs === undefined) {
+        return [`${handler} declares a time and creates no budget`];
+      }
+      return budgetMs !== undefined &&
+        budgetMs >= (declaredMs ?? DEFAULT_REQUEST_TIMEOUT_MS)
+        ? [`${handler} works longer than its callers wait`]
+        : [];
+    },
   );
   expect(
-    undeclared,
-    "set requestTimeoutMs: requestTimeoutFor(<the handler's limit>)",
+    refused.toSorted(compareCodeUnit),
+    "create one request budget first, take the wait from it, and declare requestTimeoutMs: requestTimeoutFor(<its workMs>)",
   ).toEqual([]);
 });
 
@@ -191,4 +244,123 @@ test("a call of the web client states its limit where the client reads it", () =
     misplaced,
     "a signal cannot lengthen the client's own limit; use fetch: { timeoutMs }",
   ).toEqual([]);
+});
+
+describe("what the census finds", () => {
+  const trees: string[] = [];
+  afterAll(() => {
+    for (const tree of trees) {
+      rmSync(tree, { recursive: true });
+    }
+  });
+
+  const readTree = (files: Readonly<Record<string, string>>) => {
+    const root = mkdtempSync(path.join(tmpdir(), "request-waits-"));
+    trees.push(root);
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    const found = createRequestWaitCensus({ root, alias: "@/", stopAt: [] });
+    return Object.keys(files)
+      .filter(isRouteTable)
+      .flatMap((table) => found.handlersOf(path.join(root, table)))
+      .map((handler) => {
+        const { budgetMs, declaredMs, waits } = found.waitsOf(handler);
+        return {
+          id: handler.id,
+          budgetMs,
+          declaredMs,
+          waits: waits.map(({ ms }) => ms),
+        };
+      });
+  };
+
+  const waitsIn = (body: string) =>
+    readTree({
+      "handlers/a/routes.ts": 'import a from "./a";\nroutes(a);',
+      "handlers/a/a.ts": `const LIMIT_MS = 45_000;\nexport default async () => {\n${body}\n};`,
+    }).flatMap(({ waits }) => waits);
+
+  for (const table of ["route", "routes", "run-route", "route-table"]) {
+    test(`a handler mounted by ${table}.ts`, () => {
+      expect(
+        readTree({
+          [`handlers/a/${table}.ts`]: 'import a from "./a";\nroutes(a);',
+          "handlers/a/a.ts": "export default () => ({ timeoutMs: 45_000 });",
+        }),
+      ).toMatchObject([{ id: "handlers/a/a.ts", waits: [45_000] }]);
+    });
+  }
+
+  test("a handler imported by name", () => {
+    expect(
+      readTree({
+        "handlers/a/routes.ts": 'import { read } from "./a";\nroutes(read);',
+        "handlers/a/a.ts": "export const read = { timeoutMs: 45_000 };",
+      }),
+    ).toMatchObject([{ id: "handlers/a/a.ts#read", waits: [45_000] }]);
+  });
+
+  test("a handler declared in its route table", () => {
+    expect(
+      readTree({
+        "handlers/a/routes.ts":
+          "const read = createSafeRootHandler(config, () => ({ timeoutMs: 45_000 }));",
+      }),
+    ).toMatchObject([{ id: "handlers/a/routes.ts#read", waits: [45_000] }]);
+  });
+
+  test("a wait in a module passed on whole", () => {
+    expect(
+      readTree({
+        "handlers/a/routes.ts": 'import a from "./a";\nroutes(a);',
+        "handlers/a/a.ts":
+          'import { work } from "@/lib/all";\nexport default () => work();',
+        "lib/all.ts": 'export * from "./work";',
+        "lib/work.ts": "export const work = () => ({ timeoutMs: 45_000 });",
+      }),
+    ).toMatchObject([{ waits: [45_000] }]);
+  });
+
+  test("a timer and a pause", () => {
+    expect(waitsIn("setTimeout(done, LIMIT_MS);")).toEqual([45_000]);
+    expect(waitsIn("await Bun.sleep(LIMIT_MS);")).toEqual([45_000]);
+  });
+
+  test("a loop that goes on until its time is up", () => {
+    expect(
+      waitsIn(
+        "for (const item of items) { if (performance.now() - startedAt > LIMIT_MS) { break; } }",
+      ),
+    ).toEqual([45_000]);
+    expect(
+      waitsIn(
+        "const deadline = Date.now() + LIMIT_MS;\nwhile (Date.now() < deadline) { step(); }",
+      ),
+    ).toEqual([45_000]);
+  });
+
+  test("the age of a stored value is no wait", () => {
+    expect(
+      waitsIn("if (Date.now() - stored.at > LIMIT_MS) { refresh(); }"),
+    ).toEqual([]);
+  });
+
+  test("a request budget, apart from the waits a handler states itself", () => {
+    expect(
+      readTree({
+        "handlers/a/routes.ts": 'import a from "./a";\nroutes(a);',
+        "handlers/a/a.ts":
+          "const WORK_MS = 45_000;\nconst config = { requestTimeoutMs: WORK_MS + 5_000 };\nexport default handler(config, () => createRequestBudget({ workMs: WORK_MS, signal }));",
+      }),
+    ).toEqual([
+      {
+        id: "handlers/a/a.ts",
+        budgetMs: 45_000,
+        declaredMs: 50_000,
+        waits: [],
+      },
+    ]);
+  });
 });

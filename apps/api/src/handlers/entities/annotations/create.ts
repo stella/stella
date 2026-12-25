@@ -35,7 +35,11 @@ import {
   annotationVisibilitySchema,
 } from "@/api/lib/legal-search/reader-annotations/schema";
 import type { CreateAnnotationRequest } from "@/api/lib/legal-search/reader-annotations/schema";
-import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 /** One page's share of the passage: UTF-16 offsets into its extracted text. */
@@ -121,7 +125,7 @@ const config = {
     "matter. Resending the same requestId returns the mark it already made.",
   permissions: { legalReaderAnnotation: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({
     entityId: resourceIdSchema("entity"),
@@ -140,11 +144,16 @@ const createDocumentAnnotation = createSafeHandler(
     body,
     params: { entityId, fieldId },
     recordAuditEvent,
+    request: { signal },
     safeDb,
     session,
     user,
     workspaceId,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal,
+    });
     const organizationId = session.activeOrganizationId;
     const field = yield* Result.await(
       safeDb(async (tx) => {
@@ -168,14 +177,15 @@ const createDocumentAnnotation = createSafeHandler(
     }
     const pdfOffsetVersion =
       body.spans[0]?.pdfOffsetVersion ?? PDF_OFFSET_VERSION;
-    const placed = yield* Result.await(
-      placeMatterDocumentSpans({
+    const placed = yield* (
+      await placeMatterDocumentSpans({
         field,
         organizationId,
+        signal: budget.signal,
         spans: body.spans,
         workspaceId,
-      }),
-    );
+      })
+    ).mapError(budget.explain);
     const shared = {
       spans: placed.spans,
       targetId: fieldId,

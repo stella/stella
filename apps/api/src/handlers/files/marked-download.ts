@@ -40,7 +40,8 @@ import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
 
-const MARKED_DOWNLOAD_READ_TIMEOUT_MS = 60 * 1000;
+/** Past this the stored file is handed over without marks, in time for the caller. */
+const MARKED_DOWNLOAD_READ_TIMEOUT_MS = 25 * 1000;
 const MARKED_DOWNLOAD_FAILURE = failureSink({
   event: "files.marked_download.failed",
   expected: [],

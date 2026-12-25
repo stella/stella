@@ -224,6 +224,7 @@ export const readEntityVersionFile = async (
 
 type LoadEntityVersionFileBufferOptions = ResolveEntityVersionFileOptions & {
   organizationId: SafeId<"organization">;
+  signal?: AbortSignal;
 };
 
 export type EntityVersionFileBuffer = EntityVersionFile & {
@@ -234,6 +235,7 @@ export type EntityVersionFileBuffer = EntityVersionFile & {
 
 export const loadEntityVersionFileBuffer = async ({
   organizationId,
+  signal,
   ...options
 }: LoadEntityVersionFileBufferOptions): Promise<
   Result<EntityVersionFileBuffer, HandlerError>
@@ -242,7 +244,11 @@ export const loadEntityVersionFileBuffer = async ({
   if (Result.isError(file)) {
     return file;
   }
-  const scanned = await readEntityVersionFile(file.value, organizationId);
+  const scanned = await readEntityVersionFile(
+    file.value,
+    organizationId,
+    signal,
+  );
   if (Result.isError(scanned)) {
     return scanned;
   }

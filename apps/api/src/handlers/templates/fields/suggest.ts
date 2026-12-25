@@ -15,6 +15,7 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
@@ -85,10 +86,15 @@ export const createSuggestFields = (
       modelAdmission,
       session,
       body,
+      request,
       safeDb,
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: SUGGEST_TIMEOUT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -117,11 +123,13 @@ export const createSuggestFields = (
         traceId: Bun.randomUUIDv7(),
       });
 
+      const deadlineMs = yield* budget.remaining();
       const suggested = yield* Result.await(
         Result.tryPromise({
           try: async () =>
             await suggestTemplateFields({
               completion: completionDeps(safeDb),
+              deadlineMs,
               admission: configuredModelAdmission({ modelAdmission }),
               documentText: trimmed,
               instructions,

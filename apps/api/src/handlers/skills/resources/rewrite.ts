@@ -8,7 +8,6 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
-  createRewriteDeadline,
   type FileChange,
   type FileSnapshot,
   requestSkillChanges,
@@ -45,7 +44,11 @@ import {
 } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
@@ -87,7 +90,7 @@ const config = {
     "For a file change set including moves and splits, pass preview.expectedCopyVersion from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: {
     type: "capability",
     reason: "agent_tool_authoring",
@@ -127,6 +130,10 @@ const rewriteResource = (
   return Result.ok(resource);
 };
 
+/** The turns of the review spent the time, so the model answered too late. */
+const tooLate = (deadlineMs: number) =>
+  new ModelDeadlineExceededError({ deadlineMs });
+
 /**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
@@ -145,12 +152,17 @@ export const createRewriteSkillResource = (
       body,
       memberRole,
       params,
+      request,
       safeDb,
       session,
       user,
       getOrgAISettings,
     }) {
-      const remaining = createRewriteDeadline();
+      // All turns share the allowance.
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const {
         managedAIResidency,
         orgAIConfig,
@@ -204,9 +216,11 @@ export const createRewriteSkillResource = (
       const generate = async (
         prompt: string,
       ): Promise<Result<{ text: string }, HandlerError>> => {
-        const budget = remaining();
-        if (Result.isError(budget)) {
-          return budget;
+        const deadline = budget
+          .remaining()
+          .mapError(() => tooLate(REQUEST_WORK_LIMIT_MS));
+        if (Result.isError(deadline)) {
+          return deadline;
         }
         return await Result.tryPromise({
           try: async () =>
@@ -215,7 +229,7 @@ export const createRewriteSkillResource = (
                 userId: user.id,
                 dataClass: "customer",
                 admission: configuredModelAdmission({ modelAdmission }),
-                deadlineMs: budget.value,
+                deadlineMs: deadline.value,
                 finishPolicy: "require-complete",
                 maxOutputTokens: REWRITE_MAX_OUTPUT_TOKENS,
                 task: "short-text",
@@ -251,7 +265,9 @@ export const createRewriteSkillResource = (
             if (answered) {
               return answered;
             }
-            const left = remaining();
+            const left = budget
+              .remaining()
+              .mapError(() => tooLate(REQUEST_WORK_LIMIT_MS));
             if (Result.isError(left)) {
               return left.error;
             }

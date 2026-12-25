@@ -8,7 +8,6 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import { pushEach } from "@stll/collections";
-import { Temporal } from "@stll/time";
 
 import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
@@ -38,7 +37,11 @@ import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-uplo
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
-import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 const requestBody = v.strictObject({
@@ -101,7 +104,7 @@ const config = {
     `${SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE} unless confirmAccessWarning is set.`,
   permissions: { workspace: ["read"], entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   realtime: documentVersionRealtimeUpdates,
   mcp: {
     type: "capability",
@@ -142,12 +145,11 @@ const startUploadFlows = (
 };
 
 /**
- * How long one request keeps starting files. The load balancer drops a
- * response that stays silent for 60 s, so files not started by then come
- * back `deferred` for the caller to send again; the import is idempotent, so
- * a resend converges.
+ * The time a file must still have when its import starts. Files without it
+ * come back `deferred` for the caller to send again; the import is
+ * idempotent, so a resend converges.
  */
-const SHAREPOINT_IMPORT_TIME_BUDGET_MS = 40_000;
+const FILE_START_RESERVE_MS = 15_000;
 
 const refKey = ({ driveId, itemId }: { driveId: string; itemId: string }) =>
   `${driveId}\u0000${itemId}`;
@@ -166,6 +168,10 @@ const importSharepointFiles = createSafeHandler(
     user,
     workspaceId,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const organizationId = session.activeOrganizationId;
     if (mode === SHAREPOINT_FILE_LINK_MODE.synced) {
       yield* requireSharepointSync();
@@ -209,7 +215,6 @@ const importSharepointFiles = createSafeHandler(
       return Result.err(warning.refusal);
     }
     const workspace = await getWorkspaceAccess(workspaceId);
-    const startedAtMs = Temporal.Now.instant().epochMilliseconds;
 
     const results = yield* Result.await(
       withSharepointGraph({
@@ -223,15 +228,13 @@ const importSharepointFiles = createSafeHandler(
           await Result.gen(async function* () {
             const imported: SharepointImportResult[] = [];
             for (const ref of refs) {
-              if (
-                Temporal.Now.instant().epochMilliseconds - startedAtMs >
-                SHAREPOINT_IMPORT_TIME_BUDGET_MS
-              ) {
+              if (Result.isError(budget.remaining(FILE_START_RESERVE_MS))) {
                 imported.push({ ...ref, status: "deferred" });
                 continue;
               }
               // db-await-in-loop: one file at a time bounds memory to a single document; the request caps files at SHAREPOINT_IMPORT_MAX_ITEMS
               const answer = await importSharepointFile({
+                budget,
                 graphAccess,
                 ref,
                 target: {

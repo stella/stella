@@ -8,7 +8,7 @@ import {
 } from "@stll/scripts/src/idempotent-create-routes";
 
 import { apiRoutes } from "@/api/api-routes";
-import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { callerTimeoutFor } from "@/api/lib/request-time-limits";
 
 import {
   formattedLikeRepository,
@@ -37,9 +37,9 @@ export const mountedCreateRouteCensus = async () => {
 };
 
 /**
- * How long the web waits for each route whose handler declares it. A handler
- * that declares more than the network edge allows is waited for no longer
- * than any other route.
+ * How long the web waits for each route whose handler declares it. Every
+ * such route is listed: one that declares more than the network edge allows
+ * is waited for as long as the edge does.
  */
 const webRequestTimeouts = () =>
   apiRoutes
@@ -48,9 +48,13 @@ const webRequestTimeouts = () =>
         definition.config,
         "requestTimeoutMs",
       );
-      return typeof timeoutMs === "number" &&
-        timeoutMs <= EDGE_RESPONSE_LIMIT_MS
-        ? [{ route: `${method} ${routePath}`, timeoutMs }]
+      return typeof timeoutMs === "number"
+        ? [
+            {
+              route: `${method} ${routePath}`,
+              timeoutMs: callerTimeoutFor(timeoutMs),
+            },
+          ]
         : [];
     })
     .toSorted((left, right) => compareCodeUnit(left.route, right.route))

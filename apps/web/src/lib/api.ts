@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import { ApiProtocolFailure, createApiClient } from "@stll/api-client";
-import type { ApiClientOptions } from "@stll/api-client";
+import type { ApiClientOptions, RequestTimeout } from "@stll/api-client";
 import type { ConnectConnectorDecision } from "@stll/api-contract/chat-connector";
 import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
 import { liveBrowserResponseContract } from "@stll/api-contract/live-browser-operations";
@@ -91,6 +91,19 @@ export const browserSchemaReporting = {
   },
 } satisfies NonNullable<ApiClientOptions["schemaValidation"]>;
 
+const DECLARED_TIMEOUTS_MS: ReadonlyMap<string, number> = new Map(
+  Object.entries(REQUEST_TIMEOUTS_MS),
+);
+
+/**
+ * The table lists every route whose handler declares a time limit, so a route
+ * it does not list has declared none.
+ */
+const requestTimeoutOf = (route: string): RequestTimeout => {
+  const ms = DECLARED_TIMEOUTS_MS.get(route);
+  return ms === undefined ? { type: "default" } : { type: "declared", ms };
+};
+
 export const webApiClientOptions = {
   responseContract: liveBrowserResponseContract,
   schemaValidation:
@@ -100,7 +113,7 @@ export const webApiClientOptions = {
       ? { mode: "strict" }
       : browserSchemaReporting,
   requestReplayRoutes: REPLAY_CAPABLE_ROUTES,
-  requestTimeouts: new Map(Object.entries(REQUEST_TIMEOUTS_MS)),
+  requestTimeout: requestTimeoutOf,
   fetcher: createWebApiFetcher(sessionFetch),
   async onRequest() {
     await waitForSimulatedApiDelay();

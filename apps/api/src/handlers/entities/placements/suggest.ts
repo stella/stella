@@ -35,8 +35,12 @@ import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
-  EDGE_RESPONSE_LIMIT_MS,
+  createRequestBudget,
+  type RequestBudget,
+} from "@/api/lib/request-budget";
+import {
   REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
 } from "@/api/lib/request-time-limits";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -126,6 +130,7 @@ export const suggestionsAIOutputSchema = v.strictObject({
 });
 
 type OrganizeSuggestionsHandlerProps = {
+  budget: RequestBudget;
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
@@ -182,6 +187,7 @@ The userInstructions field, when present, contains optional guidance from the us
 When suggestMatter is true, also return matter: a concise matter name in the user's locale (for example the parties and the subject, "Novák v. Dvořák - lease dispute"), and the client the documents are prepared for or on behalf of (the grantor of a power of attorney, the party the law firm represents), never the opposing party or the law firm itself. Set clientName to null when the client is not clear from the files. When suggestMatter is false, return matter: null.`;
 
 const organizeSuggestionsHandler = async function* ({
+  budget,
   safeDb,
   workspaceId,
   organizationId,
@@ -193,7 +199,6 @@ const organizeSuggestionsHandler = async function* ({
   body,
   userId,
 }: OrganizeSuggestionsHandlerProps) {
-  const startedAt = performance.now();
   if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
     return Result.err(storedAIConfigUnreadableError());
   }
@@ -258,6 +263,8 @@ const organizeSuggestionsHandler = async function* ({
   const userInstructions = body.userInstructions?.trim().slice(0, 1500) ?? "";
   const locale = body.locale?.trim().slice(0, 16) ?? "";
 
+  // The descriptions were waited for first; the model has what is left.
+  const deadlineMs = yield* budget.remaining();
   const result = await Result.tryPromise({
     try: async () =>
       await generateTanStackObjectForTask({
@@ -298,10 +305,7 @@ const organizeSuggestionsHandler = async function* ({
         // wrapping). Capped at 24 000 so a 100-file batch (~20 200) has
         // headroom for the model's slightly variable output sizes.
         maxOutputTokens: Math.min(24_000, 200 + body.files.length * 200),
-        // The descriptions were waited for first; the model has what is left.
-        deadlineMs: Math.floor(
-          REQUEST_WORK_LIMIT_MS - (performance.now() - startedAt),
-        ),
+        deadlineMs,
       }),
     catch: (error: unknown) => error,
   });
@@ -946,7 +950,7 @@ const config = {
     "files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: {
     type: "capability",
     reason: "document_processing",
@@ -967,6 +971,7 @@ const organizeSuggestions = createSafeHandler(
   config,
   async function* ({
     modelAdmission,
+    request,
     safeDb,
     workspaceId,
     session,
@@ -974,6 +979,10 @@ const organizeSuggestions = createSafeHandler(
     user,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const {
       managedAIResidency,
       orgAIConfig,
@@ -986,6 +995,7 @@ const organizeSuggestions = createSafeHandler(
 
     return yield* organizeSuggestionsHandler({
       admission: configuredModelAdmission({ modelAdmission }),
+      budget,
       safeDb,
       workspaceId,
       organizationId: session.activeOrganizationId,

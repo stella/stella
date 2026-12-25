@@ -20,7 +20,7 @@ import {
 /**
  * Which waits a request handler can reach, read from source.
  *
- * Starting at a handler's default export, the census follows every name it
+ * Starting at a handler, the census follows every name it
  * uses to the declaration of that name, across modules, and collects each
  * time limit set on the way whose length the source states.
  */
@@ -31,6 +31,7 @@ const WAIT_PROPERTIES: ReadonlySet<string> = new Set([
   "totalTimeoutMs",
 ]);
 const DECLARATION_PROPERTY = "requestTimeoutMs";
+const BUDGET_FACTORY = "createRequestBudget";
 const MAX_CONSTANT_DEPTH = 8;
 
 type Expression = {
@@ -44,12 +45,15 @@ type Declaration = {
   readonly initializer: Node | undefined;
   readonly names: ReadonlySet<string>;
   readonly waits: readonly Node[];
+  readonly budgets: readonly Node[];
   readonly declaredTimeouts: readonly Node[];
 };
 type Module = {
   readonly source: ParsedSource;
   readonly declarations: ReadonlyMap<string, Declaration>;
   readonly imports: ReadonlyMap<string, Reference>;
+  /** Modules whose every export this one passes on. */
+  readonly passedOn: readonly string[];
 };
 
 export type RequestWait = {
@@ -61,9 +65,145 @@ export type RequestWait = {
 
 type HandlerWaits = {
   readonly waits: readonly RequestWait[];
+  /** The longest time the handler gives itself as a budget. */
+  readonly budgetMs: number | undefined;
   /** The handler's own `requestTimeoutMs`, where it declares one. */
   readonly declaredMs: number | undefined;
 };
+
+const CLOCK_READS: ReadonlySet<string> = new Set(["now", "epochMilliseconds"]);
+const COMPARISONS: ReadonlySet<string> = new Set(["<", "<=", ">", ">="]);
+const LOOPS: ReadonlySet<string> = new Set([
+  "DoWhileStatement",
+  "ForInStatement",
+  "ForOfStatement",
+  "ForStatement",
+  "WhileStatement",
+]);
+
+/** `now()`, `performance.now()` or an instant's milliseconds, at any depth. */
+const readsClock = (root: Node): boolean => {
+  let found = false;
+  walk(root, (node, ancestors) => {
+    if (node.type === "Identifier" && CLOCK_READS.has(node.name)) {
+      const parent = ancestors.at(-1);
+      found ||=
+        parent?.type === "MemberExpression"
+          ? parent.property === node
+          : parent?.type === "CallExpression";
+    }
+    return found ? "skip-children" : undefined;
+  });
+  return found;
+};
+
+const calleeName = (callee: Node): string | undefined => {
+  if (callee.type === "Identifier") {
+    return callee.name;
+  }
+  return callee.type === "MemberExpression" &&
+    callee.object.type === "Identifier" &&
+    callee.property.type === "Identifier"
+    ? `${callee.object.name}.${callee.property.name}`
+    : undefined;
+};
+
+/** Where a call that waits states for how long. */
+const WAIT_ARGUMENTS: ReadonlyMap<string, number> = new Map([
+  ["AbortSignal.timeout", 0],
+  ["Bun.sleep", 0],
+  ["setTimeout", 1],
+]);
+
+/**
+ * How long a loop goes on: a constant its clock is compared with, or one
+ * added to the clock where the loop's deadline is set.
+ */
+const readLoopLimit = (
+  node: Node,
+  ancestors: readonly Node[],
+): Node | undefined => {
+  if (node.type !== "BinaryExpression") {
+    return undefined;
+  }
+  const holder = ancestors.at(-1);
+  const isLimit =
+    COMPARISONS.has(node.operator) &&
+    ancestors.some(({ type }) => LOOPS.has(type));
+  const isDeadline =
+    node.operator === "+" &&
+    holder?.type === "VariableDeclarator" &&
+    holder.id.type === "Identifier" &&
+    /deadline/iu.test(holder.id.name);
+  if (!isLimit && !isDeadline) {
+    return undefined;
+  }
+  const clockIsLeft = readsClock(node.left);
+  if (clockIsLeft === readsClock(node.right)) {
+    return undefined;
+  }
+  return clockIsLeft ? node.right : node.left;
+};
+
+const readTimeoutProperty = (node: Node): Node | undefined => {
+  if (node.type !== "Property") {
+    return undefined;
+  }
+  const name = staticPropertyName(node);
+  if (name !== undefined && WAIT_PROPERTIES.has(name)) {
+    return node.value;
+  }
+  if (name !== "timeout" || node.value.type !== "ObjectExpression") {
+    return undefined;
+  }
+  const ms = node.value.properties.find(
+    (entry) => entry.type === "Property" && staticPropertyName(entry) === "ms",
+  );
+  return ms?.type === "Property" ? ms.value : undefined;
+};
+
+/** The limit a node sets, if it is one that waits. */
+const readWait = (node: Node, ancestors: readonly Node[]): Node | undefined => {
+  if (node.type === "CallExpression") {
+    const position = WAIT_ARGUMENTS.get(calleeName(node.callee) ?? "");
+    return position === undefined ? undefined : node.arguments.at(position);
+  }
+  return ancestors.at(-1)?.type === "ObjectExpression"
+    ? readTimeoutProperty(node)
+    : readLoopLimit(node, ancestors);
+};
+
+/** The time a handler gives its whole request. */
+const readBudget = (node: Node): Node | undefined => {
+  if (
+    node.type !== "CallExpression" ||
+    calleeName(node.callee) !== BUDGET_FACTORY
+  ) {
+    return undefined;
+  }
+  const options = node.arguments.at(0);
+  const work =
+    options?.type === "ObjectExpression"
+      ? options.properties.find(
+          (entry) =>
+            entry.type === "Property" && staticPropertyName(entry) === "workMs",
+        )
+      : undefined;
+  return work?.type === "Property"
+    ? work.value
+    : panic(`${BUDGET_FACTORY} takes its workMs where it is called`);
+};
+
+const isUsedName = (node: Node, parent: Node | undefined): boolean =>
+  !(
+    (parent?.type === "MemberExpression" &&
+      parent.property === node &&
+      !parent.computed) ||
+    (parent?.type === "Property" &&
+      parent.key === node &&
+      !parent.computed &&
+      !parent.shorthand)
+  );
 
 const readDeclaration = (
   root: Node,
@@ -71,60 +211,34 @@ const readDeclaration = (
 ): Declaration => {
   const names = new Set<string>();
   const waits: Node[] = [];
+  const budgets: Node[] = [];
   const declaredTimeouts: Node[] = [];
   walk(root, (node, ancestors) => {
     const parent = ancestors.at(-1);
     if (isTypeSyntax(node, parent)) {
       return "skip-children";
     }
-    if (node.type === "Identifier") {
-      const isMember =
-        parent?.type === "MemberExpression" &&
-        parent.property === node &&
-        !parent.computed;
-      const isKey =
-        parent?.type === "Property" &&
-        parent.key === node &&
-        !parent.computed &&
-        !parent.shorthand;
-      if (!isMember && !isKey) {
-        names.add(node.name);
-      }
-      return undefined;
-    }
-    if (node.type === "Property" && parent?.type === "ObjectExpression") {
-      const name = staticPropertyName(node);
-      if (name === DECLARATION_PROPERTY) {
-        declaredTimeouts.push(node.value);
-      } else if (name !== undefined && WAIT_PROPERTIES.has(name)) {
-        waits.push(node.value);
-      } else if (name === "timeout" && node.value.type === "ObjectExpression") {
-        const ms = node.value.properties.find(
-          (entry) =>
-            entry.type === "Property" && staticPropertyName(entry) === "ms",
-        );
-        if (ms?.type === "Property") {
-          waits.push(ms.value);
-        }
-      }
-      return undefined;
+    if (node.type === "Identifier" && isUsedName(node, parent)) {
+      names.add(node.name);
     }
     if (
-      node.type === "CallExpression" &&
-      node.callee.type === "MemberExpression" &&
-      node.callee.object.type === "Identifier" &&
-      node.callee.object.name === "AbortSignal" &&
-      node.callee.property.type === "Identifier" &&
-      node.callee.property.name === "timeout"
+      node.type === "Property" &&
+      parent?.type === "ObjectExpression" &&
+      staticPropertyName(node) === DECLARATION_PROPERTY
     ) {
-      const limit = node.arguments.at(0);
-      if (limit !== undefined) {
-        waits.push(limit);
-      }
+      declaredTimeouts.push(node.value);
+    }
+    const budget = readBudget(node);
+    if (budget !== undefined) {
+      budgets.push(budget);
+    }
+    const wait = readWait(node, ancestors);
+    if (wait !== undefined) {
+      waits.push(wait);
     }
     return undefined;
   });
-  return { initializer, names, waits, declaredTimeouts };
+  return { initializer, names, waits, budgets, declaredTimeouts };
 };
 
 type ResolveModule = (specifier: string) => string | undefined;
@@ -132,6 +246,7 @@ type ResolveModule = (specifier: string) => string | undefined;
 type ModuleNames = {
   readonly declarations: Map<string, Declaration>;
   readonly imports: Map<string, Reference>;
+  readonly passedOn: string[];
 };
 
 const readImport = (
@@ -201,12 +316,23 @@ const readVariables = (
 
 const readModule = (file: string, resolveModule: ResolveModule): Module => {
   const source = parseSource(file, readFileSync(file, "utf-8"));
-  const names: ModuleNames = { declarations: new Map(), imports: new Map() };
+  const names: ModuleNames = {
+    declarations: new Map(),
+    imports: new Map(),
+    passedOn: [],
+  };
   for (const statement of source.program.body) {
     if (statement.type === "ImportDeclaration") {
       const target = resolveModule(statement.source.value);
       if (target !== undefined) {
         readImport(statement, target, names);
+      }
+      continue;
+    }
+    if (statement.type === "ExportAllDeclaration") {
+      const target = resolveModule(statement.source.value);
+      if (target !== undefined && statement.exported === null) {
+        names.passedOn.push(target);
       }
       continue;
     }
@@ -301,25 +427,30 @@ const createModules = ({ root, alias }: SourceTree) => {
   };
 
   /** Where a name used in `file` is declared, if it is one of the tree's own. */
-  const locate = (reference: Reference): Reference | undefined => {
-    let current = reference;
-    const seen = new Set<string>();
-    for (;;) {
-      const key = `${current.file}#${current.name}`;
-      if (seen.has(key)) {
-        return undefined;
-      }
-      seen.add(key);
-      const { declarations, imports } = load(current.file);
-      if (declarations.has(current.name)) {
-        return current;
-      }
-      const next = imports.get(current.name);
-      if (next === undefined) {
-        return undefined;
-      }
-      current = next;
+  const locate = (
+    reference: Reference,
+    seen: ReadonlySet<string> = new Set(),
+  ): Reference | undefined => {
+    const key = `${reference.file}#${reference.name}`;
+    if (seen.has(key)) {
+      return undefined;
     }
+    const visited = new Set([...seen, key]);
+    const { declarations, imports, passedOn } = load(reference.file);
+    if (declarations.has(reference.name)) {
+      return reference;
+    }
+    const next = imports.get(reference.name);
+    if (next !== undefined) {
+      return locate(next, visited);
+    }
+    for (const file of passedOn) {
+      const found = locate({ file, name: reference.name }, visited);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
   };
 
   const declarationOf = ({ file, name }: Reference): Declaration =>
@@ -398,6 +529,21 @@ const createLimitReader = ({ locate, declarationOf }: Modules) => {
   return evaluate;
 };
 
+const HANDLERS_PATH = "handlers/";
+const HANDLER_FACTORY = /^createSafe\w*Handler$/u;
+
+/** A module that mounts routes, by its name. */
+export const isRouteTable = (file: string): boolean =>
+  /(?:^|[/-])(?:routes?|route-table)\.ts$/u.test(file);
+
+export type RequestHandler = Reference & {
+  /** The module, with the handler's name where it is not the default export. */
+  readonly id: string;
+};
+
+const longestOf = (limits: readonly number[]): number | undefined =>
+  limits.toSorted((left, right) => right - left).at(0);
+
 /** Reads the handlers of one source tree. */
 export const createRequestWaitCensus = ({
   stopAt,
@@ -415,6 +561,7 @@ export const createRequestWaitCensus = ({
   type Reached = {
     readonly file: string;
     readonly waits: readonly RequestWait[];
+    readonly budgets: () => readonly number[];
     readonly declaredTimeouts: () => readonly number[];
     readonly uses: () => readonly Reached[];
   };
@@ -435,6 +582,9 @@ export const createRequestWaitCensus = ({
     }
     const declaration = declarationOf(target);
     const { sourceText } = load(target.file).source;
+    const stated = (node: Node, what: string) =>
+      evaluate({ file: target.file, node }) ??
+      panic(`${file} declares ${what} without a value`);
     let uses: readonly Reached[] | undefined;
     const reached: Reached = {
       file: target.file,
@@ -450,11 +600,11 @@ export const createRequestWaitCensus = ({
               },
             ];
       }),
+      budgets: () =>
+        declaration.budgets.map((node) => stated(node, "a time budget")),
       declaredTimeouts: () =>
-        declaration.declaredTimeouts.map(
-          (node) =>
-            evaluate({ file: target.file, node }) ??
-            panic(`${file} declares a ${DECLARATION_PROPERTY} without a value`),
+        declaration.declaredTimeouts.map((node) =>
+          stated(node, `a ${DECLARATION_PROPERTY}`),
         ),
       uses: () => {
         uses ??= [...declaration.names].flatMap((name) => {
@@ -469,15 +619,31 @@ export const createRequestWaitCensus = ({
   };
 
   return {
-    /** The handler modules a route table imports. */
-    handlersOf: (routeTable: string): string[] =>
-      [...load(routeTable).imports.values()]
-        .filter(({ name }) => name === "default")
-        .map(({ file }) => file),
+    /** What a route table mounts: the handlers it imports or declares. */
+    handlersOf: (routeTable: string): RequestHandler[] => {
+      const { declarations, imports } = load(routeTable);
+      const imported = [...imports.values()].filter(
+        ({ file }) =>
+          relative(file).startsWith(HANDLERS_PATH) && !isRouteTable(file),
+      );
+      const declared = [...declarations]
+        .filter(([, { names }]) =>
+          [...names].some((name) => HANDLER_FACTORY.test(name)),
+        )
+        .map(([name]) => ({ file: routeTable, name }));
+      return [...imported, ...declared].map((reference) => {
+        const file = relative(reference.file);
+        return {
+          ...reference,
+          id: reference.name === "default" ? file : `${file}#${reference.name}`,
+        };
+      });
+    },
 
-    waitsOf: (handler: string): HandlerWaits => {
-      const start = reach({ file: handler, name: "default" });
+    waitsOf: (handler: Reference): HandlerWaits => {
+      const start = reach(handler);
       const waits = new Map<string, RequestWait>();
+      const budgets: number[] = [];
       const declared: number[] = [];
       const visited = new Set<Reached>();
       const queue = start === undefined ? [] : [start];
@@ -493,14 +659,16 @@ export const createRequestWaitCensus = ({
         for (const wait of reached.waits) {
           waits.set(wait.site, wait);
         }
-        if (reached.file === handler) {
+        pushEach(budgets, reached.budgets());
+        if (reached.file === handler.file) {
           pushEach(declared, reached.declaredTimeouts());
         }
         pushEach(queue, reached.uses());
       }
       return {
         waits: [...waits.values()],
-        declaredMs: declared.toSorted((left, right) => right - left).at(0),
+        budgetMs: longestOf(budgets),
+        declaredMs: longestOf(declared),
       };
     },
   };

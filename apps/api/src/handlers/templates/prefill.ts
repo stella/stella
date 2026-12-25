@@ -17,6 +17,7 @@ import type {
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { aiHandlerError } from "@/api/lib/ai-error";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -36,6 +37,7 @@ import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -132,6 +134,7 @@ const boundSources = (sources: PrefillSource[]): PrefillSource[] => {
 
 const extractFieldValues = async ({
   admission,
+  deadlineMs,
   targets,
   sources,
   orgAIConfig,
@@ -141,6 +144,7 @@ const extractFieldValues = async ({
   timezone,
 }: {
   admission: ModelDispatchAdmission;
+  deadlineMs: number;
   targets: readonly PrefillTarget[];
   sources: readonly PrefillSource[];
   orgAIConfig: OrgAIConfig | null;
@@ -172,7 +176,7 @@ const extractFieldValues = async ({
     system: `${SYSTEM_PROMPT}\nToday is ${formatDateInTimeZone({ timezone })}.`,
     prompt: buildPrompt(targets, sources),
     outputSchema: prefillOutputSchema,
-    deadlineMs: PREFILL_TIMEOUT_MS,
+    deadlineMs,
     serviceTier: "standard",
   });
   return mapPrefillResults(targets, fields);
@@ -244,8 +248,13 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
     body,
     getOrgAISettings,
     getActiveWorkspaceIds,
+    request,
     user,
   } = ctx;
+  const budget = createRequestBudget({
+    workMs: PREFILL_TIMEOUT_MS,
+    signal: request.signal,
+  });
   const { orgAIConfig, managedAIResidency, orgAIConfigStatus } =
     await getOrgAISettings();
   if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
@@ -304,13 +313,13 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
     const zipNameCodePage = yield* Result.await(
       safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
     );
-    const text = yield* Result.await(
-      Result.tryPromise({
+    const text = yield* (
+      await Result.tryPromise({
         try: async () =>
           await extractFileText(
             scanned,
             { source: "template-prefill" },
-            { zipNameCodePage },
+            { signal: budget.signal, zipNameCodePage },
           ),
         catch: (cause) =>
           new HandlerError({
@@ -318,9 +327,11 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
             message: "Failed to read the source document",
             cause,
           }),
-      }),
-    );
+      })
+    ).mapError(budget.explain);
     if (text === null || text.trim() === "") {
+      // A read the budget cut short also comes back without text.
+      yield* budget.remaining();
       return Result.err(
         new HandlerError({
           status: 422,
@@ -384,14 +395,15 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
 
   // The template's fillable shape, merged from the embedded manifest and
   // marker discovery — the same field set the fill form renders.
-  const templateFile = yield* Result.await(
-    readStoredTemplateFile({
+  const templateFile = yield* (
+    await readStoredTemplateFile({
       safeDb,
       organizationId,
       row: template,
       fileName: template.fileName,
-    }),
-  );
+      signal: budget.signal,
+    })
+  ).mapError(budget.explain);
   const targets = yield* Result.await(
     Result.tryPromise({
       try: async () => {
@@ -435,11 +447,13 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
         traceId: Bun.randomUUIDv7(),
       });
 
+      const deadlineMs = yield* budget.remaining();
       const fields = yield* Result.await(
         Result.tryPromise({
           try: async () =>
             await extractFieldValues({
               admission: modelAdmission,
+              deadlineMs,
               targets,
               sources: boundedSources,
               orgAIConfig,
@@ -450,10 +464,9 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
             }),
           catch: (cause) => {
             aiAnalytics.captureError(cause);
-            return new HandlerError({
+            return aiHandlerError(cause, {
               status: 500,
               message: "Failed to extract values from the sources",
-              cause,
             });
           },
         }),

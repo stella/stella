@@ -39,6 +39,7 @@ import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -135,6 +136,7 @@ export const importSharepointDocument = async (
     graph.fetch,
     async () =>
       await importSharepointFile({
+        budget: testRequestBudget(),
         graphAccess: testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN),
         ref: { driveId, itemId },
         target: {

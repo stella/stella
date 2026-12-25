@@ -66,6 +66,11 @@ import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/a
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
+import { createRequestBudget } from "@/api/lib/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 import { readVocabularyHandler } from "@/api/lib/workspaces/vocabulary/read";
 
 // Its own invitation: dictation alone keeps speech on the computer, and only
@@ -443,6 +448,7 @@ export const createDesktopDictationTranscribeEndpoint = ({
     {
       effect: "write",
       contract: "patch",
+      requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },
       cache: { kind: "none" },
@@ -459,6 +465,10 @@ export const createDesktopDictationTranscribeEndpoint = ({
     },
     async function* (ctx) {
       const { request } = ctx;
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const { pieceId, vocabulary: ownWords, ...body } = ctx.body;
       const { account, safeDb, settings, retainingModels } =
         yield* Result.await(authorizeDictation(request, options));
@@ -528,7 +538,7 @@ export const createDesktopDictationTranscribeEndpoint = ({
                     matter === null ? [] : matter.vocabulary,
                   ),
                 ),
-                request,
+                request: { signal: budget.signal },
                 modelAdmission,
                 ...(pieceId === undefined
                   ? {}

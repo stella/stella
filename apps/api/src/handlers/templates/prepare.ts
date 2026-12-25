@@ -21,6 +21,7 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import { requestTimeoutFor } from "@/api/lib/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
@@ -92,10 +93,15 @@ export const createPrepareTemplate = (
       modelAdmission,
       session,
       body,
+      request,
       safeDb,
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: SUGGEST_TIMEOUT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -130,6 +136,7 @@ export const createPrepareTemplate = (
       });
 
       const scanned = yield* Result.await(scanTemplateUpload(file));
+      const deadlineMs = yield* budget.remaining();
       // Where the field suggestions were written, when the model answered.
       const suggested: { ranOn: AIRanOn | null } = { ranOn: null };
 
@@ -145,6 +152,7 @@ export const createPrepareTemplate = (
               suggest: async (documentText) => {
                 const outcome = await suggestTemplateFieldsOrEmpty({
                   completion: completionDeps(safeDb),
+                  deadlineMs,
                   admission: configuredModelAdmission({ modelAdmission }),
                   documentText,
                   orgAIConfig,

@@ -24,23 +24,7 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
-import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
-
-const REWRITE_TIMEOUT_MS = REQUEST_WORK_LIMIT_MS;
-// All turns share the allowance.
-export const createRewriteDeadline = (now = () => performance.now()) => {
-  const deadline = now() + REWRITE_TIMEOUT_MS;
-  return (): Result<number, HandlerError> => {
-    const remaining = Math.floor(deadline - now());
-    return remaining > 0
-      ? Result.ok(remaining)
-      : Result.err(
-          new ModelDeadlineExceededError({ deadlineMs: REWRITE_TIMEOUT_MS }),
-        );
-  };
-};
 
 const pathSchema = v.pipe(
   v.string(),

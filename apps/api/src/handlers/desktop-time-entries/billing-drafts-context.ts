@@ -20,7 +20,6 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 import { brandValidatedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 import { draftingModeFor } from "./billing-draft-mode";
@@ -65,7 +64,6 @@ export const BILLING_DRAFT_CONTEXT_LIMITS = {
   earlierEntries: 200,
   candidateMatters: 20,
   promptCharacters: 100_000,
-  timeoutMs: REQUEST_WORK_LIMIT_MS,
   codeNames: DESKTOP_BILLING_DRAFT_LIMITS.codeNames,
 } as const;
 

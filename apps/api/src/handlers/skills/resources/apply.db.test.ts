@@ -10,7 +10,6 @@ import {
   billingGuidelineFiles,
 } from "@/api/db/schema";
 import {
-  createRewriteDeadline,
   type FileChange,
   requestSkillChanges,
   reviewedChangesSchema,
@@ -21,7 +20,6 @@ import {
 } from "@/api/lib/agent-skills/skill-snapshot";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { LIMITS } from "@/api/lib/limits";
-import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/request-time-limits";
 import {
   handlerFailure,
   insertTestSkill,
@@ -385,18 +383,4 @@ test("snapshot scope and final package limits are independent of review row coun
     throw accepted.error;
   }
   expect(accepted.value).toEqual(batch);
-});
-
-test("file review turns share one deadline and stop before the HTTP idle timeout", () => {
-  let elapsed = 0;
-  const remaining = createRewriteDeadline(() => elapsed);
-  expect(remaining()).toEqual(Result.ok(REQUEST_WORK_LIMIT_MS));
-  elapsed = 40_000;
-  expect(remaining()).toEqual(Result.ok(20_000));
-  elapsed = REQUEST_WORK_LIMIT_MS;
-  const expired = remaining();
-  if (Result.isOk(expired)) {
-    throw new Error("Expected timeout");
-  }
-  expect(expired.error.code).toBe("ai_deadline_exceeded");
 });

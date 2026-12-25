@@ -34,7 +34,11 @@ import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/a
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
-import { EDGE_RESPONSE_LIMIT_MS } from "@/api/lib/request-time-limits";
+import { createRequestBudget } from "@/api/lib/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/request-time-limits";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 import {
@@ -669,7 +673,7 @@ export const createDesktopBillingDraftEndpoint = ({
       effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
-      requestTimeoutMs: EDGE_RESPONSE_LIMIT_MS,
+      requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
       mcp: { type: "internal", reason: "auth_plumbing" },
       cache: { kind: "none" },
       body: desktopBillingDraftRequestSchema,
@@ -684,6 +688,10 @@ export const createDesktopBillingDraftEndpoint = ({
     },
     async function* (ctx) {
       const { request, body } = ctx;
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const account = yield* Result.await(
         authorizeDesktopTimeEntries(request, authorizeAccount),
       );
@@ -779,7 +787,7 @@ export const createDesktopBillingDraftEndpoint = ({
                     ({ matterId }) => matterId,
                   ),
                   abortSignal: actionSignal,
-                  deadlineMs: BILLING_DRAFT_CONTEXT_LIMITS.timeoutMs,
+                  deadlineMs: yield* budget.remaining(),
                   systemPromptOrigin: "server-built" as const,
                   prompt,
                   outputTokenBudget: 16_000,

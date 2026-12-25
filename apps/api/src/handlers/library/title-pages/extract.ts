@@ -29,6 +29,7 @@ import {
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -94,10 +95,15 @@ export const createExtractLibraryTitlePage = (
       body,
       getOrgAISettings,
       modelAdmission,
+      request,
       safeDb,
       session,
       user,
     }) {
+      const budget = createRequestBudget({
+        workMs: EXTRACT_TIMEOUT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -137,6 +143,7 @@ export const createExtractLibraryTitlePage = (
         properties: { organization_id: organizationId },
         traceId: Bun.randomUUIDv7(),
       });
+      const deadlineMs = yield* budget.remaining();
       const generated = yield* Result.await(
         Result.tryPromise({
           try: async () =>
@@ -161,7 +168,7 @@ export const createExtractLibraryTitlePage = (
                 system: SYSTEM_PROMPT,
                 prompt: `Opening pages:\n---\n${openingText}\n---`,
                 outputSchema: titlePageOutputSchema,
-                deadlineMs: EXTRACT_TIMEOUT_MS,
+                deadlineMs,
                 serviceTier: "standard",
               },
               completionDeps(safeDb),

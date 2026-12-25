@@ -74,7 +74,7 @@ describe("web API fetcher timeout policy", () => {
     const owner = recordingOwner();
     const { v1 } = createApiClient<TestRoutes>("https://example.test", {
       fetcher: owner.fetcher,
-      requestTimeouts: webApiClientOptions.requestTimeouts,
+      requestTimeout: webApiClientOptions.requestTimeout,
     });
 
     await v1.clauses["ai-rewrite"].post({});
