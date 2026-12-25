@@ -14,6 +14,7 @@ export const __wbg_get_styledpage_glyphs: (a: number, b: number) => void;
 export const __wbg_get_styledpage_images: (a: number, b: number) => void;
 export const __wbg_get_styledpage_ink: (a: number, b: number) => void;
 export const __wbg_get_styledpage_invisible: (a: number, b: number) => void;
+export const __wbg_get_styledpage_quads: (a: number, b: number) => void;
 export const __wbg_get_styledpage_sources: (a: number, b: number) => void;
 export const __wbg_get_styledpage_text: (a: number, b: number) => void;
 export const __wbg_get_styledpage_withheld: (a: number, b: number) => void;
@@ -80,6 +81,11 @@ export const __wbg_set_styledpage_ink: (
   c: number,
 ) => void;
 export const __wbg_set_styledpage_invisible: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_styledpage_quads: (
   a: number,
   b: number,
   c: number,
