@@ -115,6 +115,7 @@ apps/api/src/lib/signals/emit.ts
 apps/api/src/lib/signals/proofs/may-create-signal-request.ts
 apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
+apps/api/src/lib/signals/replay-authorization.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
 apps/api/src/lib/skill-blind-tests/answer-model.ts
