@@ -49,9 +49,11 @@ import {
   shareCandidates,
 } from "@/features/chat/thread-shares/thread-share-dialog.logic";
 import {
-  type ChatThreadShareChange,
   type ChatThreadShares,
   chatThreadSharesOptions,
+} from "@/features/chat/thread-shares/thread-shares-options";
+import {
+  type ChatThreadShareChange,
   useChangeChatThreadShares,
 } from "@/features/chat/thread-shares/thread-shares-queries";
 import { useSingleFlight } from "@/hooks/use-single-flight";
