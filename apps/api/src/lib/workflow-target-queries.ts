@@ -227,6 +227,34 @@ export const collectWorkflowTargetIds = async ({
   });
 };
 
+/** Whether a run over these entities reaches every document of the matter. */
+export const coversEveryDocument = async ({
+  scopedDb,
+  targetEntityIds,
+  workspaceId,
+}: {
+  scopedDb: ScopedDb;
+  targetEntityIds: readonly SafeId<"entity">[];
+  workspaceId: SafeId<"workspace">;
+}): Promise<boolean> => {
+  const documents = await scopedDb((tx) =>
+    tx.$count(
+      entities,
+      and(eq(entities.workspaceId, workspaceId), eq(entities.kind, "document")),
+    ),
+  );
+  if (documents > targetEntityIds.length) {
+    return false;
+  }
+  // A target can also be an entity of another kind.
+  const targets = await fetchExplicitWorkflowTargetRows({
+    inputEntityIds: targetEntityIds,
+    scopedDb,
+    workspaceId,
+  });
+  return targets.filter(({ kind }) => kind === "document").length >= documents;
+};
+
 export const countWorkflowTargetEntities = async ({
   inputEntityIds,
   scopedDb,

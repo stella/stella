@@ -90,7 +90,10 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { broadcast } from "@/api/lib/sse";
-import { collectWorkflowTargetIds } from "@/api/lib/workflow-target-queries";
+import {
+  collectWorkflowTargetIds,
+  coversEveryDocument,
+} from "@/api/lib/workflow-target-queries";
 import {
   authorizeExtractionStart,
   extractionStartIdentity,
@@ -851,11 +854,14 @@ const planAndEnqueueWorkflow = async (
     const planPropertyIds = executionPlan.flatMap((level) =>
       level.flatMap((batch) => batch.properties.map((p) => p.id)),
     );
-    const isCellScopedRun =
-      inputPropertyIds &&
-      inputPropertyIds.length > 0 &&
-      inputEntityIds &&
-      inputEntityIds.length > 0;
+    // A column is up to date only once every document has its answer: a run
+    // for some of them leaves it stale for the rest.
+    const freshnessScope =
+      !inputEntityIds ||
+      inputEntityIds.length === 0 ||
+      (await coversEveryDocument({ scopedDb, targetEntityIds, workspaceId }))
+        ? "workspace"
+        : "cells";
     const done =
       claim === "held"
         ? await readDoneDocuments({ requestId, runStateStore, workspaceId })
@@ -869,7 +875,7 @@ const planAndEnqueueWorkflow = async (
       manifest: {
         version: 1,
         requestId,
-        freshnessScope: isCellScopedRun ? "cells" : "workspace",
+        freshnessScope,
         propertyIds: planPropertyIds,
         serviceTier,
       },
@@ -2751,9 +2757,9 @@ const finishWorkflow = async (
   }
 
   const manifest = manifestResult.value;
-  // Scope gates freshening and nothing else. A cell-scoped run computed one
-  // column for a few entities, so declaring that column workspace-wide fresh
-  // would hide every cell it did not touch from the next sweep.
+  // Scope gates freshening and nothing else. A run for some of the documents
+  // must not declare its columns fresh for the whole matter: that would hide
+  // every cell it did not touch from the next sweep.
   const wasScopedRun = manifest.freshnessScope === "cells";
   const { propertyIds: planPropertyIds } = manifest;
 
