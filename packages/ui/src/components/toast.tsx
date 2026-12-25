@@ -27,8 +27,62 @@ type ToastData = {
   timeoutPolicy?: { type: "automatic" } | { type: "explicit"; timeout: number };
 };
 
-const toastManager = Toast.createToastManager<ToastData>();
-const anchoredToastManager = Toast.createToastManager<ToastData>();
+type ToastManager = ReturnType<typeof Toast.createToastManager<ToastData>>;
+type ToastListener = Parameters<ToastManager[" subscribe"]>[0];
+type ToastEvent = Parameters<ToastListener>[0];
+
+/** An application without a provider keeps no more than this. */
+const KEPT_TOAST_EVENTS = 20;
+
+type AnyToastEvent = { action: ToastEvent["action"]; options: unknown };
+
+/** A close that names no toast closes them all. */
+const closesEveryToast = ({ action, options }: AnyToastEvent) =>
+  action === "close" &&
+  !(
+    typeof options === "object" &&
+    options !== null &&
+    "id" in options &&
+    options.id !== undefined
+  );
+
+/**
+ * A toast manager that keeps what happens before its first provider listens.
+ * React runs the effects of a page before those of the provider around it, so
+ * a toast raised while the first page mounts would otherwise reach nobody. A
+ * server render has no provider that ever listens: nothing is kept there.
+ */
+const createToastManager = (): ToastManager => {
+  const manager = Toast.createToastManager<ToastData>();
+  if (typeof window === "undefined") {
+    return manager;
+  }
+  const kept: ToastEvent[] = [];
+  const stopKeeping = manager[" subscribe"]((event) => {
+    if (closesEveryToast(event)) {
+      kept.length = 0;
+      return;
+    }
+    kept.push(event);
+    if (kept.length > KEPT_TOAST_EVENTS) {
+      kept.shift();
+    }
+  });
+  return {
+    ...manager,
+    " subscribe": (listener) => {
+      stopKeeping();
+      const unsubscribe = manager[" subscribe"](listener);
+      for (const event of kept.splice(0)) {
+        listener(event);
+      }
+      return unsubscribe;
+    },
+  };
+};
+
+const toastManager = createToastManager();
+const anchoredToastManager = createToastManager();
 
 const TOAST_RIGHT_OFFSET_VAR = "--stella-toast-right-offset";
 const ERROR_TOAST_TIMEOUT_MS = 8000;
