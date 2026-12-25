@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -48,6 +49,7 @@ const ON_COMPUTER: ChatRunTarget = {
 const emptySearchSummaryFilters = () => ({
   editedByUserIds: [],
   mimeTypes: [],
+  sendMode: CHAT_SEND_MODE.rawOverride,
   types: [],
   workspaceIds: [],
 });

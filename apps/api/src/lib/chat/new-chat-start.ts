@@ -1,11 +1,15 @@
+import { Result } from "better-result";
+
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_HARNESSES,
+  CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
   type ChatLastRunOn,
   type ChatLocalRunHarness,
   type ChatLocalRunTarget,
+  type ChatPlaceChoice,
   type ChatRunTarget,
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
@@ -14,7 +18,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
 } from "@stll/api-contract/desktop-runner";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import {
   type ActionPlaceDeps,
@@ -28,6 +32,7 @@ import {
   type ReportedComputersDeps,
 } from "@/api/lib/ai-execution/computer-availability";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
+import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
 import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 
@@ -96,7 +101,7 @@ const localTarget = ({
 type ChooseOnComputerOptions = {
   /** Most recently seen first. */
   runners: readonly MemberRunner[];
-  lastChoice: ChatLastRunOn;
+  lastChoice: ChatLastRunOn | null;
 };
 
 /**
@@ -106,25 +111,23 @@ type ChooseOnComputerOptions = {
  */
 const chooseOnComputer = ({
   runners,
-  lastChoice: { lastRunOn, lastRunModel, lastRunEffort },
+  lastChoice,
 }: ChooseOnComputerOptions): ChatPlacement | null => {
   const last =
-    lastRunOn === undefined || lastRunOn === CHAT_RUN_TARGET_KIND.cloud
-      ? null
-      : lastRunOn;
+    lastChoice?.kind === CHAT_RUN_TARGET_KIND.local ? lastChoice : null;
   if (last !== null) {
-    const chosen = readyHarness(runners, last)?.models.find(
-      ({ id }) => id === lastRunModel,
+    const chosen = readyHarness(runners, last.harness)?.models.find(
+      ({ id }) => id === last.model,
     );
     if (chosen !== undefined) {
       return {
         runTarget: localTarget({
-          harness: last,
+          harness: last.harness,
           model: chosen.id,
           reasoningEffort:
-            lastRunEffort !== undefined &&
-            chosen.reasoningEfforts.includes(lastRunEffort)
-              ? lastRunEffort
+            last.reasoningEffort !== null &&
+            chosen.reasoningEfforts.includes(last.reasoningEffort)
+              ? last.reasoningEffort
               : null,
         }),
         runTargetSource: CHAT_RUN_TARGET_SOURCE.lastChoice,
@@ -132,7 +135,8 @@ const chooseOnComputer = ({
     }
   }
   const harnesses = CHAT_LOCAL_RUN_HARNESSES.toSorted(
-    (left, right) => Number(right === last) - Number(left === last),
+    (left, right) =>
+      Number(right === last?.harness) - Number(left === last?.harness),
   );
   for (const harness of harnesses) {
     const model = defaultModelOf(readyHarness(runners, harness)?.models ?? []);
@@ -152,45 +156,72 @@ type ReadNewChatStartOptions = {
   settings: Readonly<OrgSettingsForAuth>;
   /** The member's feature decisions, as their request read them. */
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
-  /** The member's last Run on choice, as their client remembers it. */
-  lastChoice: ChatLastRunOn;
+  /** Whether the client that asks lets the member change the place. */
+  placeChoice: ChatPlaceChoice;
   /** What an action's own decision reads; the running service's by default. */
   placeDeps?: (
     safeDb: SafeDb,
   ) => ReportedComputersDeps & Pick<ActionPlaceDeps, "readSeat">;
 };
 
+/** Where a new chat starts, and the choice it was decided on. */
+export type NewChatStart = ChatPlacement & {
+  /** The member's last Run on choice, taken or not; null: never chose. */
+  lastRunOn: ChatLastRunOn | null;
+};
+
 /**
  * Where a chat that holds no message and no choice of its own starts for this
  * member, in this order: their last choice if it can answer now, their
- * computer if a coding agent there is ready, stella's models. When none of
- * them can, it reads as the cloud, whose refusal says what to do next.
+ * computer if a coding agent there is ready, stella's models. A client that
+ * offers no choice of place starts on a computer nobody chose only when no
+ * cloud model can answer. When nothing answers now, it is the computer whose
+ * agent would be ready were it connected, else the cloud, and that place's
+ * refusal says what to do next.
  *
  * This is the one place that decides it, and it is advice: a client shows it
  * and sends it with the first message, whose turn is then held to what the
  * place needs (`decideChatTurnPlace`, `routeLocalRun`), never moved.
  */
-export const readNewChatStart = async ({
-  safeDb,
-  owner,
-  settings,
-  featureAccessSnapshot,
-  lastChoice,
-  placeDeps = actionPlaceDeps,
-}: ReadNewChatStartOptions): Promise<ChatPlacement> => {
+export const readNewChatStart = async (
+  options: ReadNewChatStartOptions,
+): Promise<Result<NewChatStart, SafeDbError>> =>
+  await Result.gen(async function* () {
+    const lastRunOn = yield* Result.await(
+      options.safeDb(async (tx) => await readChatLastRunOn(tx, options.owner)),
+    );
+    return Result.ok({
+      ...(await placeNewChat(options, lastRunOn)),
+      lastRunOn,
+    });
+  });
+
+const placeNewChat = async (
+  {
+    safeDb,
+    owner,
+    settings,
+    featureAccessSnapshot,
+    placeChoice,
+    placeDeps = actionPlaceDeps,
+  }: ReadNewChatStartOptions,
+  lastChoice: ChatLastRunOn | null,
+): Promise<ChatPlacement> => {
   const deps = placeDeps(safeDb);
   const cloud = await settleCloudSide(deps, chatCloudSide(settings), owner);
   if (cloud.type === "barred") {
     return IN_CLOUD;
   }
-  if (
-    cloud.type === "usable" &&
-    lastChoice.lastRunOn === CHAT_RUN_TARGET_KIND.cloud
-  ) {
-    return {
-      runTarget: CHAT_CLOUD_RUN_TARGET,
-      runTargetSource: CHAT_RUN_TARGET_SOURCE.lastChoice,
-    };
+  if (cloud.type === "usable") {
+    if (lastChoice?.kind === CHAT_RUN_TARGET_KIND.cloud) {
+      return {
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: CHAT_RUN_TARGET_SOURCE.lastChoice,
+      };
+    }
+    if (lastChoice === null && placeChoice === CHAT_PLACE_CHOICE.none) {
+      return IN_CLOUD;
+    }
   }
   const computers = await readReportedComputers({
     deps,
@@ -200,7 +231,15 @@ export const readNewChatStart = async ({
       featureAccessSnapshot,
     },
   });
-  return computers.type === "reported"
-    ? (chooseOnComputer({ runners: computers.runners, lastChoice }) ?? IN_CLOUD)
-    : IN_CLOUD;
+  if (computers.type !== "reported") {
+    return IN_CLOUD;
+  }
+  const { runners } = computers;
+  const ready = chooseOnComputer({ runners, lastChoice });
+  if (ready !== null || cloud.type === "usable") {
+    return ready ?? IN_CLOUD;
+  }
+  // As each computer last reported: what connecting it would give.
+  const connected = runners.map((runner) => ({ ...runner, connected: true }));
+  return chooseOnComputer({ runners: connected, lastChoice }) ?? IN_CLOUD;
 };

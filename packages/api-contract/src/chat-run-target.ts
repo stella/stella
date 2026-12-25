@@ -279,43 +279,53 @@ export const chatRunTargetSchema = v.variant("kind", [
 ]);
 export type ChatRunTarget = v.InferOutput<typeof chatRunTargetSchema>;
 
-/** The place a member last chose to run turns, as a new chat's read names it. */
-export const CHAT_LAST_RUN_ON_PLACES = [
-  CHAT_RUN_TARGET_KIND.cloud,
-  ...CHAT_LOCAL_RUN_HARNESSES,
-] as const;
-
 /**
- * The member's last Run on choice, which their client remembers: the place,
- * and on a computer the model and effort. Never a permission or a folder;
- * those belong to one chat. Flat, so a read carries it in its query.
+ * Where the member last chose to run turns in an organization: stella's
+ * models, or an agent, model and reasoning effort on their computer. Never a
+ * permission or a folder; those belong to one chat.
  */
-export const chatLastRunOnEntries = {
-  lastRunOn: v.optional(v.picklist(CHAT_LAST_RUN_ON_PLACES)),
-  lastRunModel: v.optional(localModelSchema),
-  lastRunEffort: v.optional(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
-};
-const chatLastRunOnSchema = v.object(chatLastRunOnEntries);
+export const chatLastRunOnSchema = v.variant("kind", [
+  v.strictObject({ kind: v.literal(CHAT_RUN_TARGET_KIND.cloud) }),
+  v.omit(chatLocalRunTargetSchema, ["approvals", "folder"]),
+]);
 export type ChatLastRunOn = v.InferOutput<typeof chatLastRunOnSchema>;
 
 /** What of a target is remembered as the member's last Run on choice. */
-export const chatLastRunOnOf = (
-  target:
-    | Pick<ChatCloudRunTarget, "kind">
-    | Pick<
-        ChatLocalRunTarget,
-        "kind" | "harness" | "model" | "reasoningEffort"
-      >,
-): ChatLastRunOn =>
+export const chatLastRunOnOf = (target: ChatRunTarget): ChatLastRunOn =>
   target.kind === CHAT_RUN_TARGET_KIND.cloud
-    ? { lastRunOn: target.kind }
+    ? { kind: target.kind }
     : {
-        lastRunOn: target.harness,
-        lastRunModel: target.model,
-        ...(target.reasoningEffort === null
-          ? {}
-          : { lastRunEffort: target.reasoningEffort }),
+        kind: target.kind,
+        harness: target.harness,
+        model: target.model,
+        reasoningEffort: target.reasoningEffort,
       };
+
+/**
+ * Where a stored last choice comes from. `picked`: the member picked it now,
+ * and it replaces the one before. `browser`: a browser remembered it from
+ * before the server did; it never replaces a stored one.
+ */
+export const CHAT_LAST_RUN_ON_ORIGIN = {
+  picked: "picked",
+  browser: "browser",
+} as const;
+export const chatLastRunOnUpdateSchema = v.strictObject({
+  lastRunOn: chatLastRunOnSchema,
+  origin: v.picklist(Object.values(CHAT_LAST_RUN_ON_ORIGIN)),
+});
+export type ChatLastRunOnUpdate = v.InferOutput<
+  typeof chatLastRunOnUpdateSchema
+>;
+
+/**
+ * Whether the client that reads a chat lets its member change where it runs.
+ * One that does not (`none`) starts a new chat on their computer only when
+ * they chose that before, or when no cloud model can answer.
+ */
+export const CHAT_PLACE_CHOICE = { offered: "offered", none: "none" } as const;
+export type ChatPlaceChoice =
+  (typeof CHAT_PLACE_CHOICE)[keyof typeof CHAT_PLACE_CHOICE];
 
 /**
  * Why a chat's run target is what it is. `chat`: the chat's own, because it
@@ -340,7 +350,10 @@ export const CHAT_CLOUD_RUN_TARGET = {
 /** A turn on stella's own models at the permission level `approvals`. */
 export const chatCloudRunTarget = (
   approvals: DesktopRunnerApprovalMode,
-): ChatCloudRunTarget => ({ kind: CHAT_RUN_TARGET_KIND.cloud, approvals });
+): ChatCloudRunTarget => ({
+  kind: CHAT_RUN_TARGET_KIND.cloud,
+  approvals,
+});
 
 /** Whether two run targets send turns to the same place in the same way. */
 export const sameChatRunTarget = (

@@ -7,6 +7,7 @@ import type {
   ChatLastRunOn,
   ChatLocalRunHarness,
   ChatLocalRunTarget,
+  ChatPlaceChoice,
 } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 
@@ -89,7 +90,8 @@ const CLOUD = {
 type StartOptions = {
   cloud?: { orgAIConfig: OrgAIConfig | null; status: OrgAIConfigStatus };
   runners?: MemberRunner[] | "unreadable";
-  lastChoice?: ChatLastRunOn;
+  lastChoice?: ChatLastRunOn | null;
+  placeChoice?: ChatPlaceChoice;
   access?: ComputerAccess;
   seat?: Result<void, HandlerError>;
 };
@@ -98,13 +100,17 @@ type StartOptions = {
 const startOf = async ({
   cloud = CLOUD.none,
   runners = [],
-  lastChoice = {},
+  lastChoice = null,
+  placeChoice = "offered",
   access = "allowed",
   seat = Result.ok(undefined),
 }: StartOptions) => {
   const reads: string[] = [];
-  const start = await readNewChatStart({
-    safeDb: asTestRaw<SafeDb>(undefined),
+  const read = await readNewChatStart({
+    // Its own read is of the stored choice alone; the rest goes through deps.
+    safeDb: asTestRaw<SafeDb>(
+      async () => await Promise.resolve(Result.ok(lastChoice)),
+    ),
     owner: {
       userId: mintAuthProviderId<"user">(),
       organizationId: mintAuthProviderId<"organization">(),
@@ -114,7 +120,7 @@ const startOf = async ({
       orgAIConfigStatus: cloud.status,
     })(),
     featureAccessSnapshot: undefined,
-    lastChoice,
+    placeChoice,
     placeDeps: () => ({
       control: {
         readMemberRunners: async () => {
@@ -136,7 +142,7 @@ const startOf = async ({
       },
     }),
   });
-  return { start, reads };
+  return { start: read.unwrap(), reads };
 };
 
 const on = (
@@ -154,12 +160,13 @@ const on = (
 });
 const IN_CLOUD = { kind: "cloud", approvals: "ask" } as const;
 
-const LAST_CLOUD: ChatLastRunOn = { lastRunOn: "cloud" };
-const LAST_CLAUDE: ChatLastRunOn = {
-  lastRunOn: "claude-code",
-  lastRunModel: "claude-code-large",
-  lastRunEffort: "high",
-};
+const LAST_CLOUD: ChatLastRunOn = { kind: "cloud" };
+const LAST_CLAUDE = {
+  kind: "local",
+  harness: "claude-code",
+  model: "claude-code-large",
+  reasoningEffort: "high",
+} as const satisfies ChatLastRunOn;
 const LAST_CLAUDE_TARGET = on("claude-code", {
   model: "claude-code-large",
   reasoningEffort: "high",
@@ -213,14 +220,14 @@ describe("where a new chat starts", () => {
     {
       name: "a last choice whose effort is gone",
       runners: BOTH,
-      lastChoice: { ...LAST_CLAUDE, lastRunModel: "claude-code-small" },
+      lastChoice: { ...LAST_CLAUDE, model: "claude-code-small" },
       runTarget: on("claude-code"),
       source: "last_choice",
     },
     {
       name: "a last choice whose model is gone",
       runners: BOTH,
-      lastChoice: { ...LAST_CLAUDE, lastRunModel: "claude-code-gone" },
+      lastChoice: { ...LAST_CLAUDE, model: "claude-code-gone" },
       runTarget: on("claude-code"),
       source: "available",
     },
@@ -243,7 +250,44 @@ describe("where a new chat starts", () => {
     {
       name: "no cloud model, computer away",
       runners: [away(ready("codex"))],
+      runTarget: on("codex"),
+      source: "available",
+    },
+    {
+      name: "no cloud model, the last choice on a computer that is away",
+      runners: [away(ready("codex"), ready("claude-code"))],
+      lastChoice: LAST_CLAUDE,
+      runTarget: LAST_CLAUDE_TARGET,
+      source: "last_choice",
+    },
+    {
+      name: "no cloud model, an agent signed out on a computer that is away",
+      runners: [away(signedOut("codex"))],
       runTarget: IN_CLOUD,
+      source: "available",
+    },
+    {
+      name: "no choice of place offered, nothing chosen before",
+      cloud: CLOUD.usable,
+      placeChoice: "none",
+      runners: BOTH,
+      runTarget: IN_CLOUD,
+      source: "available",
+    },
+    {
+      name: "no choice of place offered, a computer chosen last",
+      cloud: CLOUD.usable,
+      placeChoice: "none",
+      runners: BOTH,
+      lastChoice: LAST_CLAUDE,
+      runTarget: LAST_CLAUDE_TARGET,
+      source: "last_choice",
+    },
+    {
+      name: "no choice of place offered, no cloud model",
+      placeChoice: "none",
+      runners: BOTH,
+      runTarget: on("codex"),
       source: "available",
     },
     {
@@ -290,7 +334,28 @@ describe("where a new chat starts", () => {
     expect((await startOf(options)).start).toEqual({
       runTarget,
       runTargetSource: source,
+      lastRunOn: options.lastChoice ?? null,
     });
+  });
+
+  test("a last choice that cannot be read is a failure, not a start", async () => {
+    const failure = new DatabaseError({ message: "Down" });
+    const read = await readNewChatStart({
+      safeDb: asTestRaw<SafeDb>(
+        async () => await Promise.resolve(Result.err(failure)),
+      ),
+      owner: {
+        userId: mintAuthProviderId<"user">(),
+        organizationId: mintAuthProviderId<"organization">(),
+      },
+      settings: await createTestOrgAISettingsGetter({
+        orgAIConfig: CLOUD.usable.orgAIConfig,
+        orgAIConfigStatus: CLOUD.usable.status,
+      })(),
+      featureAccessSnapshot: undefined,
+      placeChoice: "offered",
+    });
+    expect(read).toEqual(Result.err(failure));
   });
 
   test("reads no computer for a chosen cloud, a switch that is off or a member without a seat", async () => {
@@ -303,7 +368,9 @@ describe("where a new chat starts", () => {
     ).toMatchObject({ reads: [] });
     expect(
       await startOf({ access: "organization_off", runners: BOTH }),
-    ).toMatchObject({ reads: ["switches"] });
+    ).toMatchObject({
+      reads: ["switches"],
+    });
     expect(
       await startOf({
         cloud: {

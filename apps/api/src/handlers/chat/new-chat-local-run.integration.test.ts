@@ -28,6 +28,7 @@ import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   chatMessages,
+  chatRunOnUserChoices,
   chatThreads,
   chatTurns,
   entities,
@@ -1062,7 +1063,7 @@ describe("where the read of a thread says its next turn runs", () => {
         getWorkspaceAccess: async () => null,
         memberRole: sessionMemberRole("owner"),
         params: { threadId },
-        query: { allowMissingThread: true, lastRunOn: "cloud" },
+        query: { allowMissingThread: true, placeChoice: "offered" },
         request: new Request("http://localhost/v1/chat/threads/messages"),
         route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
         safeDb,
@@ -1075,6 +1076,17 @@ describe("where the read of a thread says its next turn runs", () => {
     }
     return { runTarget: page.runTarget, source: page.runTargetSource };
   };
+
+  testState.beforeAll(async () => {
+    await testDb.insert(chatRunOnUserChoices).values({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      lastRunOn: { kind: "cloud" },
+    });
+  });
+  afterAll(async () => {
+    await testDb.delete(chatRunOnUserChoices);
+  });
 
   const emptyThread = async (
     stored: Partial<ReturnType<typeof storedChatRunTarget>>,

@@ -3,11 +3,11 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
   type ChatContextEstimate,
   type ChatContextUsage,
-  chatLastRunOnEntries,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -60,6 +60,7 @@ import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-pr
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
   type ChatPlacement,
+  type NewChatStart,
   readNewChatStart,
 } from "@/api/lib/chat/new-chat-start";
 import {
@@ -188,8 +189,9 @@ const config = {
     "allowMissingThread, a thread that does not exist yet returns an empty " +
     "draft instead of a 404. runTarget is where the next turn runs; while " +
     "runTargetSource is not chat, the thread stores no place and would start " +
-    "there now, at the last choice that lastRunOn, lastRunModel and " +
-    "lastRunEffort name if it can answer. Page further back with " +
+    "there now, and lastRunOn is the member's last choice (null: never " +
+    "chose). placeChoice offered lets it start on a ready computer nobody " +
+    "chose although a cloud model can answer. Page further back with " +
     "chat.older-messages.list.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -204,7 +206,8 @@ const config = {
   query: v.object({
     allowMissingThread: v.optional(booleanFromString()),
     workspaceId: v.optional(resourceIdSchema("workspace")),
-    ...chatLastRunOnEntries,
+    /** Whether the client lets the member change where the chat runs. */
+    placeChoice: v.optional(v.picklist(Object.values(CHAT_PLACE_CHOICE))),
   }),
 } satisfies HandlerConfig;
 
@@ -254,7 +257,11 @@ const getMessages = createSafeRootHandler(
     memberRole,
     scopedDb,
     params: { threadId },
-    query: { allowMissingThread, workspaceId, ...lastChoice },
+    query: {
+      allowMissingThread,
+      placeChoice = CHAT_PLACE_CHOICE.none,
+      workspaceId,
+    },
     featureAccessSnapshot,
     safeDb,
     session,
@@ -279,7 +286,7 @@ const getMessages = createSafeRootHandler(
         owner: reader,
         settings,
         featureAccessSnapshot,
-        lastChoice,
+        placeChoice,
       });
     // The next-send context estimate the meter renders, built for every
     // response — an existing thread, a brand-new empty one, or a draft that
@@ -565,7 +572,7 @@ const getMessages = createSafeRootHandler(
           webSearchEnabled: false,
           model: null,
           reasoningEffort: null,
-          ...(await readStart()),
+          ...(yield* Result.await(readStart())),
           // A not-yet-created draft still carries the cache-stable floor its
           // first send will pay. Web search is off (`webSearchEnabled: false`)
           // and the model defaults (`threadChatModel: null`) until the draft
@@ -658,12 +665,12 @@ const getMessages = createSafeRootHandler(
     const access = chatThreadAccessOf(thread, user.id);
     const runTarget = chatRunTargetOf(thread);
     // Nothing decided yet where the chat runs, and it is its owner's alone.
-    const placement: ChatPlacement =
+    const placement: ChatPlacement & Partial<NewChatStart> =
       page.messages.length === 0 &&
       !hasStoredRunTarget(thread) &&
       access.type === CHAT_THREAD_ACCESS_TYPE.owner &&
       access.sharing === CHAT_THREAD_SHARING.private
-        ? await readStart()
+        ? yield* Result.await(readStart())
         : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat };
     // A reader only follows the thread: no turn of it is theirs to steer, and
     // which folder of the owner's computer it runs in stays the owner's.
@@ -718,6 +725,9 @@ const getMessages = createSafeRootHandler(
         ? withoutOwnerFolder(runTarget)
         : placement.runTarget,
       runTargetSource: placement.runTargetSource,
+      ...(placement.lastRunOn === undefined
+        ? {}
+        : { lastRunOn: placement.lastRunOn }),
       context,
     });
   },

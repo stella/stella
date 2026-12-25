@@ -54,6 +54,7 @@ import updateLetterhead from "@/api/handlers/organization-settings/letterhead/up
 import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
+import updateMyChatRunOn from "@/api/handlers/organization-settings/my-chat-run-on/update";
 import updateMyCitationStyle from "@/api/handlers/organization-settings/my-citation-style/update";
 import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
 import previewOrganizationSettings from "@/api/handlers/organization-settings/preview";
@@ -195,6 +196,7 @@ export const organizationSettingsRoute = mount(
       "/local-runs": { POST: updateLocalRunApprovalCeiling },
       "/local-runs/network": { POST: updateLocalRunNetworkPolicy },
       "/desktop-ai-actions": { POST: updateDesktopAIActionPolicy },
+      "/my-chat-run-on": { POST: updateMyChatRunOn },
       "/my-citation-style": { POST: updateMyCitationStyle },
       "/practice-jurisdictions": { POST: updatePracticeJurisdictions },
       "/preview": { POST: previewOrganizationSettings },

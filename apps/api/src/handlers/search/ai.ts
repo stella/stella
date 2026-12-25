@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { chatSendModeSchema } from "@stll/anonymize-chat";
 import {
   ENTITY_KINDS,
   RESOURCE_TYPE,
@@ -9,10 +10,7 @@ import {
   toChatResourceHref,
 } from "@stll/api-contract";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
-import {
-  chatLastRunOnEntries,
-  type ChatRunTarget,
-} from "@stll/api-contract/chat-run-target";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
@@ -255,7 +253,8 @@ export const searchSummaryChatBodySchema = v.object({
   updatedFrom: summarizeSearchBodySchema.entries.updatedFrom,
   updatedTo: summarizeSearchBodySchema.entries.updatedTo,
   limit: summarizeSearchBodySchema.entries.limit,
-  ...chatLastRunOnEntries,
+  /** How the member's chats send by default, which this one then does. */
+  sendMode: chatSendModeSchema,
 });
 
 type RefineSearchBody = v.InferOutput<typeof refineSearchBodySchema>;
@@ -933,6 +932,9 @@ export const createSearchSummaryChatThread = async ({
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
         resourceId: threadId,
         workspaceId: null,
+        changes: {
+          created: { old: null, new: storedChatRunTarget(runTarget) },
+        },
         metadata: {
           source: "search-summary",
           dataWorkspaceIds,

@@ -230,6 +230,7 @@ test.each<[string, SchedulerTask]>([
           limit: 5,
           mimeTypes: [],
           query: "nájem",
+          sendMode: "rawOverride",
           summary,
           title,
           types: [],

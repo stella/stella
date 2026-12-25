@@ -2076,6 +2076,7 @@ describe("4. Existence & type oracle uniformity", () => {
             flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
             body: {
               query: SHARED_NEEDLE,
+              sendMode: "rawOverride",
               title: "Oracle Probe",
               summary: "Summary",
               citations: [{ number: 1 }],
@@ -2135,6 +2136,7 @@ describe("5. Live membership revocation", () => {
       flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       body: {
         query: SHARED_NEEDLE,
+        sendMode: "rawOverride",
         title: "Accessible Summary Thread",
         summary: "Summary of accessible brief [1].",
         citations: [{ number: 1 }],
