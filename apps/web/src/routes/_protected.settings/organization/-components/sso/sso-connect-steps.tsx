@@ -42,7 +42,10 @@ import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import type { TranslationKey } from "@/i18n/types";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
 import {
@@ -66,6 +69,9 @@ import type {
   SamlServiceProviderUrls,
 } from "./sso-setup.logic";
 import { WizardStep } from "./sso-shared";
+
+const PROVIDER_PROBE_REASON =
+  "Reads the identity provider's configuration for this form and stores nothing.";
 
 /** Where a guide reads the identity provider's metadata from. */
 type MetadataSource = { type: "url"; label: string | null } | { type: "file" };
@@ -383,22 +389,17 @@ export const SamlConnectStep = ({
   const domains = coveredSsoDomains(verifiedDomains, excluded);
   const name = namedProvider(kind)?.name ?? displayName.trim();
 
-  const importMetadataMutationFn = resourceMutation({
-    mutation: "importSamlSsoMetadata",
-    queryClient,
-    scope: { type: "organization" },
+  // The callbacks read this render's draft: a pending mutation runs the
+  // latest options, so a result an edit or a newer import superseded is
+  // dropped without a toast.
+  const importMetadataMutation = useResourceMutation({
+    resource: { type: "none", reason: PROVIDER_PROBE_REASON },
     mutationFn: async ({
       input,
     }: {
       input: ParseSamlMetadataBody;
       token: symbol;
     }) => await importSamlSsoMetadata(input),
-  });
-  // The callbacks read this render's draft: a pending mutation runs the
-  // latest options, so a result an edit or a newer import superseded is
-  // dropped without a toast.
-  const importMetadataMutation = useMutation({
-    mutationFn: importMetadataMutationFn,
     onSuccess: (parsed, { token }) => {
       const applies = samlImportApplies(draft, token);
       dispatch({
@@ -702,10 +703,10 @@ export const OidcConnectStep = ({
       ? discoveryProbe.result
       : null;
 
-  const testDiscoveryMutationFn = resourceMutation({
-    mutation: "probeOidcSsoProvider",
-    queryClient,
-    scope: { type: "organization" },
+  // A pending mutation runs this render's callbacks, so a test of an
+  // issuer or endpoint the form no longer holds reports nothing.
+  const testDiscoveryMutation = useResourceMutation({
+    resource: { type: "none", reason: PROVIDER_PROBE_REASON },
     mutationFn: async (tested: OidcDiscoveryTarget) =>
       await probeOidcSsoProvider({
         issuer: tested.issuer,
@@ -713,11 +714,6 @@ export const OidcConnectStep = ({
           ? {}
           : { discoveryEndpoint: tested.discoveryEndpoint }),
       }),
-  });
-  // A pending mutation runs this render's callbacks, so a test of an
-  // issuer or endpoint the form no longer holds reports nothing.
-  const testDiscoveryMutation = useMutation({
-    mutationFn: testDiscoveryMutationFn,
     onSuccess: (result, tested) => {
       if (!sameOidcDiscoveryTarget(tested, target)) {
         return;

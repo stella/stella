@@ -13,6 +13,13 @@ import {
   type ServedRoute,
   type WebWrite,
 } from "./web-write-coverage";
+import {
+  announcedRouteKey,
+  checkWriteResourceGaps,
+  mutationLines,
+  type RouteAnnouncement,
+  writeResourceGaps,
+} from "./write-resource-map";
 
 const API = {
   file: "apps/web/src/lib/api.ts",
@@ -863,5 +870,178 @@ describe("auth client writes", () => {
       expect.stringContaining("/update-user"),
       expect.stringContaining("/gone"),
     ]);
+  });
+});
+
+describe("what a mutation names and its routes announce", () => {
+  const TASK_ROUTE = "/tasks/:taskId";
+  const gapsOf = ({
+    names,
+    announcements,
+    authWrite = false,
+  }: {
+    names: readonly string[];
+    announcements: readonly (RouteAnnouncement | undefined)[];
+    authWrite?: boolean;
+  }) =>
+    writeResourceGaps({
+      mutations: { saveTask: { resources: names } },
+      writes: {
+        saveTask: [
+          ...announcements.map((_, index) => ({
+            type: "handler-route",
+            method: "PUT",
+            route: `${TASK_ROUTE}/${String(index)}`,
+          })),
+          ...(authWrite
+            ? [{ type: "auth-core-endpoint", method: "POST", route: "/task" }]
+            : []),
+        ],
+      },
+      routes: new Map(
+        announcements.flatMap((announcement, index) =>
+          announcement === undefined
+            ? []
+            : [
+                [
+                  announcedRouteKey("PUT", `/tasks/:id/${String(index)}`),
+                  announcement,
+                ] as const,
+              ],
+        ),
+      ),
+    }).map(({ id }) => id);
+  const announces = (...resources: string[]): RouteAnnouncement => ({
+    type: "resources",
+    resources,
+  });
+
+  test("the routes of a mutation announce together exactly what it names", () => {
+    expect(
+      gapsOf({
+        names: ["entity", "field"],
+        announcements: [announces("entity"), announces("field", "entity")],
+      }),
+    ).toEqual([]);
+  });
+
+  test("a resource only one side has is a gap", () => {
+    expect(
+      gapsOf({
+        names: ["entity", "field"],
+        announcements: [announces("entity", "contact")],
+      }),
+    ).toEqual(["saveTask missing field", "saveTask unnamed contact"]);
+  });
+
+  test("a route that declares nothing is a gap even beside one that covers it", () => {
+    expect(
+      gapsOf({
+        names: ["entity"],
+        announcements: [announces("entity"), { type: "silent" }],
+      }),
+    ).toEqual(["saveTask silent PUT /tasks/:/1"]);
+  });
+
+  test("a route that announces nothing leaves what the mutation names missing", () => {
+    expect(
+      gapsOf({ names: ["entity"], announcements: [{ type: "none" }] }),
+    ).toEqual(["saveTask missing entity"]);
+    expect(
+      gapsOf({
+        names: ["entity"],
+        announcements: [{ type: "none" }, announces("entity")],
+      }),
+    ).toEqual([]);
+  });
+
+  test("a route the API does not serve is a gap", () => {
+    expect(gapsOf({ names: ["entity"], announcements: [undefined] })).toEqual([
+      "saveTask unserved PUT /tasks/:/0",
+    ]);
+  });
+
+  test("the auth server may announce what the handlers do not", () => {
+    expect(
+      gapsOf({
+        names: ["user", "entity"],
+        announcements: [announces("entity")],
+        authWrite: true,
+      }),
+    ).toEqual([]);
+    expect(
+      gapsOf({ names: ["user"], announcements: [], authWrite: true }),
+    ).toEqual([]);
+  });
+
+  const gap = {
+    mutation: "saveTask",
+    id: "saveTask missing field",
+    problem: "",
+  };
+
+  test("a new gap fails where the change touches its mutation, and is noted elsewhere", () => {
+    const check = (enforced: boolean) =>
+      checkWriteResourceGaps({
+        gaps: [gap],
+        recorded: {},
+        committed: {},
+        enforces: () => enforced,
+      });
+    expect(check(true)).toMatchObject({
+      errors: [expect.any(String)],
+      notes: [],
+    });
+    expect(check(false)).toMatchObject({
+      errors: [],
+      notes: [expect.any(String)],
+    });
+  });
+
+  test("a recorded gap passes, and its record only shrinks", () => {
+    const recorded = { [gap.id]: "The worker announces the field." };
+    const enforces = () => true;
+    expect(
+      checkWriteResourceGaps({
+        gaps: [gap],
+        recorded,
+        committed: recorded,
+        enforces,
+      }),
+    ).toEqual({ errors: [], notes: [] });
+    expect(
+      checkWriteResourceGaps({
+        gaps: [gap],
+        recorded,
+        committed: {},
+        enforces,
+      }).errors,
+    ).toEqual([
+      `The resource gaps only shrink, but this one is new: ${gap.id}`,
+    ]);
+    expect(
+      checkWriteResourceGaps({
+        gaps: [],
+        recorded,
+        committed: recorded,
+        enforces,
+      }).errors,
+    ).toEqual([`Stale resource gap, drop it with --write: ${gap.id}`]);
+  });
+
+  test("the lines of a mutation end with its member", () => {
+    const source = `const mutations = {
+  open: { resources: ["entity"] },
+  save: {
+    resources: ["field"],
+  },
+  close: [
+    { route: "/close" },
+  ],
+};`;
+    expect(mutationLines(source, "open")).toEqual([2]);
+    expect(mutationLines(source, "save")).toEqual([3, 4, 5]);
+    expect(mutationLines(source, "close")).toEqual([6, 7, 8]);
+    expect(mutationLines(source, "remove")).toEqual([]);
   });
 });

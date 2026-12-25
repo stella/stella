@@ -8,11 +8,16 @@
 // which routes only read. Open writes sit in a baseline of counts by file,
 // enclosing function and route. It only shrinks: against the merge base an
 // entry may move with its code, never appear beside the ones already there.
+//
+// `write-resource-map.ts` then compares what each resource mutation names with
+// what the routes it writes announce. Its gaps sit, each with its reason, in a
+// second baseline that only shrinks.
 import { panic } from "better-result";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
 
 import contractPackage from "../packages/api-contract/package.json" with { type: "json" };
@@ -20,16 +25,29 @@ import { failCheck } from "../packages/scripts/src/check-failure";
 import { AUTH_ROUTE_EFFECTS } from "./auth-client-routes";
 import { BASELINE_PATHS } from "./baseline-paths";
 import { canonicalBaseRef } from "./canonical-base";
+import { guardEnforcesLine } from "./guard-rollouts";
 import { isMutationQueryCensusSource } from "./mutation-query-census";
 import {
   inspectWebWrites,
   type ServedRoute,
   type WebWrite,
 } from "./web-write-coverage";
+import {
+  announcedRouteKey,
+  checkWriteResourceGaps,
+  mutationLines,
+  type RouteAnnouncement,
+  type WriteResourceGap,
+  writeResourceGaps,
+} from "./write-resource-map";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE = BASELINE_PATHS.webWriteCoverage;
 const WEB_SOURCES = "apps/web/src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}";
+const RESOURCE_GAPS = BASELINE_PATHS.writeResourceGaps;
+const RESOURCE_MAP_GUARD = "write-resource-map";
+const MUTATIONS_MODULE = "apps/web/src/lib/workspace-realtime.ts";
+const WRITES_MODULE = "apps/web/src/lib/workspaces/realtime-mutation-writes.ts";
 const RERUN = "bun run check:web-write-coverage";
 
 const baselineSchema = v.record(
@@ -163,7 +181,12 @@ export const rewriteWebWriteBaseline = ({
 const routeConfigSchema = v.looseObject({
   access: v.optional(v.unknown()),
   effect: v.optional(v.unknown()),
-  realtime: v.nullish(v.looseObject({ scope: v.optional(v.unknown()) })),
+  realtime: v.nullish(
+    v.looseObject({
+      scope: v.optional(v.unknown()),
+      resourceTypes: v.optional(v.union([v.string(), v.array(v.string())])),
+    }),
+  ),
 });
 
 const declarationOf = ({
@@ -180,18 +203,35 @@ const declarationOf = ({
   return realtime.scope === "none" ? "no-resource-updates" : "resource-updates";
 };
 
+const announcementOf = ({
+  realtime,
+}: v.InferOutput<typeof routeConfigSchema>): RouteAnnouncement => {
+  if (!realtime) {
+    return { type: "silent" };
+  }
+  return realtime.scope === "none"
+    ? { type: "none" }
+    : { type: "resources", resources: [realtime.resourceTypes ?? []].flat() };
+};
+
 /**
  * What the server declares about each route it mounts. The API environment
  * defaults come first: route modules read them when they load.
  */
-const servedRoutes = async (): Promise<ServedRoute[]> => {
+const servedRoutes = async (): Promise<
+  (ServedRoute & { announces: RouteAnnouncement })[]
+> => {
   await import("../apps/api/src/tests/setup-env");
   const { apiRoutes } = await import("../apps/api/src/api-routes");
-  return apiRoutes.map(({ definition, method, path: route }) => ({
-    method,
-    path: route,
-    declares: declarationOf(v.parse(routeConfigSchema, definition.config)),
-  }));
+  return apiRoutes.map(({ definition, method, path: route }) => {
+    const config = v.parse(routeConfigSchema, definition.config);
+    return {
+      method,
+      path: route,
+      declares: declarationOf(config),
+      announces: announcementOf(config),
+    };
+  });
 };
 
 const authEndpointSchema = v.object({
@@ -301,7 +341,76 @@ const contractModules = () =>
     }),
   );
 
-const webWrites = async (auth: readonly ServedRoute[]): Promise<WebWrite[]> => {
+const mutationsSchema = v.record(
+  v.string(),
+  v.looseObject({ resources: v.array(v.string()) }),
+);
+const writesSchema = v.record(
+  v.string(),
+  v.array(
+    v.looseObject({
+      type: v.string(),
+      method: v.optional(v.string()),
+      route: v.string(),
+    }),
+  ),
+);
+
+/**
+ * The web modules are loaded by path: a typed import would pull the web app
+ * into the project of these scripts.
+ */
+const loadExport = async (file: string, name: string): Promise<unknown> => {
+  const loaded: unknown = await import(path.join(ROOT, file));
+  return v.parse(v.looseObject({ [name]: v.unknown() }), loaded)[name];
+};
+
+/** The web app writes routes relative to the API version. */
+const withoutVersion = (route: string): string =>
+  (route.startsWith(`${STELLA_API_VERSION_PREFIX}/`)
+    ? route.slice(STELLA_API_VERSION_PREFIX.length)
+    : route
+  ).replace(/\/$/u, "");
+
+const resourceGaps = async (
+  routes: readonly {
+    method: string;
+    path: string;
+    announces: RouteAnnouncement;
+  }[],
+): Promise<WriteResourceGap[]> =>
+  writeResourceGaps({
+    mutations: v.parse(
+      mutationsSchema,
+      await loadExport(MUTATIONS_MODULE, "RESOURCE_MUTATION_CONTRACTS"),
+    ),
+    writes: v.parse(
+      writesSchema,
+      await loadExport(WRITES_MODULE, "RESOURCE_MUTATION_WRITES"),
+    ),
+    routes: new Map(
+      routes.map(({ method, path: route, announces }) => [
+        announcedRouteKey(method, withoutVersion(route)),
+        announces,
+      ]),
+    ),
+  });
+
+/** Whether this change touches what the mutation names or where it writes. */
+const changesMutation = (mutation: string): boolean =>
+  [MUTATIONS_MODULE, WRITES_MODULE].some((file) =>
+    mutationLines(readFileSync(path.join(ROOT, file), "utf-8"), mutation).some(
+      (line) => guardEnforcesLine({ guard: RESOURCE_MAP_GUARD, file, line }),
+    ),
+  );
+
+const webWrites = async ({
+  auth,
+  routes,
+}: {
+  auth: readonly ServedRoute[];
+  routes: readonly ServedRoute[];
+}): Promise<WebWrite[]> => {
   const files = [...new Bun.Glob(WEB_SOURCES).scanSync({ cwd: ROOT })].toSorted(
     compareCodeUnit,
   );
@@ -316,7 +425,7 @@ const webWrites = async (auth: readonly ServedRoute[]): Promise<WebWrite[]> => {
         .map((file) => [file, () => read(file)]),
     ),
     packages: contractModules(),
-    routes: await servedRoutes(),
+    routes,
     authRoutes: auth,
   });
 };
@@ -371,21 +480,34 @@ const outsideImports = (): string[] => {
     );
 };
 
-const committedBaseline = (): WebWriteBaseline | null => {
+/** A baseline at the merge base; null when this change introduces it. */
+const committedJson = (file: string): unknown => {
   const commit = comparisonCommit();
-  return git(["ls-tree", "--name-only", commit, "--", BASELINE]) === ""
+  return git(["ls-tree", "--name-only", commit, "--", file]) === ""
     ? null
-    : v.parse(
-        baselineSchema,
-        JSON.parse(git(["show", `${commit}:${BASELINE}`])),
-      );
+    : JSON.parse(git(["show", `${commit}:${file}`]));
 };
+
+const gapReasonsSchema = v.record(
+  v.string(),
+  v.pipe(v.string(), v.trim(), v.minLength(1)),
+);
 
 const main = async (): Promise<number> => {
   const file = path.join(ROOT, BASELINE);
-  const committed = committedBaseline();
+  const committed = v.parse(
+    v.nullable(baselineSchema),
+    committedJson(BASELINE),
+  );
   const auth = await authRoutes();
-  const writes = await webWrites(auth);
+  const routes = await servedRoutes();
+  const writes = await webWrites({ auth, routes });
+  const gapsFile = path.join(ROOT, RESOURCE_GAPS);
+  const gaps = await resourceGaps(routes);
+  let reasons = v.parse(
+    gapReasonsSchema,
+    JSON.parse(readFileSync(gapsFile, "utf-8")),
+  );
   let errors: string[];
   if (process.argv.includes("--write")) {
     const rewritten = rewriteWebWriteBaseline({ writes, committed });
@@ -393,6 +515,11 @@ const main = async (): Promise<number> => {
     if ("baseline" in rewritten) {
       writeFileSync(file, `${JSON.stringify(rewritten.baseline, null, 2)}\n`);
     }
+    const open = new Set(gaps.map(({ id }) => id));
+    reasons = Object.fromEntries(
+      Object.entries(reasons).filter(([id]) => open.has(id)),
+    );
+    writeFileSync(gapsFile, `${JSON.stringify(reasons, null, 2)}\n`);
   } else {
     errors = checkWebWriteBaseline({
       writes,
@@ -402,7 +529,20 @@ const main = async (): Promise<number> => {
       committed,
     });
   }
+  const resourceMap = checkWriteResourceGaps({
+    gaps,
+    recorded: reasons,
+    committed: v.parse(
+      v.nullable(gapReasonsSchema),
+      committedJson(RESOURCE_GAPS),
+    ),
+    enforces: changesMutation,
+  });
+  process.stdout.write(
+    resourceMap.notes.map((note) => `Not enforced yet: ${note}\n`).join(""),
+  );
   errors = errors.concat(
+    resourceMap.errors,
     staleAuthReasons({ writes, routes: auth }),
     outsideImports(),
   );
@@ -411,14 +551,14 @@ const main = async (): Promise<number> => {
       check: "check-web-write-coverage",
       summary: "An API write of the web app does not refresh what it changes.",
       details: errors,
-      remediation: `Follow each entry's next step; for fixed entries run \`bun scripts/check-web-write-coverage.ts --write\`. ${BASELINE} takes no new entries.`,
+      remediation: `Follow each entry's next step; for fixed entries run \`bun scripts/check-web-write-coverage.ts --write\`. ${BASELINE} and ${RESOURCE_GAPS} take no new entries.`,
       rerunCommand: RERUN,
     });
   }
   const count = (type: WebWrite["outcome"]["type"]) =>
     String(writes.filter(({ outcome }) => outcome.type === type).length);
   process.stdout.write(
-    `Web writes: ${count("covered")} in a resource mutation, ${count("server-read")} on read routes, ${count("server-unlisted")} on routes that change nothing listed, ${count("open")} open in the baseline.\n`,
+    `Web writes: ${count("covered")} in a resource mutation, ${count("server-read")} on read routes, ${count("server-unlisted")} on routes that change nothing listed, ${count("open")} open in the baseline.\nMutation resources: ${String(Object.keys(reasons).length)} gaps with a reason.\n`,
   );
   return 0;
 };

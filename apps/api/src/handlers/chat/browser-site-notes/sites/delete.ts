@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/browser-site-grants";
 import { BROWSER_SITE_NOTE_REFUSAL_CODE } from "@stll/api-contract/browser-site-notes";
 
+import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { deleteBrowserSiteNotesForSiteOnTx } from "@/api/lib/chat/browser-site-notes/store";
@@ -24,6 +25,7 @@ const config = {
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: personalRealtimeUpdates,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   query: v.object({
     /** The website's HTTPS origin, as the notes list names it. */

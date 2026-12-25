@@ -7,7 +7,7 @@ import {
 } from "@stll/api-contract";
 
 import { resultTx } from "@/api/db/safe-db";
-import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { invoiceDeleteRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { deleteInvoiceAsAllowed } from "@/api/lib/billing/invoice-removal";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
@@ -61,7 +61,7 @@ const deleteInvoice = createSafeHandler(
     permissions: { invoice: ["delete"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
-    realtime: invoiceRealtimeUpdates,
+    realtime: invoiceDeleteRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",
