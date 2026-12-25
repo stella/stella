@@ -6,6 +6,7 @@ const tags = {
   caseLawSearch: "@core-case-law-search",
   agentConnect: "@core-agent-connect",
   researchToMatter: "@core-research-to-matter",
+  lawBrowse: "@core-law-browse",
 } as const;
 
 export const legalArea = {
@@ -24,6 +25,15 @@ export const legalArea = {
     [tags.caseLawSearch]: {
       screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
     },
+    [tags.lawBrowse]: {
+      screens: [
+        "/law",
+        "/law/$country",
+        "/law/$country/courts/$",
+        "/law/$country/cases/$court/$language/$slug",
+        "/law/coverage",
+      ],
+    },
     [tags.agentConnect]: {
       screens: ["/consent", "/settings/account/connections"],
     },
@@ -35,6 +45,17 @@ export const legalArea = {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
     [tags.publicTools]: ["public-tool-page", "download"],
     [tags.caseLawSearch]: ["search-case-law", "navigation", "decision"],
+    // The reply to the first clearing is lost on purpose; the repeated one
+    // counts.
+    [tags.lawBrowse]: [
+      "record-history",
+      "navigation",
+      "search-history",
+      "remove-history-entry",
+      "clear-history",
+      "navigation",
+      "search-history",
+    ],
     [tags.agentConnect]: [
       "approve-oauth-consent",
       "navigation",
@@ -53,6 +74,18 @@ export const legalArea = {
     ],
   },
   writes: {
+    "record-history": {
+      pattern: /^POST \/v1\/search-history$/u,
+      domain: "search-history",
+    },
+    "remove-history-entry": {
+      pattern: /^DELETE \/v1\/search-history\/[^/]+$/u,
+      domain: "search-history",
+    },
+    "clear-history": {
+      pattern: /^DELETE \/v1\/search-history$/u,
+      domain: "search-history",
+    },
     "approve-oauth-consent": {
       pattern: /^POST \/api\/auth\/oauth2\/consent$/u,
       domain: null,
@@ -87,6 +120,7 @@ export const legalArea = {
     },
   },
   reads: {
+    "search-history": { pattern: /^GET \/v1\/search-history$/u },
     statute: {
       pattern: /^GET \/v1\/law\/statutes\/by-slug\/(?<statuteSlug>[^/]+)$/u,
     },
