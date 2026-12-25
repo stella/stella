@@ -68,6 +68,7 @@ import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-d
 import {
   courtPdfFailure,
   courtPdfOutcome,
+  unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
 import {
   parsePlUokikDocument,
@@ -1294,7 +1295,12 @@ export const plUokikRawPartsOf = (
 });
 
 export type PlUokikBuildResult =
-  | { type: "built"; decision: IngestionResult }
+  | {
+      type: "built";
+      decision: IngestionResult;
+      /** Why a file needs a person, where its pages do not settle its text. */
+      unsettled: string | undefined;
+    }
   /** No UNID and no column to fingerprint; nothing can store this row. */
   | { type: "unkeyable" }
   /** Listed, and stored on its view row alone. */
@@ -1424,7 +1430,7 @@ type DocumentRead =
   /** The files hold no text layer: a scan. */
   | { type: "no-text" }
   /** The reader failed on them. */
-  | { type: "failed" };
+  | { type: "failed"; unsettled: string | undefined };
 
 /**
  * The document the files hold, or why there is none. A failure is not the
@@ -1439,7 +1445,7 @@ const readDocument = async (
   }
   const read = await Result.tryPromise({
     try: async () => await parsePlUokikDocument(input),
-    catch: (thrown) => errorTag(courtPdfFailure(thrown)),
+    catch: courtPdfFailure,
   });
   if (Result.isOk(read)) {
     return read.value === null
@@ -1449,9 +1455,12 @@ const readDocument = async (
   logDocumentParseFailure({
     adapterKey: ADAPTER_KEYS.PL_UOKIK,
     caseNumber: input.caseNumber,
-    error: read.error,
+    error: errorTag(read.error),
   });
-  return { type: "failed" };
+  return {
+    type: "failed",
+    unsettled: unsettledCourtPdf(read.error),
+  };
 };
 
 /**
@@ -1850,7 +1859,11 @@ export const assemblePlUokikDecision = async ({
   });
   return listingOnly
     ? { type: "detail-unavailable", decision }
-    : { type: "built", decision };
+    : {
+        type: "built",
+        decision,
+        unsettled: read.type === "failed" ? read.unsettled : undefined,
+      };
 };
 
 // ── Court rulings on a decision's appeal ─────────────────
@@ -2174,6 +2187,13 @@ const plUokikReplayOutcome = (
 ): StoredRawReparseOutcome => {
   switch (built.type) {
     case "built":
+      return built.unsettled === undefined
+        ? { type: "parsed", result: built.decision }
+        : {
+            type: "rejected",
+            rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+            detail: built.unsettled,
+          };
     case "detail-unavailable":
       return { type: "parsed", result: built.decision };
     case "unkeyable":

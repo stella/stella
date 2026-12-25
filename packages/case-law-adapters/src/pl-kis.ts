@@ -26,6 +26,7 @@ import {
   SOURCE_TOTAL_PROBE_FAILURE,
   sourceTotalProbeFailed,
   sourceTotalRead,
+  STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -52,7 +53,10 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import type { ReadOutcome } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
-import { courtPdfFailure } from "@stll/case-law-parsers/court-pdf-text";
+import {
+  courtPdfFailure,
+  unsettledCourtPdf,
+} from "@stll/case-law-parsers/court-pdf-text";
 import {
   parsePlKisDocumentHtml,
   parsePlKisDocumentPdf,
@@ -1373,7 +1377,12 @@ export type AssemblePlKisOptions = {
 export type PlKisBuildResult =
   | { type: "built"; decision: IngestionResult }
   /** Listed, and stored without its document: gone, unreadable or unaddressable. */
-  | { type: "detail-unavailable"; decision: IngestionResult };
+  | {
+      type: "detail-unavailable";
+      decision: IngestionResult;
+      /** Why the PDF needs a person, where its pages do not settle its text. */
+      unsettled: string | undefined;
+    };
 
 const readDetailPart = (parts: SourceRawParts): PlKisDetail | undefined => {
   const text = parts[RAW_PART.DETAIL];
@@ -1514,11 +1523,14 @@ type DocumentRead =
   /** The service gives no document for the record. */
   | { type: "none" }
   /** The PDF is stored with the row, and its text was not read. */
-  | { type: "unreadable" };
+  | { type: "unreadable"; unsettled: string | undefined };
 
 /** Marks the row for a person: its file is stored and was not read. */
 const documentStatusOf = ({ type }: DocumentRead) =>
   type === "unreadable" ? { documentStatus: "unreadable" } : {};
+
+const unsettledOf = (read: DocumentRead) =>
+  read.type === "unreadable" ? read.unsettled : undefined;
 
 /** The document from its HTML field, or from the PDF where that is empty. */
 const readDocument = async (
@@ -1538,7 +1550,7 @@ const readDocument = async (
   }
   const read = await Result.tryPromise({
     try: async () => await parsePlKisDocumentPdf({ ...input, pdfBytes }),
-    catch: (thrown) => errorTag(courtPdfFailure(thrown)),
+    catch: courtPdfFailure,
   });
   if (Result.isOk(read)) {
     return { type: "read", output: read.value, from: "pdf" };
@@ -1546,9 +1558,12 @@ const readDocument = async (
   logDocumentParseFailure({
     adapterKey: ADAPTER_KEYS.PL_KIS,
     caseNumber: input.caseNumber,
-    error: read.error,
+    error: errorTag(read.error),
   });
-  return { type: "unreadable" };
+  return {
+    type: "unreadable",
+    unsettled: unsettledCourtPdf(read.error),
+  };
 };
 
 /**
@@ -1762,7 +1777,11 @@ export const assemblePlKisDecision = async ({
     PL_KIS_METADATA_URL_SCHEMA,
   );
   return listingOnly
-    ? { type: "detail-unavailable", decision }
+    ? {
+        type: "detail-unavailable",
+        decision,
+        unsettled: unsettledOf(documentRead),
+      }
     : { type: "built", decision };
 };
 
@@ -1935,7 +1954,13 @@ const reparsePlKisStoredRaw = async (
     rawParts: read.parts,
     ...(pdfBytes === null ? {} : { pdfBytes }),
   });
-  return { type: "parsed", result: built.decision };
+  return built.type === "detail-unavailable" && built.unsettled !== undefined
+    ? {
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+        detail: built.unsettled,
+      }
+    : { type: "parsed", result: built.decision };
 };
 
 /** What the envelope states, read from the stored parts themselves. */

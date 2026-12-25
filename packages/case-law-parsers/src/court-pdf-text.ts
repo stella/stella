@@ -326,6 +326,16 @@ export const courtPdfFailure = (thrown: unknown): unknown =>
     : thrown;
 
 /**
+ * Why a file that opened needs a person, or undefined for any other failure: a
+ * file that is no PDF holds no text that a reading could cut short.
+ */
+export const unsettledCourtPdf = (failure: unknown): string | undefined =>
+  failure instanceof UnreadableCourtPdfError &&
+  (failure.cause === "unsettled_text" || failure.cause === "over_work_limit")
+    ? failure.message
+    : undefined;
+
+/**
  * One court PDF's outcome: what `read` makes of it, or the refusal that sets
  * this file aside. Anything else thrown would fail every file alike and goes on.
  */

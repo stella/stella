@@ -1807,6 +1807,39 @@ describe("replaying a stored envelope", () => {
     });
   });
 
+  test("leaves a stored decision as it is when its file does not settle its text", async () => {
+    const entry = entryOf(await capturedEntries(), WITH_RULINGS);
+    const detailHtml = await pageOf(WITH_RULINGS);
+    const files = parsePlUokikDetail(detailHtml)?.fields.find(
+      ({ label }) => label === "Decyzja",
+    )?.files;
+    const covered = new PdfFixture();
+    const page = covered.addPage();
+    page.drawText("WYROK", { x: 72, y: 700, size: 24 });
+    page.drawRectangle({ x: 70, y: 707, width: 120, height: 20, gray: 1 });
+    const decision = decisionOf(
+      await buildFrom(
+        entry,
+        detailHtml,
+        (files ?? panic("no file")).map(({ name }) => ({
+          name,
+          status: PL_UOKIK_FILE_STATUS.READ,
+          bytes: covered.bytes(),
+          contentType: "application/pdf",
+        })),
+      ),
+    );
+    expect(decision.fulltext).toBeUndefined();
+    expect(decision.metadata["documentStatus"] === "unreadable").toBe(true);
+    testFetchState.set(asFetchMock(async () => panic("replay must not fetch")));
+    expect(
+      await plUokikAdapter.reparseStoredRaw?.(storedObjectsOf(decision).stored),
+    ).toMatchObject({
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+    });
+  });
+
   test("rebuilds the decision the crawl built from its row and page", async () => {
     const entry = entryOf(await capturedEntries(), FILELESS);
     const decision = decisionOf(await buildFrom(entry, await pageOf(FILELESS)));

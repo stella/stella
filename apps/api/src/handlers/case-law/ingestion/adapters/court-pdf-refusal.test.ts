@@ -1,8 +1,14 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { assemblePlKisDecision } from "@stll/case-law-adapters/pl-kis";
-import { assemblePlSnDecision } from "@stll/case-law-adapters/pl-sn";
+import {
+  assemblePlKisDecision,
+  plKisAdapter,
+} from "@stll/case-law-adapters/pl-kis";
+import {
+  assemblePlSnDecision,
+  plSnAdapter,
+} from "@stll/case-law-adapters/pl-sn";
 import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
@@ -51,6 +57,18 @@ const rejectPublisherReads = () => {
   );
 };
 
+const unsettledReplay = {
+  type: "rejected",
+  rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+  detail: REFUSAL,
+} as const;
+
+const readablePdf = () => {
+  const fixture = new PdfFixture();
+  fixture.addPage().drawText("Reasoning", { x: 72, y: 700, size: 12 });
+  return fixture.bytes();
+};
+
 /** The row as stored, its files beside the envelope. */
 const storedInput = (
   decision: IngestionResult,
@@ -89,8 +107,8 @@ const storedInput = (
 
 /**
  * What each source makes of a file whose pages do not settle its text. A new
- * decision is stored without a text and says so on its row; a stored one keeps
- * its text, because the replay is rejected or carries no document.
+ * decision is stored without a text and says so on its row; a stored one stays
+ * as it is, because the replay is rejected.
  */
 describe("a court PDF that needs a person", () => {
   test("cz-nss: the new row states the unread document, the replay is rejected", async () => {
@@ -114,7 +132,7 @@ describe("a court PDF that needs a person", () => {
     });
   });
 
-  test("cz-uohs: new row and replay state the failed file and carry no text", async () => {
+  test("cz-uohs: the new row states the failed file, the replay is rejected", async () => {
     const record =
       parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
       panic("Missing test record");
@@ -130,15 +148,47 @@ describe("a court PDF that needs a person", () => {
     expect(decision.metadata["documentExtraction"]).toMatchObject(failed);
 
     rejectPublisherReads();
-    const replay = await czUohsAdapter.reparseStoredRaw?.(
-      storedInput(decision),
-    );
-    if (replay?.type !== "parsed") {
-      return panic("Expected the record to replay");
-    }
-    expect(replay.result.fulltext).toBeUndefined();
-    expect(replay.result.metadata["documentExtraction"]).toMatchObject(failed);
+    expect(
+      await czUohsAdapter.reparseStoredRaw?.(storedInput(decision)),
+    ).toEqual(unsettledReplay);
   });
+
+  test.each([
+    { refused: 0, text: undefined },
+    { refused: 1, text: "Reasoning" },
+  ])(
+    "cz-uohs: no other file stands in for file $refused of two",
+    async ({ refused, text }) => {
+      const listed =
+        parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+        panic("Missing test record");
+      const file = listed.dokument.at(0) ?? panic("Missing test document");
+      const second = file.url.replace(/(?=\.[a-z]+$)/u, "-2");
+      const record = {
+        ...listed,
+        dokument: [file, { ...file, url: second }],
+      };
+      const refusedUrl = refused === 0 ? file.url : second;
+      testFetchState.set(
+        asFetchMock(async (input) => {
+          const url = input instanceof Request ? input.url : String(input);
+          return new Response(
+            url === refusedUrl ? unsettledPdf() : readablePdf(),
+          );
+        }),
+      );
+      const decision = (await buildCzUohsDecision(record)).unwrap();
+      expect(decision.fulltext).toBe(text);
+      expect(decision.metadata["documentExtraction"]).toMatchObject({
+        failures: [{ index: refused, type: "parse-failed" }],
+      });
+
+      rejectPublisherReads();
+      expect(
+        await czUohsAdapter.reparseStoredRaw?.(storedInput(decision)),
+      ).toEqual(unsettledReplay);
+    },
+  );
 
   test("sk-courts: the replay is rejected", async () => {
     const decision = await skCourtsFixture().buildDecision();
@@ -160,24 +210,31 @@ describe("a court PDF that needs a person", () => {
     expect(Result.isError(read) ? read.error : undefined).toBe("unreadable");
   });
 
-  test("pl-sn: the row is marked and carries no text", async () => {
+  test("pl-sn: the new row is marked, the replay is rejected", async () => {
     const item = { id: "TEST-1", sygnatura_sprawy: "I CSK 1/24" };
+    const raw = Buffer.from(unsettledPdf()).toString("base64");
     const built = await assemblePlSnDecision({
       item,
       detail: null,
       documentBytes: unsettledPdf(),
-      rawParts: { listing: JSON.stringify(item) },
+      rawParts: {
+        listing: JSON.stringify(item),
+        document: JSON.stringify({ data: [{ data: { raw } }] }),
+      },
     });
     if (built.type !== "built") {
-      return panic("Expected the record to build");
+      panic("Expected the record to build");
     }
     expect(built.decision.fulltext).toBeUndefined();
     expect(built.decision.metadata["documentStatus"] === "unreadable").toBe(
       true,
     );
+    expect(
+      await plSnAdapter.reparseStoredRaw?.(storedInput(built.decision)),
+    ).toEqual(unsettledReplay);
   });
 
-  test("pl-kis: the row is marked and carries no text", async () => {
+  test("pl-kis: the new row is marked, the replay is rejected", async () => {
     const row = {
       ID_INFORMACJI: "700050",
       KATEGORIA_INFORMACJI: ["Interpretacja indywidualna"],
@@ -192,5 +249,8 @@ describe("a court PDF that needs a person", () => {
     });
     expect(decision.fulltext).toBeUndefined();
     expect(decision.metadata["documentStatus"] === "unreadable").toBe(true);
+    expect(
+      await plKisAdapter.reparseStoredRaw?.(storedInput(decision)),
+    ).toEqual(unsettledReplay);
   });
 });
