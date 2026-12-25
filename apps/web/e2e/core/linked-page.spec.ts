@@ -96,6 +96,9 @@ test(
       expect(new URL(other.url()).hash).toBe("");
 
       // The link worked once: a second browser is asked to sign in.
+      browserErrors.expectCaptured(
+        /status of 403 \(Forbidden\).*\/mcp-handoff\/redeem/u,
+      );
       const second = await openBrowserOf({ api: null, browser, browserErrors });
       try {
         await second.page.goto(link, { waitUntil: "commit" });
@@ -112,6 +115,9 @@ test(
       const askedAgain = other.getByText(
         "Sign in again to continue with this action.",
         { exact: true },
+      );
+      browserErrors.expectCaptured(
+        /status of 403 \(Forbidden\).*\/agent\/identity\/confirm/u,
       );
       await other.goto("/agent-claim?user_code=BCDF-GHJK", {
         waitUntil: "commit",
@@ -145,6 +151,9 @@ test(
           .getByRole("button", { name: "Share", exact: true })
           .click(ready);
       };
+      browserErrors.expectCaptured(
+        /status of 403 \(Forbidden\).*\/chat\/threads\/[^/]+\/shares/u,
+      );
       await share();
       await expect(
         askedAgain,
