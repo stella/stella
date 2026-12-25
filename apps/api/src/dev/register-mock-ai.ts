@@ -214,6 +214,7 @@ async function* consultPartialFailureChunks({
 }
 
 const EMPTY_COMPLETION_DELAY_MS = 1500;
+const MODEL_UNAVAILABLE = "Selected model is temporarily unavailable.";
 const CITE_PASSAGE_FLUSH_CHUNKS = 30;
 const SIMPLE_DOCX_PASSAGE = "Stella E2E test document.";
 const INVENTED_PASSAGE = "The lessee pays a penalty of two monthly rents.";
@@ -264,7 +265,8 @@ async function* journeyReplyChunks({
       threadId,
       model,
       timestamp,
-      error: { message: "Selected model is temporarily unavailable." },
+      message: MODEL_UNAVAILABLE,
+      error: { message: MODEL_UNAVAILABLE },
     } satisfies AdapterYieldChunk;
     return true;
   }

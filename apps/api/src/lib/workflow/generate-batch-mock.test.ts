@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -56,11 +56,13 @@ test("the stand-in words the answer of the marked column alone", async () => {
   );
 
   expect(aiResults).toHaveLength(2);
-  const marked = aiResults.find(({ propertyId }) => propertyId === markedId);
-  expect(marked?.content).toEqual({
+  const marked =
+    aiResults.find(({ propertyId }) => propertyId === markedId) ??
+    panic("The marked column has no answer");
+  expect(marked.content).toEqual({
     type: "text",
     version: 1,
-    value: `Thirty days written notice required. Reading ${marked?.fieldId}.`,
+    value: `Thirty days written notice required. Reading ${marked.fieldId}.`,
   });
   expect(
     aiResults.find(({ propertyId }) => propertyId === otherId)?.content,

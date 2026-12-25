@@ -59,9 +59,10 @@ test(
     ]);
 
     // From the first answer: the copy ends there, the original keeps going.
+    const answered = turns[1] ?? panic("The chat has no first answer");
     const firstAnswer = page
       .getByRole("log")
-      .locator(`[data-chat-message-id="${turns[1]?.id}"]`);
+      .locator(`[data-chat-message-id="${answered.id}"]`);
     const chooseForAnswer = async (action: string) => {
       await firstAnswer.hover(ready);
       await firstAnswer.getByRole("button", { name: "Actions" }).click(ready);
@@ -191,13 +192,12 @@ test(
     // The owner shared neither chat: to a colleague they do not exist, and
     // what the colleague tries leaves nothing behind.
     const beforeAttempts = await readList();
-    const answerId = turns[1]?.id ?? panic("The chat has no first answer");
     const colleagueCopy = randomUUID();
     await expectUnknown({
       api: colleague.api,
       hidden: {
         chat: original.slice(original.lastIndexOf("/") + 1),
-        answer: answerId,
+        answer: answered.id,
       },
       missing: { chat: randomUUID(), answer: randomUUID() },
       status: 404,

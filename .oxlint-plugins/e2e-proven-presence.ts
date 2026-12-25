@@ -306,6 +306,7 @@ export default {
         return {
           CallExpression(node) {
             if (
+              isAstNode(node) &&
               isUnnamedRefusal(node) &&
               enforced(context, node, "e2e-named-refusal")
             ) {
@@ -327,6 +328,7 @@ export default {
         return {
           CallExpression(node) {
             if (
+              isAstNode(node) &&
               passesOnEmptyList(node) &&
               enforced(context, node, "e2e-nonempty-list")
             ) {
