@@ -308,6 +308,7 @@ export const sharepointLinkOptions = ({
       },
     }),
     {
+      // Not refreshed by organization: its settings only decide whether the link may be read.
       resources: [RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
     },
@@ -342,6 +343,9 @@ export const sharepointConflictsOptions = ({
         ).conflicts,
     }),
     {
+      // Not refreshed by organization: its settings only decide whether the conflicts may be read.
+      // Not refreshed by entity_version: a new or deleted version is announced for its document.
+      // Not refreshed by field: a version's file comes and goes with the version.
       resources: [RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
     },
@@ -381,7 +385,11 @@ export const sharepointMatterReadersOptions = ({
       scope: { type: "workspace", workspaceId },
       organizationReads: {
         organizationId,
-        resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
+        resources: [
+          RESOURCE_TYPE.ORGANIZATION,
+          RESOURCE_TYPE.USER,
+          RESOURCE_TYPE.WORKSPACE,
+        ],
       },
     },
   );

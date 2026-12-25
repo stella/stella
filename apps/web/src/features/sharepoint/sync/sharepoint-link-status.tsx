@@ -41,6 +41,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -341,7 +342,10 @@ const MemberKeeping = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const members = queryView(useQuery(workspaceMembersOptions(workspaceId)));
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const members = queryView(
+    useQuery(workspaceMembersOptions({ workspaceId, organizationId })),
+  );
   useQueryViewError(members, "SharepointLinkStatus:members");
   const name =
     members.type === "items"
