@@ -106,7 +106,13 @@ export const useChatSendGate = ({
     const place = await awaitPlace();
     return place.type === "open" ? place.runTarget : null;
   };
-  if (!needsCloudAnswer(runTarget)) {
+  // A place that could not be read is read again by the send itself, so only
+  // what bars the member everywhere is said before it.
+  const isCloudAsked =
+    runTarget === null
+      ? models?.state.type === "loading" || gate.memberBarred
+      : needsCloudAnswer(runTarget);
+  if (!isCloudAsked) {
     return {
       availability: "available",
       blockReason: undefined,

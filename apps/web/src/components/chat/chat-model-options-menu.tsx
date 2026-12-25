@@ -135,19 +135,23 @@ export type ChatRunOn =
        */
       startedInCloud: ChatCloudStart | null;
     }
+  /** Not read yet, or not readable: no place is shown, and one can be picked. */
+  | { type: "unread"; select: (target: ChatRunTarget) => void }
   | { type: "cloud_only" };
 
 export const CHAT_RUN_ON_CLOUD_ONLY = {
   type: "cloud_only",
 } as const satisfies ChatRunOn;
 
-/** The target a composer's next turn runs on. */
-export const chatRunOnTarget = (runOn: ChatRunOn): ChatRunTarget => {
+/** The target a composer's next turn runs on; `null` while it is not read. */
+export const chatRunOnTarget = (runOn: ChatRunOn): ChatRunTarget | null => {
   switch (runOn.type) {
     case "choice":
       return runOn.selected;
     case "cloud_only":
       return CHAT_CLOUD_RUN_TARGET;
+    case "unread":
+      return null;
     default:
       runOn satisfies never;
       return panic("Unknown Run on choice");

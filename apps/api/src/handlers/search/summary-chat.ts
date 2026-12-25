@@ -2,8 +2,8 @@ import { Result } from "better-result";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
-  CHAT_CLOUD_RUN_TARGET,
   CHAT_PLACE_CHOICE,
+  newChatStartTarget,
 } from "@stll/api-contract/chat-run-target";
 
 import {
@@ -51,24 +51,24 @@ export const createSearchSummaryChatEndpoint = ({
       const settings = yield* Result.await(
         Result.tryPromise(async () => await getOrgAISettings()),
       );
-      // The chat stores its place at once and keeps its send mode, and only
-      // stella's own models run an anonymized turn.
-      const runTarget =
-        body.sendMode === CHAT_SEND_MODE.anonymized
-          ? CHAT_CLOUD_RUN_TARGET
-          : (yield* Result.await(
-              readNewChatStart({
-                safeDb,
-                owner: {
-                  organizationId: session.activeOrganizationId,
-                  userId: user.id,
-                },
-                settings,
-                featureAccessSnapshot,
-                placeChoice: CHAT_PLACE_CHOICE.offered,
-                ...(placeDeps === undefined ? {} : { placeDeps }),
-              }),
-            )).runTarget;
+      const start = yield* Result.await(
+        readNewChatStart({
+          safeDb,
+          owner: {
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+          },
+          settings,
+          featureAccessSnapshot,
+          placeChoice: CHAT_PLACE_CHOICE.offered,
+          ...(placeDeps === undefined ? {} : { placeDeps }),
+        }),
+      );
+      // The chat stores its place at once and keeps its send mode.
+      const runTarget = newChatStartTarget({
+        anonymized: body.sendMode === CHAT_SEND_MODE.anonymized,
+        start: start.runTarget,
+      });
       const response = yield* Result.await(
         Result.tryPromise(
           async () =>

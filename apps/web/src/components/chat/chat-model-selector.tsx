@@ -14,7 +14,12 @@ import type {
 } from "@stll/api-contract/chat-run-target";
 import { modelSelectionLabel } from "@stll/chat/model-selector";
 import { BidiText } from "@stll/ui/bidi-text";
-import { CloudIcon, LaptopIcon, SplitIcon } from "@stll/ui/icons";
+import {
+  CircleHelpIcon,
+  CloudIcon,
+  LaptopIcon,
+  SplitIcon,
+} from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -107,12 +112,12 @@ export const ChatComposerChips = ({
       // Until the stored choice is read, neither chip can say what it is.
       return <ChatComposerChipsPending />;
     case "failed":
-      // Where turns run is known: a send names it. So is the model of the
-      // agent there; stella's own is the thread's to say.
+      // Where turns run is known once the member picked it, and with it the
+      // model of the agent there; stella's own is the thread's to say.
       return (
         <>
           <ComposerRunOnChip disabled={disabled} models={models} />
-          {chatRunOnTarget(models.runTarget).kind === "local" && (
+          {chatRunOnTarget(models.runTarget)?.kind === "local" && (
             <ChatModelSelector disabled={disabled} models={models} />
           )}
           <QueryViewFeedback
@@ -139,20 +144,24 @@ const ComposerRunOnChip = ({
   disabled,
   models,
 }: Required<ChatModelSelectorProps>) =>
-  models.runTarget.type === "choice" && (
+  models.runTarget.type !== "cloud_only" && (
     <ChatRunOnChip
       activeOrganizationId={models.activeOrganizationId}
       disabled={disabled}
       onSelect={models.runTarget.select}
-      selected={models.runTarget.selected}
-      startedInCloud={models.runTarget.startedInCloud}
+      selected={chatRunOnTarget(models.runTarget)}
+      startedInCloud={
+        models.runTarget.type === "choice"
+          ? models.runTarget.startedInCloud
+          : null
+      }
     />
   );
 
 type ChatRunOnChipProps = {
   activeOrganizationId: string;
   disabled: boolean;
-  selected: ChatRunTarget;
+  selected: ChatRunTarget | null;
   onSelect: (target: ChatRunTarget) => void;
   startedInCloud: ChatCloudStart | null;
 };
@@ -162,7 +171,8 @@ type ChatRunOnChipProps = {
  * folder's name when the chat works in one, and why the computer or folder
  * cannot take a turn now when it says so (offline, signed out, or stella
  * desktop opening). A new chat that started in the cloud although the
- * member last chose their computer says why in its name and tooltip. Its
+ * member last chose their computer says why in its name and tooltip. A place
+ * that could not be read (`null`) is said to be so, never guessed. Its
  * name for assistive technology says the place in full ("Runs on: Your
  * computer, Codex").
  */
@@ -189,11 +199,19 @@ const ChatRunOnChip = ({
   if (
     !readFailed &&
     readiness?.status !== "enabled" &&
-    selected.kind !== "local"
+    selected?.kind !== "local"
   ) {
     return null;
   }
   const view = (() => {
+    if (selected === null) {
+      const unread = t("chat.runOn.checkFailed");
+      return {
+        label: unread,
+        name: unread,
+        icon: <CircleHelpIcon aria-hidden="true" className="size-3.5" />,
+      };
+    }
     if (selected.kind !== "local") {
       const place = t("chat.runOn.cloud");
       return {
@@ -254,7 +272,10 @@ const ChatRunOnChip = ({
       icon: <LaptopIcon aria-hidden="true" className="size-3.5" />,
     };
   })();
-  const name = t("chat.runOn.chipLabel", { place: view.name });
+  const name =
+    selected === null
+      ? view.name
+      : t("chat.runOn.chipLabel", { place: view.name });
 
   return (
     <Menu
@@ -309,7 +330,7 @@ export const ChatModelSelector = ({
 }: ChatModelSelectorProps) => {
   const anonymized = useChatAnonymized(models.threadRef);
   const selectedTarget = chatRunOnTarget(models.runTarget);
-  const approval = selectedTarget.kind === "local" && (
+  const approval = selectedTarget?.kind === "local" && (
     <LocalFolderApproval
       activeOrganizationId={models.activeOrganizationId}
       target={selectedTarget}
@@ -350,7 +371,7 @@ const ModelChip = ({
   const selectedTarget = chatRunOnTarget(models.runTarget);
   const localTrigger = useLocalModelTrigger(
     models.activeOrganizationId,
-    selectedTarget.kind === "local" ? selectedTarget : null,
+    selectedTarget?.kind === "local" ? selectedTarget : null,
   );
   // stella's models are read only for a thread that runs on them.
   const cloudTrigger = useCloudModelTrigger(

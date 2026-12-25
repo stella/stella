@@ -34,6 +34,7 @@ import { useLatestCallback } from "@stll/ui/effects";
 
 import {
   CHAT_RUN_ON_CLOUD_ONLY,
+  type ChatRunOn,
   type ComposerModelsMenuProps,
   type StoredChoiceState,
 } from "@/components/chat/chat-model-options-menu";
@@ -116,8 +117,8 @@ type UseChatComposerModelsOptions = {
 export type ChatComposerModels = {
   /** The model menu's props, Run on included. */
   models: ComposerModelsMenuProps;
-  /** Where the next turn runs, as the menu shows it. */
-  runTarget: ChatRunTarget;
+  /** Where the next turn runs, as the menu shows it; `null` while unread. */
+  runTarget: ChatRunTarget | null;
   /**
    * Where the next turn of the chat shown now runs, for a runtime that goes on
    * with the chat its page shows. A send that waited carries what
@@ -133,7 +134,8 @@ export type ChatComposerModels = {
    * first read says where it starts (bounded) and every choice made in it is
    * stored. `isAvailable` says whether a turn can run there; it is asked again
    * when the member picks another place meanwhile. `null` holds the message
-   * back, and why was shown.
+   * back, and why was shown. After a failed first read the message only reads
+   * it again: the member sees the place before anything goes there.
    */
   awaitRunTarget: (
     isAvailable: (target: ChatRunTarget) => Promise<boolean>,
@@ -329,6 +331,21 @@ const targetOf = (
 ): ChatRunTarget =>
   owner.desired()?.runTarget ?? storedTargetOf(options, stored);
 
+/** Whether that place is known, rather than the cloud standing in for it. */
+const isPlaceRead = ({
+  desired,
+  start,
+  stored,
+}: {
+  desired: ComposerChoice | null;
+  start: ThreadStart;
+  stored: StoredChatModels | undefined;
+}): boolean =>
+  desired !== null ||
+  stored !== undefined ||
+  start.type === "decided" ||
+  start.type === "picked";
+
 type StoredChoiceShownOptions = {
   queryClient: QueryClient;
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
@@ -432,7 +449,10 @@ type ChatSendWaitOptions = {
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
   threadRef: ChatThreadRef;
   runOn: ComposerRunOn;
-  /** Says that the start could not be read; `null` when it took too long. */
+  /**
+   * Says that the start was not read when the message was sent, a read since
+   * included; `null` when it took too long.
+   */
   startUnread: (read: Result<void, UnhandledException> | null) => void;
   thread: ThreadChoice;
 };
@@ -473,8 +493,13 @@ const chatSendWait = ({
   };
   const isStartKnown = () =>
     runOn === "cloud_only" ||
-    thread.start.type !== "undecided" ||
-    queryClient.getQueryData(queryKey) !== undefined;
+    isPlaceRead({
+      desired: owner.desired(),
+      start: thread.start,
+      stored: queryClient.getQueryData(queryKey),
+    });
+  const isStartUnreadable = () =>
+    !isStartKnown() && queryClient.getQueryState(queryKey)?.status === "error";
   const readStart = async (): Promise<boolean> => {
     const waited = await withinStartWait(
       Result.tryPromise(async () => {
@@ -504,8 +529,16 @@ const chatSendWait = ({
   const awaitRunTarget: ChatComposerModels["awaitRunTarget"] = async (
     isAvailable,
   ) => {
+    const isUnreadableShown = isStartUnreadable();
     const settle = async (): Promise<ChatRunTarget | null> => {
-      if (!(await awaitStart()) || Result.isError(await owner.settled())) {
+      if (!(await awaitStart())) {
+        return null;
+      }
+      if (isUnreadableShown) {
+        startUnread(Result.ok());
+        return null;
+      }
+      if (Result.isError(await owner.settled())) {
         return null;
       }
       const target = readRunTarget();
@@ -520,7 +553,13 @@ const chatSendWait = ({
     const release = holdQuery(queryClient, queryKey);
     return await settle().finally(release);
   };
-  return { awaitRunTarget, awaitStart, isStartKnown, readRunTarget };
+  return {
+    awaitRunTarget,
+    awaitStart,
+    isStartKnown,
+    isStartUnreadable,
+    readRunTarget,
+  };
 };
 
 const storedChoiceState = (view: StoredChatModelsView): StoredChoiceState => {
@@ -606,15 +645,18 @@ export const useChatComposerModels = ({
     (stored === undefined
       ? undefined
       : choiceOf(stored, { start: thread.start, anonymized }));
-  // Before the first read the row lays out for the cloud with its menus and
-  // model chip pending, and a send waits for that read (`awaitRunTarget`).
+  // Before the first read the row shows no place, with its menus and model
+  // chip pending, and a send waits for that read (`awaitRunTarget`).
   const choiceTarget = useEffectiveRunTarget(
     activeOrganizationId,
     runOn === "choice"
       ? targetOf({ owner, start: thread.start, anonymized }, stored)
       : undefined,
   );
-  const runTarget = runOn === "choice" ? choiceTarget : CHAT_CLOUD_RUN_TARGET;
+  const placeOfChoice = isPlaceRead({ desired, start: thread.start, stored })
+    ? choiceTarget
+    : null;
+  const runTarget = runOn === "choice" ? placeOfChoice : CHAT_CLOUD_RUN_TARGET;
   const sendWait = chatSendWait({
     activeOrganizationId,
     queryClient,
@@ -666,6 +708,10 @@ export const useChatComposerModels = ({
       open();
       return;
     }
+    // The message is held until the member sees the place.
+    if (sendWait.isStartUnreadable()) {
+      return;
+    }
     // Asked before the message's own wait, so it opens ahead of the request.
     detached(
       (async () => {
@@ -690,6 +736,36 @@ export const useChatComposerModels = ({
       renderStart();
     }
   };
+  const select = (target: ChatRunTarget) => {
+    const update = lastRunOnUpdateOf({
+      shown: sendWait.isStartKnown() ? getRunTarget() : null,
+      picked: target,
+    });
+    if (update !== null) {
+      detached(rememberLastRunOn(update), "chat-composer.remember-run-on");
+      // A draft read before this pick, and shown by no composer
+      // now, starts from it when it is opened again.
+      removeUnshownDraftStarts(queryClient, activeOrganizationId);
+    }
+    // Picking the member's computer while none is connected
+    // opens stella desktop now, so it is ready by the send.
+    openDesktopIfOffline({ type: "pick" }, target);
+    pick({ runTarget: target });
+  };
+  const runOnShown = (): ChatRunOn => {
+    if (runTarget === null) {
+      return { type: "unread", select };
+    }
+    return runOn === "choice"
+      ? {
+          type: "choice",
+          selected: runTarget,
+          // Said only while the chat shows its start, not a pick.
+          startedInCloud: desired === null ? cloudStart : null,
+          select,
+        }
+      : CHAT_RUN_ON_CLOUD_ONLY;
+  };
   return {
     models: {
       activeOrganizationId,
@@ -700,34 +776,7 @@ export const useChatComposerModels = ({
       selectModel: ({ model, reasoningEffort }) => {
         pick({ model, reasoningEffort });
       },
-      runTarget:
-        runOn === "choice"
-          ? {
-              type: "choice",
-              selected: runTarget,
-              // Said only while the chat shows its start, not a pick.
-              startedInCloud: desired === null ? cloudStart : null,
-              select: (target) => {
-                const update = lastRunOnUpdateOf({
-                  shown: getRunTarget(),
-                  picked: target,
-                });
-                if (update !== null) {
-                  detached(
-                    rememberLastRunOn(update),
-                    "chat-composer.remember-run-on",
-                  );
-                  // A draft read before this pick, and shown by no composer
-                  // now, starts from it when it is opened again.
-                  removeUnshownDraftStarts(queryClient, activeOrganizationId);
-                }
-                // Picking the member's computer while none is connected
-                // opens stella desktop now, so it is ready by the send.
-                openDesktopIfOffline({ type: "pick" }, target);
-                pick({ runTarget: target });
-              },
-            }
-          : CHAT_RUN_ON_CLOUD_ONLY,
+      runTarget: runOnShown(),
     },
     runTarget,
     getRunTarget,

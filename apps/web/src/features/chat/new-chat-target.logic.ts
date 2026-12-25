@@ -1,9 +1,8 @@
 import {
-  CHAT_CLOUD_RUN_TARGET,
-  CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
   type ChatRunTarget,
   type ChatRunTargetSource,
+  newChatStartTarget,
 } from "@stll/api-contract/chat-run-target";
 
 type NewChatRunTargetOptions = {
@@ -14,9 +13,8 @@ type NewChatRunTargetOptions = {
 
 /**
  * Where the server starts a chat that stores no place of its own, or `null`
- * for one that does. Anonymization belongs to the page, and stella anonymizes
- * only the turns its own models run: an anonymized chat takes a computer only
- * where its member chose one.
+ * for one that does. Anonymization belongs to the page, which the server's
+ * read does not know.
  */
 export const newChatRunTarget = ({
   runTarget,
@@ -30,9 +28,5 @@ export const newChatRunTarget = ({
   ) {
     return null;
   }
-  return anonymized &&
-    runTargetSource === CHAT_RUN_TARGET_SOURCE.available &&
-    runTarget.kind === CHAT_RUN_TARGET_KIND.local
-    ? CHAT_CLOUD_RUN_TARGET
-    : runTarget;
+  return newChatStartTarget({ anonymized, start: runTarget });
 };

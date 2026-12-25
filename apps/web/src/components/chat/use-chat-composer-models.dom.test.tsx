@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import {
+  CHAT_RUN_TARGET_SOURCE,
   type ChatLastRunOn,
   type ChatLocalRunReadiness,
   type ChatLocalRunTarget,
@@ -450,11 +451,49 @@ test("a send before the first read waits for it, and goes where it says", async 
   }
 });
 
-test("a send whose chat's start cannot be read is held back", async () => {
-  serve();
+test("a send whose chat's start could not be read is held until its place is shown", async () => {
+  for (const start of [CODEX, IN_CLOUD]) {
+    serve({ computers: codexReady });
+    const { queryKey, result, unmount } = renderComposer(
+      Promise.reject(new Error("Not read")),
+    );
+    await waitFor(() =>
+      expect(result.current.models.state.type).toBe("failed"),
+    );
+    expect(result.current.runTarget).toBeNull();
+    expect(result.current.models.runTarget.type).toBe("unread");
+    expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+    await waitFor(() =>
+      expect(result.current.models.state.type).toBe("failed"),
+    );
+
+    // The send that reads it says where; only the next one goes there.
+    storedReads.set(queryKey[2], Promise.resolve(startsOn(start)));
+    expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+    await waitFor(() => expect(result.current.runTarget).toEqual(start));
+    expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(start);
+    unmount();
+  }
+});
+
+test("the cloud picked where no place could be read is the member's choice of it", async () => {
+  const server = serve({ computers: codexReady });
   const { result } = renderComposer(Promise.reject(new Error("Not read")));
   await waitFor(() => expect(result.current.models.state.type).toBe("failed"));
-  expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+  const runOn = result.current.models.runTarget;
+  if (runOn.type !== "unread") {
+    throw new Error("The composer shows a place nobody read");
+  }
+  act(() => {
+    runOn.select(IN_CLOUD);
+  });
+  expect(result.current.runTarget).toEqual(IN_CLOUD);
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(IN_CLOUD);
+  await waitFor(() =>
+    expect(server.choices).toEqual([
+      { lastRunOn: { kind: "cloud" }, origin: "picked" },
+    ]),
+  );
 });
 
 test("a place picked while a send asks whether its turn can run there is asked about too, and carried", async () => {
@@ -533,21 +572,21 @@ test("a new chat with no choice made before starts on the computer the server fo
   expect(server.patches).toEqual([]);
 });
 
-test("an anonymized new chat takes the computer only where the member chose one", async () => {
+test("an anonymized new chat never starts on a computer, which would refuse it", async () => {
   serve();
   setChatAnonymized(threadRef, true);
-  const available = renderNewChat(startsOn(CODEX, "available"));
-  await waitFor(() =>
-    expect(available.result.current.models.state).toEqual({ type: "ready" }),
-  );
-  expect(available.result.current.runTarget).toEqual(IN_CLOUD);
-  expect(available.result.current.getRunTarget()).toEqual(IN_CLOUD);
-
-  const chosen = renderNewChat(startsOn(CODEX, "last_choice"));
-  await waitFor(() =>
-    expect(chosen.result.current.models.state).toEqual({ type: "ready" }),
-  );
-  expect(chosen.result.current.runTarget).toEqual(CODEX);
+  for (const source of [
+    CHAT_RUN_TARGET_SOURCE.available,
+    CHAT_RUN_TARGET_SOURCE.lastChoice,
+  ]) {
+    const { result, unmount } = renderNewChat(startsOn(CODEX, source));
+    await waitFor(() =>
+      expect(result.current.models.state).toEqual({ type: "ready" }),
+    );
+    expect(result.current.runTarget).toEqual(IN_CLOUD);
+    expect(result.current.getRunTarget()).toEqual(IN_CLOUD);
+    unmount();
+  }
 });
 
 test("a chat that has started runs where it stores, not where it started", async () => {
@@ -800,18 +839,26 @@ for (const [name, { read, state }] of Object.entries(STORED_READS)) {
   for (const [computer, computers] of Object.entries(COMPUTERS)) {
     test(`a send runs where the composer says: ${name}, computer ${computer}`, async () => {
       serve(computers === undefined ? {} : { computers });
-      const targets: { shown: ChatRunTarget; sent: ChatRunTarget }[] = [];
+      const targets: {
+        shown: ChatRunTarget | null;
+        sent: ChatRunTarget;
+        isRead: boolean;
+      }[] = [];
       const { result } = renderComposer(read(), {
-        onRender: ({ runTarget, getRunTarget }) => {
-          targets.push({ shown: runTarget, sent: getRunTarget() });
+        onRender: ({ models, runTarget, getRunTarget }) => {
+          targets.push({
+            shown: runTarget,
+            sent: getRunTarget(),
+            isRead: models.state.type === "ready",
+          });
         },
       });
       await waitFor(() => expect(result.current.models.state.type).toBe(state));
       expect(targets.length).toBeGreaterThan(0);
-      for (const { shown, sent } of targets) {
-        expect(sent).toEqual(shown);
+      for (const { isRead, shown, sent } of targets) {
+        // No place is shown before it is read, and a send waits until then.
+        expect(shown).toEqual(isRead ? sent : null);
       }
-      expect(result.current.getRunTarget()).toEqual(result.current.runTarget);
     });
   }
 }
@@ -823,8 +870,8 @@ test("where turns run can be picked after the stored choice could not be read, a
   );
   await waitFor(() => expect(result.current.models.state.type).toBe("failed"));
   const runOn = result.current.models.runTarget;
-  if (runOn.type !== "choice") {
-    throw new Error("The composer offers no Run on choice");
+  if (runOn.type !== "unread") {
+    throw new Error("The composer shows a place nobody read");
   }
 
   act(() => {

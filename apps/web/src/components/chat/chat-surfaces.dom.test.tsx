@@ -648,7 +648,6 @@ const CODEX = {
   reasoningEffort: null,
 } as const satisfies ChatLocalRunTarget;
 
-/** The member's computer, not connected now: its last report names Codex. */
 const QUESTION = "Which leases end in May?";
 const NEXT_QUESTION = "And which in June?";
 

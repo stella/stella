@@ -794,7 +794,7 @@ test.each([
   },
 );
 
-test("a message whose chat's start cannot be read stays in the composer, and goes once it can", async () => {
+test("a message whose chat's start could not be read stays in the composer until the chat shows where it runs", async () => {
   let outcome: "read" | "failed" = "failed";
   const server = serve({
     start: CODEX,
@@ -824,12 +824,34 @@ test("a message whose chat's start cannot be read stays in the composer, and goe
   expect(server.sends).toEqual([]);
   expect(ui.getByRole("textbox").textContent).toContain("Run the tests");
 
+  // No place is claimed, least of all the cloud.
+  expect(
+    await ui.findByRole("button", { name: messages.chat.runOn.checkFailed }),
+  ).toBeTruthy();
+  expect(ui.queryByRole("button", { name: CLOUD_LABEL })).toBeNull();
+
+  // The send that reads the place shows it, and does not go there yet.
   outcome = "read";
-  await testing.act(async () => {
-    testing.fireEvent.click(
-      ui.getByRole("button", { name: messages.chat.sendPrompt }),
-    );
-  });
+  const sendAgain = async () => {
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+    });
+  };
+  await sendAgain();
+  expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+  await testing.waitFor(() =>
+    expect(
+      isDisabledControl(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      ),
+    ).toBe(false),
+  );
+  expect(server.sends).toEqual([]);
+  expect(ui.getByRole("textbox").textContent).toContain("Run the tests");
+
+  await sendAgain();
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   expect(server.sends.at(0)).toMatchObject({
     forwardedProps: { runTarget: CODEX },

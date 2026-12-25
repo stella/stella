@@ -14,6 +14,7 @@ import {
   type LocalRunTargetState,
 } from "@stll/api-contract/chat-local-run-state";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_KIND,
   type ChatLocalRunHarness,
   type ChatRunTarget,
@@ -423,7 +424,8 @@ type ChatRunTargetMenuProps = {
   activeOrganizationId: string;
   /** Reads the member's computers only while the menu is open. */
   enabled: boolean;
-  selected: ChatRunTarget;
+  /** `null` while the place is not read: none is marked as chosen. */
+  selected: ChatRunTarget | null;
   onSelect: (target: ChatRunTarget) => void;
   /** Why a new chat started in the cloud, said first; `null` otherwise. */
   startedInCloud: ChatCloudStart | null;
@@ -439,11 +441,13 @@ type ChatRunTargetMenuProps = {
 export const ChatRunTargetMenu = ({
   activeOrganizationId,
   enabled,
-  selected,
+  selected: chosen,
   onSelect,
   startedInCloud,
 }: ChatRunTargetMenuProps) => {
   const t = useTranslations();
+  // What a pick starts from, not where the chat runs, while that is unread.
+  const selected = chosen ?? CHAT_CLOUD_RUN_TARGET;
   const hint = useHarnessHint();
   const cloudStartLabel = useCloudStartLabel();
   const runnersView = queryView(
@@ -461,12 +465,13 @@ export const ChatRunTargetMenu = ({
   const listed = chatLocalHarnessOptionsFor(readiness, selected);
   const options = listed ?? NO_HARNESS_OPTIONS;
   const choose = (target: ChatRunTarget) => {
-    if (!sameRunTarget(target, selected)) {
+    if (chosen === null || !sameRunTarget(target, chosen)) {
       onSelect(target);
     }
   };
   const maxApprovals = localRunMaxApprovals(readiness);
-  const permissions = permissionView(selected, options, maxApprovals);
+  const permissions =
+    chosen === null ? null : permissionView(chosen, options, maxApprovals);
   const permissionKeys =
     selected.kind === CHAT_RUN_TARGET_KIND.cloud
       ? CLOUD_PERMISSION_KEYS
@@ -505,11 +510,7 @@ export const ChatRunTargetMenu = ({
           <MenuSeparator />
         </>
       )}
-      <MenuRadioGroup
-        value={
-          onComputer ? CHAT_RUN_TARGET_KIND.local : CHAT_RUN_TARGET_KIND.cloud
-        }
-      >
+      <MenuRadioGroup value={chosen?.kind ?? null}>
         {/* The label names its group, so it lives inside it. */}
         <MenuGroupLabel>{t("chat.runOn.where")}</MenuGroupLabel>
         <div className={cn(SEGMENTS_CLASS_NAME, "grid-cols-2")}>
@@ -534,11 +535,13 @@ export const ChatRunTargetMenu = ({
             {t("chat.runOn.yourComputer")}
           </MenuRadioItem>
         </div>
-        <p className="text-muted-foreground text-2xs px-2 pt-1.5 pb-1 text-pretty">
-          {onComputer
-            ? t("chat.runOn.yourComputerDescription")
-            : t("chat.runOn.cloudDescription")}
-        </p>
+        {chosen !== null && (
+          <p className="text-muted-foreground text-2xs px-2 pt-1.5 pb-1 text-pretty">
+            {onComputer
+              ? t("chat.runOn.yourComputerDescription")
+              : t("chat.runOn.cloudDescription")}
+          </p>
+        )}
       </MenuRadioGroup>
       {permissions?.type === "fixed" && (
         <>
@@ -567,7 +570,9 @@ export const ChatRunTargetMenu = ({
       {(options.length > 0 || runnersView.type === "error") && (
         <>
           <MenuSeparator />
-          <MenuRadioGroup value={runOnPlaceValue(selected)}>
+          <MenuRadioGroup
+            value={chosen === null ? null : runOnPlaceValue(chosen)}
+          >
             <MenuGroupLabel>{t("chat.runOn.agent")}</MenuGroupLabel>
             {runnersView.type === "error" && (
               <ReadinessRetry retry={runnersView.retry} />

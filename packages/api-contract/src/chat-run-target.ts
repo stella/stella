@@ -377,6 +377,22 @@ export const CHAT_CLOUD_RUN_TARGET = {
   approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
 } as const satisfies ChatRunTarget;
 
+/**
+ * Where a new chat starts whose member's other chats would start at `start`.
+ * Only stella's own models run an anonymized turn, so an anonymized chat never
+ * starts on a computer, which would refuse its first message.
+ */
+export const newChatStartTarget = ({
+  anonymized,
+  start,
+}: {
+  anonymized: boolean;
+  start: ChatRunTarget;
+}): ChatRunTarget =>
+  anonymized && start.kind === CHAT_RUN_TARGET_KIND.local
+    ? CHAT_CLOUD_RUN_TARGET
+    : start;
+
 /** A turn on stella's own models at the permission level `approvals`. */
 export const chatCloudRunTarget = (
   approvals: DesktopRunnerApprovalMode,

@@ -100,7 +100,8 @@ const AZURE_DEPLOYMENT = {
 } as const;
 
 const renderChips = (
-  initial: ChatRunTarget,
+  /** `null`: where the chat runs is not read. */
+  initial: ChatRunTarget | null,
   /** `unreadable`: reading the member's computers fails. */
   readiness: LocalRunnersResponse | "unreadable" = READINESS,
   cloudOptions: readonly (typeof CLOUD_MODEL | typeof AZURE_DEPLOYMENT)[] = [
@@ -141,6 +142,10 @@ const renderChips = (
   /** The composer's owner, reduced to holding the newest pick. */
   const Composer = () => {
     const [target, setTarget] = useState(initial);
+    const select = (next: ChatRunTarget) => {
+      chosen.push(next);
+      setTarget(next);
+    };
     return (
       <ChatComposerChips
         disabled={disabled}
@@ -154,15 +159,15 @@ const renderChips = (
           selectedModel: null,
           selectedReasoningEffort: null,
           selectModel: () => undefined,
-          runTarget: {
-            type: "choice",
-            selected: target,
-            startedInCloud: null,
-            select: (next) => {
-              chosen.push(next);
-              setTarget(next);
-            },
-          },
+          runTarget:
+            target === null
+              ? { type: "unread", select }
+              : {
+                  type: "choice",
+                  selected: target,
+                  startedInCloud: null,
+                  select,
+                },
         }}
       />
     );
@@ -498,17 +503,12 @@ test("a chat on the computer whose read failed says so on both chips, claiming n
 
 test("a choice that could not be read says so with a retry, and where turns run can still be picked", async () => {
   const retry = mock(async () => await Promise.reject(new Error("Not read")));
-  const { chosen } = renderChips(
-    { kind: "cloud", approvals: "ask" },
-    READINESS,
-    [CLOUD_MODEL],
-    {
-      state: {
-        type: "failed",
-        view: { type: "error", error: new Error("Not read"), retry },
-      },
+  const { chosen } = renderChips(null, READINESS, [CLOUD_MODEL], {
+    state: {
+      type: "failed",
+      view: { type: "error", error: new Error("Not read"), retry },
     },
-  );
+  });
   // The model stella would answer with is the thread's to say, and unread.
   expect(screen.queryByText(messages.chat.modelSelector.autoLabel)).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain(
@@ -521,7 +521,12 @@ test("a choice that could not be read says so with a retry, and where turns run 
   });
   expect(retry).toHaveBeenCalledTimes(1);
 
-  const menu = await openMenu(CLOUD_PLACE);
+  // No place is claimed: the chip says so, and its menu marks none.
+  expect(screen.queryByRole("button", { name: CLOUD_PLACE })).toBeNull();
+  const menu = await openMenu(messages.chat.runOn.checkFailed);
+  for (const place of within(menu).getAllByRole("menuitemradio")) {
+    expect(place.getAttribute("aria-checked")).toBe("false");
+  }
   await choose(menu, "Codex");
   expect(chosen).toEqual([LOCAL_TARGET]);
   // The agent's own model is known from the pick; the thread stays unread.

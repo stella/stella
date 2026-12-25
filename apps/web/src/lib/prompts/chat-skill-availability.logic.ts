@@ -40,8 +40,11 @@ export type ComposerSkillChatContext = {
   editApplyMode?: ChatEditApplyMode | undefined;
   /** Sets the open document's edits to manual review, where it can. */
   onReviewEdits?: (() => void) | undefined;
-  /** Where the next send runs; a turn on the member's computer has no browser. */
-  runTarget: ChatRunTarget;
+  /**
+   * Where the next send runs, or `null` while that is unread; a turn on the
+   * member's computer has no browser.
+   */
+  runTarget: ChatRunTarget | null;
   threadRef: ChatThreadRef;
   /** The thread's web search, or `null` while the thread is loading. */
   webSearch: { available: boolean; enabled: boolean } | null;
@@ -98,7 +101,7 @@ export type ChatSkillAvailabilityQuery = {
 
 /**
  * The query for `chat`, with the send mode and extension read live; `null`
- * while the chat is not known yet (its web search still loading), so the
+ * while the chat is not known yet (its web search or place unread), so the
  * menu offers no skill it has not been told the chat can run.
  */
 export const chatSkillAvailabilityQuery = ({
@@ -110,7 +113,7 @@ export const chatSkillAvailabilityQuery = ({
   browserExtension: boolean;
   chat: ComposerSkillChatContext;
 }): ChatSkillAvailabilityQuery | null => {
-  if (chat.webSearch === null) {
+  if (chat.webSearch === null || chat.runTarget === null) {
     return null;
   }
   const { contextMatterIds = [], document, threadRef } = chat;
@@ -296,8 +299,12 @@ export const chatCanUseBrowser = ({
   runTarget,
 }: {
   extensionStatus: BrowserExtensionStatus;
-  runTarget: ChatRunTarget;
+  /** `null` while the chat's place is unread. */
+  runTarget: ChatRunTarget | null;
 }): boolean => {
+  if (runTarget === null) {
+    return false;
+  }
   switch (runTarget.kind) {
     case "local":
       return false;
