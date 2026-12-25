@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -198,6 +199,36 @@ test("a failed AI call keeps offering a retry", async () => {
       (button) => button.textContent === messages.common.retry,
     ),
   ).toBe(true);
+});
+
+test("a computer that cannot be reached is named, not the AI settings", async () => {
+  serveSuggestions(() =>
+    Response.json(
+      {
+        code: AI_FAILURE_CODES.local_runner_not_reached,
+        message: "not reached",
+      },
+      { status: 409 },
+    ),
+  );
+  mountDialog();
+  const generate = await waitFor(() => {
+    const button = generateButton();
+    expect(button).toBeDefined();
+    return button;
+  });
+  if (!generate) {
+    throw new Error("Expected the generate button");
+  }
+  fireEvent.click(generate);
+  await waitFor(() => {
+    expect(document.body.textContent).toContain(
+      messages.chat.localRun.errorNotReached,
+    );
+  });
+  expect(document.body.textContent).not.toContain(
+    messages.workspaces.importOrganizer.aiUnavailable,
+  );
 });
 
 test("reopening the dialog while an apply is running cannot start a second one", async () => {
