@@ -759,6 +759,14 @@ describe("an organization's two-factor requirement", () => {
     expect(await readLiveSessionTwoFactorAccess(lookup)).toEqual({
       status: ssoCovered,
     });
+    // The same person's email sign-in is not covered.
+    const byEmail = { ...lookup, sessionId: emailSessionId };
+    for (const access of [
+      await readLiveSessionTwoFactorAccess(byEmail),
+      await readGrantTwoFactorAccess(byEmail),
+    ]) {
+      expect(access).toEqual({ status: setupRequired });
+    }
     await testDb
       .update(session)
       .set({ expiresAt: sql`now() - interval '1 minute'` })
