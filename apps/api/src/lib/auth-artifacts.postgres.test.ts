@@ -17,6 +17,7 @@ import {
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
+  owedWork,
   pdfSigningSessions,
   properties,
   sharepointConnections,
@@ -54,6 +55,8 @@ const tables = [
   desktopRunners,
   // The signing sessions a legal hold retains stay.
   legalHolds,
+  // A removed connection leaves its tokens for revocation.
+  owedWork,
   workspaces,
   workspaceMembers,
   member,
@@ -68,6 +71,7 @@ const snapshot = async (tx: Transaction) => ({
     .select()
     .from(bufferObjectCleanupIntents)
     .orderBy(bufferObjectCleanupIntents.id),
+  revocations: await tx.select().from(owedWork).orderBy(owedWork.sourceId),
   mcpConnections: await tx
     .select()
     .from(mcpUserConnections)
@@ -249,6 +253,8 @@ if (!databaseUrl || !enabled) {
                 userId: scope.userId,
                 connectorId,
                 status: "connected",
+                accessTokenEncrypted: Buffer.from([1]),
+                accessTokenIv: Buffer.from([2]),
               });
               await tx.insert(mcpOAuthState).values({
                 state: Bun.randomUUIDv7(),
@@ -427,6 +433,27 @@ if (!databaseUrl || !enabled) {
                 row.organizationId !== organizationId || row.userId !== userId,
             ),
           );
+          expect(before.revocations).toEqual([]);
+          expect(after.revocations).toEqual(
+            before.mcpConnections
+              .filter(
+                (row) =>
+                  row.organizationId === organizationId &&
+                  row.userId === userId,
+              )
+              .map((row) =>
+                expect.objectContaining({
+                  kind: "mcp_token_revocation",
+                  sourceId: row.id,
+                  organizationId,
+                  payload: expect.objectContaining({
+                    userId,
+                    keepUntil: expect.any(String),
+                  }),
+                }),
+              ),
+          );
+          expect(after.revocations).toHaveLength(1);
           expect(after.mcpStates).toEqual(
             before.mcpStates.filter(
               (row) =>

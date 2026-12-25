@@ -250,13 +250,6 @@
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
   },
   {
-    "id": "apps/api/src/lib/auth-artifacts.ts::mcpUserConnection",
-    "writes": {
-      "delete:mcpUserConnections": 1
-    },
-    "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
-  },
-  {
     "id": "apps/api/src/lib/auth-artifacts.ts::oauthAccessToken",
     "writes": {
       "delete:oauthAccessToken": 1

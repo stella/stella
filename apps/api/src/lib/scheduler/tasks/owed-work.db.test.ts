@@ -45,12 +45,10 @@ import {
   oweWork,
   runOwedWork,
 } from "@/api/lib/idempotency/owed-work";
+import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
 import type { DeletedMcpConnectionCredentials } from "@/api/lib/mcp-upstream/connections";
 import type { McpTokenRevocationOutcome } from "@/api/lib/mcp-upstream/revocation";
-import {
-  createTokenRevocationWork,
-  removeDeletedAccountConnections,
-} from "@/api/lib/mcp-upstream/token-revocation-work";
+import { createTokenRevocationWork } from "@/api/lib/mcp-upstream/token-revocation-work";
 import { logger } from "@/api/lib/observability/logger";
 import { createRootSafeDb, createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -675,7 +673,10 @@ test("a deleted account's tokens are revoked later, and leave when their time is
   await withLostCommitEffects(
     async () =>
       await testDb.transaction(async (tx) => {
-        await removeDeletedAccountConnections(testTransaction(tx), ids.userA1);
+        await removeMcpConnections(testTransaction(tx), {
+          scope: "account",
+          userId: toSafeId<"user">(ids.userA1),
+        });
       }),
   );
 

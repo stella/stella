@@ -48,6 +48,7 @@ import {
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
 } from "@/api/lib/mcp-upstream/authorization-review";
+import type { REMOVED_MCP_CONNECTION_FIELDS } from "@/api/lib/mcp-upstream/connection-removal";
 import { openConnectorClient } from "@/api/lib/mcp-upstream/connector-client";
 import type { ConnectorEndpoint } from "@/api/lib/mcp-upstream/connector-client";
 import {
@@ -603,29 +604,10 @@ export const loadConnectableMcpConnectorsForUser = async ({
   }));
 };
 
-/**
- * The credential columns a disconnect deletes and returns in one statement,
- * so revocation uses exactly the credentials of the row that was removed.
- */
-
-export const DELETED_MCP_CONNECTION_CREDENTIAL_FIELDS = {
-  responseDisposition: mcpUserConnections.responseDisposition,
-  userConnectionId: mcpUserConnections.id,
-  connectorId: mcpUserConnections.connectorId,
-  accessTokenEncrypted: mcpUserConnections.accessTokenEncrypted,
-  accessTokenIv: mcpUserConnections.accessTokenIv,
-  refreshTokenEncrypted: mcpUserConnections.refreshTokenEncrypted,
-  refreshTokenIv: mcpUserConnections.refreshTokenIv,
-  staticTokenEncrypted: mcpUserConnections.staticTokenEncrypted,
-  staticTokenIv: mcpUserConnections.staticTokenIv,
-  expiresAt: mcpUserConnections.expiresAt,
-  oauthResourceUrl: mcpUserConnections.resourceUrl,
-  oauthAuthorizationServerUrl: mcpUserConnections.authorizationServerUrl,
-} satisfies Record<string, unknown>;
-
+/** The credentials a removed connection held (`removeMcpConnections`). */
 export type DeletedMcpConnectionCredentials = Pick<
   RawConnectionRow,
-  keyof typeof DELETED_MCP_CONNECTION_CREDENTIAL_FIELDS
+  keyof typeof REMOVED_MCP_CONNECTION_FIELDS
 >;
 
 /**

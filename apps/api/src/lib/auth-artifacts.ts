@@ -41,6 +41,7 @@ import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
 import { releaseRevokedRunners } from "@/api/lib/desktop-runner/store";
 import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
 import { machineApiKeyOrganizationScope } from "@/api/lib/machine-api-key-scope";
+import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
 import {
   isSyntheticPrincipal,
   SYNTHETIC_SESSION_PREFIX,
@@ -81,7 +82,7 @@ type MemberCredentialScope = {
 };
 
 type RevokeMemberCredentials = (
-  tx: AuthArtifactTransaction,
+  tx: Transaction,
   scope: MemberCredentialScope,
 ) => Promise<void>;
 
@@ -216,14 +217,11 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
-    await tx
-      .delete(mcpUserConnections)
-      .where(
-        and(
-          eq(mcpUserConnections.organizationId, organizationId),
-          eq(mcpUserConnections.userId, userId),
-        ),
-      );
+    await removeMcpConnections(tx, {
+      scope: "member",
+      organizationId,
+      userId,
+    });
   },
   mcpOAuthState: async (
     tx,
@@ -397,7 +395,7 @@ export const memberCredentialRevocationTables = {
  * caller's transaction so the membership row and its credentials go together.
  */
 export const revokeOrganizationMemberAuthArtifacts = async (
-  tx: AuthArtifactTransaction,
+  tx: Transaction,
   scope: MemberCredentialScope,
 ): Promise<void> => {
   for (const revoke of Object.values(MEMBER_CREDENTIAL_REVOCATION)) {
@@ -411,7 +409,7 @@ type RemoveOrganizationMemberScope = MemberCredentialScope & {
 
 /** The caller's transaction commits membership and credential cleanup together. */
 export const removeOrganizationMemberWithAuthArtifacts = async (
-  tx: AuthArtifactTransaction,
+  tx: Transaction,
   { memberId, organizationId, userId }: RemoveOrganizationMemberScope,
 ): Promise<void> => {
   await tx

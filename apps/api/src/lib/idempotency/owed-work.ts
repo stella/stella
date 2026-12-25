@@ -62,7 +62,7 @@ const OWED_WORK_PAYLOADS = {
     refreshTokenIv: encryptedSchema,
     resourceUrl: v.nullable(v.string()),
     authorizationServerUrl: v.nullable(v.string()),
-    /** Set once the account is deleted: the row is removed then, tried or not. */
+    /** Set once the person left or was deleted: the row is removed then, tried or not. */
     keepUntil: v.optional(v.string()),
   }),
   task_assigned: v.strictObject({
@@ -89,10 +89,16 @@ type OwedWorkInput = {
   };
 }[OwedWorkKind];
 
+/** Who makes the first attempt: the caller after its commit, or the next run. */
+export const OWED_WORK_FIRST_TRY = { caller: "caller", task: "task" } as const;
+type OwedWorkFirstTry =
+  (typeof OWED_WORK_FIRST_TRY)[keyof typeof OWED_WORK_FIRST_TRY];
+
 /** Records the work in the transaction that causes it. */
 export const oweWork = async (
   tx: Pick<Transaction, "insert">,
   { kind, sourceId, organizationId, payload }: OwedWorkInput,
+  firstTry: OwedWorkFirstTry = OWED_WORK_FIRST_TRY.caller,
 ): Promise<void> => {
   // audit: skip - internal coordination; the write that owes the work is audited.
   await tx.insert(owedWork).values({
@@ -100,7 +106,10 @@ export const oweWork = async (
     sourceId,
     organizationId,
     payload,
-    runAt: sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`,
+    runAt:
+      firstTry === OWED_WORK_FIRST_TRY.task
+        ? sql`now()`
+        : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`,
   });
 };
 
@@ -303,24 +312,35 @@ export const startOwedWork = (work: OwedWork, key: OwedWorkKey): void => {
   });
 };
 
-/** How long a row keeps a deleted account's tokens at most. */
-const DELETED_ACCOUNT_TOKENS_HOURS = 24;
+/** How long a row keeps the tokens of a person who is gone at most. */
+const DEPARTED_PERSON_TOKENS_HOURS = 24;
 
-/** Gives the token revocations a deleted account leaves a last moment. */
-export const limitDeletedAccountRevocations = async (
+type LimitTokenRevocationsOptions = {
+  userId: SafeId<"user">;
+  /** Null for every organization, when the account is deleted. */
+  organizationId: SafeId<"organization"> | null;
+};
+
+/** Gives the token revocations a person leaves behind a last moment. */
+export const limitTokenRevocations = async (
   tx: Pick<Transaction, "update">,
-  currentUserId: string,
+  { userId, organizationId }: LimitTokenRevocationsOptions,
 ): Promise<void> => {
-  // audit: skip - internal coordination; the account's deletion is audited.
+  // audit: skip - internal coordination; the departure or the account's deletion is audited.
   await tx
     .update(owedWork)
     .set({
-      payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${DELETED_ACCOUNT_TOKENS_HOURS}::int))`,
+      payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${DEPARTED_PERSON_TOKENS_HOURS}::int))`,
     })
     .where(
       and(
         eq(owedWork.kind, "mcp_token_revocation"),
-        sql`${owedWork.payload} ->> 'userId' = ${currentUserId}`,
+        sql`${owedWork.payload} ->> 'userId' = ${userId}`,
+        // The first limit stands when the person's account is deleted later.
+        sql`${owedWork.payload} ->> 'keepUntil' IS NULL`,
+        organizationId === null
+          ? undefined
+          : eq(owedWork.organizationId, organizationId),
       ),
     );
 };

@@ -1,63 +1,27 @@
 import { panic, Result, TaggedError } from "better-result";
-import { eq } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
-import { MCP_RESPONSE_DISPOSITION, mcpUserConnections } from "@/api/db/schema";
+import { MCP_RESPONSE_DISPOSITION } from "@/api/db/schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import type { SafeId } from "@/api/lib/branded-types";
 import {
   defineOwedWork,
-  limitDeletedAccountRevocations,
   type OwedWorkPayload,
-  oweWork,
-  startOwedWork,
 } from "@/api/lib/idempotency/owed-work";
 import {
-  DELETED_MCP_CONNECTION_CREDENTIAL_FIELDS,
   type DeletedMcpConnectionCredentials,
   revocableMcpConnectionFromDeleted,
 } from "@/api/lib/mcp-upstream/connections";
 import { revokeMcpConnectionTokens } from "@/api/lib/mcp-upstream/revocation";
 import { createRootSafeDb } from "@/api/lib/root-scoped-db";
-import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 type Payload = OwedWorkPayload<"mcp_token_revocation">;
 
-const toText = (bytes: Buffer | null) => bytes?.toString("base64") ?? null;
 const toBytes = (text: string | null) =>
   text === null ? null : Buffer.from(text, "base64");
-
-/**
- * The tokens a removed connection leaves at the provider, still encrypted;
- * null when it holds none a provider could take back.
- */
-export const revocationPayload = (
-  deleted: DeletedMcpConnectionCredentials,
-  userId: SafeId<"user">,
-): Payload | null => {
-  if (
-    deleted.responseDisposition !== MCP_RESPONSE_DISPOSITION.normal ||
-    deleted.accessTokenEncrypted === null
-  ) {
-    return null;
-  }
-  return {
-    userId,
-    connectionId: deleted.userConnectionId,
-    connectorId: deleted.connectorId,
-    accessTokenEncrypted: toText(deleted.accessTokenEncrypted),
-    accessTokenIv: toText(deleted.accessTokenIv),
-    refreshTokenEncrypted: toText(deleted.refreshTokenEncrypted),
-    refreshTokenIv: toText(deleted.refreshTokenIv),
-    resourceUrl: deleted.oauthResourceUrl,
-    authorizationServerUrl: deleted.oauthAuthorizationServerUrl,
-  };
-};
 
 const deletedConnection = (
   payload: Payload,
 ): DeletedMcpConnectionCredentials => ({
-  // Any other disposition owes no revocation (`revocationPayload`).
+  // Any other disposition owes no revocation (`removeMcpConnections`).
   responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
   userConnectionId: payload.connectionId,
   connectorId: payload.connectorId,
@@ -143,41 +107,3 @@ export const createTokenRevocationWork = (
   });
 
 export const tokenRevocationWork = createTokenRevocationWork();
-
-/**
- * Removes a deleted account's connections and records their tokens for
- * revocation, like a disconnect does. These and the ones already waiting are
- * kept for a limited time.
- */
-export const removeDeletedAccountConnections = async (
-  tx: Pick<Transaction, "delete" | "insert" | "update">,
-  currentUserId: string,
-): Promise<void> => {
-  // audit: skip - the account's deletion is audited as a whole.
-  const removed = await tx
-    .delete(mcpUserConnections)
-    .where(eq(mcpUserConnections.userId, currentUserId))
-    .returning({
-      ...DELETED_MCP_CONNECTION_CREDENTIAL_FIELDS,
-      organizationId: mcpUserConnections.organizationId,
-    });
-  for (const connection of removed) {
-    const payload = revocationPayload(
-      connection,
-      brandPersistedUserId(currentUserId),
-    );
-    if (payload === null) {
-      continue;
-    }
-    const sourceId = connection.userConnectionId;
-    // db-await-in-loop: one row for each of a person's few connections
-    await oweWork(tx, {
-      kind: "mcp_token_revocation",
-      sourceId,
-      organizationId: connection.organizationId,
-      payload,
-    });
-    startOwedWork(tokenRevocationWork, { sourceId });
-  }
-  await limitDeletedAccountRevocations(tx, currentUserId);
-};
