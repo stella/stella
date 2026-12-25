@@ -376,6 +376,7 @@ const recordDocxVersionLanguage = async ({
         return;
       }
       await recordLanguage(database, {
+        entityId: run.entityId,
         entityVersionId: run.entityVersionId,
         workspaceId: run.workspaceId,
         language,

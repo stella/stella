@@ -57,6 +57,7 @@ import {
 } from "@/api/lib/email/inbound/persistence";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { updateEntityVersion } from "@/api/lib/entity-versions/update-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FileScanRejectedError,
@@ -760,42 +761,39 @@ const reconcileFilingNotice = async (
     const recordAuditEvent = createBackgroundAuditRecorder(
       sourceAuditOptions(scope),
     );
-    const [row] = await tx
-      .update(entityVersions)
-      .set({ emailFilingRefusal: refusal })
-      .where(
-        and(
-          eq(entityVersions.id, versionId),
-          eq(entityVersions.entityId, scope.entityId),
-          eq(entityVersions.workspaceId, scope.workspaceId),
-          isNull(entityVersions.deletedAt),
-          reason === null
-            ? sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${sourceFileId}`
-            : sql`${entityVersions.emailFilingRefusal} IS DISTINCT FROM ${JSON.stringify(refusal)}::text::jsonb`,
-          sql`EXISTS (
+    const updatedVersionId = await updateEntityVersion({
+      tx,
+      workspaceId: scope.workspaceId,
+      entityId: scope.entityId,
+      versionId,
+      set: { emailFilingRefusal: refusal },
+      where: and(
+        reason === null
+          ? sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${sourceFileId}`
+          : sql`${entityVersions.emailFilingRefusal} IS DISTINCT FROM ${JSON.stringify(refusal)}::text::jsonb`,
+        sql`EXISTS (
             SELECT 1 FROM ${entities}
             WHERE ${entities.id} = ${scope.entityId}
               AND ${entities.workspaceId} = ${scope.workspaceId}
               AND ${entities.currentVersionId} = ${versionId}
           )`,
-        ),
-      )
-      .returning({ id: entityVersions.id });
-    if (row !== undefined) {
+      ),
+    });
+    if (updatedVersionId !== undefined) {
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-        resourceId: row.id,
+        resourceId: updatedVersionId,
         workspaceId: scope.workspaceId,
         metadata: { entityId: scope.entityId, emailFilingRefusal: reason },
       });
     }
-    return row;
+    return updatedVersionId;
   });
   if (updated !== undefined) {
     broadcastWorkspaceResourceUpdated(
       scope.workspaceId,
-      resourceRef({ type: RESOURCE_TYPE.ENTITY_VERSION, id: updated.id }),
+      resourceRef({ type: RESOURCE_TYPE.ENTITY_VERSION, id: updated }),
     );
   }
 };
