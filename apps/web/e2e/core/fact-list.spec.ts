@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -161,6 +162,20 @@ test(
         expect(runs.items, "the repeated start is the same run").toHaveLength(
           1,
         );
+        const [run] = runs.items;
+        const proposed = await apiGet<
+          ApiOk<
+            "v1/lists/:workspaceId/:listId/generations/:runId/candidates",
+            "get"
+          >
+        >(
+          api,
+          `/lists/${matter.id}/${list.id}/generations/${run?.id ?? panic("The run is not listed")}/candidates`,
+        );
+        expect(
+          proposed.items.map(({ name }) => name).toSorted(),
+          "each sentence is proposed once",
+        ).toEqual([WITNESS_FACT, APPROVED_FACT, PAYMENT_FACT].toSorted());
 
         await loseFirstReply(
           page,
@@ -196,26 +211,34 @@ test(
         ).toContainText("Held for review");
         await expect(witness).toContainText(WITNESS_NOTE);
         await expect(recorded(PAYMENT_FACT)).toHaveCount(0);
+        expect(await readFacts(), "the witness account does not count").toEqual(
+          [
+            { name: WITNESS_FACT, scoring: "held", source: documentId },
+            { name: APPROVED_FACT, scoring: "included", source: documentId },
+          ],
+        );
         await witness
           .getByRole("button", { name: "Actions", exact: true })
           .click(ready);
         await page
           .getByRole("menuitem", { name: "Include in scoring", exact: true })
           .click(ready);
+        const bothCount = [
+          { name: WITNESS_FACT, scoring: "included", source: documentId },
+          { name: APPROVED_FACT, scoring: "included", source: documentId },
+        ];
         await expect
           .poll(readFacts, {
             ...ready,
             message: "both facts count and name their document",
           })
-          .toEqual([
-            { name: WITNESS_FACT, scoring: "included", source: documentId },
-            { name: APPROVED_FACT, scoring: "included", source: documentId },
-          ]);
+          .toEqual(bothCount);
 
         await page.reload({ waitUntil: "commit" });
         await openFacts();
         await expect(witness).toContainText("In scoring", ready);
         await expect(recorded(APPROVED_FACT)).toHaveCount(1);
+        expect(await readFacts()).toEqual(bothCount);
       } finally {
         await deleteTestWorkspace(api, matter.id, {
           leave: { page, testInfo },
