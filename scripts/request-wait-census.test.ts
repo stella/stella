@@ -36,12 +36,16 @@ const NOT_FOLLOWED = ["mcp/", "handlers/chat/tools/"];
 
 /**
  * Shared modules whose limit is a ceiling for the largest object or the
- * slowest provider; the request around them keeps its own, shorter one.
+ * slowest provider; the request around them keeps its own, shorter one. A
+ * module is named whole, or with the one limit that is such a ceiling.
  */
 const TRANSPORT_CEILINGS: ReadonlySet<string> = new Set([
   "handlers/chat/upload-files.ts",
   "handlers/dictation/elevenlabs-provider.ts",
   "handlers/dictation/provider.ts",
+  // Reads the stored object of the largest upload; the handler has no budget
+  // for its whole request yet.
+  "handlers/uploads/update.ts#FINALIZE_CLAIM_TIMEOUT_MS",
   "lib/document-translation/ai.ts",
   "lib/entities/create-from-buffer.ts",
   "lib/entity-versions/create-entity-version-from-buffer.ts",
@@ -138,7 +142,9 @@ const reached = [...mounted.values()].map((handler) => ({
 const boundsRequest = ({ site }: RequestWait) => !BOUNDS_NO_REQUEST.has(site);
 
 const isTransport = ({ file, site }: RequestWait) =>
-  TRANSPORT_CEILINGS.has(file) || site.endsWith(TRANSPORT_CEILING_NAME);
+  TRANSPORT_CEILINGS.has(file) ||
+  TRANSPORT_CEILINGS.has(site) ||
+  site.endsWith(TRANSPORT_CEILING_NAME);
 
 const handlers = reached
   .filter(({ handler }) => !ANSWERS_BEFORE_WORK.has(handler))
@@ -166,7 +172,9 @@ test("every exemption still covers a wait longer than the default", () => {
       .map(({ handler }) => handler),
   );
   expect({
-    ceilings: [...TRANSPORT_CEILINGS].filter((file) => !files.has(file)),
+    ceilings: [...TRANSPORT_CEILINGS].filter(
+      (ceiling) => !files.has(ceiling) && !sites.has(ceiling),
+    ),
     answers: [...ANSWERS_BEFORE_WORK].filter((file) => !early.has(file)),
     elsewhere: [...BOUNDS_NO_REQUEST.keys()].filter((site) => !sites.has(site)),
   }).toEqual({ ceilings: [], answers: [], elsewhere: [] });
