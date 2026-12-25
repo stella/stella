@@ -1108,6 +1108,7 @@
       "addingMember": "Mitglied wird hinzugefügt…",
       "alreadyOnMatter": "Bereits in dieser Akte",
       "noMembersFound": "Keine Mitglieder gefunden",
+      "noOneLeftToAdd": "In Ihrer Organisation gibt es sonst niemanden, den Sie hinzufügen können.",
       "removeMemberConfirm": "Dieses Mitglied aus der Akte entfernen?",
       "selectMemberToAdd": "Wählen Sie ein Mitglied aus, das Sie hinzufügen möchten."
     },

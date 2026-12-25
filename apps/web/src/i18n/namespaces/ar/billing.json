@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "تجاوز اختياري؛ وإلا فسيُنشأ من اسم المؤسسة.",
       "displayNamePersonHint": "تجاوز اختياري؛ وإلا فسيُنشأ من الاسم الأول واسم العائلة.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "أدخل رقم IČO مكوّناً من 8 أرقام."
+      "invalidIco": "أدخل رقم IČO مكوّناً من 8 أرقام.",
+      "personNameRequired": "أدخل الاسم الأول أو اسم العائلة."
     },
     "createOrganization": "إنشاء «{name}» كمؤسسة",
     "createPerson": "إنشاء «{name}» كشخص",
