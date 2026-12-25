@@ -18,6 +18,7 @@ const tags = {
   billingVisibility: "@core-billing-visibility",
   firmIdentity: "@core-firm-identity",
   dictationWords: "@core-dictation-words",
+  notifications: "@core-notifications",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -44,6 +45,10 @@ export const accessArea = {
     [tags.firmIdentity]: { screens: ["/settings/organization/audit-logs"] },
     [tags.dictationWords]: { screens: ["/settings/organization/dictation"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
+    [tags.notifications]: {
+      screens: ["/settings/account/notifications"],
+      queues: ["notification-emails"],
+    },
   },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
@@ -150,6 +155,19 @@ export const accessArea = {
       "navigation",
       "dictation-words",
     ],
+    [tags.notifications]: [
+      "read-notification",
+      "navigation",
+      "notifications",
+      "read-all-notifications",
+      "notifications",
+      "set-notification-channel",
+      "navigation",
+      "notifications",
+      "set-notification-channel",
+      "navigation",
+      "notifications",
+    ],
     [tags.firmIdentity]: [
       "set-handle",
       "set-jurisdictions",
@@ -237,6 +255,18 @@ export const accessArea = {
     "set-billing-access": {
       pattern: /^PUT \/v1\/organization-settings\/members\/[^/]+\/billing$/u,
       domain: "organization-settings",
+    },
+    "read-notification": {
+      pattern: /^PATCH \/v1\/notifications\/[^/]+\/read$/u,
+      domain: "notifications",
+    },
+    "read-all-notifications": {
+      pattern: /^POST \/v1\/notifications\/read-all$/u,
+      domain: "notifications",
+    },
+    "set-notification-channel": {
+      pattern: /^PATCH \/v1\/me\/notification-preferences$/u,
+      domain: null,
     },
     "add-dictation-words": {
       pattern: /^POST \/v1\/organization-settings\/dictation-vocabulary$/u,
