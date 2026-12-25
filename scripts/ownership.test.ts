@@ -454,6 +454,63 @@ describe("cloud model availability ownership", () => {
   });
 });
 
+describe("chat page tools ownership", () => {
+  const boundary = OWNERSHIP.find(({ id }) => id === "chat-page-tools");
+  if (boundary?.enforcement.kind !== "import") {
+    throw new TypeError("The page tools' schemas must be import-confined");
+  }
+  // Every line, as once the dated rollout ends.
+  const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+  const ruleOptions = { entries: [{ ...boundary, enforcement }] };
+
+  test.each([
+    [
+      "the server",
+      "@stll/api-contract/browser-control",
+      "apps/api/src/handlers/chat/tools/browser-control-tool.ts",
+    ],
+    [
+      "the page",
+      "@stll/api-contract/browser-control",
+      "apps/web/src/features/chat/browser-control/browser-client-tool.ts",
+    ],
+    [
+      "another contract module",
+      "./browser-control",
+      "packages/api-contract/src/browser-tool-schema.ts",
+    ],
+  ])(
+    "rejects a second definition in %s",
+    async (_place, specifier, sourcePath) => {
+      for (const name of enforcement.names) {
+        expect(
+          await lintSingleRule(
+            "confine-owner",
+            `import { ${name} } from "${specifier}";`,
+            // A relative import is resolved from the file it is in.
+            { cwd: "scratch", ruleOptions, sourcePath },
+          ),
+        ).toEqual([1]);
+      }
+    },
+  );
+
+  test("admits the definition and the listed tests", async () => {
+    for (const sourcePath of [
+      ...boundary.owner,
+      ...enforcement.allowed.map((allowed) => allowed.path),
+    ]) {
+      expect(
+        await lintSingleRule(
+          "confine-owner",
+          'import { browserControlCommandSchema } from "@stll/api-contract/browser-control";',
+          { cwd: "scratch", ruleOptions, sourcePath },
+        ),
+      ).toEqual([]);
+    }
+  });
+});
+
 describe("web AI availability ownership", () => {
   // Every line, as once the dated rollout ends.
   const entries = OWNERSHIP.flatMap((boundary) => {
