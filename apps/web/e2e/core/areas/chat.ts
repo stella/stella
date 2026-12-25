@@ -87,7 +87,7 @@ const completedTranscription = v.object({
 export const chatArea = {
   tags,
   covers: {
-    [tags.chatShare]: { screens: ["/chat/$threadId"] },
+    [tags.chatShare]: { screens: ["/chat", "/chat/$threadId"] },
     [tags.chatAboutDocument]: {
       screens: ["/chat/workspaces/$workspaceId/$threadId"],
     },
