@@ -21,12 +21,14 @@ import {
   chatCloudRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { OWN_THREAD_ACCESS } from "@/features/chat/chat-query-contract";
 import translations from "@/i18n/langs/en.json";
 
 // Editing a sent message, or the answers of a question's card, on the thread
@@ -228,11 +230,13 @@ const acceptedTurn = (runId: string): Response => {
  * With `answerAfter`, a send is answered only once it settles.
  */
 const createServer = ({
+  access = OWN_THREAD_ACCESS,
   answer,
   answerAfter,
   initial = STORED,
   storedAfterRefusal,
 }: {
+  access?: ChatThreadAccess | undefined;
   answer: SendAnswer;
   answerAfter?: Promise<unknown> | undefined;
   initial?: readonly StoredMessage[] | undefined;
@@ -290,7 +294,7 @@ const createServer = ({
         model: null,
         olderCursor: null,
         reasoningEffort: null,
-        access: { type: "owner" as const, sharing: "private" as const },
+        access,
         authorship: { type: "owner" as const },
         threadExists: true,
         threadRevision: `revision-${String(stored.length)}`,
@@ -613,11 +617,22 @@ describe("a new answer to a question that is not sent", () => {
 });
 
 describe("a new answer to a question, in the place the composer shows", () => {
-  const answerSellerOn = async (runTarget: ChatRunTarget) => {
+  const COMPUTER = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-5-codex",
+    approvals: "ask",
+    reasoningEffort: null,
+  } as const satisfies ChatRunTarget;
+  const answerSellerOn = async (
+    runTarget: ChatRunTarget,
+    access?: ChatThreadAccess,
+  ) => {
     const told = spyOn(stellaToast, "add").mockReturnValue("notice");
     // The question was asked and answered on stella's own models.
     let shown: ChatRunTarget = chatCloudRunTarget("ask");
     const server = createServer({
+      access,
       answer: { type: "accepted" },
       initial: [
         { id: FIRST, role: "user", text: "Draft the NDA" },
@@ -647,40 +662,57 @@ describe("a new answer to a question, in the place the composer shows", () => {
     return { card, field, page, server, told };
   };
 
-  test("a computer takes no turn that starts from an answer: nothing is posted and the words stay", async () => {
-    const { card, field, page, server, told } = await answerSellerOn({
-      kind: "local",
-      harness: "codex",
-      model: "gpt-5-codex",
-      approvals: "ask",
-      reasoningEffort: null,
-    });
-    await testing.waitFor(() => {
-      expect(told).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: translations.chat.localRun.refusalHarnessUnavailable,
-        }),
+  test.each([
+    {
+      access: undefined,
+      reader: "the member",
+      title: translations.chat.localRun.refusalHarnessUnavailable,
+    },
+    {
+      access: {
+        type: "participant",
+        role: "cowork",
+        owner: { type: "member", id: "owner", name: "Alex Doe", image: null },
+        via: "member",
+      },
+      reader: "a co-worker",
+      title:
+        translations.errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking,
+    },
+  ] as const satisfies readonly {
+    access: ChatThreadAccess | undefined;
+    reader: string;
+    title: string;
+  }[])(
+    "a computer takes no turn that starts from an answer: nothing is posted and the words stay, for $reader",
+    async ({ access, title }) => {
+      const { card, field, page, server, told } = await answerSellerOn(
+        COMPUTER,
+        access,
       );
-    });
-    expect(told).toHaveBeenCalledTimes(1);
-    expect(server.posted).toEqual([]);
-    expect(field()).toHaveProperty("value", "Seller");
-    expect(shownMessages(page).map(({ id }) => id)).toEqual([FIRST, SECOND]);
-    testing.fireEvent.click(
-      card.getByRole("button", { name: translations.common.cancel }),
-    );
-    await testing.waitFor(() => {
-      expect(card.getByText("Buyer")).toBeDefined();
-    });
-  });
+      await testing.waitFor(() => {
+        expect(told).toHaveBeenCalledWith(expect.objectContaining({ title }));
+      });
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(server.posted).toEqual([]);
+      expect(field()).toHaveProperty("value", "Seller");
+      expect(shownMessages(page).map(({ id }) => id)).toEqual([FIRST, SECOND]);
+      testing.fireEvent.click(
+        card.getByRole("button", { name: translations.common.cancel }),
+      );
+      await testing.waitFor(() => {
+        expect(card.getByText("Buyer")).toBeDefined();
+      });
+    },
+  );
 
-  test("stella runs it at the level shown", async () => {
+  test("stella runs it, at no higher level than the turn that asked", async () => {
     const { server } = await answerSellerOn(chatCloudRunTarget("auto"));
     await testing.waitFor(() => {
       expect(server.posted).toHaveLength(1);
     });
     expect(server.posted[0]).toMatchObject({
-      forwardedProps: { runTarget: chatCloudRunTarget("auto") },
+      forwardedProps: { runTarget: chatCloudRunTarget("ask") },
     });
   });
 });

@@ -21,6 +21,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { GLOBAL_SEARCH_RESULT_TYPES } from "@stll/api-contract";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { GLOBAL_SEARCH_CHAT_COVERAGE } from "@stll/api-contract/search";
 import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
 import {
@@ -1396,7 +1397,7 @@ export const SearchDialog = ({
             getContextMatterIds: () => [],
             // No composer here offers a Run on choice; the question runs on
             // stella.
-            getRunTarget: undefined,
+            getRunTarget: () => CHAT_CLOUD_RUN_TARGET,
             getSendMode: () => getChatSendMode(threadRef),
           },
           files: [],
