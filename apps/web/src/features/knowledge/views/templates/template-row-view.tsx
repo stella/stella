@@ -36,7 +36,10 @@ import type {
   TemplateDensity,
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
-import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
+import {
+  languagePickerLabel,
+  languagePickerTag,
+} from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -342,7 +345,7 @@ const RowStats = ({ template, lang, usage, usageRef }: RowStatsProps) => {
               key={tag}
               role="group"
             >
-              {tag.toUpperCase()}
+              {languagePickerTag(tag)}
             </span>
           ))}
         </span>

@@ -16,6 +16,7 @@ import { Label } from "@stll/ui/label";
 import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerOptions,
+  languagePickerTag,
   matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
@@ -103,7 +104,7 @@ export const ClauseLanguageField = ({
               <ComboboxItem key={item.code} value={item}>
                 {item.label}
                 <span className="text-muted-foreground ms-2">
-                  {item.code.toUpperCase()}
+                  {languagePickerTag(item.code)}
                 </span>
               </ComboboxItem>
             )}

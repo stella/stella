@@ -18,6 +18,7 @@ import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic"
 import {
   languagePickerLabel,
   languagePickerOptions,
+  languagePickerTag,
   matchesLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -81,7 +82,9 @@ export const TemplateLanguagesField = ({
               key={tag}
             >
               {languagePickerLabel(tag, lang)}
-              <span className="text-muted-foreground">{tag.toUpperCase()}</span>
+              <span className="text-muted-foreground">
+                {languagePickerTag(tag)}
+              </span>
               <Tooltip
                 content={t("common.remove")}
                 render={
@@ -121,7 +124,7 @@ export const TemplateLanguagesField = ({
                 <ComboboxItem key={item.code} value={item}>
                   {item.label}
                   <span className="text-muted-foreground ms-2">
-                    {item.code.toUpperCase()}
+                    {languagePickerTag(item.code)}
                   </span>
                 </ComboboxItem>
               )}

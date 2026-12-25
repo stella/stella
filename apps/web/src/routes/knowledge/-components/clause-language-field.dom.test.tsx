@@ -123,7 +123,7 @@ describe("clause language field", () => {
     await testing.waitFor(() =>
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
     );
-    // The legacy row carries the stored text as its code.
+    // The legacy row carries the stored text as its code, as it was typed.
     await clickOption(ui, (text) => text.endsWith("Italian"));
 
     // A fallback to `null` would ask to save an empty language here.
