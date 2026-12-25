@@ -56,6 +56,7 @@ export const STATUS_COLUMNS = {
   corpusIndexProjectionStates: ["workStatus"],
   correspondence: ["handlingState"],
   desktopEditSessions: ["status"],
+  desktopRunnerDocumentCalls: ["state"],
   desktopRunnerFolderRestores: ["state"],
   desktopRunnerRuns: ["state"],
   desktopTimeEntryBatches: ["status"],
@@ -227,6 +228,7 @@ export const WRITABLE_STATUS_COLUMNS = {
   corpusIndexProjectionStates: ["workStatus"],
   correspondence: ["handlingState"],
   desktopEditSessions: ["status"],
+  desktopRunnerDocumentCalls: ["state"],
   desktopRunnerFolderRestores: ["state"],
   desktopRunnerRuns: ["state"],
   desktopTimeEntryBatches: ["status"],
@@ -490,6 +492,7 @@ export const ENUM_COLUMNS = {
   desktop_edit_handoffs: ["entity_feature_gate", "failure_reason"],
   desktop_edit_sessions: ["entity_feature_gate", "file_type", "on_expiry"],
   desktop_runner_commands: ["kind"],
+  desktop_runner_document_calls: ["decline_reason"],
   desktop_runner_events: ["type"],
   desktop_runner_folder_restores: ["reason"],
   desktop_runner_runs: [

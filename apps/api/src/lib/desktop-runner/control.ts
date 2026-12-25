@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunSteerOutcome } from "@stll/api-contract/chat-run-target";
 import {
@@ -36,6 +37,18 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { pairAppCall, recordAppCall } from "@/api/lib/desktop-runner/app-calls";
+import {
+  answerDocumentCall,
+  claimDocumentCall,
+  closeLeftBehindDocumentCall,
+  closeUnclaimedDocumentCall,
+  declineDocumentCall,
+  listOpenDocumentCalls,
+  openDocumentCall,
+  readDocumentCall,
+  readPlacedSuggestions,
+  readRunDocument,
+} from "@/api/lib/desktop-runner/document-calls";
 import type { DesktopRunnerDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import {
   type FolderRestoreView,
@@ -205,6 +218,8 @@ export type StartLocalRunInput = {
   linkedFolderId: string | null;
   /** The chat turn that starts and reads the run, when one does. */
   chat?: ChatRunBinding | null;
+  /** The document the run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
 };
 
 export type StartLocalRunOutcome =
@@ -625,6 +640,7 @@ const startRun = async (
         workspaceIds: input.workspaceIds,
         linkedFolderId: input.linkedFolderId,
         chat,
+        openDocument: input.openDocument ?? null,
         payload: { plain: message, withNote },
         now: deps.now(),
         leaseMs: deps.timing.leaseMs,
@@ -1272,6 +1288,58 @@ const toolGrantMethods = (db: DesktopRunnerDb) => ({
     }),
 });
 
+type WithoutNow<TOptions> = Omit<TOptions, "now">;
+
+/** A run's changes to its open document, made by the page that shows it. */
+const documentCallMethods = (db: DesktopRunnerDb, now: () => Date) => {
+  const guarded = async <T>(run: () => Promise<T>) =>
+    await Result.tryPromise({ try: run, catch: toDatabaseError });
+  return {
+    readRunDocument: async (options: Parameters<typeof readRunDocument>[1]) =>
+      await guarded(async () => await readRunDocument(db, options)),
+    openDocumentCall: async (
+      options: WithoutNow<Parameters<typeof openDocumentCall>[1]>,
+    ) =>
+      await guarded(
+        async () => await openDocumentCall(db, { ...options, now: now() }),
+      ),
+    readDocumentCall: async (options: Parameters<typeof readDocumentCall>[1]) =>
+      await guarded(async () => await readDocumentCall(db, options)),
+    closeUnclaimedDocumentCall: async (callId: string) =>
+      await guarded(
+        async () =>
+          await closeUnclaimedDocumentCall(db, { callId, now: now() }),
+      ),
+    closeLeftBehindDocumentCall: async (callId: string) =>
+      await guarded(
+        async () =>
+          await closeLeftBehindDocumentCall(db, { callId, now: now() }),
+      ),
+    readPlacedSuggestions: async (
+      options: Parameters<typeof readPlacedSuggestions>[1],
+    ) => await guarded(async () => await readPlacedSuggestions(db, options)),
+    listOpenDocumentCalls: async (runId: string) =>
+      await guarded(
+        async () => await listOpenDocumentCalls(db, { runId, now: now() }),
+      ),
+    claimDocumentCall: async (
+      options: WithoutNow<Parameters<typeof claimDocumentCall>[1]>,
+    ) =>
+      await guarded(
+        async () => await claimDocumentCall(db, { ...options, now: now() }),
+      ),
+    declineDocumentCall: async (
+      options: Parameters<typeof declineDocumentCall>[1],
+    ) => await guarded(async () => await declineDocumentCall(db, options)),
+    answerDocumentCall: async (
+      options: WithoutNow<Parameters<typeof answerDocumentCall>[1]>,
+    ) =>
+      await guarded(
+        async () => await answerDocumentCall(db, { ...options, now: now() }),
+      ),
+  };
+};
+
 export const createDesktopRunnerControl = ({
   db,
   doorbell,
@@ -1433,6 +1501,7 @@ export const createDesktopRunnerControl = ({
         catch: toDatabaseError,
       }),
     ...toolGrantMethods(db),
+    ...documentCallMethods(db, now),
     /** How many completion runs of the member are still open. */
     countOpenCompletionRuns: async ({
       owner,

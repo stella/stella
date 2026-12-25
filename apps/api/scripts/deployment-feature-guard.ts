@@ -340,6 +340,14 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "Answering a turn's request is mounted on every deployment and reaches only a run the member's local-agents feature let start; any other request answers not found",
   ],
   [
+    "/v1/chat/threads/:threadId/document-calls/:callId/claim",
+    "Claiming a run's change is mounted on every deployment and reaches only a call of a run the member's local-agents feature let start; any other answers not found",
+  ],
+  [
+    "/v1/chat/threads/:threadId/document-calls/:callId/answer",
+    "Answering a claimed change is mounted on every deployment and reaches only a call of a run the member's local-agents feature let start; any other answers not found",
+  ],
+  [
     "/v1/me/push-devices",
     "Mobile push device registration is available on every deployment; alerts are sent only where APNs credentials are configured",
   ],

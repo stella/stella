@@ -405,6 +405,9 @@ export const ENUM_COLUMN_ROLES = {
   desktop_runner_events: {
     type: ATTRIBUTE,
   },
+  desktop_runner_document_calls: {
+    decline_reason: ATTRIBUTE,
+  },
   desktop_runner_folder_restores: {
     reason: ATTRIBUTE,
   },

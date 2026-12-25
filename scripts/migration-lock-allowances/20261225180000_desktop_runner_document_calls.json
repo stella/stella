@@ -1,0 +1,6 @@
+{
+  "alter-table-add-column": "open_document is a nullable jsonb column without a default, so adding it to desktop_runner_runs is catalog-only, under 1s lock_timeout and 5s statement_timeout.",
+  "create-table-references": "The run foreign key is installed with the new empty desktop_runner_document_calls table, under 1s lock_timeout and 5s statement_timeout. No existing row is validated.",
+  "row-level-security": "ENABLE and FORCE RLS change only metadata on the new empty desktop_runner_document_calls table, under 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "The owner and no-access policies are catalog-only additions to the new empty desktop_runner_document_calls table, under 1s lock_timeout and 5s statement_timeout."
+}

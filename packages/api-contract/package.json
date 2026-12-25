@@ -389,6 +389,7 @@
     "./chat-local-run-state": "./src/chat-local-run-state.ts",
     "./chat-local-run-approval-answers": "./src/chat-local-run-approval-answers.ts",
     "./chat-local-run-approval-paths": "./src/chat-local-run-approval-paths.ts",
+    "./chat-local-run-document-call": "./src/chat-local-run-document-call.ts",
     "./chat-local-run-question": "./src/chat-local-run-question.ts",
     "./chat-local-run-request": "./src/chat-local-run-request.ts",
     "./chat-local-run-shown-text": "./src/chat-local-run-shown-text.ts",
