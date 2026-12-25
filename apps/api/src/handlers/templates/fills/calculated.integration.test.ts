@@ -145,6 +145,7 @@ test("saving a lease asks only for the rent and stores the computed annual amoun
               completionStatus: "complete",
               ...cleanFill,
               undecidedConditions: [],
+              ranOn: null,
             }),
             readStoredFieldId: async (entityId) => {
               const row = (await documents()).find(

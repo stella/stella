@@ -523,8 +523,9 @@ const SWITCHED_OFF = {
 const keptOnComputer = () => new HandlerError(SWITCHED_OFF.feature_off);
 
 type CallsBeforeCloudOptions = {
-  deps: MemberCall["deps"] &
-    Required<Pick<CustomerCompletionDeps, "beforeFallback">>;
+  deps: MemberCall["deps"] & {
+    beforeFallback: NonNullable<CustomerCompletionDeps["beforeFallback"]>;
+  };
   mode: MemberCallsMode;
   places: ReturnType<typeof placesInOrder>;
   /** What a request still has for a computer with the cloud behind it. */
