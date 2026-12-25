@@ -109,15 +109,14 @@ export const entityViewRowsOptions = ({
     }),
     {
       resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
-      // A row names its assignees while they are members. Signals change
-      // through the organization, and a deleted skill takes its own along.
+      // A row names its assignees while they are members. Every
+      // window lists signals, which change through the organization.
       organizationReads: {
         organizationId,
         resources: [
           RESOURCE_TYPE.USER,
           RESOURCE_TYPE.ORGANIZATION,
           RESOURCE_TYPE.SIGNAL,
-          RESOURCE_TYPE.AGENT_SKILL,
         ],
       },
       scope:

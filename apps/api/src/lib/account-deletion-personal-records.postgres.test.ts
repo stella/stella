@@ -205,7 +205,7 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
       if (Result.isError(otp)) {
         panic(otp.error.message);
       }
-      const colleague = openOrganizationTab({
+      using colleague = openOrganizationTab({
         organizationId,
         userId: retainedOwnerId,
       });
@@ -217,10 +217,14 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
       const announced = await colleague.announcementsOf(
         RESOURCE_TYPE.ORGANIZATION,
       );
+      const signalsAnnounced = await colleague.announcementsOf(
+        RESOURCE_TYPE.SIGNAL,
+      );
       if (Result.isError(deletion)) {
         panic(deletion.error.message);
       }
       expect(announced).toBe(1);
+      expect(signalsAnnounced).toBe(1);
 
       const deletedAccount = (
         await rootDb

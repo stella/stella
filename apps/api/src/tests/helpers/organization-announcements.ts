@@ -11,7 +11,10 @@ type OpenTabOptions = {
   userId: SafeId<"user">;
 };
 
-/** A member's open tab, which counts what its organization announces to it. */
+/**
+ * A member's open tab, which counts what its organization announces to it.
+ * Hold it with `using`: a test that fails before it counts closes it too.
+ */
 export const openOrganizationTab = ({
   organizationId,
   userId,
@@ -23,13 +26,17 @@ export const openOrganizationTab = ({
     signal: tab.signal,
     userId,
   });
+  let received: Promise<string> | undefined;
   return {
+    [Symbol.dispose]: () => {
+      tab.abort();
+    },
     /** Closes the tab, then counts the announcements it received. */
     announcementsOf: async (resourceType: ResourceType) => {
       tab.abort();
-      const received = await new Response(events).text();
+      received ??= new Response(events).text();
       return (
-        received.split(
+        (await received).split(
           JSON.stringify(resourceSetUpdatedRealtimeEvent(resourceType)),
         ).length - 1
       );

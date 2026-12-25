@@ -290,7 +290,7 @@ describe("signal authorization evidence", () => {
 
   test("a checked transition records its actor, uses the current row and is announced", async () => {
     const signalId = await seed(ids.wsA1);
-    const tab = openOrganizationTab({
+    using tab = openOrganizationTab({
       organizationId: ids.orgA,
       userId: ids.userA1,
     });
