@@ -4,9 +4,9 @@ import * as v from "valibot";
 
 import {
   ORGANIZATION_DATA_BOX_LIMIT,
-  ORGANIZATION_DATA_BOX_REFUSAL_CODE,
   type UpdateOrganizationDataBoxesResponse,
 } from "@stll/api-contract/data-box";
+import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box-codes";
 import { classifyFailure } from "@stll/errors";
 
 import { organizationSettings } from "@/api/db/schema";
