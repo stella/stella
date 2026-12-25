@@ -122,7 +122,18 @@ const createSavedSearch = createSafeRootHandler(
 
     return Result.ok(toSavedSearchResponse(created));
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplay,
+    authorizeReplay: async ({ body, getActiveWorkspaceIds }) => {
+      const criteria = validateSavedSearchCriteria(body.criteria);
+      return criteria.isErr()
+        ? criteria
+        : validateSavedSearchWorkspaceAccess(
+            criteria.value,
+            await getActiveWorkspaceIds(),
+          ).map(() => undefined);
+    },
+  },
 );
 
 export default createSavedSearch;

@@ -80,7 +80,10 @@ testRlsWriteWorkflow(
       { input: input("intern"), refusal: FORBIDDEN },
       {
         input: input("stranger"),
-        refusal: { code: 404, response: { message: "Review run not found" } },
+        refusal: {
+          code: 404,
+          response: { code: "not_found", message: "Review run not found" },
+        },
       },
     ]);
     await verify({

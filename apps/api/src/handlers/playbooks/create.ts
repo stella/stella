@@ -4,9 +4,13 @@ import { createPlaybookDefinitionHandler } from "@/api/handlers/playbooks/create
 import { playbookDefinitionBodySchema } from "@/api/handlers/playbooks/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import {
+  authorizeOrganizationReplay,
+  replayCheckError,
+} from "@/api/lib/idempotency/organization-replay-authorization";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
+import { assertPositionSourcesReadable } from "@/api/lib/workflow/playbook-positions-validation";
 
 const config = {
   effect: "write",
@@ -69,7 +73,18 @@ const createPlaybookDefinition = createSafeRootHandler(
         await completeHandlerReceipt(tx, { requestReceipt, body: created }),
     });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplay,
+    authorizeReplay: async ({ body, getActiveWorkspaceIds, safeDb }) =>
+      (
+        await assertPositionSourcesReadable({
+          safeDb,
+          accessibleWorkspaceIds: await getActiveWorkspaceIds(),
+          positions: body.positions,
+          storedPositions: null,
+        })
+      ).mapError(replayCheckError),
+  },
 );
 
 export default createPlaybookDefinition;
