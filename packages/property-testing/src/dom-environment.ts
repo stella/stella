@@ -87,7 +87,18 @@ export const drainReactScheduler = async (): Promise<void> => {
 };
 
 /** Longer than the turn Testing Library yields after a wait has ended. */
-const LATE_REACT_WORK_NS = 25_000_000;
+const LATE_REACT_WORK_US = 25_000;
+
+/**
+ * The time this process has worked, in microseconds. Bun's fake timers also
+ * replace `Bun.nanoseconds`, `performance.now` and `process.hrtime`, which
+ * start again at zero under them; this one goes on. A process whose scheduler
+ * holds late work is never idle, so it does not stand still either.
+ */
+const workedMicroseconds = (): number => {
+  const { system, user } = process.cpuUsage();
+  return system + user;
+};
 
 /**
  * Lets React's scheduled work, effects among it, run a little later than React
@@ -104,9 +115,9 @@ export const delayReactWork = (): void => {
   const scheduler = loadReactScheduler();
   const schedule = scheduler.unstable_scheduleCallback;
   scheduler.unstable_scheduleCallback = (priority, callback, options) => {
-    const due = Bun.nanoseconds() + LATE_REACT_WORK_NS;
+    const due = workedMicroseconds() + LATE_REACT_WORK_US;
     const whenDue: ReactTask = (didTimeout) =>
-      Bun.nanoseconds() < due ? whenDue : callback(didTimeout);
+      workedMicroseconds() < due ? whenDue : callback(didTimeout);
     return schedule(priority, whenDue, options);
   };
 };
