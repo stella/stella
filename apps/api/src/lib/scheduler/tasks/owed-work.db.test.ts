@@ -780,7 +780,11 @@ test("two runs that meet at a row's end count it once", async () => {
 
   const runs = await Promise.all([drain(), drain()]);
 
-  expect(runs.map(({ dropped }) => dropped).toSorted()).toEqual([0, 1]);
-  expect(runs.map(({ taken }) => taken).toSorted()).toEqual([0, 1]);
+  expect(runs.map(({ dropped }) => dropped).toSorted((a, b) => a - b)).toEqual([
+    0, 1,
+  ]);
+  expect(runs.map(({ taken }) => taken).toSorted((a, b) => a - b)).toEqual([
+    0, 1,
+  ]);
   expect(await owed(commentId)).toEqual([]);
 });
