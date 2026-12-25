@@ -58,7 +58,7 @@ test(
     page,
     request,
   }) => {
-    const [plan] = plans;
+    const plan = plans.at(0) ?? panic("The journey has no usage plan");
     const secret =
       e2eEnv.usageProviderSecret ??
       panic("The payment provider's events need a secret");
