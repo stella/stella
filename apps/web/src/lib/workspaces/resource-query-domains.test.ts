@@ -18,7 +18,7 @@ import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { roleOptions } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
-import { inboxCountOptions } from "@/lib/inbox/queries";
+import { inboxCountOptions, inboxSignalOptions } from "@/lib/inbox/queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
@@ -40,6 +40,16 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ORGANIZATION = MEMBER_SESSION.session.activeOrganizationId;
 const USER = MEMBER_SESSION.user.id;
+const INBOX_LAYOUT = {
+  version: 1,
+  type: "table",
+  filters: [],
+  sorts: [],
+  hiddenProperties: [],
+  calculations: [],
+  columnOrder: [],
+  columnPinning: [],
+} as const satisfies Parameters<typeof entityViewRowsOptions>[0]["layout"];
 const clients: { client: QueryClient; uninstall: () => void }[] = [];
 const unsubscribes: (() => void)[] = [];
 const createClient = ({ authenticated = true } = {}) => {
@@ -455,3 +465,57 @@ test.each([
     }
   },
 );
+
+test.each([
+  { change: "a signal", resource: RESOURCE_TYPE.SIGNAL },
+  { change: "a deleted matter", resource: RESOURCE_TYPE.WORKSPACE },
+  { change: "a deleted skill", resource: RESOURCE_TYPE.AGENT_SKILL },
+])(
+  "$change reaches the Inbox rows, its badge and an open signal",
+  ({ resource }) => {
+    const client = createClient();
+    const inbox = [
+      entityViewRowsOptions({
+        organizationId: ORGANIZATION,
+        userId: USER,
+        scope: { type: "organization" },
+        layout: INBOX_LAYOUT,
+        inboxView: SIGNAL_VIEW.OPEN,
+      }),
+      inboxCountOptions(ORGANIZATION, USER),
+      inboxSignalOptions(ORGANIZATION, USER, "signal-one"),
+    ];
+    for (const { queryKey, meta } of inbox) {
+      client.getQueryCache().build(client, { queryKey, meta });
+    }
+    const reached = organizationResourceQueryActions({
+      queryClient: client,
+      organizationId: ORGANIZATION,
+      resources: [resource],
+      owner: captureSessionQueryOwner(client),
+    }).map(({ queryKey }) => hashKey(queryKey));
+    expect(reached.toSorted()).toEqual(
+      inbox.map(({ queryKey }) => hashKey(queryKey)).toSorted(),
+    );
+  },
+);
+
+test("a member who leaves reaches the Inbox rows that name them", () => {
+  const client = createClient();
+  const { queryKey, meta } = entityViewRowsOptions({
+    organizationId: ORGANIZATION,
+    userId: USER,
+    scope: { type: "organization" },
+    layout: INBOX_LAYOUT,
+    inboxView: SIGNAL_VIEW.OPEN,
+  });
+  client.getQueryCache().build(client, { queryKey, meta });
+  expect(
+    organizationResourceQueryActions({
+      queryClient: client,
+      organizationId: ORGANIZATION,
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      owner: captureSessionQueryOwner(client),
+    }).map((action) => hashKey(action.queryKey)),
+  ).toEqual([hashKey(queryKey)]);
+});

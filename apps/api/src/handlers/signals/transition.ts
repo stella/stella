@@ -2,7 +2,6 @@ import type { Named } from "@gdp-ts/core";
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { SignalStatus } from "@stll/api-contract/signals";
 
 import { SIGNAL_EVENT_TYPE, signalEvents, signals } from "@/api/db/schema";
@@ -16,7 +15,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
+import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import type { SignalVisibleTo } from "@/api/lib/signals/proofs/signal-visible-to";
 
 export type SignalTransitionArgs<U, S, T, O> = {
@@ -102,8 +101,7 @@ export const transitionSignal = async <U, S, T, O>({
     },
     metadata: { ...audit.metadata, event: event.type },
   });
-  // Delivered once the transaction commits.
-  broadcastOrganizationResourceSetUpdated(organizationId, RESOURCE_TYPE.SIGNAL);
+  announceSignalSetChanged(organizationId);
   return Result.ok(undefined);
 };
 

@@ -1,4 +1,3 @@
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { SIGNAL_KIND_ORIGIN } from "@stll/api-contract/signals";
 import type {
   SignalEvidence,
@@ -12,7 +11,7 @@ import { SIGNAL_EVENT_TYPE, signalEvents, signals } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
+import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 
 /**
  * A signal as a scout proposes it. `kind` fixes the origin (total map in
@@ -47,6 +46,8 @@ export type EmitSignalsArgs = {
 };
 
 export type EmitSignalsResult = {
+  /** The signals that landed, by the key their scout proposed them under. */
+  inserted: { id: SafeId<"signal">; dedupeKey: string }[];
   insertedIds: SafeId<"signal">[];
   emittedCount: number;
 };
@@ -62,7 +63,7 @@ export const emitSignals = async ({
   signals: proposed,
 }: EmitSignalsArgs): Promise<EmitSignalsResult> => {
   if (proposed.length === 0) {
-    return { insertedIds: [], emittedCount: 0 };
+    return { inserted: [], insertedIds: [], emittedCount: 0 };
   }
   const values = proposed.map((signal) => ({
     id: createSafeId<"signal">(),
@@ -89,7 +90,11 @@ export const emitSignals = async ({
     .onConflictDoNothing({
       target: [signals.organizationId, signals.dedupeKey],
     })
-    .returning({ id: signals.id, createdByUserId: signals.createdByUserId });
+    .returning({
+      id: signals.id,
+      createdByUserId: signals.createdByUserId,
+      dedupeKey: signals.dedupeKey,
+    });
 
   if (inserted.length > 0) {
     await tx.insert(signalEvents).values(
@@ -101,15 +106,11 @@ export const emitSignals = async ({
         actorUserId: row.createdByUserId,
       })),
     );
-    // Delivered once the transaction commits. It names no signal: each open
-    // Inbox reads again what its own reader may see.
-    broadcastOrganizationResourceSetUpdated(
-      organizationId,
-      RESOURCE_TYPE.SIGNAL,
-    );
+    announceSignalSetChanged(organizationId);
   }
 
   return {
+    inserted: inserted.map(({ id, dedupeKey }) => ({ id, dedupeKey })),
     insertedIds: inserted.map((row) => row.id),
     emittedCount: proposed.length,
   };
