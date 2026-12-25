@@ -11,7 +11,7 @@
 // the parameter belongs to a function around that call.
 // Allowed: the value read before the call; an event the inner function
 // receives itself.
-import type { Plugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -63,8 +63,8 @@ export default {
             if (event?.type !== "Parameter") {
               return;
             }
-            let current = node.parent;
-            while (current) {
+            let current: ESTree.Node | null = node.parent;
+            while (current !== null) {
               if (
                 isDeferredFunction(current) &&
                 !contains(current, event.name)
