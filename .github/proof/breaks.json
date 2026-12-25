@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-skill-files",
+    "file": "apps/api/src/lib/agent-skills/file-changes.ts",
+    "search": "      const next = moved.get(node.value);\n",
+    "replace": "      const next = moved.get(`${node.value}/`);\n",
+    "expect": "the instructions name the file where it is now"
+  },
+  {
+    "tag": "@core-skill-files",
+    "file": "apps/api/src/handlers/skills/draft/delete.ts",
+    "search": "        folder.draft === null\n          ? folder.copyVersion\n",
+    "replace": "        folder.draft === null || folder.draftFiles.length > 0\n          ? folder.copyVersion\n",
+    "expect": "the draft is given up"
+  }
+]
