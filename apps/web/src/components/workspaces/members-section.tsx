@@ -20,6 +20,7 @@ import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
 import { describeUserError } from "@/lib/errors/user-toast";
@@ -88,7 +89,10 @@ export const MembersList = ({
 
 export const MembersSection = ({ workspaceId }: MembersSectionProps) => {
   const t = useTranslations();
-  const view = queryView(useQuery(workspaceMembersOptions(workspaceId)));
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const view = queryView(
+    useQuery(workspaceMembersOptions({ workspaceId, organizationId })),
+  );
   const canUpdate = usePermissions({ workspace: ["update"] });
 
   return (

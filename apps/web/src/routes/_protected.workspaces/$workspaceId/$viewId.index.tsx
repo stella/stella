@@ -94,7 +94,10 @@ export const Route = createFileRoute(
         detached(
           prefetchRouteQuery(
             queryClient,
-            workspaceMembersOptions(workspaceId),
+            workspaceMembersOptions({
+              workspaceId,
+              organizationId: context.user.activeOrganizationId,
+            }),
             (error: unknown) => {
               getAnalytics().captureError(error, {
                 fingerprintKey:

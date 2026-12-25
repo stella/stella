@@ -35,6 +35,7 @@ import {
 } from "@/components/workspaces/tasks/task-detail-constants";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -231,7 +232,10 @@ export const OwnerPicker = ({
 }: OwnerPickerProps) => {
   const t = useTranslations("tasks");
   const tCommon = useTranslations("common");
-  const membersQuery = useQuery(workspaceMembersOptions(workspaceId));
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const membersQuery = useQuery(
+    workspaceMembersOptions({ workspaceId, organizationId }),
+  );
   const membersView = queryView(membersQuery);
   useQueryViewError(membersView, "OwnerPicker:query");
   const members = workspaceMemberOptionsFromView(membersView);
@@ -294,7 +298,10 @@ export const AssigneePicker = ({
 }: AssigneePickerProps) => {
   const t = useTranslations("tasks");
   const tCommon = useTranslations("common");
-  const membersQuery = useQuery(workspaceMembersOptions(workspaceId));
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const membersQuery = useQuery(
+    workspaceMembersOptions({ workspaceId, organizationId }),
+  );
   const membersView = queryView(membersQuery);
   useQueryViewError(membersView, "AssigneePicker:query");
   const [addOpen, setAddOpen] = useState(false);

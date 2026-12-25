@@ -8,6 +8,7 @@ import {
 } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { getDisplayName } from "@/lib/get-display-name";
 import { queryView } from "@/lib/query-view.logic";
 import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
@@ -26,7 +27,10 @@ export const CorrespondenceAssigneeField = ({
   assigneeId,
 }: CorrespondenceAssigneeFieldProps) => {
   const t = useTranslations();
-  const membersView = queryView(useQuery(workspaceMembersOptions(workspaceId)));
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const membersView = queryView(
+    useQuery(workspaceMembersOptions({ workspaceId, organizationId })),
+  );
   const members = workspaceMemberOptionsFromView(membersView);
   const update = useUpdateCorrespondence();
   const canUpdate = usePermissions({ workspace: ["update"] });

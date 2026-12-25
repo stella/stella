@@ -16,6 +16,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const originalFetch = globalThis.fetch;
 const workspaceId = "00000000-0000-4000-8000-000000000001";
 const otherWorkspaceId = "00000000-0000-4000-8000-000000000002";
+const organizationId = "organization-of-the-matters";
 const userId = toSafeId<"user">("00000000-0000-4000-8000-000000000003");
 const otherUserId = toSafeId<"user">("00000000-0000-4000-8000-000000000004");
 type MemberResponse = Awaited<
@@ -104,8 +105,11 @@ const prepare = async () => {
       mutations: { retry: false },
     },
   });
-  const own = workspaceMembersOptions(workspaceId);
-  const other = workspaceMembersOptions(otherWorkspaceId);
+  const own = workspaceMembersOptions({ workspaceId, organizationId });
+  const other = workspaceMembersOptions({
+    workspaceId: otherWorkspaceId,
+    organizationId,
+  });
   await client.query(own);
   await client.query(other);
   client.setQueryData(workspacesKeys.all, [workspaceId]);
@@ -138,6 +142,10 @@ test("add completion after its hook unmounts still refreshes membership readers 
     ).toEqual({
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId,
+        resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
+      },
     });
     const hook = renderHook(useAddWorkspaceMember, { wrapper: state.wrapper });
     let completion: Promise<unknown> | undefined;

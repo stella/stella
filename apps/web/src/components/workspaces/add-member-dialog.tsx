@@ -74,7 +74,14 @@ const AddMemberDialogBody = ({
   const organizationView = queryView(
     useQuery(organizationOptions(activeOrganizationId)),
   );
-  const membersView = queryView(useQuery(workspaceMembersOptions(workspaceId)));
+  const membersView = queryView(
+    useQuery(
+      workspaceMembersOptions({
+        workspaceId,
+        organizationId: activeOrganizationId,
+      }),
+    ),
+  );
   const candidates = addMemberCandidates(organizationView, membersView);
   const addMember = useAddWorkspaceMember();
   const submitOnce = useSingleFlight();
