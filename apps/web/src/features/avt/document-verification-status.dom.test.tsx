@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -11,6 +12,7 @@ import {
 } from "bun:test";
 import * as v from "valibot";
 
+import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { stellaToast } from "@stll/ui/toast";
@@ -33,6 +35,10 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { DocumentVerifications } = await import("./document-verifications");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
 const { sourceKindsOptions } = await import("./use-source-kinds");
 const kindWrites: unknown[] = [];
 /** Kind reads fail while this is above zero, one failure per read. */
@@ -338,4 +344,50 @@ test("a failed kind read says so where the switches are and recovers on retry", 
     expect(Object.hasOwn(toggle().dataset, "disabled")).toBe(false),
   );
   expect(toggle().getAttribute("aria-checked")).toBe("false");
+});
+
+test("a document's claim counts follow a claim checked again", async () => {
+  let contradicted = 4;
+  const boundary = answerLatest(() =>
+    Response.json({
+      runs: [
+        {
+          id: "019a0000-0000-7000-8000-000000000005",
+          entityId: document.entityId,
+          fileFieldId: document.fieldId,
+          status: "completed",
+          errorCode: null,
+          entityVersionId: "019a0000-0000-7000-8000-000000000006",
+          scope: { type: "document" },
+          listId,
+          createdAt: "2026-03-02T09:00:00.000Z",
+          finishedAt: "2026-03-02T09:05:00.000Z",
+          claimCounts: {
+            supported: 9,
+            tension: 0,
+            contradicted,
+            nocover: 0,
+            notverifiable: 0,
+            recordconflict: 0,
+          },
+        },
+      ],
+    }),
+  );
+  const view = mountDocuments([document]);
+  await waitFor(() => expect(view.queryByText(/\b4\b/u) !== null).toBe(true));
+  contradicted = 3;
+  const client = clients.at(0) ?? panic("The documents mount a client");
+  applyWorkspaceRealtimeQueryActions(
+    client,
+    getWorkspaceRealtimeQueryActions(
+      {
+        type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
+        resourceType: RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
+      },
+      { workspaceId, queryClient: client },
+    ),
+  );
+  await waitFor(() => expect(view.queryByText(/\b3\b/u) !== null).toBe(true));
+  expect(boundary).toHaveBeenCalledTimes(2);
 });

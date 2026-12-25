@@ -115,30 +115,33 @@ export const originalPdfPagesOptions = ({
   file,
   pageNumbers,
 }: OriginalPdfPagesArgs) =>
-  queryOptions({
-    queryKey: avtKeys.originalPdfPages(
-      workspaceId,
-      file?.fileId ?? null,
-      pageNumbers,
-    ),
-    queryFn:
-      file === undefined || pageNumbers.length === 0
-        ? skipToken
-        : async ({ signal }) => {
-            const { extractPDFPageSearchTextsInWorker } =
-              await import("@/lib/pdf/pdf-page-text-worker-client");
-            signal.throwIfAborted();
-            const pages = await extractPDFPageSearchTextsInWorker({
-              // The worker takes the bytes it is sent; the viewer keeps its
-              // own.
-              bytes: file.buffer.slice(0),
-              pageNumbers,
-              signal,
-            });
-            return new Map(pages.map((page) => [page.pageNumber, page]));
-          },
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: avtKeys.originalPdfPages(
+        workspaceId,
+        file?.fileId ?? null,
+        pageNumbers,
+      ),
+      queryFn:
+        file === undefined || pageNumbers.length === 0
+          ? skipToken
+          : async ({ signal }) => {
+              const { extractPDFPageSearchTextsInWorker } =
+                await import("@/lib/pdf/pdf-page-text-worker-client");
+              signal.throwIfAborted();
+              const pages = await extractPDFPageSearchTextsInWorker({
+                // The worker takes the bytes it is sent; the viewer keeps its
+                // own.
+                bytes: file.buffer.slice(0),
+                pageNumbers,
+                signal,
+              });
+              return new Map(pages.map((page) => [page.pageNumber, page]));
+            },
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    { type: "independent" },
+  );
 
 /** Documents per latest-verification request, the endpoint's cap. */
 const LATEST_READ_CHUNK = 200;
@@ -182,47 +185,55 @@ export const verificationRunOptions = (workspaceId: string, runId: string) =>
  * rather than one per document. Polls while any of them is still running.
  */
 export const latestVerificationsOptions = (key: LatestVerificationsKey) =>
-  queryOptions({
-    queryKey: avtKeys.latest(key),
-    queryFn: async ({ signal }) => {
-      const chunks = chunkItems(key.documents, LATEST_READ_CHUNK);
-      const pages = await Promise.all(
-        chunks.map(async (documents) =>
-          unwrapApiResponse(
-            await api
-              .lists({ workspaceId: toSafeId<"workspace">(key.workspaceId) })
-              .verifications.latest.post(
-                {
-                  documents: documents.map((doc) => ({
-                    entityId: toSafeId<"entity">(doc.entityId),
-                    fileFieldId: toSafeId<"field">(doc.fileFieldId),
-                  })),
-                },
-                { fetch: { signal } },
-              ),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: avtKeys.latest(key),
+      queryFn: async ({ signal }) => {
+        const chunks = chunkItems(key.documents, LATEST_READ_CHUNK);
+        const pages = await Promise.all(
+          chunks.map(async (documents) =>
+            unwrapApiResponse(
+              await api
+                .lists({ workspaceId: toSafeId<"workspace">(key.workspaceId) })
+                .verifications.latest.post(
+                  {
+                    documents: documents.map((doc) => ({
+                      entityId: toSafeId<"entity">(doc.entityId),
+                      fileFieldId: toSafeId<"field">(doc.fileFieldId),
+                    })),
+                  },
+                  { fetch: { signal } },
+                ),
+            ),
           ),
-        ),
-      );
-      return new Map(
-        pages
-          .flatMap((page) => page.runs)
-          .map((run) => [documentFileKey(run), run]),
-      );
-    },
-    enabled: key.documents.length > 0,
-    refetchInterval: (query) => {
-      const runs = query.state.data;
-      if (runs === undefined) {
-        return false;
-      }
-      for (const run of runs.values()) {
-        if (runPollInterval(run.status) !== false) {
-          return runPollInterval(run.status);
+        );
+        return new Map(
+          pages
+            .flatMap((page) => page.runs)
+            .map((run) => [documentFileKey(run), run]),
+        );
+      },
+      enabled: key.documents.length > 0,
+      refetchInterval: (query) => {
+        const runs = query.state.data;
+        if (runs === undefined) {
+          return false;
         }
-      }
-      return false;
+        for (const run of runs.values()) {
+          if (runPollInterval(run.status) !== false) {
+            return runPollInterval(run.status);
+          }
+        }
+        return false;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
+      // Counts follow a claim checked again, never a review decision.
+      keptCurrentBy: ["recordClaimReview", "acceptRoutineClaims"],
     },
-  });
+  );
 
 /** Which review actions to list: one claim's or the whole run's, of one
  *  kind or one reviewer's when set. */
@@ -284,39 +295,47 @@ export const verificationHistoryOptions = ({
   entityId,
   fileFieldId,
 }: DocumentFile & { workspaceId: string }) =>
-  infiniteQueryOptions({
-    queryKey: avtKeys.history(workspaceId, entityId, fileFieldId),
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api
-        .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .verifications.get({
-          query: {
-            entityId: toSafeId<"entity">(entityId),
-            fileFieldId: toSafeId<"field">(fileFieldId),
-            limit: HISTORY_PAGE_SIZE,
-            ...(pageParam !== null && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
-      return unwrapApiResponse(response);
-    },
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (page) => page.nextCursor,
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (data === undefined) {
-        return false;
-      }
-      for (const page of data.pages) {
-        for (const run of page.items) {
-          if (runPollInterval(run.status) !== false) {
-            return runPollInterval(run.status);
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: avtKeys.history(workspaceId, entityId, fileFieldId),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api
+          .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .verifications.get({
+            query: {
+              entityId: toSafeId<"entity">(entityId),
+              fileFieldId: toSafeId<"field">(fileFieldId),
+              limit: HISTORY_PAGE_SIZE,
+              ...(pageParam !== null && { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (page) => page.nextCursor,
+      refetchInterval: (query) => {
+        const data = query.state.data;
+        if (data === undefined) {
+          return false;
+        }
+        for (const page of data.pages) {
+          for (const run of page.items) {
+            if (runPollInterval(run.status) !== false) {
+              return runPollInterval(run.status);
+            }
           }
         }
-      }
-      return false;
+        return false;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
+      scope: { type: "workspace", workspaceId },
+      // Counts follow a claim checked again, never a review decision.
+      keptCurrentBy: ["recordClaimReview", "acceptRoutineClaims"],
     },
-  });
+  );
 
 /**
  * A list's verification graph, a page of documents at a time. Every page
