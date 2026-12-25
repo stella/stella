@@ -308,7 +308,7 @@ const extractProcuracao = createSafeRootHandler(
         // A read the budget cut short also comes back without text.
         const left = budget.remaining();
         if (Result.isError(left)) {
-          return left;
+          return Result.err(left.error);
         }
         return Result.err(
           new HandlerError({
@@ -340,7 +340,7 @@ const extractProcuracao = createSafeRootHandler(
       const truncated = normalizedText.length > MAX_SOURCE_CHARS;
       const deadline = budget.remaining();
       if (Result.isError(deadline)) {
-        return deadline;
+        return Result.err(deadline.error);
       }
       const generated = await Result.tryPromise({
         try: async () =>
@@ -435,7 +435,7 @@ const extractProcuracao = createSafeRootHandler(
     );
     if (Result.isError(finalizing)) {
       yield* Result.await(releaseUpload());
-      return finalizing;
+      return Result.err(finalizing.error);
     }
     const finalized = finalizing.value;
     if (!finalized) {

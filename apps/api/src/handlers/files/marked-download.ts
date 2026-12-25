@@ -182,26 +182,34 @@ export const readMarkedDownload = async function* ({
   // Recorded once the copy exists, as the other download paths do: a failed
   // read must not leave a download in the trail that never happened, and a
   // version withdrawn while the copy was made is not found.
+  // The stored file streams on past the budget, so its delivery is recorded
+  // whatever the time; a marked copy that came too late is not delivered.
+  if (copy !== null) {
+    yield* budget.remaining();
+  }
   const delivery = yield* Result.await(
-    Result.tryPromise(
+    budget.finish(
       async () =>
-        await recordLiveVersionDelivery({
-          scopedDb,
-          fieldId,
-          workspaceId,
-          record: async (tx) =>
-            await recordAuditEvent(tx, {
-              action: AUDIT_ACTION.DOWNLOAD,
-              resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-              resourceId: row.entityId,
-              metadata: {
-                fieldId,
-                mimeType: content.mimeType,
-                annotations: copy?.annotationCount ?? 0,
-                markExport: mode,
-              },
+        await Result.tryPromise(
+          async () =>
+            await recordLiveVersionDelivery({
+              scopedDb,
+              fieldId,
+              workspaceId,
+              record: async (tx) =>
+                await recordAuditEvent(tx, {
+                  action: AUDIT_ACTION.DOWNLOAD,
+                  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+                  resourceId: row.entityId,
+                  metadata: {
+                    fieldId,
+                    mimeType: content.mimeType,
+                    annotations: copy?.annotationCount ?? 0,
+                    markExport: mode,
+                  },
+                }),
             }),
-        }),
+        ),
     ),
   );
   if (delivery === LIVE_VERSION_DELIVERY.withdrawn) {

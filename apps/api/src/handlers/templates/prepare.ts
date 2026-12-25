@@ -150,11 +150,15 @@ export const createPrepareTemplate = (
               // empty-suggestions fallback — instead of failing the whole
               // prepare request — capturing it first so it isn't silent.
               suggest: async (documentText) => {
+                // What reading the document left. Without any, no model is
+                // asked, and the document comes back without suggestions.
+                const deadlineMs = budget.remaining().unwrapOr(0);
+                if (deadlineMs === 0) {
+                  return [];
+                }
                 const outcome = await suggestTemplateFieldsOrEmpty({
                   completion: completionDeps(safeDb),
-                  // What reading the document left. Without any, the call
-                  // ends as a late model does: without suggestions.
-                  deadlineMs: budget.remaining().unwrapOr(1),
+                  deadlineMs,
                   admission: configuredModelAdmission({ modelAdmission }),
                   documentText,
                   orgAIConfig,

@@ -378,14 +378,17 @@ export const createReviewParties = ({
           );
 
           const persisted = yield* Result.await(
-            persistDetectedParties({
-              safeDb: checked.safeDb,
-              organizationId: checked.organizationId,
-              workspaceId: checked.workspaceId,
-              entityId: checked.entityId,
-              entityVersionId: checked.entityVersionId,
-              parties,
-            }),
+            budget.store(
+              async () =>
+                await persistDetectedParties({
+                  safeDb: checked.safeDb,
+                  organizationId: checked.organizationId,
+                  workspaceId: checked.workspaceId,
+                  entityId: checked.entityId,
+                  entityVersionId: checked.entityVersionId,
+                  parties,
+                }),
+            ),
           );
 
           if (!persisted) {

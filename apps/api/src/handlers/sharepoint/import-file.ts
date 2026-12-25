@@ -68,7 +68,10 @@ import {
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import type { RequestBudget } from "@/api/lib/load/request-budget";
+import {
+  type RequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 /** What an import does with one drive item, given what the matter holds. */
@@ -293,9 +296,6 @@ const findImportedCopy = async ({
   }
   return repaired.value === null ? linked : await findLinkedCopy(lookup);
 };
-
-/** The time a file must still have when its document starts to be stored. */
-const FILE_STORE_RESERVE_MS = 5000;
 
 const failed = (
   { driveId, itemId }: { driveId: string; itemId: string },
@@ -620,6 +620,11 @@ export const importSharepointFile = async ({
   Result<SharepointImportResult, SharepointGraphError | SafeDbError>
 > => {
   const deferred = { ...ref, status: "deferred" } as const;
+  /** A step the budget refused leaves the file for the next request. */
+  const unstored = (error: SafeDbError | RequestOutOfTimeError) =>
+    error instanceof RequestOutOfTimeError
+      ? Result.ok(deferred)
+      : Result.err(error);
   const { signal } = budget;
   const item = await getSharepointDriveItem({ graphAccess, ...ref, signal });
   if (Result.isError(item)) {
@@ -673,9 +678,11 @@ export const importSharepointFile = async ({
     workspaceId: target.workspaceId,
     ...ref,
   };
-  const imported = await findImportedCopy({ lookup, target });
+  const imported = await budget.store(
+    async () => await findImportedCopy({ lookup, target }),
+  );
   if (Result.isError(imported)) {
-    return Result.err(imported.error);
+    return unstored(imported.error);
   }
   const bytes = await downloadSharepointFile({
     graphAccess,
@@ -706,14 +713,18 @@ export const importSharepointFile = async ({
     contentHash,
   } satisfies SharepointSource;
   if (plan.type === "unchanged") {
-    return await unchangedItem({
-      ref,
-      target,
-      source,
-      remoteCtag: item.value.cTag,
-      entityId: plan.entityId,
-      name,
-    });
+    const unchanged = await budget.store(
+      async () =>
+        await unchangedItem({
+          ref,
+          target,
+          source,
+          remoteCtag: item.value.cTag,
+          entityId: plan.entityId,
+          name,
+        }),
+    );
+    return Result.isError(unchanged) ? unstored(unchanged.error) : unchanged;
   }
   const inspected = await inspectDriveItemBytes({
     surface: DRIVE_ITEM_SURFACE.import,
@@ -723,9 +734,6 @@ export const importSharepointFile = async ({
   if (Result.isError(inspected)) {
     return Result.ok(failed(ref, inspected.error));
   }
-  if (Result.isError(budget.remaining(FILE_STORE_RESERVE_MS))) {
-    return Result.ok(deferred);
-  }
   const store = {
     ref,
     target,
@@ -734,9 +742,11 @@ export const importSharepointFile = async ({
     source,
     remoteCtag: item.value.cTag,
   } satisfies Omit<StoreItemOptions, "plan">;
-  const stored = await storeItem({ ...store, plan });
+  const stored = await budget.store(
+    async () => await storeItem({ ...store, plan }),
+  );
   if (Result.isError(stored)) {
-    return Result.err(stored.error);
+    return unstored(stored.error);
   }
   if (stored.value !== ITEM_LINKED_CONCURRENTLY) {
     return Result.ok(stored.value);
@@ -744,16 +754,17 @@ export const importSharepointFile = async ({
   // Another import of the item committed its document between this import's
   // lookup and its write: converge on that document. A second race in a row
   // is reported as a failed store, which a resend converges.
-  const winner = await findLinkedCopy(lookup);
-  if (Result.isError(winner)) {
-    return Result.err(winner.error);
-  }
-  const retried = await storeItem({
-    ...store,
-    plan: planSharepointImport({ linked: winner.value, contentHash }),
+  const retried = await budget.store(async () => {
+    const winner = await findLinkedCopy(lookup);
+    return Result.isError(winner)
+      ? Result.err(winner.error)
+      : await storeItem({
+          ...store,
+          plan: planSharepointImport({ linked: winner.value, contentHash }),
+        });
   });
   if (Result.isError(retried)) {
-    return Result.err(retried.error);
+    return unstored(retried.error);
   }
   return Result.ok(
     retried.value === ITEM_LINKED_CONCURRENTLY

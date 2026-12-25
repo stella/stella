@@ -34,6 +34,7 @@ const WAIT_PROPERTIES: ReadonlySet<string> = new Set([
 ]);
 const DECLARATION_PROPERTY = "requestTimeoutMs";
 const BUDGET_FACTORY = "createRequestBudget";
+const BUDGET_TYPE = "RequestBudget";
 const MAX_CONSTANT_DEPTH = 8;
 
 type Expression = {
@@ -680,26 +681,75 @@ const DATABASE_NAMES: ReadonlySet<string> = new Set(["safeDb", "scopedDb"]);
 const ENQUEUE_NAME = /^enqueue[A-Z]/u;
 /** The budget's own steps for work on the database or a queue. */
 const BUDGET_STEPS: ReadonlySet<string> = new Set(["store", "read", "finish"]);
-/** Prepares what a model call records of itself; it stores nothing yet. */
-const MODEL_CALL_DEPENDENCIES = "completionDeps";
+/** Prepare what a model call records of itself; they store nothing yet. */
+const MODEL_CALL_DEPENDENCIES: ReadonlySet<string> = new Set([
+  "completionDeps",
+  "createTanStackAIAnalyticsCallbacks",
+]);
 
-const isDatabase = (node: Node): boolean =>
-  node.type === "Identifier" && DATABASE_NAMES.has(node.name);
+/**
+ * Whether a value handed on brings the database with it: the database itself,
+ * read from what holds it, or an object literal around either. `holders` names
+ * the values of the function that hold it.
+ */
+const bringsDatabase = (node: Node, holders: ReadonlySet<string>): boolean => {
+  switch (node.type) {
+    case "Identifier":
+      return holders.has(node.name);
+    case "MemberExpression":
+      return (
+        node.property.type === "Identifier" &&
+        DATABASE_NAMES.has(node.property.name)
+      );
+    case "ObjectExpression":
+      return node.properties.some((property) =>
+        bringsDatabase(
+          property.type === "SpreadElement"
+            ? property.argument
+            : property.value,
+          holders,
+        ),
+      );
+    default:
+      return false;
+  }
+};
+
+/** The names in `owner` that hold the database, on their own or inside. */
+const databaseHolders = (owner: Node): ReadonlySet<string> => {
+  const holders = new Set(DATABASE_NAMES);
+  walk(owner, (node) => {
+    if (
+      node.type === "MemberExpression" &&
+      node.object.type === "Identifier" &&
+      bringsDatabase(node, holders)
+    ) {
+      holders.add(node.object.name);
+    }
+  });
+  walk(owner, (node) => {
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init !== null &&
+      node.init !== undefined &&
+      bringsDatabase(node.init, holders)
+    ) {
+      holders.add(node.id.name);
+    }
+  });
+  return holders;
+};
 
 /** A call that opens the database, is handed it, or queues a job. */
-const reachesStorage = ({ arguments: given, callee }: CallExpression) =>
-  calleeName(callee) !== MODEL_CALL_DEPENDENCIES &&
-  (isDatabase(callee) ||
+const reachesStorage = (
+  { arguments: given, callee }: CallExpression,
+  holders: ReadonlySet<string>,
+) =>
+  !MODEL_CALL_DEPENDENCIES.has(calleeName(callee) ?? "") &&
+  (DATABASE_NAMES.has(calleeName(callee) ?? "") ||
     ENQUEUE_NAME.test(calleeName(callee) ?? "") ||
-    given.some(
-      (argument) =>
-        isDatabase(argument) ||
-        (argument.type === "ObjectExpression" &&
-          argument.properties.some(
-            (property) =>
-              property.type === "Property" && isDatabase(property.value),
-          )),
-    ));
+    given.some((argument) => bringsDatabase(argument, holders)));
 
 const isBudgetStep = (node: Node, budget: string): boolean =>
   node.type === "CallExpression" &&
@@ -709,51 +759,142 @@ const isBudgetStep = (node: Node, budget: string): boolean =>
   node.callee.property.type === "Identifier" &&
   BUDGET_STEPS.has(node.callee.property.name);
 
-/**
- * The lines on which a function that shares one request budget reaches the
- * database or a queue after its first wait, outside the budget's own steps:
- * the caller may have been told to try again by then. A call that is handed
- * the budget is one of the waits.
- */
-export const lateStoresIn = (source: ParsedSource): readonly number[] => {
-  const lines = new Set<number>();
-  walk(source.program, (declarator, above) => {
+const isBudgetType = (node: Node | null | undefined): boolean =>
+  node?.type === "TSTypeAnnotation" &&
+  node.typeAnnotation.type === "TSTypeReference" &&
+  node.typeAnnotation.typeName.type === "Identifier" &&
+  node.typeAnnotation.typeName.name === BUDGET_TYPE;
+
+/** The names under which a module's option types hand on a budget. */
+const budgetOptionNames = (source: ParsedSource): ReadonlySet<string> => {
+  const names = new Set<string>();
+  walk(source.program, (node) => {
     if (
-      declarator.type !== "VariableDeclarator" ||
-      declarator.id.type !== "Identifier" ||
-      declarator.init?.type !== "CallExpression" ||
-      calleeName(declarator.init.callee) !== BUDGET_FACTORY
+      node.type === "TSPropertySignature" &&
+      node.key.type === "Identifier" &&
+      isBudgetType(node.typeAnnotation)
+    ) {
+      names.add(node.key.name);
+    }
+  });
+  return names;
+};
+
+/** A budget with the function that shares it, from `from` on. */
+type SharedBudget = { name: string; owner: Node; from: number };
+
+/** The budgets a module's functions create or are handed. */
+const budgetsIn = (source: ParsedSource): readonly SharedBudget[] => {
+  const options = budgetOptionNames(source);
+  const found: SharedBudget[] = [];
+  walk(source.program, (node, above) => {
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init?.type === "CallExpression" &&
+      calleeName(node.init.callee) === BUDGET_FACTORY
+    ) {
+      const owner = above.findLast(isFunctionLike);
+      if (owner !== undefined) {
+        found.push({ name: node.id.name, owner, from: node.end });
+      }
+      return;
+    }
+    if (
+      node.type !== "ArrowFunctionExpression" &&
+      node.type !== "FunctionExpression" &&
+      node.type !== "FunctionDeclaration"
     ) {
       return;
     }
-    const budget = declarator.id.name;
-    const owner = above.findLast(isFunctionLike);
-    if (owner === undefined) {
+    for (const parameter of node.params) {
+      if (parameter.type === "Identifier") {
+        if (isBudgetType(parameter.typeAnnotation)) {
+          found.push({
+            name: parameter.name,
+            owner: node,
+            from: parameter.end,
+          });
+        }
+        continue;
+      }
+      if (parameter.type !== "ObjectPattern") {
+        continue;
+      }
+      for (const property of parameter.properties) {
+        if (
+          property.type === "Property" &&
+          property.key.type === "Identifier" &&
+          options.has(property.key.name) &&
+          property.value.type === "Identifier"
+        ) {
+          found.push({
+            name: property.value.name,
+            owner: node,
+            from: parameter.end,
+          });
+        }
+      }
+    }
+  });
+  return found;
+};
+
+/** The budget, and the options built around it for a later call. */
+const budgetCarriers = (owner: Node, budget: string): ReadonlySet<string> => {
+  const names = new Set([budget]);
+  walk(owner, (node, above) => {
+    if (node.type !== "Identifier" || node.name !== budget) {
       return;
     }
+    const holder = above.findLast(({ type }) => type === "VariableDeclarator");
+    if (
+      holder?.type === "VariableDeclarator" &&
+      holder.id.type === "Identifier" &&
+      holder.init?.type === "ObjectExpression"
+    ) {
+      names.add(holder.id.name);
+    }
+  });
+  return names;
+};
+
+/**
+ * The lines on which a function that shares one request budget reaches the
+ * database or a queue after its first wait, outside the budget's own steps:
+ * the caller may have been told to try again by then. A function shares the
+ * budget it creates and one it is handed; a call that is handed the budget is
+ * one of the waits.
+ */
+export const lateStoresIn = (source: ParsedSource): readonly number[] => {
+  const lines = new Set<number>();
+  for (const { name, owner, from } of budgetsIn(source)) {
+    const holders = databaseHolders(owner);
+    const names = budgetCarriers(owner, name);
     const uses: number[] = [];
-    let firstUse = Number.POSITIVE_INFINITY;
     walk(owner, (node) => {
       if (
         node.type === "Identifier" &&
-        node.name === budget &&
-        node.start > declarator.end
+        names.has(node.name) &&
+        node.start > from
       ) {
         uses.push(node.start);
-        firstUse = Math.min(firstUse, node.start);
       }
     });
+    const [firstUse = Number.POSITIVE_INFINITY] = uses.toSorted(
+      (left, right) => left - right,
+    );
     walk(owner, (node, ancestors) => {
       if (
         node.type === "CallExpression" &&
         node.start > firstUse &&
-        reachesStorage(node) &&
+        reachesStorage(node, holders) &&
         !uses.some((use) => use > node.start && use < node.end) &&
-        !ancestors.some((ancestor) => isBudgetStep(ancestor, budget))
+        !ancestors.some((ancestor) => isBudgetStep(ancestor, name))
       ) {
         lines.add(source.locate(node.start).line);
       }
     });
-  });
+  }
   return [...lines];
 };

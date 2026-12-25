@@ -203,7 +203,7 @@ test("a handler stores and queues only through the budget its waits came from", 
     .filter((file) => !file.endsWith(".test.ts"))
     .flatMap((file) => {
       const text = readFileSync(path.join(API_ROOT, file), "utf-8");
-      return text.includes("createRequestBudget(")
+      return /createRequestBudget\(|RequestBudget\b/u.test(text)
         ? lateStoresIn(parseSource(file, text)).map(
             (line) => `${file}:${String(line)}`,
           )
@@ -374,6 +374,19 @@ describe("what the census finds", () => {
         ),
       );
     const LATE = [5];
+
+    test("a function that is handed the budget follows it as its creator does", () => {
+      const handedIn = (parameter: string) =>
+        lateStoresIn(
+          parseSource(
+            "a.ts",
+            `type Options = { budget: RequestBudget; target: Target };\nconst run = async (${parameter}) => {\nconst lookup = { safeDb: target.safeDb, id };\nawait find(lookup);\nawait read(budget.signal);\nawait find(lookup);\nawait save({ rows, ...lookup });\nawait budget.store(async () => await save(target));\n};`,
+          ),
+        );
+      expect(handedIn("{ budget, target }: Options")).toEqual([6, 7]);
+      expect(handedIn("budget: RequestBudget, target: Target")).toEqual([6, 7]);
+      expect(handedIn("{ target }: Options")).toEqual([]);
+    });
 
     for (const store of [
       "await safeDb(save);",
