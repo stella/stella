@@ -40,8 +40,9 @@ import { pushEach } from "@stll/collections";
 //   The shared retrying checkout is budgeted too (CHECKOUT_RETRY_MINUTES). Its
 //   job's deadline holds one retry, the deadlines of the steps that run
 //   unconditionally, the longest deadline of a conditional step, and a minute
-//   for the steps without one. Each of those deadlines is a number on a step
-//   outside a parallel group, so the sum can be read.
+//   for the steps without one. Each of those deadlines is a number, or a
+//   computed one COMPUTED_DEADLINES knows, on a step outside a parallel group,
+//   so the sum can be read.
 // - prefetch: a blobless clone fetches each blob a later read lacks on its
 //   own, with no retry or deadline. A job whose partial-clone checkout holds
 //   the whole tree and history (no sparse-checkout, a fetch-depth other than
@@ -50,7 +51,15 @@ import { pushEach } from "@stll/collections";
 //   checkout, and a step that fetches more commits into a blobless clone
 //   runs it too, so reads of comparison commits stay local. A sparse
 //   checkout is blobless as well; its reads are not covered yet.
-//
+// - checkout: a job the merge queue can wait for (any job of a workflow that
+//   runs on merge_group, which every required check must, and of the workflows
+//   it calls) fetches full history only through the shared retrying checkout,
+//   which ends a silent transfer after 60 s and tries once more. Plain
+//   actions/checkout retries a fetch that fails, but nothing ends one that
+//   stays silent before the step's or job's deadline does. That remains true
+//   of the plain shallow checkouts these jobs still have: they transfer one
+//   commit instead of the whole history, so they are exposed for less time,
+//   not covered.
 // - pull: a `docker run`, `docker create`, or `docker compose up|run|create`
 //   command in a workflow, composite action, invoked repository script, or
 //   invoked package.json script passes `--pull=never` (or `--pull never`)
@@ -71,12 +80,15 @@ import {
   RETRYING_CHECKOUT_ACTION,
 } from "./ci-job-classification/checkout-actions";
 import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
+import { longestShardBudgetMinutes } from "./e2e-shard-deadline";
+import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { addedEntries } from "./ledger-membership";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
 
-export type NetworkRule = "retry" | "timeout" | "budget" | "prefetch" | "pull";
+export type NetworkRule =
+  "retry" | "timeout" | "budget" | "prefetch" | "checkout" | "pull";
 
 /** What the environment of a scanned command already guarantees. */
 export type ShellContext = {
@@ -604,15 +616,17 @@ const ASSIGNMENT = /^\s*(?:(?:local|readonly|declare)\s+)?([A-Za-z_]\w*)=/u;
 
 /**
  * Variables a script sets to its own directory, as in
- * `here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"` or `$(dirname "$0")`.
+ * `here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"`, `$(dirname "$0")` or
+ * `"${BASH_SOURCE[0]%/*}"`.
  */
 const scriptDirectoryVariables = (source: string): string[] =>
   // Raw lines: logicalLines() replaces the `$(dirname ...)` body.
   source.split("\n").flatMap((line) => {
     const name = ASSIGNMENT.exec(line)?.[1];
     return name !== undefined &&
-      line.includes("dirname") &&
-      (line.includes("BASH_SOURCE") || line.includes("$0"))
+      ((line.includes("dirname") &&
+        (line.includes("BASH_SOURCE") || line.includes("$0"))) ||
+        /\$\{BASH_SOURCE\[0\]%\/\*\}/u.test(line))
       ? [name]
       : [];
   });
@@ -1045,9 +1059,27 @@ const budgetMessage = (
     : `${retries}; its job needs a numeric timeout-minutes of at least ${minutes} too, since a step deadline never extends the job's`;
 };
 
-const stepMinutes = (step: Record<string, unknown>): number => {
+/**
+ * Deadlines a workflow computes, each with the longest its owner can return.
+ * scripts/e2e-shard-budget.test.ts proves the step publishes that owner's value.
+ */
+const COMPUTED_DEADLINES: ReadonlyMap<string, number> = new Map([
+  [
+    `\${{ fromJSON(steps.e2e-budget.outputs.minutes) }}`,
+    longestShardBudgetMinutes(E2E_SHARD_COUNT),
+  ],
+]);
+
+/** A step's deadline in minutes, 0 without one, undefined when unreadable. */
+const stepMinutes = (step: Record<string, unknown>): number | undefined => {
   const timeout = step["timeout-minutes"];
-  return typeof timeout === "number" ? timeout : 0;
+  if (timeout === undefined) {
+    return 0;
+  }
+  if (typeof timeout === "string") {
+    return COMPUTED_DEADLINES.get(timeout);
+  }
+  return typeof timeout === "number" ? timeout : undefined;
 };
 
 /**
@@ -1092,9 +1124,7 @@ const checkoutRetryShortfall = (
   }
 
   const unmeasured = steps.findIndex(
-    (step) =>
-      "parallel" in step ||
-      !["undefined", "number"].includes(typeof step["timeout-minutes"]),
+    (step) => "parallel" in step || stepMinutes(step) === undefined,
   );
   const unmeasuredStep = steps[unmeasured];
   if (job["timeout-minutes"] !== undefined && unmeasuredStep !== undefined) {
@@ -1108,11 +1138,11 @@ const checkoutRetryShortfall = (
   const others = steps.filter((step) => !isCheckout(step));
   const always = others
     .filter((step) => step["if"] === undefined)
-    .reduce((total, step) => total + stepMinutes(step), 0);
+    .reduce((total, step) => total + (stepMinutes(step) ?? 0), 0);
   let conditional = 0;
   for (const step of others) {
     if (step["if"] !== undefined) {
-      conditional = Math.max(conditional, stepMinutes(step));
+      conditional = Math.max(conditional, stepMinutes(step) ?? 0);
     }
   }
   const needed =
@@ -1660,6 +1690,52 @@ const isUnretriedPartialClone = (step: Record<string, unknown>): boolean => {
   );
 };
 
+/** Whether actions/checkout fetches full history, or a depth unreadable here. */
+const isPlainFullCheckout = ({
+  uses,
+  with: inputs,
+}: Record<string, unknown>): boolean => {
+  const depth = record(inputs) ? inputs["fetch-depth"] : undefined;
+  return (
+    typeof uses === "string" &&
+    uses.startsWith("actions/checkout@") &&
+    depth !== undefined &&
+    !(Number(depth) > 0)
+  );
+};
+
+const triggers = (workflow: Record<string, unknown>): readonly unknown[] => {
+  const on = workflow["on"];
+  if (record(on)) {
+    return Object.keys(on);
+  }
+  return Array.isArray(on) ? on : [on];
+};
+
+/** The workflows whose jobs a queued change can wait for, called ones included. */
+const queueWorkflows = (
+  workflows: ReadonlyMap<string, Record<string, unknown>>,
+): ReadonlySet<string> => {
+  // A set iterates over what is added to it on the way, so calls are followed.
+  const found = new Set(
+    [...workflows]
+      .filter(([, workflow]) => triggers(workflow).includes("merge_group"))
+      .map(([file]) => file),
+  );
+  for (const file of found) {
+    const jobs = workflows.get(file)?.["jobs"];
+    for (const job of record(jobs) ? Object.values(jobs) : []) {
+      const uses = record(job) ? job["uses"] : undefined;
+      const called =
+        typeof uses === "string" ? uses.replace(/^(?:\.|\$)\//u, "") : "";
+      if (workflows.has(called)) {
+        found.add(called);
+      }
+    }
+  }
+  return found;
+};
+
 const byId = (left: NetworkViolation, right: NetworkViolation): number => {
   if (left.id === right.id) {
     return 0;
@@ -1842,11 +1918,17 @@ export const networkViolations = (
     summarizeAction(path.posix.dirname(action), new Set(), actionContext);
   }
 
-  for (const file of workflows) {
-    const parsed: unknown = Bun.YAML.parse(repo.read(file) ?? "");
-    if (!record(parsed)) {
-      return panic(`Expected a YAML mapping in ${file}`);
-    }
+  const parsedWorkflows = new Map(
+    workflows.map((file) => {
+      const parsed: unknown = Bun.YAML.parse(repo.read(file) ?? "");
+      return [
+        file,
+        record(parsed) ? parsed : panic(`Expected a YAML mapping in ${file}`),
+      ];
+    }),
+  );
+  const queued = queueWorkflows(parsedWorkflows);
+  for (const [file, parsed] of parsedWorkflows) {
     const jobs = record(parsed["jobs"]) ? parsed["jobs"] : {};
     for (const [job, rawJob] of Object.entries(jobs)) {
       if (!record(rawJob) || rawJob["steps"] === undefined) {
@@ -1872,6 +1954,13 @@ export const networkViolations = (
             id: violationId(file, job, name, "retry"),
             rule: "retry",
             message: `${file}: ${job}: ${name}: partial-clone actions/checkout must use stella/.github/actions/partial-clone-checkout`,
+          });
+        }
+        if (queued.has(file) && isPlainFullCheckout(step)) {
+          add({
+            id: violationId(file, job, name, "checkout"),
+            rule: "checkout",
+            message: `${file}: ${job}: ${name}: a queued change can wait for this job, and nothing ends a silent full-history fetch of plain actions/checkout; use stella/.github/actions/partial-clone-checkout, or fetch-depth 1 plus the commits the job reads`,
           });
         }
         const fetches: NetworkFetch[] = [];

@@ -953,6 +953,9 @@ export const ENUM_COLUMN_ROLES = {
   user_professional_use_acceptances: {
     source: ATTRIBUTE,
   },
+  waiting_extraction_starts: {
+    service_tier: ATTRIBUTE,
+  },
   work_obligation_events: {
     entity_feature_gate: ATTRIBUTE,
     type: ATTRIBUTE,
