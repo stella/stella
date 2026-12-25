@@ -5,6 +5,7 @@ import { createCorpusStatuteRead } from "@/api/handlers/legislation/get";
 import { createCorpusStatuteSearch } from "@/api/handlers/legislation/search";
 import { toSafeId } from "@/api/lib/branded-types";
 import { getPublicReadStatementTimeoutMs } from "@/api/lib/legal-search/public-read-timeout-context";
+import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { remainingRequestBudgetMs } from "@/api/lib/load/request-latency-budget";
 import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 import {
@@ -22,24 +23,32 @@ const fixedClock = () => {
 type ReadBudgets = {
   statementMs: number | undefined;
   deadlineMs: number | undefined;
+  /** The public corpus connection, which sees no member's data. */
+  publicConnection: boolean;
 };
 
-/** The budgets a read saw, then a refusal: what it answers is not under test. */
-const recordBudgets = (seen: ReadBudgets[]) => async () => {
-  seen.push({
-    statementMs: getPublicReadStatementTimeoutMs(),
-    deadlineMs: remainingRequestBudgetMs(),
-  });
-  return await Promise.reject(new Error("read recorded"));
-};
+/** The budgets and connection a read was given, then a refusal: what it answers is not under test. */
+const recordBudgets =
+  (seen: ReadBudgets[]) => async (_input: unknown, db: unknown) => {
+    seen.push({
+      statementMs: getPublicReadStatementTimeoutMs(),
+      deadlineMs: remainingRequestBudgetMs(),
+      publicConnection: db === legislationPublicReadDb,
+    });
+    return await Promise.reject(new Error("read recorded"));
+  };
 
 const budgetsOf = (key: keyof typeof PUBLIC_CORPUS_ROUTE_POLICY) => {
   const budgetMs =
     PUBLIC_READ_STATEMENT_TIMEOUT_MS[PUBLIC_CORPUS_ROUTE_POLICY[key]];
-  return { statementMs: budgetMs, deadlineMs: budgetMs };
+  return {
+    statementMs: budgetMs,
+    deadlineMs: budgetMs,
+    publicConnection: true,
+  };
 };
 
-test("a member statute search reads under the public statute search's budget", async () => {
+test("a member statute search uses the public statute search's connection and budget", async () => {
   using _clock = fixedClock();
   const seen: ReadBudgets[] = [];
   const route = createCorpusStatuteSearch(recordBudgets(seen));
@@ -58,7 +67,7 @@ test("a member statute search reads under the public statute search's budget", a
   expect(seen).toEqual([budgetsOf("POST /law/statutes/search")]);
 });
 
-test("a member statute read reads under the public statute read's budget", async () => {
+test("a member statute read uses the public statute read's connection and budget", async () => {
   using _clock = fixedClock();
   const seen: ReadBudgets[] = [];
   const route = createCorpusStatuteRead(recordBudgets(seen));
