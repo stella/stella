@@ -38,6 +38,7 @@ const tags = {
   bilingualColumns: "@core-document-bilingual",
   clauseRestore: "@core-clause-restore",
   clauseLibrary: "@core-clause-library",
+  templateNew: "@core-template-new",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -279,6 +280,18 @@ export const documentsArea = {
       "clause-categories",
       "clause",
     ],
+    [tags.templateNew]: [
+      "create-blank-template",
+      "save-template",
+      "template",
+      "download",
+      "create-template-category",
+      "update-template",
+      "navigation",
+      "template-categories",
+      "templates",
+      "download",
+    ],
   },
   writes: {
     "restore-clause": {
@@ -315,6 +328,28 @@ export const documentsArea = {
     "create-clause-variant": {
       pattern: /^PUT \/v1\/clauses\/(?<clauseId>[^/]+)\/variants$/u,
       domain: "clauses",
+    },
+    "create-blank-template": {
+      pattern: /^PUT \/v1\/templates\/blank$/u,
+      domain: "templates",
+      creates: {
+        target: "templateId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/templates/blank", "put">),
+      },
+    },
+    "create-template-category": {
+      pattern: /^PUT \/v1\/template-categories$/u,
+      domain: "templates",
+      creates: {
+        target: "templateCategoryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/template-categories", "put">,
+        ),
+      },
+    },
+    "update-template": {
+      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)$/u,
+      domain: "templates",
     },
     "start-playbook": {
       pattern: /^POST \/v1\/playbooks\/from-starter$/u,
@@ -470,6 +505,8 @@ export const documentsArea = {
     playbooks: { pattern: /^GET \/v1\/playbooks$/u },
     playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
     "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },
+    templates: { pattern: /^GET \/v1\/templates$/u },
+    "template-categories": { pattern: /^GET \/v1\/template-categories$/u },
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
