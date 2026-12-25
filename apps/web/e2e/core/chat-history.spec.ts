@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
@@ -11,6 +13,7 @@ import { expectSavedTextTurns } from "../helpers/chat-history";
 import { converse, openedThread, retryOf } from "../helpers/chat-page";
 import { plainDocumentText, readDocumentXml } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
+import { expectUnknown } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -26,7 +29,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 test(
   "a chat goes on from an earlier answer and both chats keep their place in the history",
   { tag: CORE_WORKFLOW.chatHistory },
-  async ({ context, page, request }) => {
+  async ({ colleague, context, page, request }) => {
     const rename = async (path: string, title: string) => {
       await apiWrite(request, {
         method: "patch",
@@ -169,5 +172,54 @@ test(
       );
     }
     await elsewhere.close();
+
+    // The owner shared neither chat: to a colleague they do not exist, and
+    // what the colleague tries leaves nothing behind.
+    const beforeAttempts = await readList();
+    const answerId = turns[1]?.id ?? panic("The chat has no first answer");
+    const colleagueCopy = randomUUID();
+    await expectUnknown({
+      api: colleague.api,
+      hidden: {
+        chat: original.slice(original.lastIndexOf("/") + 1),
+        answer: answerId,
+      },
+      missing: { chat: randomUUID(), answer: randomUUID() },
+      status: 404,
+      calls: ({ chat, answer }) => [
+        {
+          method: "POST",
+          path: `/chat/threads/${chat}/export`,
+          data: { messageId: answer, format: "docx", citationStyle: "none" },
+        },
+        {
+          method: "POST",
+          path: `/chat/threads/${chat}/fork`,
+          data: { newThreadId: colleagueCopy, upToMessageId: answer },
+        },
+        {
+          method: "PATCH",
+          path: `/chat/threads/${chat}/pin-state`,
+          data: { pinState: CHAT_THREAD_PIN_STATE.pinned },
+        },
+        {
+          method: "PATCH",
+          path: `/chat/threads/${chat}/read-state`,
+          data: { readState: CHAT_THREAD_READ_STATE.unread },
+        },
+      ],
+    });
+    expect(
+      await readList(),
+      "the owner's history is as it was before the colleague tried",
+    ).toEqual(beforeAttempts);
+    expect(
+      await expectSavedTextTurns(request, original, [NOTICE, DEADLINES]),
+    ).toEqual(turns);
+    const theirs = await apiGet<ApiOk<"v1/chat/threads", "get">>(
+      colleague.api,
+      "/chat/threads",
+    );
+    expect(theirs.global, "the colleague holds no copy").toEqual([]);
   },
 );
