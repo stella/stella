@@ -9,6 +9,9 @@ import {
   SHAREPOINT_SYNC_CONFLICT_RESOLUTION,
   SHAREPOINT_SYNC_CONFLICT_STATUS,
   SHAREPOINT_WRITE_REFUSAL,
+  SHAREPOINT_WRITE_RUN_KIND,
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+  SHAREPOINT_WRITE_RUN_STATUS,
   type SharepointFileLinkFailure,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
@@ -16,6 +19,9 @@ import {
   type SharepointSyncConflictResolution,
   type SharepointSyncConflictStatus,
   type SharepointWriteRefusalKind,
+  type SharepointWriteRunKind,
+  type SharepointWriteRunOutcome,
+  type SharepointWriteRunStatus,
 } from "@stll/api-contract/sharepoint";
 
 import {
@@ -631,6 +637,213 @@ export const sharepointPushAttempts = p.pgTable(
           table.entityVersionId,
           { target: "entity_versions", kind: "owned-content" },
         ],
+        [table.entityId, { target: "entities", kind: "owned-content" }],
+      ]),
+    }),
+  ],
+);
+
+const SHAREPOINT_WRITE_RUN_KINDS = [
+  SHAREPOINT_WRITE_RUN_KIND.create,
+  SHAREPOINT_WRITE_RUN_KIND.update,
+] as const;
+
+const SHAREPOINT_WRITE_RUN_STATUSES = [
+  SHAREPOINT_WRITE_RUN_STATUS.queued,
+  SHAREPOINT_WRITE_RUN_STATUS.running,
+  SHAREPOINT_WRITE_RUN_STATUS.completed,
+  SHAREPOINT_WRITE_RUN_STATUS.refused,
+  SHAREPOINT_WRITE_RUN_STATUS.unknown,
+] as const;
+
+const SHAREPOINT_WRITE_RUN_OUTCOMES = [
+  SHAREPOINT_WRITE_RUN_OUTCOME.created,
+  SHAREPOINT_WRITE_RUN_OUTCOME.pushed,
+  SHAREPOINT_WRITE_RUN_OUTCOME.inSync,
+  SHAREPOINT_WRITE_RUN_OUTCOME.superseded,
+] as const;
+
+// One write of a document to SharePoint that a member started and a worker
+// carries out: the member reads here how it ended. It runs at most once. The
+// uploads it makes are `sharepoint_push_attempts`.
+export const sharepointWriteRuns = p.pgTable(
+  "sharepoint_write_runs",
+  {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
+    ...entityFeatureOrganizationGateColumns(),
+    id: pUuid<"sharepointWriteRun">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    entityId: safeUuid<"entity">("entity_id").notNull(),
+    kind: p
+      .text("kind", { enum: SHAREPOINT_WRITE_RUN_KINDS })
+      .notNull()
+      .$type<SharepointWriteRunKind>(),
+    /** `create`: Microsoft Graph id of the drive the new file goes to. */
+    driveId: p.text("drive_id"),
+    /** `create`: Microsoft Graph id of the folder the new file goes to. */
+    parentItemId: p.text("parent_item_id"),
+    /** `create`: a file whose folder the new file goes to, wherever it is then. */
+    siblingItemId: p.text("sibling_item_id"),
+    /** `create`: the new file's name. */
+    fileName: p.text("file_name"),
+    /** `create`: the member confirmed who can read the file in the matter. */
+    accessWarningConfirmed: p
+      .boolean("access_warning_confirmed")
+      .notNull()
+      .default(false),
+    /** Member whose Microsoft grant performs the write. */
+    requestedBy: p
+      .text("requested_by")
+      .references(() => user.id, { onDelete: "set null" }),
+    status: p
+      .text("status", { enum: SHAREPOINT_WRITE_RUN_STATUSES })
+      .notNull()
+      .default(SHAREPOINT_WRITE_RUN_STATUS.queued)
+      .$type<SharepointWriteRunStatus>(),
+    /** `completed`: what the write did. */
+    outcome: p
+      .text("outcome", { enum: SHAREPOINT_WRITE_RUN_OUTCOMES })
+      .$type<SharepointWriteRunOutcome>(),
+    /** `refused`: the refusal as a request would have answered it. */
+    errorHttpCode: p.integer("error_http_code"),
+    errorCode: p.varchar("error_code", { length: 128 }),
+    errorMessage: p.varchar("error_message", { length: 1000 }),
+    errorHint: p.varchar("error_hint", { length: 1000 }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    startedAt: timestamptz("started_at"),
+    finishedAt: timestamptz("finished_at"),
+  },
+  (table) => [
+    ...entityFeatureGateChecks(table),
+    p
+      .index("sharepoint_write_runs_workspace_organization_idx")
+      .on(table.workspaceId, table.organizationId),
+    p
+      .index("sharepoint_write_runs_entity_workspace_idx")
+      .on(table.entityId, table.workspaceId),
+    p.index("sharepoint_write_runs_requested_by_idx").on(table.requestedBy),
+    // The reconciler's walk over runs still waiting for a worker.
+    p
+      .index("sharepoint_write_runs_queued_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`${table.status} = 'queued'`),
+    // The reconciler's read of runs that outlived their worker.
+    p
+      .index("sharepoint_write_runs_running_idx")
+      .on(table.startedAt, table.id)
+      .where(sql`${table.status} = 'running'`),
+    p
+      .foreignKey({
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+        name: "sharepoint_write_runs_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.entityId, table.workspaceId],
+        foreignColumns: [entities.id, entities.workspaceId],
+        name: "sharepoint_write_runs_entity_workspace_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "sharepoint_write_runs_kind_check",
+      sql`${table.kind} IN (${sql.join(
+        SHAREPOINT_WRITE_RUN_KINDS.map((kind) => sql`${kind}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_write_runs_status_check",
+      sql`${table.status} IN (${sql.join(
+        SHAREPOINT_WRITE_RUN_STATUSES.map((status) => sql`${status}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_write_runs_outcome_check",
+      sql`${table.outcome} IN (${sql.join(
+        SHAREPOINT_WRITE_RUN_OUTCOMES.map((outcome) => sql`${outcome}`),
+        sql`, `,
+      )})`,
+    ),
+    stateFieldsCheck({
+      name: "sharepoint_write_runs_kind_fields_check",
+      state: table.kind,
+      rules: {
+        create: { required: [table.driveId, table.fileName] },
+        update: {
+          absent: [
+            table.driveId,
+            table.parentItemId,
+            table.siblingItemId,
+            table.fileName,
+          ],
+        },
+      },
+    }),
+    p.check(
+      "sharepoint_write_runs_destination_check",
+      sql`${table.kind} <> 'create' OR pg_catalog.num_nonnulls(${table.parentItemId}, ${table.siblingItemId}) = 1`,
+    ),
+    stateFieldsCheck({
+      name: "sharepoint_write_runs_status_fields_check",
+      state: table.status,
+      rules: {
+        queued: {
+          absent: [
+            table.startedAt,
+            table.finishedAt,
+            table.outcome,
+            table.errorHttpCode,
+            table.errorCode,
+            table.errorMessage,
+            table.errorHint,
+          ],
+        },
+        running: {
+          required: [table.startedAt],
+          absent: [
+            table.finishedAt,
+            table.outcome,
+            table.errorHttpCode,
+            table.errorCode,
+            table.errorMessage,
+            table.errorHint,
+          ],
+        },
+        completed: {
+          required: [table.startedAt, table.finishedAt, table.outcome],
+          absent: [
+            table.errorHttpCode,
+            table.errorCode,
+            table.errorMessage,
+            table.errorHint,
+          ],
+        },
+        refused: {
+          required: [table.finishedAt, table.errorHttpCode, table.errorMessage],
+          absent: [table.outcome],
+        },
+        unknown: {
+          required: [table.startedAt, table.finishedAt],
+          absent: [
+            table.outcome,
+            table.errorHttpCode,
+            table.errorCode,
+            table.errorMessage,
+            table.errorHint,
+          ],
+        },
+      },
+    }),
+    ...wsOrganizationPolicies("sharepoint_write_runs", {
+      columns: table,
+      references: new Map([
         [table.entityId, { target: "entities", kind: "owned-content" }],
       ]),
     }),

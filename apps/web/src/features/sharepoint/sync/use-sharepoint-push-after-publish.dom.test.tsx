@@ -8,11 +8,14 @@ import {
   SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
+  type SharepointWriteRunOutcome,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -71,6 +74,8 @@ const linkedFile = {
   lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
 };
 
+type PushedWrite = { outcome: SharepointWriteRunOutcome; link: unknown };
+
 /**
  * An editor who granted Microsoft file writes, on a synced document, in an
  * organization that lets members grant `enabledCapabilities`. The push
@@ -79,13 +84,18 @@ const linkedFile = {
  */
 const mount = (
   enabledCapabilities: Microsoft365Capability[],
-  reply?: () => Promise<Response>,
+  reply?: () => Promise<PushedWrite>,
 ) => {
   const pushes: string[] = [];
   let linkReads = 0;
+  const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const { pathname } = new URL(new Request(input, init).url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -112,10 +122,14 @@ const mount = (
       if (pathname.endsWith("/push")) {
         pushes.push(pathname);
         if (reply) {
-          return await reply();
+          return writeRuns.start({ status: "completed", ...(await reply()) });
         }
         return enabledCapabilities.includes("files.readwrite")
-          ? Response.json({ result: "pushed", link: null })
+          ? writeRuns.start({
+              status: "completed",
+              outcome: "pushed",
+              link: null,
+            })
           : Response.json(
               {
                 code: SHAREPOINT_REFUSAL_CODE.writeNotGranted,
@@ -180,17 +194,17 @@ test("publishing while a prior upload holds the link sends the newer version aft
   const stored: string[] = [];
   const server = mount(WRITE_GRANT, async () => {
     if (busy) {
-      return Response.json({ result: "superseded", link: linkedFile });
+      return { outcome: "superseded", link: linkedFile };
     }
     const version = current;
     busy = true;
     await release.promise;
     stored.push(version);
     busy = false;
-    return Response.json({
-      result: "pushed",
+    return {
+      outcome: "pushed",
       link: { ...linkedFile, syncedVersionId: version },
-    });
+    };
   });
   const button = screen.getByRole("button", { name: PUBLISH });
   try {
@@ -215,7 +229,7 @@ test("a queued publish does not send as a replacement member", async () => {
   const release = Promise.withResolvers<undefined>();
   const server = mount(WRITE_GRANT, async () => {
     await release.promise;
-    return Response.json({ result: "pushed", link: linkedFile });
+    return { outcome: "pushed", link: linkedFile };
   });
   const button = screen.getByRole("button", { name: PUBLISH });
   try {
@@ -234,9 +248,10 @@ test("a queued publish does not send as a replacement member", async () => {
 test("a superseded automatic publish reports that the version was not saved", async () => {
   const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
   try {
-    const server = mount(WRITE_GRANT, async () =>
-      Response.json({ result: "superseded", link: linkedFile }),
-    );
+    const server = mount(WRITE_GRANT, async () => ({
+      outcome: "superseded",
+      link: linkedFile,
+    }));
     await publish(server);
     expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
       { type: "warning", title: messages.sharepoint.conflict.notSavedTitle },

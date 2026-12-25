@@ -122,6 +122,7 @@ import {
   SHAREPOINT_SYNC_POLL,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import { RECONCILE_SHAREPOINT_WRITE_RUNS_TASK } from "@/api/lib/scheduler/tasks/sharepoint-write-run-reconcile";
 import { RECONCILE_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
 import { SWEEP_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-retention";
 import { SKILL_LAW_WATCH_TASK } from "@/api/lib/scheduler/tasks/skill-law-watch";
@@ -1220,6 +1221,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     },
     task: SHAREPOINT_SYNC_POLL_TASK,
     reads: { budget: "scheduled.sharepoint.syncPoll" },
+  },
+  {
+    description:
+      "Close writes to SharePoint that lost their worker, and re-drive the ones no queued job owns anymore",
+    id: "sharepoint.reconcileWriteRuns.fiveMinute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
+    reads: "unmeasured",
   },
   {
     description:

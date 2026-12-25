@@ -22,6 +22,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
@@ -117,10 +119,15 @@ const mount = ({
   // A recorded decision closes the conflict for every later read.
   let settled = false;
   const openChanges: boolean[] = [];
+  const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -171,11 +178,12 @@ const mount = ({
             );
           }
           return copyRefusal === null
-            ? Response.json({ link: { entityId: KEPT_ID } })
-            : Response.json(
-                { code: copyRefusal.code, message: "Refused" },
-                { status: copyRefusal.status },
-              );
+            ? writeRuns.start({
+                status: "completed",
+                outcome: "created",
+                link: { entityId: KEPT_ID },
+              })
+            : writeRuns.start({ status: "refused", error: copyRefusal });
         }
         if (pathname.endsWith("/compare")) {
           return Response.json({

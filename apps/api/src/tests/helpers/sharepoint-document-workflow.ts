@@ -1,11 +1,13 @@
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_LAST_CHECK,
+  SHAREPOINT_WRITE_RUN_STATUS,
   type SharepointFileLinkMode,
+  type SharepointWriteRunKind,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -18,9 +20,14 @@ import {
   sharepointConnections,
   sharepointFileLinks as links,
   sharepointPushAttempts as attempts,
+  sharepointWriteRuns as writeRuns,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
+import {
+  processSharepointWriteRun,
+  sharepointWriteRunActor,
+} from "@/api/handlers/sharepoint/write-runs/worker";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
@@ -35,6 +42,7 @@ import {
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
+import { holdSharepointWriteHandoff } from "@/api/tests/helpers/sharepoint-write-run";
 import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
 
 export const SHAREPOINT_WORKFLOW_DRIVE_ID = "b!matterDocuments";
@@ -252,6 +260,19 @@ const seedSharepointDocument = async (
             .from(links)
             .where(eq(links.workspaceId, workspaceId)),
         ),
+        runs: await tx
+          .select({
+            id: writeRuns.id,
+            entityId: writeRuns.entityId,
+            kind: writeRuns.kind,
+            status: writeRuns.status,
+            outcome: writeRuns.outcome,
+            errorCode: writeRuns.errorCode,
+            requestedBy: writeRuns.requestedBy,
+          })
+          .from(writeRuns)
+          .where(eq(writeRuns.workspaceId, workspaceId))
+          .orderBy(asc(writeRuns.createdAt), asc(writeRuns.id)),
         // A refused save stays on record as refused, apart from these.
         saves: await tx
           .select({
@@ -301,6 +322,7 @@ const seedSharepointDocument = async (
       { entityVersionId: target.currentVersionId, ...WORKFLOW_DOCUMENT },
     ]),
     links: new Set<ReturnType<typeof linkRow>>(),
+    runs: [],
     saves: [],
     operations: new Set<string>(),
     folder: {
@@ -310,12 +332,40 @@ const seedSharepointDocument = async (
     },
   };
 
+  /** The run's row while it waits for a worker. */
+  const queuedRun = (
+    id: string,
+    kind: SharepointWriteRunKind,
+    document: LinkedDocument["document"] = target,
+  ) => ({
+    id,
+    entityId: document.id,
+    kind,
+    status: SHAREPOINT_WRITE_RUN_STATUS.queued,
+    outcome: null,
+    errorCode: null,
+    requestedBy: userId,
+  });
+
+  /** Carries a started write out, as the queue's worker does. */
+  const carryOut = async (runId: string) => {
+    await processSharepointWriteRun(
+      sharepointWriteRunActor(
+        { runId, organizationId, workspaceId, userId },
+        fixture.database,
+      ),
+      new AbortController().signal,
+    );
+  };
+
   return {
     organizationId,
     workspaceId,
     userId,
     scopedDb,
     target,
+    queuedRun,
+    carryOut,
     sibling: fixture.sibling,
     graph,
     putRemoteFile,
@@ -326,9 +376,13 @@ const seedSharepointDocument = async (
     before,
     event: { action: AUDIT_ACTION.UPDATE, resourceId: target.id, userId },
     /** The member's request to one route, in the matter they belong to. */
-    requestTo: (method: "PATCH" | "POST", route: ApiRoutePath) => ({
+    requestTo: (
+      method: "PATCH" | "POST",
+      route: ApiRoutePath,
+      headers: Record<string, string> = {},
+    ) => ({
       ...context(
-        new Request("https://example.test/v1/sharepoint", { method }),
+        new Request("https://example.test/v1/sharepoint", { method, headers }),
         route,
       ),
       getWorkspaceAccess: async (id: SafeId<"workspace">) =>
@@ -356,6 +410,7 @@ export const withSharepointDocumentWorkflow = async (
     setConfig("FEATURE_SHAREPOINT_SYNC", true);
     await withEntityWorkflow(databaseUrl, async (fixture) => {
       const store = startFakeS3();
+      const handoff = holdSharepointWriteHandoff();
       try {
         const workflow = await seedSharepointDocument(fixture, store);
         await withOutboundTestFetch(
@@ -363,6 +418,7 @@ export const withSharepointDocumentWorkflow = async (
           async () => await run(workflow),
         );
       } finally {
+        handoff.mockRestore();
         store.stop();
       }
     });
