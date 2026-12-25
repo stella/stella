@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { loadSampleCaseAndOpen } from "@/features/avt/sample-case.logic";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -28,28 +27,27 @@ export const useLoadSampleCase = ({
   });
 
   // Keep the view switch and error notice here: the load button unmounts
-  // when the newly committed list replaces the empty state.
+  // when the newly committed list replaces the empty state. The switch follows
+  // the committed sample and reports its own failure.
   return useMutation({
     mutationKey: ["avt", "sample-case", workspaceId],
     mutationFn: async () =>
-      await loadSampleCaseAndOpen({
-        load: async () =>
-          unwrapApiResponse(
-            await submit.run({
-              operation: `sample.${workspaceId}.create`,
-              body: {
-                // Used only when the matter has no file property yet.
-                filePropertyName: t("common.documents"),
-              },
-              send: async (body) => listsApi["sample-case"].post(body),
-            }),
-          ),
-        openList: async (listId) =>
-          await updateView.mutateAsync({
-            viewId: view.id,
-            layout: { type: "avt", listId },
-          }),
-      }),
+      unwrapApiResponse(
+        await submit.run({
+          operation: `sample.${workspaceId}.create`,
+          body: {
+            // Used only when the matter has no file property yet.
+            filePropertyName: t("common.documents"),
+          },
+          send: async (body) => listsApi["sample-case"].post(body),
+        }),
+      ),
+    onSuccess: ({ listId }) => {
+      updateView.mutate({
+        viewId: view.id,
+        layout: { type: "avt", listId },
+      });
+    },
     onSettled: async () => {
       await Promise.all([
         invalidateCreatedEntities(queryClient, workspaceId),

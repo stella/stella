@@ -1,0 +1,19 @@
+{
+  "id": "one-notice-per-write",
+  "rules": ["one-notice-per-write/one-notice-per-write"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "one-notice-per-write/one-notice-per-write",
+    "apps/web/src"
+  ]
+}
