@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
 import {
   CHAT_FORK_STEP_CONTENT,
   type ChatForkStepContent,
@@ -48,7 +49,6 @@ import type {
   ChatPart,
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
-import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -93,6 +93,7 @@ import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { isMissingS3ObjectError } from "@/api/lib/s3";
 import {
   copyObject,
@@ -106,6 +107,7 @@ import {
   flushSearchRepairsAfterCommit,
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { broadcastToUser } from "@/api/lib/sse";
 import { parseUserFileId, toUserFileUrl } from "@/api/lib/user-files/types";
 
 const config = {
@@ -131,7 +133,9 @@ const config = {
     "it came from and starts with no compaction state of its own.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: personalRealtimeUpdates,
+  realtime: noResourceSetUpdates(
+    "Per-person chat lists: the caller's own devices learn of the copy from the chat-threads.changed user event this handler sends.",
+  ),
   access: "write",
   mcp: {
     type: "capability",
@@ -1536,6 +1540,12 @@ export const createForkThread = ({
         }
         return Result.err(written.error);
       }
+
+      broadcastToUser(
+        user.id,
+        session.activeOrganizationId,
+        chatThreadsChangedRealtimeEvent(),
+      );
 
       // What the copied steps stored is written only on the gateway's owner
       // connection, so it is copied once the fork exists.
