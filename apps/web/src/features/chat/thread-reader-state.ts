@@ -110,6 +110,7 @@ const useReadStateMutation = (onError: (error: Error) => void) => {
   const listsKey = chatKeys.groupedThreadLists(activeOrganizationId, userId);
   return useMutation({
     mutationFn: patchReadState,
+    meta: { showsAhead: [{ queryKey: listsKey }] },
     onMutate: async ({ readState, threadRef }) => {
       await queryClient.cancelQueries({ queryKey: listsKey });
       writeCachedReadState({

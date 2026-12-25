@@ -1,0 +1,5 @@
+{
+  "create-policy": "The policies are catalog-only additions to the pdf_hidden_text_checks table created empty in this migration, bounded by 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "ENABLE and FORCE RLS are catalog-only changes on the table created empty in this migration, bounded by 1s lock_timeout and 5s statement_timeout.",
+  "add-foreign-key": "The foreign keys on the table created empty in this migration briefly take SHARE ROW EXCLUSIVE on their parents with no existing rows to validate, bounded by 1s lock_timeout and 5s statement_timeout."
+}

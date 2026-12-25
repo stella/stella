@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { TransactionRollbackError } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -29,6 +30,8 @@ import {
   OrganizationFileUsageError,
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
   libraryUseOperationKey,
@@ -67,6 +70,7 @@ type CreateBlankDocumentOptions = {
   parentId: SafeId<"entity"> | null;
   /** The style the document starts from, counted as used with it. */
   style: LibraryStyleItem;
+  requestReceipt: HandlerRequestReceipt | undefined;
 };
 
 export const createBlankDocument = async ({
@@ -83,6 +87,7 @@ export const createBlankDocument = async ({
   name,
   parentId,
   style,
+  requestReceipt,
 }: CreateBlankDocumentOptions) => {
   if (stationery && stationery.type !== "none") {
     const access = requireInternalMember(memberRole);
@@ -122,33 +127,71 @@ export const createBlankDocument = async ({
   if (Result.isError(authored)) {
     return Result.err(authored.error);
   }
-  return await createEntityFromBuffer({
-    authority: CALLER_AUTHORIZED,
-    scopedDb,
-    organizationId,
-    workspaceId,
-    userId,
-    recordAuditEvent,
-    buffer: authored.value,
-    fileName: `${name}.docx`,
-    mimeType: DOCX_MIME_TYPE,
-    encryption: serverBuiltFileEncryption(),
-    parentId,
-    afterCreate: async (tx, persisted) => {
-      await recordLibraryUses({
-        tx,
+  const receipt: { refusal?: HandlerError } = {};
+  const created = await Result.tryPromise(
+    async () =>
+      await createEntityFromBuffer({
+        authority: CALLER_AUTHORIZED,
+        scopedDb,
         organizationId,
+        workspaceId,
         userId,
-        uses: [
-          {
-            item: style,
-            operationKey: libraryUseOperationKey("entity", persisted.entityId),
-          },
-        ],
-      });
-    },
-  }).then((result) => Result.mapError(result, toHandlerError));
+        recordAuditEvent,
+        buffer: authored.value,
+        fileName: `${name}.docx`,
+        mimeType: DOCX_MIME_TYPE,
+        encryption: serverBuiltFileEncryption(),
+        parentId,
+        afterCreate: async (tx, persisted) => {
+          await recordLibraryUses({
+            tx,
+            organizationId,
+            userId,
+            uses: [
+              {
+                item: style,
+                operationKey: libraryUseOperationKey(
+                  "entity",
+                  persisted.entityId,
+                ),
+              },
+            ],
+          });
+          const completed = await completeHandlerReceipt(tx, {
+            requestReceipt,
+            body: createdDocument(persisted),
+          });
+          if (completed.isErr()) {
+            receipt.refusal = completed.error;
+            // The document writer reclaims the rolled-back document's bytes.
+            tx.rollback();
+          }
+        },
+      }),
+  );
+  if (created.isErr()) {
+    return Result.err(
+      receipt.refusal !== undefined &&
+        created.error.cause instanceof TransactionRollbackError
+        ? receipt.refusal
+        : created.error,
+    );
+  }
+  return created.value.map(createdDocument).mapError(toHandlerError);
 };
+
+type CreatedDocument = {
+  entityId: SafeId<"entity">;
+  fieldId: SafeId<"field">;
+  fileName: string;
+};
+
+/** The answer, which a repeated request reads back from its receipt. */
+const createdDocument = ({
+  entityId,
+  fieldId,
+  fileName,
+}: CreatedDocument): CreatedDocument => ({ entityId, fieldId, fileName });
 
 const toHandlerError = (
   error:

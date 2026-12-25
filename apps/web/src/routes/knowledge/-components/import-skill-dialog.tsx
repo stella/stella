@@ -147,6 +147,7 @@ const ImportSkillDialogBody = ({
   >([]);
 
   const discover = useMutation({
+    meta: { showsAhead: [] },
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
     mutationFn: async () => {
@@ -171,6 +172,7 @@ const ImportSkillDialogBody = ({
   });
 
   const importSkills = useMutation({
+    meta: { showsAhead: [] },
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
     mutationFn: async (source: SkillDiscovery) => {
@@ -262,6 +264,7 @@ const ImportSkillDialogBody = ({
   });
 
   const uploadPack = useMutation({
+    meta: { showsAhead: [] },
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
     mutationFn: storePack,

@@ -13,6 +13,7 @@ import type {
   ReviewAsk,
 } from "@/api/lib/document-review/review-extract";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { brandDerivedPropertyId } from "@/api/lib/safe-id-boundaries";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
@@ -23,6 +24,8 @@ import type {
 } from "@/api/lib/workflow/parse-justifications";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+
+const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
 
 const field = (id: string): SafeId<"field"> => toSafeId<"field">(id);
 
@@ -168,7 +171,7 @@ describe("review extraction citations", () => {
             kind: "pdf",
             fileFieldId: field("f-pdf"),
             fileId: "pdf-file",
-            content: new Uint8Array(),
+            content: modelPdf,
             mimeType: "application/pdf",
             pageCount: 2,
             simplifiedName: "F0",
