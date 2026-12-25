@@ -114,16 +114,17 @@ const ListGroupAction = ({
 /**
  * The surface. Depth comes from a ring plus a soft shadow, not a frame.
  *
- * A row wrapped in `EntityActions` sits inside its `display: contents`
- * listener, which draws no border, and its menu anchor follows it as a
- * sibling, so `divide-y` cannot reach it: such a row draws its own hairline
- * on top, from the second wrapped row on.
+ * Every row but the first draws the hairline above it. A row wrapped in
+ * `EntityActions` sits inside its `display: contents` listener, which draws no
+ * border, so there the rule reaches the row through it; the menu's anchor, a
+ * sibling that is no row, gets none.
  */
 const List = ({ className, ...props }: React.ComponentProps<"ul">) => (
   <ul
     className={cn(
-      "bg-background ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1",
-      "[&>[data-slot=entity-actions]~[data-slot=entity-actions]>*]:border-border [&>[data-slot=entity-actions]~[data-slot=entity-actions]>*]:border-t",
+      "bg-background ring-border flex flex-col overflow-hidden rounded-xl shadow-xs/5 ring-1",
+      "[&>li:not(:first-child)]:border-border [&>li:not(:first-child)]:border-t",
+      "[&>.contents[data-slot=entity-actions]:not(:first-child)>*]:border-border [&>.contents[data-slot=entity-actions]:not(:first-child)>*]:border-t",
       className,
     )}
     data-slot="list"

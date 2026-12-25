@@ -2,8 +2,8 @@
   "name": "read_case_law_decision",
   "nameChars": 22,
   "descriptionChars": 570,
-  "inputSchemaChars": 3098,
-  "totalChars": 3690,
-  "estimatedTokens": 1489,
-  "modelVisibleTokens": 1531
+  "inputSchemaChars": 3097,
+  "totalChars": 3689,
+  "estimatedTokens": 1488,
+  "modelVisibleTokens": 1530
 }

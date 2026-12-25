@@ -1,5 +1,8 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
+import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import {
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   QUEUED_MESSAGE_FILES_ON_REMOVE,
@@ -14,15 +17,24 @@ import {
 } from "@/connection/session";
 import { ApiRequestError } from "@/state/api-request";
 import {
+  queueChatMessage,
   queuedMessageText,
   queuesInstead,
+  readChatQueue,
   removeQueuedChatMessage,
   steerableQueuedText,
 } from "@/state/chat-queue";
-import { chatSendBody, queuedChatSend } from "@/state/chat-stream";
+import {
+  chatSendBody,
+  queuedChatSend,
+  sendChatMessage,
+} from "@/state/chat-stream";
 
 const refused = (code: string | undefined) =>
-  new ApiRequestError({ message: "refused", status: 409, code });
+  ({
+    error: new ApiRequestError({ message: "refused", status: 409, code }),
+    undelivered: "not_sent",
+  }) as const;
 
 describe("a send the server refused", () => {
   test("is queued for each code that says the thread is busy, and only then", () => {
@@ -34,6 +46,14 @@ describe("a send the server refused", () => {
     }
     expect(queuesInstead(refused("chat_history_changed"))).toBe(false);
     expect(queuesInstead(refused(undefined))).toBe(false);
+  });
+
+  test("is not queued while an earlier attempt of it may have arrived", () => {
+    for (const code of Object.values(CHAT_SEND_QUEUES_INSTEAD_CODE)) {
+      for (const undelivered of ["unknown", null] as const) {
+        expect(queuesInstead({ ...refused(code), undelivered })).toBe(false);
+      }
+    }
   });
 
   test("is queued as the send forwards it, without its thread and run", () => {
@@ -96,6 +116,244 @@ const SESSION: StoredSession = {
   userId: "user-1",
 };
 
+const sourceFor = (fetch: Fetch) => {
+  const store = createSessionStore({
+    read: async () => SESSION,
+    write: async () => {},
+    prepareClear: async () => {},
+    clear: async () => {},
+  });
+  return createAccessTokenSource({
+    fetch,
+    initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
+    now: () => 0,
+    session: SESSION,
+    generation: store.generation(),
+    store,
+  });
+};
+
+describe("queueing a message", () => {
+  const SAID = {
+    anonymized: false,
+    matterId: undefined,
+    text: "Check the annex.",
+    threadId: "t-1",
+  } as const;
+  const lost = (): never => {
+    throw new TypeError("Network request failed");
+  };
+  const answered = (status: number) => (): Response =>
+    Response.json({}, { status });
+  const queuedAs = (id: string) =>
+    Response.json({
+      item: {
+        id,
+        revision: 1,
+        preview: SAID.text,
+        attachmentCount: 0,
+        sendMode: "rawOverride",
+        senderUserId: SESSION.userId,
+      },
+    });
+
+  const queueBodySchema = v.object({
+    send: v.object({ message: v.object({ id: v.string() }) }),
+  });
+
+  /** A phone whose queueings are answered by `answers`, then all taken. */
+  const openPhone = (answers: (() => Response)[]) => {
+    const messageIds: string[] = [];
+    const fetch: Fetch = async (_input, init) => {
+      const { send } = v.parse(
+        queueBodySchema,
+        JSON.parse(v.parse(v.string(), init?.body)),
+      );
+      messageIds.push(send.message.id);
+      return (answers.shift() ?? (() => queuedAs(send.message.id)))();
+    };
+    const commands = createChatCommandLedger({
+      digest: async (content) => content,
+    });
+    const phone = { commands, fetch, source: sourceFor(fetch) };
+    let ids = 0;
+    const newMessageId = () => {
+      ids += 1;
+      return `message-${String(ids)}`;
+    };
+    const queue = async () => {
+      const queued = await queueChatMessage({
+        ...phone,
+        ...SAID,
+        newMessageId: newMessageId(),
+      });
+      return Result.isError(queued) ? queued.error.undelivered : "queued";
+    };
+    return { messageIds, newMessageId, phone, queue };
+  };
+
+  test.each([
+    { name: "lost", answer: lost, undelivered: "unknown", next: "message-1" },
+    {
+      name: "answered by a gateway",
+      answer: answered(504),
+      undelivered: "unknown",
+      next: "message-1",
+    },
+    {
+      name: "refused",
+      answer: answered(422),
+      undelivered: "not_sent",
+      next: "message-2",
+    },
+  ])(
+    "$name, it is $undelivered and goes out next as $next",
+    async ({ answer, next, undelivered }) => {
+      const { messageIds, queue } = openPhone([answer]);
+      expect(await queue()).toBe(undelivered);
+      expect(await queue()).toBe("queued");
+      expect(messageIds).toEqual(["message-1", next]);
+      // Queued, the same words are a message of their own.
+      expect(await queue()).toBe("queued");
+      expect(messageIds.at(-1)).toBe("message-3");
+    },
+  );
+
+  test("is the same message when it is sent after all", async () => {
+    const { newMessageId, phone, queue } = openPhone([lost]);
+    expect(await queue()).toBe("unknown");
+    const sentAs: string[] = [];
+    await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () => new Response("{}", { status: 409 }),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-1",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1"]);
+  });
+
+  test("an unanswered enqueue that reached a held queue settles when the phone reads the queue, so a later send is a message of its own", async () => {
+    const { newMessageId, phone, queue } = openPhone([lost]);
+    expect(await queue()).toBe("unknown");
+
+    // The turn ended and the queue is held: resending the returned draft goes
+    // out under message-1 and is refused as chat_queued_ahead; while message-1
+    // stays open in the ledger, queuesInstead refuses to auto-queue it.
+    const sentAs: string[] = [];
+    const firstRetry = await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () =>
+        Response.json(
+          { code: CHAT_SEND_QUEUES_INSTEAD_CODE.queuedAhead },
+          { status: 409 },
+        ),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-1",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1"]);
+    expect(Result.isError(firstRetry)).toBe(true);
+    if (Result.isError(firstRetry)) {
+      expect(firstRetry.error.undelivered).toBe("unknown");
+      expect(queuesInstead(firstRetry.error)).toBe(false);
+    }
+
+    // Reading the queue shows message-1 owned by this member and settles it.
+    const queueRead = await readChatQueue({
+      commands: phone.commands,
+      fetch: async () =>
+        Response.json({
+          items: [
+            {
+              id: "message-1",
+              revision: 0,
+              preview: SAID.text,
+              attachmentCount: 0,
+              sendMode: "rawOverride",
+              senderUserId: SESSION.userId,
+            },
+          ],
+          hold: { reason: "member", queuedMessageId: null },
+        }),
+      source: phone.source,
+      threadId: SAID.threadId,
+    });
+    expect(Result.isOk(queueRead)).toBe(true);
+
+    // Sending the returned draft again now goes out under a fresh message id.
+    await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () => new Response("{}", { status: 409 }),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-2",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1", "message-3"]);
+  });
+
+  test("reading a colleague's queued item with the same id settles nothing in the ledger", async () => {
+    const { newMessageId, phone, queue } = openPhone([lost]);
+    expect(await queue()).toBe("unknown");
+
+    const queueRead = await readChatQueue({
+      commands: phone.commands,
+      fetch: async () =>
+        Response.json({
+          items: [
+            {
+              id: "message-1",
+              revision: 0,
+              preview: SAID.text,
+              attachmentCount: 0,
+              sendMode: "rawOverride",
+              senderUserId: "colleague-user",
+            },
+          ],
+          hold: null,
+        }),
+      source: phone.source,
+      threadId: SAID.threadId,
+    });
+    expect(Result.isOk(queueRead)).toBe(true);
+
+    // Still open under message-1 because the queued row belongs to a colleague.
+    const sentAs: string[] = [];
+    await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () => new Response("{}", { status: 409 }),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-1",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1"]);
+  });
+});
+
 describe("removing a queued message", () => {
   test("names the revision read and what becomes of its stored files", async () => {
     const routes: string[] = [];
@@ -105,20 +363,7 @@ describe("removing a queued message", () => {
       );
       return Response.json({ message: {} });
     };
-    const store = createSessionStore({
-      read: async () => SESSION,
-      write: async () => {},
-      prepareClear: async () => {},
-      clear: async () => {},
-    });
-    const source = createAccessTokenSource({
-      fetch,
-      initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
-      now: () => 0,
-      session: SESSION,
-      generation: store.generation(),
-      store,
-    });
+    const source = sourceFor(fetch);
     for (const files of Object.values(QUEUED_MESSAGE_FILES_ON_REMOVE)) {
       const removed = await removeQueuedChatMessage({
         fetch,

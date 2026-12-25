@@ -165,9 +165,11 @@
     "deleteConfirmDescription": "Ar tikrai norite ištrinti \"{name}\"? Šio veiksmo negalima atšaukti.",
     "deleteFile": "Ištrinti failą",
     "deleteNamedTitle": "Ištrinti \"{name}\"?",
+    "deleteNoteTitle": "Ištrinti šią pastabą?",
     "deletedCount": "{count, plural, one {# elementas ištrintas} few {# elementai ištrinti} other {# elementų ištrinta} many {# elementų ištrinta}}",
     "deleting": "Naikinama…",
     "description": "Aprašymas",
+    "desktopApp": "Darbalaukio programa",
     "details": "Detalės",
     "detailsHiddenFeatureUnavailable": "Išsami informacija paslėpta: funkcija neįjungta",
     "detailsHiddenUnrecognizedResource": "Užregistruoti ištekliaus tipo, kurio ši versija neatpažįsta, pakeitimai.",
@@ -210,8 +212,73 @@
     "email": "El. paštas",
     "empty": "Tuščia",
     "emptyScreen": {
-      "letUsKnowAt": "Parašykite mums adresu",
-      "needHelp": "Reikia pagalbos?"
+      "example": "Pavyzdys",
+      "scenes": {
+        "clauses": {
+          "before": "Tiekėjas pristato prekes per 30 dienų nuo užsakymo.",
+          "courts": {
+            "name": "Teismingumas",
+            "text": "Visus ginčus sprendžia Brno teismai."
+          },
+          "liability": {
+            "text": "Bendra tiekėjo atsakomybė ribojama iki 15 % kainos."
+          },
+          "secrecy": {
+            "name": "Konfidencialumas",
+            "text": "Kiekviena šalis penkerius metus saugo kitos šalies informacijos konfidencialumą."
+          }
+        },
+        "contacts": {
+          "amira": "Priešingos šalies advokatė byloje „Vltava“",
+          "eva": "Klientė bylose „Meridian“ ir „Harbour“, taip pat 3 sąskaitose",
+          "lukas": "Liudytojas byloje „Atlas“"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Bendra tiekėjo <hit>atsakomybė ribojama</hit> iki 15 % kainos.",
+            "notice": "Bet kuri šalis gali nutraukti sutartį, <hit>įspėjusi prieš tris mėnesius</hit>."
+          },
+          "cap": "Atsakomybės riba",
+          "nda": {
+            "cap": "Pažeidus konfidencialumą, <hit>atsakomybė neribojama</hit>.",
+            "notice": "Konfidencialumo susitarimą galima nutraukti <hit>įspėjus prieš 30 dienų</hit>."
+          },
+          "notice": "Įspėjimo terminas",
+          "search": "Ieškoti dokumentuose"
+        },
+        "invoices": {
+          "call": "Skambutis klientui",
+          "draft": "Apeliacinio skundo rengimas",
+          "number": "Sąskaita {number}",
+          "review": "Sutarties peržiūra"
+        },
+        "matters": {
+          "deadline": "Pateikti apeliacinį skundą",
+          "deadlineWhen": "Terminas: {date}",
+          "documentsMore": "ir dar {count, plural, one {# dokumentas} few {# dokumentai} many {# dokumento} other {# dokumentų}}",
+          "invoicePaid": "Apmokėta {date}",
+          "invoices": "Sąskaitos",
+          "time": "Laikas",
+          "timeThisMonth": "Užregistruota šį mėnesį"
+        },
+        "templates": {
+          "client": "Kas yra klientas?",
+          "fee": "Koks atlygis?",
+          "feeFixed": "Fiksuotas",
+          "feeHourly": "Valandinis",
+          "fixed": "Klientas moka fiksuotą <amount></amount> atlygį.",
+          "hourly": "Klientas moka <amount></amount> už kiekvieną darbo valandą.",
+          "parties": "Ši sutartis sudaryta su klientu <client></client>.",
+          "title": "Paslaugų sutartis"
+        },
+        "workflows": {
+          "approve": "Patvirtinti",
+          "compare": "3 sąlygos skiriasi nuo jūsų standarto",
+          "read": "Konfidencialumo susitarimas perskaitytas",
+          "saved": "Išsaugota byloje",
+          "yourTurn": "Jūsų patvirtinimas"
+        }
+      }
     },
     "enterConfirmationPhrase": "Įveskite patvirtinimo frazę.",
     "enterContactMethod": "Įveskite kontaktinius duomenis.",
@@ -311,6 +378,7 @@
     "lastUpdated": "Paskutinis atnaujinimas",
     "layoutResetAfterProblem": "Po trikties atkurtas numatytasis išdėstymas.",
     "legalDatabase": "Teisinė duomenų bazė",
+    "legislation": "Teisės aktai",
     "letterhead": {
       "description": "Pasirinkite DOCX failą su puslapinėmis antraštėmis arba poraštėmis, įskaitant pirmojo puslapio. Esami dokumentai nepasikeis.",
       "remove": "Pašalinti firminį blanką iš būsimų dokumentų ir šablonų?",
@@ -357,12 +425,14 @@
     "notConnected": "Neprijungta",
     "notNow": "Ne dabar",
     "notStated": "Nenurodyta",
+    "note": "Pastaba",
     "notes": "Pastabos",
     "open": "Atidaryti",
     "openInNewTab": "Atidaryti naujame skirtuke",
     "openInSidePanel": "Atidaryti šoniniame skydelyje",
     "openInStella": "Atverti programoje stella",
     "openOriginalSource": "Atverti pirminį šaltinį",
+    "openProposal": "Atverti pasiūlymą",
     "options": "Parinktys",
     "or": "Arba",
     "organization": "Organizacija",
@@ -448,6 +518,7 @@
     "showSecretValue": "Rodyti slaptą reikšmę",
     "signOut": "Atsijungti",
     "signingOut": "Atsijungiama…",
+    "skip": "Praleisti",
     "skipToContent": "Pereiti prie turinio",
     "somethingWentWrong": "Kažkas nepavyko. Bandykite dar kartą arba, jei tai kartojasi, iš naujo įkelkite puslapį.",
     "sort": "Rūšiuoti",
@@ -503,6 +574,7 @@
     "whenToUse": "Kada naudoti",
     "workflow": "Darbo eiga",
     "workflows": "Darbo eigos",
+    "you": "Jūs",
     "zoomIn": "Priartinti",
     "zoomOut": "Nutolinti"
   },
@@ -589,6 +661,7 @@
       "deeplKeyRejected": "Išsaugotas „DeepL“ raktas buvo atmestas. Pakeiskite jį organizacijos nustatymuose.",
       "deeplQuotaExceeded": "Šios organizacijos „DeepL“ simbolių kvota išnaudota.",
       "disposableEmailNotAllowed": "Laikini el. pašto adresai neleidžiami. Naudokite nuolatinį el. pašto adresą.",
+      "documentMaskOverLimit": "Šis dokumentas per ilgas tokiam terminų skaičiui, koks yra jūsų organizacijos sąraše. Pašalinkite nebereikalingus terminus arba padalykite dokumentą.",
       "encryptedContent": "Užšifruoto dokumento turinio išgauti negalima. Pašalinkite failo slaptažodį ir bandykite dar kartą.",
       "filePropertyTypeImmutable": "Failo savybės tipo keisti negalima. Palikite esamą tipą; kitoms reikšmėms sukurkite pasirinktinę savybę.",
       "fileSecurityRejected": "Saugumo patikra atmetė failą. Pašalinkite pažymėtą turinį ir įkelkite išvalytą kopiją.",
@@ -734,8 +807,6 @@
   "feedback": {
     "area": "Sritis",
     "areas": {
-      "desktop": "Darbalaukio programa",
-      "legislation": "Teisės aktai",
       "mcpCli": "MCP ir CLI",
       "other": "Kažkas kita",
       "webApp": "Žiniatinklio programa"

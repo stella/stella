@@ -227,14 +227,17 @@ export type StatuteSearchHit = Awaited<
 >["items"][number];
 
 export const statuteSearchInfiniteOptions = (filters: StatuteSearchFilters) =>
-  infiniteQueryOptions({
-    queryKey: [...statuteKeys.all, "full-text", filters],
-    queryFn: async ({ pageParam, signal }) =>
-      await readStatuteSearchPage({ cursor: pageParam, filters, signal }),
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [...statuteKeys.all, "full-text", filters],
+      queryFn: async ({ pageParam, signal }) =>
+        await readStatuteSearchPage({ cursor: pageParam, filters, signal }),
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * The kinds of act a jurisdiction holds, with how many Works each has: the
@@ -267,23 +270,26 @@ export const statuteFacetsOptions = (country: string) =>
  * comes into force next, for one jurisdiction.
  */
 export const legislationShelfOptions = (country: string) =>
-  queryOptions({
-    queryKey: statuteKeys.shelf(country),
-    queryFn: async ({ signal }) => {
-      const response = await api.law.statutes.shelf.get({
-        query: { country },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statuteKeys.shelf(country),
+      queryFn: async ({ signal }) => {
+        const response = await api.law.statutes.shelf.get({
+          query: { country },
+          fetch: { signal },
+        });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "readPublicLegislationShelf",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "readPublicLegislationShelf",
+        );
 
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 const readStatute = async (documentId: string, signal: AbortSignal) => {
   const response = await api.law
@@ -547,15 +553,18 @@ export type PublicStatuteVersion = StatuteVersionsPage["items"][number];
 
 /** Every consolidated version of the work, newest window first. */
 export const statuteVersionsOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: statuteKeys.versions(documentId),
-    queryFn: async ({ signal }) =>
-      await readStatuteVersionsFrom({
-        collected: [],
-        cursor: null,
-        documentId,
-        pagesLeft: VERSIONS_MAX_PAGES,
-        signal,
-      }),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statuteKeys.versions(documentId),
+      queryFn: async ({ signal }) =>
+        await readStatuteVersionsFrom({
+          collected: [],
+          cursor: null,
+          documentId,
+          pagesLeft: VERSIONS_MAX_PAGES,
+          signal,
+        }),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );

@@ -23,10 +23,11 @@ import {
   localeInputText,
   parseLocaleMinorUnits,
 } from "@stll/money";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -55,8 +56,10 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -76,8 +79,8 @@ import {
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
-import { localISODate } from "@/lib/local-iso-date";
 import { roleTranslationKeys } from "@/lib/organization/consts";
+import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -152,10 +155,16 @@ export const RateManagementDialog = ({
   onOpenChange,
   owner,
 }: RateManagementDialogProps) => {
+  const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
+  if (access.type !== "granted") {
+    return null;
+  }
+  const { grant } = access;
   switch (owner.scope) {
     case RATE_OWNER_SCOPE.MATTER:
       return (
         <MatterRateManagementDialog
+          grant={grant}
           key={owner.workspaceId}
           onOpenChange={onOpenChange}
           open={open}
@@ -166,6 +175,7 @@ export const RateManagementDialog = ({
     case RATE_OWNER_SCOPE.CLIENT:
       return (
         <RateCardManagementDialog
+          grant={grant}
           key={JSON.stringify([
             owner.organizationId,
             owner.scope === RATE_OWNER_SCOPE.CLIENT ? owner.clientId : null,
@@ -227,6 +237,7 @@ const rateEntryBody = ({ userId, activityCodeId, ...rest }: RateEntryBody) => ({
 });
 
 type EditorDialogProps = {
+  grant: RateCardReadGrant;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -235,12 +246,12 @@ type EditorDialogProps = {
  * Keeps a chosen default pending until the owner's tables are read back; the
  * write already started that read.
  */
-const useReadTablesBack = (owner: RateOwner) => {
+const useReadTablesBack = (grant: RateCardReadGrant, owner: RateOwner) => {
   const queryClient = useQueryClient();
   return async (_saved: unknown, error: Error | null) => {
     if (error === null || isUnconfirmedWriteError(error)) {
       await queryClient.invalidateQueries(
-        { queryKey: rateTablesOptions(owner).queryKey },
+        { queryKey: rateTablesOptions(grant, { owner }).queryKey },
         { cancelRefetch: false },
       );
     }
@@ -269,7 +280,7 @@ const MatterRateManagementDialog = ({
       scope: { type: "handler", handlerId },
     });
   };
-  const readTablesBack = useReadTablesBack({
+  const readTablesBack = useReadTablesBack(dialog.grant, {
     scope: RATE_OWNER_SCOPE.MATTER,
     workspaceId,
   });
@@ -431,7 +442,7 @@ const RateCardManagementDialog = ({
       scope: { type: "handler", handlerId: "RateCardManagementDialog:failure" },
     });
   };
-  const readTablesBack = useReadTablesBack(owner);
+  const readTablesBack = useReadTablesBack(dialog.grant, owner);
   const cardOwner =
     owner.scope === RATE_OWNER_SCOPE.CLIENT
       ? { scope: owner.scope, clientId: owner.clientId }
@@ -576,10 +587,10 @@ const RateCardManagementDialog = ({
 const RateEditorDialog = ({
   open,
   onOpenChange,
+  grant,
   owner,
   writes,
 }: EditorDialogProps & { owner: RateOwner; writes: RateWrites }) => {
-  const t = useTranslations();
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
   return (
@@ -592,13 +603,11 @@ const RateEditorDialog = ({
       }}
       open={open}
     >
-      <DialogPopup
-        aria-label={t(RATE_TABLE_LABELS[owner.scope].heading)}
-        className="max-w-lg"
-      >
+      <DialogPopup className="max-w-lg">
         <BlockingSubmissionGroup>
           <div className="p-4">
             <RateTablesEditor
+              grant={grant}
               onSelectTable={setSelectedTableId}
               owner={owner}
               selectedTableId={selectedTableId}
@@ -613,21 +622,26 @@ const RateEditorDialog = ({
 
 /** The open table, or the list when none is open or the open one is gone. */
 const RateTablesEditor = ({
+  grant,
   owner,
   writes,
   selectedTableId,
   onSelectTable,
 }: {
+  grant: RateCardReadGrant;
   owner: RateOwner;
   writes: RateWrites;
   selectedTableId: string | null;
   onSelectTable: (id: string | null) => void;
 }) => {
-  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { data: tables } = useSuspenseQuery(
+    rateTablesOptions(grant, { owner }),
+  );
   const table = tables.find(({ id }) => id === selectedTableId);
   if (table === undefined) {
     return (
       <RateTablesView
+        grant={grant}
         onSelectTable={onSelectTable}
         owner={owner}
         writes={writes}
@@ -636,6 +650,7 @@ const RateTablesEditor = ({
   }
   return (
     <RateEntriesView
+      grant={grant}
       onBack={() => onSelectTable(null)}
       owner={owner}
       table={table}
@@ -647,10 +662,12 @@ const RateTablesEditor = ({
 // --- Rate Tables List ---
 
 const RateTablesView = ({
+  grant,
   owner,
   writes,
   onSelectTable,
 }: {
+  grant: RateCardReadGrant;
   owner: RateOwner;
   writes: RateWrites;
   onSelectTable: (id: string) => void;
@@ -660,7 +677,9 @@ const RateTablesView = ({
   const [showForm, setShowForm] = useState(false);
   const isFormOpen = useLatestCallback(() => showForm);
 
-  const { data: savedTables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { data: savedTables } = useSuspenseQuery(
+    rateTablesOptions(grant, { owner }),
+  );
   const { chosenDefaultId } = writes;
   const tables =
     chosenDefaultId === null
@@ -698,7 +717,7 @@ const RateTablesView = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between pe-6">
-        <h3 className="text-sm font-medium">{t(labels.heading)}</h3>
+        <DialogTitle size="sm">{t(labels.heading)}</DialogTitle>
         <Button
           onClick={() => setShowForm(!showForm)}
           size="sm"
@@ -710,11 +729,17 @@ const RateTablesView = ({
       </div>
 
       {owner.scope === RATE_OWNER_SCOPE.MATTER && (
-        <BillingArrangementEditor workspaceId={owner.workspaceId} />
+        <BillingArrangementEditor
+          grant={grant}
+          workspaceId={owner.workspaceId}
+        />
       )}
 
       {owner.scope === RATE_OWNER_SCOPE.MATTER && !hasDefaultTable && (
-        <MatterRateFallbackNotice workspaceId={owner.workspaceId} />
+        <MatterRateFallbackNotice
+          grant={grant}
+          workspaceId={owner.workspaceId}
+        />
       )}
 
       {showForm && (
@@ -812,17 +837,25 @@ const RateTablesView = ({
 
 // --- What prices a matter without its own default table ---
 
-const MatterRateFallbackNotice = ({ workspaceId }: { workspaceId: string }) => {
+const MatterRateFallbackNotice = ({
+  grant,
+  workspaceId,
+}: {
+  grant: RateCardReadGrant;
+  workspaceId: string;
+}) => {
   const { data: matter } = useSuspenseQuery(workspaceOptions(workspaceId));
   const organizationId = useAuthenticatedUser().activeOrganizationId;
   return matter.client === null ? (
     <TeamRateFallbackNotice
       clientCards={null}
+      grant={grant}
       organizationId={organizationId}
     />
   ) : (
     <ClientRateFallbackNotice
       clientId={matter.client.id}
+      grant={grant}
       organizationId={organizationId}
     />
   );
@@ -830,17 +863,17 @@ const MatterRateFallbackNotice = ({ workspaceId }: { workspaceId: string }) => {
 
 const ClientRateFallbackNotice = ({
   clientId,
+  grant,
   organizationId,
 }: {
+  grant: RateCardReadGrant;
   clientId: string;
   organizationId: string;
 }) => {
   const clientView = queryView(
     useQuery(
-      rateTablesOptions({
-        scope: RATE_OWNER_SCOPE.CLIENT,
-        organizationId,
-        clientId,
+      rateTablesOptions(grant, {
+        owner: { scope: RATE_OWNER_SCOPE.CLIENT, organizationId, clientId },
       }),
     ),
   );
@@ -853,6 +886,7 @@ const ClientRateFallbackNotice = ({
       return (
         <TeamRateFallbackNotice
           clientCards={[]}
+          grant={grant}
           organizationId={organizationId}
         />
       );
@@ -860,6 +894,7 @@ const ClientRateFallbackNotice = ({
       return (
         <TeamRateFallbackNotice
           clientCards={clientView.items}
+          grant={grant}
           organizationId={organizationId}
         />
       );
@@ -871,16 +906,17 @@ const ClientRateFallbackNotice = ({
 
 const TeamRateFallbackNotice = ({
   clientCards,
+  grant,
   organizationId,
 }: {
+  grant: RateCardReadGrant;
   clientCards: Parameters<typeof matterRateFallback>[0]["clientCards"];
   organizationId: string;
 }) => {
   const teamView = queryView(
     useQuery(
-      rateTablesOptions({
-        scope: RATE_OWNER_SCOPE.ORGANIZATION,
-        organizationId,
+      rateTablesOptions(grant, {
+        owner: { scope: RATE_OWNER_SCOPE.ORGANIZATION, organizationId },
       }),
     ),
   );
@@ -1102,11 +1138,13 @@ export const CreateRateTableForm = ({
 // --- Rate Entries View ---
 
 const RateEntriesView = ({
+  grant,
   owner,
   writes,
   table,
   onBack,
 }: {
+  grant: RateCardReadGrant;
   owner: RateOwner;
   writes: RateWrites;
   table: { id: string; name: string; currency: string };
@@ -1117,7 +1155,9 @@ const RateEntriesView = ({
   const [showForm, setShowForm] = useState(false);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
 
-  const entriesQuery = useQuery(rateEntriesOptions({ owner, rateTableId }));
+  const entriesQuery = useQuery(
+    rateEntriesOptions(grant, { owner, rateTableId }),
+  );
   const entriesView = queryView(entriesQuery);
   const entries = entriesView.type === "items" ? entriesView.items : undefined;
   const { data: org } = useSuspenseQuery(
@@ -1137,8 +1177,6 @@ const RateEntriesView = ({
     setShowForm(false);
   };
 
-  const today = localISODate();
-
   return (
     <div className="flex flex-col gap-4">
       <QueryViewFeedback view={entriesView} />
@@ -1152,7 +1190,7 @@ const RateEntriesView = ({
         >
           <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
-        <h3 className="text-sm font-medium">{table.name}</h3>
+        <DialogTitle size="sm">{table.name}</DialogTitle>
         <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
       </div>
 
@@ -1167,14 +1205,19 @@ const RateEntriesView = ({
       </Button>
 
       {showForm && (
-        <CreateRateEntryForm
-          currency={table.currency}
-          owner={owner}
-          members={members}
-          onCancel={() => setShowForm(false)}
-          onSubmit={submitRateEntry}
-          today={today}
-        />
+        <OrganizationTodayGate>
+          {(today) => (
+            <CreateRateEntryForm
+              grant={grant}
+              currency={table.currency}
+              owner={owner}
+              members={members}
+              onCancel={() => setShowForm(false)}
+              onSubmit={submitRateEntry}
+              today={today}
+            />
+          )}
+        </OrganizationTodayGate>
       )}
 
       {entries && entries.length > 0 ? (
@@ -1216,6 +1259,7 @@ type Member = {
 };
 
 const CreateRateEntryForm = ({
+  grant,
   members,
   currency,
   owner,
@@ -1223,6 +1267,7 @@ const CreateRateEntryForm = ({
   onSubmit,
   onCancel,
 }: {
+  grant: RateCardReadGrant;
   members: Member[];
   /** Whose rate line this is: it decides which codes the line may name. */
   owner: RateOwner;
@@ -1234,8 +1279,11 @@ const CreateRateEntryForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const userFieldId = useId();
+  const datesId = useId();
   const activityView = queryView(
-    useQuery(billingCodesOptions(activityCodeOwnerFor(owner), "activity")),
+    useQuery(
+      billingCodesOptions(activityCodeOwnerFor(owner, grant), "activity"),
+    ),
   );
   const memberOptions = members.map((member) => ({
     email: member.user.email,
@@ -1268,7 +1316,8 @@ const CreateRateEntryForm = ({
         return hourlyRate.value;
       }),
     ),
-    effectiveFrom: v.string(),
+    // Null until a date is picked: the rate starts on the current day.
+    effectiveFrom: v.nullable(v.string(), today),
     effectiveTo: v.pipe(
       v.string(),
       v.transform((value) => value || null),
@@ -1284,7 +1333,7 @@ const CreateRateEntryForm = ({
         role: null,
         activityCodeId: "",
         hourlyRate: EMPTY_LOCALE_INPUT_TEXT,
-        effectiveFrom: today,
+        effectiveFrom: null,
         effectiveTo: "",
       },
       onSubmit: async ({ value }) => {
@@ -1389,23 +1438,31 @@ const CreateRateEntryForm = ({
 
           <div className="flex gap-3">
             <div className="flex flex-1 flex-col gap-1.5">
-              <Label>{t("billing.rates.effectiveFrom")}</Label>
+              <Label id={`${datesId}-from`} render={<span />}>
+                {t("billing.rates.effectiveFrom")}
+              </Label>
               <form.Field name="effectiveFrom">
                 {(field) => (
                   <DatePickerPopover
+                    day="organization"
                     {...submission.picker(field.name)}
+                    labelledBy={`${datesId}-from`}
                     onChange={(value) => field.handleChange(value ?? "")}
-                    value={field.state.value}
+                    value={field.state.value ?? today}
                   />
                 )}
               </form.Field>
             </div>
             <div className="flex flex-1 flex-col gap-1.5">
-              <Label>{t("billing.rates.effectiveTo")}</Label>
+              <Label id={`${datesId}-to`} render={<span />}>
+                {t("billing.rates.effectiveTo")}
+              </Label>
               <form.Field name="effectiveTo">
                 {(field) => (
                   <DatePickerPopover
+                    day="organization"
                     {...submission.picker(field.name)}
+                    labelledBy={`${datesId}-to`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value}
                   />

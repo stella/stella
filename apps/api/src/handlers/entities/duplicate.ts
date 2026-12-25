@@ -19,22 +19,19 @@ import {
   snapshotOfCurrentVersion,
 } from "@/api/handlers/entities/copy-utils";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
@@ -43,15 +40,21 @@ import {
   retirePublishedCopyIntentsInTransaction,
 } from "@/api/lib/files/copy-organization-files";
 import type { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   requestNativeExtractionRuns,
   SEARCH_INDEX_OWNER,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 
 const duplicateEntityBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -96,6 +99,7 @@ export type DuplicateEntityDependencies = CopyEntitiesDependencies & {
   enqueueDocumentProcessingRun: typeof enqueueDocumentProcessingRun;
   fileUsageDb?: Parameters<typeof copyFileObjects>[0]["fileUsageDb"];
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
+  flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
   lockCopyPublicationIntentsInTransaction: typeof lockCopyPublicationIntentsInTransaction;
   retirePublishedCopyIntentsInTransaction: typeof retirePublishedCopyIntentsInTransaction;
 };
@@ -103,7 +107,9 @@ export type DuplicateEntityDependencies = CopyEntitiesDependencies & {
 const defaultDuplicateEntityDependencies = {
   enqueueDocumentProcessingRun,
   enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
   flushEntitySearchRepairs,
+  flushWorkspaceSearchRepairs,
   lockCopyPublicationIntentsInTransaction,
   requestNativeExtractionRuns,
   retirePublishedCopyIntentsInTransaction,
@@ -111,6 +117,9 @@ const defaultDuplicateEntityDependencies = {
 
 const DUPLICATE_CAPTURE_CONTEXT = {
   searchRepair: handlerErrorContext("duplicateEntityHandler.rejection"),
+  matterSearchRepair: handlerErrorContext(
+    "duplicateEntityHandler.flushMatterSearch",
+  ),
   documentProcessing: handlerErrorContext(
     "duplicateEntityHandler.handoffCommittedDocumentProcessingRuns",
   ),
@@ -166,23 +175,15 @@ const findDuplicateReplay = async ({
 const startCopyDerivatives = (
   file: Parameters<typeof enqueuePdfDerivativeOrMarkFailed>[0],
 ) => {
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed(file).catch(
-          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.pdfDerivative),
-        ),
-      "entities-duplicate.enqueue-pdf-derivative-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueuePdfDerivativeOrMarkFailed,
+    file,
+    context: DUPLICATE_CAPTURE_CONTEXT.pdfDerivative,
   });
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueueImageThumbnailOrMarkFailed(file).catch(
-          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.imageThumbnail),
-        ),
-      "entities-duplicate.enqueue-image-thumbnail-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueueImageThumbnailOrMarkFailed,
+    file,
+    context: DUPLICATE_CAPTURE_CONTEXT.imageThumbnail,
   });
 };
 
@@ -359,33 +360,27 @@ const duplicateEntityHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  afterCommit(() => {
-    detached(
-      async () =>
-        dependencies
-          .flushEntitySearchRepairs([
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.searchMark
-            ],
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.durableExtraction
-            ],
-          ])
-          .catch(createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.searchRepair)),
-      "entities-duplicate.flush-entity-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushEntitySearchRepairs,
+    ids: [
+      ...txResult.entityIdsBySearchIndexOwner[SEARCH_INDEX_OWNER.searchMark],
+      ...txResult.entityIdsBySearchIndexOwner[
+        SEARCH_INDEX_OWNER.durableExtraction
+      ],
+    ],
+    context: DUPLICATE_CAPTURE_CONTEXT.searchRepair,
+  });
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushWorkspaceSearchRepairs,
+    ids: txResult.markedWorkspaceIds,
+    context: DUPLICATE_CAPTURE_CONTEXT.matterSearchRepair,
   });
 
-  detached(
-    async () =>
-      handoffCommittedDocumentProcessingRuns({
-        enqueue: dependencies.enqueueDocumentProcessingRun,
-        runIds: txResult.nativeExtractionRunIds,
-      }).catch(
-        createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.documentProcessing),
-      ),
-    "entities-duplicate.handoff-committed-document-processing-runs",
-  );
+  handoffDocumentProcessingRunsAfterCommit({
+    enqueue: dependencies.enqueueDocumentProcessingRun,
+    runIds: txResult.nativeExtractionRunIds,
+    context: DUPLICATE_CAPTURE_CONTEXT.documentProcessing,
+  });
 
   // The copies reference fresh file IDs, so each needs its own
   // PDF/thumbnail derivatives.

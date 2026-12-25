@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import type { HttpServer } from "@/api/http/context";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import { pruneAIExecutionRecords } from "@/api/lib/ai-execution/execution-records";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -23,6 +24,10 @@ import type {
 } from "@/api/lib/desktop-runner/doorbell";
 import type { RunnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import { readSessionsWithQueuedFolderRestores } from "@/api/lib/desktop-runner/folder-restores";
+import {
+  endRunsWithoutAccess,
+  readOwnersWithoutRunAccess,
+} from "@/api/lib/desktop-runner/run-access";
 import {
   createRunnerSession,
   type FolderDiffAnswer,
@@ -41,6 +46,7 @@ import {
   pruneEndedRuns,
   readNewestQueuedCommands,
   type RunnerBinding,
+  type RunnerIdentity,
 } from "@/api/lib/desktop-runner/store";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -96,7 +102,7 @@ type DesktopRunnerCaller = {
 
 export type AuthorizeDesktopRunner = (
   request: Request,
-) => Promise<Result<DesktopRunnerCaller, HandlerError<401 | 403 | 503>>>;
+) => Promise<Result<DesktopRunnerCaller, HandlerError<401 | 403 | 429 | 503>>>;
 
 /**
  * Runner authorization from desktop account authorization: the account's
@@ -123,6 +129,12 @@ export type DesktopRunnerGatewayOptions = {
    * an open chat reads it again; nobody by default.
    */
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
+  /**
+   * Tells an account a computer of theirs reported about its harnesses (after
+   * `welcome` with harnesses, or on `harness.status`), so messages waiting on
+   * that member can be tried; nobody by default.
+   */
+  announceComputerReady?: (owner: RunnerBinding) => void;
   /** This API task, the address other tasks ring. */
   instanceId: string;
   authorize: AuthorizeDesktopRunner;
@@ -153,8 +165,11 @@ const desktopIdSchema = v.pipe(v.string(), v.uuid());
  * The answer to an upgrade whose credential did not authorize. An
  * unavailable credential store answers 503, so the cause is observed.
  */
-const callerRefusal = (error: HandlerError<401 | 403 | 503>): Response =>
-  observedResponse(
+const callerRefusal = (
+  error: HandlerError<401 | 403 | 429 | 503>,
+): Response => {
+  const retryAfter = retryAfterHeaderValue(error.retryAfterMs);
+  return observedResponse(
     { sink: UPGRADE_REFUSED_SINK, cause: error },
     JSON.stringify(
       error.code === undefined
@@ -163,9 +178,13 @@ const callerRefusal = (error: HandlerError<401 | 403 | 503>): Response =>
     ),
     {
       status: error.status,
-      headers: { "content-type": "application/json;charset=utf-8" },
+      headers: {
+        "content-type": "application/json;charset=utf-8",
+        ...(retryAfter === undefined ? {} : { "Retry-After": retryAfter }),
+      },
     },
   );
+};
 
 const refusal = (status: number, message: string, code?: string) =>
   Response.json(code === undefined ? { message } : { message, code }, {
@@ -205,6 +224,45 @@ const cancelUnreadRuns = async ({
   for (const holder of cancelled.value) {
     doorbell.ring(holder);
   }
+};
+
+/**
+ * Ends the runs whose access ended (`run-access.ts`), a page of computers per
+ * round. The next round goes on where the one before stopped.
+ */
+const createAccessRounds = ({
+  db,
+  doorbell,
+  runBell,
+}: Pick<DesktopRunnerGatewayOptions, "db" | "doorbell" | "runBell">) => {
+  let after: RunnerIdentity | null = null;
+  return async (now: Date) => {
+    const page = await Result.tryPromise(
+      async () =>
+        await readOwnersWithoutRunAccess(db, {
+          after,
+          limit: EXPIRY_BATCH,
+          now,
+        }),
+    );
+    if (page.isErr()) {
+      // The next round reads the same page again.
+      observeFailure(page.error, { sink: LEASE_SWEEP_SINK });
+      return;
+    }
+    after = page.value.next;
+    for (const owner of page.value.owners) {
+      const ended = await Result.tryPromise(
+        async () =>
+          // db-await-in-loop: one short transaction per account under its own lock
+          await endRunsWithoutAccess({ db, doorbell, runBell, owner, now }),
+      );
+      if (ended.isErr()) {
+        // One account's failure holds up no other; a later round finds it again.
+        observeFailure(ended.error, { sink: LEASE_SWEEP_SINK });
+      }
+    }
+  };
 };
 
 /**
@@ -296,6 +354,43 @@ export type DesktopRunnerGateway = {
   ) => Promise<FolderDiffAnswer | null>;
 };
 
+const buildSessionContext = (
+  options: DesktopRunnerGatewayOptions,
+  {
+    limits,
+    now,
+    random,
+    timing,
+  }: {
+    limits: DesktopRunnerLimits;
+    now: () => Date;
+    random: () => number;
+    timing: DesktopRunnerTiming;
+  },
+) => ({
+  db: options.db,
+  instanceId: options.instanceId,
+  timing,
+  limits,
+  timers: options.timers ?? SYSTEM_TIMERS,
+  now,
+  random,
+  mintRunToken: options.mintRunToken,
+  signAttachmentLink: options.signAttachmentLink ?? signAttachmentLink,
+  isKeyLive: options.isKeyLive,
+  isRunnerEnabled: options.isRunnerEnabled,
+  ringPrevious: options.doorbell.ring,
+  ringRun: (runId: string) => {
+    options.runBell?.ring(runId);
+  },
+  announceBackgroundTasks: (owner: RunnerBinding) => {
+    options.announceBackgroundTasks?.(owner);
+  },
+  announceComputerReady: (owner: RunnerBinding) => {
+    options.announceComputerReady?.(owner);
+  },
+});
+
 /**
  * The API side of desktop runner sockets for one API task. Postgres holds every
  * queue; this task holds only the sockets it accepted. Another task reaches one
@@ -325,34 +420,17 @@ export const createDesktopRunnerGateway = (
   let sweepTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last socket the previous sweep read; `null` starts from the first. */
   let sweepAfterSessionId: string | null = null;
+  const endRunsOfEndedAccess = createAccessRounds(options);
   let stopListening: (() => Promise<void>) | null = null;
-
-  const context = {
-    db: options.db,
-    instanceId: options.instanceId,
-    timing,
-    limits,
-    timers: options.timers ?? SYSTEM_TIMERS,
-    now,
-    random,
-    mintRunToken: options.mintRunToken,
-    signAttachmentLink: options.signAttachmentLink ?? signAttachmentLink,
-    isKeyLive: options.isKeyLive,
-    isRunnerEnabled: options.isRunnerEnabled,
-    ringPrevious: options.doorbell.ring,
-    ringRun: (runId: string) => {
-      options.runBell?.ring(runId);
-    },
-    announceBackgroundTasks: (owner: RunnerBinding) => {
-      options.announceBackgroundTasks?.(owner);
-    },
-  };
+  const context = buildSessionContext(options, { limits, now, random, timing });
 
   const deliverTo = async (sessionId: string) => {
     await sessions.get(sessionId)?.deliver();
   };
 
   const sweep = async () => {
+    // Before the lease and abandon windows, whose endings know no reason.
+    await endRunsOfEndedAccess(now());
     await endRuns({ ...options, limits, now: now() });
     // Only sockets that have not sent their newest command, one after
     // another: a sweep catches lost rings, however old, without reading the

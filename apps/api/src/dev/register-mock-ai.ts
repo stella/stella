@@ -28,6 +28,7 @@ import {
   mockAiCancellationSignal,
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
+import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
   mockExtractedClaims,
@@ -226,7 +227,6 @@ const E2E_PRIVATE_INPUT_REQUEST = v.parse(requestSecretInputSchema, {
   },
 }) satisfies RequestSecretInput;
 
-const FOLLOW_UP_CALL_ID = "mock-follow-up";
 const E2E_ASK_USER_ARGUMENTS = {
   analysis: "The answer depends on the side the user represents.",
   questions: [{ question: "Which side?", reason: "It decides the draft." }],
@@ -326,18 +326,23 @@ type QuestionChunksOptions = {
   timestamp: number;
 };
 
+// Counts the answers in the prompt rather than reading the calls' ids: the
+// thread may rename a call, so its id does not say which question it asked.
 const questionPhase = (
   prompt: string,
-  last: ModelMessage | undefined,
+  messages: ModelMessage[],
 ): QuestionChunksOptions["phase"] | null => {
+  const answers = messages
+    .slice(messages.findLastIndex(({ role }) => role === "user") + 1)
+    .filter(({ role }) => role === "tool").length;
   if (prompt.includes(MOCK_CHAT_PROMPT.twoQuestions)) {
-    if (last?.role !== "tool") {
+    if (answers === 0) {
       return "askWithMatter";
     }
-    return last.toolCallId === FOLLOW_UP_CALL_ID ? "done" : "followUp";
+    return answers === 1 ? "followUp" : "done";
   }
   if (prompt.includes(MOCK_CHAT_PROMPT.emptyContinuation)) {
-    return last?.role === "tool" ? "empty" : "ask";
+    return answers === 0 ? "ask" : "empty";
   }
   return null;
 };
@@ -389,8 +394,7 @@ function* questionChunks({
     };
     yield { type: EventType.TEXT_MESSAGE_END, messageId, model, timestamp };
   }
-  const toolCallId =
-    phase === "followUp" ? FOLLOW_UP_CALL_ID : "mock-ask-user-call";
+  const toolCallId = `mock-${phase === "followUp" ? "follow-up" : "ask-user"}-call-${runId}`;
   yield {
     type: EventType.TOOL_CALL_START,
     toolCallId,
@@ -881,7 +885,7 @@ async function* mockTextChatStream(
     }
   }
 
-  const phase = questionPhase(latestUserText, messages.at(-1));
+  const phase = questionPhase(latestUserText, messages);
   if (phase !== null) {
     yield* questionChunks({
       phase,
@@ -989,8 +993,10 @@ export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
   },
   chatStream: mockTextChatStream,
   structuredOutput: async ({ outputSchema, chatOptions }) => {
-    await Promise.resolve();
-    const data = mockStructuredData(outputSchema, chatOptions.messages);
+    const data =
+      (await answerMockTranslation(
+        getLatestUserText([...chatOptions.messages]),
+      )) ?? mockStructuredData(outputSchema, chatOptions.messages);
     return {
       data,
       rawText: JSON.stringify(data),
@@ -1405,6 +1411,65 @@ export const mockStructuredData = (
       ],
       placeOfPublication: "Praha",
     };
+  }
+
+  // case-law.research-answers: keyed by columnId, each entry has
+  // { answer, rationale, anchorIds }. Return a grounded answer from the first
+  // bracketed passage so mock AI exercises the "answered" cell state rather
+  // than synthesizing null ("not_stated").
+  const researchColumnEntries = Object.entries(properties).filter(
+    ([, schema]) =>
+      isJsonSchemaNode(schema) &&
+      isJsonSchemaNode(schema["properties"]) &&
+      "answer" in schema["properties"] &&
+      "rationale" in schema["properties"] &&
+      "anchorIds" in schema["properties"],
+  );
+  if (
+    researchColumnEntries.length > 0 &&
+    researchColumnEntries.length === Object.keys(properties).length
+  ) {
+    const requestText = getLatestUserText([...messages]);
+    const firstPassage = /^\[(?<anchor>[^\]]+)\]\s*(?<excerpt>[^\n]+)/mu.exec(
+      requestText,
+    );
+    const anchorId = firstPassage?.groups?.["anchor"];
+    const excerpt = firstPassage?.groups?.["excerpt"]?.trim();
+    const answerText =
+      excerpt && excerpt.length > 0
+        ? excerpt.slice(0, 140)
+        : "Grounded mock research answer.";
+    return Object.fromEntries(
+      researchColumnEntries.map(([columnId, schema]) => {
+        const answerSchema =
+          isJsonSchemaNode(schema) && isJsonSchemaNode(schema["properties"])
+            ? schema["properties"]["answer"]
+            : undefined;
+        const branches = isJsonSchemaNode(answerSchema)
+          ? (answerSchema["anyOf"] ?? answerSchema["oneOf"])
+          : undefined;
+        const acceptsString =
+          isJsonSchemaNode(answerSchema) &&
+          (answerSchema["type"] === "string" ||
+            (isUnknownArray(answerSchema["type"]) &&
+              answerSchema["type"].includes("string")) ||
+            (isUnknownArray(branches) &&
+              branches.some(
+                (branch) =>
+                  isJsonSchemaNode(branch) && branch["type"] === "string",
+              )));
+        return [
+          columnId,
+          {
+            answer: acceptsString
+              ? answerText
+              : synthesizeJsonSchemaValue(answerSchema),
+            rationale: "Mock answer grounded in the decision text.",
+            anchorIds: anchorId ? [anchorId] : [],
+          },
+        ];
+      }),
+    );
   }
 
   return synthesizeJsonSchemaObject(outputSchema);

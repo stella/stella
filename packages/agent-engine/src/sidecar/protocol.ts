@@ -17,6 +17,7 @@ import {
   DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
   DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
@@ -421,7 +422,10 @@ export const sidecarHostMessageSchema = v.variant("type", [
     model: modelIdSchema,
     /** The effort the turn asks the model for; `null` leaves it to the harness. */
     reasoningEffort: v.nullable(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
-    instructions: v.pipe(v.string(), v.maxLength(65_536)),
+    instructions: v.pipe(
+      v.string(),
+      v.maxLength(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH),
+    ),
     messages: v.pipe(
       v.array(modelMessageSchema),
       v.minLength(1),
@@ -502,7 +506,10 @@ export const sidecarHostMessageSchema = v.variant("type", [
     ...harnessLaunchEntries,
     model: modelIdSchema,
     reasoningEffort: v.nullable(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
-    instructions: v.pipe(v.string(), v.maxLength(65_536)),
+    instructions: v.pipe(
+      v.string(),
+      v.maxLength(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH),
+    ),
     messages: v.pipe(
       v.array(modelMessageSchema),
       v.minLength(1),

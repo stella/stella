@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import { storedUserMessageDocument } from "@/components/chat-editor-markdown.logic";
@@ -19,15 +20,18 @@ import {
   createChatRuntime,
   resetChatRequestStateForTests,
   sendThreadChatMessage,
+  sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import {
+  answerAskUserAgain,
   planTruncatedReplay,
+  replayFromTruncation,
   userMessageEditFailure,
 } from "@/features/chat/hooks/edit-user-message";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
-import { toAPIError } from "@/lib/errors/api";
+import { chatRefusal, toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
 const THREAD_ID = toChatThreadId("thread-edit-user-message");
@@ -110,42 +114,51 @@ describe("truncating the page for an edited user message", () => {
     }
   });
 
-  test("an answered ask-user card keeps its answer message, reset to take a new answer", () => {
+  test("an answered ask-user card is cut to its question, under a new id", () => {
     const toolCallId = "ask-1";
+    const messageId = toSafeId<"chatMessage">("answered-again");
+    const output = {
+      answers: [{ answer: "The seller", question: "Which side?" }],
+    };
+    const ask = {
+      arguments: "{}",
+      id: toolCallId,
+      metadata: { [TOOL_CALL_STEP_METADATA_KEY]: "step-1" },
+      name: "ask-user",
+      type: "tool-call",
+    } as const;
     const asking: PersistedChatMessage = {
       id: "asking",
+      metadata: { turnOutcome: { type: "completed" } },
       parts: [
-        {
-          arguments: "{}",
-          id: toolCallId,
-          name: "ask-user",
-          output: { answers: [] },
-          state: "complete",
-          type: "tool-call",
-        },
+        { ...ask, output: { answers: [] }, state: "complete" },
         { content: "{}", state: "complete", toolCallId, type: "tool-result" },
+        { content: "Here is the draft.", type: "text" },
       ],
       role: "assistant",
     };
     const plan = planTruncatedReplay(
       [userMessage(FIRST), asking, userMessage(SECOND), answer(SECOND)],
-      { toolCallId, type: "ask-user-answer" },
+      { messageId, output, toolCallId, type: "ask-user-answer" },
     );
-    expect(plan?.messages.map(({ id }) => id)).toEqual([FIRST, "asking"]);
-    expect(plan?.messages.at(1)?.parts).toEqual([
+    expect(plan?.messages).toEqual([
+      userMessage(FIRST),
       {
-        arguments: "{}",
-        id: toolCallId,
-        name: "ask-user",
-        state: "input-complete",
-        type: "tool-call",
+        id: messageId,
+        parts: [{ ...ask, state: "input-complete" }],
+        role: "assistant",
       },
     ]);
     expect(plan?.body).toEqual({
-      truncateAfterMessageId: toSafeId<"chatMessage">("asking"),
+      answerAgain: {
+        messageId: toSafeId<"chatMessage">("asking"),
+        output,
+        toolCallId,
+      },
+      turnIntent: CHAT_TURN_INTENT.answerAgain,
     });
     // The page's own history is never rewritten in place.
-    expect(asking.parts).toHaveLength(2);
+    expect(asking.parts).toHaveLength(3);
   });
 });
 
@@ -290,6 +303,164 @@ describe("the edit request", () => {
         .messages.filter(({ role }) => role === "user")
         .map(({ id }) => id),
     ).toEqual([FIRST, SECOND]);
+  });
+});
+
+describe("a turn that failed before its stream, once the server had stored what started it", () => {
+  const ASKING = "018f0000-0000-7000-8000-0000000000c1";
+  const ASK = "ask-side";
+
+  beforeEach(() => {
+    resetChatRequestStateForTests();
+  });
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const QUESTIONS = {
+    analysis: "The side decides the wording.",
+    questions: [{ question: "Which side?", reason: "Sets the wording." }],
+  };
+
+  const answeredQuestion = (): PersistedChatMessage => ({
+    id: ASKING,
+    metadata: { turnOutcome: { type: "completed" } },
+    parts: [
+      {
+        arguments: JSON.stringify(QUESTIONS),
+        id: ASK,
+        input: QUESTIONS,
+        name: "ask-user",
+        output: { answers: [{ answer: "The buyer", question: "Which side?" }] },
+        state: "complete",
+        type: "tool-call",
+      },
+      {
+        content: "{}",
+        state: "complete",
+        toolCallId: ASK,
+        type: "tool-result",
+      },
+      { content: "Here is the draft.", type: "text" },
+    ],
+    role: "assistant",
+  });
+
+  /** A page of `messages` that ran one more turn, and whose next request the
+   *  server stores in a turn it then refuses to run. */
+  const openPage = async (messages: PersistedChatMessage[]) => {
+    installServer();
+    const errors: Error[] = [];
+    const seen = { errors, posts: 0, reloads: 0 };
+    const failed = Promise.withResolvers<undefined>();
+    const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
+      activeTurnId: null,
+      context: undefined,
+      initialMessages: messages,
+      key: { scope: "global", threadId: THREAD_ID },
+      onError: (error) => {
+        errors.push(error);
+        failed.resolve(undefined);
+      },
+      onFinish: () => undefined,
+      reloadThread: () => {
+        seen.reloads += 1;
+      },
+    });
+    await sendThreadChatMessage(runtime, {
+      content: "One more question",
+      id: toSafeId<"chatMessage">(FOURTH),
+    });
+    globalThis.fetch = Object.assign(
+      async () => {
+        seen.posts += 1;
+        return await Promise.resolve(
+          Response.json(
+            { message: "Too many requests" },
+            {
+              headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID },
+              status: 429,
+            },
+          ),
+        );
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    return { failed: failed.promise, runtime, seen };
+  };
+
+  /** The page says why, asks for the thread as stored, and sends no more. */
+  const expectTurnFailed = async ({
+    failed,
+    runtime,
+    seen,
+  }: Awaited<ReturnType<typeof openPage>>) => {
+    await failed;
+    runtime.leave();
+    expect(seen.errors.map((error) => chatRefusal(error)?.status)).toEqual([
+      429,
+    ]);
+    expect(chatRefusal(runtime.getSnapshot().error)?.status).toBe(429);
+    expect(seen.reloads).toBeGreaterThan(0);
+    expect(seen.posts).toBe(1);
+  };
+
+  const shownIds = ({ runtime }: Awaited<ReturnType<typeof openPage>>) =>
+    runtime.getSnapshot().messages.map(({ id }) => id);
+
+  test("an edit was accepted, and stays in the thread", async () => {
+    const page = await openPage(threeTurns());
+    const acceptance = await replayFromTruncation({
+      chat: page.runtime,
+      replay: async (options) =>
+        await sendThreadChatMessageUntilAccepted(
+          page.runtime,
+          buildEditedUserMessage({
+            edit: { attachments: [], html: "<p>Review the signed NDA</p>" },
+            messageId: SECOND,
+          }),
+          options,
+        ),
+      sendMode: undefined,
+      target: { messageId: SECOND, type: "user-message" },
+    });
+    await expectTurnFailed(page);
+    expect(acceptance).toEqual({ status: "accepted" });
+    expect(shownIds(page)).toEqual([FIRST, `answer-${FIRST}`, SECOND]);
+  });
+
+  test("an answer given again went out, and stays on its card", async () => {
+    const page = await openPage([userMessage(FIRST), answeredQuestion()]);
+    const output = {
+      answers: [{ answer: "The seller", question: "Which side?" }],
+    };
+    const answered = await answerAskUserAgain({
+      chat: page.runtime,
+      output,
+      sendMode: undefined,
+      toolCallId: ASK,
+    });
+    await expectTurnFailed(page);
+    expect(answered).toEqual({ delivery: "sent", error: undefined });
+    expect(page.runtime.getSnapshot().messages.at(-1)?.parts).toContainEqual(
+      expect.objectContaining({ id: ASK, output, state: "complete" }),
+    );
+  });
+
+  test("a regeneration leaves the answer it replaced", async () => {
+    const page = await openPage(threeTurns());
+    await page.runtime.reload();
+    await expectTurnFailed(page);
+    expect(shownIds(page)).toEqual([
+      FIRST,
+      `answer-${FIRST}`,
+      SECOND,
+      `answer-${SECOND}`,
+      THIRD,
+      `answer-${THIRD}`,
+      FOURTH,
+    ]);
   });
 });
 

@@ -26,8 +26,6 @@ export const PublicPlaybooksCatalogue = ({
           ensureAccount({ returnTo: starterIntentHref(starter.starterId) });
         },
         open: noop,
-        loadMore: noop,
-        refresh: noop,
       }}
       source={{ starters }}
     />

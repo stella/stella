@@ -68,6 +68,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/scripts/seed-usage-policies.ts",
   "apps/api/src/db/migrate.ts",
   "apps/api/src/lib/billing/invoice-pdf/typst/worker.ts",
+  "apps/api/src/lib/files/document-mask-worker.ts",
   "apps/api/src/lib/files/office-evidence-worker.ts",
   "apps/api/src/lib/files/pdf-worker.ts",
   "apps/api/src/lib/lists/sanctions/sanctions-matcher-worker.ts",

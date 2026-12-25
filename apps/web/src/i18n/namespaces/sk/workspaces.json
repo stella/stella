@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
-      "openProposal": "Otvoriť návrh",
       "openSkill": "Otvoriť zručnosť",
       "transitional": "Prechodné ustanovenia"
     },
@@ -439,6 +438,7 @@
       "sent": "Aktuálna verzia uložená do SharePointu alebo OneDrive.",
       "status": {
         "accessLost": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, už súbor nedokáže otvoriť.",
+        "checkMissed": "Posledná kontrola nedokázala súbor prečítať, dokument preto nemusí byť aktuálny. stella to skúsi znova.",
         "inSync": "Synchronizované",
         "nobody": "Nekontroluje sa",
         "notInSharepoint": "Aktuálna verzia zatiaľ nie je v SharePointe ani OneDrive.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Pri spise s mnohými súbormi to môže trvať niekoľko minút. Medzitým môžete ďalej pracovať.",
     "emptyArchivedMatters": "Žiadne archivované spisy",
     "emptyDocuments": {
-      "description": "Nahrajte dokumenty, aby ste mohli extrahovať tabuľky, organizovať dokumenty, upravovať ich priamo v prehliadači a vyhľadávať v tomto spise.",
+      "description": "Vložte sem dokumenty tohto spisu a prehľadávajte, porovnávajte a kontrolujte ich spoločne.",
       "title": "Nahrajte prvé dokumenty"
     },
     "emptyGroup": "Táto skupina neobsahuje žiadne riadky.",
     "emptyMatters": {
-      "description": "Vytvorte spis na organizáciu dokumentov, kontaktov, úloh a tímovej aktivity na jednom mieste.",
+      "description": "Všetko k jednému prípadu klienta na jednom mieste: dokumenty, lehoty, čas aj faktúry.",
       "title": "Vytvorte prvý spis"
     },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Najprv umiestnite podpis na stránku.",
       "previousPage": "Predchádzajúca strana",
       "selection": {
-        "explainPassagePrompt": "Vysvetli túto pasáž z {citation}:\n\n„{quote}“",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },

@@ -632,6 +632,7 @@ describe("local multi-model consult DB integration", () => {
             fileId: "00000000-0000-4000-8000-000000000099",
             fileName: "lease.pdf",
             s3Key: "uploads/lease.pdf",
+            source: "message",
           },
         ],
       };

@@ -1,4 +1,5 @@
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
 
 // Complete availability responses share the contract checked by the API, so a
 // field added to the endpoint fails every test fixture at compile time instead
@@ -12,12 +13,14 @@ export const aiAvailableResponse = (): OrganizationAIAvailability => ({
   providerConfiguration: "allowed",
   deferredServiceTierAvailable: false,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: OWNED_COMPLETION_KINDS,
 });
 
 type AIUnavailableResponseOptions = Partial<
   Pick<
     OrganizationAIAvailability,
-    "providerConfiguration" | "deferredServiceTierAvailable"
+    "providerConfiguration" | "deferredServiceTierAvailable" | "computer"
   >
 > & {
   unavailableReason?: NonNullable<
@@ -29,6 +32,7 @@ export const aiUnavailableResponse = ({
   providerConfiguration = "allowed",
   unavailableReason = "provider_not_configured",
   deferredServiceTierAvailable = false,
+  computer = { status: "none" },
 }: AIUnavailableResponseOptions = {}): OrganizationAIAvailability => ({
   available: false,
   instanceProvisioned: false,
@@ -37,4 +41,6 @@ export const aiUnavailableResponse = ({
   providerConfiguration,
   deferredServiceTierAvailable,
   mockAnswers: false,
+  computer,
+  computerActionKinds: OWNED_COMPLETION_KINDS,
 });

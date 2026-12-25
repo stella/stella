@@ -40,7 +40,7 @@ import {
   HTTP_TOO_MANY_REQUESTS,
   isTwoFactorEnabledUser,
 } from "@/lib/auth-client";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -493,6 +493,7 @@ const EnableTwoFactorDialog = ({
         {step === "confirm" && requiresPassword === true && (
           <div className="flex flex-col gap-2 px-6 pb-2">
             <SecretInput
+              aria-label={t("auth.password")}
               autoComplete="current-password"
               autoFocus
               onChange={(e) => setPassword(e.target.value)}
@@ -505,6 +506,7 @@ const EnableTwoFactorDialog = ({
           {step === "code" && (
             <div className="mx-auto flex w-fit flex-col items-stretch gap-2">
               <InputOTP
+                aria-label={t("settings.account.enterOtp")}
                 autoFocus
                 maxLength={TOTP_LENGTH}
                 onChange={setCode}
@@ -553,6 +555,7 @@ const EnableTwoFactorDialog = ({
           {step === "verify" && (
             <div className="mx-auto flex w-fit flex-col items-stretch gap-2">
               <InputOTP
+                aria-label={t("settings.account.enterOtp")}
                 autoFocus
                 maxLength={TOTP_LENGTH}
                 onChange={setCode}
@@ -805,6 +808,7 @@ const DisableTwoFactorDialog = ({
         {step === "confirm" && requiresPassword === true && (
           <div className="flex flex-col gap-2 px-6 pb-2">
             <SecretInput
+              aria-label={t("auth.password")}
               autoComplete="current-password"
               autoFocus
               onChange={(e) => setPassword(e.target.value)}
@@ -816,6 +820,7 @@ const DisableTwoFactorDialog = ({
         {step === "code" && (
           <div className="mx-auto flex w-fit flex-col items-stretch gap-2 px-6 pb-2">
             <InputOTP
+              aria-label={t("settings.account.enterOtp")}
               autoFocus
               maxLength={TOTP_LENGTH}
               onChange={setCode}
@@ -1028,6 +1033,7 @@ const RegenerateBackupCodesDialog = ({
         {step === "confirm" && requiresPassword === true && (
           <div className="flex flex-col gap-2 px-6 pb-2">
             <SecretInput
+              aria-label={t("auth.password")}
               autoComplete="current-password"
               autoFocus
               onChange={(e) => setPassword(e.target.value)}
@@ -1039,6 +1045,7 @@ const RegenerateBackupCodesDialog = ({
         {step === "code" && (
           <div className="mx-auto flex w-fit flex-col items-stretch gap-2 px-6 pb-2">
             <InputOTP
+              aria-label={t("settings.account.enterOtp")}
               autoFocus
               maxLength={TOTP_LENGTH}
               onChange={setCode}

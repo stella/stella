@@ -288,6 +288,18 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     reason: "Erased or tombstoned by `eraseCorpusObjects` before removal.",
   },
   {
+    table: "case_law_dropped_copies",
+    type: "kept",
+    reason:
+      "The erasure denied what it could; a row left names an object whose removal is still owed.",
+  },
+  {
+    table: "case_law_saved_states",
+    type: "kept",
+    reason:
+      "A row left names a saved state the erased decision is still to be taken out of.",
+  },
+  {
     table: "case_law_raw_sweeps",
     type: "kept",
     reason: "The raw sweep ledger names objects, not the row.",
@@ -324,6 +336,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     type: "kept",
     reason:
       "A change log; its fold reads the row through a left join and treats a missing row as unpublished.",
+  },
+  {
+    table: "document_citations",
+    type: "kept",
+    reason:
+      "The citation text belongs to the matter document; reads left-join published decisions by nullable decision_id so withdrawn decisions yield no link or id.",
   },
   {
     table: "library_citation_occurrences",

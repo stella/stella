@@ -16,8 +16,11 @@ import {
   mayHaveReachedServer,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
+import { useMountEffect } from "@stll/ui/effects";
+import { stellaToast } from "@stll/ui/toast";
 
+import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
+import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -31,6 +34,22 @@ import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
+import {
+  closeDocxDraft,
+  type DocxDraft,
+  type DraftSuggestion,
+  dropDraftCopy,
+  finishDocxDraft,
+  hasUnstoredOwnEdits,
+  leaveDocxDraft,
+  noteDraftSaved,
+  noteDraftSaveFailed,
+  noteDraftSavesEnded,
+  noteDraftSent,
+  openDocxDraft,
+  refuseInDraft,
+} from "./docx-draft-suggestions";
+import { createDocumentRecord } from "./editor-snapshot";
 import {
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -63,7 +82,31 @@ type UseEditSessionOptions = {
 };
 
 const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
+/** One save: the document, and the AI suggestions its bytes contain. */
+type Upload = { file: File; suggestions: readonly DraftSuggestion[] };
 type SessionCredentials = { sessionId: string; sessionToken: string };
+/** The session this editor writes to, and the draft it shows. */
+type OpenSession = SessionCredentials & { draft: DocxDraft; fileName: string };
+
+type HeldSuggestions = Parameters<typeof openDocxDraft>[0]["held"];
+type RecordedSuggestions =
+  | { type: "absent" }
+  | { type: "unreadable" }
+  | { type: "recorded"; refusedIds: readonly string[] };
+
+// A server from before the column `docx_suggestions.draft_held_at` names
+// neither field, and one may answer while a release rolls out. Drop both
+// defaults once no server of the earlier release can answer.
+const heldIn = ({
+  heldSuggestions = [],
+}: {
+  heldSuggestions?: HeldSuggestions;
+}) => heldSuggestions;
+const recordedIn = ({
+  suggestions = { type: "recorded", refusedIds: [] },
+}: {
+  suggestions?: RecordedSuggestions;
+}) => suggestions;
 
 // Always settle the exact session that was opened. A release by entity and
 // property could cancel a newer session that another tab has already resumed.
@@ -116,29 +159,39 @@ export const useEditSession = ({
   const queryClient = useQueryClient();
   const [state, setState] = useState<EditSessionState>({ status: "idle" });
   const [isDirty, setIsDirty] = useState(false);
-  const sessionRef = useRef<(SessionCredentials & { fileName: string }) | null>(
-    null,
-  );
+  const sessionRef = useRef<OpenSession | null>(null);
   const hasDraft = useRef(false);
   const latestDraft = useRef<ArrayBuffer | null>(null);
   const localOnly = useRef<File | null>(null);
   // An upload the server may have stored without its reply reaching us. Its
   // token then only answers the same bytes, so they are sent again first.
-  const unanswered = useRef<File | null>(null);
+  const unanswered = useRef<Upload | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
     resolve: (discard: boolean) => void;
   } | null>(null);
   const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
   const pendingWrites = useRef(0);
-  const unsaved = useRef(false);
   const finishing = useRef(false);
   const checkpointQueueRef = useRef<Promise<void> | null>(null);
   checkpointQueueRef.current ??= Promise.resolve();
   const isMountedRef = useRef(true);
   const isMounted = () => isMountedRef.current;
 
-  useUnsavedWork({ surface: "docx-edit-session", guard: "unload", isDirty });
+  const [record] = useState(() => createDocumentRecord(setIsDirty));
+
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "unload",
+    isDirty,
+    ...(state.status === "editing" && { isDirtyNow: record.holdsUnsavedWork }),
+  });
+
+  const readSuggestionsAgain = () =>
+    detached(
+      refetchDocxSuggestionsList({ queryClient, workspaceId, entityId }),
+      "use-edit-session.refetch-suggestions",
+    );
 
   const open = async (force?: boolean) => {
     if (localOnly.current) {
@@ -178,9 +231,9 @@ export const useEditSession = ({
       fileName,
       resumedFromCheckpoint,
     } = response.data;
+    const held = heldIn(response.data);
     hasDraft.current = resumedFromCheckpoint;
     unanswered.current = null;
-    unsaved.current = false;
     finishing.current = false;
     const releaseEmptySession = async () => {
       if (!resumedFromCheckpoint) {
@@ -223,12 +276,20 @@ export const useEditSession = ({
 
     // Checkpoint and pagehide both consume this ref. Neither may act on
     // preview bytes while the authoritative draft is still downloading.
-    sessionRef.current = { fileName, sessionId, sessionToken };
+    const { draft, hasReleasedRows } = openDocxDraft({
+      sessionId,
+      entityId,
+      held,
+    });
+    sessionRef.current = { draft, fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
-    setIsDirty(false);
+    if (hasReleasedRows) {
+      readSuggestionsAgain();
+    }
+    record.begin();
     setState({
       status: "editing",
-      sessionId,
+      draft,
       sessionToken,
       buffer: selectStableArrayBuffer({
         incomingBuffer: downloadedBuffer,
@@ -257,12 +318,23 @@ export const useEditSession = ({
     return discard;
   };
 
+  const endDraft = (
+    session: OpenSession | null,
+    outcome: FinalizeEditSessionResult["outcome"],
+  ) => {
+    if (session && closeDocxDraft(session.draft, outcome)) {
+      readSuggestionsAgain();
+    }
+  };
+
   const keepLocalDraft = (file: File): CheckpointOutcome => {
     // Continue serializing the live editor. An edit made during the refused
     // request may be newer than these bytes, so prompt only on locked leave.
     localOnly.current = file;
-    unsaved.current = true;
-    setIsDirty(true);
+    if (sessionRef.current) {
+      noteDraftSavesEnded(sessionRef.current.draft);
+    }
+    record.markUnsaved();
     return {
       type: "recover",
       recover: async () => {
@@ -275,9 +347,9 @@ export const useEditSession = ({
         }
         localOnly.current = null;
         unanswered.current = null;
+        endDraft(sessionRef.current, "no_changes");
         sessionRef.current = null;
-        unsaved.current = false;
-        setIsDirty(false);
+        record.end();
         setState({ status: "idle" });
         onFinalized?.({ outcome: "no_changes" });
         return true;
@@ -285,55 +357,80 @@ export const useEditSession = ({
     };
   };
 
-  const sendCheckpoint = async (
-    file: File,
-    session: SessionCredentials & { fileName: string },
+  const refuseSuggestions = (
+    draft: DocxDraft,
+    refusedIds: ReadonlySet<string>,
   ) => {
+    if (refusedIds.size === 0) {
+      return;
+    }
+    // Someone else decided these meanwhile. The text is saved; only the
+    // record of the acceptance is not.
+    refuseInDraft(refusedIds, draft);
+    stellaToast.add({
+      title: getTranslator()("docxReview.staleResolution"),
+      type: "warning",
+    });
+    readSuggestionsAgain();
+  };
+
+  const sendCheckpoint = async (upload: Upload, session: OpenSession) => {
+    const { draft } = session;
+    noteDraftSent(draft, upload.suggestions);
     // A request that never gets an answer still has a cause to report.
     const sent = await Result.tryPromise(async () => {
       const answered = await api["desktop-edit-sessions"]({
         sessionId: session.sessionId,
       }).checkpoint.post({
-        file,
+        file: upload.file,
         sessionToken: session.sessionToken,
+        suggestions: JSON.stringify(upload.suggestions),
       });
       return answered.error
         ? ({ error: answered.error, data: null } as const)
         : ({ error: null, data: answered.data } as const);
     });
     if (Result.isError(sent)) {
-      unanswered.current = file;
+      unanswered.current = upload;
       return { type: "unreachable", error: sent.error } as const;
     }
     const response = sent.value;
     if (response.error) {
       const { status } = response.error;
-      const resent = unanswered.current === file;
+      const resent = unanswered.current === upload;
       unanswered.current = (
         resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
       )
-        ? file
+        ? upload
         : null;
+      if (unanswered.current === null) {
+        dropDraftCopy(draft, upload.suggestions);
+      }
       return resolveCheckpointFailure(toAPIError(response.error));
     }
 
     unanswered.current = null;
     const sessionToken = response.data.rotatedSessionToken;
     setState((current) =>
-      current.status === "editing" && current.sessionId === session.sessionId
+      current.status === "editing" && current.draft === draft
         ? { ...current, sessionToken }
         : current,
     );
-    sessionRef.current = {
-      fileName: session.fileName,
-      sessionId: session.sessionId,
-      sessionToken,
-    };
+    sessionRef.current = { ...session, sessionToken };
+    const recorded = recordedIn(response.data);
+    const refused = new Set<string>(
+      recorded.type === "recorded"
+        ? recorded.refusedIds
+        : upload.suggestions.map(({ id }) => id),
+    );
+    noteDraftSaved(draft, upload.suggestions, refused);
+    refuseSuggestions(draft, refused);
     return { type: "stored" } as const;
   };
 
   const saveCheckpointNow = async (
     docxBuffer: ArrayBuffer,
+    suggestions: Upload["suggestions"],
   ): Promise<CheckpointOutcome> => {
     const session = sessionRef.current;
     if (!session) {
@@ -358,12 +455,13 @@ export const useEditSession = ({
       }
     }
     const current = sessionRef.current ?? session;
-    const first = await sendCheckpoint(file, current);
+    const upload = { file, suggestions };
+    const first = await sendCheckpoint(upload, current);
     // Asked again at once: the lease ends while an answer is outstanding,
     // because only the token it carries can renew it.
     const outcome =
       first.type === "unreachable"
-        ? await sendCheckpoint(file, current)
+        ? await sendCheckpoint(upload, current)
         : first;
     if (outcome.type === "recover") {
       return keepLocalDraft(file);
@@ -373,21 +471,31 @@ export const useEditSession = ({
     }
     latestDraft.current = docxBuffer;
     hasDraft.current = true;
-    unsaved.current = false;
-    setIsDirty(false);
     return { type: "saved" };
   };
 
-  const saveCheckpoint = async (docxBuffer: ArrayBuffer) => {
+  const saveCheckpoint = async (
+    docxBuffer: ArrayBuffer,
+    suggestions: Upload["suggestions"],
+  ) => {
     const queue = checkpointQueueRef.current ?? Promise.resolve();
+    const draft = sessionRef.current?.draft;
     pendingWrites.current++;
     const checkpoint = queue.then(
-      async () => await saveCheckpointNow(docxBuffer),
+      async () => await saveCheckpointNow(docxBuffer, suggestions),
     );
-    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(() => {
-      pendingWrites.current--;
-      return undefined;
-    });
+    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(
+      ([settled]) => {
+        pendingWrites.current--;
+        if (
+          draft !== undefined &&
+          (settled.status === "rejected" || settled.value.type !== "saved")
+        ) {
+          noteDraftSaveFailed(draft);
+        }
+        return undefined;
+      },
+    );
     return await checkpoint;
   };
 
@@ -401,7 +509,7 @@ export const useEditSession = ({
         event.persisted ||
         !session ||
         finishing.current ||
-        unsaved.current ||
+        record.holdsUnsavedWork() ||
         pendingWrites.current > 0
       ) {
         return;
@@ -415,13 +523,29 @@ export const useEditSession = ({
       isMountedRef.current = false;
       pendingDecision.current?.(false);
       const session = sessionRef.current;
+      // Read the suggestions again once the draft is left: only the server
+      // knows which of them it holds.
+      if (session) {
+        detached(
+          leaveDocxDraft(
+            session.draft,
+            checkpointQueueRef.current ?? Promise.resolve(),
+          ).then((hasReleasedRows) => {
+            if (hasReleasedRows) {
+              readSuggestionsAgain();
+            }
+            return undefined;
+          }),
+          "use-edit-session.leave-draft",
+        );
+      }
       // The server owns interrupted checkpoints, including an upload in flight.
       if (
         !session ||
         hasDraft.current ||
         finishing.current ||
         pendingWrites.current > 0 ||
-        unsaved.current
+        record.holdsUnsavedWork()
       ) {
         return;
       }
@@ -434,14 +558,32 @@ export const useEditSession = ({
     };
   });
 
-  const markDirty = useLatestCallback(() => {
-    unsaved.current = true;
-    setIsDirty(true);
-  });
+  /**
+   * The server says the session is over. False when the document still holds
+   * text only this tab has: leaving then offers it as a download first.
+   */
+  const releaseEnded = async (draft: DocxDraft): Promise<boolean> => {
+    // The refused acceptance is taken back first, and a save on its way may
+    // still store or refuse the rest.
+    await settleReviewSessionWrites(entityId);
+    await checkpointQueueRef.current;
+    const session = sessionRef.current;
+    if (!isMounted() || session?.draft !== draft || finishing.current) {
+      return true;
+    }
+    if (hasUnstoredOwnEdits(draft)) {
+      return false;
+    }
+    localOnly.current = null;
+    unanswered.current = null;
+    endDraft(session, "no_changes");
+    sessionRef.current = null;
+    record.end();
+    setState({ status: "released", reason: "ended" });
+    return true;
+  };
 
-  const finishWithConflictDecision = async (
-    session: SessionCredentials & { fileName: string },
-  ) => {
+  const finishWithConflictDecision = async (session: OpenSession) => {
     const response = await finishSessionReliably(session);
     if (
       !response.error ||
@@ -459,7 +601,7 @@ export const useEditSession = ({
     return discard ? await finishSession(session, "discard") : null;
   };
 
-  const finalize = async () => {
+  const finalizeSession = async () => {
     // A checkpoint still in flight rotates the session token when it lands;
     // a finalize sent beside it would carry the old token and be refused as
     // a take-over. Join the checkpoint queue, then read the session.
@@ -502,6 +644,7 @@ export const useEditSession = ({
         status: response.error.status,
       });
       if (released && error.code === "desktop_edit_session_taken_over") {
+        endDraft(session, "no_changes");
         sessionRef.current = null;
         setState(released);
       } else {
@@ -511,7 +654,8 @@ export const useEditSession = ({
       return false;
     }
     sessionRef.current = null;
-    setIsDirty(false);
+    endDraft(session, response.data.outcome);
+    record.end();
 
     const finalizedFieldId =
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;
@@ -562,6 +706,13 @@ export const useEditSession = ({
     return true;
   };
 
+  const finalize = async () => {
+    const draft = sessionRef.current?.draft;
+    return draft === undefined
+      ? await finalizeSession()
+      : await finishDocxDraft(draft, finalizeSession);
+  };
+
   const resetError = () => {
     setState((current) => {
       if (current.status !== "error") {
@@ -578,12 +729,14 @@ export const useEditSession = ({
     isDirty,
     /** Acquire lock and load the DOCX. */
     open,
-    /** Mark the document dirty without serializing a checkpoint yet. */
-    markDirty,
-    /** Save the current document immediately. */
+    /** Whether the server has the document the editor shows. */
+    record,
+    /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,
+    /** Leave a session the server ended, once the server has all of its text. */
+    releaseEnded,
     /** Return to preview after a recoverable open/download failure. */
     resetError,
   };

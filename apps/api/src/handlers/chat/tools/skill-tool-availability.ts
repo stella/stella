@@ -1,9 +1,11 @@
 import { pushEach } from "@stll/collections";
 
 import {
+  type ChatToolModels,
   getChatTools,
   type GetChatToolsProps,
   NEVER_EXECUTED_DOWNLOAD_SOURCE,
+  NEVER_EXECUTED_TOOL_MODELS,
   SKILL_GATED_TOOLS,
 } from "@/api/handlers/chat/tools/chat-tools";
 import {
@@ -96,6 +98,7 @@ const chatOfferedToolNames = ({
 
 export type ChatSkillToolContext = Omit<
   GetChatToolsProps,
+  | keyof ChatToolModels
   | "activeSkillContext"
   | "downloadSource"
   | "externalTools"
@@ -107,25 +110,24 @@ export type ChatSkillToolContext = Omit<
   toolScope?: ChatToolScope | undefined;
 };
 
-/**
- * The tools a chat turn with this context offers, for deciding which skills
- * it can finish. Assembled by `getChatTools` itself, from the same inputs a
- * run receives, so registration and skill availability cannot disagree. The
- * tools are built for their names only and never run. Skill tools and
- * external connector tools are left out: a skill cannot require either.
- */
-export const chatToolNamesForSkills = ({
+type ChatToolNamesOptions = ChatSkillToolContext & {
+  skillGatedTools: GetChatToolsProps["skillGatedTools"];
+  skillMetadata: GetChatToolsProps["skillMetadata"];
+};
+
+const chatToolNames = ({
+  skillGatedTools,
+  skillMetadata,
   toolScope,
   ...props
-}: ChatSkillToolContext): ReadonlySet<string> => {
+}: ChatToolNamesOptions): ReadonlySet<string> => {
   const tools = getChatTools({
     ...props,
+    ...NEVER_EXECUTED_TOOL_MODELS,
     activeSkillContext: null,
     downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
-    // A skill-gated tool is offered to the turn whose skill declares it, so
-    // it counts as available to every skill that may declare it.
-    skillGatedTools: SKILL_GATED_TOOLS.every,
-    skillMetadata: undefined,
+    skillGatedTools,
+    skillMetadata,
   });
   return chatOfferedToolNames({
     context: props,
@@ -136,3 +138,37 @@ export const chatToolNamesForSkills = ({
         : restrictChatToolsToScope(tools, toolScope),
   });
 };
+
+/**
+ * The tools a chat turn with this context offers, for deciding which skills
+ * it can finish. Assembled by `getChatTools` itself, from the same inputs a
+ * run receives, so registration and skill availability cannot disagree. The
+ * tools are built for their names only and never run. Skill tools and
+ * external connector tools are left out: a skill cannot require either.
+ */
+export const chatToolNamesForSkills = (
+  props: ChatSkillToolContext,
+): ReadonlySet<string> =>
+  chatToolNames({
+    ...props,
+    // A skill-gated tool is offered to the turn whose skill declares it, so
+    // it counts as available to every skill that may declare it.
+    skillGatedTools: SKILL_GATED_TOOLS.every,
+    skillMetadata: undefined,
+  });
+
+/**
+ * The tools a real chat turn with `skillMetadata` offers: `skillGatedTools`
+ * stays at its turn default, so skill-gated tools are included only when a
+ * loaded skill declares them, and skill loaders only when `skillMetadata` is
+ * non-empty.
+ */
+export const chatToolNamesForTurn = (
+  props: ChatSkillToolContext & {
+    skillMetadata: GetChatToolsProps["skillMetadata"];
+  },
+): ReadonlySet<string> =>
+  chatToolNames({
+    ...props,
+    skillGatedTools: SKILL_GATED_TOOLS.turn,
+  });

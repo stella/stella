@@ -105,164 +105,90 @@ export const renderDocxCommentMarkup = ({
 }: RenderDocxReviewMarkupOptions): string =>
   `<${DOCX_REVIEW_COMMENT_TAG}${renderMetadataAttributes(metadata)}>${contentKind === "markup" ? text : escapeDocxReviewText(text)}${DOCX_REVIEW_COMMENT_CLOSE}`;
 
+/** Whitespace other than one plain space before a word, and what it runs into. */
+const UNEVEN_SPACING_PATTERN = /(?:[^\S ]| (?=[\s,.;:!?]))[\s,.;:!?]*/gu;
+
 const normalizeSearchWhitespace = (text: string): string => {
-  let out = "";
-  let pendingSpace = false;
+  const trimmed = text.trim();
+  return trimmed.replaceAll(
+    UNEVEN_SPACING_PATTERN,
+    (spacing: string, offset: number) => {
+      const punctuation = spacing.replaceAll(/\s+/gu, "");
+      return offset + spacing.length === trimmed.length
+        ? punctuation
+        : `${punctuation} `;
+    },
+  );
+};
 
-  for (const char of text) {
-    if (char.trim().length === 0) {
-      pendingSpace = out.length > 0;
+type TextSpan = { start: number; end: number };
+type MarkedRange = { opener: TextSpan; closer: TextSpan };
+
+const DOCX_REVIEW_TAG_PATTERNS = DOCX_REVIEW_TAG_NAMES.map(
+  (name) => new RegExp(`<${name}(?=[\\s>])[^>]*>|</${name}>`, "gu"),
+);
+
+/** The openers and closers of one tag that belong together. */
+const pairReviewTags = (text: string, tagPattern: RegExp): MarkedRange[] => {
+  const pairs: MarkedRange[] = [];
+  const unclosed: TextSpan[] = [];
+  for (const { 0: tag, index } of text.matchAll(tagPattern)) {
+    const span = { start: index, end: index + tag.length };
+    if (!tag.startsWith("</")) {
+      unclosed.push(span);
       continue;
     }
-
-    if (",.;:!?".includes(char)) {
-      if (out.endsWith(" ")) {
-        out = out.slice(0, -1);
-      }
-      out += char;
-      continue;
+    const opener = unclosed.pop();
+    if (opener !== undefined) {
+      pairs.push({ opener, closer: span });
     }
-
-    if (pendingSpace) {
-      out += " ";
-      pendingSpace = false;
-    }
-    out += char;
   }
-
-  return out.trim();
+  return pairs;
 };
 
-type MarkerBounds = {
-  openPrefix: string;
-  close: string;
-};
+const byStart = (left: TextSpan, right: TextSpan): number =>
+  left.start - right.start;
 
-const DOCX_REVIEW_MARKER_BOUNDS: MarkerBounds[] = [
-  {
-    openPrefix: `<${DOCX_REVIEW_INSERT_TAG}`,
-    close: DOCX_REVIEW_INSERT_CLOSE,
-  },
-  {
-    openPrefix: `<${DOCX_REVIEW_DELETE_TAG}`,
-    close: DOCX_REVIEW_DELETE_CLOSE,
-  },
-  {
-    openPrefix: `<${DOCX_REVIEW_COMMENT_TAG}`,
-    close: DOCX_REVIEW_COMMENT_CLOSE,
-  },
-];
-
-const startsWithReviewMarkerOpen = (
-  text: string,
-  index: number,
-  bounds: MarkerBounds,
-): boolean => {
-  if (!text.startsWith(bounds.openPrefix, index)) {
-    return false;
-  }
-
-  const nextChar = text.at(index + bounds.openPrefix.length);
-  return nextChar === ">" || nextChar?.trim() === "";
-};
-
-const findNextReviewMarkerOpen = (
-  text: string,
-  startIndex: number,
-  bounds: MarkerBounds,
-): number => {
-  let index = text.indexOf(bounds.openPrefix, startIndex);
-  while (index !== -1) {
-    if (startsWithReviewMarkerOpen(text, index, bounds)) {
-      return index;
-    }
-    index = text.indexOf(bounds.openPrefix, index + bounds.openPrefix.length);
-  }
-
-  return -1;
-};
-
-const readMarkedContent = (
-  text: string,
-  index: number,
-  bounds: MarkerBounds,
-): { content: string; nextIndex: number } | null => {
-  if (!startsWithReviewMarkerOpen(text, index, bounds)) {
-    return null;
-  }
-
-  const openEnd = text.indexOf(">", index + bounds.openPrefix.length);
-  if (openEnd === -1) {
-    return null;
-  }
-
-  const contentStart = openEnd + 1;
-  let depth = 1;
-  let cursor = contentStart;
-
-  while (cursor < text.length) {
-    const nextOpen = findNextReviewMarkerOpen(text, cursor, bounds);
-    const nextClose = text.indexOf(bounds.close, cursor);
-
-    if (nextClose === -1) {
-      return null;
-    }
-
-    if (nextOpen !== -1 && nextOpen < nextClose) {
-      const nestedOpenEnd = text.indexOf(
-        ">",
-        nextOpen + bounds.openPrefix.length,
-      );
-      if (nestedOpenEnd === -1) {
-        return null;
-      }
-
-      depth++;
-      cursor = nestedOpenEnd + 1;
-      continue;
-    }
-
-    depth--;
-    if (depth === 0) {
-      return {
-        content: text.slice(contentStart, nextClose),
-        nextIndex: nextClose + bounds.close.length,
-      };
-    }
-
-    cursor = nextClose + bounds.close.length;
-  }
-
-  return null;
-};
-
+/**
+ * Puts a space in place of each review tag. A tag without its partner, or one
+ * whose partner lies outside the mark around it, is text of the document.
+ */
 const stripDocxReviewMarkup = (text: string): string => {
-  let out = "";
-  let index = 0;
+  if (!text.includes("<review-")) {
+    return text;
+  }
+  // No tag ends after the last ">".
+  const tagged = text.slice(0, text.lastIndexOf(">") + 1);
+  const pairs = DOCX_REVIEW_TAG_PATTERNS.flatMap((tagPattern) =>
+    pairReviewTags(tagged, tagPattern),
+  ).toSorted((left, right) => byStart(left.opener, right.opener));
 
-  while (index < text.length) {
-    let matched = false;
-    for (const marker of DOCX_REVIEW_MARKER_BOUNDS) {
-      const result = readMarkedContent(text, index, marker);
-      if (!result) {
-        continue;
-      }
-
-      out += ` ${stripDocxReviewMarkup(result.content)} `;
-      index = result.nextIndex;
-      matched = true;
-      break;
+  const tags: TextSpan[] = [];
+  const enclosing: MarkedRange[] = [];
+  for (const pair of pairs) {
+    const { opener, closer } = pair;
+    let outer = enclosing.at(-1);
+    while (outer !== undefined && outer.closer.end <= opener.start) {
+      enclosing.pop();
+      outer = enclosing.at(-1);
     }
-
-    if (matched) {
+    if (
+      outer !== undefined &&
+      (opener.start < outer.opener.end || closer.end > outer.closer.start)
+    ) {
       continue;
     }
-
-    out += text[index];
-    index++;
+    enclosing.push(pair);
+    tags.push(opener, closer);
   }
 
-  return out;
+  let out = "";
+  let copiedTo = 0;
+  for (const { start, end } of tags.toSorted(byStart)) {
+    out += `${text.slice(copiedTo, start)} `;
+    copiedTo = end;
+  }
+  return out + text.slice(copiedTo);
 };
 
 export const docxReviewMarkupToSearchText = (text: string): string =>

@@ -127,7 +127,6 @@
     "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
     "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
-    "emptyDescription": "Az új beszélgetések és a legutóbbi szálak itt jelennek meg.",
     "emptyTitle": "Még nincsenek beszélgetések",
     "failure": {
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
@@ -146,7 +145,9 @@
       "errorRelinked": "A stella desktop újra lett kapcsolva a számítógépén, ezért ez a válasz leállt. Küldje el újra.",
       "errorRestoring": "A számítógépe még visszavonja a fájlmódosításokat. Néhány pillanat múlva küldje el újra.",
       "errorToolsUnavailable": "A számítógépén futó kódoló ügynök nem tudott csatlakozni a stella alkalmazás eszközeihez, ezért ez a válasz nem futott le. Ellenőrizze, hogy a számítógépe eléri-e a stella alkalmazást, majd próbálja újra.",
+      "errorTurnedOff": "Az „Ügynökök a számítógépén” beállítást kikapcsolták, ezért az ügynök leállt. Kapcsolja be a beállításokban, majd próbálja újra.",
       "errorUnavailable": "A számítógépe leállította ennek a válasznak a feldolgozását. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
+      "errorUnlinked": "A számítógépét leválasztották a stella alkalmazásról, ezért a rajta futó ügynök leállt. Csatlakoztassa újra a stella desktop alkalmazásban, majd próbálja újra.",
       "refusalFolderNotApproved": "Előbb engedélyezze, hogy a kódoló ügynök a csevegéshez csatolt mappában dolgozzon.",
       "refusalHarnessUnavailable": "A számítógépén futó kódoló ügynök most nem tudja fogadni ezt a kérést. Ellenőrizze a stella desktopban.",
       "refusalModelUnavailable": "A számítógépén futó kódoló ügynök már nem kínálja ezt a modellt. Válasszon másikat a Futtatás itt menüben.",
@@ -837,6 +838,7 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",
@@ -1247,12 +1249,13 @@
     "toggleList": "Lista megjelenítése vagy elrejtése"
   },
   "signIn": {
-    "continueWithApple": "Folytatás Apple-fiókkal",
+    "continueWithApple": "Folytatás Apple-lel",
     "continueWithEmail": "Folytatás e-mail-címmel",
-    "continueWithGoogle": "Folytatás Google-fiókkal",
-    "continueWithMicrosoft": "Folytatás Microsoft-fiókkal",
-    "continueWithSso": "Egyszeri bejelentkezés (SSO)",
+    "continueWithGoogle": "Folytatás Google-lel",
+    "continueWithMicrosoft": "Folytatás Microsofttal",
+    "continueWithSso": "Folytatás SSO-val",
     "done": "Kész",
+    "email": "E-mail",
     "errors": {
       "address": "Adjon meg egy https-címet, például: stella.example.com.",
       "denied": "A bejelentkezést nem hagyták jóvá.",
@@ -1260,14 +1263,21 @@
       "unreachable": "Ezen a címen nem válaszolt stella szerver."
     },
     "options": "Bejelentkezési beállítások",
+    "reason": "Olvassa és szkennelje a dokumentumokat, és kérdezzen róluk.",
+    "scene": {
+      "matter": "A Riverside bérleti szerződésének meghosszabbítása",
+      "saved": "Mentve az ügybe",
+      "scan": "Aláírt bérleti szerződés",
+      "scanDetail": "Szkennelve, 4 oldal"
+    },
     "serverDescription": "Az alkalmazás a stella szolgáltatásba jelentkezik be. Másik szervert csak akkor adjon meg, ha a szervezete sajátot üzemeltet.",
     "serverLabel": "Szervercím",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Szerver",
     "sessionEnded": "A munkamenete lejárt. Jelentkezzen be újra.",
     "submit": "Bejelentkezés",
-    "subtitle": "Dokumentumok, ítélkezési gyakorlat és felülvizsgálat kézben tartva. AI segítségével.",
     "terms": "A folytatással elfogadja a <terms>felhasználási feltételeket</terms>.",
+    "title": "Az ügyei mindig kéznél vannak",
     "useStella": "A stella használata"
   },
   "signedFile": {

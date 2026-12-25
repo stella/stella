@@ -1,7 +1,9 @@
 import { compareByLocale } from "@stll/collation";
-import { type CountryCode, isCountryCode } from "@stll/country-codes";
-
-import { COUNTRY_CENTROIDS, COUNTRY_CODES } from "@/lib/country-centroids";
+import {
+  COUNTRY_CODES,
+  type CountryCode,
+  isCountryCode,
+} from "@stll/country-codes";
 
 export type { CountryCode };
 
@@ -70,19 +72,6 @@ export type CountryOption = {
   code: CountryCode;
   name: string;
 };
-
-export type CountryPoint = {
-  code: CountryCode;
-  lat: number;
-  lon: number;
-};
-
-export const COUNTRY_POINTS: readonly CountryPoint[] = COUNTRY_CODES.map(
-  (code) => {
-    const [lat, lon] = COUNTRY_CENTROIDS[code];
-    return { code, lat, lon };
-  },
-);
 
 const countryCodeFromEmailTld = (
   emailTld: string | undefined,

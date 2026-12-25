@@ -29,10 +29,7 @@ import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { libraryEditions, libraryWorks } from "@/api/db/schema";
-import {
-  extractCitations,
-  normalizeDecisionIdentifierValueIn,
-} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { libraryCaseLawExtractor } from "@/api/handlers/library/case-law-citations";
 import {
   editorialCutoffDateSchema,
   type ScannedLibraryImportInput,
@@ -44,8 +41,6 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { storedKeyForOrganization } from "@/api/lib/file-key";
-import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { normalizeLibraryEli } from "@/api/lib/library/act-address";
 import {
   assembleMultiPartLibraryRevision,
@@ -63,6 +58,7 @@ import {
   statedActOfFiles,
   toDerivedMetadataSnapshot,
 } from "@/api/lib/library/derive-metadata";
+import { loadListedFiles } from "@/api/lib/library/listed-files";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
@@ -237,56 +233,6 @@ type ResolvedImportTarget = {
   /** The revision readers see, and the files a new one has to keep. */
   activeRevisionId: SafeId<"libraryRevision"> | null;
   existingParts: ListedRevisionFile[];
-};
-
-const loadListedRevisionFileInputs = async ({
-  organizationId,
-  existingParts,
-}: {
-  organizationId: SafeId<"organization">;
-  existingParts: readonly ListedRevisionFile[];
-}): Promise<Result<MultiPartRevisionInput[], HandlerError>> => {
-  if (existingParts.length === 0) {
-    return Result.ok([]);
-  }
-  const loaded = await Result.tryPromise({
-    try: async () =>
-      await Promise.all(
-        existingParts.map(async (part, idx) => {
-          const scopedKey = storedKeyForOrganization(
-            part.objectKey,
-            organizationId,
-          );
-          if (!scopedKey) {
-            return panic("Library source file key outside organization scope");
-          }
-          const file = await readTenantStoredFile({
-            key: scopedKey,
-            mimeType: part.mime,
-            fileName: sanitizeFilename(part.filename),
-            scope: { organizationId },
-            signal: AbortSignal.timeout(30_000),
-          });
-          return {
-            sourceFileId: part.sourceFileId,
-            logicalPartId: part.logicalPartId,
-            ordinal: idx,
-            partLabel: part.partLabel,
-            volumeLabel: part.volumeLabel,
-            sha256Hex: part.sha256Hex,
-            file,
-          } satisfies MultiPartRevisionInput;
-        }),
-      ),
-    catch: (cause) =>
-      new HandlerError({
-        status: 500,
-        code: "upstream_unavailable",
-        message: "Failed to load previously imported parts for append.",
-        cause,
-      }),
-  });
-  return loaded;
 };
 
 const resolveImportTarget = async ({
@@ -612,9 +558,9 @@ export const executeCommitLibraryImport = async ({
     existingCutoffDate,
   } = targetResult.value;
 
-  const existingAssemblyResult = await loadListedRevisionFileInputs({
+  const existingAssemblyResult = await loadListedFiles({
     organizationId,
-    existingParts,
+    files: existingParts,
   });
   if (Result.isError(existingAssemblyResult)) {
     return Result.err(existingAssemblyResult.error);
@@ -700,10 +646,7 @@ export const executeCommitLibraryImport = async ({
     parts: assemblyInputs,
     processingMode: persisted.value,
     lawReaders,
-    caseLawExtractor: {
-      extractCitations,
-      normalizeDecisionIdentifierValueIn,
-    },
+    caseLawExtractor: libraryCaseLawExtractor,
     recordAuditEvent,
   });
   if (

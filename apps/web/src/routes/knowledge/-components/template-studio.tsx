@@ -42,6 +42,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
+import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
@@ -93,11 +94,15 @@ import {
   useTemplateStudioSlashMenu,
 } from "@/routes/knowledge/-components/template-studio-slash-menu";
 import {
+  createTemplateStudio,
   defaultStudioField,
+  openTemplateStudio,
   type StudioActions,
   type StudioField,
   type StudioSaveCheckpoint,
-  useTemplateStudioStore,
+  TemplateStudioContext,
+  useTemplateStudio,
+  useTemplateStudioState,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { filledByForFieldMeta } from "@/routes/knowledge/-components/template-studio-suggestions";
 import { useSaveTemplateDocument } from "@/routes/knowledge/-components/use-save-template-document";
@@ -273,46 +278,67 @@ type MarkerProjectionResult =
   | { status: "noEditor" }
   | { status: "writeFailed" };
 
+/** The template an address of the library opens. */
+const openTemplateOf = (search: object) =>
+  "template" in search ? search.template : undefined;
+
 /**
  * Template Studio page: the document (Folio) fills the surface, with a slim
  * action bar above it. The whole-template / per-field settings live in a single
  * tab in the global right-side Inspector (registered below), so the document
- * gets the full width. The page seeds a module-level session store the inspector
- * tab reads from, and opens/closes that tab over its own lifetime. Field
+ * gets the full width. The page makes the session the inspector tab reads
+ * from, and opens/closes that tab over its own lifetime. Field
  * configuration lives in the markers: the session seeds from the served
  * manifest (a cache the server derives from those markers) and is written back
  * into the document text on save, which stores the bytes as a new version.
  */
 export const TemplateStudioPage = ({
   templateId,
-  source,
-  fileName,
   manifest,
-  name,
-  metaLabel,
-}: {
+  ...surface
+}: TemplateStudioSurfaceProps & {
   templateId: string;
+  manifest: unknown;
+}) => {
+  // Seeded once: editing the manifest in the tab must not start it over.
+  const [studio] = useState(() =>
+    createTemplateStudio({ templateId, fields: parseFields(manifest) }),
+  );
+  return (
+    <TemplateStudioContext value={studio}>
+      <TemplateStudioSurface {...surface} />
+    </TemplateStudioContext>
+  );
+};
+
+type TemplateStudioSurfaceProps = {
   /** The stored document: where its bytes are, and their hash. */
   source: { downloadUrl: string; sha256: string };
   fileName: string;
-  manifest: unknown;
   /** Template name, used as the inspector tab label (rename lives there too). */
   name: string;
   /** Field-count + date summary line. */
   metaLabel: string;
-}) => {
+};
+
+const TemplateStudioSurface = ({
+  source,
+  fileName,
+  name,
+  metaLabel,
+}: TemplateStudioSurfaceProps) => {
   const t = useTranslations();
+  const studio = useTemplateStudio();
+  const templateId = useTemplateStudioState((s) => s.templateId);
   const suggestFields = useTemplateFieldSuggestions();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const editorRef = useRef<DocxEditorRef>(null);
   const editorViewRef = useRef<EditorView | null>(null);
   const documentChangeRef = useRef<((doc: PMNode) => void) | null>(null);
 
-  const init = useTemplateStudioStore((s) => s.init);
-  const reset = useTemplateStudioStore((s) => s.reset);
-  const setSelected = useTemplateStudioStore((s) => s.setSelected);
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
-  const markDirty = useTemplateStudioStore((s) => s.markDirty);
+  const setSelected = useTemplateStudioState((s) => s.setSelected);
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
+  const markDirty = useTemplateStudioState((s) => s.markDirty);
   const openView = useInspectorTabsStore((s) => s.openView);
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
   const flashTab = useInspectorTabsStore((s) => s.flashTab);
@@ -366,7 +392,7 @@ export const TemplateStudioPage = ({
     editorRef.current?.ensureEditorView({ focus: false });
   }, []);
 
-  const patchUi = useTemplateStudioStore((s) => s.patchUi);
+  const patchUi = useTemplateStudioState((s) => s.patchUi);
   useExternalSyncEffect(() => {
     patchUi({ metaLabel });
   }, [patchUi, metaLabel]);
@@ -401,15 +427,10 @@ export const TemplateStudioPage = ({
     }
   }
 
-  // Seed the shared session from the manifest and open the Fields/Clauses/
-  // History tab in the global inspector; tear both down when the page unmounts
-  // (leaving the studio). Keyed on templateId so editing the manifest in the
-  // tab doesn't re-seed and discard in-progress edits.
-  const setupTemplateSession = useLatestCallback(() => {
-    init({
-      templateId,
-      fields: parseFields(manifest),
-    });
+  // Open the Fields/Clauses/History tab in the global inspector over this
+  // session; take both back when the page unmounts (leaving the studio).
+  const showInInspector = useLatestCallback(() => {
+    const closeStudio = openTemplateStudio(studio);
     openView({
       type: TEMPLATE_STUDIO_VIEW,
       id: templateStudioTabId(templateId),
@@ -419,13 +440,11 @@ export const TemplateStudioPage = ({
     });
     return () => {
       closeTab(templateStudioTabId(templateId));
-      reset(templateId);
+      closeStudio();
+      studio.getState().abandonSave();
     };
   });
-  useExternalSyncEffect(setupTemplateSession, [
-    templateId,
-    setupTemplateSession,
-  ]);
+  useExternalSyncEffect(showInInspector, [showInInspector]);
 
   // The eye toggles the preview between accented and plain rendering.
   useExternalSyncEffect(() => {
@@ -440,8 +459,17 @@ export const TemplateStudioPage = ({
     });
   }, [showDirectives]);
 
-  const isDirty = useTemplateStudioStore((s) => s.isDirty);
-  useUnsavedWork({ surface: "template-studio", guard: "unload", isDirty });
+  const isDirty = useTemplateStudioState((s) => s.isDirty);
+  const leaveBlocker = useUnsavedWork({
+    surface: "template-studio",
+    guard: "confirm-navigation",
+    leavesWork: ({ current, next }) =>
+      current.pathname !== next.pathname ||
+      openTemplateOf(current.search) !== openTemplateOf(next.search),
+    isDirty,
+    // The editor tells of a change a moment after it is made.
+    isDirtyNow: () => hasUnsavedEditorChanges(editorRef.current),
+  });
 
   // Folio defers creating the ProseMirror view until first interaction, so
   // onEditorViewReady never fires and the selection->inspector binding can't
@@ -463,7 +491,7 @@ export const TemplateStudioPage = ({
     return () => cancelAnimationFrame(raf);
   }, [docBuffer]);
 
-  const setOutline = useTemplateStudioStore((s) => s.setOutline);
+  const setOutline = useTemplateStudioState((s) => s.setOutline);
 
   // Map the editor's caret to the directive it sits in, so the inspector tab
   // knows which face to show. Reads the live plugin state via the captured
@@ -493,7 +521,7 @@ export const TemplateStudioPage = ({
     } else {
       // Refresh a stale range for the still-shown directive (its position
       // may have shifted with edits) without dropping the face.
-      const current = useTemplateStudioStore.getState().selected;
+      const current = studio.getState().selected;
       if (current !== null) {
         const samePath = directives.find(
           (range) => range.kind === current.kind && range.expr === current.expr,
@@ -502,7 +530,7 @@ export const TemplateStudioPage = ({
       }
     }
     setOutline(buildOutline(directives));
-  }, [setSelected, setOutline, flashTab, templateId]);
+  }, [setSelected, setOutline, flashTab, studio, templateId]);
 
   const handleViewReady = useCallback(
     (view: EditorView | null) => {
@@ -593,7 +621,7 @@ export const TemplateStudioPage = ({
     ) {
       return;
     }
-    const { fields, enqueueMirrorRequests } = useTemplateStudioStore.getState();
+    const { fields, enqueueMirrorRequests } = studio.getState();
     const field =
       fields.find((f) => f.path === path) ?? defaultStudioField(path);
     enqueueMirrorRequests([
@@ -614,9 +642,7 @@ export const TemplateStudioPage = ({
           // One field now fills two languages, so AI adapts the wording
           // per occurrence: unless the value is structural (lookup, formula)
           // or not prose (no letters: IDs, amounts).
-          const current = useTemplateStudioStore
-            .getState()
-            .fields.find((f) => f.path === path);
+          const current = studio.getState().fields.find((f) => f.path === path);
           if (current === undefined || current.aiAdapt) {
             return;
           }
@@ -625,7 +651,7 @@ export const TemplateStudioPage = ({
           if (structural || !/\p{L}/u.test(sourceText)) {
             return;
           }
-          useTemplateStudioStore.getState().adaptMirroredField(path);
+          studio.getState().adaptMirroredField(path);
         },
       },
     ]);
@@ -648,7 +674,7 @@ export const TemplateStudioPage = ({
     // Detect the parallel cell before the marker insert shifts positions.
     const sibling = findSiblingCell(view.state, from);
     const base = slugify(text);
-    const existing = useTemplateStudioStore.getState().fields;
+    const existing = studio.getState().fields;
     let path = base;
     for (let n = 2; existing.some((f) => f.path === path); n++) {
       path = `${base}_${n}`;
@@ -732,9 +758,7 @@ export const TemplateStudioPage = ({
       if (from !== to) {
         // Replacing concrete text with a reused field means this spot's
         // wording may need to differ (declension); let AI fit it.
-        const field = useTemplateStudioStore
-          .getState()
-          .fields.find((f) => f.path === path);
+        const field = studio.getState().fields.find((f) => f.path === path);
         if (field && field.aiPrompt === undefined && !field.aiAdapt) {
           upsertField(path, { aiAdapt: true });
         }
@@ -827,10 +851,7 @@ export const TemplateStudioPage = ({
   // Insert a fresh, uniquely-named field at the cursor and register it so it
   // shows in the Fields list right away (rename it there).
   const insertField = () => {
-    const path = uniqueFieldPath(
-      "field",
-      useTemplateStudioStore.getState().fields,
-    );
+    const path = uniqueFieldPath("field", studio.getState().fields);
     insertInline(fieldMarker(path), () => upsertField(path, {}));
   };
 
@@ -870,7 +891,7 @@ export const TemplateStudioPage = ({
    *  placeholder before clicking), so the mirror uses the final name. */
   const applyBlockMirror = (kind: BlockGestureKind) => {
     const view = editorViewRef.current;
-    const { selected } = useTemplateStudioStore.getState();
+    const { selected } = studio.getState();
     const expr = selected?.expr.trim() ?? "";
     if (!view || !selected || selected.kind !== kind || expr === "") {
       notifyUserProblem("template-edit", t("errors.actionFailed"));
@@ -972,7 +993,7 @@ export const TemplateStudioPage = ({
     upsertField,
   });
   const insertRecipe = (definition: TemplateRecipeDefinition) => {
-    const existing = useTemplateStudioStore.getState().fields;
+    const existing = studio.getState().fields;
     const { loopPath, fields } = prepareRecipeInsert(definition, existing);
     const registerFields = () => {
       for (const field of fields) {
@@ -1019,7 +1040,7 @@ export const TemplateStudioPage = ({
     if (!view || !isCurrent()) {
       return { status: "noEditor" };
     }
-    const { fields } = useTemplateStudioStore.getState();
+    const { fields } = studio.getState();
     const { rewrites, unplaced } = markerConfigRewrites({
       directives: studioDirectives(view.state),
       fields,
@@ -1060,7 +1081,7 @@ export const TemplateStudioPage = ({
     if (!editor) {
       return false;
     }
-    const save = useTemplateStudioStore.getState().beginSave(templateId);
+    const save = studio.getState().beginSave();
     if (!save) {
       return false;
     }
@@ -1071,8 +1092,7 @@ export const TemplateStudioPage = ({
       // stored markers. The log is replaced immutably on append, so this
       // reference holds exactly the steps the saved bytes can contain; steps
       // appended mid-save stay pending for the next save.
-      const pendingAtSave =
-        useTemplateStudioStore.getState().pendingSlotRenames;
+      const pendingAtSave = studio.getState().pendingSlotRenames;
       const projected = await projectSessionIntoDocument(save.isCurrent);
       if (projected.status === "writeFailed") {
         return false;
@@ -1096,6 +1116,11 @@ export const TemplateStudioPage = ({
       }
       if (!save.isCurrent()) {
         return false;
+      }
+      // The editor calls its changes saved once it has written the bytes; the
+      // template stays unsaved until the server has stored them.
+      if (hasUnsavedEditorChanges(editor)) {
+        studio.getState().markDirty();
       }
       const bytes = await editor.save();
       if (!bytes) {
@@ -1135,7 +1160,7 @@ export const TemplateStudioPage = ({
       }
 
       const { resolved, refusal } = stored.value;
-      useTemplateStudioStore.getState().dropPendingSlotRenames(resolved);
+      studio.getState().dropPendingSlotRenames(resolved);
       if (refusal !== null) {
         notifyUserError(refusal.cause, t("errors.actionFailed"), {
           description: userErrorFromThrown(
@@ -1177,7 +1202,10 @@ export const TemplateStudioPage = ({
   // dialog never appears in the Studio; with nothing to save it does nothing,
   // which is what the header's Save affordance does by disappearing.
   useHotkey("Mod+S", () => {
-    if (!useTemplateStudioStore.getState().isDirty) {
+    if (
+      !studio.getState().isDirty &&
+      !hasUnsavedEditorChanges(editorRef.current)
+    ) {
       return;
     }
     detached(handleSave(), "template-studio.save");
@@ -1198,7 +1226,7 @@ export const TemplateStudioPage = ({
     if (!placed) {
       return false;
     }
-    const fields = useTemplateStudioStore.getState().fields;
+    const fields = studio.getState().fields;
     const itemPath = nextFreePath(`${path}.${LOOP_ITEM_KEY}`, (candidate) =>
       fields.some((f) => f.path === candidate),
     );
@@ -1263,7 +1291,7 @@ export const TemplateStudioPage = ({
     if (result === null) {
       return false;
     }
-    const fields = useTemplateStudioStore.getState().fields;
+    const fields = studio.getState().fields;
     const flatPath = nextFreePath(loopPath, (candidate) =>
       fields.some((f) => f.path === candidate),
     );
@@ -1409,7 +1437,7 @@ export const TemplateStudioPage = ({
       ) {
         return;
       }
-      useTemplateStudioStore.getState().removeField(path);
+      studio.getState().removeField(path);
       markDirty();
       actionsRef.current?.deselect();
     },
@@ -1526,9 +1554,7 @@ export const TemplateStudioPage = ({
       if (!view || trimmed === oldPath) {
         return false;
       }
-      const taken = useTemplateStudioStore
-        .getState()
-        .fields.some((f) => f.path === trimmed);
+      const taken = studio.getState().fields.some((f) => f.path === trimmed);
       if (!isFieldPath(trimmed) || taken) {
         return false;
       }
@@ -1537,9 +1563,7 @@ export const TemplateStudioPage = ({
       // addressed by `{{ path.key }}`; the bare marker renders the default).
       // Each marker is re-emitted from its own scanned text, so the filter
       // chain that configures the field survives the rename.
-      const renamed = useTemplateStudioStore
-        .getState()
-        .fields.find((f) => f.path === oldPath);
+      const renamed = studio.getState().fields.find((f) => f.path === oldPath);
       const renamePaths = new Map([[oldPath, trimmed]]);
       for (const format of optionalArray(renamed?.lookup?.formats)) {
         renamePaths.set(`${oldPath}.${format.key}`, `${trimmed}.${format.key}`);
@@ -1574,7 +1598,7 @@ export const TemplateStudioPage = ({
       ) {
         return false;
       }
-      useTemplateStudioStore.getState().renameField(oldPath, trimmed);
+      studio.getState().renameField(oldPath, trimmed);
       markDirty();
       return true;
     },
@@ -1609,7 +1633,7 @@ export const TemplateStudioPage = ({
     },
     rewriteConditionExpr: (next) => {
       const view = editorViewRef.current;
-      const { selected } = useTemplateStudioStore.getState();
+      const { selected } = studio.getState();
       const trimmed = next.trim();
       if (
         !view ||
@@ -1642,7 +1666,7 @@ export const TemplateStudioPage = ({
     unwrapFieldCondition,
     deselect: () => {
       const view = editorViewRef.current;
-      const { selected } = useTemplateStudioStore.getState();
+      const { selected } = studio.getState();
       if (view && selected) {
         // A caret anywhere inside (or at the edge of) the marker would make
         // syncSelection re-derive the same face; park it just past the range.
@@ -1661,7 +1685,7 @@ export const TemplateStudioPage = ({
   // not in a page toolbar — register them (the UI state they reflect is
   // patched above). The ref indirection keeps the registered closures stable
   // while handlers re-create per render.
-  const setActions = useTemplateStudioStore((s) => s.setActions);
+  const setActions = useTemplateStudioState((s) => s.setActions);
   useMountEffect(() => {
     setActions({
       toggleDirectives: () => actionsRef.current?.toggleDirectives(),
@@ -1782,6 +1806,12 @@ export const TemplateStudioPage = ({
           write={write}
         />
       </div>
+      <LeaveConfirmDialog
+        blocker={leaveBlocker}
+        discardLabel={t("folio.discardChanges")}
+        save={handleSave}
+        saveFailedTitle={t("templates.saveFailed")}
+      />
     </div>
   );
 };
@@ -1789,8 +1819,8 @@ export const TemplateStudioPage = ({
 // ── Global inspector tab ─────────────────────────────────
 
 // The template settings live as a single tab in the app's right-side
-// inspector. The page (above) owns the document + actions and seeds the shared
-// session store this view reads from. Its owner route closes the tab on
+// inspector. The page (above) owns the document + actions and makes the
+// session this view reads from. Its owner route closes the tab on
 // leave; the page also closes it on unmount, before the session resets.
 // ── Bilingual mirroring: sibling-cell detection ──────────
 

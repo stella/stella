@@ -720,6 +720,72 @@ describe("case-law maintenance lane", () => {
     await hold.release();
   });
 
+  test("a stop ends a hold's wait at once, leaves the line and never takes the lane", async () => {
+    const kinds: string[] = [];
+    let ended = 0;
+    const stop = new AbortController();
+    const replies: Record<string, Record<string, unknown>> = {
+      "try behind the line": { granted: false },
+      "join the line": { granted: true, pid: 7 },
+      "draw a ticket": { ticket: 1, granted: true },
+      "read the holder": HOLDER_ROW,
+    };
+    const rejected = await rejectionOf(
+      holdCaseLawMaintenanceLane({
+        signal: stop.signal,
+        sql: {
+          unsafe: async (statement) => {
+            const kind = lineStatementKind(statement);
+            kinds.push(kind);
+            if (kind === "read the holder") {
+              // Its pause of about a second comes next.
+              stop.abort();
+            }
+            return await Promise.resolve([replies[kind] ?? {}]);
+          },
+          end: async () => {
+            ended += 1;
+            await Promise.resolve();
+          },
+        },
+        listen: null,
+      }),
+    );
+    expect(rejected).toHaveProperty("name", "AbortError");
+    expect(kinds).toEqual([
+      "try behind the line",
+      "join the line",
+      "draw a ticket",
+      "read the holder",
+      "return the ticket",
+      "leave the line",
+    ]);
+    expect(ended).toBe(1);
+  });
+
+  test("a stop that comes with the grant gives the lane back", async () => {
+    const stop = new AbortController();
+    let ended = 0;
+    const rejected = await rejectionOf(
+      holdCaseLawMaintenanceLane({
+        signal: stop.signal,
+        sql: {
+          unsafe: async () => {
+            stop.abort();
+            return await Promise.resolve([{ granted: true }]);
+          },
+          end: async () => {
+            ended += 1;
+            await Promise.resolve();
+          },
+        },
+        listen: null,
+      }),
+    );
+    expect(rejected).toHaveProperty("name", "AbortError");
+    expect(ended).toBe(1);
+  });
+
   // The lane never frees: the run gives up at its budget, says who holds the
   // lane, leaves the line and ends its session without ever holding it.
   test("a whole run whose wait ran out names the holder and holds nothing", async () => {

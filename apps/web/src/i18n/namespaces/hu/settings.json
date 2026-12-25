@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Tevékenységnapló exportálása",
     "auditArchiveRequestNew": "Tevékenységnapló újbóli exportálása",
     "auditArchiveWorking": "A tevékenységnapló archívumának előkészítése…",
-    "billingProfiles": "Számlázási profilok",
     "deleteDescription": "Véglegesen törli ezt a szervezetet és az adatait. Ez a művelet nem vonható vissza.",
     "deleteOrganization": "Szervezet törlése",
     "deleteRefusedSubscription": "Ennek a szervezetnek megújuló előfizetése van. Először mondja le a Csomag és használat oldalon, majd törölje a szervezetet.",
@@ -39,6 +38,7 @@
     "organizationId": "Szervezetazonosító",
     "organizationLeft": "Kilépett a szervezetből.",
     "planAndUsage": "Csomag és használat",
+    "timeAndBilling": "Idő és számlázás",
     "toolsDescription": "Engedélyezze vagy tiltsa le a beépített eszközöket a szervezet minden tagja számára."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Használja az Azure OpenAI vagy Azure Foundry /openai/v1 végpontot. A stella a normalizált végpontot menti.",
       "googleApiNotEnabled": "Engedélyezze a Generative Language API-t abban a Google Cloud-projektben, amelyhez a kulcs tartozik, majd próbálja újra.",
       "googleKeyRestricted": "Ellenőrizze a kulcs API-, IP-cím- és hivatkozówebhely-korlátozásait a Google Cloudban. Engedélyezze a szükséges API-t és a kiszolgáló kéréseit, majd próbálja újra.",
-      "keepSavedKey": "Mentett kulcs megtartása",
       "keyFormatHint": "Ez a kulcs a(z) {provider} esetében szokatlan formátumú. Mentse a szolgáltatónál történő ellenőrzéshez.",
       "keyNeed": {
         "builtIn": "Nem kötelező. Saját kulcs nélkül a szervezet AI-funkciói a stella által biztosított modelleket használják.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Válasszon szolgáltatót és egy felkínált multimodális modellt minden AI-kategóriához.",
       "modelsPanel": "Módok",
       "newApiKey": "Új API-kulcs",
-      "newApiKeyDescription": "Mentéskor lecseréli a mentett kulcsot.",
       "noModelResults": "Nincs egyező felkínált modell",
       "noProviders": "Még nincs szolgáltatói kulcs megadva.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Szolgáltató eltávolítása",
       "removeProviderConfirm": "Eltávolítja a(z) {provider} szolgáltatót és a mentett hitelesítő adatait?",
       "replaceKey": "Kulcs cseréje",
-      "requireProvider": "Legalább egy szolgáltató maradjon beállítva.",
       "resolveErrorsBeforeSaving": "Mentés előtt javítsa ki a kiemelt beállítási hibákat.",
       "roleUnavailable": "A(z) {provider} nem támogatja ezt a szerepkört.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "A(z) {clientName} leválasztva",
       "integrationsDescription": "Külső szolgáltatások, amelyeket az AI a nevedben használhat, például a dokumentumtárad.",
       "integrationsEmpty": "Add hozzá az első szolgáltatást",
+      "integrationsOverLimit": "Túl sok szolgáltatás van csatlakoztatva. Az AI csak az első {max} eszközeit használja; válasszon le egyet, amelyre nincs szüksége, hogy helyet adjon egy másiknak.",
       "integrationsTitle": "Csatlakoztatott szolgáltatások",
       "mcpAnonymizedLabel": "Anonimizált végpont",
       "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal.",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Állítsa be az idő kerekítését, a szerkesztési határidőket és a hónapok zárolását.",
-        "editWindow": "Szerkesztési határidő (nap)",
-        "editWindowHelp": "A nulla csak a munkavégzés napján engedélyezi a szerkesztést.",
+        "editWindow": "Hány napig módosítható még egy bejegyzés",
+        "editWindowHelp": "A munkavégzés napjától számítva. 0 esetén csak aznap.",
         "invalidEditWindow": "Adjon meg egy nulla vagy nagyobb egész számot a napok számához.",
         "invalidLockedMonth": "Válasszon egy már lezárult hónapot.",
         "invalidMinimumUnit": "Válasszon olyan időegységet, amely maradék nélkül osztja a 60 percet.",
-        "lockedThrough": "Zárolás eddig a hónapig",
-        "lockedThroughHelp": "Az ebben és a korábbi hónapokban rögzített bejegyzések nem szerkeszthetők.",
-        "minimumUnit": "Legkisebb időegység",
-        "minimumUnitHelp": "Az idő elszámolása ennyi perc többszöröseiben történik.",
-        "narrativeRequired": "Szöveges leírás megkövetelése",
-        "title": "Időelszámolási szabályok"
+        "lockedThrough": "Minden hónap lezárása eddig a hónapig (ezt is beleértve)",
+        "lockedThroughHelp": "Lezárt hónapban rögzített időt senki sem módosíthat.",
+        "minimumUnit": "Idő felkerekítése erre",
+        "minimumUnitHelp": "Minden bejegyzés ekkora egységekben kerül elszámolásra.",
+        "narrativeRequired": "Leírás megkövetelése",
+        "narrativeRequiredHelp": "A bejegyzés csak az elvégzett munka leírásával menthető.",
+        "title": "Idő rögzítése"
       },
       "timeZone": {
         "description": "A zárolt hónapok, a számlák dátuma és az esedékes munka ennek az időzónának a naptári napját követi. Amíg nincs kiválasztva, az elsődleges joghatóság határozza meg: Csehországban és Szlovákiában Europe/Prague, egyébként UTC.",

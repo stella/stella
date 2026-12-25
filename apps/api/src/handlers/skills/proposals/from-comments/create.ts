@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -16,8 +17,6 @@ import {
   lockSkillForAnchor,
 } from "@/api/lib/agent-skills/revisions";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -26,6 +25,7 @@ import {
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -37,14 +37,13 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
-const COMMENTS_MAX = 50;
 const INSTRUCTIONS_MAX_CHARS = 2000;
 const SUMMARY_MAX_CHARS = 600;
 const GENERATION_TIMEOUT_MS = 90_000;
@@ -59,7 +58,7 @@ const fromCommentsBodySchema = v.object({
     v.pipe(
       v.array(resourceIdSchema("agentSkillComment")),
       v.minLength(1),
-      v.maxLength(COMMENTS_MAX),
+      v.maxLength(SKILL_PROPOSAL_COMMENTS_MAX),
       v.description(
         "Comments to apply. Omit to apply every unresolved comment written against the skill's newest revision.",
       ),
@@ -147,7 +146,7 @@ const commentBatchRefusal = (
     return new HandlerError({
       status: 400,
       code: "skill_proposal_comments_too_many",
-      message: `This skill has more than ${COMMENTS_MAX} open comments. Select up to ${COMMENTS_MAX} to apply.`,
+      message: `This skill has more than ${SKILL_PROPOSAL_COMMENTS_MAX} open comments. Select up to ${SKILL_PROPOSAL_COMMENTS_MAX} to apply.`,
     });
   }
   // An id the caller named but cannot see (another skill, another org)
@@ -236,7 +235,7 @@ const loadCommentSource = async (
       )
       .orderBy(asc(agentSkillComments.createdAt), asc(agentSkillComments.id))
       .$dynamic(),
-    COMMENTS_MAX,
+    SKILL_PROPOSAL_COMMENTS_MAX,
   );
   const refusal = commentBatchRefusal(read, commentIds);
   if (refusal !== null) {
@@ -308,17 +307,7 @@ export const createCreateProposalFromComments = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       const source = yield* Result.await(
         resultTx(
@@ -352,6 +341,8 @@ export const createCreateProposalFromComments = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig,
+              orgAIConfigStatus,
+              storedChat: null,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               // Root-scoped handler: no workspace id is available here.
@@ -377,6 +368,9 @@ export const createCreateProposalFromComments = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
+          if (cause instanceof ActionUnavailableError) {
+            return cause;
+          }
           return new HandlerError({
             status: 502,
             code: "internal_error",
@@ -424,10 +418,9 @@ export const createCreateProposalFromComments = (
         );
       }
 
-      const summary = buildSummary({
-        applied: source.comments.length,
-        generated: generation.value.object.summary,
-      });
+      const summary = generation.value.object.summary
+        .trim()
+        .slice(0, SUMMARY_MAX_CHARS);
       const commentIds = source.comments.map((comment) => comment.id);
 
       const created = yield* Result.await(
@@ -486,19 +479,6 @@ export const createCreateProposalFromComments = (
       } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
     },
   );
-
-const buildSummary = ({
-  applied,
-  generated,
-}: {
-  applied: number;
-  generated: string;
-}): string => {
-  const prefix = `Applied ${applied} ${applied === 1 ? "comment" : "comments"}: `;
-  const trimmed = generated.trim();
-  const room = Math.max(0, SUMMARY_MAX_CHARS - prefix.length);
-  return trimmed ? `${prefix}${trimmed.slice(0, room)}` : prefix.trimEnd();
-};
 
 const buildPrompt = ({
   comments,

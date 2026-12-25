@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
@@ -43,12 +44,12 @@ import type {
   RequestSecretDecision,
   SecretTargetResolution,
 } from "@/components/chat/chat-approval-context";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import type { ChatTableChartProps } from "@/components/chat/chat-table-chart";
 import type {
   ApprovalToolName,
   AskUserOutput,
   ChatUITools,
-  PersistedChatMessage,
   PlaybookSaveTarget,
 } from "@/components/chat/chat-ui-tools";
 import {
@@ -69,7 +70,11 @@ import {
   sanitizeRunningToolCalls,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/components/chat/chat-ui-tools";
-import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
+import {
+  ANSWER_AGAIN_UNSENT_KEYS,
+  answerAgainRefusalKey,
+  isChatTurnGenerating,
+} from "@/components/chat/chat-user-actions";
 import {
   beginCreateDocumentDraftPersistence,
   completeCreateDocumentDraft,
@@ -156,7 +161,6 @@ import {
   withQueuedMessageMoved,
   withQueuedMessageRemoved,
 } from "@/features/chat/chat-queue.logic";
-import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
 import {
   type ChatRuntime,
   type ChatSendMessageOptions,
@@ -177,6 +181,8 @@ import {
   showStoredChatThread,
   useHeldChatSnapshot,
 } from "@/features/chat/chat-runtime-registry";
+import { notifyChatNotSent } from "@/features/chat/chat-send-notice";
+import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatToolGrantsOptions,
@@ -186,10 +192,10 @@ import {
 } from "@/features/chat/chat-tool-grants";
 import { LazyChatTableChart } from "@/features/chat/components/lazy-chat-table-chart";
 import {
-  planTruncatedReplay,
+  answerAskUserAgain,
+  replayFromTruncation,
   userMessageEditFailure,
 } from "@/features/chat/hooks/edit-user-message";
-import type { TruncatedReplayTarget } from "@/features/chat/hooks/edit-user-message";
 import {
   invalidateCreatedDocumentQueries,
   promoteCreateDocumentDraftInspectorTab,
@@ -230,7 +236,6 @@ import type {
 import { detached } from "@/lib/detached";
 import {
   APIError,
-  chatRefusal,
   internalToolErrorMessage,
   toAPIError,
   unwrapApiResponse,
@@ -268,11 +273,6 @@ type CreateDocumentMatterSuccess = Extract<
   CreateDocumentSuccess,
   { entityId: string }
 >;
-
-/** The way out a refused send offers on its notice, if the refusal has one. */
-export type ChatSendRefusalAction = (
-  refusal: APIError,
-) => { label: string; onClick: () => void } | undefined;
 
 type UseChatSessionOptions = {
   exceptionScope: HandlerExceptionScope;
@@ -312,6 +312,13 @@ type UseChatSessionOptions = {
   onError?: ((error: Error) => void) | undefined;
   /** Whether a playbook this thread saves opens beside it by itself. */
   playbookPane: PlaybookPaneMode;
+  /**
+   * Asked before every turn the session starts from what the thread already
+   * holds: an answer again, a paused turn's next step, a changed answer, an
+   * edited message. A message the page prepares asks before its uploads, and
+   * the page does.
+   */
+  sendGate: Pick<ChatSendGate, "ensureAvailable">;
   threadRef: ChatThreadRef;
   /** Where the conversation is shown; every send is timed under it. */
   timingSurface: ChatTimingSurface;
@@ -501,6 +508,20 @@ const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
 const actsOnEveryTurn = () => true;
 
+/** Whether a turn may start from the thread its member saw, or why not:
+ *  `asked` is a second ask while the first one still waits. */
+type SendPermission = "open" | "asked" | "refused" | "moved_on";
+
+/** The thread's last message as shown. An accepted edit of an answer keeps
+ *  its id and raises its revision; one that has just ended here carries no
+ *  revision yet, and is the original. */
+const latestMessage = (chat: ChatRuntime) => {
+  const latest = projectCanonicalChatUIMessages(chat.getSnapshot().messages).at(
+    -1,
+  );
+  return { id: latest?.id, revision: latest?.revision ?? 0 };
+};
+
 export const useChatSession = ({
   exceptionScope: { handlerId: exceptionHandlerId },
   chat,
@@ -512,6 +533,7 @@ export const useChatSession = ({
   initialOlderCursor,
   onError,
   playbookPane,
+  sendGate,
   threadRef,
   timingSurface,
   workspaceId,
@@ -915,9 +937,10 @@ export const useChatSession = ({
     // the live turn — so rewriting their dead running tool-call parts is
     // unconditionally safe. `current` is NOT sanitized: its tail may be a
     // live streaming turn.
-    const prepend = sanitizeRunningToolCalls(older.messages).filter(
-      (message) => !existingIds.has(message.id),
-    );
+    const prepend = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages: older.messages,
+    }).filter((message) => !existingIds.has(message.id));
     if (prepend.length > 0) {
       // Record provenance before publishing the page to the live runtime.
       // Reconciliation still refreshes caches for these saves.
@@ -1109,34 +1132,14 @@ export const useChatSession = ({
     [draftManager, threadRef],
   );
 
-  /**
-   * Say why a message the server refused before storing it was not sent,
-   * while the composer holds it again: in the words the thread used for a
-   * failed request.
-   */
   const notifySendRefused = useCallback(
-    (refused: Error) => {
-      // The server's refusal is found beneath the transport's wrapping: its
-      // message, as the thread showed it, unless a notice of its own (an
-      // expired session, an admission refusal) says more.
-      const refusal = chatRefusal(refused);
-      const copy = chatErrorTranslationKey(refused);
-      if (refusal !== null) {
-        const action = sendRefusalAction?.(refusal);
-        notifyUserError(
-          refusal,
-          refusal.message,
-          action === undefined
-            ? {}
-            : { action: { label: action.label, onClick: action.onClick } },
-        );
-      } else if (copy === "chat.sendError") {
-        notifyUserError(refused, t(copy));
-      } else {
-        notifyUserProblem("chat-send", t(copy));
-      }
-    },
-    [sendRefusalAction, t],
+    (refused: Error, undelivered?: ChatUndelivered) =>
+      notifyChatNotSent({
+        error: refused,
+        refusalAction: sendRefusalAction,
+        undelivered,
+      }),
+    [sendRefusalAction],
   );
 
   // A new chat's first message was sent before the page existed (the landing
@@ -1154,7 +1157,7 @@ export const useChatSession = ({
         if (settled.type === "sent") {
           return;
         }
-        notifySendRefused(settled.error);
+        notifySendRefused(settled.error, settled.undelivered);
         restoreIntoComposer(handoff.message);
       })(),
       "use-chat-session.settle-route-handoff",
@@ -1482,10 +1485,10 @@ export const useChatSession = ({
       ) {
         return CHAT_SEND_SENT;
       }
-      if (isQueueInsteadRefusal(acceptance.error)) {
+      if (isQueueInsteadRefusal(acceptance)) {
         return await enqueueMessage(message, options);
       }
-      notifySendRefused(acceptance.error);
+      notifySendRefused(acceptance.error, acceptance.undelivered);
       return CHAT_SEND_KEPT;
     },
     [
@@ -1729,9 +1732,38 @@ export const useChatSession = ({
     ],
   );
 
+  // The gate may have to read the server, so it is asked about the thread the
+  // member saw: a turn that rewinds the thread or answers it again must not do
+  // so over a message or a running turn that came while the gate was asked,
+  // and a second click in that time is the same ask.
+  const isAskingToSendRef = useRef(false);
+  const askToSend = useLatestCallback(async (): Promise<SendPermission> => {
+    if (isAskingToSendRef.current) {
+      return "asked";
+    }
+    const seen = latestMessage(liveChat());
+    const wasRunning = turnRuns();
+    isAskingToSendRef.current = true;
+    const available = await sendGate.ensureAvailable().finally(() => {
+      isAskingToSendRef.current = false;
+    });
+    if (!available) {
+      return "refused";
+    }
+    const latest = latestMessage(liveChat());
+    const hasMovedOn =
+      latest.id !== seen.id ||
+      latest.revision !== seen.revision ||
+      (turnRuns() && !wasRunning);
+    return hasMovedOn ? "moved_on" : "open";
+  });
+
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
+    if ((await askToSend()) !== "open") {
+      return;
+    }
     await sendMessage(
       {
         content: t("chat.turnPaused.continue"),
@@ -1739,10 +1771,13 @@ export const useChatSession = ({
       },
       THREAD_MESSAGE,
     );
-  }, [sendMessage, t]);
+  }, [askToSend, sendMessage, t]);
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
+      if ((await askToSend()) !== "open") {
+        return;
+      }
       // Reload regenerates the latest answer of the runtime it runs on, so a
       // retry of a named answer is checked against that same runtime: the
       // one the page shows now, which a thread read may have rebuilt with a
@@ -1763,7 +1798,7 @@ export const useChatSession = ({
         sendMode === undefined ? undefined : { body: { sendMode } },
       );
     },
-    [liveChat],
+    [askToSend, liveChat],
   );
 
   const handleApprove = useCallback(
@@ -1771,9 +1806,7 @@ export const useChatSession = ({
       id: string,
       _toolName?: ApprovalToolName,
       options?: ChatSendMessageOptions,
-    ) => {
-      await liveChat().resolveToolApproval({ id, approved: true }, options);
-    },
+    ) => await liveChat().resolveToolApproval({ id, approved: true }, options),
     [liveChat],
   );
   // The API stores the grant and decides what it covers; it refuses tools
@@ -1816,7 +1849,7 @@ export const useChatSession = ({
       }
       // The runtime the page shows once the grant is stored: a thread read
       // landing meanwhile may have rebuilt the one the member approved on.
-      await liveChat().resolveToolApproval({ id, approved: true });
+      return await liveChat().resolveToolApproval({ id, approved: true });
     },
     [
       conversationId,
@@ -1849,15 +1882,13 @@ export const useChatSession = ({
     [conversationId, organizationId, queryClient, userId],
   );
   const handleAllowInConversation = useCallback(
-    async (id: string, toolName: ApprovalToolName) => {
-      await approveAndStoreGrant(id, toolName, "conversation");
-    },
+    async (id: string, toolName: ApprovalToolName) =>
+      await approveAndStoreGrant(id, toolName, "conversation"),
     [approveAndStoreGrant],
   );
   const handleAlwaysAllow = useCallback(
-    async (id: string, toolName: ApprovalToolName) => {
-      await approveAndStoreGrant(id, toolName, "always");
-    },
+    async (id: string, toolName: ApprovalToolName) =>
+      await approveAndStoreGrant(id, toolName, "always"),
     [approveAndStoreGrant],
   );
   const handleDeny = useCallback(
@@ -1957,67 +1988,52 @@ export const useChatSession = ({
   );
 
   /**
-   * The one truncate-and-replay path. TanStack ChatClient has no rewind
-   * primitive, so the page drops every message after the target
-   * (`planTruncatedReplay`) and the replay request names the same target
-   * (`truncateAfterMessageId`), so the server drops the same persisted turns
-   * before the model runs again.
-   *
-   * The plan reads the runtime's messages when the replay starts, not the
-   * rendered ones, so the callbacks built on it keep their identity while a
-   * turn streams and the transcript's edit actions do not re-render.
-   */
-  const replayFromTruncation = useCallback(
-    async <TReplayed>(
-      target: TruncatedReplayTarget,
-      replay: (
-        options: ChatSendMessageOptions | undefined,
-        /** The page's messages before the replay rewound them. */
-        rewoundFrom: PersistedChatMessage[],
-      ) => Promise<TReplayed>,
-    ): Promise<TReplayed | null> => {
-      const live = liveChat();
-      const rewoundFrom = projectCanonicalChatUIMessages(
-        live.getSnapshot().messages,
-      );
-      const plan = planTruncatedReplay(rewoundFrom, target);
-      if (plan === null) {
-        return null;
-      }
-      showLocalChatMessages(live, () => plan.messages);
-      return await replay(
-        snapshotChatRequestOptions({
-          docxEditRepresentation: undefined,
-          editApplyMode: undefined,
-          options: { body: plan.body },
-          sendMode: getSendMode?.(),
-        }),
-        rewoundFrom,
-      );
-    },
-    [getSendMode, liveChat],
-  );
-
-  /**
-   * Answer an answered ask-user card again: its card goes back to awaiting
-   * the answer, and `answerAskUser` writes the new one, which drives the
-   * next turn.
+   * Answer an answered ask-user card again and run the assistant from there.
+   * The card hears whether the server took the answer; why it did not is told
+   * here, over the thread as the server stores it. The messages are the
+   * runtime's when the replay starts, not the rendered ones, so the callback
+   * keeps its identity while a turn streams.
    */
   const handleAskUserEditAndRerun = useCallback(
     async (
       toolCallId: string,
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> => {
-      const delivery = await replayFromTruncation(
-        { type: "ask-user-answer", toolCallId },
-        async (options) =>
-          // The runtime the replay just rewound: nothing awaited since.
-          await liveChat().answerAskUser({ toolCallId, output }, options),
-      );
-      // Nothing to replay from: the call left the transcript.
-      return delivery ?? "not_sent";
+      const permission = await askToSend();
+      switch (permission) {
+        case "open":
+          break;
+        case "asked":
+          notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.not_sent));
+          return "not_sent";
+        case "refused":
+          return "not_sent";
+        case "moved_on":
+          notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.closed));
+          return "closed";
+        default:
+          permission satisfies never;
+          return panic("Unknown send permission");
+      }
+      const { delivery, error: refused } = await answerAskUserAgain({
+        chat: liveChat(),
+        output,
+        sendMode: getSendMode?.(),
+        toolCallId,
+      });
+      if (refused !== undefined) {
+        const copy = answerAgainRefusalKey(refused);
+        if (copy === undefined) {
+          notifySendRefused(refused);
+        } else {
+          notifyUserProblem("chat-send", t(copy));
+        }
+      } else if (delivery !== "sent") {
+        notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS[delivery]));
+      }
+      return delivery;
     },
-    [liveChat, replayFromTruncation],
+    [askToSend, getSendMode, liveChat, notifySendRefused, t],
   );
 
   /**
@@ -2123,7 +2139,8 @@ export const useChatSession = ({
    * there: the message and every later turn leave the thread, and the edited
    * message is sent under the same id. Resolves once the server accepted the
    * edit's turn or did not; when it did not, the page shows the thread as the
-   * server stores it again. Should that thread no longer hold the edited
+   * server stores it again. A thread that moved on before the edit could be
+   * sent reads as the server's refusal of a changed history. Should that thread no longer hold the edited
    * message, the page's edit sessions hand the edit on, as they do for a
    * message that leaves the thread any other way.
    */
@@ -2132,11 +2149,30 @@ export const useChatSession = ({
       messageId: string,
       edit: UserMessageEdit,
     ): Promise<UserMessageEditOutcome> => {
-      const replayed = await replayFromTruncation(
-        { type: "user-message", messageId },
-        async (options, rewoundFrom): Promise<UserMessageEditOutcome> => {
-          // The runtime the replay just rewound: nothing awaited since.
-          const sender = liveChat();
+      const permission = await askToSend();
+      switch (permission) {
+        case "open":
+          break;
+        case "asked":
+          return { type: "request-failed", kind: "not_started" };
+        case "refused":
+          return { type: "ai-unavailable" };
+        case "moved_on":
+          return {
+            type: "edit-refused",
+            code: CHAT_MESSAGE_EDIT_ERROR_CODE.historyChanged,
+          };
+        default:
+          permission satisfies never;
+          return panic("Unknown send permission");
+      }
+      const sender = liveChat();
+      const replayed = await replayFromTruncation({
+        chat: sender,
+        replay: async (
+          options,
+          rewoundFrom,
+        ): Promise<UserMessageEditOutcome> => {
           const acceptance = await sendThreadChatMessageUntilAccepted(
             sender,
             buildEditedUserMessage({ edit, messageId }),
@@ -2150,7 +2186,9 @@ export const useChatSession = ({
           await showStoredChatThread(sender, rewoundFrom);
           return userMessageEditFailure(acceptance.error);
         },
-      );
+        sendMode: getSendMode?.(),
+        target: { type: "user-message", messageId },
+      });
       // A message the page no longer holds cannot be edited from it.
       return (
         replayed ?? {
@@ -2159,7 +2197,7 @@ export const useChatSession = ({
         }
       );
     },
-    [liveChat, replayFromTruncation, timingSurface],
+    [askToSend, getSendMode, liveChat, timingSurface],
   );
 
   const createDocumentMattersView = queryView(
@@ -2648,10 +2686,11 @@ export const useChatSession = ({
   );
   const streamdownComponents = useMemo(
     () => ({
-      table: (props: Omit<ChatTableChartProps, "cacheScope">) =>
+      table: (props: Omit<ChatTableChartProps, "cacheScope" | "threadId">) =>
         createElement(LazyChatTableChart, {
           ...props,
           cacheScope: [organizationId, userId],
+          threadId: threadRef.threadId,
         }),
       a: (props: ComponentProps<"a">) =>
         createElement(StreamdownMentionLink, {
@@ -2662,7 +2701,7 @@ export const useChatSession = ({
       "stll-anon": (props: ComponentProps<"button"> & { ph?: string }) =>
         createElement(AnonymizedSpan, props),
     }),
-    [workspaceId, organizationId, userId],
+    [workspaceId, organizationId, userId, threadRef.threadId],
   );
 
   const approvalPendingMessageId = useMemo(

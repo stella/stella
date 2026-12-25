@@ -1,9 +1,13 @@
 import type {
   decideMany,
   decideWithoutRecovery,
+  DecisionGenerationOptions,
+  OwnedDecideManyOptions,
+  OwnedDecideManyResult,
 } from "@/api/lib/workflow/decisions/decide";
+import type { NoulQuestion } from "@/api/lib/workflow/decisions/system-one";
 
-type Generation = NonNullable<Parameters<typeof decideMany>[0]["generation"]>;
+type Generation = DecisionGenerationOptions;
 type Without<TGeneration, TKey extends string> = TGeneration extends unknown
   ? Omit<TGeneration, TKey>
   : never;
@@ -27,3 +31,11 @@ export const unlisted: Generation = {
 type UnrecoveredId = Parameters<typeof decideWithoutRecovery>[0]["id"];
 // @ts-expect-error A decision without a local run is on the backlog.
 export const unlistedId: UnrecoveredId = "example.new-decision";
+
+declare const ask: typeof decideMany;
+declare const owned: OwnedDecideManyOptions<Record<string, NoulQuestion>>;
+type Owned = OwnedDecideManyResult<Record<string, NoulQuestion>>;
+
+export const decided = async (): Promise<Owned> => await ask(owned);
+// @ts-expect-error The caller of an owned decision answers its refusal first.
+export type UnansweredRefusal = Owned["decisions"];

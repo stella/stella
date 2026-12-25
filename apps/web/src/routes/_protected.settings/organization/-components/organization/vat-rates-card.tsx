@@ -6,7 +6,6 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import {
   Dialog,
   DialogFooter,
@@ -15,12 +14,32 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import { PlusIcon } from "@stll/ui/icons";
+import {
+  ListEmpty,
+  ListItem,
+  ListItemActions,
+  ListItemContent,
+  ListItemDescription,
+  ListItemTitle,
+} from "@stll/ui/list";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
+import { SettingsPanel } from "@stll/ui/settings";
 
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
+import type { TranslationKey } from "@/i18n/types";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { localISODate } from "@/lib/local-iso-date";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
 import {
   sendVatRateCommand,
   vatRatesOptions,
@@ -32,14 +51,13 @@ import type {
 } from "@/lib/organization/vat-rates";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
-  VAT_RATE_COLUMNS,
+  VatRateRowsPending,
   VatRatesCardShell,
-} from "@/routes/_protected.settings/-organization.vat-rates.pending";
+} from "@/routes/_protected.settings/-organization.billing.pending";
 import {
-  VatRateDate,
   VatRatePercentage,
+  VatRatePeriod,
   VatRateRefusal,
-  vatRateStatus,
 } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-display";
 import { VatRateForm } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form";
 import { vatRatePatch } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic";
@@ -47,10 +65,18 @@ import { presetResultWhenCommandStarts } from "@/routes/_protected.settings/orga
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
-import {
-  BillingSettingsRow,
-  BillingSettingsTable,
-} from "./billing-settings-table.pending";
+type VatRatePresetCountry = Extract<
+  VatRateCommand,
+  { type: "applyPreset" }
+>["country"];
+
+const VAT_RATE_PRESETS = [
+  { country: "CZ", label: "billing.vatRates.addCzechia" },
+  { country: "SK", label: "billing.vatRates.addSlovakia" },
+] as const satisfies readonly {
+  country: VatRatePresetCountry;
+  label: TranslationKey;
+}[];
 
 type RateDialog =
   | { type: "closed" }
@@ -100,12 +126,7 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
     query.data === undefined
       ? []
       : query.data.pages.flatMap((page) => page.items);
-  const today = localISODate();
-  const statusLabels = {
-    current: "billing.vatRates.current",
-    future: "billing.vatRates.future",
-    past: "billing.vatRates.past",
-  } as const;
+  const today = useOrganizationToday();
   const close = () => {
     if (!mutation.isPending) {
       setDialog({ type: "closed" });
@@ -152,158 +173,158 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
     setDialog(next);
   };
 
+  const addPreset = async (country: VatRatePresetCountry) =>
+    await run({ type: "applyPreset", country });
+
   return (
-    <VatRatesCardShell
-      actions={
-        <>
-          <Button
-            variant="outline"
-            disabled={mutation.isPending}
-            disabledReason={t("common.saving")}
-            onClick={() =>
-              detached(
-                run({ type: "applyPreset", country: "SK" }),
-                "vat-rates.preset-sk",
-              )
-            }
+    <>
+      <VatRatesCardShell
+        action={
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  disabled={mutation.isPending}
+                  disabledReason={t("common.saving")}
+                  size="sm"
+                  variant="ghost"
+                />
+              }
+            >
+              <PlusIcon />
+              {t("billing.vatRates.add")}
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => open({ type: "create" })}>
+                {t("billing.vatRates.add")}
+              </MenuItem>
+              <MenuSeparator />
+              {VAT_RATE_PRESETS.map(({ country, label }) => (
+                <MenuItem
+                  key={country}
+                  onClick={() =>
+                    detached(addPreset(country), "vat-rates.add-preset")
+                  }
+                >
+                  {t(label)}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        }
+      >
+        {query.isPending && <VatRateRowsPending />}
+        {presetResult !== null && (
+          <SettingsPanel>
+            <p className="text-muted-foreground text-sm" role="status">
+              {t("billing.vatRates.presetResult", presetResult)}
+            </p>
+          </SettingsPanel>
+        )}
+        {query.error !== null && (
+          <SettingsPanel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <VatRateRefusal error={query.error} />
+              <Button
+                variant="outline"
+                onClick={() => detached(query.refetch(), "vat-rates.retry")}
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          </SettingsPanel>
+        )}
+        {mutation.error !== null && dialog.type === "closed" && (
+          <SettingsPanel>
+            <VatRateRefusal error={mutation.error} />
+          </SettingsPanel>
+        )}
+        {query.isSuccess && rates.length === 0 && (
+          <ListEmpty className="flex-wrap justify-between">
+            {t("billing.vatRates.empty")}
+            <span className="flex flex-wrap gap-2">
+              {VAT_RATE_PRESETS.map(({ country, label }) => (
+                <Button
+                  disabled={mutation.isPending}
+                  disabledReason={t("common.saving")}
+                  key={country}
+                  onClick={() =>
+                    detached(addPreset(country), "vat-rates.start-with-preset")
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  {t(label)}
+                </Button>
+              ))}
+            </span>
+          </ListEmpty>
+        )}
+        {rates.map((rate) => (
+          <EntityActions
+            actions={[
+              {
+                label: t("common.edit"),
+                disabled: mutation.isPending,
+                onClick: () => open({ type: "edit", rate }),
+              },
+              {
+                label: t("common.archive"),
+                disabled: mutation.isPending,
+                onClick: () => open({ type: "archive", rate }),
+                separatorBefore: true,
+                variant: "destructive",
+              },
+            ]}
+            key={rate.id}
+            label={t("common.actions")}
+            render={<ListItem className="relative" surface="pressable" />}
           >
-            {t("billing.vatRates.addSlovakia")}
-          </Button>
-          <Button
-            variant="outline"
-            disabled={mutation.isPending}
-            disabledReason={t("common.saving")}
-            onClick={() =>
-              detached(
-                run({ type: "applyPreset", country: "CZ" }),
-                "vat-rates.preset-cz",
-              )
-            }
-          >
-            {t("billing.vatRates.addCzechia")}
-          </Button>
-          <Button
-            onClick={() => open({ type: "create" })}
-            disabled={mutation.isPending}
-            disabledReason={t("common.saving")}
-          >
-            {t("billing.vatRates.add")}
-          </Button>
-        </>
-      }
-    >
-      {presetResult !== null && (
-        <p className="text-muted-foreground text-sm" role="status">
-          {t("billing.vatRates.presetResult", {
-            added: String(presetResult.added),
-            skipped: String(presetResult.skipped),
-          })}
-        </p>
-      )}
-      {query.error !== null && (
-        <div className="flex items-center justify-between gap-2">
-          <VatRateRefusal error={query.error} />
-          <Button
-            variant="outline"
-            onClick={() => detached(query.refetch(), "vat-rates.retry")}
-          >
-            {t("common.retry")}
-          </Button>
-        </div>
-      )}
-      {mutation.error !== null && dialog.type === "closed" && (
-        <VatRateRefusal error={mutation.error} />
-      )}
-      {query.isSuccess && rates.length === 0 && (
-        <p className="text-muted-foreground text-sm">
-          {t("billing.vatRates.empty")}
-        </p>
-      )}
-      {(query.isPending || rates.length > 0) && (
-        <BillingSettingsTable
-          columns={VAT_RATE_COLUMNS}
-          rows={
-            query.isPending
-              ? { type: "pending", rowClassName: "max-sm:h-30" }
-              : {
-                  type: "loaded",
-                  children: rates.map((rate) => (
-                    <BillingSettingsRow
-                      key={rate.id}
-                      columns={VAT_RATE_COLUMNS}
-                      cells={{
-                        code: <BidiText>{rate.code}</BidiText>,
-                        name: (
-                          <>
-                            <BidiText>{rate.name}</BidiText>
-                            <p className="text-muted-foreground text-xs">
-                              {t(
-                                statusLabels[
-                                  vatRateStatus({ rate, date: today })
-                                ],
-                              )}
-                            </p>
-                            {/* Narrow screens show the secondary columns' values
-                              here so the actions column fits on screen. */}
-                            <DetailsGrid className="mt-1 sm:hidden">
-                              <DetailsItem label={t("billing.vatRates.code")}>
-                                <BidiText>{rate.code}</BidiText>
-                              </DetailsItem>
-                              <DetailsItem
-                                label={t("billing.vatRates.validFrom")}
-                              >
-                                <VatRateDate date={rate.validFrom} />
-                              </DetailsItem>
-                              <DetailsItem
-                                label={t("billing.vatRates.validTo")}
-                              >
-                                <VatRateDate date={rate.validTo} />
-                              </DetailsItem>
-                            </DetailsGrid>
-                          </>
-                        ),
-                        rate: <VatRatePercentage rateBps={rate.rateBps} />,
-                        from: <VatRateDate date={rate.validFrom} />,
-                        to: <VatRateDate date={rate.validTo} />,
-                        actions: (
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={mutation.isPending}
-                              disabledReason={t("common.saving")}
-                              onClick={() => open({ type: "edit", rate })}
-                            >
-                              {t("common.edit")}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={mutation.isPending}
-                              disabledReason={t("common.archiving")}
-                              onClick={() => open({ type: "archive", rate })}
-                            >
-                              {t("common.archive")}
-                            </Button>
-                          </div>
-                        ),
-                      }}
-                    />
-                  )),
+            <ListItemContent>
+              <Button
+                className="static min-w-0 justify-start after:absolute after:inset-0"
+                disabled={mutation.isPending}
+                disabledReason={t("common.saving")}
+                onClick={() => open({ type: "edit", rate })}
+                variant="plain"
+              >
+                <ListItemTitle>
+                  <BidiText>{rate.name}</BidiText>
+                </ListItemTitle>
+              </Button>
+              <ListItemDescription>
+                {today.type === "items" && (
+                  <VatRatePeriod date={today.items} rate={rate} />
+                )}
+              </ListItemDescription>
+            </ListItemContent>
+            <ListItemActions className="relative z-10">
+              <span className="text-sm font-medium">
+                <VatRatePercentage rateBps={rate.rateBps} />
+              </span>
+              <EntityActionsButton
+                disabledReason={
+                  mutation.isPending ? t("common.saving") : undefined
                 }
-          }
-        />
-      )}
-      {query.hasNextPage && (
-        <Button
-          variant="outline"
-          disabled={query.isFetchingNextPage}
-          disabledReason={t("common.loading")}
-          onClick={() => detached(query.fetchNextPage(), "vat-rates.load-more")}
-        >
-          {t("common.loadMore")}
-        </Button>
-      )}
+              />
+            </ListItemActions>
+          </EntityActions>
+        ))}
+        {query.hasNextPage && (
+          <SettingsPanel>
+            <Button
+              variant="outline"
+              disabled={query.isFetchingNextPage}
+              disabledReason={t("common.loading")}
+              onClick={() =>
+                detached(query.fetchNextPage(), "vat-rates.load-more")
+              }
+            >
+              {t("common.loadMore")}
+            </Button>
+          </SettingsPanel>
+        )}
+      </VatRatesCardShell>
       <Dialog
         open={dialog.type !== "closed"}
         onOpenChange={(isOpen) => {
@@ -359,9 +380,8 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
                 </DialogFooter>
               </>
             ) : (
-              <VatRateForm
-                key={dialog.type === "edit" ? dialog.rate.id : "new"}
-                {...(dialog.type === "edit" ? { rate: dialog.rate } : {})}
+              <VatRateEditor
+                dialog={dialog}
                 pending={mutation.isPending}
                 onCancel={close}
                 onSubmit={save}
@@ -370,6 +390,26 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
           </DialogPopup>
         )}
       </Dialog>
-    </VatRatesCardShell>
+    </>
   );
 };
+
+type VatRateEditorProps = Omit<
+  Parameters<typeof VatRateForm>[0],
+  "initial" | "today"
+> & {
+  dialog: Extract<RateDialog, { type: "create" | "edit" }>;
+};
+
+const VatRateEditor = ({ dialog, ...form }: VatRateEditorProps) => (
+  <OrganizationTodayGate>
+    {(today) => (
+      <VatRateForm
+        key={dialog.type === "edit" ? dialog.rate.id : dialog.type}
+        {...form}
+        initial={dialog}
+        today={today}
+      />
+    )}
+  </OrganizationTodayGate>
+);

@@ -409,6 +409,27 @@ describe("active document schemas", () => {
   });
 });
 
+describe("the matters a send names", () => {
+  const FIRST = "019fc771-8b17-7001-b85e-559afc54cfe5";
+  const SECOND = "019fc771-8b17-7002-b85e-559afc54cfe5";
+
+  test("a matter named twice is one matter, in the order first named", () => {
+    expect(
+      v.parse(sendMessageBodySchema, {
+        threadId: "019fc771-8b17-74bf-b85e-559afc54cfe5",
+        runId: "run-matters-1",
+        sendMode: CHAT_SEND_MODE.rawOverride,
+        contextMatterIds: [SECOND, FIRST, SECOND],
+        message: {
+          id: "019fc771-8b17-7000-b85e-559afc54cfe5",
+          role: "user",
+          parts: [{ type: "text", content: "Shrň nájemní smlouvu" }],
+        },
+      }).contextMatterIds,
+    ).toEqual([toSafeId<"workspace">(SECOND), toSafeId<"workspace">(FIRST)]);
+  });
+});
+
 describe("chat turn intent", () => {
   const request = {
     threadId: "019fc771-8b17-74bf-b85e-559afc54cfe5",
@@ -2926,6 +2947,74 @@ describe("validateMessage", () => {
 
       expect(Result.isOk(result)).toBe(true);
     });
+  });
+
+  test("a refused call without a parsed input keeps none through a continuation", async () => {
+    const id = chatMessageId("msg_unparsed_call_continuation");
+    const refused = {
+      metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+      type: "tool-call",
+      id: "refused-1",
+      name: "mcp__external__create_document",
+      arguments: '{"name":"First',
+      output: { error: "The call's input is not valid" },
+      state: "error",
+    } as const;
+    const refusedResult = {
+      type: "tool-result",
+      toolCallId: "refused-1",
+      content: JSON.stringify({ error: "The call's input is not valid" }),
+      error: "The call's input is not valid",
+      state: "error",
+    } as const;
+    const asked = {
+      metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+      type: "tool-call",
+      approval: { id: "approval-1", needsApproval: true },
+      id: "approval-1",
+      name: "create-document",
+      arguments: JSON.stringify({ name: "First", source: "First source" }),
+      input: { name: "First", source: "First source" },
+      state: "approval-requested",
+    } as const;
+
+    const accepted = await validateMessageWithPersistence({
+      message: {
+        id,
+        role: "assistant",
+        parts: [
+          refused,
+          refusedResult,
+          {
+            ...asked,
+            approval: { ...asked.approval, approved: true },
+            state: "approval-responded",
+          },
+        ],
+      },
+      persistedMessage: {
+        role: "assistant",
+        content: toPersistedChatMessageContentV3({
+          data: [refused, refusedResult, asked],
+        }),
+      },
+      refRegistry: createChatRefRegistry(),
+      resume: [
+        {
+          interruptId: "approval-1",
+          payload: { approved: true },
+          status: "resolved",
+        },
+      ],
+      safeDb: noDbReads,
+      threadId: chatThreadId("thread_unparsed_call_continuation"),
+      tools: createDocumentTools,
+      userId: userId("user_unparsed_call_continuation"),
+    });
+
+    const call = accepted.unwrap().message.parts.at(0) ?? {};
+    expect(call).toMatchObject({ id: "refused-1", state: "error" });
+    expect(Object.hasOwn(call, "input")).toBe(false);
   });
 
   test("allows only an unchanged second pending approval to continue", async () => {

@@ -57,7 +57,7 @@ impl Fixture {
     Self { root }
   }
 
-  fn holders(&self) -> PathBuf {
+  pub(crate) fn holders(&self) -> PathBuf {
     self.root.join("holders")
   }
 
@@ -109,6 +109,7 @@ impl Fixture {
       hello_timeout: Duration::from_secs(5),
       start_timeout: Duration::from_secs(10),
       shutdown_grace: Duration::from_secs(5),
+      orphan_grace: Duration::ZERO,
       backoff: ReconnectBackoff {
         initial: Duration::from_millis(20),
         max: Duration::from_millis(100),
@@ -167,11 +168,12 @@ impl Fixture {
       .count()
   }
 
-  /// The process id of the stand-in that started first.
-  fn first_process(&self) -> Option<rustix::process::Pid> {
+  /// The process id of the stand-in that started last.
+  pub(crate) fn last_process(&self) -> Option<rustix::process::Pid> {
     fs::read_to_string(self.log())
       .unwrap_or_default()
       .lines()
+      .rev()
       .find_map(|line| line.strip_prefix("process ")?.parse().ok())
       .and_then(rustix::process::Pid::from_raw)
   }
@@ -189,7 +191,7 @@ impl Fixture {
   /// it does once a dropped supervisor is gone: the next supervisor then
   /// meets the holder alone, as after an app restart, and never races the
   /// old one for it.
-  async fn until_released(&self, version: &str) {
+  pub(crate) async fn until_released(&self, version: &str) {
     let what = format!("the {version} holder saw its connections close");
     until(&what, || self.connections(version) == 0).await;
   }
@@ -394,7 +396,7 @@ fn a_run_streams_its_outputs_in_order_and_finishes() {
         },
       ]
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let received = fixture.received();
   let hello = &received[0];
@@ -428,7 +430,7 @@ fn probes_answer_with_the_holder_report() {
         version: "0.165.0".to_owned()
       })
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -486,7 +488,7 @@ fn commands_for_a_run_reach_the_holder() {
     );
     sidecar.ack(&run_id, seq(2)).unwrap();
     assert_eq!(sidecar.held_runs().await, Ok(Vec::new()));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let types: Vec<Value> = fixture
     .received()
@@ -551,7 +553,7 @@ fn a_command_over_the_line_limit_is_refused_and_the_session_stays_up() {
       finish(&mut outputs).await,
       vec![ended(RunOutcome::Cancelled)]
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let types: Vec<Value> = fixture
     .received()
@@ -591,7 +593,7 @@ fn a_burst_nobody_has_read_yet_ends_nothing_and_stalls_nothing() {
       assert_eq!(delivered.holder_seq.map(NonZeroU32::get), Some(seq));
       assert!(matches!(delivered.output, SidecarRunOutput::Event(_)));
     }
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   assert!(
     fixture
@@ -610,7 +612,8 @@ fn runs_outlive_the_supervisor_and_resume_in_the_next_one() {
     let run_id = start.run_id.clone();
     let mut outputs = first.start_run(start).unwrap();
     assert_eq!(next(&mut outputs).await, started(&run_id));
-    // What quitting the app does: the handle goes, nothing is sent.
+    // What an update's relaunch or a crash does: the handle goes, nothing is
+    // sent.
     drop(first);
     // The holder still answers once the old supervisor let go.
     fixture.until_released(VERSION).await;
@@ -641,7 +644,7 @@ fn runs_outlive_the_supervisor_and_resume_in_the_next_one() {
       second.resume_run(&run_id, 0).await.err(),
       Some(ResumeError::UnknownRun)
     );
-    second.shutdown().await;
+    assert_eq!(second.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(
     fixture.starts(),
@@ -694,7 +697,7 @@ fn a_dropped_connection_resumes_after_the_last_delivered_message() {
       finish(&mut outputs).await,
       vec![ended(RunOutcome::Cancelled)]
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let hellos: Vec<Value> = fixture
     .received()
@@ -762,7 +765,7 @@ fn a_reconnected_holder_is_handed_the_newest_website_approvals_again_and_never_a
       finish(&mut outputs).await,
       vec![ended(RunOutcome::Cancelled)]
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let sent: Vec<Value> = fixture
     .received()
@@ -809,7 +812,7 @@ fn a_restore_outlives_a_dropped_connection_and_is_asked_again_on_the_next() {
       .unwrap()
       .unwrap();
     assert_eq!(answered, Ok(RestoreOutcome::Restored));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let asked: Vec<Value> = fixture
     .received()
@@ -862,7 +865,7 @@ fn a_restore_outlives_a_link_that_broke_and_is_asked_again_on_the_next() {
       .unwrap()
       .unwrap();
     assert_eq!(answered, Ok(RestoreOutcome::Restored));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
     // The later restore was asked once and the stand-in never answers a first
     // ask; stopping the supervisor ends it.
     assert!(
@@ -922,7 +925,7 @@ fn a_new_version_drains_the_old_holder_and_removes_its_folder() {
     })
     .await;
     assert!(fixture.endpoint(VERSION).exists());
-    new.shutdown().await;
+    assert_eq!(new.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(fixture.starts(), 2);
   assert!(
@@ -954,7 +957,7 @@ fn a_holder_that_dies_fails_its_runs_and_the_next_run_starts_a_new_one() {
         ..
       })
     ));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(fixture.starts(), 2, "a new holder was started");
 }
@@ -975,7 +978,7 @@ fn a_holder_that_dies_reports_its_background_work_ended() {
       (ended.run_id.as_str(), ended.count),
       (reported.run_id.as_str(), 0)
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -990,7 +993,7 @@ fn a_background_count_reported_before_the_watcher_reaches_it() {
     let mut counts = sidecar.watch_background().unwrap();
     let reported = background_count(counts.recv().await);
     assert_eq!(reported.count, 2);
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1019,7 +1022,7 @@ fn a_session_a_kept_process_lost_after_its_run_finished_reaches_a_later_watcher(
         reason: SessionLossReason::SessionNotSaved,
       }))
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1071,7 +1074,7 @@ fn a_dictation_is_answered_by_the_holder_that_was_warmed_for_it() {
         ])),
       })
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1110,7 +1113,7 @@ fn a_dictation_the_holder_refuses_or_dies_under_is_not_waited_for() {
       Ok(DictationOutcome::Cleaned { .. })
     ));
     assert_eq!(fixture.starts(), 2);
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1143,7 +1146,7 @@ fn a_dictation_nobody_waits_for_any_more_is_cancelled_in_the_holder() {
     })
     .await;
     assert_eq!(sent("dictation.cancel"), sent("dictation.clean_up"));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1283,7 +1286,7 @@ fn ending_the_waiting_claude_code_is_answered_or_given_up_with_its_holder() {
       tokio::time::timeout(WAIT, waiting).await,
       Ok(Err(_))
     ));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1304,7 +1307,7 @@ fn a_run_start_the_holder_finds_invalid_fails_that_run_and_no_other() {
         ..
       })
     ));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1315,7 +1318,7 @@ fn a_run_start_the_holder_refuses_without_naming_it_still_ends_the_run() {
     let sidecar = fixture.sidecar();
     let mut refused = sidecar.start_run(run_start("refuse-unnamed")).unwrap();
     assert_eq!(finish(&mut refused).await, vec![ended(RunOutcome::Failed)]);
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1329,7 +1332,7 @@ fn a_line_that_breaks_the_protocol_fails_the_held_runs() {
     assert_eq!(finish(&mut broken).await, vec![ended(RunOutcome::Failed)]);
     let waited = finish(&mut waiting).await;
     assert_eq!(waited.last(), Some(&ended(RunOutcome::Failed)));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1342,7 +1345,7 @@ fn shutdown_stops_the_runs_the_holder_and_the_supervisor() {
     let run_id = start.run_id.clone();
     let mut held = sidecar.start_run(start).unwrap();
     assert_eq!(next(&mut held).await, started(&run_id));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
     assert_eq!(finish(&mut held).await, vec![ended(RunOutcome::Cancelled)]);
     assert_eq!(
       sidecar.start_run(run_start("gpt-test")).err(),
@@ -1371,7 +1374,7 @@ fn a_holder_that_cannot_start_fails_runs_and_probes() {
       })
       .await;
     assert_eq!(probe, Err(ProbeError::SidecarDown));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
 
@@ -1385,7 +1388,7 @@ fn a_holder_folder_other_users_can_reach_is_refused() {
     let sidecar = fixture.sidecar();
     let mut outputs = sidecar.start_run(run_start("gpt-test")).unwrap();
     assert_eq!(finish(&mut outputs).await, vec![ended(RunOutcome::Failed)]);
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(fixture.starts(), 0);
 }
@@ -1402,7 +1405,7 @@ fn run_with_socket_dir(
     let sidecar = HarnessSidecar::spawn(settings);
     let mut run = sidecar.start_run(run_start("gpt-test")).unwrap();
     outputs = finish(&mut run).await;
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   outputs
 }
@@ -1437,7 +1440,7 @@ fn a_holder_is_found_where_it_recorded_its_endpoint_after_the_runtime_folder_mov
       finish(&mut resumed).await,
       vec![ended(RunOutcome::Cancelled)]
     );
-    second.shutdown().await;
+    assert_eq!(second.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(fixture.starts(), 1, "no second holder was started");
   assert!(
@@ -1478,7 +1481,7 @@ fn a_recorded_endpoint_nothing_answers_on_is_dropped_for_a_fresh_holder() {
       fixture.endpoint(VERSION),
       "the fresh holder recorded its own endpoint"
     );
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(fixture.starts(), 1);
 }
@@ -1528,7 +1531,7 @@ fn a_bundled_holder_runs_from_a_private_copy_in_its_version_folder() {
         ..
       })
     ));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   let dir = fixture.holders().join(VERSION);
   let copy = dir.join(BUNDLED_NAME);
@@ -1574,7 +1577,7 @@ fn a_stale_copy_of_the_same_size_is_replaced_before_a_holder_starts() {
         ..
       })
     ));
-    sidecar.shutdown().await;
+    assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
   assert_eq!(fs::read(&copy).unwrap(), bundled);
 }
@@ -1793,7 +1796,7 @@ fn a_stand_in_exits_once_its_fixture_is_gone() {
     let sidecar = fixture.sidecar();
     let mut outputs = sidecar.start_run(run_start("wait")).unwrap();
     next(&mut outputs).await;
-    let process = fixture.first_process().unwrap();
+    let process = fixture.last_process().unwrap();
     fs::remove_dir_all(&fixture.root).unwrap();
     until("the stand-in exited", || !is_running(process)).await;
   });
@@ -1810,14 +1813,69 @@ fn a_stand_in_exits_once_the_process_that_started_it_is_gone() {
       fixture.settings_for(VERSION, SidecarLaunch::program(launcher, Vec::new())),
     );
     let _outputs = sidecar.start_run(run_start("wait")).unwrap();
-    until("the stand-in started", || fixture.first_process().is_some()).await;
-    let process = fixture.first_process().unwrap();
+    until("the stand-in started", || fixture.last_process().is_some()).await;
+    let process = fixture.last_process().unwrap();
     until("the orphaned stand-in exited", || !is_running(process)).await;
   });
 }
 
+/// A holder process that keeps its socket and answers nothing, until this
+/// drops.
+pub(crate) struct Frozen(rustix::process::Pid);
+
+impl Frozen {
+  pub(crate) fn new(process: rustix::process::Pid) -> Self {
+    rustix::process::kill_process(process, rustix::process::Signal::STOP).unwrap();
+    Self(process)
+  }
+}
+
+impl Drop for Frozen {
+  fn drop(&mut self) {
+    // One that was ended has nothing left to wake.
+    let _woken = rustix::process::kill_process(self.0, rustix::process::Signal::CONT);
+  }
+}
+
+#[test]
+fn a_holder_that_does_not_answer_is_ended_as_a_process_and_no_other_process_is() {
+  for left_by_an_earlier_app in [false, true] {
+    let fixture = Fixture::new();
+    // Older than the holder, so an id taken from anywhere else would show.
+    let mut bystander = std::process::Command::new("sleep") // kit-allow: a real process that must survive
+      .arg("600")
+      .spawn()
+      .unwrap();
+    with_children(async {
+      let impatient = || {
+        let mut settings = fixture.settings_for(VERSION, fixture.stand_in());
+        settings.shutdown_grace = Duration::from_millis(200);
+        HarnessSidecar::spawn(settings)
+      };
+      let mut sidecar = impatient();
+      let mut outputs = sidecar.start_run(run_start("wait")).unwrap();
+      next(&mut outputs).await;
+      let process = fixture.last_process().unwrap();
+      if left_by_an_earlier_app {
+        drop(sidecar);
+        fixture.until_released(VERSION).await;
+        sidecar = impatient();
+      }
+      let _frozen = Frozen::new(process);
+      assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
+      until("the holder's process ended", || !is_running(process)).await;
+      if !left_by_an_earlier_app {
+        assert_eq!(next(&mut outputs).await, ended(RunOutcome::Failed));
+      }
+    });
+    assert!(bystander.try_wait().unwrap().is_none(), "it still runs");
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+  }
+}
+
 /// Whether the process is there, as a signal that does nothing finds it.
-fn is_running(process: rustix::process::Pid) -> bool {
+pub(crate) fn is_running(process: rustix::process::Pid) -> bool {
   rustix::process::test_kill_process(process).is_ok()
 }
 

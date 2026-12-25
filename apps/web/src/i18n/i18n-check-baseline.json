@@ -24,7 +24,6 @@
     "folio.showDetails",
     "folio.somethingWentWrong",
     "folio.undo",
-    "internalLibrary.askAiAction",
     "internalLibrary.filterAll",
     "internalLibrary.findAction",
     "internalLibrary.footnotesHeading",
@@ -83,7 +82,6 @@
     "caseLaw.decisionTypes.decision",
     "caseLaw.decisionTypes.opinion",
     "caseLaw.decisionTypes.other",
-    "caseLaw.matterLinks.note",
     "caseLaw.research.answers.no",
     "caseLaw.research.answers.yes",
     "caseLaw.research.newQuestionColumn",
@@ -91,8 +89,6 @@
     "catalogue.cost.paid",
     "catalogue.filter.mcps",
     "catalogue.filter.skills",
-    "catalogue.packPartial",
-    "catalogue.sectionOthers",
     "catalogue.setup.account",
     "catalogue.setup.apiKey",
     "chat.contextMeter.tools",
@@ -184,7 +180,6 @@
     "internalLibrary.filterShared",
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
-    "internalLibrary.noteAction",
     "internalLibrary.optionalPlaceholder",
     "internalLibrary.searchTab",
     "internalLibrary.statutesHeading",
@@ -226,12 +221,10 @@
     "navigation.search",
     "navigation.templates",
     "notifications.preferences.kinds.flowRunAwaitingApproval.title",
-    "onboarding.catalogueCommunityHeading",
     "onboarding.catalogueDetailCost",
     "onboarding.catalogueDetailJurisdictions",
     "onboarding.catalogueDetailLicense",
     "onboarding.catalogueDetailSetup",
-    "onboarding.cataloguePartial",
     "onboarding.continue",
     "onboarding.stepJurisdiction",
     "onboarding.stepOrganization",
@@ -270,7 +263,6 @@
     "settings.organization.practiceJurisdictions",
     "settings.organization.sso.wizard.attributeSurname",
     "settings.organization.usageStatusCancelled",
-    "skillHistory.comments",
     "skillHistory.reject",
     "skillHistory.statusAccepted",
     "skillHistory.statusDraft",
@@ -772,9 +764,6 @@
       "pt-BR",
       "sk"
     ],
-    "internalLibrary.noteAction": [
-      "fr"
-    ],
     "internalLibrary.notesTab": [
       "fr"
     ],
@@ -961,6 +950,9 @@
     ],
     "notifications.preferences.kinds.mention.title": [
       "fr"
+    ],
+    "onboarding.stepApps": [
+      "de"
     ],
     "onboarding.stepOrganization": [
       "de",
@@ -1394,6 +1386,9 @@
       "de",
       "fr",
       "pl"
+    ],
+    "common.note": [
+      "fr"
     ]
   },
   "unusedKeys": []

@@ -509,6 +509,8 @@ describe("matter query ownership", () => {
     const organizationWide = [
       workspacesKeys.list("organization-1"),
       contactsQueryRoot(),
+      // A list across matters, filtered to these two.
+      ["search", { workspaceIds: [matter, otherMatter] }],
     ];
     for (const queryKey of [
       ...keysOf(matter),

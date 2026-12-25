@@ -65,6 +65,7 @@ const CODEX_READY = {
   ],
 } as const satisfies ChatLocalRunReadiness;
 let availabilityReads = 0;
+let isAvailabilityReadable = true;
 let readinessGate: Promise<void> | undefined;
 const submittedTurns: unknown[] = [];
 globalThis.fetch = Object.assign(
@@ -76,7 +77,9 @@ globalThis.fetch = Object.assign(
     }
     if (url.pathname.endsWith("/organization-settings/ai-availability")) {
       availabilityReads += 1;
-      return Response.json(aiAvailableResponse());
+      return isAvailabilityReadable
+        ? Response.json(aiAvailableResponse())
+        : Response.json({ message: "Not served" }, { status: 503 });
     }
     if (url.pathname.endsWith("/chat/local-runners")) {
       await readinessGate;
@@ -92,6 +95,9 @@ globalThis.fetch = Object.assign(
     // A reader opening its chat for the first time has no thread yet.
     if (/\/chat\/threads\/[^/]+\/messages$/u.test(url.pathname)) {
       return Response.json({ message: "Not found" }, { status: 404 });
+    }
+    if (/\/chat\/threads\/[^/]+\/queue$/u.test(url.pathname)) {
+      return Response.json({ hold: null, items: [] });
     }
     // The composer's matter picker: a member with no matters yet.
     if (url.pathname.endsWith("/workspaces/navigation")) {
@@ -119,13 +125,19 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { useLegalDocumentChatThreads } =
+const { ensureLegalDocumentChatThread, useLegalDocumentChatThreads } =
   await import("@/features/chat/legal-document-chat-threads");
+const { queueChatSend, queuedChatSendStatus } =
+  await import("@/features/chat/queued-chat-sends");
+const { activeLegalDocumentRef } =
+  await import("@/components/ai-suggestions/active-legal-document");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { rememberRunTarget } =
   await import("@/features/chat/run-on-preference-store");
 const { LegalReaderAIChat } = await import("./legal-reader-ai-chat");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
-const { askAboutReaderPassage } =
+const { askAboutDecisionPassage } =
   await import("./annotations/reader-annotation-target");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
@@ -137,6 +149,7 @@ const READER_CONTENT = "Reader content";
 afterEach(() => {
   cleanup();
   submittedTurns.length = 0;
+  isAvailabilityReadable = true;
   rememberRunTarget(ORGANIZATION_ID, CHAT_CLOUD_RUN_TARGET);
   useLegalDocumentChatThreads.setState({ threadIdByDocumentKey: {} });
 });
@@ -153,17 +166,26 @@ type ActiveLegal = Parameters<typeof LegalReaderAIChat>[0]["activeLegal"];
  * The law route as the app mounts a member's reader: neither the AI key gate
  * nor a chat editor above it.
  */
-const mountReader = async (activeLegal: ActiveLegal) => {
+const mountReader = async (
+  activeLegal: ActiveLegal,
+  /** Two where a provision is open beside its own act. */
+  readers: readonly string[] = ["text"],
+) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => (
-        <LegalReaderAIChat activeLegal={activeLegal} aiMode="enabled">
-          <p>{READER_CONTENT}</p>
-        </LegalReaderAIChat>
-      ),
+      component: () =>
+        readers.map((reader) => (
+          <LegalReaderAIChat
+            activeLegal={activeLegal}
+            aiMode="enabled"
+            key={reader}
+          >
+            <p>{READER_CONTENT}</p>
+          </LegalReaderAIChat>
+        )),
     }),
     history: createMemoryHistory({ initialEntries: ["/law/cz/statutes"] }),
   });
@@ -315,6 +337,121 @@ test.each([
   },
 );
 
+const CIVIL_CODE = {
+  type: "statute",
+  documentId: "statute-89-2012",
+  title: "Civil Code",
+} as const;
+
+/** Ask about the open statute as its passage actions do. */
+const askInItsChat = async (question: string) => {
+  const statuteThread = {
+    scope: "global",
+    threadId: ensureLegalDocumentChatThread({
+      documentKey: activeLegalDocumentRef(CIVIL_CODE).key,
+    }),
+  } as const;
+  await act(async () => {
+    queueChatSend(statuteThread, `<p>${question}</p>`);
+  });
+  return { status: () => queuedChatSendStatus(statuteThread) };
+};
+const FIRST_QUESTION = "Explain section 2235.";
+const NEXT_QUESTION = "Explain section 2236.";
+
+test("a question asked before the chat's place is known goes there once", async () => {
+  rememberRunTarget(ORGANIZATION_ID, LOCAL_TARGET);
+  const readiness = Promise.withResolvers<undefined>();
+  readinessGate = readiness.promise;
+  const queryClient = await mountReader(CIVIL_CODE);
+  try {
+    await screen.findByRole("textbox");
+    const asked = await askInItsChat(FIRST_QUESTION);
+    expect(asked.status()).toBe("queued");
+    expect(submittedTurns).toEqual([]);
+
+    readiness.resolve(undefined);
+    await waitFor(() => expect(submittedTurns).toHaveLength(1));
+    expect(submittedTurns.at(0)).toMatchObject({
+      forwardedProps: {
+        activeStatute: { documentId: CIVIL_CODE.documentId },
+        runTarget: LOCAL_TARGET,
+      },
+    });
+
+    // The next turn is the next question: the first one went once.
+    await waitFor(() => expect(asked.status()).toBe("refused"));
+    await askInItsChat(NEXT_QUESTION);
+    await waitFor(() => expect(submittedTurns).toHaveLength(2));
+    expect(JSON.stringify(submittedTurns.at(1))).toContain(NEXT_QUESTION);
+  } finally {
+    readinessGate = undefined;
+    readiness.resolve(undefined);
+    queryClient.clear();
+  }
+});
+
+test("a question the failed AI check held back goes after a retry, and again only when asked again", async () => {
+  isAvailabilityReadable = false;
+  const queryClient = await mountReader(CIVIL_CODE);
+  const retryCheck = async () => {
+    const retry = await screen.findByRole("button", {
+      name: messages.common.retry,
+    });
+    isAvailabilityReadable = true;
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: messages.common.retry }) === null,
+      ).toBe(true),
+    );
+  };
+  await screen.findByRole("textbox");
+  const asked = await askInItsChat(FIRST_QUESTION);
+  expect(asked.status()).toBe("queued");
+  expect(submittedTurns).toEqual([]);
+
+  await retryCheck();
+  await waitFor(() => expect(submittedTurns).toHaveLength(1));
+  await waitFor(() => expect(asked.status()).toBe("refused"));
+
+  // The server refused that turn. The check failing and opening again is no
+  // reason to send it once more; asking again is.
+  isAvailabilityReadable = false;
+  await act(async () => {
+    await queryClient.refetchQueries({
+      queryKey: aiAvailabilityOptions({
+        organizationId: ORGANIZATION_ID,
+        userId: "user-1",
+      }).queryKey,
+    });
+  });
+  await retryCheck();
+  expect(asked.status()).toBe("refused");
+  await askInItsChat(NEXT_QUESTION);
+  await waitFor(() => expect(submittedTurns).toHaveLength(2));
+  expect(JSON.stringify(submittedTurns.at(1))).toContain(NEXT_QUESTION);
+  queryClient.clear();
+});
+
+test("two composers on one conversation send a question the server refuses once", async () => {
+  const queryClient = await mountReader(CIVIL_CODE, ["act", "provision"]);
+  await waitFor(() => expect(screen.queryAllByRole("textbox").length).toBe(2));
+  const asked = await askInItsChat(FIRST_QUESTION);
+  await waitFor(() => expect(asked.status()).toBe("refused"));
+
+  // The next turn is the next question: neither took the refusal for an ask.
+  await askInItsChat(NEXT_QUESTION);
+  await waitFor(() =>
+    expect(JSON.stringify(submittedTurns.at(-1))).toContain(NEXT_QUESTION),
+  );
+  await waitFor(() => expect(asked.status()).toBe("refused"));
+  expect(submittedTurns).toHaveLength(2);
+  queryClient.clear();
+});
+
 // The reader's AI action sends a passage to the decision's one conversation
 // and opens it in the docked chat. That tab is then the conversation's only
 // composer: the reader floats none over the text rather than showing the same
@@ -332,8 +469,7 @@ test("asking about a passage leaves the docked chat as the only composer", async
   await screen.findByRole("textbox", undefined);
   try {
     await act(async () => {
-      askAboutReaderPassage({
-        prompt: "Explain the passage",
+      askAboutDecisionPassage({
         quote: "Reader passage",
         target: {
           type: "decision",

@@ -19,12 +19,15 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
+import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import { PublicInspectorDock } from "@/components/public-inspector-rail";
 import Tooltip from "@/components/tooltip";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
+import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 
 // The full inspector pulls the chat stack in with it. Only a reader with a
 // session can reach any of it, so it stays out of this shell's own chunk.
@@ -69,6 +72,7 @@ export const PublicLawInspector = ({
     <>
       {/* Beside the dock, not in it: a closed mobile sheet mounts nothing. */}
       <MemberInspectorPersistence user={user} />
+      <MarkdownDraftLeaveConfirmation />
       {/* The pane widens only for a tab; with none the rail stands alone and
           the inspector draws its own empty state behind the toggle. */}
       <PublicInspectorDock expanded={!minimized && tabs.length > 0}>
@@ -92,10 +96,13 @@ export const PublicLawInspector = ({
  * reader below asks for its document's chat.
  */
 const MemberInspectorPersistence = ({ user }: { user: AuthenticatedUser }) => {
-  useInspectorTabPersistence({
+  const scope = {
     organizationId: user.activeOrganizationId,
     userId: user.id,
-  });
+  };
+  useInspectorTabPersistence(scope);
+  useForgetEndedMatters(scope);
+  useCloseEndedMatterTabs(scope);
   return null;
 };
 

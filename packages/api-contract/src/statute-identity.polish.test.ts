@@ -638,6 +638,15 @@ describe("the article an entry names", () => {
     );
   });
 
+  test("a footnote call beside the number is not its raised index", () => {
+    expect(readPolishArticle("art. 54²⁾ k.c.")).toBe("Art. 54");
+    expect(readPolishArticle("art. 54² k.c.")).toBe("Art. 54²");
+    expect(readPolishArticle("art. 22¹ ²⁾ k.c.")).toBe("Art. 22¹");
+    expect(readPolishActs("art. 54²⁾ § 1³⁾ k.c.")).toEqual(
+      readPolishActs("art. 54 § 1 k.c."),
+    );
+  });
+
   test("full-width digits read as plain ones", () => {
     expect(readPolishArticle("art. ５ k.c.")).toBe("Art. 5");
     expect(readPolishArticle("art. ３８５¹ k.c.")).toBe("Art. 385¹");

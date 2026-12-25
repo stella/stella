@@ -115,7 +115,6 @@ import {
   fadeScrollEdges,
   SCROLL_EDGE_FADE_CLASS,
 } from "@stll/ui/scroll-edge-fade";
-import { Skeleton } from "@stll/ui/skeleton";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -141,6 +140,18 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import {
+  CLIPBOARD_CARD_CLASS,
+  CLIPBOARD_CARD_GAP,
+  CLIPBOARD_CARD_STRIDE,
+  CLIPBOARD_CONTROLS_CLASS,
+  CLIPBOARD_FRAME_CLASS,
+  CLIPBOARD_RAIL_CLASS,
+  CLIPBOARD_RAIL_PADDING,
+  CLIPBOARD_SEARCH_CLASS,
+  CLIPBOARD_STAGE_CLASS,
+  CLIPBOARD_TOOLBAR_BUTTON_CLASS,
+} from "./clipboard-layout";
 import {
   activeClipboardSearchOptionCount,
   adjacentClipboardIndex,
@@ -206,10 +217,11 @@ import {
 } from "./clipboard-settings";
 import type { ClipboardGroupDialogState } from "./clipboard-settings";
 import {
+  dropClipsPaintReport,
   markClipboardShellCommit,
   markClipboardSnapshotApplied,
   measureClipboardSnapshotRequest,
-  observeClipboardReopens,
+  reportClipsPainted,
 } from "./clipboard-startup-timing";
 import {
   CLIPBOARD_HISTORY_CHANGED_EVENT,
@@ -237,7 +249,6 @@ import type {
   ClipboardSourceAppVisual,
   ClipboardWindowSession,
 } from "./clipboard-types";
-import { CLIPBOARD_WINDOW_CLASS } from "./clipboard-window-class";
 import { ClipboardCardPreview } from "./ClipboardCardPreview";
 import {
   ClipboardGroupDialogBody,
@@ -251,6 +262,7 @@ import {
   clipboardRailDivider,
 } from "./ClipboardRailDivider";
 import { ClipboardSourceIcon } from "./ClipboardSourceIcon";
+import { ClipboardRailOutline } from "./ClipboardWindowOutline";
 import { useClipsCopyFailed } from "./clips-copy-routing";
 import { useRailViewport } from "./use-rail-viewport";
 
@@ -278,12 +290,7 @@ const COPY_FAILURE_FEEDBACK = {
     operation: (typeof DESKTOP_TELEMETRY_OPERATIONS)[keyof typeof DESKTOP_TELEMETRY_OPERATIONS];
   }
 >;
-// Must match the card's `w-[246px]` and the rail's `gap-3 px-5`.
-const CLIPBOARD_CARD_WIDTH = 246;
-const CLIPBOARD_CARD_GAP = 12;
-const CLIPBOARD_CARD_STRIDE = CLIPBOARD_CARD_WIDTH + CLIPBOARD_CARD_GAP;
 const CLIPBOARD_RAIL_OVERSCAN = 3;
-const CLIPBOARD_RAIL_PADDING = 20;
 const CLIPBOARD_GROUP_DROP_SELECTOR = "[data-clipboard-group-id]";
 const CLIPBOARD_NO_GROUP_DROP_ID = "__no_group__";
 
@@ -679,27 +686,6 @@ const ENDS_UNDO_COMMANDS = new Set([
   RESTORE_DELETED_ITEM_COMMAND,
 ]);
 
-const CLIPBOARD_SKELETON_CARDS = ["first", "second", "third", "fourth"];
-
-/** Placeholder cards in the rail's own layout while history loads. */
-const ClipboardRailSkeleton = ({ label }: { label: string }) => (
-  <div
-    aria-busy="true"
-    aria-label={label}
-    className="absolute inset-0 flex items-stretch gap-3 overflow-hidden px-5 py-1"
-    data-clipboard-loading=""
-    role="status"
-  >
-    {CLIPBOARD_SKELETON_CARDS.map((key) => (
-      <Skeleton
-        aria-hidden="true"
-        className="w-[246px] shrink-0 self-stretch rounded-3xl"
-        key={key}
-      />
-    ))}
-  </div>
-);
-
 /**
  * The clips list with nothing to show: placeholders until history first
  * loads (history is empty until then), otherwise what is empty and, for a
@@ -719,7 +705,14 @@ const ClipsEmptyState = ({
 }) => {
   const t = useTranslations("clipboard");
   if (loading) {
-    return <ClipboardRailSkeleton label={t("loadingClips")} />;
+    return (
+      <ClipboardRailOutline
+        aria-busy="true"
+        aria-label={t("loadingClips")}
+        data-clipboard-loading=""
+        role="status"
+      />
+    );
   }
   return (
     <div className="text-foreground absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
@@ -891,7 +884,8 @@ const ClipboardCard = ({
     <article
       aria-current={active ? "true" : undefined}
       className={cn(
-        "clipboard-card group relative flex w-[246px] shrink-0 flex-col self-stretch overflow-hidden rounded-[24px]",
+        CLIPBOARD_CARD_CLASS,
+        "clipboard-card group relative flex flex-col overflow-hidden",
         "motion-safe:transition-opacity motion-safe:duration-150",
         active ? "opacity-100" : "opacity-86 hover:opacity-100",
       )}
@@ -1977,7 +1971,6 @@ const ClipboardApp = () => {
 
   useExternalSyncEffect(() => {
     markClipboardShellCommit();
-    const stopObservingReopens = observeClipboardReopens();
     let disposed = false;
     let notifiedRevision = 0;
     const readSnapshot = () => {
@@ -2158,7 +2151,6 @@ const ClipboardApp = () => {
       onSubscribed: readSnapshot,
     });
     return () => {
-      stopObservingReopens();
       disposed = true;
       stopListening();
     };
@@ -2532,8 +2524,13 @@ const ClipboardApp = () => {
       switch (windowSession.type) {
         case "opened":
           startSession();
+          // Before that the first history read reports it.
+          if (snapshotAppliedRef.current) {
+            reportClipsPainted();
+          }
           return;
         case "hidden": {
+          dropClipsPaintReport();
           const dismissal = clipboardDismissalCopy(
             selection,
             windowSession.reason,
@@ -3287,7 +3284,7 @@ const ClipboardApp = () => {
 
   return (
     <div
-      className={`${CLIPBOARD_WINDOW_CLASS} text-foreground relative flex min-h-dvh flex-col overflow-hidden outline-none`}
+      className={CLIPBOARD_FRAME_CLASS}
       aria-label={t("timeline")}
       data-active-group={activeGroup ? "" : undefined}
       ref={attachTimeline}
@@ -3388,7 +3385,7 @@ const ClipboardApp = () => {
               />
             ) : null}
             {searchSource === "clips" ? (
-              <main className="relative min-h-0 flex-1">
+              <main className={CLIPBOARD_STAGE_CLASS}>
                 {filteredItems.length === 0 ? (
                   <ClipsEmptyState
                     filterQuery={filterQuery}
@@ -3408,8 +3405,8 @@ const ClipboardApp = () => {
                   <div
                     aria-label={t("timeline")}
                     className={cn(
-                      "clipboard-timeline absolute inset-0 flex scrollbar-none items-stretch gap-3 overflow-x-auto overscroll-x-none px-5 py-1 [--fade-size:3rem]",
-                      SCROLL_EDGE_FADE_CLASS,
+                      CLIPBOARD_RAIL_CLASS,
+                      "clipboard-timeline scrollbar-none overflow-x-auto overscroll-x-none",
                     )}
                     onPointerMove={handleRailPointerMove}
                     onWheel={handleRailWheel}
@@ -3508,16 +3505,13 @@ const ClipboardApp = () => {
               results
             )}
 
-            <footer
-              className="clipboard-controls grid h-14 shrink-0 grid-cols-[auto_minmax(8rem,22rem)_minmax(0,1fr)_auto_auto] items-center gap-2 px-3"
-              ref={controlsRef}
-            >
+            <footer className={CLIPBOARD_CONTROLS_CLASS} ref={controlsRef}>
               <div className="flex shrink-0 items-center gap-0.5">
                 <Tooltip>
                   <TooltipTrigger
                     render={
                       <a
-                        aria-label="Stella"
+                        aria-label="stella"
                         className="text-foreground grid size-11 place-items-center"
                         href={STELLA_WEB_APP_URL}
                         onClick={(event) => {
@@ -3543,7 +3537,7 @@ const ClipboardApp = () => {
                   >
                     <StellaMark className="size-5" />
                   </TooltipTrigger>
-                  <TooltipPopup>Stella</TooltipPopup>
+                  <TooltipPopup>stella</TooltipPopup>
                 </Tooltip>
                 {dictationAvailability === "available" ? (
                   <Button
@@ -3610,7 +3604,7 @@ const ClipboardApp = () => {
                 ) : null}
               </div>
 
-              <InputGroup className="clipboard-search h-11 w-full rounded-full">
+              <InputGroup className={CLIPBOARD_SEARCH_CLASS}>
                 <InputGroupAddon className="text-foreground/65">
                   <Button
                     aria-label={t(
@@ -3998,7 +3992,7 @@ const ClipboardApp = () => {
                     render={
                       <Button
                         aria-label={t("moreOptions")}
-                        className="size-11 rounded-full"
+                        className={CLIPBOARD_TOOLBAR_BUTTON_CLASS}
                         size="icon"
                         title={t("moreOptions")}
                         variant="ghost"
@@ -4152,7 +4146,7 @@ const ClipboardApp = () => {
               </div>
               <Button
                 aria-label={t("close")}
-                className="size-11 shrink-0 rounded-full"
+                className={CLIPBOARD_TOOLBAR_BUTTON_CLASS}
                 onClick={requestHide}
                 size="icon"
                 title={t("close")}

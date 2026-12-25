@@ -77,6 +77,7 @@ export type {
   InlineSubscript,
   InlineSuperscript,
   InlineText,
+  InlineTextGap,
   InlineUnderline,
   InlineWithChildren,
 } from "./inline.js";

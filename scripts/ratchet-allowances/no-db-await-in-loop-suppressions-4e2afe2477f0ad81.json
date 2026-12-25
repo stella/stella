@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-sentences.ts",
+  "delta": 1,
+  "reason": "A page of hosts can span several sources, and a projection batch is derived under one source's redistribution policy, so the step runs one set-based batch per source in its one transaction."
+}

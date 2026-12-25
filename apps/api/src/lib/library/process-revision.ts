@@ -467,6 +467,46 @@ export const startLibraryRevisionParse = async ({
 };
 
 /**
+ * Says that the reading of a revision goes on to its next part, so that a book
+ * of many files counts as being read for as long as its files take. A revision
+ * that is no longer being read stays as it is: whoever ended its reading has
+ * decided what it is, and publishing decides whose text stands.
+ */
+export const startLibraryRevisionPart = async ({
+  safeDb,
+  organizationId,
+  revisionId,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+}) => {
+  const started = await safeDb(async (tx) => {
+    // audit: skip - the progress of a reading whose end is recorded
+    await tx
+      .update(libraryRevisions)
+      .set({ updatedAt: new Date() })
+      .where(
+        and(
+          eq(libraryRevisions.id, revisionId),
+          eq(libraryRevisions.organizationId, organizationId),
+          eq(libraryRevisions.parseStatus, "processing"),
+        ),
+      );
+  });
+  if (Result.isError(started)) {
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode: "revision_part_start_failed",
+      errorMessage: started.error.message,
+    });
+  }
+  return started;
+};
+
+/**
  * Finalizes a parsed library revision inside an active transaction: transitions
  * parse status, activates the revision when ready, and completes its parse job.
  */

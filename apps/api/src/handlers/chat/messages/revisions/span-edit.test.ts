@@ -81,7 +81,9 @@ const runProposal = async ({
         ]);
       }
       if ("usedAnonymization" in fields) {
-        return createSelectQueryMock([{ usedAnonymization: anonymized }]);
+        return createSelectQueryMock([
+          { usedAnonymization: anonymized, chatLocalRunTarget: null },
+        ]);
       }
       return createSelectQueryMock(active ? [{ id: "active-turn" }] : []);
     },

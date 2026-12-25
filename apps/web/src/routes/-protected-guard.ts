@@ -150,7 +150,7 @@ export const loadProtectedContext = async ({
       },
     });
   };
-  if (location.pathname === "/settings/organization/time-policy") {
+  if (location.pathname === "/settings/organization/billing") {
     detached(
       (async () => {
         if (
@@ -255,7 +255,7 @@ export const startSignedInShellRequests = ({
   detached(
     prefetchRouteQuery(
       queryClient,
-      aiAvailabilityOptions({ organizationId }),
+      aiAvailabilityOptions({ organizationId, userId }),
       onPrefetchError,
     ),
     "protected-layout.prefetch",

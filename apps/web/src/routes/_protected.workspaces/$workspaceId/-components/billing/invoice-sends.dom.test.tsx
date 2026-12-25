@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -17,12 +17,14 @@ const { cleanup, fireEvent, render, screen, waitFor, within } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { Dialog, DialogPopup } = await import("@stll/ui/dialog");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { invoiceSendsInfiniteOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { toSafeId } = await import("@/lib/safe-id");
+const { stellaToast } = await import("@stll/ui/toast");
 const { useCallerFeatureAdmission } =
   await import("@/lib/organization/feature-access/access");
 const { CALLER_FEATURE } =
@@ -244,14 +246,19 @@ const SendingInvoice = ({
 }) => {
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   return admission === undefined ? null : (
-    <SendInvoiceForm
-      admission={admission}
-      invoiceId={invoiceId}
-      invoiceNumber="2026-1"
-      onClose={onClose}
-      recipients={null}
-      workspaceId={workspaceId}
-    />
+    // Not modal: these tests read the history behind it too.
+    <Dialog modal={false} open>
+      <DialogPopup>
+        <SendInvoiceForm
+          admission={admission}
+          invoiceId={invoiceId}
+          invoiceNumber="2026-1"
+          onClose={onClose}
+          recipients={null}
+          workspaceId={workspaceId}
+        />
+      </DialogPopup>
+    </Dialog>
   );
 };
 
@@ -365,10 +372,23 @@ test.each([{ outcome: "sent" }, { outcome: "refused" }])(
     renderSending(client, scope, () => {
       closed += 1;
     });
+    const named = {
+      name: messages.billing.invoices.sending.title.replace(
+        "{number}",
+        "2026-1",
+      ),
+    };
+    // The dialog has its name before the form's defaults are read.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("dialog", named)).toBeDefined();
     const linkStatus = messages.billing.invoices.sending.linkStatus.active;
     const send = await screen.findByRole("button", {
       name: messages.billing.invoices.send,
     });
+    const form = messages.billing.invoices.sending;
+    screen.getByRole("textbox", { name: form.recipients });
+    screen.getByRole("textbox", { name: form.message });
+    expect(screen.getByRole("dialog", named)).toBeDefined();
     expect(screen.queryByText(linkStatus)).toBeNull();
     fireEvent.click(send);
     await waitFor(() => expect(posts).toBe(1));
@@ -388,6 +408,75 @@ test.each([{ outcome: "sent" }, { outcome: "refused" }])(
     expect(screen.queryByText(linkStatus)).toBeNull();
   },
 );
+
+test("an invoice still being sent cannot be sent again from a reopened dialog", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(client);
+  const scope = {
+    workspaceId: "019086ce-4321-7000-8000-000000000001",
+    invoiceId: "019086ce-4321-7000-8000-000000000002",
+    userId: "invoice-member",
+  };
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: "invoice-org",
+      userId: scope.userId,
+    }).queryKey,
+    settingsWith(true),
+  );
+  client.setQueryData(rootKeys.session, {
+    user: { id: scope.userId },
+    session: { activeOrganizationId: "invoice-org" },
+  });
+  const path = `/v1/invoices/${scope.workspaceId}/${scope.invoiceId}/sends`;
+  const reply = Promise.withResolvers<Response>();
+  let posts = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname !== path) {
+        return Response.json(null);
+      }
+      if (request.method === "POST") {
+        posts += 1;
+        return await reply.promise;
+      }
+      return Response.json({
+        defaultRecipients: ["recipient@example.test"],
+        replyTo: null,
+        nextCursor: null,
+        limit: 20,
+        items: [],
+      } satisfies InvoiceSends);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  let closed = 0;
+  const open = () =>
+    renderSending(client, scope, () => {
+      closed += 1;
+    });
+  const findSend = async () =>
+    await screen.findByRole("button", { name: messages.billing.invoices.send });
+
+  const first = open();
+  fireEvent.click(await findSend());
+  await waitFor(() => expect(posts).toBe(1));
+  first.unmount();
+
+  open();
+  const send = await findSend();
+  expect(send.getAttribute("aria-busy")).toBe("true");
+  const form = send.closest("form") ?? panic("Send form is missing");
+  fireEvent.submit(form);
+  reply.resolve(Response.json({ failedRecipients: [] }));
+
+  await waitFor(() => expect(send.hasAttribute("aria-busy")).toBe(false));
+  expect(posts).toBe(1);
+  expect(closed).toBe(0);
+});
 
 test("a send retried after a lost reply shows and keeps the first send, and the next one is new", async () => {
   const client = new QueryClient({
@@ -590,3 +679,117 @@ test("a send whose outcome is unknown says so in the open form, and only the nex
   expect(requestIds).toHaveLength(3);
   expect(stored.size).toBe(2);
 });
+
+test.each([{ outcome: "lost" }, { outcome: "unknown" }] as const)(
+  "a send that fails after its dialog closed is told at once and kept for the next dialog ($outcome)",
+  async ({ outcome }) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    clients.push(client);
+    const scope = {
+      workspaceId: "019086ce-4321-7000-8000-000000000001",
+      invoiceId: "019086ce-4321-7000-8000-000000000002",
+      userId: "invoice-member",
+    };
+    client.setQueryData(
+      organizationSettingsOptions({
+        organizationId: "invoice-org",
+        userId: scope.userId,
+      }).queryKey,
+      settingsWith(true),
+    );
+    client.setQueryData(rootKeys.session, {
+      user: { id: scope.userId },
+      session: { activeOrganizationId: "invoice-org" },
+    });
+    const path = `/v1/invoices/${scope.workspaceId}/${scope.invoiceId}/sends`;
+    const reply = Promise.withResolvers<Response>();
+    const requestIds: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname !== path) {
+          return Response.json(null);
+        }
+        if (request.method === "POST") {
+          const { requestId } = v.parse(
+            v.object({ requestId: v.string() }),
+            await request.json(),
+          );
+          requestIds.push(requestId);
+          return requestIds.length === 1
+            ? await reply.promise
+            : Response.json({ id: requestId, failedRecipients: [] });
+        }
+        return Response.json({
+          defaultRecipients: ["recipient@example.test"],
+          replyTo: null,
+          nextCursor: null,
+          limit: 20,
+          items: [],
+        } satisfies InvoiceSends);
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const { outcomeUnknown } = messages.billing.invoices.sending;
+    const findSend = async () =>
+      await screen.findByRole("button", {
+        name: messages.billing.invoices.send,
+      });
+    let closed = 0;
+    const open = () =>
+      renderSending(client, scope, () => {
+        closed += 1;
+      });
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+    try {
+      const first = open();
+      fireEvent.click(await findSend());
+      await waitFor(() => expect(requestIds).toHaveLength(1));
+      // The whole page is left, not only its dialog.
+      first.unmount();
+      if (outcome === "lost") {
+        reply.reject(new TypeError("Send response lost"));
+      } else {
+        reply.resolve(
+          Response.json(
+            { code: "invoice_send_outcome_unknown", message: "Unknown" },
+            { status: 409 },
+          ),
+        );
+      }
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining(
+            outcome === "lost"
+              ? {
+                  title: messages.billing.invoices.sending.failed,
+                  description: messages.common.networkError,
+                }
+              : { title: outcomeUnknown },
+          ),
+        ),
+      );
+
+      const second = open();
+      const send = await findSend();
+      await waitFor(() => expect(send.hasAttribute("aria-busy")).toBe(false));
+      expect(screen.queryAllByRole("alert").map((e) => e.textContent)).toEqual(
+        outcome === "unknown" ? [outcomeUnknown] : [],
+      );
+      fireEvent.click(send);
+      await waitFor(() => expect(closed).toBe(1));
+      expect(requestIds).toHaveLength(2);
+      // Only an answered request makes room for a new one.
+      expect(requestIds.at(1) === requestIds.at(0)).toBe(outcome === "lost");
+
+      second.unmount();
+      open();
+      await findSend();
+      expect(screen.queryAllByRole("alert").length).toBe(0);
+    } finally {
+      toast.mockRestore();
+    }
+  },
+);

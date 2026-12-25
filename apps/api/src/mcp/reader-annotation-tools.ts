@@ -26,6 +26,7 @@ import {
 } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
+import { blockGaps, blocksHoldTextGap } from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import {
@@ -53,6 +54,7 @@ import {
   PUBLIC_LAW_ANNOTATION_PLACEMENT,
 } from "@/api/lib/legal-search/reader-annotations/target";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
+import { storedExcerpt } from "@/api/lib/legal-search/statute-text-gaps";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { brandPersistedLegalReaderAnnotationId } from "@/api/lib/safe-id-boundaries";
@@ -268,7 +270,7 @@ type ListedMarks = { annotations: readonly ListedMark[] };
  * author names. The anonymized surface redacts exactly these, and the
  * tool's declared `textFields` are derived from the same list.
  */
-const readerAnnotationTextFieldSpecs = (
+export const readerAnnotationTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<ListedMarks>[] => [
   defineTextFieldSpec({
@@ -584,14 +586,24 @@ const handleCreateTool: TypedMcpToolHandler<
       "mcp.handleCreateTool.anchor_redirects_error",
     );
   }
+  const blocksByAnchor = new Map(
+    blocks.map((block) => [block.anchorId, block]),
+  );
+  const documentHasGaps = blocksHoldTextGap(blocks);
   const located = locatePassages(
     blocks,
-    passages.map((passage) => {
+    passages.map((given) => {
       const current =
-        passage.anchor === undefined
-          ? undefined
-          : moved.value.get(passage.anchor);
-      return current === undefined ? passage : { ...passage, anchor: current };
+        given.anchor === undefined ? undefined : moved.value.get(given.anchor);
+      const anchor = current ?? given.anchor;
+      const targetBlock =
+        anchor === undefined ? undefined : blocksByAnchor.get(anchor);
+      const hasKnownGap =
+        targetBlock !== undefined
+          ? blockGaps(targetBlock).length > 0
+          : anchor === undefined && documentHasGaps;
+      const quote = hasKnownGap ? storedExcerpt(given.quote) : given.quote;
+      return anchor === undefined ? { quote } : { anchor, quote };
     }),
   );
   if (located.status === "rejected") {

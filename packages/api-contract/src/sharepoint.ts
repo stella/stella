@@ -1,14 +1,9 @@
 /**
- * The refusals a Microsoft Graph read through the connection answers with.
+ * The refusals one read can end with while the connection holds: Microsoft
+ * Graph's own, and this API's for a cursor or an item it does not take.
  * Writing a file back answers with the write refusals as well.
  */
 export const SHAREPOINT_GRAPH_REFUSAL_CODE = {
-  /** The caller has not connected a Microsoft account in this organization. */
-  notConnected: "sharepoint_not_connected",
-  /** The stored grant was revoked or expired; connect the account again. */
-  reconnectRequired: "sharepoint_reconnect_required",
-  /** SharePoint refused the signed-in Microsoft account even though the token has not expired. */
-  accountRefused: "sharepoint_account_refused",
   /** Microsoft refused the caller access to the requested site, drive or item. */
   accessDenied: "sharepoint_access_denied",
   /** The site, drive or item does not exist or is not visible to the caller. */
@@ -31,6 +26,12 @@ export type SharepointGraphRefusalCode =
  */
 export const SHAREPOINT_REFUSAL_CODE = {
   ...SHAREPOINT_GRAPH_REFUSAL_CODE,
+  /** The caller has not connected a Microsoft account in this organization. */
+  notConnected: "sharepoint_not_connected",
+  /** The stored grant was revoked or expired; connect the account again. */
+  reconnectRequired: "sharepoint_reconnect_required",
+  /** SharePoint refused the signed-in Microsoft account even though the token has not expired. */
+  accountRefused: "sharepoint_account_refused",
   /** This deployment does not keep SharePoint files up to date. */
   syncUnavailable: "sharepoint_sync_unavailable",
   /** The document was not imported from SharePoint, or was unlinked. */
@@ -120,6 +121,17 @@ export const SHAREPOINT_FILE_LINK_STATUS = {
 export type SharepointFileLinkStatus =
   (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
 
+/**
+ * Whether the last check of a synced link read its file. After a missed one
+ * the link's status is what an earlier check found, and may no longer hold.
+ */
+export const SHAREPOINT_LINK_LAST_CHECK = {
+  read: "read",
+  missed: "missed",
+} as const;
+export type SharepointLinkLastCheck =
+  (typeof SHAREPOINT_LINK_LAST_CHECK)[keyof typeof SHAREPOINT_LINK_LAST_CHECK];
+
 /** Why a newer SharePoint file could not become a document version. */
 export const SHAREPOINT_FILE_LINK_FAILURE = {
   notAFile: "not_a_file",
@@ -154,7 +166,10 @@ export const SHAREPOINT_WRITE_REFUSAL = {
   reconnectRequired: "reconnect_required",
   /** Graph asked to wait before writing again. */
   throttled: "throttled",
-  /** Graph failed in a way the write cannot name. */
+  /**
+   * Graph failed in a way the write cannot name, or the connection gave the
+   * write no access for another reason than its grant.
+   */
   upstream: "upstream",
   /** A new file was to be created, and the folder holds one of that name. */
   nameTaken: "name_taken",

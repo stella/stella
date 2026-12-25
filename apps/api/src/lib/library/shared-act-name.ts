@@ -223,3 +223,36 @@ export const isSharedNameOpen = ({
   const settled = `${String(yearOfDay(since) + SHARED_NAME_TRANSITION_YEARS)}${since.slice(4)}`;
   return `${String(source.year)}-01-01` < settled;
 };
+
+/** Characters on either side of a reference that may say which wording. */
+const OLDER_WORDING_WINDOW = 70;
+
+type OlderWordingOptions = {
+  /** The text before the reference, and after it with its act's name. */
+  before: string;
+  after: string;
+  profile: AdmittedProfile;
+};
+
+/** Whether words beside a reference say an earlier wording of its act is meant. */
+export const meansOlderWording = ({
+  before,
+  after,
+  profile,
+}: OlderWordingOptions): boolean => {
+  const beside = [
+    before.slice(-OLDER_WORDING_WINDOW),
+    after.slice(0, OLDER_WORDING_WINDOW),
+  ];
+  const older = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:${[
+      ...profile.sharedNameGrammar.olderLawStems,
+      ...profile.versionGrammar.dateStatements.map(({ prefix }) => prefix),
+      ...profile.versionGrammar.amendmentPrefixes,
+    ]
+      .map((words) => regExpEscape(words))
+      .join("|")})`,
+    "iu",
+  );
+  return beside.some((words) => older.test(words));
+};

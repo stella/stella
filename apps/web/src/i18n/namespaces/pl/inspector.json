@@ -643,6 +643,19 @@
         "file": "Adres pliku",
         "page": "Pobrano z"
       },
+      "citations": {
+        "failed": "Nie udało się teraz sprawdzić części cytowań.",
+        "itemStates": {
+          "ambiguous": "Niejednoznaczny przepis",
+          "notChecked": "Niesprawdzone",
+          "unresolved": "Nie znaleziono w bibliotece"
+        },
+        "loadMoreFailed": "Nie udało się wczytać kolejnych cytowań.",
+        "loadingMore": "Wczytywanie kolejnych cytowań…",
+        "maximumReached": "Ta lista może być niepełna: dokument zawiera więcej tekstu lub cytowań, niż stella może sprawdzić.",
+        "noneFound": "W tym dokumencie nie znaleziono cytowań prawnych.",
+        "notIndexed": "Cytowania w tym dokumencie nie zostały jeszcze sprawdzone."
+      },
       "documentProperties": {
         "empty": "Ten plik nie zawiera własnych właściwości",
         "heading": "Właściwości pliku",
@@ -695,6 +708,8 @@
     "review": {
       "acceptChange": "Akceptuj zmianę",
       "acceptFinding": "Akceptuj ustalenie",
+      "acceptedInDraft": "Zaakceptowano w wersji roboczej, jeszcze nie ukończono",
+      "acceptedInOthersDraft": "Zaakceptowano w wersji roboczej innej osoby, jeszcze nie ukończono",
       "addNote": "Dodaj komentarz dla kontrahenta",
       "addNotePlaceholder": "Co ma zobaczyć kontrahent",
       "addNoteSubmit": "Dodaj komentarz",
@@ -716,6 +731,7 @@
       "checks": "Sprawdzane jest:",
       "commentFailed": "Nie udało się dodać komentarza",
       "completePositionIssues": "Wpisz kwestię do sprawdzenia dla każdego wybranego stanowiska.",
+      "continueDraft": "Kontynuuj edycję",
       "decidedCount": "rozstrzygnięto {count, number}",
       "decision": "Decyzja",
       "decisionFailed": "Nie udało się zapisać decyzji",

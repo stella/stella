@@ -37,7 +37,8 @@ const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
 // The role read imports the client lazily; load it before the read's deadline.
 await import("@/lib/auth-client");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { parseRouteSearch, stringifyRouteSearch } =
   await import("@/route-search-params");

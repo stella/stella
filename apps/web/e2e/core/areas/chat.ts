@@ -4,6 +4,10 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
 
 import type { WorkflowArea } from "./area";
 
@@ -14,7 +18,21 @@ const tags = {
   chat: "@core-chat-rename",
   newThread: "@core-chat-new-thread",
   sendAfterStop: "@core-chat-send-after-stop",
+  answerAgain: "@core-chat-answer-again",
+  editMessage: "@core-chat-edit-message",
+  regenerate: "@core-chat-regenerate",
+  chatShare: "@core-chat-share",
 } as const;
+
+/**
+ * The journey that takes each rewrite of stored chat history from the page to
+ * the server and back. A new way to rewrite it does not compile without one.
+ */
+export const CHAT_REWRITE_JOURNEY = {
+  [CHAT_TURN_INTENT.answerAgain]: tags.answerAgain,
+  [CHAT_TURN_INTENT.edit]: tags.editMessage,
+  [CHAT_TURN_INTENT.regenerate]: tags.regenerate,
+} as const satisfies Record<ChatTurnIntent, (typeof tags)[keyof typeof tags]>;
 
 const savedTemplate = [
   "save-template",
@@ -42,7 +60,16 @@ const skillAccess = v.object({
 
 export const chatArea = {
   tags,
+  covers: { [tags.chatShare]: { screens: ["/chat/$threadId"] } },
   required: {
+    [tags.chatShare]: [
+      "send",
+      "share-chat",
+      "chat-shares",
+      "unshare-chat",
+      "navigation",
+      "chat-shares",
+    ],
     [tags.template]: savedTemplate,
     [tags.templateAiEdit]: ["send", ...savedTemplate],
     [tags.teamSkill]: [
@@ -71,6 +98,33 @@ export const chatArea = {
       "navigation",
       "messages",
     ],
+    [tags.answerAgain]: [
+      "send",
+      "send-answer-again",
+      "messages",
+      "send",
+      "send-answer-again",
+      "messages",
+      "navigation",
+      "messages",
+    ],
+    [tags.editMessage]: [
+      "send",
+      "send",
+      "send",
+      "send-edit",
+      "messages",
+      "navigation",
+      "messages",
+    ],
+    [tags.regenerate]: [
+      "send",
+      "send",
+      "send-regenerate",
+      "messages",
+      "navigation",
+      "messages",
+    ],
   },
   writes: {
     "update-skill": {
@@ -84,6 +138,15 @@ export const chatArea = {
     send: { pattern: /^POST \/v1\/chat$/u, domain: "chat" },
     "rename-chat": {
       pattern: /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
+      domain: "chat",
+    },
+    "share-chat": {
+      pattern: /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
+      domain: "chat",
+    },
+    "unshare-chat": {
+      pattern:
+        /^DELETE \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares\/members\/[^/]+$/u,
       domain: "chat",
     },
     "save-template": {
@@ -118,6 +181,9 @@ export const chatArea = {
     template: { pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u },
     title: {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
+    },
+    "chat-shares": {
+      pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
     },
     messages: { pattern: /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u },
   },

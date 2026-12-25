@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { blockSchema } from "@stll/legal-ast/document-ast";
 
+import { reportGenerationReads } from "../../../packages/scripts/src/generation-reads";
 import { formattedArtifactsLikeRepository } from "../../../scripts/generated-artifacts";
 import { jsonSchemaToType } from "../src/lib/json-schema/json-schema-to-type";
 import { toJsonSchema } from "../src/lib/json-schema/valibot-to-json-schema";
@@ -53,7 +54,9 @@ const built = await Bun.build({
   // Dependency source comments include host-specific cache paths.
   minify: true,
   external: ["valibot"],
+  metafile: true,
 });
+reportGenerationReads(process.cwd(), Object.keys(built.metafile?.inputs ?? {}));
 const artifact = built.outputs.at(0);
 if (!built.success || built.outputs.length !== 1 || artifact === undefined) {
   panic(

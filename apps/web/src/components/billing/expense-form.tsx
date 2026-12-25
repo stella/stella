@@ -41,7 +41,7 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { localISODate } from "@/lib/local-iso-date";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 export type ExpenseFormValues = {
@@ -57,8 +57,12 @@ export type ExpenseFormValues = {
 
 type ExpenseFormProps = {
   workspaceId: string;
+  /** The zone the caller sends with the expense: the API reads "today" in it. */
+  timezoneId: string;
   defaultValues?: Partial<ExpenseFormValues>;
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
+  /** The same expense is still being saved, by a form closed since. */
+  busy?: boolean;
   onCancel?: () => void;
   submitLabel?: string;
   contextState?: "available" | "unavailable";
@@ -86,6 +90,18 @@ const normalizeAmount = ({
       });
 };
 
+type InitialAmountOptions = {
+  amount: number | undefined;
+  currency: string;
+  locale: string;
+};
+
+/** The recorded amount as the currency writes it; empty for a new expense. */
+const initialAmount = ({ amount, currency, locale }: InitialAmountOptions) =>
+  amount === undefined || amount <= 0
+    ? EMPTY_LOCALE_INPUT_TEXT
+    : formatLocaleMinorUnitsInput({ amountCents: amount, currency, locale });
+
 type AmountPlaceholderOptions = { currency: string; locale: string };
 
 const amountPlaceholder = ({ currency, locale }: AmountPlaceholderOptions) => {
@@ -99,8 +115,10 @@ const amountPlaceholder = ({ currency, locale }: AmountPlaceholderOptions) => {
 
 export const ExpenseForm = ({
   workspaceId,
+  timezoneId,
   defaultValues,
   onSubmit,
+  busy = false,
   onCancel,
   submitLabel,
   contextState = "available",
@@ -175,26 +193,24 @@ export const ExpenseForm = ({
     }),
   );
 
+  const day = useDayReading(timezoneId);
   const form = useForm(
     schemaFormOptions({
       schema,
       submitValues: "schema-output",
       defaultValues: {
         matterId: defaultValues?.matterId ?? "",
-        dateIncurred: defaultValues?.dateIncurred ?? localISODate(),
+        dateIncurred: defaultValues?.dateIncurred ?? day.today,
         currency: initialCurrency,
         category: defaultValues?.category ?? "other",
         description: defaultValues?.description ?? "",
         billable: defaultValues?.billable ?? true,
         markup: defaultValues?.markup ?? 0,
-        amountInputValue:
-          (defaultValues?.amount ?? 0) > 0
-            ? formatLocaleMinorUnitsInput({
-                amountCents: defaultValues?.amount ?? 0,
-                currency: initialCurrency,
-                locale,
-              })
-            : EMPTY_LOCALE_INPUT_TEXT,
+        amountInputValue: initialAmount({
+          amount: defaultValues?.amount,
+          currency: initialCurrency,
+          locale,
+        }),
       },
       onSubmit: async ({ value }) => {
         await onSubmit(value);
@@ -203,6 +219,7 @@ export const ExpenseForm = ({
   );
 
   const submission = useBlockingSubmission({
+    busy,
     onSubmit: async () => await form.handleSubmit(),
   });
   const currentCurrency = useSelector(form.store, (s) => s.values.currency);
@@ -247,6 +264,7 @@ export const ExpenseForm = ({
             <form.Field name="dateIncurred">
               {(field) => (
                 <DatePickerPopover
+                  day={day}
                   {...submission.picker(field.name)}
                   id={`${fieldId}-date`}
                   labelledBy={`${fieldId}-date-label`}

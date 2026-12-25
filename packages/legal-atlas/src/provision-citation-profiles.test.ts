@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
+import { provisionNumberingOf } from "@stll/legal-ast/statute-anchor-scheme";
 
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
@@ -24,6 +25,21 @@ import * as facade from "./provision-citation-resolve";
 import { resolveProvisionCitation } from "./provision-citation-resolve";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
+
+describe("raised provision numbers", () => {
+  test("only Poland reads them, as its anchor scheme states", () => {
+    const raised = Object.values(PROFILED_PROVISION_PROFILES).filter(
+      ({ sectionNumberShapes = [] }) =>
+        sectionNumberShapes.includes("superscript"),
+    );
+    expect(raised.map(({ jurisdiction }) => jurisdiction)).toEqual(["POL"]);
+    for (const profile of Object.values(PROFILED_PROVISION_PROFILES)) {
+      expect(provisionNumberingOf(profile.anchor)).toBe(
+        raised.includes(profile) ? "raised" : "plain",
+      );
+    }
+  });
+});
 
 describe("provision citation admission", () => {
   test("states every case-law jurisdiction, and only those", () => {
@@ -51,7 +67,11 @@ describe("provision citation admission", () => {
   });
 
   test("derives the profiled and admitted lists, and both registries, from the map", () => {
-    expect(PROFILED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
+    expect(PROFILED_PROVISION_JURISDICTIONS.toSorted()).toEqual([
+      "CZE",
+      "POL",
+      "SVK",
+    ]);
     expect(ADMITTED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
     expect(Object.keys(PROFILED_PROVISION_PROFILES).toSorted()).toEqual(
       [...PROFILED_PROVISION_JURISDICTIONS].toSorted(),
@@ -71,10 +91,16 @@ describe("provision citation admission", () => {
   });
 
   test("serves no profile for a jurisdiction without one", () => {
-    for (const jurisdiction of ["HUN", "POL", "EU", "USA", "XXX", "cze", ""]) {
+    for (const jurisdiction of ["HUN", "EU", "USA", "XXX", "cze", ""]) {
       expect(provisionCitationProfileFor(jurisdiction)).toBeNull();
       expect(extractionProfileFor(jurisdiction)).toBeNull();
     }
+  });
+
+  test("keeps the Polish profile, which only parses, from the live readers", () => {
+    expect(extractionProfileFor("POL")).toBe(PROFILED_PROVISION_PROFILES.POL);
+    expect(provisionCitationProfileFor("POL")).toBeNull();
+    expect(isAdmittedProfile(PROFILED_PROVISION_PROFILES.POL)).toBe(false);
   });
 });
 
@@ -135,6 +161,18 @@ describe("admission is a runtime fact, not only a type", () => {
       Record<AdmittedProvisionJurisdiction, AdmittedProfile>
     > = PROFILED_PROVISION_PROFILES;
     expect([writerProfiles, wrong]).toHaveLength(2);
+  });
+
+  test("an admitted profile's jurisdiction is an admitted one, in type and in fact", () => {
+    const jurisdictions: readonly AdmittedProvisionJurisdiction[] =
+      Object.values(ADMITTED_PROVISION_PROFILES).map(
+        ({ jurisdiction }) => jurisdiction,
+      );
+    expect(jurisdictions).toEqual(ADMITTED_PROVISION_JURISDICTIONS);
+    // @ts-expect-error a profiled jurisdiction need not be an admitted one
+    const wrong: AdmittedProvisionJurisdiction =
+      PROFILED_PROVISION_PROFILES.POL.jurisdiction;
+    expect(jurisdictions).not.toContain(wrong);
   });
 });
 
@@ -212,4 +250,30 @@ describe("every profile-taking reader of the public entry refuses an unregistere
       expect(() => call(real)).not.toThrow();
     },
   );
+});
+
+describe("the names a book is linked by to another act", () => {
+  const bare = (name: string) => name.replaceAll(/\s|\.$/gu, "");
+  for (const jurisdiction of ADMITTED_PROVISION_JURISDICTIONS) {
+    const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
+    test(`${jurisdiction}: each is an alias one act alone bears`, () => {
+      const names = [
+        ...profile.aliases,
+        ...profile.titles,
+        ...profile.sharedNameGrammar.inLegalWriting,
+      ].flatMap(({ spellings, identifier: { number, year } }) =>
+        spellings.map((spelling) => ({
+          name: bare(spelling),
+          act: `${String(number)}/${String(year)}`,
+        })),
+      );
+      for (const { spelling } of profile.sharedNameGrammar.ofOneAct) {
+        const bearers = names.filter(({ name }) => name === bare(spelling));
+        expect({
+          spelling,
+          acts: new Set(bearers.map(({ act }) => act)).size,
+        }).toEqual({ spelling, acts: 1 });
+      }
+    });
+  }
 });

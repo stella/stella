@@ -35,7 +35,8 @@ import {
 type ClauseListShellProps = {
   /** The category sidebar, shown from `md` up. */
   sidebar: ReactNode;
-  /** The search field, which takes the bar's free width. */
+  /** The search field, which takes the bar's free width; null leaves the
+   *  whole bar out, before there is a clause to find or export. */
   search: ReactNode;
   /** The import, export and create actions at the bar's end. */
   actions: ReactNode;
@@ -56,16 +57,18 @@ export const ClauseListShell = ({
   <div className="flex min-h-0 flex-1 flex-col md:flex-row">
     <div className="hidden md:contents">{sidebar}</div>
     <div className="flex min-h-0 flex-1 flex-col md:border-s">
-      <div className="border-b px-4 py-2" data-slot="clause-list-toolbar">
-        <ResponsiveActionToolbar>
-          <ResponsiveActionToolbarItem slot="primary">
-            {search}
-          </ResponsiveActionToolbarItem>
-          <ResponsiveActionToolbarItem slot="action">
-            <div className="flex gap-1">{actions}</div>
-          </ResponsiveActionToolbarItem>
-        </ResponsiveActionToolbar>
-      </div>
+      {search !== null && (
+        <div className="border-b px-4 py-2" data-slot="clause-list-toolbar">
+          <ResponsiveActionToolbar>
+            <ResponsiveActionToolbarItem slot="primary">
+              {search}
+            </ResponsiveActionToolbarItem>
+            <ResponsiveActionToolbarItem slot="action">
+              <div className="flex gap-1">{actions}</div>
+            </ResponsiveActionToolbarItem>
+          </ResponsiveActionToolbar>
+        </div>
+      )}
       {filters}
       {children}
     </div>

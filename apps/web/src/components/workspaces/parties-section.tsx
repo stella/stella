@@ -44,6 +44,7 @@ import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
@@ -53,6 +54,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
+import { workspaceContactsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import {
@@ -227,9 +229,13 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
 
 const PartiesList = ({ workspaceId }: PartiesSectionProps) => {
   const t = useTranslations();
-  const view = queryView(useQuery(workspaceContactsOptions(workspaceId)), {
-    isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
-  });
+  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
+  const view = queryView(
+    useQuery(workspaceContactsOptions({ workspaceId, organizationId })),
+    {
+      isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
+    },
+  );
   switch (view.type) {
     case "pending":
       return (
@@ -345,6 +351,7 @@ const ChangeClientDialog = ({
         </DialogHeader>
         <DialogPanel>
           <ContactPicker
+            aria-label={t("workspaces.parties.searchContacts")}
             autoFocus
             onCreate={(name, type) => {
               onCreate(name, type);
@@ -505,6 +512,7 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onCreate={handleCreateContact}
                 onSelect={(contact) =>
@@ -599,7 +607,7 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
           });
           detached(
             queryClient.invalidateQueries({
-              queryKey: workspaceContactsOptions(workspaceId).queryKey,
+              queryKey: workspaceContactsQueryRoot(workspaceId),
             }),
             "parties-section.invalidate",
           );
@@ -737,7 +745,7 @@ const AddPartyDialog = ({
           });
           detached(
             queryClient.invalidateQueries({
-              queryKey: workspaceContactsOptions(workspaceId).queryKey,
+              queryKey: workspaceContactsQueryRoot(workspaceId),
             }),
             "parties-section.invalidate",
           );
@@ -818,6 +826,7 @@ const AddPartyDialog = ({
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onSelect={(contact) =>
                   setSelectedContact({
@@ -837,7 +846,7 @@ const AddPartyDialog = ({
               onValueChange={handleRoleChange}
               value={selectedRole}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.role")}>
                 <SelectValue>
                   {(current: PartyRole | null) =>
                     current !== null

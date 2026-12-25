@@ -5,6 +5,8 @@ import { panic } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { ChoiceCard, ChoiceGroup } from "@stll/ui/setup-choice";
+import { SetupHeading } from "@stll/ui/setup-frame";
 
 import { usesComputer } from "../mainview/DictationCleanupPlace";
 import {
@@ -20,6 +22,10 @@ import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
+import {
+  dictationFailureText,
+  namedDictationFailure,
+} from "../shared/dictation-failure";
 import { formatHoldKey } from "../shared/hold-key";
 import type { Permission, PermissionRow } from "../shared/permissions";
 import {
@@ -31,15 +37,8 @@ import type {
   DictationDestinationChoice,
   DictationSetupScreen,
 } from "./dictation-setup-steps";
-import { CleanupScene, SpeakScene } from "./SetupScenes";
-import {
-  ChoiceCard,
-  ChoiceGroup,
-  ScreenContent,
-  ScreenHeader,
-  SwitchCard,
-} from "./SetupScreenParts";
-import { namedDictationFailure } from "./use-dictation";
+import { CleanupScene, SpeakScene, TranscriptionScene } from "./SetupScenes";
+import { ScreenContent, SwitchCard } from "./SetupScreenParts";
 import type { DictationControls, DictationSnapshot } from "./use-dictation";
 
 const BYTES_PER_MEGABYTE = 1_000_000;
@@ -88,6 +87,8 @@ export const DictationSetupScreenBody = ({
           snapshot={snapshot}
         />
       );
+    case "cleanup":
+      return <CleanupScreen controls={controls} snapshot={snapshot} />;
     default:
       screen satisfies never;
       return panic("Unknown dictation setup screen.");
@@ -121,8 +122,8 @@ const MicrophoneScreen = ({
   return (
     <>
       <SpeakScene />
-      <ScreenHeader
-        body={t("dictationSetup.microphone.body", { shortcut })}
+      <SetupHeading
+        reason={t("dictationSetup.microphone.body", { shortcut })}
         title={t("dictationSetup.microphone.title")}
       />
       <ScreenContent>
@@ -149,7 +150,7 @@ const MicrophoneScreen = ({
         ) : null}
         {failure === null ? null : (
           <p className="text-destructive-foreground text-sm" role="status">
-            {dictationT(`failure.${failure}`)}
+            {dictationT(dictationFailureText(failure))}
           </p>
         )}
         {failure === "microphone" || failure === "nothingHeard" ? (
@@ -217,9 +218,9 @@ const TranscriptionScreen = ({
   const offersCloud = snapshot.cloudAccess !== "unavailable";
   return (
     <>
-      <CleanupScene cleanup={snapshot.cleanup} destination={destination} />
-      <ScreenHeader
-        body={offersCloud ? t("body") : t("bodyLocal")}
+      <TranscriptionScene destination={destination} />
+      <SetupHeading
+        reason={offersCloud ? t("body") : t("bodyLocal")}
         title={offersCloud ? t("title") : t("titleLocal")}
       />
       <ScreenContent>
@@ -253,7 +254,6 @@ const TranscriptionScreen = ({
             value={"local" satisfies DictationDestinationChoice}
           />
         </ChoiceGroup>
-        <CleanupChoice controls={controls} snapshot={snapshot} />
       </ScreenContent>
     </>
   );
@@ -294,20 +294,24 @@ const CloudChoice = ({
       />
     );
   };
-  const unavailable =
-    cloud.reason === null
-      ? undefined
+  /** What it means, unless something keeps it from being chosen: then why. */
+  const description = () => {
+    if (locked) {
+      return onboardingT("setByOrganization");
+    }
+    return cloud.reason === null
+      ? t("cloudBody")
       : destinationT(unavailableMessage(cloud.reason));
+  };
   return (
     <ChoiceCard
       checked={chosen}
-      description={t("cloudBody")}
+      description={description()}
       details={details()}
       // Chosen only once its model is known; a choice already made stays
       // chosen, so it can be read.
       disabled={locked || (cloud.offered === null && !chosen)}
       locked={locked}
-      note={locked ? onboardingT("setByOrganization") : unavailable}
       onChoose={() => {
         void controls.setDestination("cloud");
       }}
@@ -376,7 +380,7 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
     return (
       <div className="flex flex-col gap-2">
         <p className="text-sm tabular-nums" role="status">
-          {dictationT("downloading", { percent })}
+          {t("dictationSetup.transcription.downloading", { percent })}
         </p>
         <div
           aria-hidden="true"
@@ -387,45 +391,52 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
             style={{ width: `${percent}%` }}
           />
         </div>
-        <p className="text-muted-foreground text-xs">
-          {t("dictationDownloadContinues")}
-        </p>
       </div>
     );
   }
+  const download = (
+    <Button
+      className="shrink-0"
+      onClick={() => {
+        void controls.download();
+      }}
+      variant="outline"
+    >
+      {t("dictationSetup.transcription.downloadModel", { size })}
+    </Button>
+  );
+  if (model.status === "missing") {
+    return download;
+  }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-muted-foreground min-w-0 flex-1 text-sm">
-        {model.status === "failed"
-          ? dictationT("downloadFailed")
-          : t("dictationSetup.transcription.localModel", { size })}
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-muted-foreground text-sm">
+        {dictationT("downloadFailed")}
       </p>
-      <Button
-        className="shrink-0"
-        onClick={() => {
-          void controls.download();
-        }}
-        variant="outline"
-      >
-        {dictationT("download", { size })}
-      </Button>
+      {download}
     </div>
   );
 };
 
-/** AI cleanup beside the transcription choice: whether the text goes to
- *  the organization's AI model as well. */
-const CleanupChoice = ({ controls, snapshot }: ScreenProps) => {
+/** 3. Whether AI cleans the text up before it is typed, and where the text
+ *  goes for that. */
+const CleanupScreen = ({ controls, snapshot }: ScreenProps) => {
   const t = useTranslations("onboarding.dictationSetup.cleanup");
   const dictationT = useTranslations("dictation");
   return (
-    <SwitchCard
-      checked={snapshot.cleanup}
-      description={usesComputer(snapshot) ? t("computer") : t("cloud")}
-      onChange={(enabled) => {
-        void controls.setCleanup(enabled);
-      }}
-      title={dictationT("cleanup.title")}
-    />
+    <>
+      <CleanupScene cleanup={snapshot.cleanup} />
+      <SetupHeading reason={t("body")} title={t("title")} />
+      <ScreenContent>
+        <SwitchCard
+          checked={snapshot.cleanup}
+          description={usesComputer(snapshot) ? t("computer") : t("cloud")}
+          onChange={(enabled) => {
+            void controls.setCleanup(enabled);
+          }}
+          title={dictationT("cleanup.title")}
+        />
+      </ScreenContent>
+    </>
   );
 };

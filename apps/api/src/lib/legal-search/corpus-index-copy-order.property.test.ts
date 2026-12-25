@@ -67,6 +67,7 @@ const buildCopy = ({
       redacted: false,
       listingOnly: false,
       retired: false,
+      courtSentences: [],
       provisionKeys: [],
       rankingSignals: {
         citationAuthorityBucket: 0,

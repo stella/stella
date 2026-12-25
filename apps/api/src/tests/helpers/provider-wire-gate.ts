@@ -2,7 +2,7 @@ import { panic, TaggedError } from "better-result";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
-import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+import { API_TEST_WAIT_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // Pause points in a replayed provider response. A transcript labels a frame
 // of an answer; when the replay is about to send the bytes after it, the
@@ -82,7 +82,7 @@ export const createReplayGate = (labels: readonly string[]) => {
         async () => await Promise.race([state.reached.promise, failed.promise]),
         {
           label: "provider-wire-replay-pause-point",
-          timeoutMs: API_TEST_TIMEOUT_MS,
+          timeoutMs: API_TEST_WAIT_TIMEOUT_MS,
         },
       );
     },

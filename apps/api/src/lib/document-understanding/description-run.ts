@@ -22,6 +22,7 @@ import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   customerCompletionDeps,
   generateCustomerObject,
@@ -376,6 +377,8 @@ export const executeDescriptionRun = async ({
           admission: actingMember ? admission : { ...admission, userId: null },
           tenantWorkspaceIds: [run.workspaceId],
           orgAIConfig,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          storedChat: null,
           managedAIResidency,
           analytics: createTanStackAIAnalyticsCallbacks({
             dataClass: "customer",

@@ -643,6 +643,19 @@
         "file": "Adresse du fichier",
         "page": "Téléchargé depuis"
       },
+      "citations": {
+        "failed": "Certaines références n’ont pas pu être vérifiées pour le moment.",
+        "itemStates": {
+          "ambiguous": "Texte de loi incertain",
+          "notChecked": "Non vérifiée",
+          "unresolved": "Introuvable dans la bibliothèque"
+        },
+        "loadMoreFailed": "Impossible de charger davantage de références.",
+        "loadingMore": "Chargement de références supplémentaires…",
+        "maximumReached": "Cette liste est peut-être incomplète : le document contient plus de texte ou de références que stella ne peut en vérifier.",
+        "noneFound": "Aucune référence juridique trouvée dans ce document.",
+        "notIndexed": "Les références de ce document n’ont pas encore été vérifiées."
+      },
       "documentProperties": {
         "empty": "Ce fichier ne contient aucune propriété propre",
         "heading": "Propriétés du fichier",
@@ -695,6 +708,8 @@
     "review": {
       "acceptChange": "Accepter la modification",
       "acceptFinding": "Accepter le constat",
+      "acceptedInDraft": "Accepté dans un brouillon, pas encore finalisé",
+      "acceptedInOthersDraft": "Accepté dans le brouillon d’une autre personne, pas encore finalisé",
       "addNote": "Ajouter un commentaire pour la contrepartie",
       "addNotePlaceholder": "Ce que la contrepartie doit voir",
       "addNoteSubmit": "Ajouter le commentaire",
@@ -716,6 +731,7 @@
       "checks": "Point vérifié :",
       "commentFailed": "Impossible d’ajouter le commentaire",
       "completePositionIssues": "Saisissez un point à examiner pour chaque position sélectionnée.",
+      "continueDraft": "Reprendre le brouillon",
       "decidedCount": "{count, number} décidé",
       "decision": "Décision",
       "decisionFailed": "Impossible d’enregistrer votre décision",

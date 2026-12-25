@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { CHAT_TITLE_SOURCE } from "@/api/db/schema";
+import type { FlushChatSearchRepairs } from "@/api/handlers/chat/chat-message-persistence";
 import { readThreadTitleInput } from "@/api/handlers/chat/thread-title-input";
 import {
   buildThreadTitlePrompt,
@@ -9,9 +10,14 @@ import {
   TITLE_FINISH_POLICY,
   TITLE_MAX_OUTPUT_TOKENS,
 } from "@/api/handlers/chat/thread-title-prompt";
+import {
+  type ChatSideModels,
+  recordSkippedSideWork,
+} from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
+import type { CallCloudOptions } from "@/api/lib/ai-execution/action-place";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -24,18 +30,26 @@ import {
   projectArtefactText,
   writeThreadArtefactTitle,
 } from "@/api/lib/ai-generation/provenance";
-import { captureError, createErrorCapture } from "@/api/lib/analytics/capture";
+import {
+  captureError,
+  createErrorCapture,
+  detached,
+} from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import {
+  DEFAULT_MANAGED_AI_RESIDENCY,
+  type ManagedAIResidency,
+} from "@/api/lib/chat/ai-data-policy";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 const TITLE_GENERATION_TIMEOUT_MS = 10_000;
@@ -63,7 +77,7 @@ const TITLE_ADMISSION_FAILED = failureSink({
 type GenerateThreadTitleProps = {
   /** Refreshes the thread's search document once the title changed; the
    *  caller supplies it so the title's database access stays with its own. */
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   initialTitle: string;
   messages: [ChatMessage, ChatMessage]; // [userMessage, AIMessage]
   organizationId: SafeId<"organization">;
@@ -87,11 +101,12 @@ type GenerateThreadTitleProps = {
 };
 
 export const generateAdmittedThreadTitle = async ({
+  cloud,
   generateTextForTask = generateTanStackTextForTask,
   completionDeps = customerCompletionDeps,
   admissionSignal,
   modelAdmission,
-  indexThread,
+  flushSearchRepairs,
   initialTitle,
   messages,
   organizationId,
@@ -104,6 +119,8 @@ export const generateAdmittedThreadTitle = async ({
   threadWorkspaceId,
   userId,
 }: GenerateThreadTitleProps & {
+  /** Whether stella's models may write a title no computer writes. */
+  cloud: Pick<CallCloudOptions, "cloudRefusal" | "orgAIConfigStatus">;
   generateTextForTask?: typeof generateTanStackTextForTask;
   admissionSignal: AbortSignal;
   modelAdmission: ModelDispatchAdmission;
@@ -169,6 +186,8 @@ export const generateAdmittedThreadTitle = async ({
               task: "short-text",
               serviceTier: TITLE_SERVICE_TIER,
               orgAIConfig,
+              ...cloud,
+              storedChat: titleInput.sendMode,
               managedAIResidency,
               organizationId,
               admission: modelAdmission,
@@ -183,7 +202,8 @@ export const generateAdmittedThreadTitle = async ({
             },
             {
               // The focused tests' model stands in for the cloud.
-              generateText: async (cloud) => await generateTextForTask(cloud),
+              generateText: async (request) =>
+                await generateTextForTask(request),
               ...completionDeps(safeDb),
             },
           );
@@ -195,6 +215,14 @@ export const generateAdmittedThreadTitle = async ({
   });
   const outcome = Result.flatten(generated);
   if (Result.isError(outcome)) {
+    if (outcome.error instanceof ActionUnavailableError) {
+      recordSkippedSideWork({
+        reason: outcome.error,
+        threadId,
+        work: "thread-title",
+      });
+      return;
+    }
     aiAnalytics.captureError(outcome.error);
     if (
       Result.isError(generated) &&
@@ -254,22 +282,64 @@ export const generateAdmittedThreadTitle = async ({
     return;
   }
 
-  // Re-index so the new AI-generated title is searchable. Best effort:
-  // a failure is reported, never thrown. Awaited, so whoever waits for
-  // this title (the turn's follow-ups) waits for its indexing too.
+  // Acceleration only: the title committed its search mark, and the standing
+  // drain repairs whatever a lost flush leaves behind.
   if (updateResult.value) {
-    await indexThread(threadId).catch(
-      createErrorCapture(
-        handlerErrorContext("generateAdmittedThreadTitle.indexThread"),
-      ),
-    );
+    afterCommit(() => {
+      // recovered-by: search.repairProjections
+      detached(
+        async () =>
+          flushSearchRepairs([threadId]).catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "generateAdmittedThreadTitle.flushSearchRepairs",
+              ),
+            ),
+          ),
+        "generate-thread-title.flush-search-repairs",
+      );
+    });
   }
 };
 
+/**
+ * What the title's request to stella's models runs with, or why none may
+ * write it: a title no computer of the member's writes is then skipped.
+ */
+const titleModels = (
+  sideModels: ChatSideModels,
+): Pick<
+  Parameters<typeof generateAdmittedThreadTitle>[0],
+  "cloud" | "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled"
+> => {
+  if (sideModels.type === "available") {
+    const { orgAIConfigStatus, ...models } = sideModels.models;
+    return { cloud: { orgAIConfigStatus }, ...models };
+  }
+  return {
+    cloud: {
+      orgAIConfigStatus: sideModels.orgAIConfigStatus,
+      cloudRefusal: sideModels.reason,
+    },
+    managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
+    orgAIConfig: null,
+    promptCachingEnabled: false,
+  };
+};
+
+type GenerateChatThreadTitleProps = Omit<
+  GenerateThreadTitleProps,
+  "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled"
+> & {
+  /** stella's models, for a title no computer of the member's writes. */
+  sideModels: ChatSideModels;
+};
+
 // A detached title outlives the chat attempt and therefore owns a fresh lease.
-export const generateThreadTitle = async (
-  props: GenerateThreadTitleProps,
-): Promise<void> => {
+export const generateThreadTitle = async ({
+  sideModels,
+  ...props
+}: GenerateChatThreadTitleProps): Promise<void> => {
   const admitted = await startExecutionAdmission({
     mode: "concurrency-only",
     actionKind: "chat.generate-thread-title",
@@ -287,6 +357,7 @@ export const generateThreadTitle = async (
   try {
     await generateAdmittedThreadTitle({
       ...props,
+      ...titleModels(sideModels),
       admissionSignal: admitted.value.signal,
       modelAdmission: admitted.value.modelAdmission,
     });

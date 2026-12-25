@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
   approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
@@ -11,8 +12,13 @@ import {
   type ChatLocalRunTarget,
   chatLocalRunTargetSchema,
   type ChatRunTarget,
+  cloudRunTargetWithinThread,
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_MODE,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
@@ -28,10 +34,10 @@ export type StoredChatRunTarget = {
 };
 
 /** The columns of a thread that has not chosen where its turns run. */
-export const NO_STORED_CHAT_RUN_TARGET: StoredChatRunTarget = {
+export const NO_STORED_CHAT_RUN_TARGET = {
   chatLocalRunTarget: null,
   chatCloudApprovals: null,
-};
+} as const satisfies StoredChatRunTarget;
 
 /**
  * The thread columns' values for a run target: the local target as the
@@ -78,12 +84,77 @@ export const chatRunTargetOf = ({
     : CHAT_CLOUD_RUN_TARGET;
 };
 
+/** What a send says about where its turn runs. */
+type SendPlacement = {
+  consult?: ChatConsultRequest | undefined;
+  runMode?: ChatRunMode | undefined;
+  runTarget?: ChatRunTarget | undefined;
+};
+
+type ThreadPlacementBasis = "thread" | "cloud-within-thread";
+
+const threadPlacementTarget = (
+  basis: ThreadPlacementBasis,
+  thread: ChatRunTarget,
+): ChatRunTarget =>
+  basis === "thread" ? thread : cloudRunTargetWithinThread(thread);
+
+/**
+ * Where `turnRunTarget` placed a turn. Only that rule builds one: a turn the
+ * server starts carries it, so none starts at its thread's level without the
+ * organization's ceiling, and acceptance under the thread lock can verify it
+ * against the thread's current target when the send took its place from the
+ * thread.
+ */
+class TurnPlacement {
+  readonly #target: ChatRunTarget;
+  readonly #basis: ThreadPlacementBasis | null;
+
+  constructor(target: ChatRunTarget, basis: ThreadPlacementBasis | null) {
+    this.#target = target;
+    this.#basis = basis;
+  }
+
+  get runTarget(): ChatRunTarget {
+    return this.#target;
+  }
+
+  /**
+   * Whether a turn prepared for this placement still matches a thread now
+   * running at `thread`. A turn that named its own target is unaffected; one
+   * that took its place from the thread must still land in the same place and
+   * no wider than the thread's current approval level.
+   */
+  matchesThread(thread: ChatRunTarget): boolean {
+    if (this.#basis === null) {
+      return true;
+    }
+    const current = threadPlacementTarget(this.#basis, thread);
+    if (!isApprovalModeWithin(this.#target.approvals, current.approvals)) {
+      return false;
+    }
+    if (this.#target.kind === "local") {
+      return (
+        current.kind === "local" &&
+        this.#target.harness === current.harness &&
+        this.#target.model === current.model &&
+        this.#target.folder?.desktopId === current.folder?.desktopId &&
+        this.#target.folder?.linkId === current.folder?.linkId &&
+        this.#target.reasoningEffort === current.reasoningEffort
+      );
+    }
+    return current.kind === "cloud";
+  }
+}
+export type { TurnPlacement };
+
 /**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a queued
  * message, a script) gets the thread's computer rather than stella's models.
- * A send that asks for the agent sandbox has named where it runs, which is
- * never the thread's computer.
+ * A consult names its own participants and a send that asks for the agent
+ * sandbox its place, neither of which is the thread's computer: both run on
+ * stella's models, never above the thread's level.
  *
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
@@ -91,47 +162,44 @@ export const chatRunTargetOf = ({
  * above the ceiling is refused (`resolveChatLocalRun`).
  */
 export const turnRunTarget = async <E>({
-  agentSandboxRequested,
+  serverStarted,
   readApprovalCeiling,
-  requested,
+  send: { consult, runMode, runTarget },
   thread,
 }: {
-  agentSandboxRequested: boolean;
+  /** A turn the server starts itself, placed by this rule before the send. */
+  serverStarted?: { readonly placement: TurnPlacement } | undefined;
   /** Read only for a level some organizations do not allow. */
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
-  requested: ChatRunTarget | undefined;
+  send: SendPlacement;
   /** The thread's stored target; cloud for a thread the send creates. */
   thread: ChatRunTarget;
-}): Promise<Result<ChatRunTarget, E>> => {
-  if (requested !== undefined) {
-    return Result.ok(requested);
+}): Promise<Result<TurnPlacement, E>> => {
+  if (serverStarted !== undefined) {
+    return Result.ok(serverStarted.placement);
   }
-  if (agentSandboxRequested) {
-    return Result.ok(CHAT_CLOUD_RUN_TARGET);
+  if (runTarget !== undefined) {
+    return Result.ok(new TurnPlacement(runTarget, null));
   }
-  if (isApprovalModeWithin(thread.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(thread);
+  const basis: ThreadPlacementBasis =
+    consult === undefined && runMode !== CHAT_RUN_MODE.agent
+      ? "thread"
+      : "cloud-within-thread";
+  const runsOn = threadPlacementTarget(basis, thread);
+  if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
+    return Result.ok(new TurnPlacement(runsOn, basis));
   }
-  return (await readApprovalCeiling()).map((ceiling) => ({
-    ...thread,
-    approvals: approvalModeWithin({ mode: thread.approvals, ceiling }),
-  }));
+  return (await readApprovalCeiling()).map(
+    (ceiling) =>
+      new TurnPlacement(
+        {
+          ...runsOn,
+          approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
+        },
+        basis,
+      ),
+  );
 };
-
-/** Whether two run targets send turns to the same place in the same way. */
-export const sameChatRunTarget = (
-  left: ChatRunTarget,
-  right: ChatRunTarget,
-): boolean =>
-  left.kind === "local"
-    ? right.kind === "local" &&
-      left.harness === right.harness &&
-      left.model === right.model &&
-      left.approvals === right.approvals &&
-      left.folder?.desktopId === right.folder?.desktopId &&
-      left.folder?.linkId === right.folder?.linkId &&
-      left.reasoningEffort === right.reasoningEffort
-    : right.kind === left.kind && right.approvals === left.approvals;
 
 /**
  * The context meter of a thread whose turns run on the member's computer:

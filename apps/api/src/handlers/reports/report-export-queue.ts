@@ -189,6 +189,7 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
     // The job body already persists failures onto the row; this is the last
     // resort if the process itself threw before that could run.
     if (job) {
+      // recovered-by: reportExports.reconcileQueued
       detached(
         async () =>
           markExportFailed(job.data, toExportErrorMessage(error)).catch(

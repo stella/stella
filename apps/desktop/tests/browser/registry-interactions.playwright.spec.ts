@@ -343,6 +343,7 @@ const installNativeBoundary = async (
         desktop_report_timing: () => undefined,
         desktop_report_error: () => undefined,
         clipboard_hide: () => undefined,
+        clipboard_report_painted: () => undefined,
         registry_copy: () => undefined,
         registry_open_company_format: () => undefined,
         registry_get_state: async () => {

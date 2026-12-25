@@ -11,7 +11,10 @@ import {
   test,
 } from "bun:test";
 
-import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import {
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
+  CHAT_MESSAGE_EDIT_ERROR_CODE,
+} from "@stll/api-contract";
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -19,9 +22,11 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
+import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import translations from "@/i18n/langs/en.json";
 
-// Editing a sent message on the thread page, through the page's own wiring:
+// Editing a sent message, or the answers of a question's card, on the thread
+// page, through the page's own wiring:
 // the session hook, the runtime registry, the chat runtime and the edit form,
 // over a fake server where the network is. Each refusal the server can send,
 // and a lost connection, must leave the form open on the user's draft over
@@ -46,13 +51,17 @@ globalThis.fetch = Object.assign(
 const testing = await import("@testing-library/react");
 const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
-const { __resetChatRequestStateForTests } =
-  await import("@/features/chat/chat-runtime-registry");
+const {
+  __resetChatRequestStateForTests,
+  currentChatRuntime,
+  showReadChatMessages,
+} = await import("@/features/chat/chat-runtime-registry");
 const { toSafeId } = await import("@/lib/safe-id");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
-const { invalidateChatThread } = await import("@/features/chat/queries");
+const { invalidateChatThread, nextChatThreadTick } =
+  await import("@/features/chat/queries");
 const { CHAT_SEND_KEPT, CHAT_SEND_SENT, useChatEditor } =
   await import("@/components/chat-editor-provider");
 const { composerText } = await import("@/components/chat-editor-source");
@@ -78,6 +87,7 @@ afterAll(async () => {
 });
 
 afterEach(() => {
+  mock.restore();
   testing.cleanup();
   routeRequest = undefined;
   __resetChatRequestStateForTests();
@@ -101,6 +111,8 @@ type StoredFile = {
 };
 
 type StoredMessage = {
+  /** The stored answer to the question the message asks. */
+  answered?: string | undefined;
   files?: readonly StoredFile[] | undefined;
   id: string;
   role: "assistant" | "user";
@@ -122,11 +134,39 @@ const STORED: readonly StoredMessage[] = [
   ...turnOf(SECOND, "Second question"),
 ];
 
+/** The parts of a question's card the member answered with `answer`. */
+const answeredCard = (answer: string) => {
+  const question = "Which side?";
+  const input = {
+    questions: [{ question, reason: "It decides the draft." }],
+  };
+  const output = { answers: [{ answer, question }] };
+  const id = "call-side";
+  return [
+    {
+      arguments: JSON.stringify(input),
+      id,
+      input,
+      name: "ask-user",
+      output,
+      state: "complete",
+      type: "tool-call",
+    },
+    {
+      content: JSON.stringify(output),
+      state: "complete",
+      toolCallId: id,
+      type: "tool-result",
+    },
+  ];
+};
+
 const serialize = (messages: readonly StoredMessage[]) =>
-  messages.map(({ files = [], id, role, text }, index) => ({
+  messages.map(({ answered, files = [], id, role, text }, index) => ({
     createdAt: new Date(Date.UTC(2026, 9, 1, 12, 0, index)).toISOString(),
     id,
     parts: [
+      ...(answered === undefined ? [] : answeredCard(answered)),
       { content: text, type: "text" },
       ...files.map((file) => ({
         metadata: { filename: file.filename },
@@ -465,6 +505,219 @@ describe("an edit the server does not accept", () => {
     expect(editField(page)?.textContent).toBe("Second question again");
     expect(server.unexpected).toEqual([]);
   });
+});
+
+describe("a new answer to a question that is not sent", () => {
+  const ASKED = {
+    answered: "Buyer",
+    id: SECOND,
+    role: "assistant",
+    text: "Here is the draft.",
+  } as const satisfies StoredMessage;
+  const STORED_QUESTION: readonly StoredMessage[] = [
+    { id: FIRST, role: "user", text: "Draft the NDA" },
+    ASKED,
+  ];
+  const UNSENT = [
+    {
+      answer: { type: "accepted" },
+      ended: "as the chat moved on before its turn came",
+      movesOn: "before-the-send",
+      notice: translations.chat.askUser.rerunRefusedHistoryChanged,
+    },
+    {
+      answer: {
+        code: CHAT_ANSWER_AGAIN_ERROR_CODE.historyChanged,
+        status: 409,
+        type: "refused",
+      },
+      ended: "refused, as the chat changed",
+      movesOn: "never",
+      notice: translations.chat.askUser.rerunRefusedHistoryChanged,
+    },
+    {
+      answer: { code: "validation_failed", status: 422, type: "refused" },
+      ended: "refused, as the request was",
+      movesOn: "never",
+      notice: translations.errors.api.validation,
+    },
+    {
+      answer: { type: "connection-lost" },
+      ended: "as the connection was lost",
+      movesOn: "never",
+      notice: translations.chat.sendErrorConnectionFailed,
+    },
+  ] as const satisfies readonly {
+    answer: SendAnswer;
+    ended: string;
+    movesOn: "before-the-send" | "never";
+    notice: string;
+  }[];
+
+  test.each(UNSENT)(
+    "$ended: says so, keeps the new words, and the stored answer stands",
+    async ({ answer, movesOn, notice }) => {
+      const told = spyOn(stellaToast, "add").mockReturnValue("notice");
+      const server = createServer({ answer, initial: STORED_QUESTION });
+      const page = await openPage(server);
+      const card = testing.within(page.view.container);
+      const copy = translations.chat.askUser;
+      const field = () => card.getByPlaceholderText(copy.placeholder);
+      testing.fireEvent.click(
+        await card.findByRole("button", { name: copy.edit }),
+      );
+      testing.fireEvent.change(field(), { target: { value: "Seller" } });
+      testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));
+      if (movesOn === "before-the-send") {
+        const chat = currentChatRuntime(page.session().activitySession);
+        showReadChatMessages(
+          chat,
+          [
+            ...chat.getSnapshot().messages,
+            {
+              id: THIRD,
+              parts: [{ content: "Draft the lease", type: "text" }],
+              role: "user",
+            },
+          ],
+          nextChatThreadTick(),
+        );
+      }
+
+      await testing.waitFor(() => {
+        expect(told).toHaveBeenCalledWith(
+          expect.objectContaining({ title: notice }),
+        );
+      });
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(field()).toHaveProperty("value", "Seller");
+      expect(server.posted.length > 0).toBe(movesOn === "never");
+
+      testing.fireEvent.click(
+        card.getByRole("button", { name: translations.common.cancel }),
+      );
+      await testing.waitFor(() => {
+        expect(card.getByText(ASKED.answered)).toBeDefined();
+      });
+      expect(
+        page.view.container.querySelectorAll(".text-success"),
+      ).toHaveLength(1);
+      expect(card.getByRole("button", { name: copy.edit })).toBeDefined();
+      expect(server.unexpected).toEqual([]);
+    },
+  );
+});
+
+describe("a chat that moves on while the send gate is asked", () => {
+  type Shown = PersistedChatMessage[];
+  const CAME: { came: string; withIt: (messages: Shown) => Shown }[] = [
+    {
+      came: "another message",
+      withIt: (messages) => [
+        ...messages,
+        {
+          id: THIRD,
+          parts: [{ content: "Draft the lease", type: "text" }],
+          role: "user",
+        },
+      ],
+    },
+    {
+      came: "an accepted edit of the last answer",
+      withIt: (messages) =>
+        messages.map((message, index) =>
+          index === messages.length - 1
+            ? { ...message, edited: true, revision: 1 }
+            : message,
+        ),
+    },
+    {
+      came: "a turn that goes on in the last answer",
+      withIt: (messages) =>
+        messages.map((message, index) =>
+          index === messages.length - 1
+            ? {
+                ...message,
+                parts: [
+                  ...message.parts,
+                  {
+                    arguments: "",
+                    id: "call-search",
+                    name: "mcp__salvia__search_decisions",
+                    state: "input-streaming",
+                    type: "tool-call",
+                  },
+                ],
+              }
+            : message,
+        ),
+    },
+  ];
+  /** Shown right after the click: the gate has not answered yet. */
+  const moveOn = (page: Page, withIt: (messages: Shown) => Shown) => {
+    const chat = currentChatRuntime(page.session().activitySession);
+    const movedOn = withIt(chat.getSnapshot().messages);
+    showReadChatMessages(chat, movedOn, nextChatThreadTick());
+    return movedOn.map(({ id }) => id);
+  };
+  const shownIds = (page: Page) => shownMessages(page).map(({ id }) => id);
+
+  test.each(CAME)(
+    "$came keeps an edit from being sent, and its form keeps the draft",
+    async ({ withIt }) => {
+      const server = createServer({ answer: { type: "accepted" } });
+      const page = await openPage(server);
+      await editSecondQuestion(page);
+
+      sendEdit(page);
+      const movedOn = moveOn(page, withIt);
+
+      expect(await editNotice(page)).toBe(
+        translations.chat.editMessageRefusedHistoryChanged,
+      );
+      expect(server.posted).toEqual([]);
+      expect(shownIds(page)).toEqual(movedOn);
+      expect(editField(page)?.textContent).toBe("Second question again");
+    },
+  );
+
+  test.each(CAME)(
+    "$came keeps a changed answer from being sent, and its card keeps the words",
+    async ({ withIt }) => {
+      const told = spyOn(stellaToast, "add").mockReturnValue("notice");
+      const server = createServer({
+        answer: { type: "accepted" },
+        initial: [
+          { id: FIRST, role: "user", text: "Draft the NDA" },
+          { answered: "Buyer", id: SECOND, role: "assistant", text: "Done." },
+        ],
+      });
+      const page = await openPage(server);
+      const card = testing.within(page.view.container);
+      const copy = translations.chat.askUser;
+      const field = () => card.getByPlaceholderText(copy.placeholder);
+      testing.fireEvent.click(
+        await card.findByRole("button", { name: copy.edit }),
+      );
+      testing.fireEvent.change(field(), { target: { value: "Seller" } });
+
+      testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));
+      const movedOn = moveOn(page, withIt);
+
+      await testing.waitFor(() => {
+        expect(told).toHaveBeenCalledWith(
+          expect.objectContaining({ title: copy.rerunRefusedHistoryChanged }),
+        );
+      });
+      expect(server.posted).toEqual([]);
+      expect(shownIds(page)).toEqual(movedOn);
+      expect(field()).toHaveProperty("value", "Seller");
+      // Words left in an open card go into the composer with the page.
+      testing.fireEvent.click(
+        card.getByRole("button", { name: translations.common.cancel }),
+      );
+    },
+  );
 });
 
 describe("an edit whose message the server no longer holds", () => {

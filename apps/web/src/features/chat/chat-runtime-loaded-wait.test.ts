@@ -4,6 +4,8 @@ import * as v from "valibot";
 
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -14,6 +16,7 @@ import {
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { setChatConsult } from "@/features/chat/chat-consult-store";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -22,7 +25,9 @@ import {
 import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
 import {
   buildWireSnapshot,
+  commandRefusal,
   UNREAD_APPROVAL_CEILING,
+  UNREADABLE_REFUSALS,
 } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -277,16 +282,17 @@ type Targets = {
 /** A page on a turn that waits on both cards, and what it posts. */
 const openTwoCards = async (
   restored: boolean,
-  respond: () => Response,
+  respond: (init: RequestInit | undefined) => Response,
   {
     earlier = [],
-    targets,
+    targets = {},
   }: {
     earlier?: PersistedChatMessage[];
     targets?: Targets;
   } = {},
 ) => {
   const posted: string[] = [];
+  const commandIds: (string | null)[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       await Promise.resolve();
@@ -299,18 +305,24 @@ const openTwoCards = async (
         });
       }
       posted.push(typeof init?.body === "string" ? init.body : "");
-      return respond();
+      commandIds.push(new Headers(init?.headers).get(CHAT_COMMAND_ID_HEADER));
+      return respond(init);
     },
     { preconnect: previousFetch.preconnect },
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: { getRunTarget: () => targets?.picked },
+    context: { getRunTarget: () => targets.picked },
     approvalCeiling: {
-      read: () => targets?.ceiling,
+      read: () => targets.ceiling,
       subscribe: () => () => undefined,
     },
-    storedRunTarget: targets?.stored,
+    threadRunTarget: {
+      read: () => targets.stored ?? CHAT_CLOUD_RUN_TARGET,
+      keep: (target) => {
+        targets.stored = target;
+      },
+    },
     initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
@@ -348,7 +360,7 @@ const openTwoCards = async (
       ?.parts.flatMap((part) =>
         part.type === "tool-call" ? [part.state] : [],
       );
-  return { answer, cardStates, posted, runtime, unsubscribe };
+  return { answer, cardStates, commandIds, posted, runtime, unsubscribe };
 };
 
 const finishedRun = () =>
@@ -442,19 +454,76 @@ test.each(TWO_CARDS_PAGES)(
   },
 );
 
+const refuseAnswers = (init: RequestInit | undefined) =>
+  commandRefusal(
+    init,
+    {
+      code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+      message: "Chat continuation does not match its awaited interaction",
+    },
+    400,
+  );
+
+test.each(TWO_CARDS_PAGES)(
+  "a refused message ends the first card's answer as unsent (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
+      restored,
+      refuseAnswers,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      await settle();
+      expect(first.heard).toEqual([]);
+
+      const sent = sendThreadChatMessage(runtime, {
+        content: "Something else",
+        id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
+      });
+      await Promise.allSettled([sent]);
+      await settle();
+      // Restored questions close as the message goes out.
+      expect(first.heard).toEqual([restored ? "closed" : "not_sent"]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).not.toContain("Buyer words");
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
 test.each(TWO_CARDS_PAGES)(
   "a refused request gives both cards their answers back (restored: $restored)",
   async ({ restored }) => {
     const { answer, cardStates, unsubscribe } = await openTwoCards(
       restored,
-      () =>
-        Response.json(
-          {
-            code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-            message: "Chat continuation does not match its awaited interaction",
-          },
-          { status: 400 },
-        ),
+      refuseAnswers,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      await settle();
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(
+  TWO_CARDS_PAGES.flatMap(({ restored }) =>
+    UNREADABLE_REFUSALS.map(({ body, name }) => ({ body, name, restored })),
+  ),
+)(
+  "a request refused for $name the page cannot read gives both cards their answers back (restored: $restored)",
+  async ({ body, restored }) => {
+    const { answer, cardStates, unsubscribe } = await openTwoCards(
+      restored,
+      () => Response.json(body, { status: 422 }),
     );
     try {
       const first = answer(FIRST_CALL_ID, "Buyer words");
@@ -489,6 +558,51 @@ test.each(TWO_CARDS_PAGES)(
       ]);
       await settle();
       expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(
+  TWO_CARDS_PAGES.flatMap(({ restored }) =>
+    [401, 429, 503].map((status) => ({ restored, status })),
+  ),
+)(
+  "answers whose repeat is refused with $status before the server looked may have arrived, and the same again are the same command (restored: $restored)",
+  async ({ restored, status }) => {
+    const { answer, cardStates, commandIds, unsubscribe } = await openTwoCards(
+      restored,
+      () => {
+        switch (commandIds.length) {
+          case 1:
+            throw new TypeError("Failed to fetch");
+          case 2:
+          case 3:
+            return Response.json({ message: "Refused" }, { status });
+          default:
+            return finishedRun();
+        }
+      },
+    );
+    const answerBoth = async (words: string) => {
+      const told = await Promise.all([
+        answer(FIRST_CALL_ID, words).delivery,
+        answer(NEXT_CALL_ID, "Seller words").delivery,
+      ]);
+      await settle();
+      return told;
+    };
+    try {
+      expect(await answerBoth("Buyer words")).toEqual(["unknown", "unknown"]);
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+      // Other words are another command.
+      expect(await answerBoth("Tenant words")).toEqual(["unknown", "unknown"]);
+      expect(await answerBoth("Buyer words")).toEqual(["sent", "sent"]);
+      const [first, repeat, other, again] = commandIds;
+      expect(new Set([first, repeat, again]).size).toBe(1);
+      expect(other).not.toBe(first);
+      expect(commandIds).not.toContain(null);
     } finally {
       unsubscribe();
     }
@@ -680,6 +794,99 @@ test.each(SINCE_FULL_AUTO)(
   },
 );
 
+const CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: LOCAL_TARGET.model },
+  ],
+};
+
+/** Sends a consult with a computer picked, and shows the card its turn asks. */
+const consultWithComputerPicked = async (
+  { runtime }: Awaited<ReturnType<typeof openTwoCards>>,
+  targets: Targets,
+) => {
+  const id = toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2");
+  targets.picked = LOCAL_TARGET;
+  setChatConsult({ scope: "global", threadId: THREAD_ID }, CONSULT);
+  await sendThreadChatMessage(runtime, { content: "Something else", id });
+  showLocalChatMessages(runtime, () => [
+    { ...question, id },
+    { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
+  ]);
+};
+
+test.each([
+  { kind: "cloud", stored: "plan", runs: "plan" },
+  { kind: "cloud", stored: "ask", runs: "ask" },
+  { kind: "cloud", stored: "auto", runs: "ask" },
+  { kind: "cloud", stored: "full_auto", runs: "ask" },
+  { kind: "local", stored: "plan", runs: "plan" },
+  { kind: "local", stored: "ask", runs: "ask" },
+  { kind: "local", stored: "auto", runs: "ask" },
+  { kind: "local", stored: "full_auto", runs: "ask" },
+] as const)(
+  "a consult sent with a computer picked runs at $runs on a thread stored at $stored ($kind)",
+  async ({ kind, runs, stored }) => {
+    const targets: Targets = {
+      stored:
+        kind === "cloud"
+          ? { kind, approvals: stored }
+          : { ...LOCAL_TARGET, approvals: stored },
+      ceiling: "full_auto",
+    };
+    const page = await openTwoCards(false, finishedRun, { targets });
+    try {
+      await consultWithComputerPicked(page, targets);
+      expect(page.runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(runs);
+      expect(await page.answer(FIRST_CALL_ID, "Buyer words").delivery).toBe(
+        "sent",
+      );
+      expect(runTargetsOf(page.posted.slice(1))).toEqual([
+        { kind: "cloud", approvals: runs },
+      ]);
+    } finally {
+      page.unsubscribe();
+    }
+  },
+);
+
+/** The server's answer to a send, by what the page learns of it. */
+const SEND_OUTCOMES = {
+  accepted: finishedRun,
+  refused: () =>
+    Response.json({ message: "The chat could not be sent" }, { status: 422 }),
+} as const satisfies Record<string, () => Response>;
+
+test.each([
+  { stored: "auto", sentAt: "plan", outcome: "accepted", runs: "plan" },
+  { stored: "plan", sentAt: "auto", outcome: "accepted", runs: "ask" },
+  { stored: "auto", sentAt: "plan", outcome: "refused", runs: "ask" },
+  { stored: "plan", sentAt: "auto", outcome: "refused", runs: "plan" },
+] as const)(
+  "a consult runs at $runs on a page opened at $stored after its send at $sentAt was $outcome",
+  async ({ outcome, runs, sentAt, stored }) => {
+    const targets: Targets = {
+      picked: { kind: "cloud", approvals: sentAt },
+      stored: { kind: "cloud", approvals: stored },
+      ceiling: "full_auto",
+    };
+    let respond: () => Response = SEND_OUTCOMES[outcome];
+    const page = await openTwoCards(false, () => respond(), { targets });
+    try {
+      await sendThreadChatMessage(page.runtime, {
+        content: "Draft it for the buyer",
+        id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e3"),
+      });
+      respond = finishedRun;
+      await consultWithComputerPicked(page, targets);
+      expect(page.runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(runs);
+    } finally {
+      page.unsubscribe();
+    }
+  },
+);
+
 test("a level raised since does not raise the turn, nor one an answer lowered", async () => {
   const { answer, posted, show, targets, unsubscribe } = await answerOwnTurn(
     AUTO_CLOUD,
@@ -713,15 +920,16 @@ test.each(TWO_CARDS_PAGES)(
     };
     const { answer, cardStates, posted, unsubscribe } = await openTwoCards(
       restored,
-      () =>
+      (init) =>
         posted.length > 1
           ? finishedRun()
-          : Response.json(
+          : commandRefusal(
+              init,
               {
                 code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
                 message: "Above the organization's limit",
               },
-              { status: 403 },
+              403,
             ),
       { targets },
     );

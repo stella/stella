@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -13,6 +14,7 @@ import {
   unwrapApiResponse,
 } from "@/lib/errors/api";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { visitCursorPages } from "@/lib/infinite-query";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import {
   chatSkillAvailabilityKey,
@@ -30,7 +32,6 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 // ── Key factory ─────────────────────────────────────
 
 const SKILLS_PAGE_SIZE = 100;
-const PLAYBOOKS_PAGE_SIZE = 50;
 const TEMPLATES_PAGE_SIZE = 50;
 
 type SkillsPageKey = {
@@ -303,6 +304,11 @@ export const knowledgeKeys = {
   },
   clauses: {
     all: (organizationId: string) => ["clauses", organizationId],
+    /** Every clause, read page after page. */
+    whole: (organizationId: string) => [
+      ...knowledgeKeys.clauses.all(organizationId),
+      "whole",
+    ],
     list: (
       organizationId: string,
       { categoryId, search, limit }: ClausesListKey,
@@ -822,6 +828,41 @@ export const clausesOptions = (
     },
   );
 
+const CLAUSE_READ_PAGE_LIMIT = 200;
+
+/** Every clause of the organization, for a picker that searches in the browser. */
+export const allClausesOptions = (organizationId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.clauses.whole(organizationId),
+      queryFn: async ({ signal }) => {
+        const readPage = async (cursor: string | undefined) =>
+          unwrapApiResponse(
+            await api.clauses.get({
+              query: {
+                limit: CLAUSE_READ_PAGE_LIMIT,
+                ...(cursor !== undefined && { cursor }),
+              },
+              fetch: { signal },
+            }),
+          );
+        const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+        await visitCursorPages({
+          getPage: readPage,
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return { items };
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CLAUSE],
+      scope: { type: "organization", organizationId },
+    },
+  );
+
 /** How many clauses one page of the clauses page's list holds. */
 const CLAUSE_LIST_PAGE_LIMIT = 50;
 
@@ -898,25 +939,41 @@ export const clauseDetailOptions = (organizationId: string, clauseId: string) =>
 // ── Playbook queries ────────────────────────────────
 
 // The org playbook cap equals the API's max page size, so one request returns
-// every playbook; pickers that launch a playbook (review facet, files-table run
-// menu) need them all selectable rather than the first default page.
-export const PLAYBOOK_PICKER_LIMIT = 100;
+// every playbook unless a deployment serves smaller pages.
+const PLAYBOOKS_LIMIT = 100;
 const RECENT_PLAYBOOKS_LIMIT = 4;
 
-export const playbooksOptions = (
-  organizationId: string,
-  limit: number = PLAYBOOKS_PAGE_SIZE,
-) =>
-  queryOptions({
-    queryKey: knowledgeKeys.playbooks.list(organizationId, { limit }),
-    queryFn: async ({ signal }) => {
-      const response = await api.playbooks.get({
-        query: { limit },
-        fetch: { signal },
-      });
+const readPlaybooksPage = async (signal: AbortSignal, cursor?: string) =>
+  unwrapApiResponse(
+    await api.playbooks.get({
+      query: {
+        limit: PLAYBOOKS_LIMIT,
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+      fetch: { signal },
+    }),
+  );
 
-      return unwrapApiResponse(response);
-    },
+type PlaybookItems = Awaited<ReturnType<typeof readPlaybooksPage>>["items"];
+
+const readPlaybooks = async (
+  signal: AbortSignal,
+  cursor?: string,
+): Promise<PlaybookItems> => {
+  const { items, nextCursor } = await readPlaybooksPage(signal, cursor);
+  return nextCursor === null
+    ? items
+    : [...items, ...(await readPlaybooks(signal, nextCursor))];
+};
+
+export const playbooksOptions = (organizationId: string) =>
+  queryOptions({
+    queryKey: knowledgeKeys.playbooks.list(organizationId, {
+      limit: PLAYBOOKS_LIMIT,
+    }),
+    // Every playbook: the page searches them all, and the pickers that launch
+    // one (review facet, files-table run menu) offer them all.
+    queryFn: async ({ signal }) => ({ items: await readPlaybooks(signal) }),
     staleTime: STALE_TIME.FIVE.MINUTES,
   });
 
@@ -1373,10 +1430,23 @@ export const skillCommentsOptions = (
     queryOptions({
       queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
       queryFn: async ({ signal }) => {
-        const response = await api
-          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-          .comments.get({ fetch: { signal } });
-        return unwrapApiResponse(response);
+        const readPage = async (cursor: string | undefined) =>
+          unwrapApiResponse(
+            await api
+              .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+              .comments.get({
+                query: cursor === undefined ? {} : { cursor },
+                fetch: { signal },
+              }),
+          );
+        const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+        await visitCursorPages({
+          getPage: readPage,
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return { items };
       },
     }),
     {

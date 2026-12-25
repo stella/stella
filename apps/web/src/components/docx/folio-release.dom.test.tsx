@@ -214,6 +214,52 @@ test("published editor holds agent comments and saves applied operations for reo
   );
 });
 
+test("the editor still answers for its last change while it leaves the page", async () => {
+  const document = await parseDocx(
+    await createDocx(createEmptyDocument({ initialText: "Seed paragraph." })),
+  );
+  const editorRef: { current: DocxEditorRef | null } = { current: null };
+  const heldOnLeaving: boolean[] = [];
+  const attach = (editor: DocxEditorRef) => {
+    editorRef.current = editor;
+    return () => {
+      heldOnLeaving.push(editor.hasPendingChanges());
+    };
+  };
+  const page = render(
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <DocxEditor
+        accessibleName="Test document"
+        document={document}
+        ref={attach}
+        showOutline={false}
+        showToolbar={false}
+      />
+    </IntlProvider>,
+  );
+  const editor = () => editorRef.current ?? panic("Missing editor");
+  await waitFor(() => expect(editorRef.current).not.toBeNull());
+  await act(async () => {
+    editor().ensureEditorView({ focus: false });
+  });
+  const view = await waitFor(
+    () => editor().getEditorRef()?.getActiveView() ?? panic("Missing view"),
+  );
+  act(() => {
+    view.dom.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        data: "Typed. ",
+        inputType: "insertText",
+      }),
+    );
+  });
+  expect(editor().hasPendingChanges()).toBe(true);
+  page.unmount();
+  expect(heldOnLeaving.at(-1)).toBe(true);
+});
+
 test("DOCX approval stays with the initiating review across mode changes, switches and retries", async () => {
   const { QueryClient, QueryClientProvider } =
     await import("@tanstack/react-query");
@@ -549,7 +595,9 @@ test("DOCX approval stays with the initiating review across mode changes, switch
       // The visit changed, but the original editor still owns this undo.
       await acceptAndLeave();
       switchReview(entityId);
-      response.resolve(Response.json({ updated: false }));
+      response.resolve(
+        Response.json({ updated: false, reason: "session_ended" }),
+      );
       await act(async () => settleReviewSessionWrites(entityId));
       expect(liveChange("server-row").members[0].status).toBe("pending");
       expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
@@ -567,7 +615,9 @@ test("DOCX approval stays with the initiating review across mode changes, switch
         ),
       );
       const undo = jest.spyOn(editor(), "undoDocumentOperations");
-      response.resolve(Response.json({ updated: false }));
+      response.resolve(
+        Response.json({ updated: false, reason: "session_ended" }),
+      );
       await act(async () => settleReviewSessionWrites(entityId));
       expect(liveChange("server-row").members[0].status).toBe("pending");
       expect(useReviewStore.getState().sessions[otherId]).toBeUndefined();
@@ -578,7 +628,9 @@ test("DOCX approval stays with the initiating review across mode changes, switch
       );
     } finally {
       globalThis.fetch = originalFetch;
-      response.resolve(Response.json({ updated: false }));
+      response.resolve(
+        Response.json({ updated: false, reason: "session_ended" }),
+      );
     }
     await act(async () => editor().loadDocumentBuffer(bytes));
     await waitFor(() =>

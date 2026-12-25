@@ -1,23 +1,40 @@
 // The STELLA_RUN_POSTGRES_TESTS runner also executes this verification suite.
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
+import { and, eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import { legalLists, legalListVerificationRuns } from "@/api/db/schema";
+import {
+  auditLogs,
+  legalLists,
+  legalListVerificationRuns,
+  modelRunBudgets,
+} from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import statementPath from "@/api/handlers/lists/sample-case/whitfield-witness-statement.docx" with { type: "file" };
 import { HttpStatusResponse } from "@/api/http/status";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { AI_CONFIG_UNREADABLE_ERROR_CODE } from "@/api/lib/ai-config-response";
+import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
 import { readVerificationDocument } from "@/api/lib/lists/verification/document-text";
 import {
@@ -25,6 +42,7 @@ import {
   scopePassages,
 } from "@/api/lib/lists/verification/paragraph-scope";
 import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
+import * as runQueue from "@/api/lib/lists/verification/run-queue";
 import { listRunSummaries } from "@/api/lib/lists/verification/run-summary";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -35,6 +53,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -47,6 +66,7 @@ import createVerification from "./create";
 
 setDefaultTimeout(120_000);
 const state = createTestState({ file: import.meta.path, config: env });
+const clock = createTestClock();
 let testDb: TestDatabase;
 let ids: TestIds;
 state.beforeAll(async () => {
@@ -334,5 +354,166 @@ describe("a verification limited to a paragraph range", () => {
     expect(refused).toMatchObject({
       cause: { constraint: "legal_list_verification_runs_scope_check" },
     });
+  });
+});
+
+describe("a verification whose job was not queued", () => {
+  const listId = createSafeId<"legalList">();
+  const orgAIConfig = {
+    providers: [{ provider: "openai", apiKey: "test-api-key" }],
+    overrideModels: {
+      chat: { provider: "openai", modelId: "gpt-5.4-mini" },
+      fast: { provider: "openai", modelId: "gpt-5.4-mini" },
+      pdf: { provider: "openai", modelId: "gpt-5.4" },
+      reasoning: { provider: "openai", modelId: "gpt-5.4" },
+    },
+    decision: null,
+  } satisfies OrgAIConfig;
+  type RunId = SafeId<"legalListVerificationRun">;
+
+  state.beforeAll(async () => {
+    await testDb.insert(legalLists).values({
+      id: listId,
+      workspaceId: ids.wsA1,
+      name: "Queue fixture facts",
+      createdBy: ids.userA1,
+    });
+  });
+  afterEach(async () => {
+    await testDb
+      .delete(legalListVerificationRuns)
+      .where(eq(legalListVerificationRuns.entityId, ids.entityA1));
+  });
+  afterAll(async () => {
+    await testDb.delete(legalLists).where(eq(legalLists.id, listId));
+  });
+
+  const readBudget = async () => {
+    const [counted] = await testDb
+      .select({
+        activeRuns: modelRunBudgets.activeRuns,
+        startsToday: modelRunBudgets.startsToday,
+      })
+      .from(modelRunBudgets)
+      .where(
+        and(
+          eq(modelRunBudgets.organizationId, ids.orgA),
+          eq(modelRunBudgets.runKind, "list-run"),
+        ),
+      );
+    return counted ?? { activeRuns: 0, startsToday: 0 };
+  };
+
+  /** Starts a run; `meanwhile` commits before its job is refused. */
+  const startUnqueued = async (meanwhile: (runId: RunId) => Promise<void>) => {
+    state.setConfig("FEATURE_LEGAL_LISTS", true);
+    state.setConfig("API_FEATURE_ACCESS_GRANTS", {
+      "legal-lists": [{ type: "organization", organizationId: ids.orgA }],
+      "list-verification": [{ type: "organization", organizationId: ids.orgA }],
+    });
+    const runIds: RunId[] = [];
+    const enqueue = spyOn(
+      runQueue,
+      "enqueueListVerificationRun",
+    ).mockImplementation(async ({ runId }) => {
+      runIds.push(runId);
+      await meanwhile(runId);
+      throw new TypeError("The queue did not answer");
+    });
+    const request = new Request("https://example.test/lists/verifications");
+    const before = await readBudget();
+    try {
+      const result = await createVerification.handler(
+        createTestHandlerContext<
+          Parameters<typeof createVerification.handler>[0]
+        >({
+          audit: createAuditRecorder({
+            organizationId: ids.orgA,
+            workspaceId: ids.wsA1,
+            userId: ids.userA1,
+            request,
+            server: null,
+          }),
+          request,
+          scopedDb: NO_DB,
+          workspaceId: ids.wsA1,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+          orgAIConfig,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          modelAdmission: testModelAdmission(ids.orgA),
+          body: {
+            listId,
+            entityId: ids.entityA1,
+            fileFieldId: ids.fileFieldA1,
+          },
+        }),
+      );
+      expect(result).toMatchObject({
+        code: 500,
+        response: { message: "The verification could not be started." },
+      });
+    } finally {
+      enqueue.mockRestore();
+    }
+    expect(runIds).toHaveLength(1);
+    const [runId = createSafeId<"legalListVerificationRun">()] = runIds;
+    return {
+      changes: await testDb
+        .select({ metadata: auditLogs.metadata })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.resourceId, runId),
+            eq(auditLogs.action, AUDIT_ACTION.UPDATE),
+          ),
+        ),
+      budget: { before, after: await readBudget() },
+      runs: await testDb
+        .select({
+          errorCode: legalListVerificationRuns.errorCode,
+          status: legalListVerificationRuns.status,
+        })
+        .from(legalListVerificationRuns)
+        .where(eq(legalListVerificationRuns.id, runId)),
+    };
+  };
+
+  test("is stored and recorded as failed, and spends no start", async () => {
+    const { budget, changes, runs } = await startUnqueued(
+      async () => undefined,
+    );
+    expect(runs).toEqual([{ errorCode: "enqueue_failed", status: "failed" }]);
+    expect(budget.after).toEqual(budget.before);
+    expect(changes).toEqual([
+      {
+        metadata: expect.objectContaining({
+          errorCode: "enqueue_failed",
+          status: "failed",
+        }),
+      },
+    ]);
+  });
+
+  test("records no change to a run that was removed meanwhile", async () => {
+    const { changes, runs } = await startUnqueued(async (runId) => {
+      await testDb
+        .delete(legalListVerificationRuns)
+        .where(eq(legalListVerificationRuns.id, runId));
+    });
+    expect(runs).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  test("leaves a run a worker started meanwhile as it is", async () => {
+    const { changes, runs } = await startUnqueued(async (runId) => {
+      await testDb
+        .update(legalListVerificationRuns)
+        .set({ status: "running", startedAt: new Date(clock.now()) })
+        .where(eq(legalListVerificationRuns.id, runId));
+    });
+    expect(runs).toEqual([{ errorCode: null, status: "running" }]);
+    expect(changes).toEqual([]);
   });
 });

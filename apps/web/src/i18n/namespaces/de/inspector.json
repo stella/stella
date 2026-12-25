@@ -643,6 +643,19 @@
         "file": "Dateiadresse",
         "page": "Heruntergeladen von"
       },
+      "citations": {
+        "failed": "Einige Zitate konnten derzeit nicht geprüft werden.",
+        "itemStates": {
+          "ambiguous": "Unklar, welches Gesetz",
+          "notChecked": "Nicht geprüft",
+          "unresolved": "Nicht in der Bibliothek gefunden"
+        },
+        "loadMoreFailed": "Weitere Zitate konnten nicht geladen werden.",
+        "loadingMore": "Weitere Zitate werden geladen…",
+        "maximumReached": "Diese Liste ist möglicherweise unvollständig: Das Dokument enthält mehr Text oder Zitate, als stella prüfen kann.",
+        "noneFound": "In diesem Dokument wurden keine Rechtszitate gefunden.",
+        "notIndexed": "Die Zitate dieses Dokuments wurden noch nicht geprüft."
+      },
       "documentProperties": {
         "empty": "Diese Datei enthält keine eigenen Eigenschaften",
         "heading": "Dateieigenschaften",
@@ -695,6 +708,8 @@
     "review": {
       "acceptChange": "Änderung annehmen",
       "acceptFinding": "Ergebnis annehmen",
+      "acceptedInDraft": "In einem Entwurf angenommen, noch nicht abgeschlossen",
+      "acceptedInOthersDraft": "Im Entwurf einer anderen Person angenommen, noch nicht abgeschlossen",
       "addNote": "Kommentar für die Gegenpartei hinzufügen",
       "addNotePlaceholder": "Was die Gegenpartei sehen soll",
       "addNoteSubmit": "Kommentar hinzufügen",
@@ -716,6 +731,7 @@
       "checks": "Geprüft wird:",
       "commentFailed": "Kommentar konnte nicht hinzugefügt werden",
       "completePositionIssues": "Geben Sie für jede ausgewählte Position eine Prüffrage ein.",
+      "continueDraft": "Weiter bearbeiten",
       "decidedCount": "{count, number} entschieden",
       "decision": "Entscheidung",
       "decisionFailed": "Entscheidung konnte nicht gespeichert werden",

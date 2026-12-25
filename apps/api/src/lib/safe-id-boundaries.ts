@@ -173,10 +173,15 @@ export const brandValidatedLibraryWorkCursorId = (
   workId: string,
 ): SafeId<"libraryWork"> => toSafeId<"libraryWork">(workId);
 
-/** An edition id the import matcher read from the edition's own row. */
+/** An edition id read from the edition's own row, or checked to be a UUID. */
 export const brandPersistedLibraryEditionId = (
   editionId: string,
 ): SafeId<"libraryEdition"> => toSafeId<"libraryEdition">(editionId);
+
+/** A section id a tool was called with, checked to be a UUID. */
+export const brandPersistedLibrarySectionId = (
+  sectionId: string,
+): SafeId<"librarySection"> => toSafeId<"librarySection">(sectionId);
 
 export const brandPersistedDocumentReviewRunId = (
   runId: string,
@@ -324,6 +329,11 @@ export const brandValidatedCorpusIndexProjectionIntentId = (
 export const brandPersistedContactId = (contactId: string): SafeId<"contact"> =>
   toSafeId<"contact">(contactId);
 
+export const brandPersistedContactExtractionUploadId = (
+  uploadId: string,
+): SafeId<"contactExtractionUpload"> =>
+  toSafeId<"contactExtractionUpload">(uploadId);
+
 export const brandPersistedWorkspaceContactId = (
   workspaceContactId: string,
 ): SafeId<"workspaceContact"> =>
@@ -349,6 +359,10 @@ export const brandValidatedAllowedSenderCursorId = (
 export const brandPersistedAgentSkillId = (
   agentSkillId: string,
 ): SafeId<"agentSkill"> => toSafeId<"agentSkill">(agentSkillId);
+
+export const brandPersistedAgentSkillCommentId = (
+  commentId: string,
+): SafeId<"agentSkillComment"> => toSafeId<"agentSkillComment">(commentId);
 
 export const brandPersistedBillingCodeId = (
   billingCodeId: string,

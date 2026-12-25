@@ -1525,3 +1525,93 @@ export const orderedReplayOptions = <T>({
     ? { status: "resolved", entries }
     : { status: "unsafe" };
 };
+
+const MIN_REASON_LENGTH = 12;
+const PLACEHOLDER_OPENERS = new Set(["todo", "fixme", "tbd"]);
+const PLACEHOLDER_PHRASES = new Set([
+  "placeholder",
+  "placeholder reason",
+  "reason here",
+  "reason goes here",
+  "explain why",
+  "explain here",
+  "best effort",
+  "best-effort",
+  "best effort cleanup",
+  "best-effort cleanup",
+  "ignore",
+  "ignore errors",
+  "ignore failures",
+  "test",
+  "test only",
+  "cleanup",
+]);
+const TRAILING_FILLER = new Set([
+  ".",
+  "!",
+  "?",
+  ",",
+  ":",
+  ";",
+  "\u{2026}",
+  " ",
+]);
+/** Fewer different letters than this spell no word, whatever the length. */
+const MIN_DISTINCT_LETTERS = 3;
+
+/** A reason that names no cause: an opener such as "todo", or a stock phrase. */
+const isPlaceholderReason = (reason: string): boolean => {
+  const words = reason
+    .toLowerCase()
+    .split(/\s/u)
+    .filter((word) => word !== "");
+  const opener = /^[a-z]+/u.exec(words[0] ?? "")?.[0];
+  if (opener !== undefined && PLACEHOLDER_OPENERS.has(opener)) {
+    return true;
+  }
+  let phrase = words.join(" ");
+  while (TRAILING_FILLER.has(phrase.at(-1) ?? "")) {
+    phrase = phrase.slice(0, -1);
+  }
+  return PLACEHOLDER_PHRASES.has(phrase);
+};
+
+/** A reason a comment gives for an exception, rather than a word in its place. */
+export const isSpecificReason = (reason: string): boolean =>
+  reason.length >= MIN_REASON_LENGTH &&
+  !isPlaceholderReason(reason) &&
+  new Set(reason.match(/\p{L}/gu)).size >= MIN_DISTINCT_LETTERS;
+
+type CommentSource = Pick<
+  Context["sourceCode"],
+  "getAllComments" | "getLocFromIndex"
+>;
+
+/**
+ * Tells whether the comment lines directly above a line name a specific reason
+ * (`// <prefix> <reason>`), for a rule that accepts one as an exception.
+ */
+export const reasonAboveReader = (
+  sourceCode: CommentSource,
+  prefix: string,
+): ((line: number) => boolean) => {
+  const comments = new Map(
+    sourceCode
+      .getAllComments()
+      .map((comment) => [
+        sourceCode.getLocFromIndex(comment.range[0]).line,
+        comment.value.trim(),
+      ]),
+  );
+  return (line) => {
+    for (let above = line - 1; ; above -= 1) {
+      const comment = comments.get(above);
+      if (comment === undefined) {
+        return false;
+      }
+      if (comment.startsWith(prefix)) {
+        return isSpecificReason(comment.slice(prefix.length).trim());
+      }
+    }
+  };
+};

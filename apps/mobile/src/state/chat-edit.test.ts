@@ -273,7 +273,10 @@ describe("the edit's request", () => {
 
   test("says the edit's own refusal in the web's words, else a send's", () => {
     const refused = (code: string | undefined, status = 409) =>
-      new ApiRequestError({ message: "refused", status, code });
+      ({
+        error: new ApiRequestError({ message: "refused", status, code }),
+        undelivered: "not_sent",
+      }) as const;
     expect(editNoticeOf(refused("chat_edit_turn_running"), false)).toBe(
       "refused",
     );

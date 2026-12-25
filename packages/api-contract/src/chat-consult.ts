@@ -250,17 +250,32 @@ export const parseChatConsultActivityContent = (
   return parsed.success ? parsed.output : null;
 };
 
+/** A consult whose every participant answers on a member's computer. */
+export type ChatLocalConsultRequest = ChatConsultRequest & {
+  workers: ChatConsultLocalTarget[];
+  synthesizer?: ChatConsultLocalTarget | undefined;
+};
+
 /**
  * True when every consult participant (and any explicit synthesizer) targets a
  * local harness, so the turn needs no cloud model or cloud provider config.
  */
 export const isAllLocalConsultRequest = (
   consult: ChatConsultRequest | undefined,
-): boolean =>
+): consult is ChatLocalConsultRequest =>
   consult !== undefined &&
   consult.workers.length > 0 &&
   consult.workers.every((worker) => worker.kind === "local") &&
   (consult.synthesizer === undefined || consult.synthesizer.kind === "local");
+
+/**
+ * True when a harness on the member's computer, not a cloud model, writes the
+ * consult's answer: the member named one, or every participant is local.
+ */
+export const isLocallySynthesizedConsult = (
+  consult: ChatConsultRequest | undefined,
+): boolean =>
+  consult?.synthesizer?.kind === "local" || isAllLocalConsultRequest(consult);
 
 /** True when at least one consult worker or synthesizer targets a local harness. */
 export const hasLocalConsultTargets = (

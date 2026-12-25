@@ -26,6 +26,7 @@ import {
   tombstoneAnswer,
 } from "@/api/lib/legal-search/corpus-tombstone-answer";
 import { askTombstonesAhead } from "@/api/lib/legal-search/payload-deadline";
+import { logger } from "@/api/lib/observability/logger";
 
 /**
  * Reader denial for erased payloads that live inside a shared pack.
@@ -61,6 +62,7 @@ export type CorpusTombstoneReader = {
    */
   askAhead?: (
     locations: readonly string[],
+    signal?: AbortSignal,
   ) => Promise<Result<CorpusTombstoneReader, CorpusTombstoneAnswerTooOldError>>;
 };
 
@@ -364,7 +366,7 @@ const waitingTombstoneReader = ({
   };
   const isFresh = ({ denied }: PrimedAnswer): boolean =>
     heldAnswerMayBeReused(denied.askedAtMs, now(), ASK_AHEAD_MAX_AGE_MS);
-  reader.askAhead = async (locations) => {
+  reader.askAhead = async (locations, signal) => {
     const packed = packedAddresses(locations);
     if (packed.length === 0) {
       return Result.ok(waitingTombstoneReader({ read, first: held, timing }));
@@ -378,7 +380,7 @@ const waitingTombstoneReader = ({
     ];
     for (let attempt = 0; attempt < ASK_AHEAD_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
-        await sleep(ASK_AHEAD_RETRY_MS);
+        await sleep(ASK_AHEAD_RETRY_MS, signal);
       }
       const next: PrimedAnswer = {
         locations: new Set(asked),
@@ -473,13 +475,37 @@ const writeCorpusTombstonesTx = async (
       })),
     )
     .onConflictDoNothing();
-  await tx.delete(caseLawCorpusPackRefs).where(
-    and(
-      // The pack index bounds the scan while the exact address limits the deletion.
-      inArray(caseLawCorpusPackRefs.packKey, packKeys),
-      inArray(caseLawCorpusPackRefs.location, locations),
+  const removed = await tx
+    .delete(caseLawCorpusPackRefs)
+    .where(
+      and(
+        // The pack index bounds the scan while the exact address limits the deletion.
+        inArray(caseLawCorpusPackRefs.packKey, packKeys),
+        inArray(caseLawCorpusPackRefs.location, locations),
+      ),
+    )
+    .returning({
+      decisionId: caseLawCorpusPackRefs.decisionId,
+      location: caseLawCorpusPackRefs.location,
+    });
+  // An original can be named by several decisions, and a denial holds for all.
+  const owners = new Map(
+    entries.map(({ location, decisionId }) => [
+      formatCorpusLocation(location),
+      decisionId,
+    ]),
+  );
+  const others = new Set(
+    removed.flatMap(({ decisionId, location }) =>
+      decisionId === owners.get(location) ? [] : [decisionId],
     ),
   );
+  if (others.size > 0) {
+    logger.warn("case_law.denied_address_had_other_holders", {
+      "caseLaw.decisionIds": [...others],
+      "caseLaw.otherHolders": others.size,
+    });
+  }
 };
 
 type DeniedCaseLawAddresses = {

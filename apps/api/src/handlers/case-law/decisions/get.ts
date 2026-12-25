@@ -140,6 +140,7 @@ import {
   readCollectionBody,
   readCollectionPublications,
 } from "./collection-body";
+import { readDecisionCourtSentences } from "./court-sentences";
 
 const corpusReadEnabled = (): boolean => corpusStorageMode() !== "off";
 
@@ -1203,6 +1204,39 @@ const decisionIdentifierFields = (
   };
 };
 
+type ReadDecisionCitationPagesOptions = {
+  tx: CaseLawPublicReadTransaction;
+  cursors: DecisionCitationCursorState;
+  work: Parameters<typeof listOutgoingDecisionCitations>[0]["work"];
+  countries: RedistributableDecisionSubject["countries"];
+};
+
+/** The next page of each citation stream; an exhausted one reads nothing. */
+const readDecisionCitationPages = async ({
+  tx,
+  cursors,
+  work,
+  countries,
+}: ReadDecisionCitationPagesOptions) =>
+  await Promise.all([
+    cursors.from.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
+      ? emptyCitationPage()
+      : listOutgoingDecisionCitations({
+          tx,
+          cursor: citationPageCursor(cursors.from),
+          work,
+          countries,
+        }),
+    cursors.to.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
+      ? emptyCitationPage()
+      : listIncomingDecisionCitations({
+          tx,
+          cursor: citationPageCursor(cursors.to),
+          work,
+          countries,
+        }),
+  ]);
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -1257,10 +1291,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       courtWeights,
       languageAlternates,
       judges,
-      citationsFromPage,
-      citationsToPage,
+      [citationsFromPage, citationsToPage],
       caseFile,
       reviews,
+      courtLegalSentences,
     ] = await Promise.all([
       // Bounded and degraded to no badge: a slow registry read must cost the
       // decision its chip, not the reader its decision.
@@ -1272,24 +1306,21 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         countries: subject.countries,
       }),
       listDecisionJudges(tx, decisionId),
-      citationCursors.from.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
-        ? emptyCitationPage()
-        : listOutgoingDecisionCitations({
-            tx,
-            cursor: citationPageCursor(citationCursors.from),
-            work,
-            countries: subject.countries,
-          }),
-      citationCursors.to.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
-        ? emptyCitationPage()
-        : listIncomingDecisionCitations({
-            tx,
-            cursor: citationPageCursor(citationCursors.to),
-            work,
-            countries: subject.countries,
-          }),
+      readDecisionCitationPages({
+        tx,
+        cursors: citationCursors,
+        work,
+        countries: subject.countries,
+      }),
       listCaseFileDocuments({ tx, decision, cursor: caseFileCursor }),
       readOwnReviews({ tx, decisionId, countries: subject.countries }),
+      decisionTextShown(decision)
+        ? readDecisionCourtSentences({
+            tx,
+            decisionId,
+            jurisdiction: decision.country,
+          })
+        : [],
     ]);
 
     if (caseFile === false) {
@@ -1411,6 +1442,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
             metadata: shownMetadata,
           }),
         ),
+        // The court's words about the decision from a source of their own, so
+        // never among the fields its publisher states.
+        ...(courtLegalSentences.length === 0 ? {} : { courtLegalSentences }),
         createdAt: decision.createdAt,
         updatedAt: decision.updatedAt,
         source: {

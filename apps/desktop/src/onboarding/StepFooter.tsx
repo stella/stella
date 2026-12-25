@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
+import { SetupFooter } from "@stll/ui/setup-screen";
+import type { SetupAction } from "@stll/ui/setup-screen";
 import { cn } from "@stll/ui/utils";
 
 /** Where a step that sets a feature up one choice per screen is among its
@@ -13,25 +14,17 @@ export type ScreenProgress = {
   position: number;
 };
 
-/** One of the step's actions. It can only be held back with the reason: a
- *  save under way, or an answer only the person can give. */
-export type StepAction = {
-  label: string;
-  onAct: () => void;
-  waitingFor?: string | undefined;
-};
-
 type StepFooterProps = {
   /** Why Back cannot act right now, such as while the step saves. */
   backDisabledReason?: string | undefined;
   onBack?: (() => void) | undefined;
   /** What comes next: every step has exactly one, always in this place;
    *  null only while the step has nothing to go on with yet. */
-  primary: StepAction | null;
+  primary: SetupAction | null;
   /** The screens of a step with several. */
   screens?: ScreenProgress | undefined;
   /** The way around it, such as Skip. */
-  secondary?: StepAction | null | undefined;
+  secondary?: SetupAction | null | undefined;
 };
 
 /** Back, the dots of a step with several screens, and the step's own
@@ -45,46 +38,19 @@ export const StepFooter = ({
 }: StepFooterProps) => {
   const t = useTranslations("onboarding");
   return (
-    <div className="mt-auto flex items-center gap-2 pt-5">
-      {onBack ? (
-        <Button
-          className="-ms-3"
-          disabled={backDisabledReason !== undefined}
-          disabledReason={backDisabledReason}
-          onClick={onBack}
-          variant="ghost"
-        >
-          {t("back")}
-        </Button>
-      ) : null}
-      <div className="flex flex-1 items-center justify-center gap-1.5">
-        {screens === undefined ? null : <ScreenDots screens={screens} />}
-      </div>
-      {secondary ? <ActionButton action={secondary} variant="ghost" /> : null}
-      {primary === null ? null : (
-        <ActionButton action={primary} variant="default" />
-      )}
-    </div>
+    <SetupFooter
+      back={
+        onBack
+          ? { label: t("back"), onAct: onBack, waitingFor: backDisabledReason }
+          : undefined
+      }
+      primary={primary}
+      secondary={secondary}
+    >
+      {screens === undefined ? null : <ScreenDots screens={screens} />}
+    </SetupFooter>
   );
 };
-
-const ActionButton = ({
-  action: { label, onAct, waitingFor },
-  variant,
-}: {
-  action: StepAction;
-  variant: "default" | "ghost";
-}) => (
-  <Button
-    data-step-action={variant === "default" ? "primary" : "secondary"}
-    disabled={waitingFor !== undefined}
-    disabledReason={waitingFor}
-    onClick={onAct}
-    variant={variant}
-  >
-    {label}
-  </Button>
-);
 
 /** One dot per screen, the current one in full ink. */
 const ScreenDots = ({

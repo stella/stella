@@ -36,7 +36,7 @@ type HttpMethod = "delete" | "get" | "patch" | "post" | "put";
 
 /** The node of a route tree at a slash-separated path such as
  *  `v1/lists/:workspaceId/verifications/:runId`. */
-type RouteNode<
+export type RouteNode<
   Tree,
   Path extends string,
 > = Path extends `${infer Head}/${infer Rest}`

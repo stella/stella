@@ -51,6 +51,7 @@ export type AIConfigReadState =
 type UseAIConfigFormOptions = {
   readState: AIConfigReadState;
   organizationId: string;
+  userId: string;
 };
 
 type SaveAIConfigBody = Parameters<
@@ -153,6 +154,7 @@ const saveFailureFeedback = (
 export const useAIConfigForm = ({
   readState,
   organizationId,
+  userId,
 }: UseAIConfigFormOptions) => {
   const config = readState.status === "ready" ? readState.config : null;
   const t = useTranslations("organization");
@@ -221,7 +223,7 @@ export const useAIConfigForm = ({
   const showAvailability = (configured: boolean) => {
     if (config !== null) {
       queryClient.setQueryData(
-        aiAvailabilityOptions({ organizationId }).queryKey,
+        aiAvailabilityOptions({ organizationId, userId }).queryKey,
         (current) =>
           updateCachedAIAvailability({
             current,

@@ -808,13 +808,13 @@ test.each([
     cut: "at 1.2 times its first run is inconclusive",
     budgetMs: 220,
     failures: 0,
-    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap) |",
+    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap); time limits not checked (one run) |",
   },
   {
     cut: "just below 3 times its first run is inconclusive",
     budgetMs: 399,
     failures: 0,
-    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap) |",
+    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap); time limits not checked (one run) |",
   },
   {
     cut: "at 3 times its first run fails as a hang",
@@ -1107,6 +1107,79 @@ test("requires preparation", () => { expect(prepared).toBe(3); });
   });
 }, 30_000);
 
+test("a file that fails only on its second pass in one process is found with a budget for one run", async () => {
+  await withFixture(async (root) => {
+    // The shared module loads once per process, the test file once per pass.
+    write(root, "shared.ts", "export const passes: string[] = [];\n");
+    write(
+      root,
+      "fixture.test.ts",
+      `import {expect,test} from "bun:test";
+import {passes} from "./shared";
+test("starts clean", () => { expect(passes.push("pass")).toBe(1); });
+`,
+    );
+    let elapsed = 0;
+    const report = await executeGate({
+      targets: [targetFor(root)],
+      skipped: [],
+      budgetMs: 100,
+      now: () => elapsed,
+      reportFailureOutput: () => undefined,
+      run: async (options) => {
+        elapsed += 100;
+        return await runOnce({ ...options, timeoutMs: 10_000 });
+      },
+    });
+    expect(report.results).toMatchObject([
+      { runs: 1, failures: 1, failedTests: { "starts clean": 1 } },
+    ]);
+    expect(reportExitCode(report, true)).toBe(1);
+  });
+});
+
+test("the report names each file that never ran twice in one process", async () => {
+  let elapsed = 0;
+  const passed = {
+    type: "executed",
+    passed: true,
+    status: 0,
+    ranTests: true,
+    failedTests: [],
+  } as const;
+  const report = await executeGate({
+    targets: ["a.test.ts", "b.dom.test.tsx", "c.test.ts", "d.test.ts"].map(
+      (file) => targetFor("/fixture", file),
+    ),
+    skipped: [],
+    budgetMs: 10_000,
+    now: () => elapsed,
+    // The third file is still running when the budget ends.
+    run: async ({ target, timeoutMs, onDeadline }) => {
+      if (target.file !== "c.test.ts") {
+        elapsed += 1000;
+        return await Promise.resolve(passed);
+      }
+      elapsed += timeoutMs;
+      onDeadline?.();
+      return await Promise.resolve({ ...passed, passed: false, status: 124 });
+    },
+  });
+  const rows = renderReport(report).split("\n");
+  const row = (file: string) =>
+    rows.find((line) => line.startsWith(`| ${file} |`));
+  const never = "never run twice in one process";
+  expect(row("a.test.ts")).not.toContain(never);
+  expect(row("b.dom.test.tsx")).toContain(`${never} (DOM file)`);
+  expect(row("c.test.ts")).toBe(
+    `| c.test.ts | 0 | 0 | 0 | not gated (first run cut by the cost cap after 8 s); ${never} |`,
+  );
+  expect(row("d.test.ts")).toBe(
+    `| d.test.ts | 0 | 0 | 0 | not gated (cost cap); ${never} |`,
+  );
+  expect(reportExitCode(report, true)).toBe(0);
+});
+
 test("a repository script test repeats under the script runner's time limit", async () => {
   await withFixture((root) => {
     write(root, "scripts/slow.test.ts", "export {};\n");
@@ -1301,6 +1374,38 @@ test("the CLI reads a changed-file list larger than one environment variable fro
     expect(report).toMatchObject({ results: [], errors: [] });
   });
 }, 30_000);
+
+test("the report lists every changed test file when there are too many to repeat", async () => {
+  await withFixture(async (root) => {
+    const present = [...new Bun.Glob("*.test.ts").scanSync(import.meta.dir)]
+      .toSorted()
+      .slice(0, MAX_CHANGED_TEST_FILES + 1)
+      .map((file) => `scripts/${file}`);
+    const deleted = "scripts/no-such-file.test.ts";
+    const list = path.join(root, "changed-files.json");
+    await Bun.write(list, JSON.stringify([deleted, ...present]));
+    const child = Bun.spawn(
+      [process.execPath, path.join(import.meta.dir, "flake-gate.ts")],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          CHANGED_FILES_PATH: list,
+          GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
+        },
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    expect(await child.exited).toBe(0);
+    const summary = await Bun.file(path.join(root, "summary.md")).text();
+    const missed = `not gated (more than ${MAX_CHANGED_TEST_FILES} changed test files); never run twice in one process`;
+    for (const file of present) {
+      expect(summary).toContain(`| ${file} | 0 | 0 | 0 | ${missed} |`);
+    }
+    expect(summary).toContain(`| ${deleted} | 0 | 0 | 0 | deleted |`);
+  });
+});
 
 test("the CLI emits a JSON error report and report/blocking exit codes on an unreadable diff", async () => {
   // The CI step that repeats this file supplies its own changed-file list,

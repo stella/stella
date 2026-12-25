@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-model-visible-tokens",
+  "delta": 123,
+  "reason": "The read_document tool definition adds citations_cursor pagination and describes citation occurrences, offsets, resolution, reader paths, and cursor pagination."
+}

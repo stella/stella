@@ -196,6 +196,7 @@ import {
 } from "@/lib/search";
 import type { SearchAISummaryParams } from "@/lib/search";
 import {
+  forgetRecentFilesOfMatters,
   isSearchRecentsScopeCurrent,
   readRecentFiles,
   readRecentSearches,
@@ -213,6 +214,7 @@ import {
   shouldShowSearchPreview,
 } from "@/lib/search.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useMatterAccess } from "@/lib/workspaces/use-matter-access";
 import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 
 type SearchSummaryCitation = {
@@ -904,9 +906,26 @@ export const SearchDialog = ({
       read: readSearches,
       getDefaultValue: emptyRecentSearches,
     });
-  const { value: recentFiles, setValue: setRecentFiles } = useOwnerScopedState({
-    read: readFiles,
-    getDefaultValue: emptyRecentFiles,
+  const { value: storedRecentFiles, setValue: setRecentFiles } =
+    useOwnerScopedState({
+      read: readFiles,
+      getDefaultValue: emptyRecentFiles,
+    });
+  const openMatterNames = useMatterAccess({
+    caller: {
+      organizationId: searchRecentsScope.organizationId,
+      userId: searchRecentsScope.userId,
+    },
+    workspaceIds: storedRecentFiles.map(({ workspaceId }) => workspaceId),
+    onEnded: (workspaceIds) => {
+      setRecentFiles(
+        forgetRecentFilesOfMatters(workspaceIds, searchRecentsScope),
+      );
+    },
+  });
+  const recentFiles = storedRecentFiles.flatMap((file) => {
+    const workspaceName = openMatterNames.get(file.workspaceId);
+    return workspaceName === undefined ? [] : [{ ...file, workspaceName }];
   });
   const [recentPreviewFile, setRecentPreviewFile] =
     useState<RecentFileWithIdentity | null>(null);
@@ -1137,7 +1156,12 @@ export const SearchDialog = ({
     query,
   });
   const displayedRecentFile =
-    showPreview && !hasVisibleSearch ? recentPreviewFile : null;
+    showPreview &&
+    !hasVisibleSearch &&
+    recentPreviewFile !== null &&
+    openMatterNames.has(recentPreviewFile.workspaceId)
+      ? recentPreviewFile
+      : null;
 
   // Facets and total count arrive from the parallel aggregations request so
   // ranked hits paint immediately; ignore them while the query is empty or
@@ -1255,7 +1279,10 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  const { capabilities } = useActionCapabilities("ai");
+  const { ai: askCapability } = useActionCapabilities({
+    capability: "ai",
+    actionKind: "chat.send",
+  }).capabilities;
   const canSummarizeSearch = usePermissions({ chat: ["create"] });
   const showSearchSummary = canShowSearchSummary({
     canSummarizeSearch,
@@ -1264,7 +1291,7 @@ export const SearchDialog = ({
 
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const canAskAI = canSummarizeSearch && capabilities.ai.type === "available";
+  const canAskAI = canSummarizeSearch && askCapability.type === "available";
 
   const { resolvedActions, executeAction, uploadRequest, closeUpload } =
     useCommandActions(open);
@@ -1418,11 +1445,7 @@ export const SearchDialog = ({
 
   const handleSummarizeResults = () => {
     const trimmedQuery = matterSearchQuery.trim();
-    if (
-      capabilities.ai.type !== "available" ||
-      !trimmedQuery ||
-      summarizeSearchMutation.isPending
-    ) {
+    if (!trimmedQuery || summarizeSearchMutation.isPending) {
       return;
     }
 
@@ -1463,7 +1486,7 @@ export const SearchDialog = ({
     const trimmedQuery = matterSearchQuery.trim();
     const summaryData = summarizeSearchMutation.data;
     if (
-      capabilities.ai.type !== "available" ||
+      askCapability.type !== "available" ||
       !summarizeSearchMutation.isSuccess ||
       summaryData === undefined ||
       !trimmedQuery ||
@@ -1924,6 +1947,7 @@ export const SearchDialog = ({
             edge left the page (and an open sidebar) showing above it while
             its last rows ran under the browser toolbar. */}
         <CommandDialogPopup
+          aria-label={t("common.search")}
           mobileLayout={DIALOG_MOBILE_LAYOUT.fullscreen}
           className={cn(
             "flex h-full w-full max-w-none flex-col overflow-clip sm:h-[min(720px,calc(100dvh-96px))]",
@@ -2679,7 +2703,10 @@ const SearchDialogFooter = ({
           <SearchFooterHint translationKey="search.hintOpen" />
         )}
         {canAskAI && mode === "browse" && scope !== "registries" && (
-          <CapabilityAction action={{ capability: "ai" }} surface="control">
+          <CapabilityAction
+            action={{ capability: "ai", actionKind: "chat.send" }}
+            surface="control"
+          >
             {(capabilityProps) => (
               <Button
                 aria-busy={isAskingAI || undefined}

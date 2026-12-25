@@ -308,7 +308,11 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
 const { invoicePrefillOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { timeEntriesOptions } =
@@ -348,16 +352,24 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const PREFILL = {
+  grant: ownerGrant(INVOICE_PREFILL_PERMISSION),
+  workspaceId: WORKSPACE,
+};
+
 /** Keeps the composer's prefill query observed, as the open composer does. */
 const PrefillObserver = () => {
-  query.useQuery(invoicePrefillOptions(WORKSPACE));
+  query.useQuery(invoicePrefillOptions(PREFILL.grant, PREFILL));
   return null;
 };
 
 const ComposerFromPrefill = ({ pending }: { pending: number }) => {
-  const { data } = query.useSuspenseQuery(invoicePrefillOptions(WORKSPACE));
+  const { data } = query.useSuspenseQuery(
+    invoicePrefillOptions(PREFILL.grant, PREFILL),
+  );
   return (
     <InvoiceComposer
+      grant={PREFILL.grant}
       pendingApprovalCount={pending}
       prefill={data}
       workspaceId={WORKSPACE}
@@ -526,11 +538,17 @@ describe("matter approval view", () => {
         [],
       );
       client.setQueryData(
-        expensesOptions(WORKSPACE, { status: "draft" }).queryKey,
+        expensesOptions(PREFILL.grant, {
+          ...PREFILL,
+          filters: { status: "draft" },
+        }).queryKey,
         [],
       );
       client.setQueryData(
-        expensesOptions(WORKSPACE, { status: "approved" }).queryKey,
+        expensesOptions(PREFILL.grant, {
+          ...PREFILL,
+          filters: { status: "approved" },
+        }).queryKey,
         [],
       );
     });

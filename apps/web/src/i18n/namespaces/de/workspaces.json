@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
-      "openProposal": "Vorschlag öffnen",
       "openSkill": "Skill öffnen",
       "transitional": "Übergangsbestimmungen"
     },
@@ -439,6 +438,7 @@
       "sent": "Aktuelle Version in SharePoint oder OneDrive gespeichert.",
       "status": {
         "accessLost": "Das Microsoft-Konto, das dieses Dokument aktuell hält, kann die Datei nicht mehr öffnen.",
+        "checkMissed": "Bei der letzten Prüfung konnte die Datei nicht gelesen werden, das Dokument ist daher möglicherweise nicht aktuell. stella versucht es erneut.",
         "inSync": "Synchron",
         "nobody": "Wird nicht geprüft",
         "notInSharepoint": "Die aktuelle Version ist noch nicht in SharePoint oder OneDrive.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Bei einer Akte mit vielen Dateien kann das einige Minuten dauern. Sie können weiterarbeiten.",
     "emptyArchivedMatters": "Keine archivierten Akten",
     "emptyDocuments": {
-      "description": "Laden Sie Dokumente hoch, um Tabellenextraktion, Dokumentorganisation, Bearbeitung im Browser und Suche in dieser Akte zu ermöglichen.",
+      "description": "Legen Sie die Dokumente dieser Akte hier ab, um sie gemeinsam zu durchsuchen, zu vergleichen und zu prüfen.",
       "title": "Laden Sie Ihre ersten Dokumente hoch"
     },
     "emptyGroup": "Diese Gruppe enthält keine Zeilen.",
     "emptyMatters": {
-      "description": "Erstellen Sie eine Akte, um Dokumente, Kontakte, Aufgaben und Teamaktivitäten an einem Ort zu organisieren.",
+      "description": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
       "title": "Erstellen Sie Ihre erste Akte"
     },
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Platzieren Sie zuerst die Unterschrift auf der Seite.",
       "previousPage": "Vorherige Seite",
       "selection": {
-        "explainPassagePrompt": "Erkläre diese Passage aus {citation}:\n\n„{quote}“",
         "pageLocator": "S. {page}",
         "pageRangeLocator": "S. {start}–{end}"
       },

@@ -203,7 +203,7 @@ const { AuthenticatedUserProvider } =
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { memberSessionFor } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { organizationOptions } = await import("@/lib/organization/queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { ChatThreadShareDialog } = await import("./chat-thread-share-dialog");

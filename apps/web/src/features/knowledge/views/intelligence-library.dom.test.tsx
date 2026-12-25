@@ -514,12 +514,14 @@ const usageMarks = (root: ParentNode, kind: LibraryKind) =>
     if (mark === null) {
       return null;
     }
+    const line = mark.querySelector('[data-slot="sparkline"]');
+    if (line === null) {
+      return { drawn: false, name: mark.textContent };
+    }
     return {
-      name: mark
-        .querySelector('[data-slot="sparkline"]')
-        ?.getAttribute("aria-label"),
       count: mark.querySelector('[aria-hidden="true"]')?.textContent,
-      flat: mark.querySelector('[data-slot="sparkline"][data-flat]') !== null,
+      drawn: true,
+      name: line.getAttribute("aria-label"),
     };
   });
 
@@ -540,9 +542,10 @@ describe("a row's use over the last 90 days", () => {
       {
         name: "54 uses by 8 people in the last 90 days; 312 uses in all, last on 30 Nov 2026",
         count: "54",
-        flat: false,
+        drawn: true,
       },
-      { name: "Not used in the last 90 days", count: "0", flat: true },
+      // An unused item says so without a flat line and a zero.
+      { drawn: false, name: "Not used in the last 90 days" },
     ]);
   });
 

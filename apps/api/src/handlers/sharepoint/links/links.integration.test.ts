@@ -54,6 +54,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -67,7 +68,6 @@ import {
   openDesktopEditSession,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -189,7 +189,7 @@ const changeEveryWay = async (
       Parameters<typeof updateSharepointLink.handler>[0]
     >(call({ mode: SHAREPOINT_FILE_LINK_MODE.synced })),
   ),
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await syncSharepointLink.handler(
@@ -227,7 +227,7 @@ const syncLink = async (
   entityId: SafeId<"entity">,
   fetch: typeof globalThis.fetch = graph.fetch,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     fetch,
     async () =>
       await syncSharepointLink.handler(
@@ -344,6 +344,7 @@ describe("reading a document's link", () => {
         seenAt: null,
         observedAt: null,
         failureCode: null,
+        lastCheck: "read",
         syncedVersionId: versionId,
       },
     });
@@ -480,7 +481,7 @@ describe("keeping a document up to date", () => {
     expect(await storedLink(entityId)).toEqual(before);
   });
 
-  test("a new keeper's checks start with none of the former keeper's misses", async () => {
+  test("a former keeper's misses count as one for the new keeper", async () => {
     const entityId = await seedDocument();
     await updateLink(ids.userA1, entityId, {
       mode: SHAREPOINT_FILE_LINK_MODE.synced,
@@ -498,7 +499,7 @@ describe("keeping a document up to date", () => {
 
     expect(await storedLink(entityId)).toMatchObject({
       syncUserId: ids.userAdmin,
-      checkFailures: 0,
+      checkFailures: 1,
     });
   });
 
@@ -850,6 +851,270 @@ describe("pulling a document's file on request", () => {
     );
   });
 
+  /** The document kept up to date by the caller. */
+  const seedKeptDocument = async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    return entityId;
+  };
+
+  // Every way Microsoft can answer a check, and what the link says after it.
+  test.each([
+    {
+      answer: "the file as it was",
+      arrange: () => undefined,
+      result: { result: "in_sync" },
+      link: { status: "in_sync", lastCheck: "read" },
+    },
+    {
+      answer: "a newer file",
+      arrange: () => {
+        graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+      },
+      result: { result: "pulled" },
+      link: { status: "in_sync", lastCheck: "read" },
+    },
+    {
+      answer: "a newer file whose bytes it does not send",
+      arrange: () => {
+        graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+        graph.refuseContent(DRIVE_ID, ITEM_ID, { status: 500 });
+      },
+      result: { status: 502 },
+      link: { status: "remote_ahead", lastCheck: "read" },
+    },
+    {
+      answer: "a newer file no document can take",
+      arrange: () => {
+        graph.put(DRIVE_ID, ITEM_ID, {
+          ...TAGS.edited,
+          size: FILE_SIZE_LIMIT_BYTES.document + 1,
+        });
+      },
+      result: { status: 413 },
+      link: {
+        status: "pull_failed",
+        failureCode: "file_too_large",
+        lastCheck: "read",
+      },
+    },
+    {
+      answer: "no such file",
+      arrange: () => {
+        graph.setState(DRIVE_ID, ITEM_ID, "deleted");
+      },
+      result: { status: 404 },
+      link: { status: "remote_unavailable", lastCheck: "read" },
+    },
+    {
+      answer: "no access to the file",
+      arrange: () => {
+        graph.setState(DRIVE_ID, ITEM_ID, "denied");
+      },
+      result: { status: 403 },
+      link: { status: "access_lost", lastCheck: "read" },
+    },
+    {
+      answer: "a sign-in it no longer accepts",
+      arrange: () => {
+        graph.refuseAll({ status: 401 });
+      },
+      result: { status: 409 },
+      link: { status: "in_sync", lastCheck: "missed" },
+    },
+    {
+      answer: "a request to wait",
+      arrange: () => {
+        graph.refuseAll({ status: 429, retryAfter: "5" });
+      },
+      result: { status: 429 },
+      link: { status: "in_sync", lastCheck: "missed" },
+    },
+    {
+      answer: "a failure of its own",
+      arrange: () => {
+        graph.refuseAll({ status: 500 });
+      },
+      result: { status: 502 },
+      link: { status: "in_sync", lastCheck: "missed" },
+    },
+  ])(
+    "a check answered with $answer leaves the link saying so",
+    async ({ arrange, result, link }) => {
+      const entityId = await seedKeptDocument();
+      arrange();
+
+      const answer = await syncLink(entityId);
+
+      expect(
+        answer instanceof HttpStatusResponse
+          ? { status: refusalOf(answer).status }
+          : answer,
+      ).toMatchObject(result);
+      expect(await getLink(entityId)).toMatchObject({ link });
+    },
+  );
+
+  test("a member without a connection leaves the link saying its check missed", async () => {
+    const entityId = await seedKeptDocument();
+    await testDb
+      .delete(sharepointConnections)
+      .where(eq(sharepointConnections.organizationId, ids.orgA));
+
+    expect(refusalOf(await syncLink(entityId)).status).toBe(404);
+    expect(await getLink(entityId)).toMatchObject({
+      link: { status: "in_sync", lastCheck: "missed" },
+    });
+  });
+
+  test("the next check that reads the file ends the missed one", async () => {
+    const entityId = await seedKeptDocument();
+    const recordedChecks = () =>
+      events
+        .filter(
+          ({ metadata }) =>
+            metadata?.["operation"] === "sharepoint_link_last_check_changed",
+        )
+        .map(({ metadata }) => metadata?.["lastCheck"]);
+    graph.refuseAll({ status: 503 });
+    await syncLink(entityId);
+    await syncLink(entityId);
+    // The second miss says nothing new.
+    expect(recordedChecks()).toEqual(["missed"]);
+    graph.refuseAll(null);
+
+    expect(await syncLink(entityId)).toMatchObject({ result: "in_sync" });
+    expect(await getLink(entityId)).toMatchObject({
+      link: { status: "in_sync", lastCheck: "read" },
+    });
+    expect(recordedChecks()).toEqual(["missed", "read"]);
+  });
+
+  test("a pull that fails after the check read the file leaves the check as read", async () => {
+    const entityId = await seedKeptDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    graph.refuseContent(DRIVE_ID, ITEM_ID, { status: 500 });
+    await syncLink(entityId);
+    // The newer file is known now: the next check finds nothing new, and its
+    // pull ends in a refusal.
+    graph.refuseContent(DRIVE_ID, ITEM_ID, { status: 429, retryAfter: "5" });
+
+    expect(refusalOf(await syncLink(entityId)).status).toBe(429);
+    expect(await getLink(entityId)).toMatchObject({
+      link: { status: "remote_ahead", lastCheck: "read" },
+    });
+  });
+
+  test("a file moved in SharePoint takes its new address with its new tags", async () => {
+    const entityId = await seedKeptDocument();
+    graph.put(DRIVE_ID, ITEM_ID, { ...TAGS.renamed, name: "moved.txt" });
+
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "in_sync",
+      link: {
+        status: "in_sync",
+        webUrl: "https://contoso.sharepoint.com/moved.txt",
+      },
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
+  // Another check, push or member can get to the link while Microsoft answers.
+  test.each([
+    {
+      late: "refused",
+      arrange: () => {
+        graph.refuseAll({ status: 500 });
+      },
+      meanwhile: () => ({
+        generation: sql`${sharepointFileLinks.generation} + 1`,
+        checkFailures: 0,
+      }),
+      result: { status: 502 },
+      stays: () => ({ syncUserId: ids.userA1, checkFailures: 0 }),
+    },
+    {
+      late: "unchanged",
+      arrange: () => undefined,
+      meanwhile: () => ({
+        generation: sql`${sharepointFileLinks.generation} + 1`,
+        checkFailures: 1,
+      }),
+      result: { result: "superseded" },
+      stays: () => ({ syncUserId: ids.userA1, checkFailures: 1 }),
+    },
+    {
+      late: "newer",
+      arrange: () => {
+        graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+      },
+      meanwhile: () => ({ syncUserId: ids.userA2, checkFailures: 1 }),
+      result: { result: "superseded" },
+      stays: () => ({ syncUserId: ids.userA2, checkFailures: 1 }),
+    },
+  ])(
+    "a late $late answer leaves what the link says since",
+    async ({ arrange, meanwhile, result, stays }) => {
+      const entityId = await seedKeptDocument();
+      arrange();
+      let moved = false;
+      const answerLate: typeof globalThis.fetch = Object.assign(
+        async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          if (!moved) {
+            moved = true;
+            await testDb
+              .update(sharepointFileLinks)
+              .set(meanwhile())
+              .where(eq(sharepointFileLinks.entityId, entityId));
+          }
+          return await graph.fetch(input, init);
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+
+      const answer = await syncLink(entityId, answerLate);
+
+      expect(moved).toBe(true);
+      expect(
+        answer instanceof HttpStatusResponse
+          ? { status: refusalOf(answer).status }
+          : answer,
+      ).toMatchObject(result);
+      expect(await storedLink(entityId)).toMatchObject({
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        ...stays(),
+      });
+      expect(await documentVersionCount(fixture, entityId)).toBe(1);
+    },
+  );
+
+  test("a newer file that waits for an open document shows as waiting", async () => {
+    const entityId = await seedKeptDocument();
+    await openDesktopEditSession(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "deferred",
+      link: { status: "remote_ahead", lastCheck: "read" },
+    });
+  });
+
+  test("a refusal of another member's account says nothing about the keeper's link", async () => {
+    const entityId = await seedDocument();
+    await keptByDepartedMember(entityId);
+    graph.setState(DRIVE_ID, ITEM_ID, "denied");
+
+    expect(refusalOf(await syncLink(entityId)).status).toBe(403);
+    expect(await getLink(entityId)).toMatchObject({
+      link: { status: "in_sync", lastCheck: "read" },
+    });
+  });
+
   test("is refused while keeping files up to date is off", async () => {
     testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
     const entityId = await seedDocument();
@@ -944,7 +1209,7 @@ describe("importing a file to keep it up to date", () => {
     const entityId = await seedDocument();
     const before = await storedLink(entityId);
 
-    const answer = await withTestFetch(
+    const answer = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await importSharepointFiles.handler(
@@ -975,7 +1240,7 @@ describe("importing a file to keep it up to date", () => {
     testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
     graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
 
-    const answer = await withTestFetch(
+    const answer = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await importSharepointFiles.handler(

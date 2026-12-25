@@ -516,6 +516,10 @@ test("a startup callback failure reaps the child before propagating the original
 test("a missing log directory cannot prevent stopping and reaping the child", async () => {
   let pid = 0;
   const fixture = createFixture({
+    // The child's first output is what has to end this run, however late it
+    // comes: both limits lie beyond the test's own.
+    childTimeoutMs: 20_000,
+    deadlineMs: 30_000,
     onProgress: (text) => {
       pid = Number(/PID (\d+)/u.exec(text)?.at(1));
       rmSync(fixture.directory, { recursive: true, force: true });

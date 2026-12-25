@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
@@ -26,15 +27,21 @@ import { Skeleton } from "@stll/ui/skeleton";
 import {
   InvoiceComposer,
   IssuedState,
+  PrefillReadProblem,
+  useWorkBeingSaved,
 } from "@/components/billing/invoice-composer";
 import type { SavedInvoice } from "@/components/billing/invoice-composer";
-import { billableCurrencies } from "@/components/billing/invoice-composer.logic";
-import { ContactReadError } from "@/components/contact-read-error";
+import {
+  billableCurrencies,
+  heldCurrency,
+} from "@/components/billing/invoice-composer.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { detached } from "@/lib/detached";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { clientInvoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 
 type ClientInvoiceComposerProps = {
+  grant: InvoicePrefillGrant;
   clientId: string;
   clientName: string;
   open: boolean;
@@ -42,6 +49,7 @@ type ClientInvoiceComposerProps = {
 };
 
 export const ClientInvoiceComposer = ({
+  grant,
   clientId,
   clientName,
   open,
@@ -58,40 +66,88 @@ export const ClientInvoiceComposer = ({
           </SheetDescription>
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
-          {open && <ClientInvoiceSelection clientId={clientId} />}
+          {open && <ClientInvoiceSelection clientId={clientId} grant={grant} />}
         </ScrollArea>
       </SheetPopup>
     </Sheet>
   );
 };
 
-const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
+/**
+ * The currency being invoiced. One the person chose holds for every period; a
+ * default holds for the period it was offered in.
+ */
+type InvoicedCurrency =
+  | { type: "chosen"; currency: string }
+  | { type: "default"; currency: string; period: string };
+
+/**
+ * The currency to invoice. The one a composer opened in, by choice or by
+ * default, holds for as long as the client's work offers it.
+ */
+const useInvoicedCurrency = (offered: readonly string[], period: string) => {
+  const [invoiced, setInvoiced] = useState<InvoicedCurrency | null>(null);
+  const held =
+    invoiced === null ||
+    (invoiced.type === "default" && invoiced.period !== period)
+      ? null
+      : invoiced.currency;
+  return {
+    currency: heldCurrency({ held, offered, preferred: offered.at(0) }),
+    choose: (currency: string) => setInvoiced({ type: "chosen", currency }),
+    open: (currency: string) => {
+      if (currency !== held) {
+        setInvoiced({ type: "default", currency, period });
+      }
+    },
+  };
+};
+
+const OpenedInvoiceComposer = ({
+  onOpen,
+  ...props
+}: ComponentProps<typeof InvoiceComposer> & { onOpen: () => void }) => {
+  useMountEffect(onOpen);
+  return <InvoiceComposer {...props} />;
+};
+
+const ClientInvoiceSelection = ({
+  clientId,
+  grant,
+}: {
+  clientId: string;
+  grant: InvoicePrefillGrant;
+}) => {
   const t = useTranslations();
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const [periodStart, setPeriodStart] = useState<string | null>(null);
   const [periodEnd, setPeriodEnd] = useState<string | null>(null);
-  const [chosenCurrency, setChosenCurrency] = useState<string | null>(null);
   // Saving refreshes the prefill below, which may then offer other work or
   // none, so the confirmation lives above everything the prefill decides.
   const [saved, setSaved] = useState<SavedInvoice | null>(null);
   const query = useQuery(
-    clientInvoicePrefillOptions(clientId, { periodStart, periodEnd }),
+    clientInvoicePrefillOptions(grant, {
+      organizationId: activeOrganizationId,
+      userId,
+      clientId,
+      period: { periodStart, periodEnd },
+    }),
   );
-  const matters = query.data?.matters.filter(
+  const period = `${periodStart ?? ""}:${periodEnd ?? ""}`;
+  const { work, saving, release, onSaveProgress } = useWorkBeingSaved({
+    query,
+  });
+  const matters = work?.matters.filter(
     (matter) => matter.prefill.billingMode !== "flat_fee",
   );
   const hasFlatFeeMatters =
-    query.data?.matters.some(
-      (matter) => matter.prefill.billingMode === "flat_fee",
-    ) ?? false;
+    work?.matters.some((matter) => matter.prefill.billingMode === "flat_fee") ??
+    false;
   const currencies =
     matters === undefined
       ? []
       : billableCurrencies(matters.map((matter) => matter.prefill));
-  // A choice the refreshed work no longer offers falls back to the default.
-  const currency =
-    chosenCurrency !== null && currencies.includes(chosenCurrency)
-      ? chosenCurrency
-      : currencies.at(0);
+  const { currency, choose, open } = useInvoicedCurrency(currencies, period);
   // An invoice has one currency: only the matters with work in it take part.
   const currencyMatters = matters?.filter(
     (matter) =>
@@ -101,6 +157,10 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
   const first = currencyMatters?.at(0);
   const validPeriod =
     periodStart === null || periodEnd === null || periodStart <= periodEnd;
+  const readProblem =
+    query.isError || (query.isPending && query.fetchStatus !== "fetching") ? (
+      <PrefillReadProblem query={query} />
+    ) : null;
   let content: ReactNode;
   if (!validPeriod) {
     content = (
@@ -108,22 +168,15 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
         {t("billing.clientComposer.invalidPeriod")}
       </p>
     );
-  } else if (query.isPending) {
+  } else if (query.isPending && readProblem === null) {
     content = (
       <div className="flex flex-col gap-4 p-6">
         <Skeleton className="h-10 w-64" />
         <Skeleton className="h-64 w-full" />
       </div>
     );
-  } else if (query.isError) {
-    content = (
-      <ContactReadError
-        error={query.error}
-        onRetry={() =>
-          detached(query.refetch(), "client-invoice-composer.refetch")
-        }
-      />
-    );
+  } else if (work === undefined) {
+    content = readProblem;
   } else if (
     first === undefined ||
     currency === undefined ||
@@ -136,9 +189,12 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
     );
   } else {
     content = (
-      <InvoiceComposer
-        key={`${clientId}:${periodStart ?? ""}:${periodEnd ?? ""}:${currency}`}
+      <OpenedInvoiceComposer
+        grant={grant}
+        onOpen={() => open(currency)}
+        key={`${clientId}:${period}:${currency}`}
         onSaved={setSaved}
+        onSaveProgress={onSaveProgress}
         // Approvals are per matter; the client view has no single matter to
         // send an approver to, so it shows no pending-approval hint.
         pendingApprovalCount={0}
@@ -162,6 +218,7 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
   if (saved !== null) {
     return (
       <IssuedState
+        grant={grant}
         actions={
           <Button onClick={() => setSaved(null)} variant="outline">
             {t("billing.invoices.createInvoice")}
@@ -181,9 +238,16 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
             {t("billing.clientComposer.periodStart")}
           </Label>
           <DatePickerPopover
+            day="organization"
+            disabled={saving}
             id="client-invoice-period-start"
             value={periodStart}
-            onChange={setPeriodStart}
+            onChange={(day) => {
+              if (!saving && day !== periodStart) {
+                release();
+                setPeriodStart(day);
+              }
+            }}
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -191,9 +255,16 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
             {t("billing.clientComposer.periodEnd")}
           </Label>
           <DatePickerPopover
+            day="organization"
+            disabled={saving}
             id="client-invoice-period-end"
             value={periodEnd}
-            onChange={setPeriodEnd}
+            onChange={(day) => {
+              if (!saving && day !== periodEnd) {
+                release();
+                setPeriodEnd(day);
+              }
+            }}
           />
         </div>
         {currency !== undefined && currencies.length > 1 && (
@@ -202,10 +273,12 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
               {t("common.currency")}
             </Label>
             <Select
+              disabled={saving}
               onValueChange={(value) => {
                 const next = currencies.find((option) => option === value);
-                if (next !== undefined) {
-                  setChosenCurrency(next);
+                if (next !== undefined && next !== currency && !saving) {
+                  release();
+                  choose(next);
                 }
               }}
               value={currency}
@@ -229,6 +302,8 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
           {t("billing.clientComposer.flatFeeNote")}
         </p>
       )}
+      {/* A refresh that failed leaves the invoice being prepared in place. */}
+      {work !== undefined && readProblem}
       {content}
     </div>
   );

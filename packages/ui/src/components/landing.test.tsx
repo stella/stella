@@ -46,6 +46,13 @@ describe("landing layout in one column", () => {
     );
   });
 
+  // One or two columns wider than the box above them left a hole beside it.
+  test("keeps to the box's width until a third column needs more", () => {
+    const columns = classesOf(markup, COLUMNS_PATTERN);
+    expect(columns).toContain("max-w-2xl");
+    expect(columns).toContain("has-[&gt;:nth-child(3)]:max-w-none");
+  });
+
   test("bounds a column's rows only side by side", () => {
     // The section's second child, after its heading, is the rows' scroll area.
     const rows = classesOf(

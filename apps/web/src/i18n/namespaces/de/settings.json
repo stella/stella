@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Aktivitätsprotokoll exportieren",
     "auditArchiveRequestNew": "Aktivitätsprotokoll erneut exportieren",
     "auditArchiveWorking": "Archiv des Aktivitätsprotokolls wird vorbereitet…",
-    "billingProfiles": "Abrechnungsprofile",
     "deleteDescription": "Diese Organisation und ihre Daten werden dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.",
     "deleteOrganization": "Organisation löschen",
     "deleteRefusedSubscription": "Diese Organisation hat ein Abonnement, das sich verlängert. Kündigen Sie es zuerst unter Tarif und Nutzung und löschen Sie dann die Organisation.",
@@ -39,6 +38,7 @@
     "organizationId": "Organisations-ID",
     "organizationLeft": "Sie haben die Organisation verlassen.",
     "planAndUsage": "Tarif und Nutzung",
+    "timeAndBilling": "Zeit und Abrechnung",
     "toolsDescription": "Aktivieren oder deaktivieren Sie integrierte Werkzeuge für alle in dieser Organisation."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Verwenden Sie den Azure OpenAI- oder Azure Foundry-Endpunkt /openai/v1. stella speichert den normalisierten Endpunkt.",
       "googleApiNotEnabled": "Aktivieren Sie die Generative Language API im Google-Cloud-Projekt, zu dem dieser Schlüssel gehört, und versuchen Sie es erneut.",
       "googleKeyRestricted": "Prüfen Sie die API-, IP-Adress- und Referrer-Einschränkungen dieses Schlüssels in Google Cloud. Lassen Sie die benötigte API und Anfragen Ihres Servers zu und versuchen Sie es erneut.",
-      "keepSavedKey": "Gespeicherten Schlüssel behalten",
       "keyFormatHint": "Dieser Schlüssel hat ein ungewöhnliches Format für {provider}. Speichern Sie ihn, um ihn beim Anbieter zu prüfen.",
       "keyNeed": {
         "builtIn": "Optional. Ohne eigenen Schlüssel nutzt die KI in dieser Organisation von stella bereitgestellte Modelle.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Wählen Sie für jede KI-Kategorie einen Anbieter und ein angebotenes multimodales Modell.",
       "modelsPanel": "Modi",
       "newApiKey": "Neuer API-Schlüssel",
-      "newApiKeyDescription": "Er ersetzt den gespeicherten Schlüssel beim Speichern.",
       "noModelResults": "Keine passenden angebotenen Modelle",
       "noProviders": "Noch keine Anbieter-Schlüssel hinzugefügt.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Provider entfernen",
       "removeProviderConfirm": "{provider} und die gespeicherten Zugangsdaten entfernen?",
       "replaceKey": "Schlüssel ersetzen",
-      "requireProvider": "Mindestens ein Anbieter muss konfiguriert bleiben.",
       "resolveErrorsBeforeSaving": "Beheben Sie vor dem Speichern die markierten Fehler in den Einstellungen.",
       "roleUnavailable": "{provider} unterstützt diese Rolle nicht.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "{clientName} wurde getrennt",
       "integrationsDescription": "Externe Dienste, die die KI für Sie nutzen kann, etwa Ihre Dokumentenablage.",
       "integrationsEmpty": "Fügen Sie Ihren ersten Dienst hinzu",
+      "integrationsOverLimit": "Es sind zu viele Dienste verbunden. Die KI nutzt nur die Werkzeuge der ersten {max}; trennen Sie einen Dienst, den Sie nicht benötigen, um Platz für einen anderen zu schaffen.",
       "integrationsTitle": "Verbundene Dienste",
       "mcpAnonymizedLabel": "Anonymisierter Endpunkt",
       "mcpAnonymizedShortNote": "Dieselben Tools, personenbezogene Daten maskiert.",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "unbekanntes Element",
       "auditResourceKinds": {
         "agent_skill": "Agenten-Skill",
-        "agent_skill_comment": "Fähigkeitskommentar",
+        "agent_skill_comment": "Fähigkeitsnotiz",
         "agent_skill_proposal": "Fähigkeitsvorschlag",
         "ai_memory": "KI-Gedächtnis",
         "announcement": "Ankündigung",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Legen Sie Zeitrundung, Bearbeitungsfristen und Monatssperren fest.",
-        "editWindow": "Bearbeitungsfrist (Tage)",
-        "editWindowHelp": "Bei null sind Änderungen nur am Tag der geleisteten Arbeit erlaubt.",
+        "editWindow": "Tage, an denen ein Eintrag noch geändert werden kann",
+        "editWindowHelp": "Gezählt ab dem Tag der Arbeit. Bei 0 nur an diesem Tag selbst.",
         "invalidEditWindow": "Geben Sie eine ganze Anzahl von Tagen ein, mindestens null.",
         "invalidLockedMonth": "Wählen Sie einen abgeschlossenen Monat.",
         "invalidMinimumUnit": "Wählen Sie eine Zeiteinheit, die 60 Minuten ohne Rest teilt.",
-        "lockedThrough": "Gesperrt bis einschließlich",
-        "lockedThroughHelp": "Einträge in diesem und früheren Monaten können nicht bearbeitet werden.",
-        "minimumUnit": "Kleinste Zeiteinheit",
-        "minimumUnitHelp": "Zeit wird in Vielfachen dieser Minutenzahl abgerechnet.",
-        "narrativeRequired": "Beschreibungstext erforderlich",
-        "title": "Regeln zur Zeiterfassung"
+        "lockedThrough": "Alle Monate abschließen bis einschließlich",
+        "lockedThroughHelp": "In einem abgeschlossenen Monat kann niemand mehr erfasste Zeiten ändern.",
+        "minimumUnit": "Zeit aufrunden auf",
+        "minimumUnitHelp": "Jeder Eintrag wird in Schritten dieser Länge abgerechnet.",
+        "narrativeRequired": "Beschreibung verlangen",
+        "narrativeRequiredHelp": "Ein Eintrag lässt sich erst speichern, wenn die geleistete Arbeit beschrieben ist.",
+        "title": "Zeiterfassung"
       },
       "timeZone": {
         "description": "Gesperrte Monate, Rechnungsdaten und fällige Arbeit richten sich nach dem Kalendertag in dieser Zeitzone. Solange keine gewählt ist, gilt die primäre Jurisdiktion: Europe/Prague für Tschechien und die Slowakei, sonst UTC.",

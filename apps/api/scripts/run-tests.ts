@@ -1,5 +1,6 @@
 import { panic, TaggedError } from "better-result";
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -25,6 +26,7 @@ import {
   planApiTestBatches,
   TEST_ROOTS,
 } from "./api-test-plan";
+import { mergeJunitReports, takeReportPath } from "./junit-batch-report";
 import {
   BATCH_MEMORY,
   batchMemoryVerdict,
@@ -38,14 +40,15 @@ import {
   type TestBatchKind,
   testRssArtifact,
   type TestRssMeasurement,
+  testRssTableMeasuredAt,
 } from "./test-batch-plan";
 import {
   acquireCurrentSnapshot,
   exitAfterSnapshotFailure,
   SnapshotBuildError,
   snapshotCacheDir,
-  snapshotDigest,
   snapshotKey,
+  snapshotMatchesDigest,
 } from "./test-db-snapshot-cache";
 import {
   API_TEST_FILES_ENCODED_ENV,
@@ -83,6 +86,7 @@ const preloadPath = path.join(apiRoot, API_TEST_PRELOADS.environment);
 const rssMode = parseRssMeasurementArguments(Bun.argv.slice(2));
 const runnerArguments = rssMode.arguments;
 const measurements: TestRssMeasurement[] = [];
+const batchReports: { source: string; xml: string }[] = [];
 const propertyOnly = runnerArguments.includes(PROPERTY_FLAG);
 const forwardedArguments = runnerArguments.filter(
   (argument) => argument !== PROPERTY_FLAG,
@@ -113,7 +117,7 @@ if (shard !== null) {
 // One annotation per run: the first shard speaks for all of them.
 if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
   const staleTable = staleTestRssTableAnnotation(
-    measuredTestRssTable().measuredAt,
+    testRssTableMeasuredAt(measuredTestRssTable()),
     new Date(),
   );
   if (staleTable !== undefined) {
@@ -156,7 +160,9 @@ if (strayTestPaths.length > 0) {
 
 // A positional pattern narrows each batch rather than joining it; see
 // scripts/test-path-filters.ts for why appending would defeat the batcher.
-const { bunArguments, patterns } = partitionRunnerArguments(forwardedArguments);
+const { reportPath: requestedReport, rest: runnerFlags } =
+  takeReportPath(forwardedArguments);
+const { bunArguments, patterns } = partitionRunnerArguments(runnerFlags);
 const selectedTestPaths = selectTestPaths(testPaths, patterns);
 // Every batch runs its files in full, so its JUnit report shows whether each
 // chat mutation matrix entry of those files still names a test that runs.
@@ -273,10 +279,7 @@ const buildPrivateSnapshot = async (): Promise<string> => {
 };
 
 const validateSnapshot = async (snapshotPath: string): Promise<boolean> => {
-  const digestPath = snapshotPath.replace(/\.tar$/u, ".sha256");
-  if (
-    readFileSync(digestPath, "utf-8") !== (await snapshotDigest(snapshotPath))
-  ) {
+  if (!(await snapshotMatchesDigest(snapshotPath))) {
     return false;
   }
   const { exitCode } = await processSupervisor.run({
@@ -569,6 +572,16 @@ const runTests = async ({
     log.err(`No subprocess peak RSS reported for ${testFiles.join(", ")}`);
     return 1;
   }
+  if (
+    requestedReport !== undefined &&
+    junitPath !== undefined &&
+    existsSync(junitPath)
+  ) {
+    batchReports.push({
+      source: junitPath,
+      xml: readFileSync(junitPath, "utf-8"),
+    });
+  }
   if (exitCode === 0 && junitPath !== undefined) {
     const matrixFailure = verifyMatrixScenarios({
       junitPath,
@@ -658,12 +671,19 @@ if (rssMode.mode === "measure-rss") {
       baselineMb,
       environment: rssMode.environment,
       source: rssMode.source,
+      commit: rssMode.commit,
       shard: shard ?? { index: 1, count: 1 },
-      plannedFiles: testPaths.length,
+      plannedFiles: testPaths,
     }),
   );
   print(
     `Wrote ${measurements.length} per-file peak RSS measurements to ${rssMode.outputPath}`,
+  );
+}
+if (requestedReport !== undefined) {
+  writeFileSync(
+    path.resolve(apiRoot, requestedReport),
+    mergeJunitReports(batchReports),
   );
 }
 processSupervisor.dispose();

@@ -66,7 +66,10 @@ test("confirmed capability and role observations survive failed background refre
   });
   clients.push(client);
   const organizationId = "cached-capability-org";
-  const aiKey = aiAvailabilityOptions({ organizationId }).queryKey;
+  const aiKey = aiAvailabilityOptions({
+    organizationId,
+    userId: "cached-user",
+  }).queryKey;
   client.setQueryData(aiKey, {
     available: true,
     unavailableReason: null,
@@ -74,6 +77,8 @@ test("confirmed capability and role observations survive failed background refre
     deferredServiceTierAvailable: false,
     instanceProvisioned: false,
     mockAnswers: false,
+    computer: { status: "none" },
+    computerActionKinds: [],
     orgConfigured: true,
   });
   client.setQueryData(roleOptions.queryKey, "admin");
@@ -88,7 +93,10 @@ test("confirmed capability and role observations survive failed background refre
     });
   }
   const Probe = () => {
-    const capabilities = useActionCapabilities("ai");
+    const capabilities = useActionCapabilities({
+      capability: "ai",
+      actionKind: "versions.summarize",
+    });
     return (
       <span>
         {capabilities.role}:{capabilities.capabilities.ai.type}
@@ -233,7 +241,10 @@ test("an unavailable flex control keeps its layout and remains explanatory", asy
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ActionCapabilitiesProvider value={value}>
           <div className="flex" data-testid="flex-parent">
-            <CapabilityAction action={{ capability: "ai" }} surface="control">
+            <CapabilityAction
+              action={{ capability: "ai", actionKind: "versions.summarize" }}
+              surface="control"
+            >
               {(capabilityProps) => (
                 <Button
                   render={

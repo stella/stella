@@ -23,7 +23,7 @@ import { Temporal } from "@stll/time";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { envBase } from "@/api/env-base";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -31,6 +31,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -43,6 +44,7 @@ import type {
 } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   type CorpusQueryToken,
@@ -182,6 +184,7 @@ type ProposeLegalAlternativesOptions = {
   country: PublicCaseLawCountry;
   managedAIResidency: ManagedAIResidency;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   organizationId: SafeId<"organization">;
   promptCachingEnabled: boolean;
   query: string;
@@ -196,12 +199,13 @@ type ProposeLegalAlternativesOptions = {
     | undefined;
 };
 
-const proposeLegalAlternativesWithExecution = async ({
+export const proposeLegalAlternatives = async ({
   abortSignal,
   admission,
   country,
   managedAIResidency,
   orgAIConfig,
+  orgAIConfigStatus,
   organizationId,
   promptCachingEnabled,
   query,
@@ -209,10 +213,12 @@ const proposeLegalAlternativesWithExecution = async ({
   safeDb,
   userId,
   completionDeps = customerCompletionDeps,
-}: ProposeLegalAlternativesOptions): Promise<{
-  answer: ExpansionAnswer;
-  ranOn: AIRanOn | null;
-}> => {
+}: ProposeLegalAlternativesOptions): Promise<
+  Result<
+    { answer: ExpansionAnswer; ranOn: AIRanOn | null },
+    ActionUnavailableError
+  >
+> => {
   const corpusLanguage = corpusMorphologyLanguage(country);
   const analytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
@@ -241,6 +247,8 @@ const proposeLegalAlternativesWithExecution = async ({
           task: "search-expand",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           tenantWorkspaceIds: [],
@@ -268,13 +276,18 @@ const proposeLegalAlternativesWithExecution = async ({
       ),
     catch: (error: unknown) => error,
   });
-  // A timeout or a failed call degrades to the search as typed, and is
-  // reported.
   if (generated.isErr()) {
+    // Nothing could run it for the member, which asking again soon does not
+    // change: the caller is told, and searches as typed.
+    if (generated.error instanceof ActionUnavailableError) {
+      return Result.err(generated.error);
+    }
+    // A timeout or a failed call degrades to the search as typed, and is
+    // reported.
     analytics.captureError(generated.error);
-    return { answer: DEGRADED, ranOn: null };
+    return Result.ok({ answer: DEGRADED, ranOn: null });
   }
-  return {
+  return Result.ok({
     answer: settledAnswer(
       normalizeLegalAlternatives(generated.value.object.alternatives, {
         functionWords: functionWordsFor(corpusLanguage),
@@ -282,13 +295,8 @@ const proposeLegalAlternativesWithExecution = async ({
       }),
     ),
     ranOn: ranOnOf(generated.value.execution),
-  };
+  });
 };
-
-export const proposeLegalAlternatives = async (
-  options: ProposeLegalAlternativesOptions,
-): Promise<ExpansionAnswer> =>
-  (await proposeLegalAlternativesWithExecution(options)).answer;
 
 const config = {
   effect: "write",
@@ -299,10 +307,10 @@ const config = {
     "the terms the jurisdiction's statutes and courts use for an everyday " +
     "word, in the corpus language. The answer is passed to the case-law " +
     "search as `alternatives`, which ORs them beside each word. Empty when " +
-    "the organization has no AI available, the query is an identifier, the " +
-    "deployment searches without the corpus index, or the model does not " +
-    "answer in time (`outcome: degraded`, worth asking again). Consumes AI " +
-    "usage.",
+    "the query is an identifier, the deployment searches without the corpus " +
+    "index, or the model does not answer in time (`outcome: degraded`, worth " +
+    "asking again). Refused when no model may answer the member, whose " +
+    "search then runs as typed. Consumes AI usage.",
   // The grant AI chat carries: one AI spend, withheld from roles that may
   // not start a chat.
   permissions: { chat: ["create"] },
@@ -351,10 +359,7 @@ export const createExpandCaseLawSearch = ({
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.ok(NO_ALTERNATIVES);
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const countryRead = readPublicLawCountry(body.country, {
         domain: "caseLaw",
@@ -423,12 +428,13 @@ export const createExpandCaseLawSearch = ({
         }
       }
 
-      const { answer, ranOn } = await proposeLegalAlternativesWithExecution({
+      const proposed = await proposeLegalAlternatives({
         abortSignal: request.signal,
         admission: configuredModelAdmission({ modelAdmission }),
         country,
         managedAIResidency,
         orgAIConfig,
+        orgAIConfigStatus,
         organizationId,
         promptCachingEnabled,
         query: body.query,
@@ -437,6 +443,7 @@ export const createExpandCaseLawSearch = ({
         userId: user.id,
         completionDeps,
       });
+      const { answer, ranOn } = yield* proposed;
       // A degraded answer is not cached, so the next search asks again.
       if (useCache && answer.outcome !== "degraded") {
         cacheExpansion(cacheKey, answer.alternatives);

@@ -101,6 +101,10 @@ export { MicIcon as DictateIcon } from "lucide-react-native";
 // turns the other way under RTL.
 export { CornerDownRightIcon as FollowUpIcon } from "lucide-react-native";
 
+// Finding a word in the table on screen: a lens over lines of text, so it
+// never reads as a second copy of the search box above the table.
+export { TextSearchIcon as FindInTableIcon } from "lucide-react-native";
+
 // Opening a document's pages to reorder, rotate, crop or delete them: a stack
 // of pages with no pen, so it never reads as signing the document.
 export { FileStackIcon as EditPagesIcon } from "lucide-react-native";
@@ -214,7 +218,6 @@ export {
   CommandIcon,
   CompassIcon,
   CopyPlusIcon,
-  CornerDownLeftIcon,
   CpuIcon,
   CropIcon,
   DatabaseIcon,
@@ -373,7 +376,6 @@ export {
   TabletIcon,
   TagIcon,
   TagsIcon,
-  TerminalIcon,
   TextIcon,
   TextQuoteIcon,
   ToggleLeftIcon,

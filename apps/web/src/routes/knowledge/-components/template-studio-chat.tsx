@@ -80,6 +80,11 @@ import type {
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import {
+  CHAT_PINNED_TO_CLOUD,
+  useChatKeyPrompt,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import {
   projectCanonicalChatUIMessages,
@@ -94,7 +99,6 @@ import type {
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { isPageEscape } from "@/components/page-escape";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
 import { THREAD_MESSAGE } from "@/features/chat/chat-question-reply";
@@ -129,7 +133,10 @@ import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
 import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
-import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import {
+  useTemplateStudio,
+  useTemplateStudioState,
+} from "@/routes/knowledge/-components/template-studio-store";
 import {
   buildReplacementSuggestions,
   extractFieldMarkerPath,
@@ -339,7 +346,8 @@ const TemplateStudioChatInner = ({
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
   const showToolCallDetails = false;
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const studio = useTemplateStudio();
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
 
   // ---- editor readiness gate ------------------------------------------------
   // Folio's PM view exists almost immediately, but there is a window
@@ -461,11 +469,11 @@ const TemplateStudioChatInner = ({
   // The page queues bilingual-mirror proposals through the store; this
   // surface places them because it is the Studio's only suggestion
   // decoration writer (a second writer would clobber the decorations).
-  const clearMirrorRequests = useTemplateStudioStore(
+  const clearMirrorRequests = useTemplateStudioState(
     (s) => s.clearMirrorRequests,
   );
   const placeMirrorRequests = useLatestCallback((view: EditorView) => {
-    const { pendingMirrorRequests } = useTemplateStudioStore.getState();
+    const { pendingMirrorRequests } = studio.getState();
     if (pendingMirrorRequests.length === 0) {
       return;
     }
@@ -492,7 +500,7 @@ const TemplateStudioChatInner = ({
   // its place in the queue until the view is there.
   useExternalSyncEffect(() => {
     let active = true;
-    if (useTemplateStudioStore.getState().pendingMirrorRequests.length > 0) {
+    if (studio.getState().pendingMirrorRequests.length > 0) {
       detached(
         awaitView().then((view) => {
           if (active && view) {
@@ -503,7 +511,7 @@ const TemplateStudioChatInner = ({
         "template-studio-chat.place-queued-mirrors",
       );
     }
-    const unsubscribe = useTemplateStudioStore.subscribe((state, previous) => {
+    const unsubscribe = studio.subscribe((state, previous) => {
       if (
         state.pendingMirrorRequests === previous.pendingMirrorRequests ||
         state.pendingMirrorRequests.length === 0
@@ -519,7 +527,7 @@ const TemplateStudioChatInner = ({
       active = false;
       unsubscribe();
     };
-  }, [awaitView, editorView, getView, placeMirrorRequests]);
+  }, [awaitView, editorView, getView, placeMirrorRequests, studio]);
 
   // Push suggestion decorations into the live editor. This surface is
   // the only decoration writer in the Studio, so empty pushes (after
@@ -568,7 +576,7 @@ const TemplateStudioChatInner = ({
     if (!meta) {
       return;
     }
-    const exists = useTemplateStudioStore
+    const exists = studio
       .getState()
       .fields.some((field) => field.path === meta.path);
     // A reused path means the field is already configured; don't
@@ -770,6 +778,8 @@ const TemplateStudioChatInner = ({
     studioTurns.set(chat, turn);
     turnRef.current = turn;
   }, [chat]);
+  // Its turns drive the template open in this page.
+  const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
 
   const {
     activitySession,
@@ -822,13 +832,10 @@ const TemplateStudioChatInner = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
   });
-  const { ensureAIAvailable, openIfAIUnavailable } = useAIKeyGate();
-
-  useExternalSyncEffect(() => {
-    openIfAIUnavailable();
-  }, [openIfAIUnavailable]);
+  useChatKeyPrompt(sendGate);
 
   // Dispatch a scoped preset send queued by the rotate flow: this
   // instance mounts already bound to the fresh thread, so the send
@@ -845,7 +852,7 @@ const TemplateStudioChatInner = ({
     }
     presetSendDispatchedRef.current = true;
     onPendingPresetSendHandled();
-    const available = await ensureAIAvailable();
+    const available = await sendGate.ensureAvailable();
     if (!available) {
       return;
     }
@@ -1333,7 +1340,7 @@ const TemplateStudioChatInner = ({
     prompt: string;
     files: ChatInputDraft["files"];
   }): Promise<ChatSendOutcome> {
-    // ensureAIAvailable is a real round-trip; a concurrent "new chat"
+    // The gate's check is a real round-trip; a concurrent "new chat"
     // rotation can swap the active thread while it is in flight. This
     // instance (keyed by chatThreadId) still targets its own thread,
     // so bail if the active thread moved rather than deliver the send
@@ -1343,7 +1350,7 @@ const TemplateStudioChatInner = ({
     // what the message was written for.
     const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
     const sent = await Result.tryPromise(async () => {
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       const currentThreadId = queryClient.getQueryData(
@@ -1556,11 +1563,11 @@ const TemplateStudioChatInner = ({
             stop();
           }}
           onSubmit={handlePromptSubmit}
+          sendGate={sendGate}
           pendingCount={pendingCount}
           presetScopeChooser={{
             appliesTo: (preset) => preset.id === SUGGEST_FIELDS_PRESET_ID,
-            shouldAskForScope: () =>
-              useTemplateStudioStore.getState().ui.hasSelection,
+            shouldAskForScope: () => studio.getState().ui.hasSelection,
             question: t("templates.studio.aiScopeQuestion"),
             selectionLabel: t("templates.studio.aiScopeSelection"),
             documentLabel: t("templates.studio.aiScopeDocument"),

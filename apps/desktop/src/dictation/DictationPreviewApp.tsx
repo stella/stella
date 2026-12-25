@@ -18,22 +18,15 @@ import {
 import { DictationBubble } from "./DictationBubble";
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
+import { isShownStage, STAGE_LABELS } from "./preview-stages";
+import type { ShownStage } from "./preview-stages";
 
 /** Mirrors `CHANGED_EVENT` in `dictation_preview.rs`; payload-free. */
 const PREVIEW_CHANGED_EVENT = "dictation-preview-changed";
 /** Mirrors `LEVEL_EVENT` in `dictation_preview.rs`; scalar dBFS only. */
 const PREVIEW_LEVEL_EVENT = "dictation-preview-level";
 
-/** Mirrors `Stage` in `dictation_preview.rs`, each shown stage with the
- *  line that names it. */
-const STAGE_LABELS = {
-  cleaningUp: "transcribe.cleaned.running",
-  finishing: "dictation.preview.finishing",
-  listening: "dictation.preview.listening",
-  locked: "dictation.preview.locked",
-} as const;
-
-type PreviewStage = "hidden" | keyof typeof STAGE_LABELS;
+type PreviewStage = "hidden" | ShownStage;
 type PreviewAnchor = "top" | "bottom";
 
 /** Mirrors `CancelPrompt` in `dictation_preview.rs`. */
@@ -74,7 +67,7 @@ const HIDDEN: PreviewSnapshot = {
 };
 
 const isPreviewStage = (value: unknown): value is PreviewStage =>
-  value === "hidden" || Object.keys(STAGE_LABELS).includes(String(value));
+  value === "hidden" || isShownStage(value);
 
 const isCancelPrompt = (value: unknown): value is CancelPrompt =>
   Object.keys(CANCEL_PROMPTS).includes(String(value));

@@ -37,7 +37,7 @@ export const WeekStripDay = ({
 }) => (
   <span
     className={cn(
-      "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-center select-none",
+      "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-md py-1.5 text-center whitespace-nowrap select-none sm:px-1",
       selected
         ? "bg-muted text-foreground"
         : "text-muted-foreground group-hover/plain:bg-muted/60",

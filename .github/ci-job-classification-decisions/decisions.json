@@ -19,6 +19,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/api-test-memory.yml/measure-outdated": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/api-test-memory.yml/refresh": {
     "kind": "priority",
     "qualifier": "Publishes the refreshed API test memory profile as a signed-commit pull request."
@@ -287,6 +291,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/core-journeys.yml/local-runs": {
+    "kind": "ordinary",
+    "qualifier": "Calls the browser suite for chats on the member's computer with read-only repository, package and artifact tokens; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/core-journeys.yml/verdict": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -371,6 +379,10 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
+  "candidate:.github/workflows/desktop-journey.yml/windows": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/disarm-auto-merge.yml/disarm": {
     "kind": "priority",
     "qualifier": "Disarms auto-merge on pull requests; holds contents write."
@@ -401,7 +413,7 @@
   },
   "candidate:.github/workflows/local-run-e2e.yml/local-runs": {
     "kind": "ordinary",
-    "qualifier": "Runs the browser suite for chats on the member's computer on pull requests and main with read-only repository and package tokens; no registry secret, publication or deployment."
+    "qualifier": "Runs the browser suite for chats on the member's computer on pull requests, on main and in the nightly core journeys with read-only repository and package tokens; no registry secret, publication or deployment."
   },
   "candidate:.github/workflows/main-heavy.yml/status": {
     "kind": "support",

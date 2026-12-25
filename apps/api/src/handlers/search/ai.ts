@@ -37,7 +37,6 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import {
   createTanStackAIAnalyticsCallbacks,
   type TanStackAIAnalyticsCallbacks,
@@ -68,8 +67,12 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { searchFilterFields } from "@/api/lib/search/filter-schema";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { searchGlobalHits } from "@/api/lib/search/index-global";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   buildSearchTsQuery,
   validateStellaSearchQuery,
@@ -369,6 +372,7 @@ type GenerateRefinedSearchQueryOptions = {
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   resolvedCompletionDeps: ReturnType<SearchCompletionDeps>;
 };
@@ -409,6 +413,7 @@ const generateRefinedSearchQuery = async ({
   organizationId,
   admission,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   resolvedCompletionDeps,
 }: GenerateRefinedSearchQueryOptions) =>
@@ -421,6 +426,8 @@ const generateRefinedSearchQuery = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           admission,
@@ -453,6 +460,7 @@ export const refineSearchQuery = async ({
   organizationId,
   admission,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   safeDb,
@@ -495,6 +503,7 @@ export const refineSearchQuery = async ({
       organizationId,
       admission,
       orgAIConfig,
+      orgAIConfigStatus,
       managedAIResidency,
       analytics: aiAnalytics,
       caching: resolveCaching({
@@ -576,6 +585,7 @@ export const summarizeSearchResults = async ({
   accessibleWorkspaceIds,
   grantedScopes,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   safeDb,
@@ -642,6 +652,8 @@ export const summarizeSearchResults = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
           managedAIResidency,
           organizationId,
           admission,
@@ -769,13 +781,13 @@ export const createSearchSummaryChatThread = async ({
   safeDb,
   scopedDb,
   search = searchGlobalHits,
-  upsertSearchDocument = upsertChatThreadSearchDocument,
+  flushSearchRepairs = flushChatThreadSearchRepairs,
   userId,
   recordAuditEvent,
 }: SearchSummaryChatContext & {
   body: SearchSummaryChatBody;
   search?: typeof searchGlobalHits;
-  upsertSearchDocument?: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs?: typeof flushChatThreadSearchRepairs;
 }) => {
   const resolved = await resolveSelectedWorkspaceIds({
     scopedDb,
@@ -903,6 +915,7 @@ export const createSearchSummaryChatThread = async ({
         createdAt: new Date(now.getTime() + 1),
       },
     ]);
+    await enqueueChatThreadSearchRepairs(tx, [threadId]);
 
     await recordAuditEvent(tx, [
       {
@@ -944,19 +957,13 @@ export const createSearchSummaryChatThread = async ({
     );
   }
 
-  // Index the freshly seeded summary thread so it is findable in
-  // global search. Fire-and-forget: indexing must not fail the create.
-  detached(
-    async () =>
-      upsertSearchDocument(threadId).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "createSearchSummaryChatThread.upsertSearchDocument",
-          ),
-        ),
-      ),
-    "search-summary.index-thread",
-  );
+  flushSearchRepairsAfterCommit({
+    flush: flushSearchRepairs,
+    ids: [threadId],
+    context: handlerErrorContext(
+      "createSearchSummaryChatThread.flushSearchRepairs",
+    ),
+  });
 
   return { threadId };
 };

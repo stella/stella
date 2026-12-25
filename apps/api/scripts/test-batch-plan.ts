@@ -51,6 +51,9 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // Split from the file above; alone its 64 generated histories peaked at
   // 1190 MB on macOS.
   "src/lib/legal-search/corpus-index-projection-restore-guard.db.test.ts",
+  // Split from corpus-index-projection-superseded-copy, which alone peaked at
+  // 2585 MB on Linux; its 64 generated histories grow PGlite's memory too.
+  "src/lib/legal-search/corpus-index-projection-superseded-restore-guard.db.test.ts",
   // Auth captures deployment config (public, auth and web addresses, rate
   // limits) once when it is built; this file sets the https public address,
   // so it owns its process.
@@ -131,18 +134,22 @@ export type TestRssEnvironment = {
   runnerImage: string;
 };
 export type TestRssSource = { runId: string; job: string };
+export type TestRssRun = {
+  /** The commit whose test files the run measured. */
+  commit: string;
+  /** When the run finished measuring, as an ISO 8601 instant. */
+  measuredAt: string;
+};
 export type TestRssFile = {
   peakMb: number;
   baselineMb: number;
   source: TestRssSource;
 };
 export type TestRssTable = {
+  /** The latest run's; rows of an earlier run may come from an older image. */
   environment: TestRssEnvironment;
-  /**
-   * When the run behind its oldest rows finished measuring, as an ISO 8601
-   * instant: a refresh that keeps a previous row keeps the previous time.
-   */
-  measuredAt: string;
+  /** Every run behind a row, by the run id in the row's source. */
+  runs: Readonly<Record<string, TestRssRun>>;
   baselineMb: number;
   files: Readonly<Record<string, TestRssFile>>;
 };
@@ -182,6 +189,11 @@ export const readTestRssSource = (value: unknown): TestRssSource => {
     job: rssString(raw["job"], "job"),
   };
 };
+const TEST_RSS_COMMIT = /^[0-9a-f]{40}$/u;
+export const readTestRssCommit = (value: unknown, label: string) =>
+  typeof value === "string" && TEST_RSS_COMMIT.test(value)
+    ? value
+    : panic(`Invalid ${label}`);
 export const readTestRssEnvironment = (value: unknown): TestRssEnvironment => {
   const raw = rssRecord(value, "RSS environment");
   return {
@@ -196,6 +208,23 @@ export const readTestRssTable = (value: unknown): TestRssTable => {
   const raw = rssRecord(value, "RSS table");
   const files = rssRecord(raw["files"], "RSS files");
   const baselineMb = rssPositive(raw["baselineMb"], "RSS baseline");
+  const runs = Object.fromEntries(
+    Object.entries(rssRecord(raw["runs"], "RSS runs")).map(
+      ([runId, entry]): [string, TestRssRun] => {
+        const run = rssRecord(entry, `RSS run ${runId}`);
+        return [
+          runId,
+          {
+            commit: readTestRssCommit(run["commit"], `commit of run ${runId}`),
+            measuredAt: readTestRssInstant(
+              run["measuredAt"],
+              `measurement time of run ${runId}`,
+            ),
+          },
+        ];
+      },
+    ),
+  );
   const measured = Object.fromEntries(
     Object.entries(files).map(([file, observation]): [string, TestRssFile] => {
       const row = rssRecord(observation, `RSS row ${file}`);
@@ -206,19 +235,23 @@ export const readTestRssTable = (value: unknown): TestRssTable => {
       if (fileBaseline > baselineMb) {
         panic(`Table baseline is below the measured baseline for ${file}`);
       }
+      const source = readTestRssSource(row["source"]);
+      if (runs[source.runId] === undefined) {
+        panic(`The table does not name run ${source.runId} behind ${file}`);
+      }
       return [
         file,
         {
           peakMb: rssPositive(row["peakMb"], `peak RSS for ${file}`),
           baselineMb: fileBaseline,
-          source: readTestRssSource(row["source"]),
+          source,
         },
       ];
     }),
   );
   return {
     environment: readTestRssEnvironment(raw["environment"]),
-    measuredAt: readTestRssInstant(raw["measuredAt"], "RSS measurement time"),
+    runs,
     baselineMb,
     files: measured,
   };
@@ -226,11 +259,17 @@ export const readTestRssTable = (value: unknown): TestRssTable => {
 
 /** The committed table is consumed only through this planner boundary. */
 export const measuredTestRssTable = () => readTestRssTable(rssData);
+/** When the run behind the table's oldest rows finished measuring. */
+export const testRssTableMeasuredAt = ({ runs }: Pick<TestRssTable, "runs">) =>
+  Object.values(runs)
+    .map(({ measuredAt }) => measuredAt)
+    .toSorted((left, right) => Date.parse(left) - Date.parse(right))
+    .at(0) ?? panic("The API test memory table names no run");
 export const TEST_RSS_TABLE_MAX_AGE_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 /**
- * The weekly measurement opens a refresh pull request; an annotation in every
+ * The weekly sweep opens a refresh pull request; an annotation in every
  * API test run keeps an unmerged or failed refresh from going unnoticed. It
  * never fails the run: stale weights only cost batch packing, and the runtime
  * memory caps stay authoritative.
@@ -498,7 +537,7 @@ export type TestRssMeasurement = {
   exitCode: number;
 };
 export type TestRssShard = { index: number; count: number };
-export const TEST_RSS_RECEIPT_VERSION = 3;
+export const TEST_RSS_RECEIPT_VERSION = 4;
 type TestRssArtifactOptions = {
   measurements: readonly TestRssMeasurement[];
   /** When the shard finished measuring; the refreshed table keeps the latest. */
@@ -506,9 +545,11 @@ type TestRssArtifactOptions = {
   baselineMb: number;
   environment: TestRssEnvironment;
   source: TestRssSource;
-  /** Shard and file count let a refresh name a shard that stopped early or never reported. */
+  /** The commit whose test files were measured. */
+  commit: string;
   shard: TestRssShard;
-  plannedFiles: number;
+  /** What the shard set out to measure, so a refresh can name what it did not reach. */
+  plannedFiles: readonly string[];
 };
 export const testRssArtifact = ({
   measurements,
@@ -516,10 +557,11 @@ export const testRssArtifact = ({
   baselineMb,
   environment,
   source,
+  commit,
   shard,
   plannedFiles,
 }: TestRssArtifactOptions) =>
-  `${JSON.stringify({ version: TEST_RSS_RECEIPT_VERSION, environment, source, measuredAt, shard, plannedFiles, baselineMb, measurements }, null, 2)}\n`;
+  `${JSON.stringify({ version: TEST_RSS_RECEIPT_VERSION, environment, source, commit, measuredAt, shard, plannedFiles, baselineMb, measurements }, null, 2)}\n`;
 
 export const parseRssMeasurementArguments = (arguments_: readonly string[]) => {
   const index = arguments_.indexOf("--measure-rss");
@@ -569,10 +611,13 @@ export const parseRssMeasurementArguments = (arguments_: readonly string[]) => {
     ).unwrapOr(undefined) ??
       panic("--measure-rss-source must be a JSON object"),
   );
+  // A refresh refuses a receipt without a commit, so a local one stays local.
+  const commit = takeOption("--measure-rss-commit", "local");
   return {
     mode: "measure-rss",
     outputPath,
     source,
+    commit,
     environment: {
       os: process.platform,
       arch: process.arch,

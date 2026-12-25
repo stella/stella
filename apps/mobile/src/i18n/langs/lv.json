@@ -127,7 +127,6 @@
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
     "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet sarunu vai atveriet to pārlūkā.",
-    "emptyDescription": "Šeit tiks parādītas jaunās sarunas un nesenie pavedieni.",
     "emptyTitle": "Sarunu vēl nav",
     "failure": {
       "aiDeadlineExceeded": "AI neatbildēja laikā. Mēģiniet vēlreiz pēc brīža.",
@@ -146,7 +145,9 @@
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
       "errorToolsUnavailable": "Programmēšanas aģents jūsu datorā nevarēja izveidot savienojumu ar lietotnes stella rīkiem, tāpēc šī atbilde netika izpildīta. Pārliecinieties, ka jūsu dators var sasniegt lietotni stella, un mēģiniet vēlreiz.",
+      "errorTurnedOff": "Opcija „Aģenti jūsu datorā” tika izslēgta, tāpēc aģents apstājās. Ieslēdziet to iestatījumos un mēģiniet vēlreiz.",
       "errorUnavailable": "Jūsu dators pārtrauca apstrādāt šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
+      "errorUnlinked": "Jūsu dators tika atvienots no stella, tāpēc aģents tajā apstājās. Savienojiet to no jauna lietotnē stella desktop un mēģiniet vēlreiz.",
       "refusalFolderNotApproved": "Vispirms atļaujiet programmēšanas aģentam strādāt ar šo tērzēšanu saistītajā mapē.",
       "refusalHarnessUnavailable": "Programmēšanas aģents jūsu datorā šobrīd nevar pieņemt šo pieprasījumu. Pārbaudiet to lietotnē stella desktop.",
       "refusalModelUnavailable": "Programmēšanas aģents jūsu datorā vairs nepiedāvā šo modeli. Izvēlieties citu izvēlnē Palaist.",
@@ -837,6 +838,7 @@
     "warmTitle": "Turēt mikrofonu gatavu"
   },
   "law": {
+    "courtSentencesReadFailed": "Tiesas kopsavilkumus neizdevās ielādēt",
     "headnote": "Kopsavilkums",
     "loadFailed": "Tiesu praksi neizdevās ielādēt.",
     "newest": "Jaunākie nolēmumi",
@@ -1251,8 +1253,9 @@
     "continueWithEmail": "Turpināt ar e-pastu",
     "continueWithGoogle": "Turpināt ar Google",
     "continueWithMicrosoft": "Turpināt ar Microsoft",
-    "continueWithSso": "Vienotā pierakstīšanās (SSO)",
+    "continueWithSso": "Turpināt ar SSO",
     "done": "Gatavs",
+    "email": "E-pasts",
     "errors": {
       "address": "Ievadiet https adresi, piemēram, stella.example.com.",
       "denied": "Pieslēgšanās netika apstiprināta.",
@@ -1260,14 +1263,21 @@
       "unreachable": "Šajā adresē neatbildēja neviens stella serveris."
     },
     "options": "Pierakstīšanās iespējas",
+    "reason": "Lasiet un skenējiet dokumentus un jautājiet par tiem lietotnei stella.",
+    "scene": {
+      "matter": "Riverside nomas līguma pagarināšana",
+      "saved": "Saglabāts lietā",
+      "scan": "Parakstīts nomas līgums",
+      "scanDetail": "Skenēts, 4 lpp."
+    },
     "serverDescription": "Lietotne pierakstās stella. Norādiet citu serveri tikai tad, ja jūsu organizācijai ir savs.",
     "serverLabel": "Servera adrese",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Serveris",
     "sessionEnded": "Jūsu sesija ir beigusies. Pieslēdzieties vēlreiz.",
     "submit": "Pieslēgties",
-    "subtitle": "Dokumenti, tiesu prakse un pārskatīšana kontrolēti. Ar AI palīdzību.",
     "terms": "Turpinot jūs piekrītat mūsu <terms>pakalpojumu lietošanas noteikumiem</terms>.",
+    "title": "Jūsu lietas vienmēr pa rokai",
     "useStella": "Izmantot stella"
   },
   "signedFile": {

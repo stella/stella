@@ -119,10 +119,11 @@ const messages = {
     signInFailedDescription:
       "stella could not complete sign-in. Try again in a moment.",
     signInOutsideOutlook: "Open stella from Outlook to sign in.",
-    signInSubtitle:
-      "Documents, case law, and review under control. Powered by AI.",
+    signInReason:
+      "Attachments go too, and replies draw on the matter's documents.",
     signInTerms:
       "By continuing, you agree to our <terms>Terms of Service</terms>.",
+    signInTitle: "File emails to their matter",
     signOut: "Sign out",
     sources: "Sources",
     subjectFallback: "(No subject)",

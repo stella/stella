@@ -1,9 +1,22 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
+import * as v from "valibot";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { todayFor } from "@stll/time";
 
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -21,10 +34,16 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
+const { useOrganizationToday } =
+  await import("@/lib/organization/organization-today");
 const { InvoicePaymentsSection, RecordPaymentDialog } =
   await import("./invoice-payments");
 const WORKSPACE = "matter-1";
@@ -34,6 +53,7 @@ const CURRENCY = "JPY";
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
   globalThis.fetch = originalFetch;
+  setSystemTime();
   await act(async () => cleanup());
   for (const client of clients) {
     client.clear();
@@ -44,12 +64,38 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const openDialog = (kind: "payment" | "refund") => {
+/** Stays mounted beside the dialog, so the page's clock keeps running. */
+const OrganizationDay = () => {
+  const today = useOrganizationToday();
+  return (
+    <output data-testid="day">
+      {today.type === "items" ? today.items : null}
+    </output>
+  );
+};
+
+const openDialog = (
+  kind: "payment" | "refund",
+  timeZone = "UTC",
+  settings: "cached" | "unread" = "cached",
+) => {
   const changes: boolean[] = [];
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
   clients.push(client);
+  // The day comes from the organization's settings.
+  for (const organizationId of settings === "cached"
+    ? ["organization-1", "organization-2"]
+    : []) {
+    client.setQueryData(
+      organizationSettingsKeys.byCaller({
+        organizationId,
+        userId: "billing-member",
+      }),
+      { timeZone },
+    );
+  }
   const props = {
     workspaceId: WORKSPACE,
     onOpenChange: (open: boolean) => {
@@ -76,6 +122,7 @@ const openDialog = (kind: "payment" | "refund") => {
               wordEditShortcut: null,
             }}
           >
+            <OrganizationDay />
             <RecordPaymentDialog
               kind={kind}
               {...props}
@@ -94,6 +141,8 @@ const openDialog = (kind: "payment" | "refund") => {
     changes,
     replaceTenant: () => view.rerender(surface(INVOICE, "organization-2")),
     replaceInvoice: () => view.rerender(surface("invoice-2")),
+    close: () => view.rerender(surface(INVOICE, "organization-1", false)),
+    open: () => view.rerender(surface(INVOICE)),
     reopen: () => {
       view.rerender(surface(INVOICE, "organization-1", false));
       view.rerender(surface(INVOICE));
@@ -226,6 +275,385 @@ test.each([
   },
 );
 
+// The two zones are a day or more apart, so one always differs from the device.
+test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
+  "a payment is dated by the organization's day (%s)",
+  async (timeZone) => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request ? input : new Request(input, init);
+        bodies.push(await request.json());
+        return Response.json({ id: "payment-1" });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const dayBefore = todayFor(timeZone).toString();
+    const { changes } = openDialog("payment", timeZone);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: messages.billing.invoices.payments.record,
+      }),
+    );
+    await waitFor(() => expect(changes).toEqual([false]));
+    expect([dayBefore, todayFor(timeZone).toString()]).toContain(
+      v.parse(v.object({ paidOn: v.string() }), bodies.at(0)).paidOn,
+    );
+  },
+);
+
+test("a payment opened before the organization's settings are read starts on its day", async () => {
+  const timeZone = "Pacific/Kiritimati";
+  const bodies: unknown[] = [];
+  const answer = Promise.withResolvers<Response>();
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request ? input : new Request(input, init);
+      if (request.method === "GET") {
+        return await answer.promise;
+      }
+      bodies.push(await request.json());
+      return Response.json({ id: "payment-1" });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { record } = messages.billing.invoices.payments;
+  const dayBefore = todayFor(timeZone).toString();
+  const { changes } = openDialog("payment", timeZone, "unread");
+  await screen.findByRole("status");
+  expect(screen.queryAllByRole("button", { name: record })).toHaveLength(0);
+
+  answer.resolve(Response.json({ timeZone }));
+  fireEvent.click(await screen.findByRole("button", { name: record }));
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect([dayBefore, todayFor(timeZone).toString()]).toContain(
+    v.parse(v.object({ paidOn: v.string() }), bodies.at(0)).paidOn,
+  );
+});
+
+// Midnight in Prague is 23:00 UTC, the device's zone in these tests.
+const BEFORE_MIDNIGHT = new Date("2026-01-05T22:59:30.000Z");
+const AFTER_MIDNIGHT = new Date("2026-01-05T23:00:10.000Z");
+const NEXT_MORNING = new Date("2026-01-06T08:00:00.000Z");
+
+type PaymentKind = Parameters<typeof openDialog>[0];
+type Entries = { amount: string; reference: string };
+
+const PAYMENT_LABELS = {
+  payment: {
+    record: messages.billing.invoices.payments.record,
+    date: messages.billing.invoices.payments.paidOn,
+  },
+  refund: {
+    record: messages.billing.refunds.record,
+    date: messages.billing.refunds.date,
+  },
+} as const satisfies Record<PaymentKind, { record: string; date: string }>;
+
+const sentPaymentSchema = v.object({
+  amount: v.number(),
+  paidOn: v.string(),
+  reference: v.nullable(v.string()),
+});
+
+const paymentAcrossMidnight = (
+  reply: () => Response = () => Response.json({ id: "payment-1" }),
+  kind: PaymentKind = "payment",
+) => {
+  const sent: ({ key: string | null } & v.InferOutput<
+    typeof sentPaymentSchema
+  >)[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request ? input : new Request(input, init);
+      sent.push({
+        key: request.headers.get("Idempotency-Key"),
+        ...v.parse(sentPaymentSchema, await request.json()),
+      });
+      return reply();
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  setSystemTime(BEFORE_MIDNIGHT);
+  const labels = PAYMENT_LABELS[kind];
+  const dateField = () =>
+    screen.getByRole("button", { name: new RegExp(`^${labels.date}`, "u") });
+  return {
+    ...openDialog(kind, "Europe/Prague"),
+    sent,
+    save: async () =>
+      fireEvent.click(
+        await screen.findByRole("button", { name: labels.record }),
+      ),
+    enter: ({ amount, reference }: Entries) => {
+      for (const [name, value] of [
+        [`${messages.billing.amount} (${CURRENCY})`, amount],
+        [messages.common.reference, reference],
+      ] as const) {
+        fireEvent.change(screen.getByRole("textbox", { name }), {
+          target: { value },
+        });
+      }
+    },
+    shownDate: () => dateField().textContent,
+    pick: async (date: string) => {
+      const trigger = dateField();
+      fireEvent.click(trigger);
+      await waitFor(() =>
+        expect(trigger.getAttribute("aria-expanded")).toBe("true"),
+      );
+      // The floating calendar is not laid out here, so it has no visible roles.
+      const day = await waitFor(
+        () =>
+          document.querySelector(`button[data-date="${date}"]`) ??
+          panic(`The calendar shows no ${date}`),
+      );
+      fireEvent.click(day);
+    },
+  };
+};
+const wake = (at: Date) => {
+  setSystemTime(at);
+  act(() => {
+    globalThis.dispatchEvent(new Event("focus"));
+  });
+};
+
+test.each([
+  { scenario: "reopened just after midnight", at: AFTER_MIDNIGHT },
+  { scenario: "opened after a night asleep", at: NEXT_MORNING },
+])("a payment $scenario starts on the new day", async ({ at }) => {
+  const { changes, close, open, save, sent } = paymentAcrossMidnight();
+  close();
+  // No tick and no focus yet: the page still shows the day before.
+  setSystemTime(at);
+  open();
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-06"]);
+});
+
+test("an open payment follows the day until a date is picked", async () => {
+  const { changes, save, sent } = paymentAcrossMidnight();
+  wake(NEXT_MORNING);
+  expect(screen.getByTestId("day").textContent).toBe("2026-01-06");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-06"]);
+});
+
+test("a picked payment date stays when the day changes", async () => {
+  const { changes, pick, save, sent } = paymentAcrossMidnight();
+  await pick("2026-01-05");
+  wake(NEXT_MORNING);
+  expect(screen.getByTestId("day").textContent).toBe("2026-01-06");
+  await save();
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-05"]);
+});
+
+test.each([
+  { retry: "same form", reopened: false },
+  { retry: "reopened form", reopened: true },
+])(
+  "an unconfirmed payment keeps its day and key when retried after midnight ($retry)",
+  async ({ reopened }) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+    try {
+      let lost = true;
+      const { changes, reopen, save, sent } = paymentAcrossMidnight(() => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Payment committed but response lost");
+        }
+        return Response.json({ id: "payment-1" });
+      });
+      await save();
+      await waitFor(() => expect(toast).toHaveBeenCalled());
+      wake(AFTER_MIDNIGHT);
+      if (reopened) {
+        reopen();
+      }
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent).toHaveLength(2);
+      expect(sent.at(0)?.paidOn).toBe("2026-01-05");
+      expect(sent.at(1)).toEqual(sent.at(0));
+    } finally {
+      toast.mockRestore();
+    }
+  },
+);
+
+const FIRST: Entries = { amount: "1200", reference: "Receipt 1" };
+const SECOND: Entries = { amount: "800", reference: "Receipt 2" };
+const SHOWN = {
+  "2026-01-05": "5 Jan 2026",
+  "2026-01-06": "6 Jan 2026",
+} as const;
+
+const ANSWERS = {
+  lost: () => {
+    throw new TypeError("The answer was lost");
+  },
+  refused: () => Response.json({ message: "Payment refused" }, { status: 409 }),
+  recorded: () => Response.json({ id: "payment-1" }),
+} as const satisfies Record<string, () => Response>;
+
+/** Sends FIRST before midnight without a confirmed answer; later sends succeed. */
+const unconfirmedBeforeMidnight = async ({
+  kind,
+  answer = "lost",
+  picked,
+}: {
+  kind: PaymentKind;
+  answer?: Exclude<keyof typeof ANSWERS, "recorded">;
+  picked?: string;
+}) => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  let next: keyof typeof ANSWERS = answer;
+  const form = paymentAcrossMidnight(() => {
+    const reply = ANSWERS[next];
+    next = "recorded";
+    return reply();
+  }, kind);
+  form.enter(FIRST);
+  if (picked !== undefined) {
+    await form.pick(picked);
+  }
+  await form.save();
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  wake(AFTER_MIDNIGHT);
+  form.reopen();
+  return form;
+};
+
+describe.each([{ kind: "payment" }, { kind: "refund" }] as const)(
+  "a $kind after an unconfirmed one",
+  ({ kind }) => {
+    afterEach(() => {
+      mock.restore();
+    });
+
+    test("has the current day when its entries differ", async () => {
+      const { changes, enter, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind });
+      enter(SECOND);
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.map(({ paidOn }) => paidOn)).toEqual([
+        "2026-01-05",
+        "2026-01-06",
+      ]);
+      expect(sent.at(1)?.key).not.toBe(sent.at(0)?.key);
+    });
+
+    test("shows the day it is sent with as the entries change", async () => {
+      const { enter, shownDate } = await unconfirmedBeforeMidnight({ kind });
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-05"]);
+      enter(SECOND);
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+    });
+
+    test("leaves the unconfirmed one its day and key once confirmed", async () => {
+      const { changes, enter, reopen, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind });
+      enter(SECOND);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      reopen();
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-05"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false, false]));
+      expect(sent).toHaveLength(3);
+      expect(sent.at(2)).toEqual(sent.at(0));
+    });
+
+    test("does not take a date picked for the unconfirmed one", async () => {
+      const { changes, enter, pick, reopen, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind, picked: "2026-01-03" });
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.at(1)?.paidOn).toBe("2026-01-06");
+      expect(sent.at(1)?.key).not.toBe(sent.at(0)?.key);
+      reopen();
+      enter(FIRST);
+      await pick("2026-01-03");
+      await save();
+      await waitFor(() => expect(changes).toEqual([false, false]));
+      expect(sent.at(2)).toEqual(sent.at(0));
+    });
+
+    test("repeats it when the day shown is picked", async () => {
+      const { changes, enter, pick, save, sent } =
+        await unconfirmedBeforeMidnight({ kind });
+      enter(FIRST);
+      await pick("2026-01-05");
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.at(1)).toEqual(sent.at(0));
+    });
+
+    test("repeats a refused one with its day and key", async () => {
+      const { changes, enter, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind, answer: "refused" });
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-05"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.at(1)).toEqual(sent.at(0));
+    });
+  },
+);
+test("a payment still being recorded cannot be recorded again from a reopened dialog", async () => {
+  const reply = Promise.withResolvers<Response>();
+  let writes = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      writes += 1;
+      return await reply.promise;
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { changes, reopen } = openDialog("payment");
+  const record = () =>
+    screen.getByRole("button", {
+      name: messages.billing.invoices.payments.record,
+    });
+  await screen.findByRole("textbox", { name: messages.common.reference });
+  fireEvent.click(record());
+  await waitFor(() => expect(writes).toBe(1));
+
+  reopen();
+  const reference = await screen.findByRole("textbox", {
+    name: messages.common.reference,
+  });
+  expect(reference.closest("fieldset")?.disabled).toBe(true);
+  fireEvent.click(record());
+  const form = reference.closest("form");
+  if (!form) {
+    throw new TypeError("Payment form is missing");
+  }
+  fireEvent.submit(form);
+  await act(async () => reply.resolve(Response.json({ id: "payment-1" })));
+
+  await waitFor(() =>
+    expect(reference.closest("fieldset")?.disabled).toBe(false),
+  );
+  expect(writes).toBe(1);
+  // The reply belongs to the closed dialog, so the open one stays.
+  expect(changes).toEqual([]);
+});
+
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
   const deposit = {
@@ -305,7 +733,12 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
   });
   clients.push(client);
   const Payments = () => {
-    const { data } = useQuery(invoiceByIdOptions(WORKSPACE, INVOICE));
+    const { data } = useQuery(
+      invoiceByIdOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
+        workspaceId: WORKSPACE,
+        invoiceId: INVOICE,
+      }),
+    );
     return data ? (
       <InvoicePaymentsSection
         workspaceId={WORKSPACE}

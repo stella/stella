@@ -2,7 +2,10 @@ import { Temporal } from "@stll/time";
 
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { createBullMqDispatchTask } from "@/api/lib/scheduler/bullmq";
-import { FLOW_RUN_TASK } from "@/api/lib/scheduler/flow-schedule-identity";
+import {
+  FLOW_RUN_TASK,
+  RECONCILE_FLOW_SCHEDULES_TASK,
+} from "@/api/lib/scheduler/flow-schedule-identity";
 import {
   SWEEP_ACTION_COSTS_TASK,
   sweepActionCostRecords,
@@ -142,6 +145,10 @@ import {
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import {
+  SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
+  sweepContactExtractionUploads,
+} from "@/api/lib/scheduler/tasks/contact-extraction-upload-sweep";
+import {
   PRUNE_CORPUS_CHANGE_LOG_TASK,
   pruneCorpusChangeLogTask,
 } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
@@ -204,6 +211,7 @@ import {
   RECONCILE_FLOW_RUN_ORPHANS_TASK,
   reconcileFlowRunOrphans,
 } from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
+import { reconcileFlowSchedules } from "@/api/lib/scheduler/tasks/flow-schedule-reconcile";
 import {
   ERASE_HOSTED_CUSTOMERS_TASK,
   eraseHostedCustomers,
@@ -424,6 +432,7 @@ const SCHEDULER_TASKS = {
   [REFRESH_LEGISLATION_FACETS_TASK]: refreshLegislationFacetsTask,
   [REFRESH_STATUTE_SITEMAP_SHARDS_TASK]: refreshStatuteSitemapShardsTask,
   [RECONCILE_BUFFER_INTENTS_TASK]: reconcileBufferIntents,
+  [SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK]: sweepContactExtractionUploads,
   [SWEEP_FILE_COMPARISON_UPLOADS_TASK]: sweepFileComparisonUploads,
   [REPAIR_CHAT_SEARCH_INDEX_TASK]: repairChatSearchIndex,
   [REPAIR_SEARCH_PROJECTIONS_TASK]: repairSearchProjections,
@@ -460,6 +469,7 @@ const SCHEDULER_TASKS = {
   [CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK]: cleanAgentSkillOriginalObjects,
   [REPAIR_FILE_DERIVATIVES_TASK]: repairFileDerivatives,
   [RECONCILE_FLOW_RUN_ORPHANS_TASK]: reconcileFlowRunOrphans,
+  [RECONCILE_FLOW_SCHEDULES_TASK]: reconcileFlowSchedules,
   [RECONCILE_SKILL_BLIND_TESTS_TASK]: reconcileSkillBlindTests,
   [SWEEP_SKILL_BLIND_TESTS_TASK]: sweepSkillBlindTests,
   [RECONCILE_DOCUMENT_REVIEW_RUNS_TASK]: reconcileDocumentReviewRuns,

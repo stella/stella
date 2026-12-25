@@ -1,4 +1,5 @@
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
+import type { CourtSentenceRecord } from "@stll/api-contract/case-law-court-sentences";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import type { CaseLawDecisionLanguageAlternate } from "@stll/api-contract/case-law-decision-route";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -11,6 +12,7 @@ import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
+import type { PreviewBlock } from "@stll/legal-ast/statute-list";
 
 import type { ReaderCitationTreatment } from "./citation-treatment";
 import type { StatuteCitationAnchor } from "./fallback-legal-anchors";
@@ -23,6 +25,8 @@ export type ReaderDecision = {
   court: string;
   courtAbbreviation: string | null;
   courtTier: CourtTierLabel;
+  /** Absent where no court publishes sentences of its own about it. */
+  courtLegalSentences?: readonly CourtSentenceRecord[] | undefined;
   documentAst: unknown;
   documentPending: boolean;
   documentReadFailed: boolean;
@@ -106,8 +110,9 @@ export type ProvisionPreviewData = {
     anchorId: string;
     level: HeadingLevel;
     text: string;
+    gaps?: PreviewBlock["gaps"];
   } | null;
-  blocks: readonly { id: string; anchorId: string; text: string }[];
+  blocks: readonly PreviewBlock[];
 };
 export type CitedStatuteTarget = {
   document: {

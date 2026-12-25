@@ -158,7 +158,7 @@ test("the details screen offers both answers, neither chosen, and continues only
   // What each answer records, and where it stays.
   view.getByText(setup.details.body);
   view.getByText(setup.details.choiceNotes.appNamesOnly);
-  view.getByText(setup.details.choiceNotes.withDetails);
+  view.getByText(setup.details.choiceNotes.withDetailsMac);
   expect(view.queryByText(settings.permissionAccessibility)).toBeNull();
   const next = view.getByRole("button", { name: onboarding.continue });
   // A disabled button with a reason stays focusable: `aria-disabled`.

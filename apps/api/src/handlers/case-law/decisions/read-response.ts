@@ -4,6 +4,7 @@ import {
   decisionAiUseSchema,
   decisionBodySourceSchema,
 } from "@stll/api-contract/case-law-body-source";
+import { courtSentenceRecordsSchema } from "@stll/api-contract/case-law-court-sentences";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { DECISION_FACT_METADATA_KEYS } from "@stll/api-contract/case-law-decision-facts";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
@@ -311,6 +312,7 @@ const readableDecisionResponseSchema = v.object({
     legalSentence: textFieldSchema,
     summary: textFieldSchema,
   }),
+  courtLegalSentences: v.exactOptional(courtSentenceRecordsSchema),
   createdAt: boundedString(32),
   updatedAt: boundedString(32),
   source: v.object({

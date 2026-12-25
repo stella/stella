@@ -1,0 +1,165 @@
+import type { DocxEditorRef } from "@stll/folio-react";
+
+import type { CheckpointOutcome } from "./use-edit-session.logic";
+
+export type SnapshotEditor = Pick<DocxEditorRef, "hasPendingChanges" | "save">;
+
+/**
+ * Whether the editor holds changes it has not written, the ones it has not
+ * told its host of included. It compares version numbers, so it costs the same
+ * on a document of any length.
+ */
+export const holdsUnwrittenChanges = (
+  editor: Pick<SnapshotEditor, "hasPendingChanges"> | null,
+): boolean => editor?.hasPendingChanges() === true;
+
+type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
+
+export type DocumentRecord = {
+  /** The ref callback of the editor that shows the document. */
+  attachEditor: (editor: WatchedEditor | null) => (() => void) | undefined;
+  markUnsaved: () => void;
+  /** Only `storeEditorDocument` knows that this is so. */
+  markStored: () => void;
+  /** A session opens, with the document as the server has it. */
+  begin: () => void;
+  /** The session is over, and nothing of it is left to store. */
+  end: () => void;
+  /** Whether the document holds something the server does not have. */
+  holdsUnsavedWork: () => boolean;
+};
+
+/** Keeps whether the server has the document an editor shows. */
+export const createDocumentRecord = (
+  onChange: (isUnsaved: boolean) => void,
+): DocumentRecord => {
+  let attached: WatchedEditor | null = null;
+  let isOpen = false;
+  let isUnsaved = false;
+  const mark = (next: boolean) => {
+    isUnsaved = next;
+    onChange(next);
+  };
+  return {
+    attachEditor: (editor) => {
+      attached = editor;
+      if (editor === null) {
+        return undefined;
+      }
+      // React takes the editor away before the cleanup that decides whether
+      // the session ends, so what it still held is kept here.
+      return () => {
+        attached = null;
+        if (isOpen && holdsUnwrittenChanges(editor)) {
+          mark(true);
+        }
+      };
+    },
+    markUnsaved: () => mark(true),
+    markStored: () => {
+      // An editor that left during the upload can no longer say whether it
+      // held anything newer.
+      if (attached !== null) {
+        mark(false);
+      }
+    },
+    begin: () => {
+      isOpen = true;
+      mark(false);
+    },
+    end: () => {
+      isOpen = false;
+      mark(false);
+    },
+    holdsUnsavedWork: () => isUnsaved || holdsUnwrittenChanges(attached),
+  };
+};
+
+/**
+ * What the server lacks of the document: nothing, what the snapshot's own
+ * buffer holds, or changes newer than that buffer.
+ */
+export type UnsavedPart = "nothing" | "written" | "newer";
+
+export type SnapshotResult =
+  /** What the server said of the document, and what it lacks of it now. */
+  | {
+      type: "answered";
+      buffer: ArrayBuffer;
+      checkpoint: CheckpointOutcome;
+      unsaved: UnsavedPart;
+    }
+  /** The editor could not write the document. */
+  | { type: "unwritten" }
+  /** It was stored, and the editor holds newer changes by now, or left. */
+  | { type: "superseded" }
+  /** The session or the document moved on: it says nothing of either now. */
+  | { type: "outdated" };
+
+/** What storing a document tells of it and asks about it. */
+export type SnapshotRecord = Pick<
+  DocumentRecord,
+  "holdsUnsavedWork" | "markStored" | "markUnsaved"
+>;
+
+type StoreEditorDocumentOptions<TContent> = {
+  editor: SnapshotEditor;
+  record: SnapshotRecord;
+  /** Whether the editor has told of a change since this began. */
+  wasChanged: () => boolean;
+  /** Reads what the server is told of the document beside its bytes. */
+  captureContent: () => TContent;
+  /** Null once the session the document belongs to is no longer open. */
+  upload: (
+    buffer: ArrayBuffer,
+    content: TContent,
+  ) => Promise<CheckpointOutcome | null>;
+};
+
+/**
+ * Writes the document as the editor shows it and stores it. The editor tells
+ * its host of a change some time after it was made, and calls its changes saved
+ * once it has written them. So the editor is read on both sides: before the
+ * write, because the document stays unsaved until the server answers, and after
+ * the answer, because what was typed meanwhile is not part of it.
+ */
+export const storeEditorDocument = async <TContent>({
+  editor,
+  record,
+  wasChanged,
+  captureContent,
+  upload,
+}: StoreEditorDocumentOptions<TContent>): Promise<SnapshotResult> => {
+  if (holdsUnwrittenChanges(editor)) {
+    record.markUnsaved();
+  }
+  // The editor takes the document when it is asked and writes it afterwards, so
+  // what goes with the bytes is read in this same step.
+  const writing = editor.save({ selective: true });
+  const content = captureContent();
+  const buffer = await writing;
+  if (!buffer) {
+    return { type: "unwritten" };
+  }
+  const checkpoint = await upload(buffer, content);
+  if (checkpoint === null) {
+    return { type: "outdated" };
+  }
+  const isNewer = wasChanged() || holdsUnwrittenChanges(editor);
+  if (isNewer) {
+    record.markUnsaved();
+  } else if (checkpoint.type === "saved") {
+    record.markStored();
+  }
+  const isUnsaved = isNewer || record.holdsUnsavedWork();
+  if (checkpoint.type === "saved" && isUnsaved) {
+    return { type: "superseded" };
+  }
+  const written = isUnsaved ? "written" : "nothing";
+  return {
+    type: "answered",
+    buffer,
+    checkpoint,
+    unsaved: isNewer ? "newer" : written,
+  };
+};

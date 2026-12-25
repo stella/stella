@@ -58,12 +58,6 @@
     "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/components/inspector/chat-tab-panel.tsx::LoadedChatTabPanel": {
-    "memos": 3,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/inspector/versions-facet.tsx::VersionsFacet": {
     "memos": 1,
     "reasons": ["Cannot access refs during render"]
@@ -127,7 +121,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 64,
+    "memos": 63,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
@@ -225,7 +219,7 @@
     "memos": 4,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioPage": {
+  "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioSurface": {
     "memos": 7,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"

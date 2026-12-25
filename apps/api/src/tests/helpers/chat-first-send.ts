@@ -215,7 +215,7 @@ export const createFirstSendHarness = async ({
     caseLawDb,
     compactMessagesForContext,
     createRefRegistry: createChatRefRegistry,
-    indexThread: async () => undefined,
+    flushSearchRepairs: async () => undefined,
     legislationDb,
     titleCompletionDeps: cloudOnlyCompletionDeps,
     loadExternalMcpTools: async () => {
@@ -468,11 +468,13 @@ export const createFirstSendHarness = async ({
 
   const send = async ({
     carried,
+    consult,
     scope,
     text = "Help me with this.",
     threadId,
   }: {
     carried: CarriedSendContext;
+    consult?: ChatSendRequest["consult"];
     scope: ChatSendScope;
     text?: string;
     threadId: SafeId<"chatThread">;
@@ -486,6 +488,7 @@ export const createFirstSendHarness = async ({
     const forwardedProps = {
       contextMatterIds: [],
       ...carried,
+      ...(consult === undefined ? {} : { consult }),
       message,
       runId: `run-${message.id}`,
       sendMode: CHAT_SEND_MODE.rawOverride,
@@ -545,7 +548,12 @@ export const createFirstSendHarness = async ({
       call === undefined
         ? undefined
         : `${chatSafePromptText(call.systemSafe)}${call.systemUntrusted}`;
-    return { messageId: message.id, outcome, systemPrompt };
+    return {
+      messageId: message.id,
+      offer: call?.offer,
+      outcome,
+      systemPrompt,
+    };
   };
 
   const setModel = async ({

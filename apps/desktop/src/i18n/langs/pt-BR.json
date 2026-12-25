@@ -172,7 +172,8 @@
         "app": "Qual app está em primeiro plano, a cada poucos segundos",
         "browserTitles": "Títulos de abas e domínios, só nos navegadores que você autorizar",
         "calls": "Tempo em chamadas, a menos que você desative",
-        "details": "Títulos de janelas e, no Mac, o caminho completo de cada documento aberto, com as pastas, só se você escolher"
+        "detailsMac": "Títulos de janelas e o caminho completo de cada documento aberto, com as pastas, só se você escolher",
+        "detailsPc": "Títulos de janelas, só se você escolher"
       },
       "recordedTitle": "O que é registrado",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Também neste intervalo: {apps}, sem caso",
     "stopReason": {
       "blockedByPolicy": "Desativada pela sua organização",
-      "keychainNotAnswering": "O chaveiro não responde",
+      "keychainNotAnsweringMac": "O chaveiro não responde",
+      "keychainNotAnsweringPc": "O repositório de senhas não responde",
       "notAvailable": "Indisponível para esta conta",
       "notConfirmed": "A stella ainda não foi alcançada",
       "reconnectNeeded": "É preciso reconectar",
@@ -511,6 +513,14 @@
     "title": "Assinaturas de IA",
     "useDifferentAccount": "Usar outra conta"
   },
+  "agentsEnding": {
+    "ending": "Parando os agentes neste computador…",
+    "notEndedBody": "A stella não conseguiu pará-lo e continua tentando. Para pará-lo agora, reinicie o computador.",
+    "severalStillWorking": "Agentes ainda estão trabalhando neste computador.",
+    "stillWorking": "Um agente ainda está trabalhando neste computador.",
+    "stopAllAndQuit": "Parar os agentes e sair",
+    "stopAndQuit": "Parar o agente e sair"
+  },
   "clipboard": {
     "allClips": "Todos os recortes",
     "allResults": "Todos os resultados",
@@ -579,8 +589,8 @@
     "imageTextCopy": "Copiar texto",
     "imageTextFailed": "Não foi possível copiar o texto. Tente novamente.",
     "imageTextNotFound": "Nenhum texto encontrado nesta imagem.",
-    "imageTextOpenSettings": "Abrir as configurações do Windows",
-    "imageTextPackMissing": "Falta no Windows o reconhecimento de texto para este idioma: {language}.",
+    "imageTextOpenSettingsWindows": "Abrir as configurações do Windows",
+    "imageTextPackMissingWindows": "Falta no Windows o reconhecimento de texto para este idioma: {language}.",
     "imageTextReading": "Lendo a imagem…",
     "imageTextReadingSlow": "Ainda lendo. Na primeira vez, pode levar até um minuto.",
     "italic": "Itálico",
@@ -652,7 +662,8 @@
     "registryErrorCopy": "Não foi possível copiar o resultado. Tente novamente.",
     "registryErrorDisconnect": "Não foi possível desconectar sua conta. Tente novamente.",
     "registryErrorFormat": "Não foi possível alterar o formato do resultado. Tente novamente.",
-    "registryErrorKeychain": "O stella desktop não conseguiu remover a conta desconectada das Chaves. Tente novamente.",
+    "registryErrorKeychainMac": "O stella desktop não conseguiu remover a conta desconectada das Chaves. Tente novamente.",
+    "registryErrorKeychainPc": "O stella desktop não conseguiu remover a conta desconectada do repositório de senhas deste computador. Tente novamente.",
     "registryErrorRole": "A sua função não inclui a busca no registro. Peça acesso a um administrador da sua organização.",
     "registryErrorSearch": "A pesquisa no registro não funcionou. Verifique sua conexão com a internet e tente novamente.",
     "registryErrorSetDefaultFormat": "Não foi possível salvar o formato padrão. Tente novamente.",
@@ -769,7 +780,7 @@
     "pdfSignDetails": "Detalhes",
     "pdfSignDownloadDriver": "Baixar driver",
     "pdfSignDriverMissing": "Um cartão em um leitor precisa do driver {vendor}, que não está instalado. Instale-o para assinar com esse cartão.",
-    "pdfSignDriverNeedsUpdate": "O driver {vendor} instalado não funciona no processador deste Mac. Instale a versão atual para assinar com esse cartão.",
+    "pdfSignDriverNeedsUpdate": "O driver {vendor} instalado não funciona no processador deste computador. Instale a versão atual para assinar com esse cartão.",
     "pdfSignErrorCode": "Código do erro: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Seu conjunto de chaves precisa que você permita o acesso a este certificado. Tente novamente e permita o acesso quando solicitado.",
@@ -980,7 +991,7 @@
     "descriptionCloud": "Mantenha {shortcut} pressionado e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita pela stella IA e não é armazenada pela stella.",
     "destination": {
       "chooseModel": "Escolha um modelo",
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "O áudio sai deste computador: é enviado à stella e, por meio do provedor de IA da stella, ao provedor do modelo selecionado para transcrição. A stella não o armazena.",
       "local": "Este computador",
       "localDescription": "A fala é transcrita neste computador e não é armazenada.",
@@ -1005,7 +1016,8 @@
       "cloudTranscription": "A stella IA não conseguiu transcrever este ditado e o modelo de voz não está neste computador. Tente novamente ou, em “Transcrever com”, escolha “Este computador” e baixe o modelo.",
       "focusChanged": "Você mudou para outro aplicativo antes de o texto ficar pronto, então nada foi digitado. Tente novamente.",
       "focusUnconfirmed": "A stella não conseguiu confirmar qual aplicativo está em foco, então nada foi digitado. Tente novamente.",
-      "microphone": "A stella não consegue ouvir seu microfone. Verifique o acesso ao microfone nos Ajustes do Sistema.",
+      "microphoneMac": "A stella não consegue ouvir seu microfone. Verifique o acesso ao microfone nos Ajustes do Sistema.",
+      "microphonePc": "A stella não consegue ouvir seu microfone. Verifique o acesso ao microfone nas Configurações do Windows.",
       "modelMissing": "Baixe primeiro o modelo de voz.",
       "nothingHeard": "A stella não ouviu nenhuma fala. Verifique o dispositivo de entrada nos ajustes de Som.",
       "passwordField": "Um campo de senha está selecionado, então o ditado não foi guardado nem digitado.",
@@ -1047,7 +1059,7 @@
       "description": "Outros atalhos que usam esta tecla continuam funcionando.",
       "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} direita",
-      "systemResponds": "O macOS também usa {shortcut}, por exemplo para emojis. Escolha “Não Fazer Nada” nos ajustes de Teclado.",
+      "systemRespondsMac": "O macOS também usa {shortcut}, por exemplo para emojis. Escolha “Não Fazer Nada” nos ajustes de Teclado.",
       "title": "Tecla para segurar",
       "unavailable": "stella não consegue detectar {shortcut} neste computador. Escolha outra tecla.",
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
@@ -1231,7 +1243,7 @@
     }
   },
   "keepAwake": {
-    "description": "Enquanto um agente trabalha neste computador, ele não entra em repouso por inatividade, e as tarefas longas continuam rodando. A tela ainda pode desligar. Um notebook Mac entra em repouso mesmo assim quando você fecha a tampa.",
+    "description": "Enquanto um agente trabalha neste computador, ele não entra em repouso por inatividade, e as tarefas longas continuam rodando. A tela ainda pode desligar. Um notebook ainda pode entrar em repouso quando você fecha a tampa.",
     "enabled": "Manter este computador ativo enquanto os agentes trabalham",
     "errorSave": "Não foi possível salvar esta configuração. Tente de novo.",
     "onBattery": "Também na bateria",
@@ -1303,14 +1315,16 @@
     "unusable": "Não pode ser usada"
   },
   "notification": {
-    "activityStoppedKeychainBody": "O chaveiro não respondeu a tempo. A Atividade volta a registrar assim que ele responder.",
+    "activityStoppedKeychainBodyMac": "O chaveiro não respondeu a tempo. A Atividade volta a registrar assim que ele responder.",
+    "activityStoppedKeychainBodyPc": "O repositório de senhas deste computador não respondeu a tempo. A Atividade volta a registrar assim que ele responder.",
     "activityStoppedNotAvailableBody": "A Atividade não está ativada para esta conta. Ative-a no stella, em Configurações › Conta › Recursos beta; ela requer Tempo e faturamento. O que foi registrado continua neste computador.",
     "activityStoppedNotConfirmedBody": "Não foi possível acessar a stella desde que o app foi aberto. A Atividade volta a registrar assim que possível.",
     "activityStoppedPolicyBody": "Sua organização desativou a Atividade neste computador. O que foi registrado continua neste computador.",
     "activityStoppedReconnectBody": "Reconecte sua conta stella para continuar registrando.",
     "activityStoppedSamplerStalledBody": "O registro de atividade foi interrompido. Reinicie o stella para retomá-lo.",
     "activityStoppedSignedOutBody": "Entre novamente na sua conta stella para continuar registrando.",
-    "activityStoppedStoreKeyBody": "O chaveiro não entregou à stella a chave da atividade salva. Abra a Atividade para ver o que você pode fazer.",
+    "activityStoppedStoreKeyBodyMac": "O chaveiro não entregou à stella a chave da atividade salva. Abra a Atividade para ver o que você pode fazer.",
+    "activityStoppedStoreKeyBodyPc": "O repositório de senhas deste computador não entregou à stella a chave da atividade salva. Abra a Atividade para ver o que você pode fazer.",
     "activityStoppedStoreUnreadableBody": "Não é possível ler a atividade salva neste computador. Abra a Atividade para ver o que você pode fazer.",
     "activityStoppedTitle": "A Atividade parou de registrar",
     "checkpointDelayedBody": "{fileName}: suas alterações estão salvas neste computador. a stella tentará sincronizá-las novamente",
@@ -1350,7 +1364,8 @@
         "browsers": "A Atividade pergunta sobre cada navegador separadamente.",
         "choiceNotes": {
           "appNamesOnly": "Por exemplo, Microsoft Word",
-          "withDetails": "Por exemplo, Renovação da locação.docx; no Mac, também a pasta do documento"
+          "withDetailsMac": "Por exemplo, Renovação da locação.docx e a pasta do documento",
+          "withDetailsPc": "Por exemplo, Renovação da locação.docx"
         },
         "choices": {
           "appNamesOnly": "Só nomes dos apps",
@@ -1367,6 +1382,7 @@
     },
     "activityStoryDraft": "Rascunho",
     "back": "Voltar",
+    "connectAccountUnread": "Não foi possível carregar seu nome e sua organização.",
     "connectBody": "O login abre no seu navegador.",
     "connectConnected": "Conectado",
     "connectFailed": "O stella desktop não conseguiu abrir o navegador. Tente novamente.",
@@ -1377,19 +1393,21 @@
     "connectWhy": "Veja seus casos aqui e salve documentos direto neles.",
     "continue": "Continuar",
     "dictationAccessibility": "Para digitar o que você diz",
-    "dictationDownloadContinues": "Você pode continuar. O download segue em segundo plano.",
     "dictationFailed": "O stella desktop não conseguiu ativar o ditado. Tente novamente.",
     "dictationMicrophone": "Para ouvir você",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Corrige erros e formatação. Seu texto é enviado ao provedor de IA da sua organização.",
-        "computer": "Corrige erros e formatação com sua própria conta Claude, ou com o provedor de IA da sua organização quando o Claude não está disponível."
+        "body": "Corrige erros e formatação e remove o que você retifica.",
+        "cloud": "Seu texto é enviado ao provedor de IA da sua organização.",
+        "computer": "Usa sua própria conta Claude, ou o provedor de IA da sua organização quando o Claude não está disponível.",
+        "title": "Revise o que você dita"
       },
       "microphone": {
         "body": "Segure {shortcut}, fale e solte. O texto aparece onde você digita.",
         "title": "Fale em vez de digitar"
       },
       "screens": {
+        "cleanup": "Revisão",
         "microphone": "Microfone",
         "transcription": "Transcrição"
       },
@@ -1397,9 +1415,10 @@
         "body": "Você pode mudar isso depois nas Configurações.",
         "bodyLocal": "O modelo de fala roda aqui, então o ditado também funciona offline.",
         "cloudBody": "Qualidade superior. O áudio é enviado a um provedor de IA; a stella não o armazena.",
-        "cloudTitle": "stella AI",
+        "cloudTitle": "stella IA",
+        "downloadModel": "Baixar modelo de fala ({size} MB)",
+        "downloading": "Baixando: {percent}%. Você já pode continuar.",
         "localBody": "Funciona offline. O áudio nunca sai deste computador.",
-        "localModel": "Precisa do modelo de fala ({size} MB), baixado uma vez.",
         "localTitle": "Neste computador",
         "title": "Onde sua fala vira texto?",
         "titleLocal": "Sua fala é transcrita neste computador"
@@ -1449,7 +1468,7 @@
       "clip": "O locador deverá devolver a caução no prazo de 30 dias.",
       "draftReady": "Lançamento pronto para revisão",
       "entry": "Revisão da minuta do contrato de locação e proposta de alterações na cláusula de caução.",
-      "heard": "é então por favor me envie o o contrato de locação assinado até até sexta",
+      "heard": "por favor me envie o contrato de locação assinado até quinta quer dizer até sexta",
       "matterEmployment": "Disputa trabalhista",
       "matterShares": "Compra de participação",
       "matterTrademark": "Registro de marca",
@@ -1633,6 +1652,7 @@
     "managed": "Sua organização desativou o histórico da área de transferência.",
     "needsModifier": "Adicione {modifiers} para que o atalho não digite apenas uma letra.",
     "recording": "Pressione o novo atalho. Esc cancela.",
+    "reservedByWindows": "O Windows reserva para si os atalhos com a tecla Windows. Use Ctrl ou Alt.",
     "reset": "Restaurar {shortcut}",
     "same": "Esse já é o seu atalho.",
     "saving": "Salvando o atalho…",
@@ -1642,8 +1662,7 @@
     "unavailable": "Outro app usa {shortcut}, então ele não abre a área de transferência. Escolha outro atalho.",
     "unsupportedKey": "Essa tecla não pode fazer parte de um atalho. Tente uma letra, um número ou uma tecla de função.",
     "use": "Usar {shortcut}",
-    "waiting": "Aguardando teclas…",
-    "windowsKeyReserved": "O Windows reserva para si os atalhos com a tecla Windows. Use Ctrl ou Alt."
+    "waiting": "Aguardando teclas…"
   },
   "signingCertificates": {
     "expired": "Expirado",
@@ -1661,7 +1680,7 @@
     "notice": {
       "action_failed": "Não funcionou. Tente de novo.",
       "missing": "Este arquivo não existe mais. Escolha o arquivo do driver novamente.",
-      "needs_update": "Este driver não funciona no processador deste Mac. Instale a versão atual dele.",
+      "needs_update": "Este driver não funciona no processador deste computador. Instale a versão atual dele.",
       "not_a_library": "Este arquivo não é um driver de cartão. Escolha o arquivo PKCS #11 do fornecedor do cartão."
     },
     "remove": "Remover",
@@ -1696,7 +1715,7 @@
       "plain": "Como texto simples"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "O áudio é enviado para a stella e para o provedor do modelo escolhido nas configurações de Ditado para ser transcrito. A stella não o armazena.",
       "cloudDescriptionModel": "O áudio é enviado para a stella e para o provedor de {model} para ser transcrito. A stella não o armazena.",
       "loadingModel": "Verificando o modelo de transcrição da stella IA…",
@@ -1807,7 +1826,7 @@
     },
     "result": {
       "alreadySaved": "A transcrição já foi salva no caso.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella IA, {model}",
       "copied": "Copiado",
       "copy": "Copiar",
       "documentTitle": "{title} - transcrição",
@@ -1840,7 +1859,8 @@
     "activityRecording": "Atividade: Registrando · {hours} h hoje",
     "activityRestart": "Reiniciar o stella",
     "activityResume": "Retomar registro",
-    "activityStoppedKeychain": "Atividade: Parada · O chaveiro não responde",
+    "activityStoppedKeychainMac": "Atividade: Parada · O chaveiro não responde",
+    "activityStoppedKeychainPc": "Atividade: Parada · O repositório de senhas não responde",
     "activityStoppedNotAvailable": "Atividade: Parada · Ative nos Recursos beta do stella",
     "activityStoppedNotConfirmed": "Atividade: Parada · A stella ainda não foi alcançada",
     "activityStoppedPolicy": "Atividade: Parada · Desativada pela sua organização",

@@ -34,10 +34,7 @@ import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limit
 import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
 import { listVisibleSignalsByIds } from "@/api/lib/signals/read";
 import { signalViewSchema } from "@/api/lib/signals/view-schema";
-import {
-  listAtRiskEntityIds,
-  resolveWorkAsOf,
-} from "@/api/lib/work-obligations/at-risk";
+import { listAtRiskEntityIds } from "@/api/lib/work-obligations/at-risk";
 
 const config = {
   effect: "unverified",
@@ -141,9 +138,6 @@ const listRows = createSafeRootHandler(
       body.limit ?? LIMITS.entitiesWindowSizeDefault,
     );
     const organizationId = session.activeOrganizationId;
-    const asOf = yield* Result.await(
-      resolveWorkAsOf({ asOf: body.asOf, safeDb, organizationId }),
-    );
     // One instant for the window and the signal hydration, so a snooze that
     // lapses between the two reads cannot drop a row from the page.
     const now = new Date();
@@ -214,7 +208,7 @@ const listRows = createSafeRootHandler(
             safeDb,
             scope,
             entityIds: pageTaskIds,
-            asOf,
+            day: { asOf: body.asOf, organizationId },
           }),
     ]);
     const signalRows = yield* signalRowsResult;

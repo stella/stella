@@ -1,19 +1,21 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import { getColumns } from "drizzle-orm";
+import { eq, getColumns } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/root";
-import { entities, featureEnrolments } from "@/api/db/schema";
+import { chatThreads, entities, featureEnrolments } from "@/api/db/schema";
 import { readInSnapshot } from "@/api/db/scoped";
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import { readAllPages } from "@/api/lib/db/read-all-pages";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { FeatureRegistry } from "@/api/lib/feature-access/registry";
+import { chatThreadSearchRepairMark } from "@/api/lib/search/projection-repair-queue";
 import {
   createScopedDbMock,
   createSelectQueryMock,
   toSafeDbMock,
+  withSavepoints,
 } from "@/api/tests/scoped-db-mock";
 
 const organizationId = toSafeId<"organization">("org-a");
@@ -167,4 +169,71 @@ test("a complete read runs on the double only when it is opened as a snapshot", 
 
   await readInSnapshot(safeDb, async (tx) => await tx.execute("SELECT 1"));
   expect(statements.at(-1)).toBe("SELECT 1");
+});
+
+test("a savepoint inside a snapshot read has the snapshot too", async () => {
+  const { safeDb } = createScopedDbMock(withSavepoints({}));
+  const readInSavepoint = async (tx: Transaction) =>
+    await tx.transaction(
+      async (savepoint) =>
+        await readAllPages({
+          tx: savepoint,
+          pageRows: 1,
+          maxRows: 1,
+          pageAfter: () => ({ limit: async () => await Promise.resolve([]) }),
+        }),
+    );
+
+  expect(
+    (await readInSnapshot(safeDb, readInSavepoint)).unwrap(),
+  ).toMatchObject({ type: "complete", rows: [] });
+  expect(Result.isError(await safeDb(readInSavepoint))).toBe(true);
+});
+
+test("a statement reaches the test's own answer with a common table and without one", async () => {
+  const threadId = toSafeId<"chatThread">("thread-a");
+  const written: unknown[] = [];
+  const { scopedDb } = createScopedDbMock({
+    insert: () => ({ values: async () => await Promise.resolve() }),
+    select: () => createSelectQueryMock([]),
+    update: (table: unknown) => ({
+      set: (values: unknown) => ({
+        where: () => {
+          written.push({ table, values });
+          return { returning: async () => await Promise.resolve(["answer"]) };
+        },
+      }),
+    }),
+  });
+
+  const answers: unknown = await scopedDb(async (tx) => {
+    const statements = [
+      tx,
+      tx.with(chatThreadSearchRepairMark(tx, threadId)),
+    ].map(
+      async (statement) =>
+        await statement
+          .update(chatThreads)
+          .set({ title: "Renamed" })
+          .where(eq(chatThreads.id, threadId))
+          .returning(),
+    );
+    return await Promise.all(statements);
+  });
+
+  const write = { table: chatThreads, values: { title: "Renamed" } };
+  expect(written).toEqual([write, write]);
+  expect(answers).toEqual([["answer"], ["answer"]]);
+});
+
+test("a test that scripts a common table keeps its script", async () => {
+  const scripted = {
+    select: () => createSelectQueryMock([{ id: "scripted" }]),
+  };
+  const { scopedDb } = createScopedDbMock({ with: () => scripted });
+
+  const statements: unknown = await scopedDb(
+    async (tx) => await Promise.resolve(tx.with()),
+  );
+  expect(statements).toBe(scripted);
 });

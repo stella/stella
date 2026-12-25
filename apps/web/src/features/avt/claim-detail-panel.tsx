@@ -553,7 +553,10 @@ const OverrideSelect = ({ value, disabled, onPick }: OverrideSelectProps) => {
       }}
       value={value}
     >
-      <SelectTrigger size="sm">
+      <SelectTrigger
+        aria-label={t("avt.claimDetail.overrideVerdict")}
+        size="sm"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectPopup>

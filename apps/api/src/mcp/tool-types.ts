@@ -7,6 +7,7 @@ import type * as v from "valibot";
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import type { ToolSearchPaginationOutcome } from "@stll/api-contract/search";
+import type { PlacedGap } from "@stll/legal-ast/text-gap";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
@@ -279,9 +280,9 @@ export type McpToolDefinition = McpToolAccessBranch &
      */
     additionalScopes?: readonly ToolScope[];
     /**
-     * The surface that serves the tool to an agent run although its scopes
-     * keep it off that surface for every other client. The run's credential
-     * still needs those scopes.
+     * The surface that serves the tool to an agent run and to no other
+     * client, whatever the tool's scope. The run's credential still needs its
+     * scopes.
      */
     agentRunSurface?: AgentRunSurface;
     anonymized: McpAnonymizedPolicy;
@@ -500,6 +501,8 @@ export type McpCompatFetchSubject =
       kind: "statute";
       documentStatus: LegislationDocumentStatus;
       wordingCheck: v.InferOutput<typeof wordingCheckSchema>;
+      /** Where the whole text lacks words; the window states its own. */
+      gaps: readonly PlacedGap[];
     };
 
 /**

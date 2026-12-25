@@ -2,12 +2,24 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
+
 import { NOT_YET_OWNED_KINDS } from "@/api/lib/ai-execution/local-run-backlog";
-import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
+import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
+
+// The contract cannot name the API's action kinds, so the list is held to them
+// here.
+OWNED_COMPLETION_KINDS satisfies readonly ActionKind[];
 
 const SOURCE_ROOT = path.resolve(import.meta.dir, "../..");
 const OWNER_IMPORT = "@/api/lib/ai-execution/customer-completion";
+/** Decides where an action runs, for the owner and for callers that ask first. */
+const PLACE_IMPORT = "@/api/lib/ai-execution/action-place";
+const goesThroughOwner = (source: string) =>
+  [OWNER_IMPORT, PLACE_IMPORT].some((specifier) =>
+    source.includes(`"${specifier}"`),
+  );
 const MODEL_HELPER_CALL =
   /\b(?:generateTanStackTextForTask|generateTanStackObjectForTask|streamTanStackTextForTask|streamTanStackObjectForTask)\(/u;
 /**
@@ -17,6 +29,16 @@ const MODEL_HELPER_CALL =
  */
 const CLOUD_HANDOFF =
   /\bgenerate(?:Text|Object):\s*async\s*\((\w+)\)\s*=>\s*await\s+generateTanStack(?:Text|Object)ForTask\(\1\)/gu;
+/** Refuse on the cloud alone, before the owner could ask the computer. */
+const CLOUD_CHECKS =
+  /\b(?:requireTanStackAIAvailableForTask|orgAIConfigStatusError|isModelSelectionAvailableForTask)\b/u;
+/** Serve cloud-only work as well, and refuse only that this way. */
+const ALSO_CLOUD_ONLY = [
+  // Every handler's admission: an owned kind takes the owner's own check.
+  "lib/api-handlers.ts",
+  // Automated flows, which act for no member.
+  "lib/flows/flow-executor.ts",
+];
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 
 /**
@@ -37,7 +59,7 @@ const SHARED_CALL_SITES: Readonly<
 };
 
 /** Every production source file of the API, with the action kinds it names. */
-const declaringFiles = () =>
+const productionFiles = () =>
   [...new Bun.Glob("**/*.ts").scanSync({ cwd: SOURCE_ROOT })]
     .filter((file) => !file.endsWith(".test.ts") && !file.includes("/tests/"))
     .map((file) => {
@@ -51,8 +73,10 @@ const declaringFiles = () =>
           ),
         ),
       };
-    })
-    .filter(({ kinds }) => kinds.size > 0);
+    });
+
+const declaringFiles = () =>
+  productionFiles().filter(({ kinds }) => kinds.size > 0);
 
 describe("which action kinds go through the customer completion owner", () => {
   test("every owned kind is a completion a member's computer can run", () => {
@@ -110,7 +134,22 @@ describe("which action kinds go through the customer completion owner", () => {
     expect(offending).toEqual([]);
   });
 
-  test("a file that goes through the owner admits only owned kinds", () => {
+  // The `cloud-model-availability` ownership row lists who may make this check
+  // for work only a cloud model does; that list can never excuse these files.
+  test("no file that admits an owned kind or goes through the owner refuses on the cloud alone", () => {
+    const owned = new Set<string>(OWNED_COMPLETION_KINDS);
+    const offending = productionFiles()
+      .filter(
+        ({ source, kinds }) =>
+          goesThroughOwner(source) ||
+          [...kinds].some((kind) => owned.has(kind)),
+      )
+      .filter(({ source }) => CLOUD_CHECKS.test(source))
+      .map(({ file }) => file);
+    expect(offending.toSorted()).toEqual(ALSO_CLOUD_ONLY);
+  });
+
+  test("a file that generates through the owner admits only owned kinds", () => {
     const owned = new Set<string>(OWNED_COMPLETION_KINDS);
     const unlisted = declaringFiles()
       .filter(({ source }) => source.includes(OWNER_IMPORT))

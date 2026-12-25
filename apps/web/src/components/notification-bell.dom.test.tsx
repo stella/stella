@@ -145,6 +145,7 @@ const showMention = async ({
           onMarkAllRead={() => undefined}
           onRead={onRead}
           onRetry={() => undefined}
+          placement="toolbar"
           unreadCount={1}
         />
       </Popover>

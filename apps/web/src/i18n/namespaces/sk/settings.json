@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exportovať záznam aktivít",
     "auditArchiveRequestNew": "Znova exportovať záznam aktivít",
     "auditArchiveWorking": "Pripravuje sa archív záznamu aktivít…",
-    "billingProfiles": "Fakturačné profily",
     "deleteDescription": "Natrvalo vymažete túto organizáciu a jej údaje. Túto akciu nemožno vrátiť späť.",
     "deleteOrganization": "Vymazať organizáciu",
     "deleteRefusedSubscription": "Táto organizácia má predplatné, ktoré sa obnovuje. Najprv ho zrušte v sekcii Tarifa a využitie, potom organizáciu vymažte.",
@@ -39,6 +38,7 @@
     "organizationId": "ID organizácie",
     "organizationLeft": "Opustili ste organizáciu.",
     "planAndUsage": "Tarifa a využitie",
+    "timeAndBilling": "Čas a fakturácia",
     "toolsDescription": "Zapnite alebo vypnite vstavané nástroje pre všetkých v tejto organizácii."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Použite Azure OpenAI alebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
       "googleApiNotEnabled": "V projekte Google Cloud, ktorému tento kľúč patrí, povoľte Generative Language API a skúste to znova.",
       "googleKeyRestricted": "V Google Cloud skontrolujte obmedzenia kľúča podľa API, IP adries a odkazujúcich webov. Povoľte potrebné API a požiadavky svojho servera a skúste to znova.",
-      "keepSavedKey": "Ponechať uložený kľúč",
       "keyFormatHint": "Tento kľúč má pre {provider} nezvyčajný formát. Uložením ho overíte u poskytovateľa.",
       "keyNeed": {
         "builtIn": "Nepovinné. Bez vlastného kľúča beží AI v tejto organizácii na modeloch, ktoré poskytuje stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Pre každú kategóriu AI vyberte poskytovateľa a jeden ponúkaný multimodálny model.",
       "modelsPanel": "Módy",
       "newApiKey": "Nový API kľúč",
-      "newApiKeyDescription": "Po uložení zmien nahradí uložený kľúč.",
       "noModelResults": "Žiadne zodpovedajúce ponúkané modely",
       "noProviders": "Zatiaľ nie sú pridané žiadne kľúče poskytovateľov.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Odstrániť poskytovateľa",
       "removeProviderConfirm": "Odstrániť {provider} aj uložené prihlasovacie údaje?",
       "replaceKey": "Nahradiť kľúč",
-      "requireProvider": "Ponechajte nastaveného aspoň jedného poskytovateľa.",
       "resolveErrorsBeforeSaving": "Pred uložením opravte zvýraznené chyby v nastaveniach.",
       "roleUnavailable": "{provider} túto rolu nepodporuje.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "Aplikácia {clientName} bola odpojená",
       "integrationsDescription": "Externé služby, ktoré za vás AI môže používať, napríklad úložisko dokumentov.",
       "integrationsEmpty": "Pridajte prvú službu",
+      "integrationsOverLimit": "Je pripojených príliš veľa služieb. AI používa nástroje len prvých {max}; odpojte službu, ktorú nepotrebujete, a uvoľnite miesto inej.",
       "integrationsTitle": "Pripojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
       "mcpAnonymizedShortNote": "Rovnaké nástroje, osobné údaje sú skryté.",
@@ -674,19 +672,19 @@
       "aiClientsPolicyDescription": "Vyberte, kto môže k údajom tejto organizácie pripojiť AI asistentov: Claude, ChatGPT, Claude Code, Codex, stella CLI a API kľúče. Vlastných aplikácií stella sa to netýka. Vlastníci a administrátori ich môžu pripojiť vždy.",
       "aiDescription": "Nastavte, ako v tejto organizácii funguje AI.",
       "anonymization": {
-        "addPlaceholder": "Pojem, ktorý sa má vždy maskovať (napr. názov tímu)",
-        "deleteAction": "Zmazať pojem",
-        "deleteConfirm": "Odobrať pojem „{value}“ z tímového zoznamu? Anonymizácia ho už nebude vždy skrývať.",
-        "description": "Spravujte tímový zoznam pojmov, ktoré anonymizačný kanál vždy zamaskuje, a importujte úvodný zoznam z CSV, TXT alebo JSON",
-        "emptyState": "Žiadne tímové pojmy. Pridajte ich vyššie alebo importujte zoznam.",
-        "entriesHeading": "Tímové pojmy ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (jeden na riadok) alebo JSON",
+        "addPlaceholder": "Meno alebo slovo, ktoré sa má vždy anonymizovať",
+        "deleteAction": "Odstrániť zo zoznamu",
+        "deleteConfirm": "Odstrániť „{value}“ zo zoznamu? Pre tím sa už nebude vždy anonymizovať.",
+        "description": "Mená a slová, ktoré stella pri anonymizácii vždy skryje, a to pre celý tím. Zoznam môžete importovať z CSV, TXT alebo JSON.",
+        "emptyState": "Zoznam je zatiaľ prázdny. Pridajte prvú položku vyššie alebo zoznam importujte.",
+        "entriesHeading": "Vždy anonymizovať ({count})",
+        "importHint": "CSV (canonical,label,variants), TXT (jedna položka na riadok) alebo JSON",
         "importParseError": "Súbor sa nedá prečítať. Použite CSV, TXT alebo JSON.",
-        "importSuccessToast": "{count, plural, one {Importovaný # pojem.} few {Importované # pojmy.} many {Importovaných # pojmov.} other {Importovaných # pojmov.}}",
+        "importSuccessToast": "{count, plural, one {Importovaná # položka.} few {Importované # položky.} many {Importovaných # položky.} other {Importovaných # položiek.}}",
         "labelPickerAriaLabel": "Štítok údaja",
         "labelPickerEmpty": "Žiadny vyhovujúci typ.",
         "labelPickerPlaceholder": "Typ",
-        "termAddedToast": "Pojem „{value}“ bol pridaný do tímového zoznamu.",
+        "termAddedToast": "„{value}“ sa teraz bude vždy anonymizovať pre celý tím.",
         "title": "Anonymizácia"
       },
       "auditLogs": "Záznam všetkých aktivít",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "neznáma položka",
       "auditResourceKinds": {
         "agent_skill": "zručnosť",
-        "agent_skill_comment": "komentár k zručnosti",
+        "agent_skill_comment": "poznámka k zručnosti",
         "agent_skill_proposal": "návrh zručnosti",
         "ai_memory": "pamäť AI",
         "announcement": "oznámenie",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Nastavte zaokrúhľovanie času, obmedzenia úprav a uzamykanie mesiacov.",
-        "editWindow": "Lehota na úpravy (dni)",
-        "editWindowHelp": "Nula povoľuje úpravy iba v deň vykonania práce.",
+        "editWindow": "Koľko dní možno záznam ešte upraviť",
+        "editWindowHelp": "Počíta sa odo dňa, keď bola práca vykonaná. Pri hodnote 0 len v ten istý deň.",
         "invalidEditWindow": "Zadajte celé nezáporné číslo udávajúce počet dní.",
         "invalidLockedMonth": "Vyberte už ukončený mesiac.",
         "invalidMinimumUnit": "Vyberte časovú jednotku, ktorá bezo zvyšku delí 60 minút.",
-        "lockedThrough": "Uzamknuté do",
-        "lockedThroughHelp": "Záznamy v tomto mesiaci a predchádzajúcich mesiacoch nemožno upravovať.",
-        "minimumUnit": "Minimálna časová jednotka",
-        "minimumUnitHelp": "Čas sa účtuje v násobkoch tohto počtu minút.",
+        "lockedThrough": "Uzavrieť všetky mesiace až po",
+        "lockedThroughHelp": "Čas vykázaný v uzavretom mesiaci nemôže nikto zmeniť.",
+        "minimumUnit": "Zaokrúhľovať čas nahor na",
+        "minimumUnitHelp": "Každý záznam sa účtuje po násobkoch tejto dĺžky.",
         "narrativeRequired": "Vyžadovať popis",
-        "title": "Pravidlá vykazovania času"
+        "narrativeRequiredHelp": "Bez popisu vykonanej práce nemožno záznam uložiť.",
+        "title": "Vykazovanie času"
       },
       "timeZone": {
         "description": "Uzamknuté mesiace, dátumy faktúr a splatná práca sa riadia kalendárnym dňom v tomto časovom pásme. Kým žiadne nevyberiete, určuje ho hlavná jurisdikcia: Europe/Prague pre Česko a Slovensko, inak UTC.",

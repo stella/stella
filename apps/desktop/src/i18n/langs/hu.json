@@ -172,7 +172,8 @@
         "app": "Melyik alkalmazás van előtérben, néhány másodpercenként",
         "browserTitles": "Lapcímek és domainnevek, csak az engedélyezett böngészőkben",
         "calls": "A hívásokkal töltött időt, hacsak ki nem kapcsolja",
-        "details": "Ablakcímeket és Macen minden megnyitott dokumentum teljes elérési útját, a mappákkal együtt, csak ha ezt választja"
+        "detailsMac": "Ablakcímeket és minden megnyitott dokumentum teljes elérési útját, a mappákkal együtt, csak ha ezt választja",
+        "detailsPc": "Ablakcímeket, csak ha ezt választja"
       },
       "recordedTitle": "Mit rögzít",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Ebben az időszakban még: {apps}, ügy nélkül",
     "stopReason": {
       "blockedByPolicy": "A szervezete kikapcsolta",
-      "keychainNotAnswering": "A kulcskarika nem válaszol",
+      "keychainNotAnsweringMac": "A kulcskarika nem válaszol",
+      "keychainNotAnsweringPc": "A jelszótároló nem válaszol",
       "notAvailable": "Ehhez a fiókhoz nem érhető el",
       "notConfirmed": "A stella még nem érhető el",
       "reconnectNeeded": "Újracsatlakozás szükséges",
@@ -440,7 +442,7 @@
     },
     "callbackAccount": "Fiók",
     "callbackCloseTab": "Ezt a lapot bezárhatja.",
-    "callbackConnectedBody": "A stella MI-kérései mostantól a ChatGPT-csomagját használják.",
+    "callbackConnectedBody": "A stella AI-kérései mostantól a ChatGPT-csomagját használják.",
     "callbackConnectedTitle": "A ChatGPT csatlakoztatva",
     "callbackNotConnectedBody": "Az okot a stella alkalmazás mutatja. Az újrapróbálkozáshoz nyissa meg az {section} › {group} részt, és kattintson a „{button}” gombra.",
     "callbackNotConnectedTitle": "A ChatGPT nem csatlakozott",
@@ -511,6 +513,14 @@
     "title": "AI-előfizetések",
     "useDifferentAccount": "Másik fiók használata"
   },
+  "agentsEnding": {
+    "ending": "Az ügynökök leállítása ezen a számítógépen…",
+    "notEndedBody": "A stella nem tudta leállítani, és tovább próbálkozik. Ha most szeretné leállítani, indítsa újra a számítógépet.",
+    "severalStillWorking": "Ügynökök még dolgoznak ezen a számítógépen.",
+    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen.",
+    "stopAllAndQuit": "Az összes leállítása és kilépés",
+    "stopAndQuit": "Leállítás és kilépés"
+  },
   "clipboard": {
     "allClips": "Összes vágólapelem",
     "allResults": "Összes találat",
@@ -579,8 +589,8 @@
     "imageTextCopy": "Szöveg másolása",
     "imageTextFailed": "A szöveget nem sikerült másolni. Próbálja újra.",
     "imageTextNotFound": "Nem található szöveg ezen a képen.",
-    "imageTextOpenSettings": "Windows-beállítások megnyitása",
-    "imageTextPackMissing": "A Windowsból hiányzik a szövegfelismerés ehhez a nyelvhez: {language}.",
+    "imageTextOpenSettingsWindows": "Windows-beállítások megnyitása",
+    "imageTextPackMissingWindows": "A Windowsból hiányzik a szövegfelismerés ehhez a nyelvhez: {language}.",
     "imageTextReading": "Kép olvasása…",
     "imageTextReadingSlow": "Az olvasás még tart. Első alkalommal akár egy percig is eltarthat.",
     "italic": "Dőlt",
@@ -652,7 +662,8 @@
     "registryErrorCopy": "Az eredményt nem sikerült másolni. Próbálja újra.",
     "registryErrorDisconnect": "A fiókját nem sikerült leválasztani. Próbálja újra.",
     "registryErrorFormat": "Az eredmény formátumát nem sikerült módosítani. Próbálja újra.",
-    "registryErrorKeychain": "A stella desktop nem tudta eltávolítani a leválasztott fiókot a kulcskarikából. Próbálja újra.",
+    "registryErrorKeychainMac": "A stella desktop nem tudta eltávolítani a leválasztott fiókot a kulcskarikából. Próbálja újra.",
+    "registryErrorKeychainPc": "A stella desktop nem tudta eltávolítani a leválasztott fiókot a számítógép jelszótárolójából. Próbálja újra.",
     "registryErrorRole": "Az Ön szerepköre nem tartalmazza a cégjegyzék-keresést. Kérjen hozzáférést a szervezet egyik rendszergazdájától.",
     "registryErrorSearch": "A nyilvántartásban való keresés nem sikerült. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
     "registryErrorSetDefaultFormat": "Az alapértelmezett formátumot nem sikerült menteni. Próbálja újra.",
@@ -769,7 +780,7 @@
     "pdfSignDetails": "Részletek",
     "pdfSignDownloadDriver": "Illesztőprogram letöltése",
     "pdfSignDriverMissing": "Az olvasóban lévő kártyához {vendor}-illesztőprogram kell, de nincs telepítve. Az ezzel a kártyával való aláíráshoz telepítse.",
-    "pdfSignDriverNeedsUpdate": "A telepített {vendor}-illesztőprogram nem fut ennek a Macnek a processzorán. Az ezzel a kártyával való aláíráshoz telepítse az aktuális verzióját.",
+    "pdfSignDriverNeedsUpdate": "A telepített {vendor}-illesztőprogram nem fut ennek a számítógépnek a processzorán. Az ezzel a kártyával való aláíráshoz telepítse az aktuális verzióját.",
     "pdfSignErrorCode": "Hibakód: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "A kulcskarika engedélyt kér a tanúsítvány használatához. Próbálja újra, és engedélyezze a hozzáférést.",
@@ -1005,7 +1016,8 @@
       "cloudTranscription": "A stella AI nem tudta átírni ezt a diktálást, és a beszédmodell nincs ezen a számítógépen. Próbálja újra, vagy az „Átírás ezzel” beállításnál válassza az „Ez a számítógép” lehetőséget, és töltse le a modellt.",
       "focusChanged": "Másik alkalmazásra váltott, mielőtt a szöveg elkészült, ezért semmi sem lett beírva. Próbálja újra.",
       "focusUnconfirmed": "A stella nem tudta megállapítani, melyik alkalmazás aktív, ezért semmi sem lett beírva. Próbálja újra.",
-      "microphone": "A stella nem hallja a mikrofont. Ellenőrizze a mikrofon-hozzáférést a Rendszerbeállításokban.",
+      "microphoneMac": "A stella nem hallja a mikrofont. Ellenőrizze a mikrofon-hozzáférést a Rendszerbeállításokban.",
+      "microphonePc": "A stella nem hallja a mikrofont. Ellenőrizze a mikrofon-hozzáférést a Windows beállításaiban.",
       "modelMissing": "Először töltse le a beszédmodellt.",
       "nothingHeard": "A stella nem hallott beszédet. Ellenőrizze a bemeneti eszközt a Hang beállításaiban.",
       "passwordField": "Jelszómező van kijelölve, ezért a diktálás nem lett megőrizve vagy beírva.",
@@ -1047,7 +1059,7 @@
       "description": "Az ezt a billentyűt használó többi billentyűparancs továbbra is működik.",
       "openKeyboardSettings": "Billentyűzetbeállítások megnyitása",
       "right": "Jobb oldali {key}",
-      "systemResponds": "A macOS is használja ezt: {shortcut}, például az emojikhoz. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget.",
+      "systemRespondsMac": "A macOS is használja ezt: {shortcut}, például az emojikhoz. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget.",
       "title": "Lenyomva tartandó billentyű",
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
@@ -1231,7 +1243,7 @@
     }
   },
   "keepAwake": {
-    "description": "Amíg egy ügynök dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. A Mac laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerül.",
+    "description": "Amíg egy ügynök dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
     "enabled": "A számítógép ébren tartása, amíg ügynökök dolgoznak",
     "errorSave": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
     "onBattery": "Akkumulátorról is",
@@ -1303,14 +1315,16 @@
     "unusable": "Nem használható"
   },
   "notification": {
-    "activityStoppedKeychainBody": "A kulcskarika nem válaszolt időben. A Tevékenység újra rögzít, amint válaszol.",
+    "activityStoppedKeychainBodyMac": "A kulcskarika nem válaszolt időben. A Tevékenység újra rögzít, amint válaszol.",
+    "activityStoppedKeychainBodyPc": "A számítógép jelszótárolója nem válaszolt időben. A Tevékenység újra rögzít, amint válaszol.",
     "activityStoppedNotAvailableBody": "A Tevékenység nincs bekapcsolva ehhez a fiókhoz. Kapcsolja be a stella alkalmazásban: Beállítások › Fiók › Béta funkciók; ehhez az Idő és számlázás funkció szükséges. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedNotConfirmedBody": "Az alkalmazás indulása óta a stella nem volt elérhető. A Tevékenység újra rögzít, amint lehetséges.",
     "activityStoppedPolicyBody": "A szervezete kikapcsolta a Tevékenységet ezen a számítógépen. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedReconnectBody": "Csatlakozzon újra a stella-fiókjához a rögzítés folytatásához.",
     "activityStoppedSamplerStalledBody": "A tevékenység rögzítése leállt. A folytatáshoz indítsa újra a stella alkalmazást.",
     "activityStoppedSignedOutBody": "Jelentkezzen be újra a stella-fiókjába a rögzítés folytatásához.",
-    "activityStoppedStoreKeyBody": "A kulcskarika nem adta át a stella alkalmazásnak a mentett tevékenység kulcsát. Nyissa meg a Tevékenységet, és nézze meg, mit tehet.",
+    "activityStoppedStoreKeyBodyMac": "A kulcskarika nem adta át a stella alkalmazásnak a mentett tevékenység kulcsát. Nyissa meg a Tevékenységet, és nézze meg, mit tehet.",
+    "activityStoppedStoreKeyBodyPc": "A számítógép jelszótárolója nem adta át a stella alkalmazásnak a mentett tevékenység kulcsát. Nyissa meg a Tevékenységet, és nézze meg, mit tehet.",
     "activityStoppedStoreUnreadableBody": "A mentett tevékenység ezen a számítógépen nem olvasható. Nyissa meg a Tevékenységet, és nézze meg, mit tehet.",
     "activityStoppedTitle": "A Tevékenység leállította a rögzítést",
     "checkpointDelayedBody": "{fileName}: a változtatásai mentve vannak ezen a számítógépen. A stella újra megpróbálja szinkronizálni őket",
@@ -1350,7 +1364,8 @@
         "browsers": "A Tevékenység minden böngészőnél külön rákérdez.",
         "choiceNotes": {
           "appNamesOnly": "Például Microsoft Word",
-          "withDetails": "Például Bérlet meghosszabbítása.docx; Macen a dokumentum mappája is"
+          "withDetailsMac": "Például Bérlet meghosszabbítása.docx és a dokumentum mappája",
+          "withDetailsPc": "Például Bérlet meghosszabbítása.docx"
         },
         "choices": {
           "appNamesOnly": "Csak alkalmazásnevek",
@@ -1367,6 +1382,7 @@
     },
     "activityStoryDraft": "Piszkozat",
     "back": "Vissza",
+    "connectAccountUnread": "A nevét és a szervezetét nem sikerült betölteni.",
     "connectBody": "A bejelentkezés a böngészőben nyílik meg.",
     "connectConnected": "Csatlakoztatva",
     "connectFailed": "A stella desktop nem tudta megnyitni a böngészőt. Próbálja újra.",
@@ -1377,19 +1393,21 @@
     "connectWhy": "Itt láthatja ügyeit, és a dokumentumokat közvetlenül azokba mentheti vissza.",
     "continue": "Tovább",
     "dictationAccessibility": "Hogy beírja, amit mond",
-    "dictationDownloadContinues": "Továbbléphet. A letöltés a háttérben folytatódik.",
     "dictationFailed": "A stella desktop nem tudta bekapcsolni a diktálást. Próbálja újra.",
     "dictationMicrophone": "Hogy hallja Önt",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Javítja a hibákat és a formázást. A szöveg a szervezete AI-szolgáltatójához kerül.",
-        "computer": "Javítja a hibákat és a formázást az Ön saját Claude-fiókjával, vagy ha a Claude nem érhető el, a szervezete AI-szolgáltatójával."
+        "body": "Javítja a hibákat és a formázást, és kihagyja, amit visszavon.",
+        "cloud": "A szöveg a szervezete AI-szolgáltatójához kerül.",
+        "computer": "Az Ön saját Claude-fiókját használja, vagy ha a Claude nem érhető el, a szervezete AI-szolgáltatóját.",
+        "title": "Javíttassa a lediktált szöveget"
       },
       "microphone": {
         "body": "Tartsa nyomva a(z) {shortcut} billentyűt, beszéljen, majd engedje el. A szöveg ott jelenik meg, ahol ír.",
         "title": "Beszéljen gépelés helyett"
       },
       "screens": {
+        "cleanup": "Javítás",
         "microphone": "Mikrofon",
         "transcription": "Átírás"
       },
@@ -1398,8 +1416,9 @@
         "bodyLocal": "A beszédmodell itt fut, így a diktálás offline is működik.",
         "cloudBody": "Jobb minőség. A hang egy AI-szolgáltatóhoz kerül; a stella nem tárolja.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Beszédmodell letöltése ({size} MB)",
+        "downloading": "Letöltés: {percent}%. Közben folytathatja.",
         "localBody": "Offline is működik. A hang soha nem hagyja el ezt a számítógépet.",
-        "localModel": "Ehhez kell a beszédmodell ({size} MB), amelyet egyszer kell letölteni.",
         "localTitle": "Ezen a számítógépen",
         "title": "Hol lesz a beszédből szöveg?",
         "titleLocal": "A beszéde átírása ezen a számítógépen történik"
@@ -1449,7 +1468,7 @@
       "clip": "A bérbeadó az óvadékot 30 napon belül visszafizeti.",
       "draftReady": "Ellenőrizhető időbejegyzés",
       "entry": "A bérleti szerződés tervezetének átnézése, módosítási javaslatok az óvadékra vonatkozó kikötéshez.",
-      "heard": "öö szóval kérem küldje el nekem az az aláírt bérleti szerződést péntek péntekig",
+      "heard": "kérem küldje el nekem az aláírt bérleti szerződést csütörtökig vagyis péntekig",
       "matterEmployment": "Munkaügyi jogvita",
       "matterShares": "Részvény-adásvétel",
       "matterTrademark": "Védjegybejelentés",
@@ -1633,6 +1652,7 @@
     "managed": "A szervezete kikapcsolta a vágólap-előzményeket.",
     "needsModifier": "Adja hozzá ezt: {modifiers}, hogy a billentyűparancs ne csak egy betűt írjon be.",
     "recording": "Nyomja le az új billentyűparancsot. Az Esc megszakítja.",
+    "reservedByWindows": "A Windows-billentyűs parancsokat a Windows magának tartja fenn. Használja a Ctrl vagy az Alt billentyűt.",
     "reset": "Visszaállítás erre: {shortcut}",
     "same": "Már ez a billentyűparancsa.",
     "saving": "A billentyűparancs mentése…",
@@ -1642,8 +1662,7 @@
     "unavailable": "Egy másik alkalmazás használja ezt: {shortcut}, ezért nem nyitja meg a vágólapot. Válasszon másik billentyűparancsot.",
     "unsupportedKey": "Ez a billentyű nem lehet része billentyűparancsnak. Próbáljon betűt, számot vagy funkcióbillentyűt.",
     "use": "{shortcut} használata",
-    "waiting": "Billentyűkre vár…",
-    "windowsKeyReserved": "A Windows-billentyűs parancsokat a Windows magának tartja fenn. Használja a Ctrl vagy az Alt billentyűt."
+    "waiting": "Billentyűkre vár…"
   },
   "signingCertificates": {
     "expired": "Lejárt",
@@ -1661,7 +1680,7 @@
     "notice": {
       "action_failed": "Ez nem sikerült. Próbálja újra.",
       "missing": "Ez a fájl már nem létezik. Válassza ki újra az illesztőprogram-fájlt.",
-      "needs_update": "Ez az illesztőprogram nem fut ennek a Macnek a processzorán. Telepítse az aktuális verzióját.",
+      "needs_update": "Ez az illesztőprogram nem fut ennek a számítógépnek a processzorán. Telepítse az aktuális verzióját.",
       "not_a_library": "Ez a fájl nem kártya-illesztőprogram. Válassza ki a kártyaszolgáltatótól kapott PKCS #11-fájlt."
     },
     "remove": "Eltávolítás",
@@ -1840,7 +1859,8 @@
     "activityRecording": "Tevékenység: Rögzítés · ma {hours} ó",
     "activityRestart": "A stella újraindítása",
     "activityResume": "Rögzítés folytatása",
-    "activityStoppedKeychain": "Tevékenység: Leállt · A kulcskarika nem válaszol",
+    "activityStoppedKeychainMac": "Tevékenység: Leállt · A kulcskarika nem válaszol",
+    "activityStoppedKeychainPc": "Tevékenység: Leállt · A jelszótároló nem válaszol",
     "activityStoppedNotAvailable": "Tevékenység: Leállt · Kapcsolja be a stella alkalmazás Béta funkciói között",
     "activityStoppedNotConfirmed": "Tevékenység: Leállt · A stella még nem érhető el",
     "activityStoppedPolicy": "Tevékenység: Leállt · A szervezete kikapcsolta",

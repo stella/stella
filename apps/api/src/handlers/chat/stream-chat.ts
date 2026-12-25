@@ -32,11 +32,11 @@ import {
 } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
-import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import {
-  type ChatConsultRequest,
-  isAllLocalConsultRequest,
-} from "@stll/api-contract/chat-consult";
+  BROWSE_WEB_TOOL_NAME,
+  BROWSER_CONTROL_TOOL_NAME,
+} from "@stll/api-contract/browser-control";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -64,10 +64,7 @@ import {
   type ChatLocalRunModel,
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
-import {
-  desktopRunnerAttachmentPath,
-  MAX_RUN_ATTACHMENTS,
-} from "@stll/api-contract/desktop-runner";
+import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
   readPresent,
@@ -91,7 +88,7 @@ import {
 import { NO_ANSWER_QUOTE_CHECKER } from "@/api/handlers/chat/answer-quote-checks";
 import type { AnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
 import { modelAcceptsDocumentAttachment } from "@/api/handlers/chat/attachment-modality";
-import { chatUploadMimeType } from "@/api/handlers/chat/attachment-validation";
+import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
 import {
   chunkCarriesAnswer,
   snapshotMessageAddsAnswer,
@@ -106,6 +103,7 @@ import {
   withSuspendedBrowseRuns,
 } from "@/api/handlers/chat/browse-web-agent";
 import {
+  answerableToolCalls,
   applyChatPartPersistenceBudget,
   attachTerminalTurnOutcome,
   classifyChatPartForPersistence,
@@ -174,10 +172,13 @@ import {
 } from "@/api/handlers/chat/draft-verification-model";
 import {
   isChatTurnReleasedChunk,
-  LOCAL_RUN_OUTPUTS_INSTRUCTIONS,
   type LocalChatRun,
   reportsSessionNotResumed,
 } from "@/api/handlers/chat/local-run-chunks";
+import {
+  attachedFileLine,
+  localRunFilePath,
+} from "@/api/handlers/chat/local-run-prompt";
 import {
   createLoopRecoverySystemPrompt,
   detectModelLoop,
@@ -196,14 +197,16 @@ import {
 } from "@/api/handlers/chat/multi-model-consult";
 import {
   createDefaultLocalConsultDeps,
-  type LocalConsultAuditRecord,
-  type LocalConsultToolRunConfig,
   streamLocalConsultSynthesis,
 } from "@/api/handlers/chat/multi-model-consult-local";
 import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import {
+  consultSynthesisInstructions,
+  localRunInstructions,
+} from "@/api/handlers/chat/run-instructions";
 import {
   SnapshotPartReconciler,
   type SnapshotReconciliationError,
@@ -233,7 +236,6 @@ import {
   deanonymizeFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
   prepareMcpToolSourceForThirdParty,
-  prepareMessagesForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
@@ -241,12 +243,16 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
-import {
-  partitionConnectorTools,
-  type StellaMcpToolSource,
-} from "@/api/handlers/chat/tools/external-mcp-tools";
+import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
+import type { StellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatTurnModel } from "@/api/handlers/chat/turn-model";
+import type { ChatCloudModels } from "@/api/handlers/chat/turn-place";
+import type {
+  ChatConsultParticipants,
+  ChatStreamPlace,
+} from "@/api/handlers/chat/turn-stream-place";
+import { prepareTurnHistory } from "@/api/handlers/chat/turns/turn-history";
 import type {
   ChatAnonRestoration,
   ChatMessage,
@@ -259,10 +265,7 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import {
-  canHydrateFilePartAsPlainText,
-  hydrateFilePart,
-} from "@/api/handlers/chat/upload-files";
+import { hydrateFilePart } from "@/api/handlers/chat/upload-files";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -287,7 +290,6 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
-  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -302,6 +304,7 @@ import {
   guardModelMessages,
   guardModelSystemPrompt,
   guardModelToolSchemas,
+  matterIdsWithheldFrom,
   redactModelSystemPrompt,
 } from "@/api/lib/chat/model-ingress-guard";
 import type {
@@ -333,7 +336,10 @@ import {
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
-import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import type {
+  LocalRunAttachment,
+  MessageFileAttachment,
+} from "@/api/lib/desktop-runner/control";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
@@ -427,22 +433,24 @@ type AssistantToolOutputRefResolver = (props: {
   toolName: string;
 }) => unknown;
 
-export type StreamChatFinishEvent = {
+/** What a drained stream ends its turn with. */
+export type StreamedTurnEnd = {
   outcome: ChatTurnOutcome;
   responseMessage: PersistableTerminalAssistantMessage;
 };
 
+export type StreamChatFinishEvent = StreamedTurnEnd & {
+  /**
+   * The stored answer the run went on with, as the run was handed it; absent
+   * when the run started one.
+   */
+  handedAnswer: ChatMessage | undefined;
+};
+
 type StreamChatProps = {
   visualOrigin?: Pick<VisualResourceOrigin, "accepts"> | undefined;
-  /**
-   * Explicit chat model override for this turn: the dev-only
-   * `body.devModelId`, or (in prod) a validated per-thread selection
-   * already resolved by `resolveEffectiveChatModelId`. Undefined falls
-   * through to the org/instance chat-role default.
-   */
-  devModelId?: string | undefined;
-  /** Explicit effort for a validated manual model selection. */
-  reasoningEffort?: ReasoningEffort | undefined;
+  /** What answers the turn; only a cloud turn has models to answer it with. */
+  place: ChatStreamPlace;
   latestMessageId: string;
   runId: string;
   parentRunId?: string | undefined;
@@ -451,7 +459,8 @@ type StreamChatProps = {
   /**
    * What the history `messages` came from left out: set when the thread's
    * earlier history could not be summarized before the turn. The answer
-   * carries it live and in its stored metadata.
+   * carries it live and in its stored metadata, on a computer only when the
+   * harness starts a new session: one it resumes keeps its own history.
    */
   contextNotice?: ChatContextNotice | null | undefined;
   owningAssistantMessageId?: SafeId<"chatMessage"> | undefined;
@@ -465,39 +474,7 @@ type StreamChatProps = {
   organizationId: SafeId<"organization">;
   /** The turn's admission: every model request of the turn carries it. */
   modelAdmission: ModelDispatchAdmission;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
   promptCacheKey: string;
-  promptCachingEnabled: boolean;
-  /**
-   * Explicit per-turn execution mode from the request (`body.runMode`).
-   * `"agent"` opts this turn into an agent-sandbox run; undefined (the default
-   * for every normal chat) keeps the server-side model path. Gating the
-   * sandbox plan on this makes it structurally impossible for a normal/BYOK
-   * chat to be rerouted just because the sandbox engine is enabled.
-   */
-  runMode: ChatRunMode | undefined;
-  sandboxRun: StellaSandboxRunInput | undefined;
-  /**
-   * A turn run by a harness on the member's computer. Its chunks replace the
-   * model's; everything after the source (storing, the run log, approvals)
-   * is the same as for a cloud turn.
-   */
-  localRun?: LocalChatRun | undefined;
-  /** One-shot multi-model consult request; never persisted on the thread. */
-  consult?: ChatConsultRequest | undefined;
-  /** Org policy, attachments, tool-run config, and audit hooks for local harness consult participants. */
-  consultLocal?:
-    | {
-        attachments?: readonly LocalRunAttachment[] | undefined;
-        localAgentsEnabled: boolean;
-        readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
-        toolRun?: LocalConsultToolRunConfig | undefined;
-        recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
-      }
-    | undefined;
-  /** Budget lane the pre-flight resolved for this turn. */
-  usageLane: UsageEventLane;
   /**
    * Stamps server-held facts onto the answer's passage citations before the
    * turn is stored or shown (`ChatPassageStamper`): the court's paragraph
@@ -532,6 +509,11 @@ type StreamChatProps = {
    * refs may). Already loaded on every send, so membership checks are free.
    */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
+  /**
+   * The matters the prompt is about (`ChatSystemPromptParts`), whose ids a run
+   * on the member's computer is told. A cloud turn is told none.
+   */
+  scopedMatterIds: readonly SafeId<"workspace">[];
   thirdPartyBoundary: ChatThirdPartyBoundary;
   threadId: SafeId<"chatThread">;
   /**
@@ -539,13 +521,13 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
-  tools: ChatToolMap;
+  /** What the turn's model may call. */
+  offer: ChatTurnOffer;
   /**
    * The caps the turn runs under. `CHAT_TURN_BUDGET` for every chat turn;
    * a test harness narrows it to reach a cap in a few steps.
    */
   turnBudget?: ChatTurnBudget | undefined;
-  externalMcpToolSource?: StellaMcpToolSource | undefined;
   userId: SafeId<"user">;
   /** What authorized the request this turn answers; its response ends with
    *  it, while the turn runs on for the thread's other viewers. */
@@ -586,40 +568,6 @@ export class ChatTurnFailureResponse extends Response {
     this.retryable = status >= 500;
   }
 }
-
-export const pruneOrphanedToolParts = (
-  messages: readonly ChatMessage[],
-): ChatMessage[] =>
-  messages.map((message) => {
-    if (message.role !== "assistant") {
-      return message;
-    }
-
-    const parts = message.parts.filter((part) => {
-      if (part.type !== "tool-call") {
-        return true;
-      }
-
-      const { state } = part;
-      switch (state) {
-        case "awaiting-input":
-        case "input-streaming":
-        case "approval-requested":
-          return false;
-        case "input-complete":
-        case "approval-responded":
-        case "complete":
-        case "error":
-          return true;
-        default:
-          state satisfies never;
-          return panic("Unhandled tool-call state");
-      }
-    });
-    return parts.length === message.parts.length
-      ? message
-      : { ...message, parts };
-  });
 
 export const prepareResumeForThirdParty = async ({
   boundary,
@@ -742,56 +690,221 @@ export const observeChatOutputStages = async function* ({
   }
 };
 
-const resolveOptionalConsultPlan = async ({
-  consult,
-  consultLocal,
-  localRun,
-  sandboxRun,
-  thirdPartyBoundary,
-  modelAdmission,
-  orgAIConfig,
-  managedAIResidency,
-  organizationId,
-  primaryModel,
-  safeDb,
-}: {
-  consult: ChatConsultRequest | undefined;
-  consultLocal?:
-    | {
-        localAgentsEnabled: boolean;
-        readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
-        recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
-      }
-    | undefined;
-  localRun: unknown;
-  sandboxRun: unknown;
-  thirdPartyBoundary: ChatThirdPartyBoundary;
-  modelAdmission: ModelDispatchAdmission;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-  organizationId: SafeId<"organization">;
-  primaryModel: ResolvedTanStackTextModel | undefined;
-  safeDb: SafeDb;
-}): Promise<
-  | { type: "ok"; plan: ChatConsultPlan | undefined }
-  | { type: "refused"; response: ChatTurnFailureResponse }
-> => {
-  if (consult === undefined) {
-    return { type: "ok", plan: undefined };
+/** What a turn on stella's models dispatches to, and settles against. */
+type CloudAnswer = {
+  models: ChatCloudModels;
+  /** The selection the primary model was resolved from; undefined is the
+   *  chat default. */
+  modelId: string | undefined;
+  primaryModel: ResolvedTanStackTextModel;
+  reasoningEffort: ReasoningEffort | undefined;
+  /** Budget lane the preflight resolved for this turn. */
+  usageLane: UsageEventLane;
+};
+
+/** What produces the turn's answer, resolved before its stream opens. */
+type ChatAnswerSource =
+  | { type: "computer"; run: LocalChatRun }
+  | {
+      type: "consult";
+      /** Absent when every participant answers on a computer. */
+      cloud: CloudAnswer | undefined;
+      participants: ChatConsultParticipants;
+      plan: ChatConsultPlan;
+    }
+  | {
+      type: "model";
+      cloud: CloudAnswer;
+      fallbackModel: ResolvedTanStackTextModel | null;
+      runMode: ChatRunMode | undefined;
+      sandboxRun: StellaSandboxRunInput | undefined;
+    };
+
+type StreamChatRefusal = Extract<StreamChatOutcome, { type: "refused" }>;
+
+type ResolveAnswerSourceOptions = Pick<
+  StreamChatProps,
+  | "modelAdmission"
+  | "organizationId"
+  | "place"
+  | "run"
+  | "safeDb"
+  | "thirdPartyBoundary"
+  | "threadId"
+  | "userId"
+  | "workspaceId"
+> & {
+  /** Why a model cannot read what the turn sends it, if it cannot. */
+  modelRefusal: (model: ResolvedTanStackTextModel) => StreamChatRefusal | null;
+  /** The model a continuation's answer started on, or the turn's own. */
+  selectTurnModel: (
+    place: Extract<ChatStreamPlace, { type: "cloud" }>,
+  ) => ReturnType<typeof resolveChatTurnModel>;
+};
+
+type ResolvedAnswerSource =
+  { type: "ok"; source: ChatAnswerSource } | StreamChatRefusal;
+
+const resolveAnswerSource = async ({
+  modelRefusal,
+  selectTurnModel,
+  ...turn
+}: ResolveAnswerSourceOptions): Promise<ResolvedAnswerSource> => {
+  const { modelAdmission, organizationId, place, run, threadId } = turn;
+  switch (place.type) {
+    // The cloud model's input limits do not bind a harness on a computer.
+    case "computer":
+      return { type: "ok", source: { type: "computer", run: place.run } };
+    case "local_consult": {
+      const consult = await resolveConsultPlan({
+        ...turn,
+        cloud: undefined,
+        consult: { asked: place.consult, participants: place.participants },
+        sandboxRequested: false,
+      });
+      return consult.type === "refused"
+        ? consult
+        : {
+            type: "ok",
+            source: {
+              type: "consult",
+              cloud: undefined,
+              participants: place.participants,
+              plan: consult.plan,
+            },
+          };
+    }
+    case "cloud":
+      break;
+    default:
+      place satisfies never;
+      return panic("Unhandled chat stream place");
   }
+
+  const { models, usageLane } = place;
+  const { managedAIResidency, orgAIConfig } = models;
+  const { fallbackPolicy, modelId, reasoningEffort } = selectTurnModel(place);
+  const primaryModel = await resolveRunModel({
+    abortSignal: undefined,
+    generation: undefined,
+    analytics: createChatAttemptAnalytics({
+      feature: "chat.stream",
+      modelTask: "chat",
+      modelTier: modelAdmission.modelTier,
+      organizationId,
+      orgAIConfig,
+      safeDb: turn.safeDb,
+      // The model this request resolves; it reports no usage.
+      selectedModelId: modelId,
+      usageLane,
+      threadId,
+      userId: turn.userId,
+      workspaceId: turn.workspaceId,
+    }),
+    resolve: async () =>
+      await resolveTanStackTextModel({
+        userId: modelAdmission.userId,
+        dataClass: "customer",
+        modelId,
+        organizationId,
+        admission: modelAdmission,
+        orgAIConfig,
+        managedAIResidency,
+        reasoningEffort,
+        task: "chat",
+      }),
+  });
+  run.attributeProvider(primaryModel.provider);
+  const refusal = modelRefusal(primaryModel);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const cloud = {
+    models,
+    modelId,
+    primaryModel,
+    reasoningEffort,
+    usageLane,
+  };
+  if (place.consult !== undefined) {
+    const consult = await resolveConsultPlan({
+      ...turn,
+      cloud: { managedAIResidency, orgAIConfig, primaryModel },
+      consult: place.consult,
+      sandboxRequested: place.sandboxRun !== undefined,
+    });
+    return consult.type === "refused"
+      ? consult
+      : {
+          type: "ok",
+          source: {
+            type: "consult",
+            cloud,
+            participants: place.consult.participants,
+            plan: consult.plan,
+          },
+        };
+  }
+
+  const fallback =
+    fallbackPolicy === "automatic"
+      ? await resolveFallbackTextModel({
+          organizationId,
+          modelAdmission,
+          orgAIConfig,
+          managedAIResidency,
+          primaryModel,
+          threadId,
+        })
+      : ({ status: "none" } as const);
+  return {
+    type: "ok",
+    source: {
+      type: "model",
+      cloud,
+      // Drop a fallback that would crash on a document the primary accepted,
+      // or that cannot carry this turn's tools; a failover must not resurrect
+      // a capability mismatch the primary already cleared.
+      fallbackModel:
+        fallback.status === "resolved" && modelRefusal(fallback.model) === null
+          ? fallback.model
+          : null,
+      runMode: place.runMode,
+      sandboxRun: place.sandboxRun,
+    },
+  };
+};
+
+const resolveConsultPlan = async ({
+  cloud,
+  consult: { asked, participants },
+  modelAdmission,
+  organizationId,
+  safeDb,
+  sandboxRequested,
+  thirdPartyBoundary,
+}: Pick<
+  ResolveAnswerSourceOptions,
+  "modelAdmission" | "organizationId" | "safeDb" | "thirdPartyBoundary"
+> & {
+  cloud: Parameters<typeof resolveChatConsultPlan>[0]["cloud"];
+  consult: {
+    participants: ChatConsultParticipants;
+    asked: ChatConsultRequest;
+  };
+  sandboxRequested: boolean;
+}): Promise<{ type: "ok"; plan: ChatConsultPlan } | StreamChatRefusal> => {
   const planResult = await resolveChatConsultPlan({
-    consult,
-    isLocalRunRequested: localRun !== undefined || sandboxRun !== undefined,
+    consult: asked,
+    isLocalRunRequested: sandboxRequested,
     thirdPartyBoundary,
     admission: modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
+    cloud,
     modelTier: modelAdmission.modelTier,
     organizationId,
-    primaryModel,
     safeDb,
-    localAgentsEnabled: consultLocal?.localAgentsEnabled,
-    readDesktopAIActionPolicy: consultLocal?.readDesktopAIActionPolicy,
+    localAgentsEnabled: participants.localAgentsEnabled,
+    readDesktopAIActionPolicy: participants.readDesktopAIActionPolicy,
   });
   if (Result.isError(planResult)) {
     return {
@@ -809,92 +922,18 @@ const resolveOptionalConsultPlan = async ({
   return { type: "ok", plan: planResult.value };
 };
 
-const resolveOptionalPrimaryModel = async ({
-  isAllLocalConsult,
-  localRun,
-  turnModelSelection,
-  modelAdmission,
-  organizationId,
-  orgAIConfig,
-  managedAIResidency,
-  safeDb,
-  usageLane,
-  threadId,
-  userId,
-  workspaceId,
-  run,
-}: {
-  isAllLocalConsult: boolean;
-  localRun: LocalChatRun | undefined;
-  turnModelSelection: ReturnType<typeof resolveChatTurnModel>;
-  modelAdmission: ModelDispatchAdmission;
-  organizationId: SafeId<"organization">;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-  safeDb: SafeDb;
-  usageLane: UsageEventLane;
-  threadId: SafeId<"chatThread">;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
-  run: Pick<StreamChatProps["run"], "attributeProvider">;
-}): Promise<ResolvedTanStackTextModel | undefined> => {
-  if (isAllLocalConsult) {
-    return undefined;
-  }
-  const primaryModel = await resolveRunModel({
-    abortSignal: undefined,
-    generation: undefined,
-    analytics:
-      localRun === undefined
-        ? createChatAttemptAnalytics({
-            feature: "chat.stream",
-            modelTask: "chat",
-            modelTier: modelAdmission.modelTier,
-            organizationId,
-            orgAIConfig,
-            safeDb,
-            // The model this request resolves; it reports no usage.
-            selectedModelId: turnModelSelection.modelId,
-            usageLane,
-            threadId,
-            userId,
-            workspaceId,
-          })
-        : undefined,
-    resolve: async () =>
-      await resolveTanStackTextModel({
-        userId: modelAdmission.userId,
-        dataClass: "customer",
-        modelId: turnModelSelection.modelId,
-        organizationId,
-        admission: modelAdmission,
-        orgAIConfig,
-        managedAIResidency,
-        reasoningEffort: turnModelSelection.reasoningEffort,
-        task: "chat",
-      }),
-  });
-  if (localRun === undefined) {
-    run.attributeProvider(primaryModel.provider);
-  }
-  return primaryModel;
-};
-
-const validatePrimaryCloudModelInputs = ({
-  primaryModel,
+const cloudModelInputRefusal = ({
+  model,
   modelRejectsImages,
   modelRejectsAnyDocument,
   modelRejectsStreamingTools,
 }: {
-  primaryModel: ResolvedTanStackTextModel | undefined;
+  model: ResolvedTanStackTextModel;
   modelRejectsImages: (model: ResolvedTanStackTextModel) => boolean;
   modelRejectsAnyDocument: (model: ResolvedTanStackTextModel) => boolean;
   modelRejectsStreamingTools: (model: ResolvedTanStackTextModel) => boolean;
-}): { type: "refused"; response: ChatTurnFailureResponse } | null => {
-  if (primaryModel === undefined) {
-    return null;
-  }
-  if (modelRejectsImages(primaryModel)) {
+}): StreamChatRefusal | null => {
+  if (modelRejectsImages(model)) {
     return {
       type: "refused",
       response: new ChatTurnFailureResponse({
@@ -907,7 +946,7 @@ const validatePrimaryCloudModelInputs = ({
       }),
     };
   }
-  if (modelRejectsAnyDocument(primaryModel)) {
+  if (modelRejectsAnyDocument(model)) {
     // A plain 422, NOT a third-party-boundary refusal: that code is the sole
     // trigger for the "send without anonymization" retry, which cannot fix a
     // model that simply cannot read the attachment's format.
@@ -924,7 +963,7 @@ const validatePrimaryCloudModelInputs = ({
       }),
     };
   }
-  if (modelRejectsStreamingTools(primaryModel)) {
+  if (modelRejectsStreamingTools(model)) {
     return {
       type: "refused",
       response: new ChatTurnFailureResponse({
@@ -943,28 +982,19 @@ const validatePrimaryCloudModelInputs = ({
 
 export const streamChat = async ({
   visualOrigin,
-  devModelId,
+  place,
   latestMessageId,
   runId,
   parentRunId,
   resume,
-  messages: rawMessages,
+  messages,
   contextNotice: preflightContextNotice,
   owningAssistantMessageId,
   onFinish,
+  offer,
   organizationId,
   modelAdmission,
-  orgAIConfig,
-  managedAIResidency,
   promptCacheKey,
-  promptCachingEnabled,
-  reasoningEffort,
-  runMode,
-  sandboxRun,
-  localRun,
-  consult,
-  consultLocal,
-  usageLane,
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
   usedSkillIds,
@@ -975,6 +1005,7 @@ export const streamChat = async ({
   resolveAssistantValueRefs,
   run,
   safeDb,
+  scopedMatterIds,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -982,24 +1013,17 @@ export const streamChat = async ({
   thirdPartyBoundary,
   threadId,
   threadToolCallIds,
-  tools,
   turnBudget: turnBudgetCaps,
-  externalMcpToolSource,
   userId,
   viewer,
   workspaceId,
 }: StreamChatProps): Promise<StreamChatOutcome> => {
   const admittedAt = performance.now();
-  const messages = pruneOrphanedToolParts(rawMessages);
-  const { browserTool, turnTools } = browseTurnTools({
-    localRun,
-    sandboxRun,
-    tools,
-  });
+  const browserTool =
+    offer.subagents.get(BROWSE_WEB_TOOL_NAME)?.[BROWSER_CONTROL_TOOL_NAME];
   const agentBoundaryError = resolveAgentRunBoundaryError({
     boundary: thirdPartyBoundary,
-    runMode,
-    runsOn: localRun === undefined ? "agent_sandbox" : "computer",
+    ...agentRunOf(place),
   });
   if (agentBoundaryError !== null) {
     return {
@@ -1010,7 +1034,15 @@ export const streamChat = async ({
   const systemSafeText = chatSafePromptText(systemSafe);
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: thirdPartyBoundary,
-    value: [systemSafeText, systemUntrusted, messages, resume, tools],
+    value: [
+      systemSafeText,
+      systemUntrusted,
+      messages,
+      resume,
+      offer.tools,
+      offer.connectors?.tools,
+      browserTool,
+    ],
   });
   const preparedUntrusted = await prepareTextForThirdParty({
     boundary: thirdPartyBoundary,
@@ -1026,24 +1058,34 @@ export const streamChat = async ({
     preparedUntrusted.value.length > 0
       ? `${systemSafeText}${preparedUntrusted.value.startsWith("\n") ? "" : "\n\n"}${preparedUntrusted.value}`
       : systemSafeText;
-  // The system prompt is entirely server-built; a tenant workspace id in it
+  const withheldMatterIds = matterIdsWithheldFrom(
+    place.type === "computer"
+      ? { type: "local_run", scopedMatterIds }
+      : { type: "cloud" },
+    tenantWorkspaceIds,
+  );
+  // The system prompt is entirely server-built; a withheld matter id in it
   // is a Stella bug (matter scope, active-file, and connected-matter
-  // sections must all speak in chat refs), so this fails closed.
+  // sections speak in chat refs, or to a run on the computer in the ids of
+  // those same matters), so this fails closed.
   const guardedSystem = guardModelSystemPrompt({
     system,
-    workspaceIds: tenantWorkspaceIds,
+    workspaceIds: withheldMatterIds,
   });
 
-  const rawPreparedMessages = await prepareMessagesForThirdParty({
+  const turnHistory = await prepareTurnHistory({
     boundary: thirdPartyBoundary,
+    continuedMessageId: owningAssistantMessageId,
     messages,
+    withheldMatterIds,
   });
-  if (Result.isError(rawPreparedMessages)) {
+  if (Result.isError(turnHistory)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(rawPreparedMessages.error),
+      response: thirdPartyBoundaryRefusalResponse(turnHistory.error),
     };
   }
+  const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
     resume,
@@ -1055,15 +1097,6 @@ export const streamChat = async ({
     };
   }
   const preparedResume = preparedResumeResult.value;
-  // Messages carry user-authored and historical text (mention hrefs from
-  // before ref hydration covered user text, pasted workspace URLs), so hits
-  // are redacted rather than refused: old threads keep working, telemetry
-  // counts every residual ingress leak (recording the first 20 paths), and
-  // the model loses only an id it could not legitimately use.
-  const preparedMessageList = guardModelMessages({
-    messages: rawPreparedMessages.value,
-    workspaceIds: tenantWorkspaceIds,
-  });
   const browseTurn = await prepareBrowseTurn({
     boundary: thirdPartyBoundary,
     browserTool,
@@ -1081,31 +1114,7 @@ export const streamChat = async ({
     browseTurn.value.history,
   );
 
-  const turnModelSelection = resolveChatTurnModel({
-    messages: rawMessages,
-    owningAssistantMessageId,
-    requestedModelId: devModelId,
-    requestedReasoningEffort: reasoningEffort,
-    canServe: (modelId) =>
-      Result.isOk(validateTanStackDevModelOverride(modelId, orgAIConfig)),
-  });
-  const primaryModel = await resolveOptionalPrimaryModel({
-    isAllLocalConsult: isAllLocalConsultRequest(consult),
-    localRun,
-    turnModelSelection,
-    modelAdmission,
-    organizationId,
-    orgAIConfig,
-    managedAIResidency,
-    safeDb,
-    usageLane,
-    threadId,
-    userId,
-    workspaceId,
-    run,
-  });
-
-  const turnToolCount = chatToolMapToArray(turnTools).length;
+  const turnToolCount = Object.keys(offer.callable()).length;
   // Provider adapters accept different document formats: the Mistral adapter
   // takes a PDF `document` part (via `document_url`) but throws on a textual
   // one, and no adapter accepts a raw docx. A document attachment reaches the
@@ -1130,42 +1139,40 @@ export const streamChat = async ({
   ): boolean =>
     chatTurnRejectsStreamingTools({ model, toolCount: turnToolCount });
 
-  // The cloud model's input limits do not bind a harness on the computer.
-  const inputRefusal =
-    localRun === undefined
-      ? validatePrimaryCloudModelInputs({
-          primaryModel,
-          modelRejectsImages,
-          modelRejectsAnyDocument,
-          modelRejectsStreamingTools,
-        })
-      : null;
-  if (inputRefusal !== null) {
-    return inputRefusal;
-  }
-
-  const consultPlanOutcome = await resolveOptionalConsultPlan({
-    consult,
-    consultLocal,
-    localRun,
-    sandboxRun,
-    thirdPartyBoundary,
+  const resolvedSource = await resolveAnswerSource({
     modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
+    modelRefusal: (model) =>
+      cloudModelInputRefusal({
+        model,
+        modelRejectsImages,
+        modelRejectsAnyDocument,
+        modelRejectsStreamingTools,
+      }),
     organizationId,
-    primaryModel,
+    place,
+    run,
     safeDb,
+    selectTurnModel: ({ modelId, models, reasoningEffort }) =>
+      resolveChatTurnModel({
+        messages,
+        owningAssistantMessageId,
+        requestedModelId: modelId,
+        requestedReasoningEffort: reasoningEffort,
+        canServe: (candidate) =>
+          Result.isOk(
+            validateTanStackDevModelOverride(candidate, models.orgAIConfig),
+          ),
+      }),
+    thirdPartyBoundary,
+    threadId,
+    userId,
+    workspaceId,
   });
-  if (consultPlanOutcome.type === "refused") {
-    return consultPlanOutcome;
+  if (resolvedSource.type === "refused") {
+    return resolvedSource;
   }
-  const consultPlan = consultPlanOutcome.plan;
+  const { source: answerSource } = resolvedSource;
 
-  const partition = await partitionConnectorTools(
-    turnTools,
-    externalMcpToolSource,
-  );
   // Tool schemas are mostly server-built but may include org-configured
   // external MCP tool descriptions, so a hit here is telemetry, not a
   // turn-killing panic (the guard only panics for the system prompt).
@@ -1173,7 +1180,7 @@ export const streamChat = async ({
     tools: chatToolMapToArray(
       prepareToolsForThirdParty({
         boundary: thirdPartyBoundary,
-        tools: partition.direct,
+        tools: offer.tools,
       }),
     ),
     workspaceIds: tenantWorkspaceIds,
@@ -1181,10 +1188,7 @@ export const streamChat = async ({
 
   const connectorToolSource = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
-    consultPlan,
-    localRun,
-    sandboxRun,
-    source: partition.source,
+    source: offer.connectors?.source,
   });
   if (Result.isError(connectorToolSource)) {
     return {
@@ -1193,36 +1197,14 @@ export const streamChat = async ({
     };
   }
 
-  const fallbackOutcome =
-    turnModelSelection.fallbackPolicy === "automatic" &&
-    primaryModel !== undefined
-      ? await resolveFallbackTextModel({
-          organizationId,
-          modelAdmission,
-          orgAIConfig,
-          managedAIResidency,
-          primaryModel,
-          threadId,
-        })
-      : ({ status: "none" } as const);
-  const resolvedFallbackModel =
-    fallbackOutcome.status === "resolved" ? fallbackOutcome.model : null;
-  // Drop a fallback that would crash on a document the primary accepted, or
-  // that cannot carry this turn's tools; a failover must not resurrect a
-  // capability mismatch the primary already cleared.
-  const fallbackModel =
-    resolvedFallbackModel !== null &&
-    (modelRejectsAnyDocument(resolvedFallbackModel) ||
-      modelRejectsImages(resolvedFallbackModel) ||
-      modelRejectsStreamingTools(resolvedFallbackModel))
-      ? null
-      : resolvedFallbackModel;
   const { deadlineSignal } = run.control;
   const restorationPairs: ChatAnonRestoration[] = [];
   // Set before the turn by the send path's compaction, or during it by a
-  // step's own; the answer carries whichever it has.
+  // step's own; the answer carries whichever it has. A run on a computer
+  // decides by its session whether the first one holds.
+  const historyNotice = preflightContextNotice ?? null;
   const contextNotice = createContextNoticeStamp(
-    preflightContextNotice ?? null,
+    answerSource.type === "computer" ? null : historyNotice,
   );
 
   // One budget for the turn: what its stored message already spent, and what
@@ -1232,19 +1214,20 @@ export const streamChat = async ({
     owningMessage:
       owningAssistantMessageId === undefined
         ? undefined
-        : rawMessages.find(({ id }) => id === owningAssistantMessageId),
+        : messages.find(({ id }) => id === owningAssistantMessageId),
   });
 
-  let servedTurnModel: ChatTurnModel | undefined =
-    primaryModel === undefined
-      ? undefined
-      : {
-          provider: primaryModel.provider,
-          model: primaryModel.modelId,
-          ...(turnModelSelection.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: turnModelSelection.reasoningEffort }),
-        };
+  const cloud =
+    answerSource.type === "computer" ? undefined : answerSource.cloud;
+  const turnModelOf = (model: ResolvedTanStackTextModel): ChatTurnModel => ({
+    provider: model.provider,
+    model: model.modelId,
+    ...(cloud?.reasoningEffort !== undefined && {
+      reasoningEffort: cloud.reasoningEffort,
+    }),
+  });
+  let servedTurnModel =
+    cloud === undefined ? undefined : turnModelOf(cloud.primaryModel);
   const attemptsOver = (history: readonly ChatMessage[]) =>
     runChatAttempts({
       abortController: run.control.providerAbortController,
@@ -1253,36 +1236,18 @@ export const streamChat = async ({
         run.control.admissionSignal === undefined
           ? deadlineSignal
           : AbortSignal.any([deadlineSignal, run.control.admissionSignal]),
-      devModelId: turnModelSelection.modelId,
       onAttemptStarted: contextNotice.beginAttempt,
       onContextNotice: contextNotice.record,
+      historyNotice,
       onModelDispatched: (model) => {
-        servedTurnModel = {
-          provider: model.provider,
-          model: model.modelId,
-          ...(turnModelSelection.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: turnModelSelection.reasoningEffort }),
-        };
+        servedTurnModel = turnModelOf(model);
       },
+      source: answerSource,
       externalMcpToolSource: connectorToolSource.value,
-      fallbackModel,
       organizationId,
       modelAdmission,
-      orgAIConfig,
-      managedAIResidency,
-      primaryModel,
       promptCacheKey,
-      promptCachingEnabled,
-      runMode,
-      sandboxRun,
-      localRun,
-      consultPlan,
-      consultLocalAttachments: consultLocal?.attachments,
-      consultLocalToolRun: consultLocal?.toolRun,
-      consultLocalAudit: consultLocal?.recordAudit,
       chatTurnId: run.execution.id,
-      usageLane,
       runId,
       parentRunId,
       resume: preparedResume,
@@ -1292,11 +1257,11 @@ export const streamChat = async ({
         // The provider's copy only: persistence keeps the stored parts.
         messages: guardProviderHistory({
           messages: history,
-          workspaceIds: tenantWorkspaceIds,
+          workspaceIds: withheldMatterIds,
         }),
         system: guardedSystem,
         systemLayers: systemSafe,
-        tenantWorkspaceIds,
+        tenantWorkspaceIds: withheldMatterIds,
         tools: modelTools,
       },
       thirdPartyBoundary,
@@ -1311,26 +1276,27 @@ export const streamChat = async ({
   // before the model answers. Cloud turns only: a computer's harness, a
   // sandbox, and an all-local consult run on their own models.
   const checkDrafts =
-    localRun === undefined && !sandboxRun && primaryModel !== undefined
+    cloud !== undefined &&
+    !(answerSource.type === "model" && answerSource.sandboxRun)
       ? createDraftVerifierGenerate({
-          model: primaryModel,
+          model: cloud.primaryModel,
           admission: modelAdmission,
           analytics: createChatAttemptAnalytics({
             feature: DRAFT_VERIFICATION_FEATURE,
             modelTask: "chat",
             modelTier: modelAdmission.modelTier,
             organizationId,
-            orgAIConfig,
+            orgAIConfig: cloud.models.orgAIConfig,
             safeDb,
-            selectedModelId: turnModelSelection.modelId,
-            usageLane,
+            selectedModelId: cloud.modelId,
+            usageLane: cloud.usageLane,
             threadId,
             userId,
             workspaceId,
           }),
           turnBudget: turnBudget.childMiddleware,
           caching: resolveCaching({
-            promptCachingEnabled,
+            promptCachingEnabled: cloud.models.promptCachingEnabled,
             task: "chat",
             scopeKey: null,
           }),
@@ -1370,7 +1336,7 @@ export const streamChat = async ({
     contextNotice,
     passageStamper,
     dismissesAwaited: resumeDismissesAwaited(preparedResume),
-    initialMessages: preparedMessageList,
+    initialMessages: turnHistory.value.forRun,
     latestMessageId,
     onFinish,
     organizationId,
@@ -1388,9 +1354,11 @@ export const streamChat = async ({
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
     stampAnswer: (message) =>
-      localRun === undefined &&
-      consultPlan?.synthesizer.kind !== "local" &&
-      servedTurnModel !== undefined
+      servedTurnModel !== undefined &&
+      !(
+        answerSource.type === "consult" &&
+        answerSource.plan.synthesizer.kind === "local"
+      )
         ? stampReasoningProvenance({
             message: {
               ...message,
@@ -1400,7 +1368,7 @@ export const streamChat = async ({
               provider: servedTurnModel.provider,
               modelId: servedTurnModel.model,
             },
-            initialMessages: rawMessages,
+            initialMessages: messages,
           })
         : message,
     storedHistory,
@@ -1423,7 +1391,7 @@ export const streamChat = async ({
 
 /** What a turn's production learns of its settlement as its output runs. */
 type TurnProductionSettlement = {
-  event: StreamChatFinishEvent | undefined;
+  event: StreamedTurnEnd | undefined;
   /** The answer so far of a turn released to another task, to store. */
   release: PersistableChatMessage | undefined;
   source: "not-started" | "started";
@@ -1577,7 +1545,8 @@ type ProduceChatTurnOptions = {
   threadId: SafeId<"chatThread">;
   thirdPartyBoundary: ChatThirdPartyBoundary;
   latestMessageId: string;
-  /** The history the run continues, as its source received it. */
+  /** The history the run continues, as its source received it, with every
+   *  part of the message it adds to. */
   initialMessages: ChatMessage[];
   restorationPairs: ChatAnonRestoration[];
   owningAssistantMessageId: SafeId<"chatMessage"> | undefined;
@@ -1797,7 +1766,14 @@ export const produceChatTurn = ({
           })
         : event.responseMessage;
     settlement.finished ??= run.settle(
-      async () => await onFinish({ outcome: event.outcome, responseMessage }),
+      async () =>
+        await onFinish({
+          handedAnswer: preparedMessageList.find(
+            ({ id }) => id === owningAssistantMessageId,
+          ),
+          outcome: event.outcome,
+          responseMessage,
+        }),
     );
     await settlement.finished;
   };
@@ -1856,6 +1832,24 @@ const thirdPartyBoundaryRefusalResponse = (
     payload: anonymizationRefusalPayload(error),
     status: error.status,
   });
+
+/** The agent run a place makes of a turn, as its boundary check reads it. */
+const agentRunOf = (
+  place: ChatStreamPlace,
+): Pick<ResolveAgentRunBoundaryErrorInput, "runMode" | "runsOn"> => {
+  switch (place.type) {
+    case "computer":
+      return { runMode: CHAT_RUN_MODE.agent, runsOn: "computer" };
+    // Its plan refuses an anonymized consult.
+    case "local_consult":
+      return { runMode: undefined, runsOn: "computer" };
+    case "cloud":
+      return { runMode: place.runMode, runsOn: "agent_sandbox" };
+    default:
+      place satisfies never;
+      return panic("Unhandled chat stream place");
+  }
+};
 
 type ResolveAgentRunBoundaryErrorInput = {
   boundary: Pick<ChatThirdPartyBoundary, "type">;
@@ -2055,33 +2049,19 @@ const projectServerToolsForProvider = ({
   return projectedTools;
 };
 
-type PrepareConnectorToolSourceOptions = Pick<
-  StreamChatProps,
-  "localRun" | "sandboxRun"
-> & {
+type PrepareConnectorToolSourceOptions = {
   boundary: ChatThirdPartyBoundary;
-  consultPlan: ChatConsultPlan | undefined;
   source: StellaMcpToolSource | undefined;
 };
 
-/**
- * The connectors' tools a turn offers, prepared for its boundary. A consult,
- * a sandbox run and a run on the member's computer offer none, so a tool they
- * never use cannot refuse them.
- */
+/** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
   boundary,
-  consultPlan,
-  localRun,
-  sandboxRun,
   source,
 }: PrepareConnectorToolSourceOptions): Promise<
   Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
 > =>
-  source === undefined ||
-  consultPlan !== undefined ||
-  localRun !== undefined ||
-  sandboxRun !== undefined
+  source === undefined
     ? Result.ok(undefined)
     : await prepareMcpToolSourceForThirdParty({ boundary, source });
 
@@ -2261,33 +2241,20 @@ type RunChatAttemptsProps = {
   onAttemptStarted: () => void;
   /** What the answer's context left out, as the attempt learns it. */
   onContextNotice: (notice: ChatContextNotice) => void;
+  /** What the turn's history left out before it began; only a local run reads it. */
+  historyNotice: ChatContextNotice | null;
   onModelDispatched: (model: ResolvedTanStackTextModel) => void;
   abortController: AbortController;
   abortSignal: AbortSignal;
   /** The run's release to another task; only a local run reads it. */
   handOverSignal: AbortSignal;
-  devModelId: string | undefined;
+  source: ChatAnswerSource;
   externalMcpToolSource: StellaMcpToolSource | undefined;
-  fallbackModel: ResolvedTanStackTextModel | null;
   organizationId: SafeId<"organization">;
   modelAdmission: ModelDispatchAdmission;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-  primaryModel: ResolvedTanStackTextModel | undefined;
   promptCacheKey: string;
-  promptCachingEnabled: boolean;
-  runMode: ChatRunMode | undefined;
-  sandboxRun: StellaSandboxRunInput | undefined;
-  localRun: LocalChatRun | undefined;
-  consultPlan: ChatConsultPlan | undefined;
-  consultLocalAttachments: readonly LocalRunAttachment[] | undefined;
-  consultLocalToolRun: LocalConsultToolRunConfig | undefined;
-  consultLocalAudit:
-    ((record: LocalConsultAuditRecord) => Promise<void> | void) | undefined;
   /** The turn this attempt produces for. */
   chatTurnId: SafeId<"chatTurn">;
-  /** Budget lane the pre-flight resolved for this turn. */
-  usageLane: UsageEventLane;
   runId: string;
   parentRunId: string | undefined;
   resume: RunAgentResumeItem[] | undefined;
@@ -2308,29 +2275,6 @@ type RunChatAttemptsProps = {
 type BrowseWebTurn = {
   browserTool: ChatTool;
   suspendedRuns: SuspendedBrowseRuns;
-};
-
-/**
- * The tools this turn's own model gets, and the browser tool its
- * `browse_web` child gets instead when the turn browses. A model turn browses
- * through the sub-agent: the browser tool, approval gate included, moves to
- * its child, so page snapshots never reach this turn's model. A run on the
- * member's computer or in a sandbox has no such child.
- */
-const browseTurnTools = ({
-  localRun,
-  sandboxRun,
-  tools,
-}: Pick<StreamChatProps, "localRun" | "sandboxRun" | "tools">): {
-  browserTool: ChatTool | undefined;
-  turnTools: ChatToolMap;
-} => {
-  const { [BROWSER_CONTROL_TOOL_NAME]: browserTool, ...rest } = tools;
-  return browserTool !== undefined &&
-    localRun === undefined &&
-    sandboxRun === undefined
-    ? { browserTool, turnTools: rest }
-    : { browserTool: undefined, turnTools: tools };
 };
 
 /**
@@ -2414,51 +2358,48 @@ const browseWebSubagents = ({
         },
       };
 
+/** The attempts of one kind of answer source. */
+type RunSourceAttemptsProps<TType extends ChatAnswerSource["type"]> = Omit<
+  RunChatAttemptsProps,
+  "source"
+> & { source: Extract<ChatAnswerSource, { type: TType }> };
+
 const runConsultChatAttempt = async function* ({
   abortController,
   abortSignal,
-  consultPlan,
-  managedAIResidency,
   modelAdmission,
   onAttemptStarted,
   onContextNotice,
   onModelDispatched,
-  orgAIConfig,
   organizationId,
   parentRunId,
   promptCacheKey,
-  promptCachingEnabled,
-  consultLocalAttachments,
-  consultLocalToolRun,
-  consultLocalAudit,
   runId,
   safeDb,
+  source: { cloud, participants, plan: consultPlan },
   surfaces,
   thirdPartyBoundary,
   threadId,
   toolCallIds,
   turnBudget,
-  usageLane,
   userId,
   workspaceId,
-}: RunChatAttemptsProps & {
-  consultPlan: ChatConsultPlan;
-}): AsyncIterable<PublicStreamChunk> {
+}: RunSourceAttemptsProps<"consult">): AsyncIterable<PublicStreamChunk> {
   const usesLocal =
     consultPlan.workers.some((worker) => worker.kind === "local") ||
     consultPlan.synthesizer.kind === "local";
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         owner: { organizationId, userId },
-        ...(consultLocalAttachments === undefined
+        ...(participants.attachments === undefined
           ? {}
-          : { attachments: consultLocalAttachments }),
-        ...(consultLocalToolRun === undefined
+          : { attachments: participants.attachments }),
+        ...(participants.toolRun === undefined
           ? {}
-          : { toolRun: consultLocalToolRun }),
-        ...(consultLocalAudit === undefined
+          : { toolRun: participants.toolRun }),
+        ...(participants.recordAudit === undefined
           ? {}
-          : { recordAudit: consultLocalAudit }),
+          : { recordAudit: participants.recordAudit }),
       })
     : undefined;
 
@@ -2467,19 +2408,22 @@ const runConsultChatAttempt = async function* ({
     runId,
     history: surfaces.messages,
     abortSignal: abortController.signal,
-    executeWorker: createDefaultCloudConsultWorkerExecutor({
-      admission: modelAdmission,
-      organizationId,
-      orgAIConfig,
-      managedAIResidency,
-      tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
-      thirdPartyBoundary,
-      safeDb,
-      userId,
-      workspaceId,
-      sessionId: threadId,
-      traceId: runId,
-    }),
+    executeWorker:
+      cloud === undefined
+        ? undefined
+        : createDefaultCloudConsultWorkerExecutor({
+            admission: modelAdmission,
+            organizationId,
+            orgAIConfig: cloud.models.orgAIConfig,
+            managedAIResidency: cloud.models.managedAIResidency,
+            tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
+            thirdPartyBoundary,
+            safeDb,
+            userId,
+            workspaceId,
+            sessionId: threadId,
+            traceId: runId,
+          }),
     localDeps,
     baseSystemChars: surfaces.system.length,
   });
@@ -2497,7 +2441,10 @@ const runConsultChatAttempt = async function* ({
       stream: streamLocalConsultSynthesis({
         deps: localDeps,
         target: consultOutcome.synthesizer.target,
-        instructions: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+        instructions: consultSynthesisInstructions(
+          surfaces.system,
+          consultOutcome.synthesisInstructions,
+        ),
         evidence: buildConsultEvidenceSnapshot(surfaces.messages),
         runId,
         threadId,
@@ -2512,6 +2459,9 @@ const runConsultChatAttempt = async function* ({
     return;
   }
 
+  if (cloud === undefined) {
+    panic("A consult on computers alone has a cloud synthesizer");
+  }
   const synthesisState = createChatAttemptState();
   onModelDispatched(consultOutcome.synthesizer.model);
   onAttemptStarted();
@@ -2527,10 +2477,8 @@ const runConsultChatAttempt = async function* ({
       modelId: consultOutcome.synthesizer.encodedModelId,
       organizationId,
       modelAdmission,
-      orgAIConfig,
-      managedAIResidency,
+      ...cloud.models,
       promptCacheKey,
-      promptCachingEnabled,
       runId,
       parentRunId,
       resume: undefined,
@@ -2538,16 +2486,15 @@ const runConsultChatAttempt = async function* ({
       task: "chat",
       safeDb,
       sandboxRun: undefined,
-      usageLane,
+      usageLane: cloud.usageLane,
       state: synthesisState,
       surfaces: {
         ...surfaces,
         system: guardModelSystemPrompt({
-          system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
-        tools: guardModelToolSchemas({
-          tools: [],
+          system: consultSynthesisInstructions(
+            surfaces.system,
+            consultOutcome.synthesisInstructions,
+          ),
           workspaceIds: surfaces.tenantWorkspaceIds,
         }),
       },
@@ -2566,75 +2513,90 @@ const runConsultChatAttempt = async function* ({
   });
 };
 
-const runChatAttempts = async function* (
-  props: RunChatAttemptsProps,
-): AsyncIterable<PublicStreamChunk> {
-  const {
-    abortController,
-    abortSignal,
+const runChatAttempts = ({
+  source,
+  ...props
+}: RunChatAttemptsProps): AsyncIterable<PublicStreamChunk> => {
+  switch (source.type) {
+    case "computer":
+      return runComputerAttempt({ ...props, source });
+    case "consult":
+      return runConsultChatAttempt({ ...props, source });
+    case "model":
+      return runModelAttempts({ ...props, source });
+    default:
+      source satisfies never;
+      return panic("Unhandled chat answer source");
+  }
+};
+
+/**
+ * The harness on the member's computer answers the turn with the prompt and
+ * history the model would have received. No model is dispatched, so nothing
+ * falls back to one, and its chunks enter the same pipeline.
+ *
+ * @yields The run's chunks, a refusal of the computer's included.
+ */
+const runComputerAttempt = async function* ({
+  abortController,
+  chatTurnId,
+  handOverSignal,
+  historyNotice,
+  onContextNotice,
+  resume,
+  runId,
+  source,
+  surfaces,
+}: RunSourceAttemptsProps<"computer">): AsyncIterable<PublicStreamChunk> {
+  for await (const chunk of source.run.stream({
+    chatRunId: runId,
+    chatTurnId,
+    messages: convertMessagesToModelMessages([...surfaces.messages]),
+    instructions: localRunInstructions(surfaces.system),
+    resume,
+    // The run's own cut: a stop on any task, a lost owner or admission, a
+    // failed production. A local run has no deadline (`ChatTurnRunBound`).
+    abortSignal: abortController.signal,
     handOverSignal,
-    devModelId,
-    onAttemptStarted,
-    onContextNotice,
-    onModelDispatched,
-    externalMcpToolSource,
+    historyTrimmed: historyNotice !== null,
+    onHistoryTrimmed: () => onContextNotice(HISTORY_TRIMMED_NOTICE),
+  })) {
+    if (reportsSessionNotResumed(chunk)) {
+      onContextNotice(SESSION_NOT_RESUMED_NOTICE);
+    }
+    yield chunk;
+  }
+};
+
+const runModelAttempts = async function* ({
+  abortController,
+  abortSignal,
+  onAttemptStarted,
+  onContextNotice,
+  onModelDispatched,
+  externalMcpToolSource,
+  organizationId,
+  modelAdmission,
+  promptCacheKey,
+  runId,
+  parentRunId,
+  resume,
+  browse,
+  safeDb,
+  source: {
+    cloud: { modelId, models, primaryModel, usageLane },
     fallbackModel,
-    organizationId,
-    modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
-    primaryModel,
-    promptCacheKey,
-    promptCachingEnabled,
     runMode,
     sandboxRun,
-    localRun,
-    consultPlan,
-    chatTurnId,
-    usageLane,
-    runId,
-    parentRunId,
-    resume,
-    browse,
-    safeDb,
-    surfaces,
-    thirdPartyBoundary,
-    threadId,
-    toolCallIds,
-    turnBudget,
-    userId,
-    workspaceId,
-  } = props;
-  if (localRun !== undefined) {
-    // The harness on the member's computer answers the turn with the prompt
-    // and history the model would have received. No model is dispatched, so
-    // nothing falls back to one, and its chunks enter the same pipeline.
-    for await (const chunk of localRun.stream({
-      chatRunId: runId,
-      chatTurnId,
-      messages: convertMessagesToModelMessages([...surfaces.messages]),
-      instructions: `${surfaces.system}\n\n${LOCAL_RUN_OUTPUTS_INSTRUCTIONS}`,
-      resume,
-      // The run's own cut: a stop on any task, a lost owner or admission, a
-      // failed production. A local run has no deadline (`ChatTurnRunBound`).
-      abortSignal: abortController.signal,
-      handOverSignal,
-      onHistoryTrimmed: () => onContextNotice(HISTORY_TRIMMED_NOTICE),
-    })) {
-      if (reportsSessionNotResumed(chunk)) {
-        onContextNotice(SESSION_NOT_RESUMED_NOTICE);
-      }
-      yield chunk;
-    }
-    return;
-  }
-  if (consultPlan !== undefined) {
-    yield* runConsultChatAttempt({ ...props, consultPlan });
-    return;
-  }
-  if (primaryModel === undefined) {
-    panic("Cloud chat attempt requires a resolved primary model");
-  }
+  },
+  surfaces,
+  thirdPartyBoundary,
+  threadId,
+  toolCallIds,
+  turnBudget,
+  userId,
+  workspaceId,
+}: RunSourceAttemptsProps<"model">): AsyncIterable<PublicStreamChunk> {
   const primaryState = createChatAttemptState();
   // The caller resolves an explicit agent sandbox before persisting the
   // incoming message. A normal chat never carries a plan, even when the engine
@@ -2649,13 +2611,11 @@ const runChatAttempts = async function* (
     onHistoryTrimmed: onContextNotice,
     feature: "chat.stream",
     model: primaryModel,
-    modelId: devModelId,
+    modelId,
     organizationId,
     modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
+    ...models,
     promptCacheKey,
-    promptCachingEnabled,
     runId,
     parentRunId,
     resume,
@@ -2710,10 +2670,8 @@ const runChatAttempts = async function* (
     modelId: undefined,
     organizationId,
     modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
+    ...models,
     promptCacheKey,
-    promptCachingEnabled,
     task: "reasoning",
     browse,
     safeDb,
@@ -3285,7 +3243,7 @@ type ProcessServerChatStreamProps = {
   /** The history the run starts from: the messages it may continue. */
   initialMessages: readonly ChatMessage[];
   mapMessageId: MessageIdMapper;
-  onFinish: (event: StreamChatFinishEvent) => Promise<void> | void;
+  onFinish: (event: StreamedTurnEnd) => Promise<void> | void;
   processor: ChatStreamProcessor;
   source: AsyncIterable<PublicStreamChunk>;
   /** The turn's budget: a loop it ended settles as `paused`, and every
@@ -3342,6 +3300,15 @@ const chatCutShortOutcome = ({
 };
 
 type RunErrorChunk = Extract<PublicStreamChunk, { type: EventType.RUN_ERROR }>;
+
+/** The end of a run that failed here, as the page reads it. */
+const runErrorNow = (
+  error: Pick<RunErrorChunk, "code" | "message" | "rawEvent">,
+): RunErrorChunk => ({
+  type: EventType.RUN_ERROR,
+  ...error,
+  timestamp: Temporal.Now.instant().epochMilliseconds,
+});
 
 const runErrorMessage = (chunk: RunErrorChunk): string =>
   chunk.message || "AI stream error";
@@ -3882,13 +3849,11 @@ const createStreamSettlement = ({
     }
     const refusal = outcome.refusal;
     yield* announceBeforeFailure();
-    yield {
-      type: EventType.RUN_ERROR,
+    yield runErrorNow({
       code: refusal.code,
       message: refusal.message,
       rawEvent: refusal,
-      timestamp: Temporal.Now.instant().epochMilliseconds,
-    };
+    });
   };
   /**
    * End the stream for a lost admission, or a control cut that also cut it:
@@ -4118,6 +4083,62 @@ const processPersistenceSnapshot = ({
   return chunk;
 };
 
+/** The turn's messages as they stand, its answer with `parts`. */
+const answerSnapshot = ({
+  parts,
+  processor,
+  responseMessageId,
+}: Pick<SnapshotProcessorOptions, "processor" | "responseMessageId"> & {
+  parts: UIMessage["parts"];
+}): MessagesSnapshotChunk => ({
+  type: EventType.MESSAGES_SNAPSHOT,
+  messages: processor.getMessages().flatMap((message) => {
+    const partsForMessage =
+      message.id === responseMessageId ? parts : message.parts;
+    switch (message.role) {
+      case "activity":
+        return uiMessagesToWire([message], { includeActivity: true }).map(
+          (wire) => ({
+            ...wire,
+            parts: partsForMessage,
+          }),
+        );
+      case "assistant":
+      case "system":
+      case "user":
+        return [
+          {
+            ...message,
+            role: message.role,
+            content: partsForMessage
+              .flatMap((part) => (part.type === "text" ? [part.content] : []))
+              .join(""),
+            parts: partsForMessage,
+          },
+        ];
+      default:
+        message.role satisfies never;
+        return panic("Unhandled UI message role in a reconciled snapshot");
+    }
+  }),
+});
+
+/**
+ * Whether the answer's next words start a part of their own although a
+ * reader may still write on the text before it. The SDK writes text through a
+ * buffer that a call or a new thought ends, and a result does not.
+ */
+const holdsTextBeforeResult = (parts: UIMessage["parts"]): boolean => {
+  const last = parts.at(-1);
+  return (
+    last !== undefined &&
+    last.type !== "text" &&
+    last.type !== "thinking" &&
+    parts.findLastIndex(({ type }) => type === "text") >
+      parts.findLastIndex(({ type }) => type === "tool-call")
+  );
+};
+
 type ProcessDeltaChunkOptions = SnapshotProcessorOptions & {
   chunk: PublicStreamChunk;
 };
@@ -4130,9 +4151,30 @@ const processPersistenceDelta = ({
 }: ProcessDeltaChunkOptions) => {
   let chunk = sourceChunk;
   const resumeChunks: PublicStreamChunk[] = [];
-  const before = arrayOrEmpty(
-    processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
-  );
+  const answerParts = () =>
+    arrayOrEmpty(
+      processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
+    );
+  /** Put `resumed` before the chunk, for this processor and every reader. */
+  const resume = (resumed: PublicStreamChunk) => {
+    processor.processChunk(resumed);
+    resumeChunks.push(resumed);
+  };
+  /** Put the answer at `parts`, for this processor and every reader. */
+  const standAt = (parts: UIMessage["parts"]) => {
+    resume(answerSnapshot({ parts, processor, responseMessageId }));
+    const standing = answerParts();
+    partProvenance.adoptSnapshot(parts, standing);
+    return standing;
+  };
+  let before = answerParts();
+  if (
+    chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+    chunk.messageId === responseMessageId &&
+    holdsTextBeforeResult(before)
+  ) {
+    before = standAt(before);
+  }
   // Snapshots clear SDK transient routing maps. Rehydrate only a call
   // that is still collecting input, immediately before its next delta;
   // send the same repair to the client so live and persistence agree.
@@ -4149,7 +4191,7 @@ const processPersistenceDelta = ({
       call?.type === "tool-call" &&
       (call.state === "awaiting-input" || call.state === "input-streaming")
     ) {
-      resumeChunks.push({
+      resume({
         type: EventType.TOOL_CALL_START,
         parentMessageId: responseMessageId,
         toolCallId: call.id,
@@ -4157,7 +4199,7 @@ const processPersistenceDelta = ({
         ...(isRecord(call.metadata) ? { metadata: call.metadata } : {}),
       });
       if (call.arguments.length > 0) {
-        resumeChunks.push({
+        resume({
           type: EventType.TOOL_CALL_ARGS,
           toolCallId: call.id,
           delta: call.arguments,
@@ -4165,74 +4207,29 @@ const processPersistenceDelta = ({
       }
     }
   }
-  for (const resume of resumeChunks) {
-    processor.processChunk(resume);
-  }
   processor.processChunk(chunk);
-  const after = arrayOrEmpty(
-    processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
-  );
+  const after = answerParts();
   const parts = partProvenance.reconcileDelta({ before, after, chunk });
-  partProvenance.observe(before, parts);
-  if (parts !== after) {
-    // Publish the corrected projection atomically instead of a delta whose
-    // SDK accumulation dropped or repeated previously visible content.
+  if (parts === after) {
+    partProvenance.observe(before, after);
+    return { chunk, resumeChunks };
+  }
+  // The SDK wrote the delta over another part. Words are written again, onto
+  // the parts as they stood, so they reach every reader as a delta. A thought
+  // is placed by a step key only its writer holds: its snapshot includes it,
+  // and an empty delta opens the answer again.
+  const writesText = chunk.type === EventType.TEXT_MESSAGE_CONTENT;
+  if (!writesText) {
+    partProvenance.observe(before, parts);
     chunk = {
-      type: EventType.MESSAGES_SNAPSHOT,
-      messages: processor.getMessages().flatMap((message) => {
-        const partsForMessage =
-          message.id === responseMessageId ? parts : message.parts;
-        switch (message.role) {
-          case "activity":
-            return uiMessagesToWire([message], { includeActivity: true }).map(
-              (wire) => ({
-                ...wire,
-                parts: partsForMessage,
-              }),
-            );
-          case "assistant":
-          case "system":
-          case "user":
-            return [
-              {
-                ...message,
-                role: message.role,
-                content: partsForMessage
-                  .flatMap((part) =>
-                    part.type === "text" ? [part.content] : [],
-                  )
-                  .join(""),
-                parts: partsForMessage,
-              },
-            ];
-          default:
-            message.role satisfies never;
-            return panic("Unhandled UI message role in a reconciled snapshot");
-        }
-      }),
-    };
-    processor.processChunk(chunk);
-    partProvenance.adoptSnapshot(
-      parts,
-      processor.getMessages().find(({ id }) => id === responseMessageId)
-        ?.parts ?? panic("Delta reconciliation lost its response"),
-    );
-    const beforeResume = arrayOrEmpty(
-      processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
-    );
-    processor.processChunk({
       type: EventType.TEXT_MESSAGE_CONTENT,
       messageId: responseMessageId,
       delta: "",
-    });
-    partProvenance.observe(
-      beforeResume,
-      arrayOrEmpty(
-        processor.getMessages().find(({ id }) => id === responseMessageId)
-          ?.parts,
-      ),
-    );
+    };
   }
+  const standing = standAt(writesText ? before : parts);
+  processor.processChunk(chunk);
+  partProvenance.observe(standing, answerParts());
   return { chunk, resumeChunks };
 };
 
@@ -4476,6 +4473,7 @@ const readSourceUntilCut = async function* ({
         // Async generator return waits for its outstanding next. Request
         // cleanup, but let settlement finish while an uncooperative next is
         // still blocked; the race already observes that next's rejection.
+        // loss-ok: the source to close lives in this process and ends with it
         detached(
           async () =>
             Result.tryPromise(async () => await iterator.return?.()).then(
@@ -4550,15 +4548,14 @@ const reportCancelledStreamFailure = (
     handlerErrorContext(`chat.processServerChatStream.${kind}`, { kind }),
   );
 };
-/** The approved client calls a resumed message holds. Their input completed
- *  in the run that asked for approval; the resumed run hands them to the
- *  client without streaming that input again. */
+/** The approved client calls a resumed message holds, those of its suspended
+ *  sub-agents included. Their input completed in the run that asked for
+ *  approval; the resumed run hands them to the client without streaming that
+ *  input again. */
 const approvedCallIdsOf = (message: ChatMessage | undefined): Set<string> =>
   new Set(
-    arrayOrEmpty(message?.parts).flatMap((part) =>
-      part.type === "tool-call" && isApprovedClientCallAwaitingResult(part)
-        ? [part.id]
-        : [],
+    answerableToolCalls(arrayOrEmpty(message?.parts)).flatMap((part) =>
+      isApprovedClientCallAwaitingResult(part) ? [part.id] : [],
     ),
   );
 
@@ -4583,16 +4580,25 @@ const closingChunks = function* (
 };
 
 /**
- * Whether the turn's answer is already produced before this read: the answer
- * a released read stored is this turn's (`answerSoFar`), so a read that only
- * ends it completes the turn.
+ * Open the released answer this read writes on, and say whether there is one:
+ * the answer a released read stored is this turn's, so a read that only ends
+ * it completes the turn. Open from the start, it is what every ending reports,
+ * one that added nothing included, and the next words join the ones it holds.
  */
-const releasedAnswerShown = (
-  answerSoFar: ChatTurnAnswerSoFar,
-  initialResponseMessage: ChatMessage | undefined,
-): boolean =>
-  answerSoFar === "released" &&
-  arrayOrEmpty(initialResponseMessage?.parts).length > 0;
+const openReleasedAnswer = (
+  processor: ChatStreamProcessor,
+  released: ChatMessage | undefined,
+): boolean => {
+  if (released === undefined || released.parts.length === 0) {
+    return false;
+  }
+  processor.processChunk({
+    type: EventType.TEXT_MESSAGE_CONTENT,
+    messageId: released.id,
+    delta: "",
+  });
+  return true;
+};
 
 /**
  * `source` without the marker a read released to another task ends with
@@ -4667,7 +4673,10 @@ export const processServerChatStream = async function* ({
   );
   // Source deltas or new content in an explicit UI snapshot establish an
   // answer. Continuation history alone cannot make an empty run successful.
-  let producedAnswer = releasedAnswerShown(answerSoFar, initialResponseMessage);
+  let producedAnswer = openReleasedAnswer(
+    processor,
+    answerSoFar === "released" ? initialResponseMessage : undefined,
+  );
   const releasable = withoutReleaseMarker(source);
   const rawArgumentsByIncompleteToolCallId = new Map<string, string>();
   const toolCallsWithCompleteInput = approvedCallIdsOf(initialResponseMessage);
@@ -4826,12 +4835,7 @@ export const processServerChatStream = async function* ({
       outcome: { type: "failed", error: kind },
     });
     yield* clientAssistantOwner.announceBeforeFailure();
-    yield {
-      type: EventType.RUN_ERROR,
-      message: kind,
-      code: kind,
-      timestamp: Temporal.Now.instant().epochMilliseconds,
-    };
+    yield runErrorNow({ code: kind, message: kind });
   } finally {
     // Stop, budgets, ownership loss or transport failure can return the
     // generator before natural completion. Preserve its accumulated message.
@@ -6730,12 +6734,17 @@ const toChatParts = (
   return budgeted.parts;
 };
 
-type HydrateMessagesProps = {
+/** Where the model that answers reads the files attached to the messages. */
+type AttachedFilesPlace =
+  | { type: "in_messages" }
   /**
-   * The turn runs on the member's computer, whose agent gets each file in its
-   * folder. Never with anonymized text, which a raw copy would defeat.
+   * In the folder of a run on the member's computer, which gets these copies.
+   * Never with anonymized text, which a raw copy would defeat.
    */
-  copiesFilesToComputer: boolean;
+  | { type: "in_run_folder"; copied: readonly LocalRunAttachment[] };
+
+type HydrateMessagesProps = {
+  filesPlace: AttachedFilesPlace;
   messages: ChatMessage[];
   safeDb: SafeDb;
   sendMode: ChatSendMode;
@@ -6749,13 +6758,7 @@ type HydrateMessagesProps = {
   zipNameCodePage: ZipNameCodePage;
 };
 
-const localRunFilePath = (file: Pick<StoredUserFile, "fileName" | "id">) =>
-  desktopRunnerAttachmentPath(file.id, sanitizeFilename(file.fileName));
-
-/**
- * The attached files of the turn's messages, newest first. Beyond the cap,
- * older files were copied on the turn that attached them.
- */
+/** What a completion run's model takes as input beside text. */
 const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -6764,17 +6767,26 @@ const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 
+/**
+ * The attached files of the turn's messages that a run takes, by message from
+ * the newest. Beyond the cap the newest files win, the last attached ones of a
+ * message among them; an older one was copied on the turn that attached it.
+ */
 export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
   binaryOnly = false,
+  maxFiles = MAX_RUN_ATTACHMENTS,
 }: Pick<HydrateMessagesProps, "messages" | "safeDb"> & {
   binaryOnly?: boolean | undefined;
+  /** What the run may still take beside its other files. */
+  maxFiles?: number | undefined;
 }) =>
   await Result.gen(async function* () {
     const files = yield* Result.await(readUserFilesByIds({ messages, safeDb }));
-    const attachments = new Map<string, LocalRunAttachment>();
+    const attachments = new Map<string, MessageFileAttachment>();
     for (const message of messages.toReversed()) {
+      const attached = new Map<string, MessageFileAttachment>();
       for (const part of message.parts) {
         const fileId =
           isChatAttachmentPart(part) && !isAnswerFilePart(message.role, part)
@@ -6783,19 +6795,24 @@ export const localRunAttachmentsOf = async ({
         const file = fileId === null ? undefined : files.get(fileId);
         if (
           file !== undefined &&
+          !attachments.has(file.id) &&
           (!binaryOnly ||
-            COMPLETION_ATTACHMENT_MIME_TYPES.has(
-              file.mimeType.toLowerCase(),
-            )) &&
-          attachments.size < MAX_RUN_ATTACHMENTS
+            COMPLETION_ATTACHMENT_MIME_TYPES.has(file.mimeType.toLowerCase()))
         ) {
-          attachments.set(file.id, {
+          // Attached twice in one message, it counts where it came last.
+          attached.delete(file.id);
+          attached.set(file.id, {
             path: localRunFilePath(file),
             fileId: file.id,
             fileName: sanitizeFilename(file.fileName),
             s3Key: file.s3Key,
+            source: "message",
           });
         }
+      }
+      const over = attachments.size + attached.size - maxFiles;
+      for (const [id, attachment] of [...attached].slice(Math.max(0, over))) {
+        attachments.set(id, attachment);
       }
     }
     return Result.ok([...attachments.values()]);
@@ -6848,7 +6865,7 @@ const persistAttachmentTextCacheWrites = async ({
 };
 
 export const hydrateMessages = async ({
-  copiesFilesToComputer,
+  filesPlace,
   messages,
   safeDb,
   sendMode,
@@ -6886,15 +6903,21 @@ export const hydrateMessages = async ({
           panic("Persisted chat file reference missing user_files row");
         }
 
-        if (copiesFilesToComputer) {
+        if (filesPlace.type === "in_run_folder") {
+          const copy = filesPlace.copied.find(
+            ({ fileId: copiedFileId }) => copiedFileId === userFile.id,
+          );
           parts.push(
             createChatTextPart(
-              `Attached file "${userFile.fileName}" is in your folder at ${localRunFilePath(userFile)}.`,
+              attachedFileLine({
+                copiedPath: copy?.path,
+                file: userFile,
+              }),
             ),
           );
           // An image or PDF stays out of the run's stored messages: the agent
           // reads the copy. Text it could not extract without tools stays too.
-          if (!canHydrateFilePartAsPlainText(chatUploadMimeType(userFile))) {
+          if (!localRunInlinesAttachmentText(userFile)) {
             continue;
           }
         }

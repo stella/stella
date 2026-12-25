@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exporter le journal d’activité",
     "auditArchiveRequestNew": "Exporter à nouveau le journal d’activité",
     "auditArchiveWorking": "Préparation de l’archive du journal d’activité…",
-    "billingProfiles": "Profils de facturation",
     "deleteDescription": "Supprimez définitivement cette organisation et ses données. Cette action est irréversible.",
     "deleteOrganization": "Supprimer l’organisation",
     "deleteRefusedSubscription": "Cette organisation a un abonnement qui se renouvelle. Résiliez-le d’abord dans Offre et utilisation, puis supprimez l’organisation.",
@@ -39,6 +38,7 @@
     "organizationId": "ID de l’organisation",
     "organizationLeft": "Vous avez quitté l’organisation.",
     "planAndUsage": "Offre et utilisation",
+    "timeAndBilling": "Temps et facturation",
     "toolsDescription": "Activez ou désactivez les outils intégrés pour toutes les personnes de cette organisation."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Utilisez le point de terminaison Azure OpenAI ou Azure Foundry /openai/v1. stella enregistre le point de terminaison normalisé.",
       "googleApiNotEnabled": "Activez la Generative Language API dans le projet Google Cloud auquel appartient cette clé, puis réessayez.",
       "googleKeyRestricted": "Vérifiez les restrictions d’API, d’adresses IP et de sites référents de cette clé dans Google Cloud. Autorisez l’API requise et les requêtes de votre serveur, puis réessayez.",
-      "keepSavedKey": "Conserver la clé enregistrée",
       "keyFormatHint": "Le format de cette clé est inhabituel pour {provider}. Enregistrez-la pour la vérifier auprès du fournisseur.",
       "keyNeed": {
         "builtIn": "Facultatif. Sans clé propre, l’IA de cette organisation utilise des modèles fournis par stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Choisissez un fournisseur et un modèle multimodal proposé pour chaque catégorie IA.",
       "modelsPanel": "Modes",
       "newApiKey": "Nouvelle clé API",
-      "newApiKeyDescription": "Elle remplacera la clé enregistrée lors de l’enregistrement.",
       "noModelResults": "Aucun modèle proposé correspondant",
       "noProviders": "Aucune clé de fournisseur ajoutée.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Supprimer le fournisseur",
       "removeProviderConfirm": "Supprimer {provider} et ses identifiants enregistrés ?",
       "replaceKey": "Remplacer la clé",
-      "requireProvider": "Gardez au moins un fournisseur configuré.",
       "resolveErrorsBeforeSaving": "Corrigez les erreurs signalées dans les paramètres avant d’enregistrer.",
       "roleUnavailable": "{provider} ne prend pas en charge ce rôle.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "{clientName} a été déconnecté",
       "integrationsDescription": "Services externes que l’IA peut utiliser pour vous, comme votre espace de documents.",
       "integrationsEmpty": "Ajoutez votre premier service",
+      "integrationsOverLimit": "Trop de services sont connectés. L’IA n’utilise que les outils des {max} premiers ; déconnectez-en un dont vous n’avez pas besoin pour faire de la place à un autre.",
       "integrationsTitle": "Services connectés",
       "mcpAnonymizedLabel": "Point de terminaison anonymisé",
       "mcpAnonymizedShortNote": "Les mêmes outils, avec les données personnelles masquées.",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "élément inconnu",
       "auditResourceKinds": {
         "agent_skill": "compétence",
-        "agent_skill_comment": "commentaire sur la compétence",
+        "agent_skill_comment": "note sur la compétence",
         "agent_skill_proposal": "proposition de compétence",
         "ai_memory": "mémoire de l’IA",
         "announcement": "annonce",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Définissez les arrondis du temps, les délais de modification et les verrouillages mensuels.",
-        "editWindow": "Délai de modification (jours)",
-        "editWindowHelp": "Avec zéro, les modifications sont autorisées uniquement à la date du travail.",
+        "editWindow": "Jours pendant lesquels une saisie reste modifiable",
+        "editWindowHelp": "À compter du jour du travail. Avec 0, uniquement ce jour-là.",
         "invalidEditWindow": "Saisissez un nombre entier de jours, supérieur ou égal à zéro.",
         "invalidLockedMonth": "Choisissez un mois terminé.",
         "invalidMinimumUnit": "Choisissez une unité de temps qui divise 60 minutes sans reste.",
-        "lockedThrough": "Verrouillé jusqu’à",
-        "lockedThroughHelp": "Les entrées de ce mois et des mois précédents ne peuvent pas être modifiées.",
-        "minimumUnit": "Unité de temps minimale",
-        "minimumUnitHelp": "Le temps est facturé par multiples de ce nombre de minutes.",
+        "lockedThrough": "Clôturer tous les mois jusqu’à (inclus)",
+        "lockedThroughHelp": "Personne ne peut modifier le temps saisi dans un mois clôturé.",
+        "minimumUnit": "Arrondir le temps au supérieur à",
+        "minimumUnitHelp": "Chaque saisie est facturée par tranches de cette durée.",
         "narrativeRequired": "Exiger une description",
-        "title": "Règles de saisie du temps"
+        "narrativeRequiredHelp": "Il faut décrire le travail effectué avant de pouvoir enregistrer une saisie.",
+        "title": "Saisie du temps"
       },
       "timeZone": {
         "description": "Les mois verrouillés, les dates de facture et le travail à échéance suivent le jour calendaire de ce fuseau horaire. Tant qu’aucun n’est choisi, il découle de la juridiction principale : Europe/Prague pour la Tchéquie et la Slovaquie, UTC sinon.",

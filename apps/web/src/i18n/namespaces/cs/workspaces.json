@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Změna se týká {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v dovednosti <bdi>{skillName}</bdi>",
-      "openProposal": "Otevřít návrh",
       "openSkill": "Otevřít dovednost",
       "transitional": "Přechodná ustanovení"
     },
@@ -439,6 +438,7 @@
       "sent": "Aktuální verze uložena do SharePointu nebo OneDrivu.",
       "status": {
         "accessLost": "Účet Microsoft, který tento dokument udržuje aktuální, už soubor nemůže otevřít.",
+        "checkMissed": "Poslední kontrola nedokázala soubor přečíst, dokument proto nemusí být aktuální. stella to zkusí znovu.",
         "inSync": "Synchronizováno",
         "nobody": "Nekontroluje se",
         "notInSharepoint": "Aktuální verze zatím není v SharePointu ani OneDrivu.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "U spisu s mnoha soubory to může trvat několik minut. Mezitím můžete dál pracovat.",
     "emptyArchivedMatters": "Žádné archivované spisy",
     "emptyDocuments": {
-      "description": "Nahrajte dokumenty a získejte extrakci tabulek, organizaci dokumentů, úpravy přímo v prohlížeči a vyhledávání napříč tímto spisem.",
+      "description": "Vložte sem dokumenty tohoto spisu a prohledávejte, porovnávejte a kontrolujte je společně.",
       "title": "Nahrajte první dokumenty"
     },
     "emptyGroup": "Tato skupina neobsahuje žádné řádky.",
     "emptyMatters": {
-      "description": "Vytvořte spis pro organizaci dokumentů, kontaktů, úkolů a týmové aktivity na jednom místě.",
+      "description": "Vše k jednomu případu klienta na jednom místě: dokumenty, lhůty, čas i faktury.",
       "title": "Vytvořte první spis"
     },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Nejprve umístěte podpis na stránku.",
       "previousPage": "Předchozí strana",
       "selection": {
-        "explainPassagePrompt": "Vysvětli tuto pasáž z {citation}:\n\n„{quote}“",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },

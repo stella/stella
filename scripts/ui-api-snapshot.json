@@ -335,6 +335,7 @@
       "SIDE_RAIL_WIDTH",
       "SKELETON_ROW_KEYS",
       "ScrollArea",
+      "ScrollAreaContent",
       "ScrollBar",
       "ScrollToTop",
       "SearchField",
@@ -939,7 +940,11 @@
       "PreviewCardTrigger"
     ],
     "./components/preview-pane": ["MenuPreviewLayout", "PreviewPane"],
-    "./components/scroll-area": ["ScrollArea", "ScrollBar"],
+    "./components/scroll-area": [
+      "ScrollArea",
+      "ScrollAreaContent",
+      "ScrollBar"
+    ],
     "./components/scroll-to-top": ["ScrollToTop"],
     "./components/secret-input": ["SecretInput"],
     "./components/segmented-icon-toggle": ["SegmentedIconToggle"],
@@ -1203,6 +1208,7 @@
     ],
     "./editable-target": ["isEditableEventTarget"],
     "./effects": [
+      "useClockReading",
       "useDebouncedCallback",
       "useDebouncedValue",
       "useExternalSyncEffect",
@@ -1276,6 +1282,7 @@
       "scrollState",
       "wheelDeltaPixels"
     ],
+    "./icon-row": ["IconRow"],
     "./icons": [
       "AccessibilityIcon",
       "ActivityIcon",
@@ -1350,7 +1357,6 @@
       "CopyFromMenuIcon",
       "CopyPlusIcon",
       "CopyToClipboardIcon",
-      "CornerDownLeftIcon",
       "CpuIcon",
       "CropIcon",
       "DatabaseIcon",
@@ -1384,6 +1390,7 @@
       "FileUpIcon",
       "FilterIcon",
       "FilterXIcon",
+      "FindInTableIcon",
       "FlagIcon",
       "FlaskConicalIcon",
       "FoldHorizontalIcon",
@@ -1522,7 +1529,6 @@
       "TabletIcon",
       "TagIcon",
       "TagsIcon",
-      "TerminalIcon",
       "TextIcon",
       "TextQuoteIcon",
       "ToggleLeftIcon",
@@ -1943,7 +1949,7 @@
     ],
     "./rows-shell": ["RowsPage", "RowsPanel", "RowsSection", "RowsSkeleton"],
     "./run-state-mark": ["RunStateMark"],
-    "./scroll-area": ["ScrollArea", "ScrollBar"],
+    "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
       "SCROLL_EDGE_FADE_CLASS",
       "fadeScrollEdges",
@@ -1970,6 +1976,26 @@
       "SettingsRow",
       "SettingsSection",
       "settingsRowIds"
+    ],
+    "./setup-arrival": ["SetupArrival"],
+    "./setup-choice": ["ChoiceCard", "ChoiceGroup"],
+    "./setup-cover": ["SetupCover"],
+    "./setup-frame": ["SetupFooterRow", "SetupHeading", "SetupStage"],
+    "./setup-screen": ["SetupActionButton", "SetupFooter"],
+    "./setup-screen-checks": [
+      "findBrokenClauses",
+      "findCoveredWords",
+      "findHiddenField",
+      "findLooseParts",
+      "findSetupFaults",
+      "readMainActionPlace"
+    ],
+    "./setup-stage": [
+      "SetupDocument",
+      "SetupDone",
+      "SetupFocus",
+      "SetupScene",
+      "SetupSurface"
     ],
     "./sheet": [
       "Sheet",
@@ -2367,6 +2393,7 @@
       "search-child"
     ],
     "DialogPopup.size": ["default", "lg", "sm", "xl"],
+    "DialogTitle.size": ["default", "sm"],
     "DialogViewport.layer": [
       "chrome",
       "chrome-raised",
@@ -2476,6 +2503,8 @@
     "MenuRadioItem.appearance": ["row", "segment"],
     "MenuRadioItem.indicator": ["check", "none"],
     "MenuTrigger.appearance": ["caption", "default"],
+    "NotificationBellTrigger.placement": ["sidebar", "toolbar"],
+    "NotificationPanel.placement": ["sidebar", "toolbar"],
     "OrientationGate.fit": ["container", "free-space"],
     "OrientationGateFace.fit": ["container", "free-space"],
     "OutcomeScreen.surface": ["embedded", "page"],
@@ -2548,6 +2577,10 @@
     "SettingsRow.depth": ["nested", "top"],
     "SettingsRow.interaction": ["label", "none"],
     "SettingsSection.tone": ["default", "destructive"],
+    "SetupActionButton.kind": ["back", "primary", "secondary"],
+    "SetupActionButton.size": ["default", "lg"],
+    "SetupDocument.clauseFocus": ["gone", "hidden", "shown"],
+    "SetupFocus.focus": ["gone", "hidden", "shown"],
     "SheetContent.side": [
       "block-end",
       "block-start",

@@ -12,8 +12,6 @@ import {
 } from "@/api/lib/agent-skills/draft-prompt";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -21,6 +19,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -28,10 +27,10 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const INTENT_MAX_CHARS = 2000;
 const EXAMPLES_MAX_CHARS = 2000;
@@ -125,17 +124,7 @@ export const createGenerateSkillDraft = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       const aiAnalytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",
@@ -156,7 +145,7 @@ export const createGenerateSkillDraft = (
       });
 
       const prompt = buildSkillDraftPrompt(body);
-      const generation = await Result.tryPromise({
+      const generated = await Result.tryPromise({
         try: async () =>
           await generateCustomerObject(
             {
@@ -168,6 +157,8 @@ export const createGenerateSkillDraft = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig,
+              orgAIConfigStatus,
+              storedChat: null,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               // Root-scoped handler: no workspace id is available here.
@@ -189,6 +180,9 @@ export const createGenerateSkillDraft = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
+          if (cause instanceof ActionUnavailableError) {
+            return cause;
+          }
           return new HandlerError({
             status: 502,
             code: "internal_error",
@@ -197,11 +191,9 @@ export const createGenerateSkillDraft = (
           });
         },
       });
-      if (Result.isError(generation)) {
-        return Result.err(generation.error);
-      }
+      const { object, execution } = yield* generated;
 
-      const markdown = stripMarkdownFences(generation.value.object.markdown);
+      const markdown = stripMarkdownFences(object.markdown);
       if (!markdown) {
         return Result.err(
           new HandlerError({
@@ -212,14 +204,12 @@ export const createGenerateSkillDraft = (
         );
       }
 
-      const resources = sanitizeDraftResources(
-        generation.value.object.resources,
-      );
+      const resources = sanitizeDraftResources(object.resources);
 
       return Result.ok({
         markdown,
         resources,
-        ranOn: ranOnOf(generation.value.execution),
+        ranOn: ranOnOf(execution),
       } satisfies OwnedResult<{
         markdown: string;
         resources: typeof resources;

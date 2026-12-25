@@ -8,6 +8,7 @@ export const DESKTOP_TELEMETRY_WINDOWS = {
   takeoverDialog: "takeoverDialog",
   activity: "activity",
   onboarding: "onboarding",
+  pdfSignDialog: "pdfSignDialog",
   transcribe: "transcribe",
 } as const;
 
@@ -40,6 +41,7 @@ export const DESKTOP_TELEMETRY_ERROR_CODES = {
   reactCaught: "reactCaught",
   reactRecoverable: "reactRecoverable",
   reactUncaught: "reactUncaught",
+  typefaceUnavailable: "typefaceUnavailable",
   unhandledError: "unhandledError",
   unhandledRejection: "unhandledRejection",
   windowLabelMismatch: "windowLabelMismatch",
@@ -65,7 +67,6 @@ export const DESKTOP_TELEMETRY_REASONS = {
 export const DESKTOP_TELEMETRY_SPANS = {
   clipboardFirstPaint: "clipboardFirstPaint",
   clipboardHistoryReady: "clipboardHistoryReady",
-  clipboardReopenPaint: "clipboardReopenPaint",
   clipboardShellCommit: "clipboardShellCommit",
   clipboardSnapshotRequest: "clipboardSnapshotRequest",
 } as const;
@@ -511,6 +512,8 @@ export const desktopTelemetryWindowFromLabel = (
       return DESKTOP_TELEMETRY_WINDOWS.selfHostConnectDialog;
     case "takeover-dialog":
       return DESKTOP_TELEMETRY_WINDOWS.takeoverDialog;
+    case "pdf-sign-dialog":
+      return DESKTOP_TELEMETRY_WINDOWS.pdfSignDialog;
     case "activity":
       return DESKTOP_TELEMETRY_WINDOWS.activity;
     case "onboarding":

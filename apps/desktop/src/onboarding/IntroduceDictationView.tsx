@@ -41,7 +41,8 @@ export const IntroduceDictationView = ({
               // The last screen has nothing left to skip; Settings holds what
               // the screens leave out, such as the language.
               secondary ??
-              (controls.snapshot?.enabled === true
+              (screens !== undefined &&
+              screens.position === screens.names.length - 1
                 ? { label: t("openSettings"), onAct: onOpenSettings }
                 : null)
             }

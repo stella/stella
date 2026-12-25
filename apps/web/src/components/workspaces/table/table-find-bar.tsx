@@ -17,7 +17,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useDebouncedCallback } from "@stll/ui/effects";
-import { Columns3Icon, SearchIcon, XIcon } from "@stll/ui/icons";
+import { Columns3Icon, FindInTableIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -175,7 +175,7 @@ export const TableFindBar = ({
             />
           }
         >
-          <SearchIcon className="size-3.5" />
+          <FindInTableIcon className="size-3.5" />
           {appliedTerm !== null && (
             <FindChipLabel
               columns={columns}
@@ -206,6 +206,7 @@ export const TableFindBar = ({
       >
         <div className="flex items-center gap-1">
           <Input
+            aria-label={t("workspaces.views.findPlaceholder")}
             aria-describedby={tooShort ? tooShortHintId : undefined}
             autoFocus
             className="flex-1"

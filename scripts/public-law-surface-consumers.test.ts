@@ -49,6 +49,8 @@ const CONSUMERS = {
   "apps/api/src/handlers/case-law/decisions/lookup-by-identity.ts": "pages",
   "apps/api/src/handlers/case-law/public-routes.ts": "pages",
   "apps/api/src/lib/case-law/decision-badges.ts": "pages",
+  "apps/api/src/lib/document-citations/read-links.ts": "pages",
+  "apps/api/src/lib/case-law/public-reference-resolution.ts": "pages",
   "apps/api/src/lib/case-law/decision-reviews.ts": "pages",
   "apps/api/src/lib/case-law/language-alternates.ts": "pages",
   "apps/api/src/handlers/legislation/by-slug.ts": "pages",
@@ -119,6 +121,8 @@ const CONSUMERS = {
   // A skill is built for a country whose law stella can search.
   "apps/web/src/routes/knowledge/-member/skill-build/skill-build.logic.ts":
     "search",
+  // Setup names a country's law where stella can search it.
+  "apps/web/src/components/setup/country-sources.logic.ts": "search",
   "apps/web/src/lib/case-law-route.ts": "search",
   "apps/web/src/components/legal-citation-search.ts": "search",
   "apps/web/src/routes/law/index.tsx": "search",

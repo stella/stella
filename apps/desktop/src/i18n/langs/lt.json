@@ -172,7 +172,8 @@
         "app": "Kuri programa yra priekyje, kas kelias sekundes",
         "browserTitles": "Kortelių pavadinimai ir svetainių domenai tik leistose naršyklėse",
         "calls": "Pokalbiuose praleistas laikas, nebent tai išjungsite",
-        "details": "Langų pavadinimai ir „Mac“ kompiuteryje visas kiekvieno atverto dokumento kelias su aplankais, tik jei juos pasirenkate"
+        "detailsMac": "Langų pavadinimai ir visas kiekvieno atverto dokumento kelias su aplankais, tik jei juos pasirenkate",
+        "detailsPc": "Langų pavadinimai, tik jei juos pasirenkate"
       },
       "recordedTitle": "Kas įrašoma",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Šiuo laikotarpiu taip pat: {apps}, be bylos",
     "stopReason": {
       "blockedByPolicy": "Išjungė jūsų organizacija",
-      "keychainNotAnswering": "Raktinė neatsako",
+      "keychainNotAnsweringMac": "Raktinė neatsako",
+      "keychainNotAnsweringPc": "Slaptažodžių saugykla neatsako",
       "notAvailable": "Šiai paskyrai nepasiekiama",
       "notConfirmed": "stella dar nepasiekiama",
       "reconnectNeeded": "Reikia prisijungti iš naujo",
@@ -469,7 +471,7 @@
       "codeExpired": "Prisijungimo galiojimas baigėsi jam nepasibaigus. Bandykite dar kartą.",
       "declined": "Prisijungimas naršyklėje atmestas.",
       "differentAccount": "Prisijungėte kita ChatGPT paskyra. Išsaugotas ryšys nepasikeitė.",
-      "planUsageNotGranted": "Stella negavo leidimo naudoti jūsų ChatGPT planą. Prisijunkite iš naujo ir leiskite.",
+      "planUsageNotGranted": "stella negavo leidimo naudoti jūsų ChatGPT planą. Prisijunkite iš naujo ir leiskite.",
       "registrationIncomplete": "ChatGPT nebaigė prijungti programos stella. Bandykite dar kartą.",
       "stateMismatch": "Nepavyko patikrinti prisijungimo. Bandykite dar kartą.",
       "storage": "Šiame kompiuteryje nepavyko nuskaityti ar išsaugoti ryšio.",
@@ -510,6 +512,14 @@
     "signingIn": "Baikite prisijungti naršyklėje.",
     "title": "DI prenumeratos",
     "useDifferentAccount": "Naudoti kitą paskyrą"
+  },
+  "agentsEnding": {
+    "ending": "Šiame kompiuteryje stabdomi agentai…",
+    "notEndedBody": "Programa „stella“ negalėjo jo sustabdyti ir bando toliau. Jei norite sustabdyti jį dabar, paleiskite kompiuterį iš naujo.",
+    "severalStillWorking": "Šiame kompiuteryje vis dar dirba agentai.",
+    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas.",
+    "stopAllAndQuit": "Sustabdyti juos ir išjungti programą",
+    "stopAndQuit": "Sustabdyti jį ir išjungti programą"
   },
   "clipboard": {
     "allClips": "Visos iškarpos",
@@ -579,8 +589,8 @@
     "imageTextCopy": "Kopijuoti tekstą",
     "imageTextFailed": "Teksto nukopijuoti nepavyko. Bandykite dar kartą.",
     "imageTextNotFound": "Šiame paveikslėlyje teksto nerasta.",
-    "imageTextOpenSettings": "Atidaryti „Windows“ nustatymus",
-    "imageTextPackMissing": "„Windows“ trūksta teksto atpažinimo šiai kalbai: {language}.",
+    "imageTextOpenSettingsWindows": "Atidaryti „Windows“ nustatymus",
+    "imageTextPackMissingWindows": "„Windows“ trūksta teksto atpažinimo šiai kalbai: {language}.",
     "imageTextReading": "Skaitomas paveikslėlis…",
     "imageTextReadingSlow": "Vis dar skaitoma. Pirmą kartą tai gali užtrukti iki minutės.",
     "italic": "Kursyvas",
@@ -652,7 +662,8 @@
     "registryErrorCopy": "Rezultato nukopijuoti nepavyko. Bandykite dar kartą.",
     "registryErrorDisconnect": "Nepavyko atsieti jūsų paskyros. Bandykite dar kartą.",
     "registryErrorFormat": "Nepavyko pakeisti rezultato formato. Bandykite dar kartą.",
-    "registryErrorKeychain": "stella desktop nepavyko pašalinti atjungtos paskyros iš raktinės. Bandykite dar kartą.",
+    "registryErrorKeychainMac": "stella desktop nepavyko pašalinti atjungtos paskyros iš raktinės. Bandykite dar kartą.",
+    "registryErrorKeychainPc": "stella desktop nepavyko pašalinti atjungtos paskyros iš šio kompiuterio slaptažodžių saugyklos. Bandykite dar kartą.",
     "registryErrorRole": "Jūsų vaidmuo neapima paieškos registruose. Dėl prieigos kreipkitės į savo organizacijos administratorių.",
     "registryErrorSearch": "Paieška registre nepavyko. Patikrinkite interneto ryšį ir bandykite dar kartą.",
     "registryErrorSetDefaultFormat": "Nepavyko išsaugoti numatytojo formato. Bandykite dar kartą.",
@@ -713,7 +724,7 @@
     "welcomeCaptureDescription": "Bet kurioje programoje nukopijuotas tekstas ir paveikslėliai čia atsiranda automatiškai.",
     "welcomeCaptureDescriptionTextOnly": "Bet kurioje programoje nukopijuotas tekstas čia atsiranda automatiškai.",
     "welcomeCaptureTitle": "Kopijuokite kaip įprastai.",
-    "welcomeDescription": "Stella laiko nukopijuotą turinį po ranka ir netrukdo dirbti.",
+    "welcomeDescription": "stella laiko nukopijuotą turinį po ranka ir netrukdo dirbti.",
     "welcomeHelp": "Kaip veikia iškarpinė",
     "welcomeLocalDescription": "Iškarpinės istorija lieka šiame kompiuteryje.",
     "welcomeLocalTitle": "Saugoma šiame įrenginyje.",
@@ -769,7 +780,7 @@
     "pdfSignDetails": "Išsamiau",
     "pdfSignDownloadDriver": "Atsisiųsti tvarkyklę",
     "pdfSignDriverMissing": "Skaitytuve esančiai kortelei reikia „{vendor}“ tvarkyklės, kuri neįdiegta. Norėdami pasirašyti šia kortele, ją įdiekite.",
-    "pdfSignDriverNeedsUpdate": "Įdiegta „{vendor}“ tvarkyklė neveikia šio „Mac“ procesoriuje. Norėdami pasirašyti šia kortele, įdiekite naujausią jos versiją.",
+    "pdfSignDriverNeedsUpdate": "Įdiegta „{vendor}“ tvarkyklė neveikia šio kompiuterio procesoriuje. Norėdami pasirašyti šia kortele, įdiekite naujausią jos versiją.",
     "pdfSignErrorCode": "Klaidos kodas: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Jūsų raktinei reikia leidimo naudoti šį sertifikatą. Bandykite dar kartą ir leiskite prieigą, kai bus paprašyta.",
@@ -980,7 +991,7 @@
     "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
     "destination": {
       "chooseModel": "Pasirinkite modelį",
-      "cloud": "stella AI",
+      "cloud": "stella DI",
       "cloudDescription": "Garsas palieka šį kompiuterį: jis siunčiamas į stella, o per stella DI teikėją – pasirinkto modelio teikėjui, kad būtų paverstas tekstu. stella jo nesaugo.",
       "local": "Šį kompiuterį",
       "localDescription": "Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
@@ -1005,7 +1016,8 @@
       "cloudTranscription": "stella DI nepavyko paversti šio diktavimo tekstu, o kalbos modelio šiame kompiuteryje nėra. Bandykite dar kartą arba ties „Paversti naudojant“ pasirinkite „Šį kompiuterį“ ir atsisiųskite modelį.",
       "focusChanged": "Perjungėte į kitą programą, kol tekstas dar nebuvo paruoštas, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
       "focusUnconfirmed": "stella negalėjo patvirtinti, kuri programa yra aktyvi, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
-      "microphone": "„stella“ negirdi mikrofono. Patikrinkite prieigą prie mikrofono sistemos nustatymuose.",
+      "microphoneMac": "„stella“ negirdi mikrofono. Patikrinkite prieigą prie mikrofono sistemos nustatymuose.",
+      "microphonePc": "„stella“ negirdi mikrofono. Patikrinkite prieigą prie mikrofono „Windows“ nustatymuose.",
       "modelMissing": "Pirmiausia atsisiųskite kalbos modelį.",
       "nothingHeard": "„stella“ negirdėjo jokios kalbos. Patikrinkite įvesties įrenginį garso nustatymuose.",
       "passwordField": "Pasirinktas slaptažodžio laukas, todėl diktuotas tekstas nebuvo išsaugotas ar įvestas.",
@@ -1047,7 +1059,7 @@
       "description": "Kiti šį klavišą naudojantys spartieji klavišai veikia kaip anksčiau.",
       "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
-      "systemResponds": "{shortcut} naudoja ir macOS, pavyzdžiui, jaustukams. Klaviatūros nustatymuose pasirinkite „Do Nothing“.",
+      "systemRespondsMac": "{shortcut} naudoja ir macOS, pavyzdžiui, jaustukams. Klaviatūros nustatymuose pasirinkite „Do Nothing“.",
       "title": "Laikomas klavišas",
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
@@ -1231,7 +1243,7 @@
     }
   },
   "keepAwake": {
-    "description": "Kol šiame kompiuteryje dirba agentas, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. „Mac“ nešiojamasis kompiuteris vis tiek užmigs uždarius dangtį.",
+    "description": "Kol šiame kompiuteryje dirba agentas, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
     "enabled": "Neužmigdyti šio kompiuterio, kol dirba agentai",
     "errorSave": "Nepavyko išsaugoti šio nustatymo. Bandykite dar kartą.",
     "onBattery": "Taip pat naudojant akumuliatorių",
@@ -1303,14 +1315,16 @@
     "unusable": "Negalima naudoti"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Raktinė laiku neatsakė. Veikla vėl įrašys, kai tik ji atsakys.",
+    "activityStoppedKeychainBodyMac": "Raktinė laiku neatsakė. Veikla vėl įrašys, kai tik ji atsakys.",
+    "activityStoppedKeychainBodyPc": "Šio kompiuterio slaptažodžių saugykla laiku neatsakė. Veikla vėl įrašys, kai tik ji atsakys.",
     "activityStoppedNotAvailableBody": "Veikla šiai paskyrai neįjungta. Įjunkite ją programoje stella: Nustatymai › Paskyra › Beta funkcijos; jai reikia funkcijos Laikas ir atsiskaitymai. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedNotConfirmedBody": "Nuo programos paleidimo nepavyko pasiekti stella. Veikla vėl įrašys, kai tik bus galima.",
     "activityStoppedPolicyBody": "Jūsų organizacija išjungė Veiklą šiame kompiuteryje. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedReconnectBody": "Iš naujo prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
     "activityStoppedSamplerStalledBody": "Veiklos įrašymas sustojo. Norėdami tęsti įrašymą, paleiskite programą stella iš naujo.",
     "activityStoppedSignedOutBody": "Vėl prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
-    "activityStoppedStoreKeyBody": "Raktinė nepateikė programai stella įrašytos veiklos rakto. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
+    "activityStoppedStoreKeyBodyMac": "Raktinė nepateikė programai stella įrašytos veiklos rakto. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
+    "activityStoppedStoreKeyBodyPc": "Šio kompiuterio slaptažodžių saugykla nepateikė programai stella įrašytos veiklos rakto. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
     "activityStoppedStoreUnreadableBody": "Įrašytos veiklos šiame kompiuteryje negalima perskaityti. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
     "activityStoppedTitle": "Veikla nustojo įrašyti",
     "checkpointDelayedBody": "{fileName}: jūsų pakeitimai išsaugoti šiame kompiuteryje. stella vėl bandys juos sinchronizuoti",
@@ -1350,7 +1364,8 @@
         "browsers": "Veikla apie kiekvieną naršyklę paklausia atskirai.",
         "choiceNotes": {
           "appNamesOnly": "Pavyzdžiui, Microsoft Word",
-          "withDetails": "Pavyzdžiui, Nuomos pratęsimas.docx; „Mac“ kompiuteryje ir dokumento aplankas"
+          "withDetailsMac": "Pavyzdžiui, Nuomos pratęsimas.docx ir dokumento aplankas",
+          "withDetailsPc": "Pavyzdžiui, Nuomos pratęsimas.docx"
         },
         "choices": {
           "appNamesOnly": "Tik programų pavadinimai",
@@ -1367,6 +1382,7 @@
     },
     "activityStoryDraft": "Juodraštis",
     "back": "Atgal",
+    "connectAccountUnread": "Nepavyko įkelti jūsų vardo ir organizacijos.",
     "connectBody": "Prisijungimas atsidarys naršyklėje.",
     "connectConnected": "Prijungta",
     "connectFailed": "stella desktop nepavyko atidaryti naršyklės. Bandykite dar kartą.",
@@ -1377,19 +1393,21 @@
     "connectWhy": "Matykite čia savo bylas ir išsaugokite dokumentus tiesiai į jas.",
     "continue": "Tęsti",
     "dictationAccessibility": "Kad įrašytų, ką sakote",
-    "dictationDownloadContinues": "Galite tęsti. Atsisiuntimas vyks fone.",
     "dictationFailed": "stella desktop nepavyko įjungti diktavimo. Bandykite dar kartą.",
     "dictationMicrophone": "Kad jus girdėtų",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Ištaiso klaidas ir formatavimą. Jūsų tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",
-        "computer": "Ištaiso klaidas ir formatavimą naudodama jūsų Claude paskyrą arba, kai Claude nepasiekiamas, jūsų organizacijos DI paslaugų teikėją."
+        "body": "Ištaiso klaidas bei formatavimą ir praleidžia tai, ką atšaukiate.",
+        "cloud": "Jūsų tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",
+        "computer": "Naudoja jūsų Claude paskyrą arba, kai Claude nepasiekiamas, jūsų organizacijos DI paslaugų teikėją.",
+        "title": "Pataisykite padiktuotą tekstą"
       },
       "microphone": {
         "body": "Laikykite {shortcut}, kalbėkite ir atleiskite. Tekstas atsiranda ten, kur rašote.",
         "title": "Kalbėkite, užuot rašę"
       },
       "screens": {
+        "cleanup": "Taisymas",
         "microphone": "Mikrofonas",
         "transcription": "Perrašymas"
       },
@@ -1397,9 +1415,10 @@
         "body": "Vėliau tai galėsite pakeisti nustatymuose.",
         "bodyLocal": "Kalbos modelis veikia čia, todėl diktavimas veikia ir be interneto.",
         "cloudBody": "Aukštesnė kokybė. Garsas siunčiamas DI paslaugų teikėjui; stella jo nesaugo.",
-        "cloudTitle": "stella AI",
+        "cloudTitle": "stella DI",
+        "downloadModel": "Atsisiųsti kalbos modelį ({size} MB)",
+        "downloading": "Atsisiunčiama: {percent} %. Tuo metu galite tęsti.",
         "localBody": "Veikia be interneto. Garsas niekada nepalieka šio kompiuterio.",
-        "localModel": "Reikia kalbos modelio ({size} MB), atsisiunčiamo vieną kartą.",
         "localTitle": "Šiame kompiuteryje",
         "title": "Kur jūsų kalba paverčiama tekstu?",
         "titleLocal": "Jūsų kalba perrašoma šiame kompiuteryje"
@@ -1449,7 +1468,7 @@
       "clip": "Nuomotojas grąžina užstatą per 30 dienų.",
       "draftReady": "Laiko įrašą galima peržiūrėti",
       "entry": "Peržiūrėtas nuomos sutarties projektas ir pasiūlyti užstato sąlygos pakeitimai.",
-      "heard": "ėė tai prašau atsiųsti man tą tą pasirašytą nuomos sutartį iki iki penktadienio",
+      "heard": "prašau atsiųsti man pasirašytą nuomos sutartį iki ketvirtadienio tiksliau iki penktadienio",
       "matterEmployment": "Darbo ginčas",
       "matterShares": "Akcijų pirkimas",
       "matterTrademark": "Prekių ženklo registracija",
@@ -1633,6 +1652,7 @@
     "managed": "Jūsų organizacija išjungė iškarpinės istoriją.",
     "needsModifier": "Pridėkite {modifiers}, kad spartusis klavišas neįvestų tik raidės.",
     "recording": "Paspauskite naują spartųjį klavišą. Esc atšaukia.",
+    "reservedByWindows": "Sparčiuosius klavišus su „Windows“ klavišu „Windows“ pasilieka sau. Naudokite Ctrl arba Alt.",
     "reset": "Atkurti {shortcut}",
     "same": "Tai jau yra jūsų spartusis klavišas.",
     "saving": "Išsaugomas spartusis klavišas…",
@@ -1642,8 +1662,7 @@
     "unavailable": "Kita programa naudoja {shortcut}, todėl jis neatidaro iškarpinės. Pasirinkite kitą spartųjį klavišą.",
     "unsupportedKey": "Šis klavišas negali būti sparčiojo klavišo dalis. Bandykite raidę, skaičių arba funkcinį klavišą.",
     "use": "Naudoti {shortcut}",
-    "waiting": "Laukiama klavišų…",
-    "windowsKeyReserved": "Sparčiuosius klavišus su „Windows“ klavišu „Windows“ pasilieka sau. Naudokite Ctrl arba Alt."
+    "waiting": "Laukiama klavišų…"
   },
   "signingCertificates": {
     "expired": "Nebegalioja",
@@ -1661,7 +1680,7 @@
     "notice": {
       "action_failed": "Nepavyko. Bandykite dar kartą.",
       "missing": "Šio failo nebėra. Dar kartą pasirinkite tvarkyklės failą.",
-      "needs_update": "Ši tvarkyklė neveikia šio „Mac“ procesoriuje. Įdiekite naujausią jos versiją.",
+      "needs_update": "Ši tvarkyklė neveikia šio kompiuterio procesoriuje. Įdiekite naujausią jos versiją.",
       "not_a_library": "Šis failas nėra kortelės tvarkyklė. Pasirinkite PKCS #11 failą, gautą iš kortelės teikėjo."
     },
     "remove": "Pašalinti",
@@ -1696,7 +1715,7 @@
       "plain": "Kaip paprastą tekstą"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella DI",
       "cloudDescription": "Garsas transkribuoti siunčiamas programai stella ir diktavimo nustatymuose pasirinkto modelio teikėjui. stella jo nesaugo.",
       "cloudDescriptionModel": "Garsas transkribuoti siunčiamas programai stella ir modelio {model} teikėjui. stella jo nesaugo.",
       "loadingModel": "Tikrinamas stella DI transkribavimo modelis…",
@@ -1807,7 +1826,7 @@
     },
     "result": {
       "alreadySaved": "Transkripcija jau išsaugota byloje.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella DI, {model}",
       "copied": "Nukopijuota",
       "copy": "Kopijuoti",
       "documentTitle": "{title} – transkripcija",
@@ -1840,7 +1859,8 @@
     "activityRecording": "Veikla: Įrašoma · šiandien {hours} val.",
     "activityRestart": "Paleisti programą stella iš naujo",
     "activityResume": "Tęsti įrašymą",
-    "activityStoppedKeychain": "Veikla: Sustabdyta · Raktinė neatsako",
+    "activityStoppedKeychainMac": "Veikla: Sustabdyta · Raktinė neatsako",
+    "activityStoppedKeychainPc": "Veikla: Sustabdyta · Slaptažodžių saugykla neatsako",
     "activityStoppedNotAvailable": "Veikla: Sustabdyta · Įjunkite programos stella Beta funkcijose",
     "activityStoppedNotConfirmed": "Veikla: Sustabdyta · stella dar nepasiekiama",
     "activityStoppedPolicy": "Veikla: Sustabdyta · Išjungė jūsų organizacija",

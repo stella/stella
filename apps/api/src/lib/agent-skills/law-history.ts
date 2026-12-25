@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, inArray, or, sql } from "drizzle-orm";
 
+import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
@@ -13,7 +14,10 @@ import {
   everyPrintedReading,
   readProvision,
 } from "@/api/handlers/legislation/provision-text";
-import { normalizeProvisionWording } from "@/api/handlers/legislation/provision-wording-change";
+import {
+  compareMarkedWordings,
+  normalizeProvisionWording,
+} from "@/api/handlers/legislation/provision-wording-change";
 import {
   selectWorkKey,
   workKeyConditions,
@@ -36,6 +40,10 @@ import {
   versionAstColumns,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import {
+  gapMarkerCount,
+  servedText,
+} from "@/api/lib/legal-search/statute-text-gaps";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
 const version = legislationVersionRef(legislationDocuments);
@@ -77,14 +85,16 @@ const provisionWording = (
   if (reading.governingTruncated) {
     return { type: "unreadable" } as const;
   }
+  // A wording is stored, compared and shown to a model, so it states the
+  // places where words are missing itself.
   const text = [
     ...reading.governing
       .filter((part) => part.position === "lead-in")
-      .map((part) => part.text),
-    reading.text,
+      .map((part) => servedText(part.body)),
+    servedText(reading.body),
     ...reading.governing
       .filter((part) => part.position === "closing")
-      .map((part) => part.text),
+      .map((part) => servedText(part.body)),
   ].join("\n");
   return { type: "found", text } as const;
 };
@@ -100,6 +110,7 @@ export const readSkillProvisionBatch = async (
       country: string;
       versionValidFrom: string | null;
       versionValidTo: string | null;
+      windowDispositionBasis: LegislationWindowDispositionBasis | null;
       anchors: Set<string>;
     }
   >,
@@ -147,6 +158,7 @@ const readWordings = async (
           eli: legislationDocuments.eli,
           versionValidFrom: legislationDocuments.versionValidFrom,
           versionValidTo: legislationDocuments.versionValidTo,
+          windowDispositionBasis: legislationDocuments.windowDispositionBasis,
         })
         .from(legislationDocuments)
         .where(
@@ -224,6 +236,13 @@ type Citation = Pick<
 export const sameProvisionWording = (left: string, right: string): boolean =>
   normalizeProvisionWording(left) === normalizeProvisionWording(right);
 
+/** Whether the law says something else; missing words are no change. */
+const wordingChanged = (older: string, newer: string): boolean =>
+  compareMarkedWordings({
+    same: sameProvisionWording(older, newer),
+    gaps: { older: gapMarkerCount(older), newer: gapMarkerCount(newer) },
+  }) === "changed";
+
 type SkillLawChange = {
   previously: string;
   now: string;
@@ -293,10 +312,7 @@ export const readSkillLawChanges = async (
       const previously =
         citation.snapshotText ?? panic("Missing undated citation snapshot");
       const hash = sha256Hex(text);
-      if (
-        hash === citation.snapshotHash ||
-        sameProvisionWording(previously, text)
-      ) {
+      if (hash === citation.snapshotHash || !wordingChanged(previously, text)) {
         return Result.ok({ items: [], next: null });
       }
       return Result.ok({
@@ -360,7 +376,6 @@ export const readSkillLawChanges = async (
   }
   const wordings = await readWordings(ids, anchor, legislationDb);
   const changes: SkillLawChange[] = [];
-  const original = normalizeProvisionWording(text);
   let last: VersionCursor | null = null;
   if (wordings.isErr()) {
     return Result.err(wordings.error);
@@ -368,9 +383,7 @@ export const readSkillLawChanges = async (
   // Historical amendments may have closed before this observation. Start
   // with the applied wording, then suppress reprints across page boundaries.
   let previous =
-    cursor === null
-      ? original
-      : normalizeProvisionWording(wordings.value.get(cursor.id)?.text ?? text);
+    cursor === null ? text : (wordings.value.get(cursor.id)?.text ?? text);
   for (const { id, opening } of page) {
     last = {
       id,
@@ -380,8 +393,11 @@ export const readSkillLawChanges = async (
     if (next === undefined) {
       continue;
     }
-    const wording = normalizeProvisionWording(next.text);
-    if (wording !== original && previous !== wording) {
+    if (
+      wordingChanged(text, next.text) &&
+      wordingChanged(previous, next.text)
+    ) {
+      const wording = normalizeProvisionWording(next.text);
       changes.push({
         previously: text,
         now: next.text,
@@ -392,7 +408,7 @@ export const readSkillLawChanges = async (
         versionKey: sha256Hex(JSON.stringify([id, last.opening, wording])),
       });
     }
-    previous = wording;
+    previous = next.text;
   }
   return Result.ok({
     items: changes,

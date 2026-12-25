@@ -1,8 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { parseTimeZoneId } from "@stll/time";
 
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
@@ -20,7 +22,7 @@ GlobalRegistrator.register({
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -31,6 +33,7 @@ const { AuthenticatedUserProvider } =
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { workspacesKeys } = await import("@/lib/workspaces/queries");
 const { useConfigStore } = await import("@/stores/config-store");
 const { Route: MattersRoute } = await import("./index");
 const { MattersPage } = await import("./-matters.page");
@@ -96,12 +99,16 @@ const serve = (workspaces: readonly Workspace[]) => {
         };
         return Response.json(body);
       }
-      // Each card asks whether the organization numbers its matters; the
-      // page reads nothing else of the settings.
+      // Each card asks whether the organization numbers its matters and
+      // which day it is there; the page reads nothing else of the settings.
       if (url.pathname.endsWith("/organization-settings")) {
         return Response.json({
           matterNumberingEnabled: false,
-        } satisfies Pick<OrganizationSettings, "matterNumberingEnabled">);
+          timeZone: parseTimeZoneId("UTC") ?? panic("UTC fixture must exist"),
+        } satisfies Pick<
+          OrganizationSettings,
+          "matterNumberingEnabled" | "timeZone"
+        >);
       }
       if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });
@@ -309,15 +316,87 @@ describe("matters page empty states", () => {
     expect(unexpected).toEqual([]);
   });
 
-  test("a blank search over no matters shows the first-use screen, not a miss", async () => {
+  test("before the first matter there is nothing to search, sort or create twice", async () => {
     serve([]);
     const ui = await openMatters();
     await testing.waitFor(() =>
       expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true),
     );
 
-    await type(ui, "   ");
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("searchbox").length).toBe(0),
+    );
+    expect(
+      ui.queryAllByRole("button", { name: messages.common.newMatter }).length,
+    ).toBe(0);
+    expect(emptyStateKind(ui)).toBeNull();
+    expect(unexpected).toEqual([]);
+  });
 
+  test("reading the empty list again leaves the first action in place, focus included", async () => {
+    serve([]);
+    const ui = await openMatters();
+    const firstAction = await ui.findByRole("button", {
+      name: messages.workspaces.emptyMatters.title,
+    });
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("searchbox").length).toBe(0),
+    );
+    firstAction.focus();
+
+    const client = clients.at(0) ?? panic("The page has a query client");
+    const answer = Promise.withResolvers<undefined>();
+    const served = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        await answer.promise;
+        return await served(input, init);
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    const inPlace = () =>
+      firstAction.isConnected && document.activeElement === firstAction;
+    let read: Promise<void> | undefined;
+    await testing.act(async () => {
+      read = client.invalidateQueries({
+        queryKey: workspacesKeys.list(user.activeOrganizationId),
+      });
+      // Behind the read's own notice to the page in the same queue.
+      const told = Promise.withResolvers<undefined>();
+      notifyManager.schedule(() => told.resolve(undefined));
+      await told.promise;
+    });
+    expect(client.isFetching()).toBeGreaterThan(0);
+    expect(inPlace()).toBe(true);
+
+    await testing.act(async () => {
+      answer.resolve(undefined);
+      await read;
+    });
+    expect(inPlace()).toBe(true);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("with only archived matters the toolbar stays, as the way to them", async () => {
+    serve([{ ...LEASE, status: "archived" }]);
+    const ui = await openMatters();
+    await testing.waitFor(() =>
+      expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true),
+    );
+    await testing.waitFor(() =>
+      expect(
+        listRequests.some(
+          (url) => url.searchParams.get("status") === "archived",
+        ),
+      ).toBe(true),
+    );
+    await testing.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(inputValue(searchBox(ui))).toBe("");
+    // A blank search is no search: still the first-use screen, not a miss.
+    await type(ui, "   ");
     expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
     expect(ui.container.textContent.includes(MISS_PREFIX)).toBe(false);

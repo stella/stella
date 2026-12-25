@@ -1,12 +1,13 @@
 import * as v from "valibot";
 
-import { identifier, type WorkflowArea } from "./area";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   close: "@core-docx-close",
   aiEdit: "@core-docx-ai-edit",
   aiAccept: "@core-docx-ai-accept",
   aiAcceptReplay: "@core-docx-ai-accept-replay",
+  aiAcceptUnsaved: "@core-docx-ai-accept-unsaved",
   aiReview: "@core-docx-ai-review",
   allMarkup: "@core-docx-all-markup",
   simpleMarkup: "@core-docx-simple-markup",
@@ -22,8 +23,11 @@ const tags = {
   lostFinish: "@core-docx-finish-replay",
   unchanged: "@core-docx-unchanged",
   restore: "@core-docx-restore",
+  compareVersion: "@core-docx-compare",
   upload: "@core-file-drop",
   rename: "@core-file-rename",
+  signPdf: "@core-pdf-sign",
+  translateDocument: "@core-document-translate",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -42,18 +46,15 @@ const acceptedDecision = [
   "download",
 ] as const;
 const approved = ["send", "entity", "download", "versions"] as const;
-const createdUpload = v.pipe(
-  v.object({
-    finalizedResult: v.object({
-      type: v.literal("entity_create"),
-      entityId: identifier,
-    }),
-  }),
-  v.transform(({ finalizedResult }) => finalizedResult.entityId),
-);
 
 export const documentsArea = {
   tags,
+  covers: {
+    [tags.translateDocument]: {
+      screens: ["/workspaces/$workspaceId/$viewId/document"],
+      queues: ["document-translation-runs"],
+    },
+  },
   required: {
     [tags.close]: published,
     [tags.fullscreen]: published,
@@ -89,6 +90,17 @@ export const documentsArea = {
     [tags.unchanged]: ["finalize", "versions", "entity", "download"],
     [tags.aiAccept]: acceptedDecision,
     [tags.aiAcceptReplay]: acceptedDecision,
+    [tags.aiAcceptUnsaved]: [
+      "send",
+      "propose",
+      "pending-suggestions",
+      "resolve-proposal",
+      "navigation",
+      "pending-suggestions",
+      "versions",
+      "entity",
+      "download",
+    ],
     [tags.aiReview]: [
       "send",
       "propose",
@@ -120,8 +132,39 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    // The first finalize reply is lost on purpose; the repeated one counts.
+    [tags.compareVersion]: [
+      "upload-version",
+      "versions",
+      "label-version",
+      "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
     [tags.upload]: ["upload", "tree", "entity", "download", "navigation"],
     [tags.rename]: ["rename-file", "navigation", "entity"],
+    // The signature itself comes from the computer, not from the page.
+    [tags.signPdf]: [
+      "mark-document",
+      "marks",
+      "upload-version",
+      "start-signing",
+      "versions",
+      "navigation",
+      "versions",
+      "marks",
+      "download",
+    ],
+    [tags.translateDocument]: [
+      "translate",
+      "translation",
+      "navigation",
+      "tree",
+      "versions",
+      "download",
+      "download",
+    ],
   },
   writes: {
     propose: {
@@ -144,15 +187,47 @@ export const documentsArea = {
         /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
       domain: "entities",
     },
+    // `evidence.ts` reads what was stored: a new version counts as
+    // `upload-version`.
     upload: {
       pattern: /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u,
       domain: "uploads",
-      creates: { target: "entityId", id: createdUpload },
     },
     restore: {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
       domain: "entities",
+    },
+    "label-version": {
+      pattern:
+        /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/label$/u,
+      domain: "entities",
+    },
+    "mark-document": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
+      domain: "entities",
+    },
+    translate: {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs$/u,
+      domain: "document-translations",
+      body: v.object({ entityId: identifier }),
+      creates: { target: "translationRunId", id: responseId("runId") },
+    },
+    "start-signing": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/pdf-signing-handoffs$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    "delete-file": {
+      pattern: /^DELETE \/v1\/entities\/(?<workspaceId>[^/]+)$/u,
+      domain: "entities",
+      body: v.pipe(
+        v.object({ entityIds: v.strictTuple([identifier]) }),
+        v.transform(({ entityIds: [entityId] }) => ({ entityId })),
+      ),
     },
     "rename-file": {
       pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u,
@@ -162,6 +237,10 @@ export const documentsArea = {
   },
   asks: {},
   reads: {
+    translation: {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
+    },
     versions: {
       pattern:
         /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions$/u,
@@ -169,6 +248,10 @@ export const documentsArea = {
     entity: {
       pattern:
         /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
+    },
+    marks: {
+      pattern:
+        /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
     },
     tree: {
       pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u,

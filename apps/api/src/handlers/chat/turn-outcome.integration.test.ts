@@ -53,8 +53,10 @@ import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { TURN_STATUS_CLAIM } from "@/api/tests/helpers/chat-turn-outcome";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
@@ -711,18 +713,18 @@ const SURFACE_SHOWS = {
     const [first, second] = chatMessagesOf(TRANSCRIPT);
     await generateThreadTitle({
       completionDeps: cloudOnlyCompletionDeps,
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       initialTitle: INITIAL_TITLE,
       messages: [
         first ?? panic("The transcript opens with a user message"),
         second ?? panic("The transcript answers it"),
       ],
       organizationId: ids.orgA,
-      orgAIConfig,
-      managedAIResidency: "eu" as const,
-      promptCachingEnabled: false,
       recordAuditEvent: async () => await Promise.resolve(),
       safeDb: safeDbOf(),
+      sideModels: cloudSideModelsOf(
+        await createTestOrgAISettingsGetter({ orgAIConfig })(),
+      ),
       organizationStateDb: testOrganizationStateDb,
       threadId,
       threadWorkspaceId: null,
@@ -741,6 +743,8 @@ const SURFACE_SHOWS = {
       organizationId: ids.orgA,
       admission: testModelAdmission(ids.orgA),
       orgAIConfig,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      storedChat: "raw",
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
       threadId: await seedThread(),

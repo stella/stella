@@ -273,6 +273,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "skill-blind-test-retention.ts",
     "Deletes blind tests past their expiry or without their skill, unless a legal hold retains them.",
   ),
+  "contacts.sweepExtractionUploads": platform(
+    "contact-extraction-upload-sweep.ts",
+    "Removes expired contact extraction uploads.",
+  ),
   "fileComparisons.sweepExpired": platform(
     "file-comparison-sweep.ts",
     "Removes expired comparison uploads.",
@@ -298,6 +302,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "flows.reconcileOrphanRuns": platform(
     "flow-run-orphan-reconcile.ts",
     "Hands stalled flow runs back to their queue.",
+  ),
+  "flows.reconcileSchedules": platform(
+    "flow-schedule-reconcile.ts",
+    "Writes and removes the scheduler rows of flows from what each flow says; starts no run.",
   ),
   "emailDeliverability.receive": platform(
     "email-deliverability-receive.ts",

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { READER_BREADCRUMB_CLEARANCE } from "./reader-landing";
 import type { AnchorScrollContainer } from "./reader-outline";
@@ -362,6 +364,20 @@ describe("parseProvisionDesignation", () => {
     );
   });
 
+  test("a raised footnote call is no part of the number it follows", () => {
+    for (const [label, number] of [
+      ["Art. 54²⁾", "54"],
+      ["Art. 54²", "54²"],
+      ["Art. 22¹ ²⁾", "22¹"],
+      ["Art. 7*⁾", "7"],
+    ] as const) {
+      expect({
+        label,
+        number: parseProvisionDesignation(label, "raised")?.number,
+      }).toEqual({ label, number });
+    }
+  });
+
   test("reads the designation a publisher prints, spacing and all", () => {
     expect(parseProvisionDesignation("§ 265b", "plain")).toEqual({
       marker: "§",
@@ -508,4 +524,46 @@ test("an outline keeps a raised article number apart from the number it follows"
   expect(
     statuteOutlineFromHeadings([block], "raised").map(({ label }) => label),
   ).toEqual(["Art. 385¹"]);
+});
+
+test.each([
+  ["Art. 22¹ ²⁾", "Art. 22¹"],
+  ["Art. 54²⁾", "Art. 54"],
+  ["Art. 54²", "Art. 54²"],
+])("an outline shows the heading %s as %s, without its call", (text, label) => {
+  const block: HeadingBlock = {
+    type: "heading",
+    id: "arti",
+    anchorId: "arti",
+    level: 3,
+    inlines: [{ type: "text", text }],
+    plainText: text,
+  };
+
+  expect(
+    statuteOutlineFromHeadings([block], "raised").map((entry) => entry.label),
+  ).toEqual([label]);
+});
+
+test("outline marks only known gaps with an ellipsis and leaves other signs intact", () => {
+  const gapHeading: HeadingBlock = {
+    type: "heading",
+    id: "h-gap",
+    anchorId: "par_1",
+    level: 3,
+    inlines: [{ type: "text", text: "§ 1 " }, textGapInline({ kind: "table" })],
+    plainText: `§ 1 ${OBJECT_SIGN}`,
+  };
+  const imageHeading: HeadingBlock = {
+    type: "heading",
+    id: "h-img",
+    anchorId: "par_2",
+    level: 3,
+    inlines: [{ type: "text", text: "§ 2 " }, IMAGE_PLACEHOLDER],
+    plainText: `§ 2 ${OBJECT_SIGN}`,
+  };
+
+  expect(
+    outlineFromHeadings([gapHeading, imageHeading]).map(({ label }) => label),
+  ).toEqual(["§ 1 […]", `§ 2 ${OBJECT_SIGN}`]);
 });

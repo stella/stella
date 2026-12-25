@@ -110,6 +110,8 @@ const SCRIPT_READ_AREA = {
   search_guidance: "other",
   remember: "other",
   search_memory: "other",
+  search_library: "other",
+  read_library_section: "other",
   search_legislation: "legislation",
   set_field_value: "other",
   set_practice_jurisdictions: "other",

@@ -95,7 +95,7 @@ describe("organization admin admission", () => {
       "/settings/organization/members",
     );
     expect(organizationSettingsPaths).toContain(
-      "/settings/organization/time-policy",
+      "/settings/organization/billing",
     );
     expect(organizationSettingsPaths.length).toBeGreaterThan(1);
   });

@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Pakeitimas paliečia {count, plural, one {# ištrauką} few {# ištraukas} many {# ištraukos} other {# ištraukų}} įgūdyje „<bdi>{skillName}</bdi>“",
-      "openProposal": "Atverti pasiūlymą",
       "openSkill": "Atverti įgūdį",
       "transitional": "Pereinamosios nuostatos"
     },
@@ -439,6 +438,7 @@
       "sent": "Dabartinė versija išsaugota SharePoint arba OneDrive.",
       "status": {
         "accessLost": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, nebegali atidaryti failo.",
+        "checkMissed": "Per paskutinį patikrinimą nepavyko perskaityti failo, todėl dokumentas gali būti neatnaujintas. stella bandys dar kartą.",
         "inSync": "Sinchronizuota",
         "nobody": "Netikrinama",
         "notInSharepoint": "Dabartinės versijos dar nėra SharePoint arba OneDrive.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Jei byloje daug failų, tai gali užtrukti kelias minutes. Galite dirbti toliau.",
     "emptyArchivedMatters": "Archyvuotų bylų nėra",
     "emptyDocuments": {
-      "description": "Įkelkite dokumentus, kad galėtumėte išgauti lenteles, tvarkyti dokumentus, redaguoti naršyklėje ir ieškoti šioje byloje.",
+      "description": "Sudėkite čia šios bylos dokumentus, kad galėtumėte juose ieškoti, juos palyginti ir peržiūrėti kartu.",
       "title": "Įkelkite pirmuosius dokumentus"
     },
     "emptyGroup": "Šioje grupėje nėra eilučių.",
     "emptyMatters": {
-      "description": "Sukurkite bylą, kad vienoje vietoje tvarkytumėte dokumentus, kontaktus, užduotis ir komandos veiklą.",
+      "description": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
       "title": "Sukurkite pirmąją bylą"
     },
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Pirmiausia padėkite parašą puslapyje.",
       "previousPage": "Ankstesnis puslapis",
       "selection": {
-        "explainPassagePrompt": "Paaiškink šią {citation} ištrauką:\n\n„{quote}“",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}–{end}"
       },

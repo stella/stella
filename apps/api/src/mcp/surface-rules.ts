@@ -28,6 +28,8 @@ export type SchemaProperty = {
   schema: unknown;
   /** Where a `#/…` reference in `schema` is looked up, nearest first. */
   documents: readonly unknown[];
+  /** Every property of the one object that declares this one, by its name. */
+  beside: Readonly<Record<string, unknown>>;
 };
 
 const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
@@ -259,6 +261,7 @@ const readProperties = (
       depth,
       schema: property,
       documents: context.documents,
+      beside: properties,
     });
     inspect(property, { path: propertyPath, depth: depth + 1 }, context);
   }
@@ -755,6 +758,91 @@ const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The one value `key` names on every object that declares `path`. A path is
+ * shared by the branches of a union, so a branch that leaves the key out or
+ * open, or names something else, leaves no value for any of them.
+ */
+const valueNamedBeside = (
+  outputs: readonly SchemaProperty[],
+  path: string,
+  key: string,
+): string | undefined => {
+  const named = outputs
+    .filter((output) => output.path === path)
+    .map(({ beside }) => {
+      const schema = beside[key];
+      const values = isRecord(schema) ? namedValues(schema) : undefined;
+      return values?.length === 1 ? values[0] : undefined;
+    });
+  const first = named.at(0);
+  return typeof first === "string" && named.every((value) => value === first)
+    ? first
+    : undefined;
+};
+
+/**
+ * The calls a payload hands back and names itself: `arguments` beside a `tool`
+ * of one value are what that tool takes, so nobody has to list them.
+ */
+export const callsAnOutputNames = (
+  outputs: readonly SchemaProperty[],
+): Readonly<Record<string, EchoedSubtree>> =>
+  Object.fromEntries(
+    outputs.flatMap(({ name, path }) => {
+      if (name !== "arguments") {
+        return [];
+      }
+      const tool = valueNamedBeside(outputs, path, "tool");
+      return tool === undefined
+        ? []
+        : [[path, { tool, looserThanInput: [] }] as const];
+    }),
+  );
+
+/**
+ * Places of an echoed call that the receiving call names the same way. A tool
+ * leaves a capability's own input open, so inside one the capability's inputs
+ * decide: `<echo>.input.params.x` is taken when the one capability the echo
+ * names takes `params.x`. An echo that does not say which proves nothing.
+ */
+export const idsAnEchoedCallTakes = ({
+  capabilityInputs,
+  echoes,
+  inputs,
+  outputs,
+}: {
+  capabilityInputs: readonly SchemaProperty[];
+  echoes: Readonly<Record<string, Pick<EchoedSubtree, "at" | "tool">>>;
+  inputs: readonly SchemaProperty[];
+  outputs: readonly SchemaProperty[];
+}): ReadonlySet<string> => {
+  const takenByTool = new Set(inputs.map(({ path }) => path));
+  const takenByCapability = new Set(capabilityInputs.map(({ path }) => path));
+  return new Set(
+    Object.entries(echoes).flatMap(([echo, { at, tool }]) => {
+      const receiver = at === undefined ? tool : `${tool}.${at}`;
+      const capability = takenByTool.has(`${receiver}.capability`)
+        ? valueNamedBeside(outputs, `${echo}.input`, "capability")
+        : undefined;
+      return outputs.flatMap(({ path }) => {
+        if (!path.startsWith(`${echo}.`)) {
+          return [];
+        }
+        const inside = path.slice(echo.length + 1);
+        const isTaken =
+          takenByTool.has(`${receiver}.${inside}`) ||
+          (capability !== undefined &&
+            inside.startsWith("input.") &&
+            takenByCapability.has(
+              `${capability}.${inside.slice("input.".length)}`,
+            ));
+        return isTaken ? [path] : [];
+      });
+    }),
+  );
+};
+
+/**
  * Output ids whose name is not the one the surface gave that thing. A caller
  * passes back what it was handed, so a payload names an id as the input that
  * takes it does (`matterId` for `matter_id`), or by a name of the output-only
@@ -763,15 +851,20 @@ const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
  * - a name the inputs replaced (`entityId` for `document_id`);
  * - a name neither list holds;
  * - a workspace record's name on a tool that reads only public law.
+ *
+ * `takenByEchoedCall` holds the paths of `idsAnEchoedCallTakes`: an id the
+ * call it is copied into takes under that very name keeps it.
  */
 export const misnamedOutputIds = ({
   outputs,
   idInputNames,
+  takenByEchoedCall,
   outputOnlyIdNames,
   publicReadTools,
 }: {
   outputs: readonly SchemaProperty[];
   idInputNames: Readonly<Record<string, unknown>>;
+  takenByEchoedCall: ReadonlySet<string>;
   outputOnlyIdNames: Readonly<Record<string, unknown>>;
   publicReadTools: ReadonlySet<string>;
 }): string[] =>
@@ -779,7 +872,11 @@ export const misnamedOutputIds = ({
     outputs
       .filter(({ name, path }) => {
         // A snake_case key is the casing rule's to refuse or admit.
-        if (!OUTPUT_ID_NAME.test(name) || name.includes("_")) {
+        if (
+          !OUTPUT_ID_NAME.test(name) ||
+          name.includes("_") ||
+          takenByEchoedCall.has(path)
+        ) {
           return false;
         }
         const asInput = snakeCaseOf(name);

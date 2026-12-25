@@ -64,6 +64,7 @@ import {
   type ChatCodeModeToolMap,
   type ChatScriptCallTools,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import type { ProjectedDirectReadToolName } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { createFolderConsistencyReviewTools } from "@/api/handlers/chat/tools/folder-consistency-review-tool";
 import {
@@ -71,10 +72,6 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import {
-  areLibraryToolsRegistered,
-  createLibraryTools,
-} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
@@ -155,7 +152,10 @@ import type {
   BusinessRegistrySlug,
   RegistryHandler,
 } from "@/api/lib/business-registries/dispatch";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import {
+  DEFAULT_MANAGED_AI_RESIDENCY,
+  type ManagedAIResidency,
+} from "@/api/lib/chat/ai-data-policy";
 import { CHAT_TOOL_SET_PURPOSE } from "@/api/lib/chat/chat-tool-types";
 import type {
   ChatToolMap,
@@ -201,6 +201,10 @@ import {
 import type { ResolvedWebSearchProviders } from "@/api/lib/web-search/select-provider";
 import type { McpChatTurn } from "@/api/mcp/chat-facts";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import { isAccountAuthorizedForMcpTool } from "@/api/mcp/write-tool-authority";
@@ -247,7 +251,7 @@ type WebResearchToolsRegisteredProps = {
  * both from one predicate is what prevents the prompt from naming a
  * tool the model was never handed.
  */
-export const areWebResearchToolsRegistered = ({
+const areWebResearchToolsRegistered = ({
   webSearchEnabled,
   webSearchProviders,
   disabledNativeToolSlugs,
@@ -381,7 +385,12 @@ export const resolveRegisteredDocxEditMode = ({
   hasActiveDocxEditClient,
   ...accessOptions
 }: ResolveRegisteredDocxEditModeOptions): ChatEditApplyMode | null => {
-  if (editApplyMode === CHAT_EDIT_APPLY_MODE.manual) {
+  // An open draft or template is no matter file: automatic mode has no version
+  // to write there, so its edits are queued in the open editor.
+  if (
+    editApplyMode === CHAT_EDIT_APPLY_MODE.manual ||
+    accessOptions.activeFile === undefined
+  ) {
     return hasActiveDocxEditClient ? CHAT_EDIT_APPLY_MODE.manual : null;
   }
   return resolveAutoApplyDocxEditAccess(accessOptions) === null
@@ -456,7 +465,6 @@ type FolderConsistencyReviewTools = ReturnType<
 >;
 type RegistryDirectTools = ChatDirectReadToolMap & ChatRegistryWriteToolMap;
 type SubagentTools = ReturnType<typeof createSpawnSubagentsTool>;
-type LibraryTools = ReturnType<typeof createLibraryTools>;
 type ShowVisualTools = ReturnType<typeof createShowVisualTools>;
 type ShowAppTools = ReturnType<typeof createShowAppTool>;
 type SecretTools = ReturnType<typeof createSecretTools>;
@@ -492,7 +500,6 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   FolderConsistencyReviewTools &
   RegistryDirectTools &
   SubagentTools &
-  LibraryTools &
   ShowVisualTools &
   ShowAppTools;
 
@@ -945,27 +952,6 @@ const createAuthorizedWorkspaceTools = ({
   });
 };
 
-/**
- * The organization's library, once it holds a readable book. A shared thread
- * keeps it: a thread is shared only inside its organization, and every member
- * who may read a matter may open every library book.
- */
-const libraryToolsForTurn = (
-  {
-    libraryReadable = false,
-    memberRole,
-    organizationId,
-    safeDb,
-  }: Pick<
-    GetChatToolsProps,
-    "libraryReadable" | "memberRole" | "organizationId" | "safeDb"
-  >,
-  forValidation: boolean,
-) =>
-  forValidation || areLibraryToolsRegistered({ libraryReadable, memberRole })
-    ? createLibraryTools({ organizationId, safeDb })
-    : {};
-
 const matterWithStatus = (
   id: SafeId<"workspace"> | null,
   statusById: GetChatToolsProps["workspaceStatusById"],
@@ -1015,21 +1001,49 @@ const chatTurnOf = ({
   }),
 });
 
+type TurnReadOfferOptions = {
+  forValidation: boolean;
+  libraryReadable: boolean | undefined;
+  memoryEnabled: boolean;
+};
+
+/**
+ * The registry reads a turn offers. The library's come once the organization
+ * holds a readable book. A shared thread keeps them: a thread is shared only
+ * inside its organization, and every member who may read a matter may open
+ * every library book.
+ */
+const registryReadNamesForTurn = ({
+  forValidation,
+  libraryReadable = false,
+  memoryEnabled,
+}: TurnReadOfferOptions): readonly ProjectedDirectReadToolName[] => [
+  ...(memoryEnabled || forValidation
+    ? ([SEARCH_MEMORY_TOOL_NAME] as const)
+    : []),
+  ...(libraryReadable || forValidation
+    ? ([SEARCH_LIBRARY_TOOL_NAME, READ_LIBRARY_SECTION_TOOL_NAME] as const)
+    : []),
+];
+
 const registryReadToolsForTurn = ({
   forValidation,
+  libraryReadable,
   memoryEnabled,
   ...props
 }: Omit<
   Parameters<typeof buildChatDirectReadTools>[0],
   "featureGate" | "toolNames"
-> & {
-  forValidation: boolean;
-  memoryEnabled: boolean;
-}) =>
+> &
+  TurnReadOfferOptions) =>
   buildChatDirectReadTools({
     ...props,
     featureGate: forValidation ? "call-time" : "applied",
-    toolNames: memoryEnabled || forValidation ? [SEARCH_MEMORY_TOOL_NAME] : [],
+    toolNames: registryReadNamesForTurn({
+      forValidation,
+      libraryReadable,
+      memoryEnabled,
+    }),
     // A chat's own matter stays readable beside the matters pinned to it.
     toolWorkspaceIds: intersectAccessibleWorkspaceIds({
       pinnedIds: [
@@ -1770,7 +1784,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           : {}),
       }
     : {};
-  const libraryTools = libraryToolsForTurn(props, forValidation);
 
   const workspaceTools = createAuthorizedWorkspaceTools({
     forValidation,
@@ -1897,6 +1910,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     ...registryToolProps,
     chatTurn,
     forValidation,
+    libraryReadable: props.libraryReadable,
     memoryEnabled,
   });
 
@@ -1977,7 +1991,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       templateAuthoringTools,
       historyTools,
       pastChatTools,
-      libraryTools,
       createDocumentTools,
       createWorkspaceDocumentTools,
       suggestChangesTools,
@@ -2089,8 +2102,21 @@ export const NEVER_EXECUTED_DOWNLOAD_SOURCE: SignedDownloadSource = {
   reason: "tool set built without execution",
 };
 
+/** What a run's tools ask stella's models through. */
+export type ChatToolModels = Pick<
+  GetChatToolsProps,
+  "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled" | "usageLane"
+>;
+
+/** The models of a tool set built only for its schemas or names: it asks none. */
+export const NEVER_EXECUTED_TOOL_MODELS: ChatToolModels = {
+  managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
+  orgAIConfig: null,
+};
+
 type GetChatValidationToolsProps = Omit<
   GetChatToolsProps,
+  | keyof ChatToolModels
   | "featureAccessSnapshot"
   | "docxSuggestionSurface"
   | "downloadSource"
@@ -2115,6 +2141,7 @@ export const getChatValidationTools = (
 ): ChatToolMap =>
   getChatTools({
     ...props,
+    ...NEVER_EXECUTED_TOOL_MODELS,
     purpose: CHAT_TOOL_SET_PURPOSE.validation,
     // `spawn_subagents` never executes here, so a raw (non-anonymizing)
     // boundary is correct; it also keeps the raw-only folder review tool.

@@ -585,6 +585,44 @@ if (!databaseUrl || !runPostgresTests) {
       );
     }, 30_000);
 
+    // timeout: the abort lands within one jittered pause (at most 1.25 s),
+    // on a shared database.
+    test("a stopped whole run leaves the line, and the holder keeps the lane", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const caller = new AbortController();
+          const operator = Result.tryPromise(
+            async () =>
+              await enterCaseLawMaintenanceLane({
+                mode: "until-stopped",
+                signal: caller.signal,
+              }),
+          );
+          try {
+            await waitUntilQueued(observer);
+            caller.abort(new Error("The operator stopped the run"));
+            expect((await operator).isErr()).toBe(true);
+            // The run rejects as soon as its signal aborts; the leave in the
+            // wait's finally lands on the server a moment later.
+            await waitForExternalState({
+              description: "the stopped run leaves the line",
+              read: async () => (await waitersInLine(observer)).length === 0,
+            });
+            // The holder still has the lane: the abort ended only the wait.
+            expect(await lanesHeld(observer)).toBe(1);
+          } finally {
+            await held.release();
+          }
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
     // timeout: a holder, a bounded pass whose backend is ended, and the
     // retired session's close, on a shared database.
     test("a pass whose backend dies in line, then is aborted, records the failed leave once and leaves nothing behind", async () => {

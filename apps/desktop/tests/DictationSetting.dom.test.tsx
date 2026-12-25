@@ -224,7 +224,7 @@ test("reports a failed dictation", async () => {
   });
 
   expect(getByRole("status").textContent).toBe(
-    defaultMessages.dictation.failure.microphone,
+    defaultMessages.dictation.failure.microphonePc,
   );
 });
 
@@ -1626,7 +1626,7 @@ test("a key the system also acts on offers its Keyboard settings until that is c
       return undefined;
     },
   );
-  const note = defaultMessages.dictation.holdKey.systemResponds.replace(
+  const note = defaultMessages.dictation.holdKey.systemRespondsMac.replace(
     "{shortcut}",
     "fn",
   );

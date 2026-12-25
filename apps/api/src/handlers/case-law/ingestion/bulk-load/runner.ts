@@ -219,6 +219,8 @@ export type BulkLoadRunOptions = {
   outputPrefix: string;
   extract: string;
   part: string;
+  /** The list of left-out decisions stated as read (`readBulkLoadPart`). */
+  leftOutSha256: string | null;
   sourceId: SafeId<"caseLawSource">;
   adapterKey: string;
   jurisdiction: string;
@@ -237,7 +239,11 @@ export type BulkLoadRunOptions = {
    */
   priorRows: {
     prefix: string;
-    put: (key: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
+    put: (
+      key: string,
+      bytes: Uint8Array,
+      options: { signal: AbortSignal; sendBeforeMs: number },
+    ) => Promise<void>;
   } | null;
   /** `prepareBulkChunk` in a deployment. */
   prepare: (
@@ -584,30 +590,33 @@ const chunkLoaderOf = (writes: CaseLawBulkLoadWrites) => {
 };
 
 /** Stores what one try of a chunk replaces, under that try's own key. */
-const priorSaver =
-  (
-    { priorRows, part }: RunContext,
-    {
-      key: { runId, shardId },
-      fromRecord,
-      toRecord,
-      signal,
-    }: Pick<ChunkAttemptOptions, "key" | "fromRecord" | "toRecord"> & {
-      signal: AbortSignal;
-    },
-  ): ReplaceBulkChunkOptions["savePrior"] =>
-  async ({ order }, decisions) => {
-    const { prefix, put } =
-      priorRows ?? panic("A replacement has nowhere to save what it replaces");
-    await put(
+const priorSaver = (
+  { priorRows, part }: RunContext,
+  {
+    key: { runId, shardId },
+    fromRecord,
+    toRecord,
+    signal,
+  }: Pick<ChunkAttemptOptions, "key" | "fromRecord" | "toRecord"> & {
+    signal: AbortSignal;
+  },
+): ReplaceBulkChunkOptions["savePrior"] => {
+  const saves = () =>
+    priorRows ?? panic("A replacement has nowhere to save what it replaces");
+  return {
+    keyOf: ({ order }) =>
       priorSaveKey(
-        { priorRowsPrefix: prefix, runId, part },
+        { priorRowsPrefix: saves().prefix, runId, part },
         { shardId, fromRecord, toRecord, order },
       ),
-      await encodePriorSave(decisions),
-      signal,
-    );
+    put: async (saveKey, decisions, { sendBeforeMs }) => {
+      await saves().put(saveKey, await encodePriorSave(decisions), {
+        signal,
+        sendBeforeMs,
+      });
+    },
   };
+};
 
 /** One try of one chunk: prepare it from the shard, then load it. */
 const attemptChunk = async (
@@ -1397,6 +1406,7 @@ export const runBulkLoadPart = async (
     outputPrefix: options.outputPrefix,
     extract: options.extract,
     part: options.part,
+    leftOutSha256: options.leftOutSha256,
     readExtractManifest: options.readExtractManifest,
     readFinalization: async (runId) => {
       progress = await readPartProgress(options, runId);

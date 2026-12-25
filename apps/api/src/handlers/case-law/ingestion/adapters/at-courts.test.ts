@@ -717,6 +717,11 @@ describe("Austrian RIS adapter", () => {
     expect(decision?.isListingOnly).not.toBe(true);
     expect(decision?.metadata["documentParts"]).toHaveLength(2);
     expect(decision?.metadata["contentFormats"]).toContain("Xml");
+    expect(decision?.metadata["embeddedFiles"]).toMatchObject({
+      type: "absent",
+      markers: 0,
+      files: [{ listed: true, placed: false }],
+    });
   });
 
   it("stores the headnotes the publisher indexes under the decision", async () => {

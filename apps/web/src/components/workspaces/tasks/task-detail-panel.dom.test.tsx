@@ -1,8 +1,16 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -22,9 +30,11 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { stellaToast } = await import("@stll/ui/toast");
 const { taskDetailOptions } = await import("@/lib/workspaces/queries/tasks");
 const { TaskDetailPanel } = await import("./task-detail-panel");
@@ -47,7 +57,8 @@ afterEach(() => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-type ObligationStatus = "awaiting_acknowledgement" | "completed" | "open";
+type ObligationStatus =
+  "awaiting_acknowledgement" | "cancelled" | "completed" | "open";
 
 const taskIn = (id: string, status: ObligationStatus) => ({
   id,
@@ -73,11 +84,23 @@ const taskIn = (id: string, status: ObligationStatus) => ({
   },
 });
 
-const signedInClient = () => {
+const signedInClient = (timeZone = "UTC") => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: USER,
+    }),
+    {
+      timeZone,
+      declaredFeatureIds: [],
+      deploymentFeatures: { legalLists: false, invoiceLinks: false },
+      capabilities: {},
+    },
+  );
   client.setQueryData(sessionOptions.queryKey, {
     ...MEMBER_SESSION,
     user: { ...MEMBER_SESSION.user, id: USER },
@@ -314,7 +337,9 @@ test("a hard deadline changed again while its first date is saved carries the re
   const label = await screen.findByText(messages.tasks.hardDeadline);
   fireEvent.change(
     screen.getByRole("textbox", { name: messages.tasks.delegationReason }),
-    { target: { value: "Court order" } },
+    {
+      target: { value: "Court order" },
+    },
   );
   const trigger = label.parentElement?.querySelector("button");
   if (!trigger) {
@@ -351,3 +376,76 @@ test("a hard deadline changed again while its first date is saved carries the re
   ]);
   expect(deadline).toEndWith("-16");
 });
+
+// 25 hours apart: the two are never on the same calendar day.
+const overdueCases = [
+  {
+    browser: "Pacific/Pago_Pago",
+    organization: "Pacific/Kiritimati",
+    beforeMidnight: "2026-01-06T09:59:00.000Z",
+    afterMidnight: "2026-01-06T10:01:00.000Z",
+    due: "2026-01-06",
+  },
+  {
+    browser: "Pacific/Kiritimati",
+    organization: "Pacific/Pago_Pago",
+    beforeMidnight: "2026-01-06T10:59:00.000Z",
+    afterMidnight: "2026-01-06T11:01:00.000Z",
+    due: "2026-01-05",
+  },
+] as const;
+
+test.each(
+  overdueCases.flatMap((zones) => [
+    { ...zones, status: "open", work: "open", overdue: 2 } as const,
+    { ...zones, status: "done", work: "completed", overdue: 0 } as const,
+    { ...zones, status: "cancelled", work: "cancelled", overdue: 0 } as const,
+  ]),
+)(
+  "both dates of a task in $status become overdue at midnight in $organization, not in $browser",
+  async ({
+    afterMidnight,
+    beforeMidnight,
+    browser,
+    due,
+    organization,
+    overdue,
+    status,
+    work,
+  }) => {
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        if (pathname !== `/v1/tasks/${WORKSPACE}/${TASK}`) {
+          return await new Promise<Response>(() => {});
+        }
+        const task = taskIn(TASK, work);
+        return Response.json({
+          ...task,
+          status,
+          dueDate: due,
+          workObligation: { ...task.workObligation, hardDeadlineDate: due },
+        });
+      },
+      { preconnect: () => undefined },
+    );
+    setSystemTime(new Date(beforeMidnight));
+    const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
+    try {
+      renderPanel(signedInClient(organization));
+      await screen.findByText(messages.tasks.hardDeadline);
+      expect(screen.queryAllByText(messages.tasks.overdue)).toHaveLength(0);
+
+      setSystemTime(new Date(afterMidnight));
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(screen.queryAllByText(messages.tasks.overdue)).toHaveLength(
+        overdue,
+      );
+    } finally {
+      zone.mockRestore();
+      setSystemTime();
+    }
+  },
+);

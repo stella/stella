@@ -364,7 +364,11 @@ test("recents stay a placeholder until the session says who is visiting", async 
         <QueryClientProvider client={client}>
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
-              <LawRecent country="CZE" onSearch={() => undefined} />
+              <LawRecent
+                country="CZE"
+                onEdit={() => undefined}
+                onSearch={() => undefined}
+              />
             </FormattingProvider>
           </IntlProvider>
         </QueryClientProvider>,
@@ -454,7 +458,11 @@ test("signed-in recents import local data once and always display server data", 
         <QueryClientProvider client={client}>
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
             <FormattingProvider locale="en" timeZone="UTC">
-              <LawRecent country="CZE" onSearch={() => undefined} />
+              <LawRecent
+                country="CZE"
+                onEdit={() => undefined}
+                onSearch={() => undefined}
+              />
             </FormattingProvider>
           </IntlProvider>
         </QueryClientProvider>,
@@ -589,7 +597,11 @@ const mountServerHistory = async (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <LawRecent country={country} onSearch={() => undefined} />
+          <LawRecent
+            country={country}
+            onEdit={() => undefined}
+            onSearch={() => undefined}
+          />
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>

@@ -264,7 +264,7 @@ function liveKeycaps({
     ),
     {
       id: "key",
-      label: keyLabel(keys.code, layout),
+      label: keyLabel({ code: keys.code, layout, locale }),
       state: feedback.type === "missingModifiers" ? "wrong" : "idle",
     },
   ];
@@ -282,7 +282,7 @@ function liveKeycaps({
   if (feedback.type === "wrongKey") {
     caps.push({
       id: "extra",
-      label: keyLabel(feedback.code, layout),
+      label: keyLabel({ code: feedback.code, layout, locale }),
       state: "wrong",
     });
   }
@@ -310,7 +310,7 @@ function feedbackMessage({
         modifierLabel({ locale, modifier, platform: DESKTOP_PLATFORM }),
       ),
     );
-  const key = keyLabel(keys.code, layout);
+  const key = keyLabel({ code: keys.code, layout, locale });
   switch (feedback.type) {
     case "idle":
       return t("tryWaiting");
@@ -339,7 +339,7 @@ function feedbackMessage({
       return t("tryWrongKey", {
         key,
         modifiers: modifierList(keys.modifiers),
-        pressed: keyLabel(feedback.code, layout),
+        pressed: keyLabel({ code: feedback.code, layout, locale }),
       });
     default:
       feedback satisfies never;

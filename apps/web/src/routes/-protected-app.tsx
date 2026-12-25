@@ -54,9 +54,11 @@ import { toggleInspectorPane } from "@/components/inspector/inspector-tab-select
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -97,6 +99,7 @@ import {
   workspaceOptions,
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
+import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 import { shouldForceSidebarCollapsed } from "@/routes/-inspector-pane-width";
 import { ChatMenuContent } from "@/routes/-protected-app/-components/chat-menu-content";
 import { ExactDuplicateUploadDialog } from "@/routes/-protected-app/-components/exact-duplicate-upload-dialog";
@@ -251,6 +254,14 @@ const ProtectedAppFrameInner = ({
     organizationId: inspectorBroadcastOrganizationId,
     userId: inspectorBroadcastUserId,
   });
+  useForgetEndedMatters({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  useCloseEndedMatterTabs({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
@@ -309,6 +320,7 @@ const ProtectedAppFrameInner = ({
               <ChatEditorProvider>
                 <GlobalChatMentionRegistration />
                 <PlaybookPaneLeaveConfirmation />
+                <MarkdownDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"
@@ -505,7 +517,7 @@ function ProtectedContent() {
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
-            {inboxPreviewEnabled && <NotificationBell />}
+            {inboxPreviewEnabled && <NotificationBell placement="toolbar" />}
             <Separator className="h-4" orientation="vertical" />
           </>
         )}

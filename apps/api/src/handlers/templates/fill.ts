@@ -207,6 +207,8 @@ export const fillHandler = async ({
   // Best-effort analytics; don't block the download. The template came with
   // the request and is not stored, so the row has no template and no audit
   // event (there is no resource to audit against).
+  // loss-ok: the row only counts a fill; the person already has the filled
+  // document
   detached(
     async () =>
       scopedDb(

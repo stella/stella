@@ -12,8 +12,8 @@ import {
   professionalUseOptions,
   refreshAuthQueries,
   roleOptions,
-  sessionOptions,
 } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import {
   ensureRouteQueryData,
   ROUTE_QUERY_STALE_TIME_MS,
@@ -123,6 +123,53 @@ describe("auth query refresh", () => {
       expect(
         queryClient.getQueryCache().find(roleOptions)?.getObserversCount(),
       ).toBe(0);
+    } finally {
+      uninstall();
+      queryClient.clear();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("reads the stored session, not its cached copy", async () => {
+    const originalFetch = globalThis.fetch;
+    const queryClient = new QueryClient();
+    const uninstall = installSessionCacheGuard(queryClient, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => undefined,
+      reloadDocumentAt: () => undefined,
+    });
+    const answered: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        const endpoint = url.pathname.split("/").at(-1) ?? "";
+        answered.push(endpoint);
+        if (endpoint === "get-active-member-role") {
+          return Response.json({ role: "owner" });
+        }
+        const cached = url.searchParams.get("disableCookieCache") !== "true";
+        return Response.json({
+          ...MEMBER_SESSION,
+          session: {
+            ...MEMBER_SESSION.session,
+            activeOrganizationId: cached ? "org-a" : null,
+          },
+        });
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      await queryClient.query(sessionOptions);
+      await queryClient.query(roleOptions);
+      answered.length = 0;
+      await refreshAuthQueries(queryClient);
+      expect(answered).toEqual(["get-session"]);
+      expect(
+        queryClient.getQueryData(sessionOptions.queryKey)?.session
+          .activeOrganizationId,
+      ).toBeNull();
     } finally {
       uninstall();
       queryClient.clear();

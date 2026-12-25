@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { RECOGNISED_DOCUMENT_FORMATS } from "@stll/api-contract/document-format";
 import type { DocumentFormatKind } from "@stll/api-contract/document-format";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -54,6 +55,25 @@ const FILE_TYPE_LABEL_KEYS: ReadonlyMap<DocumentFormatKind, TranslationKey> =
 export const fileTypeLabelKey = (
   kind: DocumentFormatKind,
 ): TranslationKey | null => FILE_TYPE_LABEL_KEYS.get(kind) ?? null;
+
+/**
+ * The name a file is saved under: the one its row shows, with the ending of
+ * its media type when it has none that names a format.
+ */
+export const savedFileName = (title: string, mimeType: string): string => {
+  const lower = title.toLowerCase();
+  if (
+    RECOGNISED_DOCUMENT_FORMATS.some(({ extensions }) =>
+      extensions.some((extension) => lower.endsWith(extension)),
+    )
+  ) {
+    return title;
+  }
+  const extension = RECOGNISED_DOCUMENT_FORMATS.find(({ mimeTypes }) =>
+    mimeTypes.includes(mimeType),
+  )?.extensions.at(0);
+  return `${title}${extension ?? ""}`;
+};
 
 /** Endpoint streaming all generated files of one assistant message as a ZIP. */
 export const chatMessageFilesZipUrl = (

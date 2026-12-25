@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   parseDocumentAst,
@@ -32,12 +33,9 @@ import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expres
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
-import {
-  EM_DASH,
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { EM_DASH, formatValidityDate } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const HISTORY_ROW_CLASS =
@@ -63,6 +61,7 @@ export const ProvisionHistory = ({
 }: ProvisionHistoryProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   const { anchor: historyAnchor, statute } = useProvisionHistoryAnchor({
     anchorId,
     documentId,
@@ -137,11 +136,9 @@ export const ProvisionHistory = ({
     }
     return t("statutes.ineligibleVersion", {
       label: t(ineligibleLabel),
-      range: formatValidityRange({
-        format,
-        openEnded: t("statutes.openEnded"),
+      range: validityRange({
         validFrom: version.versionValidFrom,
-        validTo: version.versionValidTo,
+        end: legislationWindowEnd(version),
       }),
     });
   };

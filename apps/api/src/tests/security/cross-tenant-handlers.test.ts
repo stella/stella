@@ -912,7 +912,7 @@ const streamChatStub = mock(
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
-  indexThread: async () => undefined,
+  flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: async () => {
     const close = async () => undefined;
     return {
@@ -4370,7 +4370,11 @@ const isolationCases: IsolationCase[] = [
         query: {},
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ prompts: [] }),
+    expectPositive: (result) =>
+      expect(result).toEqual({
+        prompts: [],
+        absence: { type: "not_for_this_chat" },
+      }),
   },
   {
     name: "chat thread title suggestion",

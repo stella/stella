@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "A(z) „<bdi>{skillName}</bdi>” készség {count, plural, one {# szövegrészét} other {# szövegrészét}} érinti",
-      "openProposal": "Javaslat megnyitása",
       "openSkill": "Készség megnyitása",
       "transitional": "Átmeneti rendelkezések"
     },
@@ -439,6 +438,7 @@
       "sent": "Az aktuális verzió mentve a SharePointba vagy a OneDrive-ra.",
       "status": {
         "accessLost": "A dokumentumot naprakészen tartó Microsoft-fiók már nem tudja megnyitni a fájlt.",
+        "checkMissed": "A legutóbbi ellenőrzés nem tudta beolvasni a fájlt, ezért a dokumentum elavult lehet. A stella újra megpróbálja.",
         "inSync": "Szinkronban",
         "nobody": "Nincs ellenőrizve",
         "notInSharepoint": "Az aktuális verzió még nincs a SharePointban vagy a OneDrive-on.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Sok fájlt tartalmazó ügynél ez több percig is tarthat. Közben tovább dolgozhat.",
     "emptyArchivedMatters": "Nincsenek archivált ügyek",
     "emptyDocuments": {
-      "description": "Töltsön fel dokumentumokat a táblázatok kinyeréséhez, a dokumentumok rendszerezéséhez, a böngészőn belüli szerkesztéshez és az ügyön belüli kereséshez.",
+      "description": "Tegye ide az ügy dokumentumait, hogy együtt kereshessen bennük, összevethesse és átnézhesse őket.",
       "title": "Töltse fel az első dokumentumokat"
     },
     "emptyGroup": "Ebben a csoportban nincsenek sorok.",
     "emptyMatters": {
-      "description": "Hozzon létre egy ügyet, hogy egy helyen rendezze a dokumentumokat, kapcsolattartókat, feladatokat és a csapat tevékenységét.",
+      "description": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
       "title": "Hozza létre az első ügyét"
     },
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Először helyezze el az aláírást az oldalon.",
       "previousPage": "Előző oldal",
       "selection": {
-        "explainPassagePrompt": "Magyarázd el a(z) {citation} alábbi részletét:\n\n„{quote}”",
         "pageLocator": "{page}. o.",
         "pageRangeLocator": "{start}–{end}. o."
       },

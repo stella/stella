@@ -7,13 +7,13 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE, type WorkspaceRealtimeEvent } from "@stll/api-contract";
-import { fetchWithTimeout } from "@stll/fetch";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session-query-owner";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
@@ -24,7 +24,6 @@ import {
   coalesceWorkspaceQueryActions,
   getWorkspaceRealtimeQueryActions,
   getWorkspaceReconnectQueryActions,
-  isWorkspaceQueryKey,
   organizationResourceQueryActions,
   parseWorkspaceRealtimeMessage,
   WORKSPACE_REALTIME_QUERY_ACTION,
@@ -39,6 +38,7 @@ import type {
   WorkspaceStreamAccess,
   WorkspaceStreamHandlers,
 } from "@/lib/workspace-sse-connection.logic";
+import { removeMatterQueries } from "@/lib/workspaces/delete-matter-queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 import { resourceRefreshIdentity } from "@/lib/workspaces/resource-query-identity";
@@ -155,8 +155,7 @@ const probeWorkspaceStreamAccess = async (
   const controller = new AbortController();
   const response = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(getWorkspaceSSEUrl(workspaceId), {
-        credentials: "include",
+      await sessionFetch(getWorkspaceSSEUrl(workspaceId), {
         headers: { accept: "text/event-stream" },
         signal: controller.signal,
         timeoutMs: WORKSPACE_STREAM_PROBE_TIMEOUT_MS,
@@ -434,16 +433,12 @@ export const useWorkspaceSSE = (
       workspaceId: string;
     }) => {
       notifyUserProblem("expected", t("errors.matterNotFound"));
-      // Leave first: dropping the cache while the matter's views are still
-      // mounted would only make them refetch into the same refusal.
+      // Leave first: what the matter's own views hold goes once they closed.
       await navigate({ to: "/workspaces", replace: true });
       if (!isObservedSessionQueryOwner(queryClient, owner)) {
         return;
       }
-      queryClient.removeQueries({
-        predicate: (query) =>
-          isWorkspaceQueryKey(query.queryKey, endedWorkspaceId),
-      });
+      await removeMatterQueries(queryClient, endedWorkspaceId);
       await realtimeRefresh.invalidateImmediately(workspacesKeys.all, {
         owner,
       });

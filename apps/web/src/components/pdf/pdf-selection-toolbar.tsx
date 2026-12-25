@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
@@ -14,10 +14,10 @@ import { AddCommentIcon } from "@stll/ui/icons";
 
 import { composerText } from "@/components/chat-editor-source";
 import { useSelectionCopyControl } from "@/components/copy-control";
+import { usePassagePrompts } from "@/components/document-passage-chat";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import type { FileChatHandoff } from "@/components/inspector/inspector-store-types";
-import { isPageEscape } from "@/components/page-escape";
 import {
   pdfPageLocator,
   pdfPassageCitation,
@@ -37,10 +37,8 @@ import {
   MarkColorSwatches,
   MarkStyleButtons,
 } from "@/components/selection-toolbar-marks";
-import {
-  scrollMovesSelection,
-  selectionToolbarAnchor,
-} from "@/components/selection-toolbar.logic";
+import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
+import { useSelectionToolbarSurfaces } from "@/components/use-selection-toolbar-surfaces";
 import { useMessageLocale } from "@/i18n/message-locale";
 
 /**
@@ -114,18 +112,21 @@ export const PdfSelectionToolbar = ({
 }: PdfSelectionToolbarProps) => {
   const t = useTranslations();
   const locale = useMessageLocale();
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const copyMenuRef = useRef<HTMLDivElement | null>(null);
-  const attachBar = (node: HTMLDivElement | null) => {
-    barRef.current = node;
-    onAttach?.(node);
-  };
+  const passagePrompts = usePassagePrompts();
   // The viewer's document, learned once mounted.
   const doc = useSyncExternalStore(
     noDocumentChanges,
     () => rootRef.current?.ownerDocument ?? null,
     noDocument,
   );
+  const surfaces = useSelectionToolbarSurfaces(doc);
+  const { barRef } = surfaces;
+  const ownsEvent = useLatestCallback(surfaces.owns);
+  const isDismissedBy = useLatestCallback(surfaces.isDismissedBy);
+  const attachBar = (node: HTMLDivElement | null) => {
+    surfaces.attachBar(node);
+    onAttach?.(node);
+  };
   const [selected, setSelected] = useState<Selected | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   const [style, setStyle] = useState<ReaderAnnotationStyle>("highlight");
@@ -151,9 +152,6 @@ export const PdfSelectionToolbar = ({
     const ownerDoc = root.ownerDocument;
     let frame = 0;
     let dragActive = false;
-    const isOnBar = (node: Node): boolean =>
-      barRef.current?.contains(node) === true ||
-      copyMenuRef.current?.contains(node) === true;
     // The bar appears once a pointer drag ends: painted mid-drag, it would sit
     // under the pointer and the drag would select across it.
     const readSelection = () => {
@@ -198,10 +196,10 @@ export const PdfSelectionToolbar = ({
     };
     const onSelectionChange = () => readSelection();
     const onPointerDown = (event: PointerEvent) => {
-      const pressed = event.target;
-      if (pressed instanceof Node && isOnBar(pressed)) {
+      if (ownsEvent(event)) {
         return;
       }
+      const pressed = event.target;
       dragActive =
         event.button === 0 && pressed instanceof Node && root.contains(pressed);
     };
@@ -210,19 +208,19 @@ export const PdfSelectionToolbar = ({
     };
     const onPointerEnd = (event: PointerEvent) => {
       dragActive = false;
-      if (event.target instanceof Node && isOnBar(event.target)) {
-        return;
+      if (!ownsEvent(event)) {
+        readSelection();
       }
-      readSelection();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isPageEscape(event, root) && selectionInside()) {
+      if (isDismissedBy(event, root) && selectionInside()) {
         ownerDoc.getSelection()?.removeAllRanges();
       }
     };
     const onViewportChange = () => readSelection();
     const onScroll = (event: Event) => {
-      if (scrollMovesSelection(event, [barRef.current, copyMenuRef.current])) {
+      // A menu's own scroll (a copy preview) moves none of the words.
+      if (!ownsEvent(event)) {
         readSelection();
       }
     };
@@ -259,6 +257,10 @@ export const PdfSelectionToolbar = ({
       t("workspaces.pdf.selection.pageRangeLocator", { end, start }),
   });
   const citation = pdfPassageCitation({ document: citedDocument, locator });
+  const cited = {
+    citation: inlineCitationText(citation),
+    quote: passage.quote,
+  };
   const clearSelection = () => {
     doc?.getSelection()?.removeAllRanges();
     setSelected(null);
@@ -285,10 +287,10 @@ export const PdfSelectionToolbar = ({
           barRef={barRef}
           copy={selectionCopy}
           doc={doc}
-          menuRef={copyMenuRef}
           onOpenChange={setCopyOpen}
           open={copyOpen}
           quote={passage.quote}
+          surfaceRef={rootRef}
           textFor={(mode, quote) =>
             pdfPassageCopyText({ citation, language: locale, mode, quote })
           }
@@ -303,10 +305,7 @@ export const PdfSelectionToolbar = ({
                 quote: {
                   label: locator,
                   source: "paste",
-                  text: t("legalReader.annotations.askPassagePrompt", {
-                    citation: inlineCitationText(citation),
-                    quote: passage.quote,
-                  }).trim(),
+                  text: passagePrompts.ask(cited).trim(),
                 },
               });
             }}
@@ -314,12 +313,7 @@ export const PdfSelectionToolbar = ({
               handToChat({
                 type: "prose",
                 delivery: FILE_CHAT_DRAFT_DELIVERY.send,
-                markdown: composerText(
-                  t("workspaces.pdf.selection.explainPassagePrompt", {
-                    citation: inlineCitationText(citation),
-                    quote: passage.quote,
-                  }),
-                ),
+                markdown: composerText(passagePrompts.explain(cited)),
               });
             }}
           />

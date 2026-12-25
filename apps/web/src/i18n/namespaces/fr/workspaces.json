@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Concerne {count, plural, one {# passage} many {# passages} other {# passages}} de « <bdi>{skillName}</bdi> »",
-      "openProposal": "Ouvrir la proposition",
       "openSkill": "Ouvrir la compétence",
       "transitional": "Dispositions transitoires"
     },
@@ -439,6 +438,7 @@
       "sent": "Version actuelle enregistrée dans SharePoint ou OneDrive.",
       "status": {
         "accessLost": "Le compte Microsoft qui maintient ce document à jour ne peut plus ouvrir le fichier.",
+        "checkMissed": "La dernière vérification n’a pas pu lire le fichier ; ce document n’est peut-être plus à jour. stella va réessayer.",
         "inSync": "Synchronisé",
         "nobody": "Non vérifié",
         "notInSharepoint": "La version actuelle n’est pas encore dans SharePoint ou OneDrive.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Cela peut prendre plusieurs minutes pour un dossier contenant de nombreux fichiers. Vous pouvez continuer à travailler.",
     "emptyArchivedMatters": "Aucun dossier archivé",
     "emptyDocuments": {
-      "description": "Importez des documents pour activer l’extraction de tableaux, l’organisation des documents, la modification dans le navigateur et la recherche dans ce dossier.",
+      "description": "Déposez ici les documents de ce dossier pour y faire des recherches, les comparer et les examiner ensemble.",
       "title": "Importez vos premiers documents"
     },
     "emptyGroup": "Ce groupe ne contient aucune ligne.",
     "emptyMatters": {
-      "description": "Créez un dossier pour organiser les documents, contacts, tâches et l’activité de l’équipe au même endroit.",
+      "description": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
       "title": "Créez votre premier dossier"
     },
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Placez d’abord la signature sur la page.",
       "previousPage": "Page précédente",
       "selection": {
-        "explainPassagePrompt": "Explique ce passage de {citation} :\n\n« {quote} »",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}-{end}"
       },

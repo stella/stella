@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Afeta {count, plural, one {# trecho} many {# trechos} other {# trechos}} de “<bdi>{skillName}</bdi>”",
-      "openProposal": "Abrir proposta",
       "openSkill": "Abrir habilidade",
       "transitional": "Disposições transitórias"
     },
@@ -439,6 +438,7 @@
       "sent": "Versão atual salva no SharePoint ou no OneDrive.",
       "status": {
         "accessLost": "A conta da Microsoft que mantém este documento atualizado não consegue mais abrir o arquivo.",
+        "checkMissed": "A última verificação não conseguiu ler o arquivo, então este documento pode estar desatualizado. A stella tentará novamente.",
         "inSync": "Sincronizado",
         "nobody": "Não verificado",
         "notInSharepoint": "A versão atual ainda não está no SharePoint ou no OneDrive.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
     "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
-      "description": "Envie documentos para habilitar extração de tabelas, organização de documentos, edição no navegador e pesquisa neste caso.",
+      "description": "Coloque aqui os documentos deste caso para pesquisar neles, compará-los e revisá-los juntos.",
       "title": "Envie seus primeiros documentos"
     },
     "emptyGroup": "Este grupo não tem linhas.",
     "emptyMatters": {
-      "description": "Crie um caso para organizar documentos, contatos, tarefas e atividade da equipe em um só lugar.",
+      "description": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
       "title": "Crie seu primeiro caso"
     },
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Primeiro, posicione a assinatura na página.",
       "previousPage": "Página anterior",
       "selection": {
-        "explainPassagePrompt": "Explique esta passagem de {citation}:\n\n“{quote}”",
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}-{end}"
       },

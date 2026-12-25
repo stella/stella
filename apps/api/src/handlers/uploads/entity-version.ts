@@ -10,11 +10,7 @@ import type {
   PendingUploadPurposeData,
 } from "@/api/db/schema";
 import { pendingUploads } from "@/api/db/schema";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -32,6 +28,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
@@ -40,7 +37,6 @@ import {
 } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -49,7 +45,10 @@ import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
@@ -160,6 +159,9 @@ const startVersionFollowUpWork = ({
 }: VersionFollowUpWork) => {
   const { entityId, fieldId, mimeType, organizationId, userId, workspaceId } =
     file;
+  // A file without a native parser has no run to hand over: its search repair
+  // and the document worker's structure census read the version themselves.
+  // recovered-by: documentProcessing.dispatchNativeExtraction
   detached(
     async () =>
       processExtraction(entityId).catch((error: unknown) => {
@@ -167,25 +169,16 @@ const startVersionFollowUpWork = ({
       }),
     "entity-version.process-extraction",
   );
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed(file).catch((error: unknown) => {
-          const context = { entityId, fieldId, mimeType };
-          captureError(error, handlerErrorContext(PDF_KEY, context));
-        }),
-      "entity-version.enqueue-pdf-derivative-or-mark-failed",
-    );
+  const fileContext = { entityId, fieldId, mimeType };
+  startFileDerivativeAfterCommit({
+    enqueue: enqueuePdfDerivativeOrMarkFailed,
+    file,
+    context: handlerErrorContext(PDF_KEY, fileContext),
   });
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueueImageThumbnailOrMarkFailed(file).catch((error: unknown) => {
-          const context = { entityId, fieldId, mimeType };
-          captureError(error, handlerErrorContext(THUMBNAIL_KEY, context));
-        }),
-      "entity-version.enqueue-image-thumbnail-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueueImageThumbnailOrMarkFailed,
+    file,
+    context: handlerErrorContext(THUMBNAIL_KEY, fileContext),
   });
   detached(
     async () =>
@@ -389,16 +382,10 @@ export const finalizeEntityVersion = async function* ({
     const finalizedResult =
       finalized ??
       panic("Entity version write completed without finalize result");
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushEntitySearchRepairs([entityId]).catch(
-            createErrorCapture(
-              handlerErrorContext("entityVersion.flushSearch"),
-            ),
-          ),
-        "entity-version.flush-entity-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushEntitySearchRepairs,
+      ids: [entityId],
+      context: handlerErrorContext("entityVersion.flushSearch"),
     });
     const afterPromote = () => {
       startVersionFollowUpWork({

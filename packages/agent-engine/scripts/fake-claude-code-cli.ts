@@ -322,6 +322,30 @@ const stream = (event: object): FakeStep => ({
   },
 });
 
+/** The text block at `index` of a response as written; an empty one has no delta. */
+const textBlock = (index: number, text: string): FakeStep[] => [
+  stream({
+    type: "content_block_start",
+    index,
+    content_block: { type: "text", text: "" },
+  }),
+  ...(text === ""
+    ? []
+    : [
+        stream({
+          type: "content_block_delta",
+          index,
+          delta: { type: "text_delta", text },
+        }),
+      ]),
+];
+
+/** A response of one text block as it is written, up to the block's stop. */
+const streamedText = (messageId: string, text: string): FakeStep[] => [
+  stream({ type: "message_start", message: { id: messageId } }),
+  ...textBlock(0, text),
+];
+
 const strayAnswer = (requestId: string): FakeStep => ({
   emit: {
     type: "control_response",
@@ -1475,6 +1499,76 @@ export const FAKE_SCENARIOS = {
     { sleep: 50 },
     result(),
   ],
+  /**
+   * A reply that streams in part, then starts over as a new response: the
+   * CLI never completes the first one.
+   */
+  reply_started_over: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "Reading every lea"),
+    {
+      emit: {
+        type: "system",
+        subtype: "api_retry",
+        attempt: 1,
+        max_retries: 10,
+        retry_delay_ms: 500,
+        error_status: null,
+        error: "unknown",
+      },
+    },
+    ...streamedText("msg-2", "Only the"),
+    assistant("msg-2", [{ type: "text", text: "Only the garage." }]),
+    result(),
+  ],
+  /**
+   * A response whose one sentence comes in several text blocks, as one with
+   * cited words does, each reported as it ends; hidden thinking stands
+   * between it and the last block.
+   */
+  text_in_blocks: [
+    ...freshTurn(),
+    stream({ type: "message_start", message: { id: "msg-1" } }),
+    ...textBlock(0, "According to the lease, "),
+    assistant("msg-1", [{ type: "text", text: "According to the lease, " }]),
+    ...textBlock(1, "the term"),
+    assistant("msg-1", [{ type: "text", text: "the term ends" }]),
+    ...textBlock(2, " in 2027."),
+    assistant("msg-1", [{ type: "text", text: " in 2027." }]),
+    stream({
+      type: "content_block_start",
+      index: 3,
+      content_block: { type: "redacted_thinking", data: "" },
+    }),
+    assistant("msg-1", [{ type: "redacted_thinking", data: "" }]),
+    ...textBlock(4, "The annex is silent."),
+    assistant("msg-1", [{ type: "text", text: "The annex is silent." }]),
+    stream({ type: "message_stop" }),
+    result(),
+  ],
+  /** The same response from a request the CLI did not stream. */
+  text_in_blocks_unstreamed: [
+    ...freshTurn(),
+    assistant("msg-1", [
+      { type: "text", text: "According to the lease, " },
+      { type: "text", text: "the term ends" },
+      { type: "text", text: " in 2027." },
+      { type: "redacted_thinking", data: "" },
+      { type: "text", text: "The annex is silent." },
+    ]),
+    result(),
+  ],
+  /** A response of two text blocks, the first one empty, reported at its end. */
+  empty_text_block: [
+    ...freshTurn(),
+    ...streamedText("msg-1", ""),
+    ...textBlock(1, "The second"),
+    assistant("msg-1", [
+      { type: "text", text: "" },
+      { type: "text", text: "The second goes on." },
+    ]),
+    result(),
+  ],
   /** A message written mid-turn joins the turn after the running tool. */
   steered: [
     ...freshTurn(),
@@ -1861,9 +1955,21 @@ export const FAKE_SCENARIOS = {
     firstLaunch: [{ sleep: 60_000 }],
     laterLaunch: [...freshTurn(), result()],
   },
+  /** A first launch that never says which settings are in effect. */
+  slow_first_settings: {
+    firstLaunch: [initialize(), { sleep: 60_000 }],
+    laterLaunch: [...freshTurn(), result()],
+  },
   /** A first launch that never finishes connecting stella's MCP server. */
   slow_first_mcp: {
-    firstLaunch: [initialize(), { sleep: 60_000 }],
+    firstLaunch: [
+      initialize(),
+      {
+        expect: "get_settings",
+        respond: () => settingsInEffect(process.argv),
+      },
+      { sleep: 60_000 },
+    ],
     laterLaunch: [...freshTurn(), result()],
   },
   crash: [

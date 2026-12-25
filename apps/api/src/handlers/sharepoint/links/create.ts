@@ -30,7 +30,10 @@ import {
   readCurrentFile,
   readDocumentLink,
 } from "@/api/handlers/sharepoint/file-links";
-import { getSharepointDriveItem } from "@/api/handlers/sharepoint/graph-client";
+import {
+  getSharepointDriveItem,
+  type GraphAccess,
+} from "@/api/handlers/sharepoint/graph-client";
 import {
   documentLinkView,
   notLinkedError,
@@ -57,7 +60,6 @@ import {
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 const destinationSchema = v.variant("type", [
   v.strictObject({
@@ -310,7 +312,7 @@ const createSharepointLink = createSafeHandler(
      * file. Declared apart so `withSharepointGraph` infers its error lane from
      * this body rather than from the handler around it.
      */
-    const saveFile = async (accessToken: AccessToken) => {
+    const saveFile = async (graphAccess: GraphAccess) => {
       let folder: { driveId: string; parentItemId: string };
       if (beside === null) {
         if (
@@ -321,7 +323,7 @@ const createSharepointLink = createSafeHandler(
         folder = destination;
       } else {
         const original = await getSharepointDriveItem({
-          accessToken,
+          graphAccess,
           driveId: beside.driveId,
           itemId: beside.itemId,
         });
@@ -343,7 +345,7 @@ const createSharepointLink = createSafeHandler(
         folder = { driveId: beside.driveId, parentItemId };
       }
       const saved = await createLinkedFile({
-        accessToken,
+        graphAccess,
         writer,
         accessWarning,
         entityId,
@@ -358,8 +360,6 @@ const createSharepointLink = createSafeHandler(
       if (Result.isError(saved)) {
         return Result.err(saved.error);
       }
-      // A refusal fails the Graph call, so a revoked grant marks the
-      // connection for reconnect.
       return saved.value.type === CREATE_OUTCOME.refused
         ? Result.err(createRefusalError(saved.value.refusal))
         : Result.ok(saved.value);

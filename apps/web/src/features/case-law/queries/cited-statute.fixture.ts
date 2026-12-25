@@ -4,12 +4,16 @@ import type {
   CitedWorkAtDate,
   ResolvedCitedStatute,
   ResolvedCitedWork,
-  statuteVersionsOptions,
 } from "@/features/case-law/queries/provisions";
+import type { statuteVersionsOptions } from "@/features/statutes/queries/statutes";
 
 type CitedStatuteFixture = Omit<
   ResolvedCitedStatute,
-  "expressionKind" | "status" | "windowDisposition" | "wordingCheck"
+  | "expressionKind"
+  | "status"
+  | "windowDisposition"
+  | "windowDispositionBasis"
+  | "wordingCheck"
 > & {
   /** The date the read tested; null for a row of the version list. */
   asOf: string | null;
@@ -22,6 +26,7 @@ export const citedStatute = ({ asOf, ...statute }: CitedStatuteFixture) => {
     status: "current",
     expressionKind: "consolidation",
     windowDisposition: "effective",
+    windowDispositionBasis: null,
   } as const;
   return {
     ...version,
@@ -62,5 +67,4 @@ export const listedStatuteVersion = (
     effectiveDate: statute.versionValidFrom,
     isDefault: true,
     sourceUrl: null,
-    windowDispositionBasis: null,
   }) satisfies ListedStatuteVersion;

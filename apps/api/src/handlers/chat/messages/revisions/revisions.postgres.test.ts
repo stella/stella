@@ -69,6 +69,7 @@ import {
 import { EMPTY_SUMMARY } from "@/api/tests/helpers/chat-compaction-checkpoint";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -975,14 +976,17 @@ if (!databaseUrl || !runPostgres) {
               messages,
               requestedSkillNames: new Set(),
               threadId: fixture.threadId,
-              toolAvailability: {
-                docxEditMode: null,
-                templateAuthoring: false,
-                documentReview: false,
-                webResearch: false,
-                folioAgentDocTools: false,
-                library: false,
-                subagents: false,
+              promptTarget: {
+                type: "cloud",
+                tools: {
+                  docxEditMode: null,
+                  templateAuthoring: false,
+                  documentReview: false,
+                  webResearch: "none",
+                  folioAgentDocTools: false,
+                  library: false,
+                  subagents: false,
+                },
               },
               userContext: undefined,
               workspaceId: null,
@@ -990,7 +994,7 @@ if (!databaseUrl || !runPostgres) {
           ).unwrap();
           const changes = note.unwrap();
           const section = buildChatRevisionNoteSection(changes);
-          const providerInput = { system: prompt.fullPrompt, messages };
+          const providerInput = { system: wholeChatPrompt(prompt), messages };
           expect(providerInput.messages.at(0)?.parts).toEqual(
             normalizePersistedChatMessageContent(edited).parts,
           );

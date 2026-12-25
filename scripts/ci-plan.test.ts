@@ -22,7 +22,6 @@ import { repoRelativePath } from "@stll/portable-path";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import eventPolicies from "../.github/ci-event-policy.json" with { type: "json" };
-import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import {
   POSTGRES_MAX_SHARDS,
   POSTGRES_MIN_SHARDS,
@@ -39,10 +38,7 @@ import {
   workflowSchema as ciWorkflowSchema,
 } from "./check-ci-event-policy";
 import { readSelectionGraph } from "./ci-affected-selection";
-import {
-  planCiApiTests,
-  serializeApiTestFilesOutput,
-} from "./ci-api-test-plan";
+import { planCiApiTests } from "./ci-api-test-plan";
 import {
   CANCEL_JOBS,
   CANONICAL_CANCEL_STEP,
@@ -95,6 +91,7 @@ import {
 import {
   encodePlanFileList,
   encodePostgresTestSelection,
+  PLAN_SELECTION_LIMITS,
 } from "./plan-output-codec";
 import { unlistedTests } from "./run-unlisted-script-tests";
 import { TEST_JOB_SHARDS, type TestShardId } from "./test-shards";
@@ -211,27 +208,18 @@ const publishReleaseSummaryNeeds = () => {
 };
 
 test("whole workflow contexts stay below the per-variable environment budget", () => {
-  const root = realpathSync(new URL("..", import.meta.url));
-  const apiRoot = nodePath.join(root, "apps/api");
-  const apiFiles = listApiTestPaths(apiRoot);
-  const postgresFiles = apiFiles.filter((file) =>
-    readFileSync(nodePath.join(apiRoot, file), "utf-8").includes(
-      "STELLA_RUN_POSTGRES_TESTS",
-    ),
-  );
-  expect(apiFiles.length).toBeGreaterThan(0);
-  expect(postgresFiles.length).toBeGreaterThan(0);
-
   const parsed = v.parse(ciWorkflowSchema, Bun.YAML.parse(workflow));
   const declaredOutputs = parsed.jobs["ci-plan"]?.outputs ?? {};
   const plan = Object.fromEntries(
     Object.keys(declaredOutputs).map((name) => [name, "true"]),
   );
-  plan["api_test_files_encoded"] = serializeApiTestFilesOutput(apiFiles);
-  plan["postgres_test_selection_encoded"] = encodePostgresTestSelection({
-    mode: "selected",
-    files: postgresFiles,
-  });
+  expect(plan).toHaveProperty("api_test_files_encoded");
+  expect(plan).toHaveProperty("postgres_test_selection_encoded");
+  // The longest selections the planners name, whatever the repository holds.
+  plan["api_test_files_encoded"] = "x".repeat(PLAN_SELECTION_LIMITS.api);
+  plan["postgres_test_selection_encoded"] = "x".repeat(
+    PLAN_SELECTION_LIMITS.postgres,
+  );
 
   const contexts: Record<string, unknown> = {
     "ci-checks-policy needs": {
@@ -5825,6 +5813,7 @@ test("every browser suite runs on its required matrix legs, the playground on ev
     [
       "Test desktop browser interactions",
       "Test extension browser boundary",
+      "Test Outlook task pane",
       "Test UI browser interactions",
       "Test UI playground visuals",
     ].toSorted(compareCodeUnit),

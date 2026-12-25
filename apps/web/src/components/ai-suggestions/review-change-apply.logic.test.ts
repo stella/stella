@@ -365,13 +365,13 @@ describe("retiring outdated proposals", () => {
       earlierWrites: earlierReviewSessionWrites(entityId),
       rejectPending: async (ids) => {
         rejected.push(...ids);
-        return "synced";
+        return { type: "answered", refused: [] };
       },
     });
     expect(rejected).toEqual([]);
     create.resolve(undefined);
     await tracked;
-    expect(await resolution).toBe("outdated");
+    expect(await resolution).toEqual(["outdated"]);
     expect(rejected).toEqual(["server"]);
     expect(useReviewStore.getState().focusedId[entityId]).toBeNull();
     expect(
@@ -412,15 +412,55 @@ describe("retiring outdated proposals", () => {
         earlierWrites: earlierReviewSessionWrites(entityId),
         rejectPending: async (ids) => {
           rejected.push(...ids);
-          return "failed";
+          return { type: "failed" };
         },
       });
-      expect(status).toBe(expected);
+      expect(status).toEqual([expected]);
       expect(useReviewStore.getState().sessions[entityId]?.at(0)?.status).toBe(
         "pending",
       );
     }
     expect(rejected).toEqual(["row", "row", "row", "row"]);
+    store.resetSession(entityId);
+  });
+
+  test("a skipped row the server refuses to reject takes the place it has there", async () => {
+    const entityId = "skipped-elsewhere";
+    const store = useReviewStore.getState();
+    const rows = ["gone", "colleague", "own", "decided"].map((id) => ({
+      ...deletion(id, id),
+      persisted: true,
+    }));
+    store.appendSuggestions(entityId, rows);
+    const feedback = await settleSkippedApplies({
+      entityId,
+      skipped: rows.map((row) =>
+        skipEveryMember([row], "direct", "changedBlock"),
+      ),
+      earlierWrites: Promise.resolve(),
+      rejectPending: async () => ({
+        type: "answered",
+        refused: [
+          { id: "colleague", reason: "applied_by_other" },
+          { id: "own", reason: "held_in_draft" },
+          { id: "decided", reason: "decided" },
+        ],
+      }),
+    });
+    expect(feedback).toEqual([
+      "outdated",
+      "applied_by_other",
+      "held_in_draft",
+      "decided",
+    ]);
+    expect(
+      useReviewStore
+        .getState()
+        .sessions[entityId]?.map(({ id, status }) => [id, status]),
+    ).toEqual([
+      ["colleague", "accepted-by-other"],
+      ["own", "accepted"],
+    ]);
     store.resetSession(entityId);
   });
 });

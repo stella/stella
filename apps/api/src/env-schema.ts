@@ -2,6 +2,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
 import { destinationPortSchema } from "@stll/api-contract/destination-port";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
@@ -323,6 +324,16 @@ export const envApiServerSchema = {
   E2E_DISABLE_AUTH_RATE_LIMIT: v.optional(
     v.pipe(v.string(), v.parseBoolean()),
     "false",
+  ),
+  /** Shortens the life of an unopened signing link; it can never extend it. */
+  E2E_PDF_SIGNING_HANDOFF_SECONDS: v.optional(
+    v.pipe(
+      v.string(),
+      v.digits(),
+      v.toNumber(),
+      v.minValue(10),
+      v.maxValue(DESKTOP_HANDOFF_LIFETIME_SECONDS),
+    ),
   ),
   /**
    * Local executable the Dev menu runs to reach the public-law corpus that
@@ -1176,6 +1187,7 @@ type EnvApiInvariantInput = WebSessionEnvironment &
     BETTER_AUTH_URL: string;
     DEV_PUBLIC_LAW_CONNECT_COMMAND?: string | undefined;
     E2E_DISABLE_AUTH_RATE_LIMIT: boolean;
+    E2E_PDF_SIGNING_HANDOFF_SECONDS?: number | undefined;
     EMAIL_PROVIDER?: "ses" | "smtp" | undefined;
     FEATURE_ACTION_ADMISSION?: boolean | undefined;
     FEATURE_ORG_ACCESS_STATE?: boolean | undefined;
@@ -1448,6 +1460,24 @@ const delegatedInvariantViolation = (
   return appleSignIn.isErr() ? appleSignIn.error.message : null;
 };
 
+type TestOnlySettings = {
+  E2E_DISABLE_AUTH_RATE_LIMIT: boolean;
+  E2E_PDF_SIGNING_HANDOFF_SECONDS?: number | undefined;
+};
+
+/** The name of a set test-only setting, for the refusal outside local work. */
+const testOnlySetting = ({
+  E2E_DISABLE_AUTH_RATE_LIMIT,
+  E2E_PDF_SIGNING_HANDOFF_SECONDS,
+}: TestOnlySettings) => {
+  if (E2E_DISABLE_AUTH_RATE_LIMIT) {
+    return "E2E_DISABLE_AUTH_RATE_LIMIT";
+  }
+  return E2E_PDF_SIGNING_HANDOFF_SECONDS === undefined
+    ? null
+    : "E2E_PDF_SIGNING_HANDOFF_SECONDS";
+};
+
 export const envApiInvariantViolation = ({
   SESSION_LIFETIME_SECONDS,
   SESSION_UPDATE_AGE_SECONDS,
@@ -1471,6 +1501,7 @@ export const envApiInvariantViolation = ({
   BETTER_AUTH_URL,
   DEV_PUBLIC_LAW_CONNECT_COMMAND,
   E2E_DISABLE_AUTH_RATE_LIMIT,
+  E2E_PDF_SIGNING_HANDOFF_SECONDS,
   EMAIL_PROVIDER,
   FEATURE_ACTION_ADMISSION,
   FEATURE_ORG_ACCESS_STATE,
@@ -1592,11 +1623,14 @@ export const envApiInvariantViolation = ({
       return "GOTENBERG_URL must use HTTPS unless it targets a loopback address or a private deployment network.";
     }
   }
-  if (
-    E2E_DISABLE_AUTH_RATE_LIMIT &&
-    !(localDevOpen && nodeEnv === NODE_ENV.development)
-  ) {
-    return "E2E_DISABLE_AUTH_RATE_LIMIT is test-only and requires NODE_ENV=development with STELLA_LOCAL_DEV=1.";
+  if (!(localDevOpen && nodeEnv === NODE_ENV.development)) {
+    const testOnly = testOnlySetting({
+      E2E_DISABLE_AUTH_RATE_LIMIT,
+      E2E_PDF_SIGNING_HANDOFF_SECONDS,
+    });
+    if (testOnly !== null) {
+      return `${testOnly} is test-only and requires NODE_ENV=development with STELLA_LOCAL_DEV=1.`;
+    }
   }
   if (DEV_PUBLIC_LAW_CONNECT_COMMAND !== undefined && !localDevOpen) {
     return "DEV_PUBLIC_LAW_CONNECT_COMMAND is only supported in local development and tests.";

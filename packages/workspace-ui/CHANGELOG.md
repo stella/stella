@@ -1,5 +1,37 @@
 # @stll/workspace-ui
 
+## 0.28.0
+
+### Minor Changes
+
+- [#12422](https://github.com/stella/stella/pull/12422) [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ConditionBuilderLabels` requires `operatorName`, the accessible name of the operator select; the field and value selects are named by their placeholders.
+
+### Patch Changes
+
+- Updated dependencies [[`2f7b89c`](https://github.com/stella/stella/commit/2f7b89cc459f3e614556f7d6c3d364a441c46b11), [`8ca627f`](https://github.com/stella/stella/commit/8ca627fcace54af72830584b4d3bf7ae8fb13ef5), [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042), [`b645657`](https://github.com/stella/stella/commit/b645657d7b084771530f1a94c82e2200b311305f), [`8d115af`](https://github.com/stella/stella/commit/8d115af0b106fa37929a527bbda04fff3019af79), [`7a416de`](https://github.com/stella/stella/commit/7a416debc675bc74f867596c6f48d0a11d3b3a7f)]:
+  - @stll/ui@0.132.0
+
+## 0.27.30
+
+### Patch Changes
+
+- Updated dependencies [[`71c028c`](https://github.com/stella/stella/commit/71c028cce1e51449b40362455972b3134b5e5d2b), [`3d920f8`](https://github.com/stella/stella/commit/3d920f84cad3f20db088111deafe0db98f6580e8)]:
+  - @stll/ui@0.131.0
+
+## 0.27.29
+
+### Patch Changes
+
+- Updated dependencies [[`c332cb9`](https://github.com/stella/stella/commit/c332cb947aa4cf87b115c91d54d1e12d221e4c04)]:
+  - @stll/ui@0.130.0
+
+## 0.27.28
+
+### Patch Changes
+
+- Updated dependencies [[`114a08c`](https://github.com/stella/stella/commit/114a08c3f2f11c4bf59ae68da0dcdd8bc0481206), [`2f85b53`](https://github.com/stella/stella/commit/2f85b5313c86ea7ab9756bc6ce20b3b45e91a2da), [`a89bc45`](https://github.com/stella/stella/commit/a89bc454da9af2a899e5d85a6a89c2f8730cfeb3), [`640b441`](https://github.com/stella/stella/commit/640b441f062b46d26ea93c81b82d68047e9a6f3d), [`b5f3b0c`](https://github.com/stella/stella/commit/b5f3b0cee24231249ccac67cff93dc62c63c373d)]:
+  - @stll/ui@0.129.0
+
 ## 0.27.27
 
 ### Patch Changes

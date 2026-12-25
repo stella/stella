@@ -338,7 +338,8 @@ export const withLegislationCitations = (
       }
       case "citation":
       case "line-break":
-      case "page-anchor": {
+      case "page-anchor":
+      case "gap": {
         out.push(inline);
         break;
       }

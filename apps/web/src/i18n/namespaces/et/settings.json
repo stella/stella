@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Ekspordi tegevuslogi",
     "auditArchiveRequestNew": "Ekspordi tegevuslogi uuesti",
     "auditArchiveWorking": "Tegevuslogi arhiivi ettevalmistamine…",
-    "billingProfiles": "Arveldusprofiilid",
     "deleteDescription": "Kustutage see organisatsioon ja selle andmed jäädavalt. Seda toimingut ei saa tagasi võtta.",
     "deleteOrganization": "Kustuta organisatsioon",
     "deleteRefusedSubscription": "Sellel organisatsioonil on uuenev tellimus. Tühistage see esmalt jaotises Pakett ja kasutus, seejärel kustutage organisatsioon.",
@@ -39,6 +38,7 @@
     "organizationId": "Organisatsiooni ID",
     "organizationLeft": "Olete organisatsioonist lahkunud.",
     "planAndUsage": "Pakett ja kasutus",
+    "timeAndBilling": "Aeg ja arveldus",
     "toolsDescription": "Lubage või keelake sisseehitatud tööriistad kõigile selles organisatsioonis."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Kasuta Azure OpenAI või Azure Foundry /openai/v1 endpointi. stella salvestab normaliseeritud endpointi.",
       "googleApiNotEnabled": "Lubage Generative Language API selles Google Cloudi projektis, millele võti kuulub, ja proovige uuesti.",
       "googleKeyRestricted": "Kontrollige Google Cloudis selle võtme API-, IP-aadressi- ja viitavate veebisaitide piiranguid. Lubage vajalik API ja oma serveri päringud ning proovige uuesti.",
-      "keepSavedKey": "Hoia salvestatud võti alles",
       "keyFormatHint": "Selle võtme vorming on teenusepakkuja {provider} puhul ebatavaline. Salvestage võti, et seda teenusepakkujaga kontrollida.",
       "keyNeed": {
         "builtIn": "Valikuline. Oma võtmeta kasutab selle organisatsiooni tehisintellekt stella pakutavaid mudeleid.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Vali iga AI-kategooria jaoks teenusepakkuja ja üks pakutud multimodaalne mudel.",
       "modelsPanel": "Režiimid",
       "newApiKey": "Uus API võti",
-      "newApiKeyDescription": "See asendab salvestatud võtme muudatuste salvestamisel.",
       "noModelResults": "Sobivaid pakutud mudeleid ei leitud",
       "noProviders": "Teenusepakkujate võtmeid pole veel lisatud.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Eemalda teenusepakkuja",
       "removeProviderConfirm": "Kas eemaldada {provider} ja salvestatud autentimisandmed?",
       "replaceKey": "Asenda võti",
-      "requireProvider": "Jätke vähemalt üks teenusepakkuja seadistatuks.",
       "resolveErrorsBeforeSaving": "Parandage enne salvestamist esile tõstetud seadistusvead.",
       "roleUnavailable": "{provider} ei toeta seda rolli.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "Ühendus rakendusega {clientName} katkestatud",
       "integrationsDescription": "Välised teenused, mida AI saab teie eest kasutada, näiteks dokumendihoidla.",
       "integrationsEmpty": "Lisa esimene teenus",
+      "integrationsOverLimit": "Ühendatud on liiga palju teenuseid. AI kasutab ainult esimese {max} tööriistu; katkestage ühendus teenusega, mida te ei vaja, et teha ruumi teisele.",
       "integrationsTitle": "Ühendatud teenused",
       "mcpAnonymizedLabel": "Anonüümitud lõpp-punkt",
       "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud.",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "tundmatu üksus",
       "auditResourceKinds": {
         "agent_skill": "oskus",
-        "agent_skill_comment": "oskuse kommentaar",
+        "agent_skill_comment": "oskuse märkus",
         "agent_skill_proposal": "oskuse ettepanek",
         "ai_memory": "tehisintellekti mälu",
         "announcement": "teadaanne",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Määrake aja ümardamine, muutmise tähtajad ja kuude lukustamine.",
-        "editWindow": "Muutmise tähtaeg (päevades)",
-        "editWindowHelp": "Null lubab muudatusi ainult töö tegemise kuupäeval.",
+        "editWindow": "Mitu päeva saab kannet veel muuta",
+        "editWindowHelp": "Arvestatakse töö tegemise päevast. Kui väärtus on 0, siis ainult samal päeval.",
         "invalidEditWindow": "Sisestage päevade arv täisarvuna, null või rohkem.",
         "invalidLockedMonth": "Valige juba lõppenud kuu.",
         "invalidMinimumUnit": "Valige ajaühik, mis jagab 60 minutit jäägita.",
-        "lockedThrough": "Lukustatud kuni",
-        "lockedThroughHelp": "Selle kuu ja varasemate kuude kandeid ei saa muuta.",
-        "minimumUnit": "Väikseim ajaühik",
-        "minimumUnitHelp": "Aega arveldatakse selle minutite arvu kordsetena.",
-        "narrativeRequired": "Nõua selgitust",
-        "title": "Ajaarvestuse reeglid"
+        "lockedThrough": "Sulge kõik kuud kuni (kaasa arvatud)",
+        "lockedThroughHelp": "Suletud kuusse kirja pandud aega ei saa keegi muuta.",
+        "minimumUnit": "Ümarda aeg üles ühikuni",
+        "minimumUnitHelp": "Iga kanne arveldatakse selle pikkusega ühikute kaupa.",
+        "narrativeRequired": "Nõua kirjeldust",
+        "narrativeRequiredHelp": "Kande salvestamiseks tuleb kirjutada, mida tehti.",
+        "title": "Ajaarvestus"
       },
       "timeZone": {
         "description": "Lukustatud kuud, arvete kuupäevad ja tähtajaline töö järgivad selle ajavööndi kalendripäeva. Kuni ühtegi pole valitud, määrab selle peamine jurisdiktsioon: Tšehhi ja Slovakkia puhul Europe/Prague, muidu UTC.",

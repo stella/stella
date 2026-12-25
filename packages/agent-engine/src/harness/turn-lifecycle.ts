@@ -108,6 +108,10 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   private readonly runningTools = new Set<string>();
   /** Approvals and questions waiting on the member. */
   private readonly waitingOnMember = new Set<string>();
+  /** The message whose text streams now, and what was written of it so far. */
+  private message: { id: string; text: string } | null = null;
+  /** The messages that ended: a message ends once, with the words it showed. */
+  private readonly endedMessages = new Set<string>();
   /** How the terminal event left the process: kept, or ended (`null`). */
   private settled: Promise<HarnessLiveSession | null> | null = null;
   /** A kept process was handed to `release`'s caller. */
@@ -153,6 +157,16 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   /** The user stopped the turn; whatever the harness reports next ends it. */
   get interrupting(): boolean {
     return this.isInterrupting;
+  }
+
+  /** The message whose text streamed in part and has not ended, by id. */
+  get openMessage(): string | null {
+    return this.message?.id ?? null;
+  }
+
+  /** Whether the message ended; nothing more is written of it. */
+  hasEndedMessage(messageId: string): boolean {
+    return this.endedMessages.has(messageId);
   }
 
   attach(client: TClient) {
@@ -232,16 +246,39 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     this.queue.push({ type: "input.settled", inputId, status });
   }
 
+  /**
+   * Hand back every input the harness has not read: the turn of its own that
+   * would have read them is over.
+   */
+  rejectInputs() {
+    for (const inputId of [...this.unsettled]) {
+      this.settleInput(inputId, "rejected");
+    }
+  }
+
   emit(event: HarnessEvent) {
     if (this.hasEnded) {
       return;
     }
-    if (isTerminal(event)) {
-      // Every input the turn was handed is settled before the turn ends.
-      for (const inputId of [...this.unsettled]) {
-        this.settleInput(inputId, "rejected");
+    if (event.type === "text.delta" || event.type === "text.completed") {
+      if (this.endedMessages.has(event.messageId)) {
+        return;
+      }
+      // A message without a word is none: it neither opens nor ends another.
+      if ((event.type === "text.delta" ? event.delta : event.text) === "") {
+        if (
+          event.type === "text.completed" &&
+          this.message?.id === event.messageId
+        ) {
+          this.endMessage();
+        }
+        return;
       }
     }
+    if (isTerminal(event)) {
+      this.rejectInputs();
+    }
+    this.watchMessage(event);
     this.watchRetries(event);
     this.watchSilence(event);
     this.queue.push(event);
@@ -254,6 +291,39 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       this.settled = settled;
       this.detached(settled, this.shutdownContext);
     }
+  }
+
+  /**
+   * End the message being written with the words written so far: the harness
+   * writes no more of it, and may never say so itself.
+   */
+  endMessage() {
+    if (this.message === null) {
+      return;
+    }
+    const { id, text } = this.message;
+    this.message = null;
+    this.emit({ type: "text.completed", messageId: id, text });
+  }
+
+  /**
+   * A harness writes one message at a time: the next one, in part or whole,
+   * ends the last.
+   */
+  private watchMessage(event: HarnessEvent) {
+    if (event.type !== "text.delta" && event.type !== "text.completed") {
+      return;
+    }
+    const { messageId: id } = event;
+    if (this.message?.id !== id) {
+      this.endMessage();
+    }
+    if (event.type === "text.delta") {
+      this.message = { id, text: (this.message?.text ?? "") + event.delta };
+      return;
+    }
+    this.message = null;
+    this.endedMessages.add(id);
   }
 
   /**

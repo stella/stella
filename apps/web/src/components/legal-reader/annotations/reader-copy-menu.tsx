@@ -14,7 +14,7 @@ import { useCitationStyles } from "@/lib/organization/use-citation-style";
 
 type ReaderCopyMenuProps = Pick<
   ComponentProps<typeof SelectionCopyMenu>,
-  "barRef" | "copy" | "doc" | "menuRef" | "onOpenChange" | "open"
+  "barRef" | "copy" | "doc" | "onOpenChange" | "open" | "surfaceRef"
 > & {
   selected: Parameters<typeof copyTextFor>[0]["selected"];
   target: ReaderAnnotationTarget;
@@ -25,10 +25,10 @@ export const ReaderCopyMenu = ({
   barRef,
   copy,
   doc,
-  menuRef,
   onOpenChange,
   open,
   selected,
+  surfaceRef,
   target,
 }: ReaderCopyMenuProps) => {
   const styles = useCitationStyles();
@@ -47,10 +47,10 @@ export const ReaderCopyMenu = ({
       barRef={barRef}
       copy={copy}
       doc={doc}
-      menuRef={menuRef}
       onOpenChange={onOpenChange}
       open={open}
       quote={selected.cleanText}
+      {...(surfaceRef === undefined ? {} : { surfaceRef })}
       {...(styles === null || choice === null
         ? {}
         : {

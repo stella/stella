@@ -120,17 +120,8 @@ async fn request_path(
   .send()
   .await
   .map_err(request_cause_logged("Registry search is unavailable"))?;
-  let unauthorized = response.status() == reqwest::StatusCode::UNAUTHORIZED;
-  if response.status() == reqwest::StatusCode::FORBIDDEN {
-    tracing::warn!(target: crate::logging::TRAIL_TARGET, event = "registry.forbidden", status = 403_u16);
-    return Err(role_forbidden());
-  }
-  if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-    return Err(rate_limited());
-  }
-  if !unauthorized && !response.status().is_success() {
-    return Err("Registry request failed".into());
-  }
+  let status = response.status();
+  let headers = response.headers().clone();
   let mut bytes = Vec::new();
   while let Some(chunk) = response
     .chunk()
@@ -142,27 +133,29 @@ async fn request_path(
     }
     bytes.extend_from_slice(&chunk);
   }
-  let value: serde_json::Value = serde_json::from_slice(&bytes)
-    .map_err(json_cause_logged("Registry response is invalid"))?;
-  if unauthorized {
-    return match value.get("code").and_then(serde_json::Value::as_str) {
-      Some(
-        "desktop_proof_expired"
-        | "desktop_proof_invalid"
-        | "desktop_proof_replayed"
-        | "desktop_device_mismatch",
-      ) => Err("Desktop account proof was refused".into()),
-      // Only the account endpoints' credential refusal ends the saved link.
-      None
-        if value.get("message").and_then(serde_json::Value::as_str)
-          == Some("Reconnect desktop to your account") =>
-      {
-        Err(not_connected())
-      }
-      _ => Err("Registry authorization failed".into()),
-    };
+  if status.is_success() {
+    return serde_json::from_slice(&bytes)
+      .map_err(json_cause_logged("Registry response is invalid"));
   }
-  Ok(value)
+  match crate::server_answer::classify_bytes(status, &headers, &bytes) {
+    crate::server_answer::ServerAnswer::CredentialRefused => Err(not_connected()),
+    crate::server_answer::ServerAnswer::DeviceProofRefused => {
+      Err("Desktop account proof was refused".into())
+    }
+    crate::server_answer::ServerAnswer::Forbidden => {
+      tracing::warn!(target: crate::logging::TRAIL_TARGET, event = "registry.forbidden", status = 403_u16);
+      Err(role_forbidden())
+    }
+    crate::server_answer::ServerAnswer::RateLimited { .. } => Err(rate_limited()),
+    crate::server_answer::ServerAnswer::Retryable {
+      status: reqwest::StatusCode::UNAUTHORIZED,
+      ..
+    } => Err("Registry authorization failed".into()),
+    crate::server_answer::ServerAnswer::Retryable { .. }
+    | crate::server_answer::ServerAnswer::Rejected { .. } => {
+      Err("Registry request failed".into())
+    }
+  }
 }
 
 #[tauri::command]
@@ -246,7 +239,7 @@ async fn request_linked(
   result
 }
 
-async fn request_current(
+pub(crate) async fn request_current(
   app: &tauri::AppHandle,
   state: &AccountState,
   saved: &account::AccountRequest,

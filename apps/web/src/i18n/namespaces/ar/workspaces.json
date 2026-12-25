@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "يؤثر التعديل في {count, plural, zero {# مقطع} one {مقطع واحد} two {مقطعين} few {# مقاطع} many {# مقطعًا} other {# مقطع}} من مهارة «<bdi>{skillName}</bdi>»",
-      "openProposal": "فتح الاقتراح",
       "openSkill": "فتح المهارة",
       "transitional": "أحكام انتقالية"
     },
@@ -439,6 +438,7 @@
       "sent": "حُفظ الإصدار الحالي في SharePoint أو OneDrive.",
       "status": {
         "accessLost": "لم يعد بإمكان حساب Microsoft الذي يُبقي هذا المستند محدّثًا فتح الملف.",
+        "checkMissed": "تعذّرت قراءة الملف في آخر عملية تحقق، لذا قد لا يكون هذا المستند محدّثًا. ستعيد stella المحاولة.",
         "inSync": "متزامن",
         "nobody": "لا يُتحقَّق منه",
         "notInSharepoint": "الإصدار الحالي غير موجود في SharePoint أو OneDrive بعد.",
@@ -731,12 +731,12 @@
     "duplicatingWorkspaceDescription": "قد يستغرق ذلك عدة دقائق إذا كان الملف القانوني يحتوي على ملفات كثيرة. يمكنك متابعة العمل.",
     "emptyArchivedMatters": "لا توجد ملفات قانونية مؤرشفة",
     "emptyDocuments": {
-      "description": "ارفع المستندات لتمكين استخراج الجداول وتنظيم المستندات والتحرير داخل المتصفح والبحث عبر هذا الملف القانوني.",
+      "description": "ضع مستندات هذا الملف هنا للبحث فيها ومقارنتها ومراجعتها معًا.",
       "title": "ارفع أول مستنداتك"
     },
     "emptyGroup": "لا تحتوي هذه المجموعة على أي صفوف.",
     "emptyMatters": {
-      "description": "أنشئ ملفًا قانونيًا لتنظيم المستندات وجهات الاتصال والمهام ونشاط الفريق في مكان واحد.",
+      "description": "كل ما يخص قضية العميل في مكان واحد: المستندات والمواعيد النهائية والوقت والفواتير.",
       "title": "أنشئ أول ملف قانوني لك"
     },
     "entitiesCount": "{count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "ضع التوقيع على الصفحة أولًا.",
       "previousPage": "الصفحة السابقة",
       "selection": {
-        "explainPassagePrompt": "اشرح هذا المقطع من {citation}:\n\n«{quote}»",
         "pageLocator": "ص. {page}",
         "pageRangeLocator": "ص. {start}–{end}"
       },

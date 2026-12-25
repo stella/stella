@@ -9,6 +9,7 @@ import { startOfWeek } from "@/i18n/week";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { visitCursorPages } from "@/lib/infinite-query";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -51,14 +52,19 @@ const expensesKeys = {
   ],
 };
 
+type ExpensesOptions = {
+  workspaceId: string;
+  filters?: ExpensesFilters;
+};
+
 const fetchExpensesPage = async ({
+  grant,
   workspaceId,
   filters,
   cursor,
   signal,
-}: {
-  workspaceId: string;
-  filters: ExpensesFilters;
+}: Required<ExpensesOptions> & {
+  grant: BillingReadGrant;
   cursor: string | undefined;
   signal: AbortSignal;
 }) => {
@@ -68,6 +74,7 @@ const fetchExpensesPage = async ({
       workspaceId: toSafeId<"workspace">(workspaceId),
     })
     .get({
+      grant,
       query: {
         ...restFilters,
         ...(userId !== undefined && { userId: toSafeId<"user">(userId) }),
@@ -82,8 +89,8 @@ const fetchExpensesPage = async ({
 };
 
 export const expensesOptions = (
-  workspaceId: string,
-  filters: ExpensesFilters = {},
+  grant: BillingReadGrant,
+  { workspaceId, filters = {} }: ExpensesOptions,
 ) =>
   resourceQueryOptions(
     queryOptions({
@@ -95,7 +102,13 @@ export const expensesOptions = (
           [];
         await visitCursorPages({
           getPage: async (cursor) =>
-            await fetchExpensesPage({ workspaceId, filters, cursor, signal }),
+            await fetchExpensesPage({
+              grant,
+              workspaceId,
+              filters,
+              cursor,
+              signal,
+            }),
           visit: (page) => {
             pushEach(items, page.items);
           },

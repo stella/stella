@@ -79,6 +79,8 @@ export const MCP_STATIC_TOOL_NAMES = [
   "read_site_notes",
   "save_site_notes",
   "search_memory",
+  "search_library",
+  "read_library_section",
   "remember",
   "list_time_entries",
   "save_time_entry",

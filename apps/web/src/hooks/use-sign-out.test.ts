@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
@@ -22,15 +23,18 @@ const memoryStorage = {
 };
 
 const originalFetch = globalThis.fetch;
+let answer: () => Response = () => Response.json({ success: true });
+const refuse = () => Response.json({ message: "unavailable" }, { status: 503 });
 globalThis.fetch = Object.assign(
   async () => {
     await Promise.resolve();
-    return Response.json({ message: "unavailable" }, { status: 503 });
+    return answer();
   },
   { preconnect: () => undefined },
 );
 
 const { signOutAndRelease } = await import("@/hooks/use-sign-out");
+const { SESSION_CHANNEL_NAME } = await import("@/lib/account/session-signal");
 const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
 const { storageOwner, userStorageKey } =
@@ -46,7 +50,47 @@ afterAll(() => {
 
 const areas = () => ({ local: memoryStorage, session: null });
 
+const otherTabInbox = () => {
+  const received: unknown[] = [];
+  const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+  channel.addEventListener("message", (event: MessageEvent<unknown>) => {
+    received.push(event.data);
+  });
+  return { received, close: () => channel.close() };
+};
+const settle = async () => {
+  for (let i = 0; i < 4; i += 1) {
+    await nextMacrotask();
+  }
+};
+
 describe("signing out", () => {
+  test.each([
+    {
+      server: "ends the session",
+      respond: () => Response.json({}),
+      change: "signed-out",
+    },
+    { server: "refuses", respond: refuse, change: "updated" },
+    {
+      server: "does not answer",
+      respond: () => panic("The connection was lost"),
+      change: "signed-out",
+    },
+  ])(
+    "tells the other tabs $change when the server $server",
+    async ({ respond, change }) => {
+      answer = respond;
+      const otherTab = otherTabInbox();
+
+      await Result.tryPromise(async () => await signOutAndRelease(areas()));
+      await settle();
+
+      expect(otherTab.received).toEqual([expect.objectContaining({ change })]);
+      otherTab.close();
+    },
+  );
+
   test("keeps only the user's own history for them and tells the other tabs, even when the server refuses", async () => {
     const queryClient = new QueryClient();
     installUserScopedStorage(queryClient, areas);
@@ -54,21 +98,16 @@ describe("signing out", () => {
     local.set("law_search_history:u:user-a", HISTORY);
     local.set("stella.report-exports.active:u:user-a", "{}");
     local.set("stella.chat.alwaysApprovedTools:u:user-a", "[]");
-    const received: unknown[] = [];
-    const otherTab = new BroadcastChannel("stella.session");
-    otherTab.addEventListener("message", (event: MessageEvent<unknown>) => {
-      received.push(event.data);
-    });
+    answer = refuse;
+    const otherTab = otherTabInbox();
 
     const result = await signOutAndRelease(areas());
-    for (let i = 0; i < 4; i += 1) {
-      await nextMacrotask();
-    }
+    await settle();
 
     expect(result.error).not.toBeNull();
     expect(storageOwner()).toEqual({ kind: "visitor" });
     expect([...local.keys()]).toEqual(["law_search_history:u:user-a"]);
-    expect(received).toHaveLength(1);
+    expect(otherTab.received).toHaveLength(1);
     otherTab.close();
 
     // Signing back in as the same user finds the history intact; another

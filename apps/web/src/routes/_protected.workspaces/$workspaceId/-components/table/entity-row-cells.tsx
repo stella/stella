@@ -18,7 +18,6 @@ import { cn } from "@stll/ui/utils";
 
 import { withDragAnnouncementData } from "@/components/drag-and-drop-live-region.logic";
 import { renderDragPreview } from "@/components/drag-preview";
-import { InlineEdit } from "@/components/inline-edit";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -67,6 +66,7 @@ import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
+import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { ReviewableTableCell } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";
@@ -803,16 +803,7 @@ const FolderCell = ({
 }: FolderCellProps) => {
   const t = useTranslations("workspaces.table");
   const name = getEntityName(entity);
-  const [editValue, setEditValue] = useState(name);
   const rowToggleLabel = isExpanded ? t("collapseRow") : t("expandRow");
-
-  const commitRename = () => {
-    onStopEditing();
-    const trimmed = editValue.trim();
-    if (trimmed && trimmed !== name) {
-      onRename(entity.entityId, trimmed);
-    }
-  };
 
   return (
     <div
@@ -845,14 +836,10 @@ const FolderCell = ({
         kind="folder"
       />
       {isEditing ? (
-        <InlineEdit
-          onCancel={() => {
-            onStopEditing();
-            setEditValue(name);
-          }}
-          onChange={setEditValue}
-          onCommit={commitRename}
-          value={editValue}
+        <EntryNameEditor
+          name={name}
+          onClose={onStopEditing}
+          onRename={(typed) => onRename(entity.entityId, typed)}
         />
       ) : (
         <Button
@@ -860,7 +847,6 @@ const FolderCell = ({
           dir="auto"
           onDoubleClick={(e) => {
             e.stopPropagation();
-            setEditValue(name);
             startEditing();
           }}
           variant="plain"

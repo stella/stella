@@ -4,15 +4,18 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { PlusIcon } from "@stll/ui/icons";
 
 import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
-import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useSharedFlight } from "@/hooks/use-single-flight";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
+import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import {
   useCreateExpense,
   useDeleteExpense,
@@ -25,6 +28,7 @@ import { useMatterNameMap } from "@/routes/_protected.workspaces/$workspaceId/-c
 import { ExpenseListFrame } from "./expense-row.pending";
 
 type ExpenseListViewProps = {
+  grant: BillingReadGrant;
   workspaceId: string;
   dateFrom: string;
   dateTo: string;
@@ -32,6 +36,7 @@ type ExpenseListViewProps = {
 };
 
 export const ExpenseListView = ({
+  grant,
   workspaceId,
   dateFrom,
   dateTo,
@@ -40,24 +45,27 @@ export const ExpenseListView = ({
   const t = useTranslations();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const timezoneId = Temporal.Now.timeZoneId();
 
   const { data: expenses } = useSuspenseQuery(
-    expensesOptions(workspaceId, {
-      dateFrom,
-      dateTo,
-      ...(matterId ? { matterId } : {}),
+    expensesOptions(grant, {
+      workspaceId,
+      filters: { dateFrom, dateTo, ...(matterId ? { matterId } : {}) },
     }),
   );
 
   const matterNameMap = useMatterNameMap(workspaceId);
 
-  const createExpense = useCreateExpense();
+  const saveKey = (id: string) => [
+    ...expensesQueryRoot(workspaceId),
+    "saveExpense",
+    id,
+  ];
+  const createExpense = useCreateExpense(saveKey("new"));
   const owner = useAsyncOwner(
     JSON.stringify([workspaceId, formOpen, editingId]),
   );
-  // Validation can finish after the dialog has been replaced. Only its
-  // current visit may start a write or dismiss the editor.
-  const save = useSingleFlight(owner);
+  const save = useSharedFlight(saveKey(editingId ?? "new"));
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 
@@ -79,14 +87,19 @@ export const ExpenseListView = ({
     ? expenses.find((e) => e.id === editingId)
     : null;
 
+  // Validation can finish after the dialog has been replaced. Only its
+  // current visit may start a write or dismiss the editor.
   const handleCreate = async (values: ExpenseFormValues) => {
+    if (!owner.isCurrent()) {
+      return;
+    }
     await save.run(async () => {
       const result = await Result.tryPromise(
         async () =>
           await createExpense.mutateAsync({
             workspaceId,
             ...values,
-            timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezoneId,
           }),
       );
       if (Result.isOk(result) && owner.isCurrent()) {
@@ -99,7 +112,7 @@ export const ExpenseListView = ({
     matterId: selectedId,
     ...values
   }: ExpenseFormValues) => {
-    if (!editingId) {
+    if (!editingId || !owner.isCurrent()) {
       return;
     }
     const id = editingId;
@@ -170,15 +183,17 @@ export const ExpenseListView = ({
 
       {/* Create dialog */}
       <Dialog onOpenChange={setFormOpen} open={formOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup aria-label={t("billing.addEntry")} className="max-w-md">
           <div className="p-4">
-            <h3 className="mb-4 text-sm font-medium">
+            <DialogTitle className="mb-4" size="sm">
               {t("billing.addEntry")}
-            </h3>
+            </DialogTitle>
             <ExpenseForm
               defaultValues={{ dateIncurred: dateFrom }}
+              busy={save.pending}
               onCancel={() => setFormOpen(false)}
               onSubmit={handleCreate}
+              timezoneId={timezoneId}
               workspaceId={workspaceId}
             />
           </div>
@@ -194,11 +209,11 @@ export const ExpenseListView = ({
         }}
         open={editingId !== null}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup aria-label={t("billing.editEntry")} className="max-w-md">
           <div className="p-4">
-            <h3 className="mb-4 text-sm font-medium">
+            <DialogTitle className="mb-4" size="sm">
               {t("billing.editEntry")}
-            </h3>
+            </DialogTitle>
             {editingExpense && (
               <ExpenseForm
                 contextState={
@@ -216,8 +231,10 @@ export const ExpenseListView = ({
                   billable: editingExpense.billable,
                   markup: editingExpense.markup,
                 }}
+                busy={save.pending}
                 onCancel={() => setEditingId(null)}
                 onSubmit={handleEdit}
+                timezoneId={timezoneId}
                 workspaceId={workspaceId}
               />
             )}

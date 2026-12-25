@@ -37,6 +37,10 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import {
+  buildResearchAnswersSchema,
+  buildResearchUserMessage,
+} from "@/api/lib/case-law/research-answers";
 import { factExtractionSchema } from "@/api/lib/lists/generation/fact-extract";
 import { extractionSchema as claimExtractionSchema } from "@/api/lib/lists/verification/claim-extract";
 import { gradingSchema as claimGradingSchema } from "@/api/lib/lists/verification/claim-grade";
@@ -636,15 +640,20 @@ test("the matter fixture asks two distinct questions and then stops", async () =
     role: "user",
     content: MOCK_CHAT_PROMPT.twoQuestions,
   } as const;
-  const run = async (answered?: string) => {
+  const run = async (...answered: string[]) => {
     const chunks = [];
     for await (const chunk of adapter.chatStream({
       threadId: "test-thread",
+      runId: Bun.randomUUIDv7(),
       logger: resolveDebugOption(false),
-      messages:
-        answered === undefined
-          ? [prompt]
-          : [prompt, { role: "tool", toolCallId: answered, content: "answer" }],
+      messages: [
+        prompt,
+        ...answered.map((toolCallId) => ({
+          role: "tool" as const,
+          toolCallId,
+          content: "answer",
+        })),
+      ],
       model: adapter.model,
     })) {
       chunks.push(chunk);
@@ -675,10 +684,19 @@ test("the matter fixture asks two distinct questions and then stops", async () =
       delta: expect.stringContaining("Which law?"),
     }),
   );
-  expect((await run(secondId)).at(-1)).toMatchObject({
-    type: EventType.RUN_FINISHED,
-    finishReason: "stop",
-  });
+  // The thread names a call again when an earlier one had its id.
+  for (const answeredAs of [secondId, `${secondId}_2`]) {
+    expect((await run(firstId, answeredAs)).at(-1)).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "stop",
+    });
+  }
+  const askedAnew = (await run(firstId)).find(
+    (chunk) => chunk.type === EventType.TOOL_CALL_START,
+  );
+  expect(askedAnew?.toolCallId ?? panic("Missing new question")).not.toBe(
+    secondId,
+  );
 });
 
 test("the real SDK stops the cancellation fixture through its adapter signal", async () => {
@@ -839,3 +857,48 @@ for (const marker of [MOCK_CHAT_PROMPT.cancel, MOCK_CHAT_PROMPT.continuous]) {
     }
   });
 }
+
+describe("case-law research answers mock", () => {
+  for (const provider of PROVIDERS) {
+    test(`returns a grounded text answer for research columns (${provider})`, () => {
+      const questions = [
+        {
+          columnId: "col-notice",
+          question: "When does the notice period start?",
+          content: { version: 1 as const, type: "text" as const },
+        },
+      ];
+      const schema = buildResearchAnswersSchema(questions);
+      const prompt = buildResearchUserMessage({
+        decision: {
+          caseNumber: "DEMO 21 Cdo 901/2025",
+          court: "Nejvyšší soud",
+          country: "CZE",
+          decisionType: "rozsudek",
+          language: "cs",
+        },
+        passages: [
+          {
+            anchorId: "p7",
+            excerpt:
+              "Výpovědní doba začíná dnem doručení výpovědi druhé smluvní straně.",
+          },
+        ],
+        questions,
+        retrieved: false,
+      });
+
+      const raw = mockStructuredData(
+        structuredOutputSchemaFor(schema, provider),
+        [{ role: "user", content: prompt }],
+      );
+      const parsed = v.parse(schema, raw);
+      expect(parsed["col-notice"]).toEqual({
+        answer:
+          "Výpovědní doba začíná dnem doručení výpovědi druhé smluvní straně.",
+        rationale: "Mock answer grounded in the decision text.",
+        anchorIds: ["p7"],
+      });
+    });
+  }
+});

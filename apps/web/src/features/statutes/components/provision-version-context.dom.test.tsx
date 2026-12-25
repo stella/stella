@@ -21,6 +21,7 @@ const validity = {
   expression: {
     expressionKind: "consolidation",
     windowDisposition: "effective",
+    windowDispositionBasis: null,
   },
   status: "historical",
   validFrom: "2023-01-06",

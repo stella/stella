@@ -1,15 +1,18 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import rewrite from "@/api/handlers/clauses/rewrite";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
-import { captureRewriteModel } from "@/api/tests/helpers/clause-rewrite-model";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   createTestHandlerContext,
   createTestOrgAISettingsGetter,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
+import { withTemplateModel } from "@/api/tests/helpers/template-model";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -20,15 +23,19 @@ testWriteWorkflow(
     const marker = { text: "{{#if renewal}}", isDirective: true };
     const kept = { text: "Notice is in writing." };
     const text = "The term is two years.";
-    const model = captureRewriteModel([
+    const paragraphs = [
       { index: 0, text: "Dropped marker" },
       { index: 1, text },
-    ]);
+    ];
     const db = createScopedDbMock({
       select: () => ({
         from: () => ({ where: () => ({ limit: async () => [] }) }),
       }),
     });
+    const unreadableDb: SafeDb = async <T>() =>
+      await Promise.resolve(
+        Result.err<T, SafeDbError>(new DatabaseError({ message: "Down" })),
+      );
     const fault = { triggered: false };
     const unreadableSettings = createTestOrgAISettingsGetter({
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
@@ -42,7 +49,11 @@ testWriteWorkflow(
         ...db,
         audit: NO_AUDIT,
         session: { activeOrganizationId: toSafeId<"organization">("org_test") },
-        ...(!readable && { getOrgAISettings: readUnreadable }),
+        // With no seat to read either, no computer may stand in.
+        ...(!readable && {
+          getOrgAISettings: readUnreadable,
+          safeDb: unreadableDb,
+        }),
         body: v.parse(rewrite.config.body, {
           body: [marker, { text: "The term shall be two years." }, kept],
           instruction: "Use plain words",
@@ -50,10 +61,10 @@ testWriteWorkflow(
         }),
       });
     const { code, message, status } = storedAIConfigUnreadableError();
-    try {
+    await withTemplateModel({ paragraphs }, async (prompts) => {
       await verify({
         read: async () =>
-          model.prompts.map((prompt) => ({
+          prompts.map((prompt) => ({
             marker: prompt.includes(marker.text),
             prose: prompt.includes("[1] The term shall be two years."),
             instruction: prompt.includes("Use plain words"),
@@ -72,8 +83,6 @@ testWriteWorkflow(
         },
         after: [{ marker: false, prose: true, instruction: true }],
       });
-    } finally {
-      model.restore();
-    }
+    });
   },
 );

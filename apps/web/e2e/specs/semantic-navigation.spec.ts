@@ -273,26 +273,40 @@ for (const scope of ["matters", "matter", "settings"] as const) {
 
 test("closing New matter returns focus to its opener on cancel and Escape", async ({
   page,
+  request,
 }) => {
-  await page.goto("/workspaces", { waitUntil: "domcontentloaded" });
-  const opener = page
-    .getByRole("main")
-    .getByRole("button", { exact: true, name: "New matter" });
-  await expect(opener).toBeEnabled();
-  for (const close of ["cancel", "escape"] as const) {
-    await opener.click();
-    const dialog = page.getByRole("dialog", {
+  // The account is shared with specs that create and delete matters. With a
+  // matter of its own the page never turns into the first-use screen, which
+  // would replace the opener while the dialog is open.
+  const workspace = await createTestWorkspace(request, "new-matter-focus");
+  try {
+    await page.goto("/workspaces", { waitUntil: "domcontentloaded" });
+    const main = page.getByRole("main");
+    await expect(main.getByText(workspace.name)).toBeVisible();
+    const opener = main.getByRole("button", {
       exact: true,
       name: "New matter",
     });
-    await expect(dialog).toBeVisible();
-    if (close === "cancel") {
-      await dialog.getByRole("button", { exact: true, name: "Cancel" }).click();
-    } else {
-      await page.keyboard.press("Escape");
+    await expect(opener).toBeEnabled();
+    for (const close of ["cancel", "escape"] as const) {
+      await opener.click();
+      const dialog = page.getByRole("dialog", {
+        exact: true,
+        name: "New matter",
+      });
+      await expect(dialog).toBeVisible();
+      if (close === "cancel") {
+        await dialog
+          .getByRole("button", { exact: true, name: "Cancel" })
+          .click();
+      } else {
+        await page.keyboard.press("Escape");
+      }
+      await expect(dialog).not.toBeVisible();
+      await expect(opener).toBeFocused();
     }
-    await expect(dialog).not.toBeVisible();
-    await expect(opener).toBeFocused();
+  } finally {
+    await deleteTestWorkspace(request, workspace.id);
   }
 });
 

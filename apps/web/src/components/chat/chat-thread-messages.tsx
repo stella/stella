@@ -196,6 +196,7 @@ import {
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
+  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
@@ -275,6 +276,7 @@ import {
 } from "@/components/references/reference.logic";
 import { AssistantAnswerMetadata } from "@/features/chat/answer-edit/assistant-answer-metadata";
 import { localRunLimitResetsAtFromThrown } from "@/features/chat/chat-local-run-limit";
+import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
@@ -1004,7 +1006,7 @@ export const ChatThreadMessages = ({
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
-        key={message.id}
+        key={chatMessageRowKey(activitySession, message.id)}
         message={message}
         onAnswerEdited={turnAction(onAnswerEdited)}
         onAskUserEditingChange={onAskUserEditingChange}
@@ -1115,7 +1117,9 @@ export const ChatThreadMessages = ({
           );
           if (turn.type === "orphan") {
             return (
-              <ConsultDisclosureScope key={turn.body.at(0)?.message.id}>
+              <ConsultDisclosureScope
+                key={first && chatMessageRowKey(activitySession, first.id)}
+              >
                 {body}
                 {live.afterTurn}
               </ConsultDisclosureScope>
@@ -1997,7 +2001,7 @@ export const ChatErrorMessage = ({
     onSendWithoutAnonymization !== undefined &&
     offersSendWithoutAnonymization(error);
   const refusal = chatRefusal(error);
-  const finalRefusalKey = finalChatRefusalKey(error);
+  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
@@ -2008,8 +2012,8 @@ export const ChatErrorMessage = ({
   let errorMessage = refusal?.message ?? t(chatErrorTranslationKey(error));
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
-  } else if (finalRefusalKey !== undefined) {
-    errorMessage = t(finalRefusalKey);
+  } else if (refusalKey !== undefined) {
+    errorMessage = t(refusalKey);
   } else if (rejectedInput) {
     errorMessage = t("errors.api.validation");
   }
@@ -3603,6 +3607,7 @@ const renderToolCallPart = (
     readOnly,
     shouldShowToolCalls,
     stepRefTargets,
+    streamdownComponents,
     threadRef,
     turnStatus,
   }: AssistantMessagePartsProps & {
@@ -3613,6 +3618,16 @@ const renderToolCallPart = (
     stepRefTargets: ReturnType<typeof stepFindsContext>["stepRefTargets"];
   },
 ): ReactElement => {
+  if (part.name === "spawn_subagents") {
+    return (
+      <SpawnSubagentsCard
+        key={part.id}
+        part={part}
+        streamdownComponents={streamdownComponents}
+        turnStatus={turnStatus}
+      />
+    );
+  }
   // A reader of a shared chat answers no step a run on someone else's
   // computer asks about.
   const request = readOnly
@@ -3883,16 +3898,6 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       return null;
     }
 
-    if (part.type === "tool-call" && part.name === "spawn_subagents") {
-      return (
-        <SpawnSubagentsCard
-          key={part.id}
-          part={part}
-          streamdownComponents={streamdownComponents}
-        />
-      );
-    }
-
     if (part.type === "tool-call") {
       return renderToolCallPart(part, {
         ...props,
@@ -3934,6 +3939,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
                 subagentGroups,
                 threadId: threadRef?.threadId,
                 toolCallByEntry,
+                turnStatus,
               });
         // A run that is still receiving parts at the end of a streaming
         // message relays its current step in the collapsed summary.
@@ -4074,6 +4080,7 @@ const renderRunStep = ({
   subagentGroups,
   threadId,
   toolCallByEntry,
+  turnStatus,
 }: {
   activeOrganizationId: string;
   entry: AssistantPartRenderEntry;
@@ -4086,6 +4093,7 @@ const renderRunStep = ({
   subagentGroups: ReturnType<typeof toLocalRunSubagentGroups>;
   threadId: string | undefined;
   toolCallByEntry: ReadonlyMap<AssistantPartRenderEntry, ToolCallRenderEntry>;
+  turnStatus: AssistantMessagePartsProps["turnStatus"];
 }): Awaited<ReactNode> => {
   const subagent = toolCallByEntry.get(entry);
   const steps =
@@ -4106,6 +4114,7 @@ const renderRunStep = ({
         .filter((step) => subagentGroups.rowIn.has(step.part.id))
         .map((step) => renderEntry(step.entry, step.index))}
       steps={steps.map(({ part }) => part)}
+      turnStatus={turnStatus}
     />
   );
 };

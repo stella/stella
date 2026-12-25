@@ -22,6 +22,8 @@ type TurnState = {
   events: HarnessEvent[];
   streamClosed: boolean;
   handedInputs: string[];
+  /** The inputs handed over when the harness's own turn last ended. */
+  handedAtNativeEnd: string[];
   steerEndedErrors: number;
   keepCalls: number;
   keepReturnsSession: boolean;
@@ -36,6 +38,8 @@ type TurnState = {
   resolveExit: ((exit: HarnessExit) => void) | null;
   resolveInterruptReq: ((accepted: boolean) => void) | null;
   detachedErrors: number;
+  /** Text events without a word that opened a message or ended another one. */
+  emptyMessages: number;
   trackedPromises: Promise<unknown>[];
 };
 
@@ -45,6 +49,8 @@ type TurnHarness = {
   state: TurnState;
 };
 
+type MessageId = "m1" | "m2" | "m3";
+
 type Act =
   | { op: "steer"; inputId: "in-1" | "in-2" }
   | {
@@ -52,7 +58,10 @@ type Act =
       inputId: "in-1" | "in-2";
       status: "accepted" | "rejected";
     }
-  | { op: "emitDelta" }
+  | { op: "nativeTurnEnds" }
+  | { op: "emitDelta"; messageId: MessageId; delta: string }
+  | { op: "emitText"; messageId: MessageId; text: string }
+  | { op: "endMessage" }
   | { op: "emitComplete" }
   | { op: "emitFail" }
   | { op: "interrupt" }
@@ -60,6 +69,9 @@ type Act =
   | { op: "processExit" }
   | { op: "release" }
   | { op: "dispose" };
+
+/** What a harness says a message reads once it ended it itself. */
+const WHOLE_TEXT = "whole";
 
 type Reply = { op: Act["op"]; ok: boolean };
 
@@ -69,6 +81,7 @@ type Snap = {
   events: HarnessEvent[];
   streamClosed: boolean;
   handedInputs: string[];
+  handedAtNativeEnd: string[];
   steerEndedErrors: number;
   keepCalls: number;
   keptEndCalls: number;
@@ -81,6 +94,8 @@ type Snap = {
   exited: boolean;
   interruptReqPending: boolean;
   detachedErrors: number;
+  emptyMessages: number;
+  openMessage: string | null;
 };
 
 const flushMicrotasks = async () => {
@@ -102,6 +117,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
       events: [],
       streamClosed: false,
       handedInputs: [],
+      handedAtNativeEnd: [],
       steerEndedErrors: 0,
       keepCalls: 0,
       keepReturnsSession: true,
@@ -116,6 +132,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
       resolveExit: exitResolvers.resolve,
       resolveInterruptReq: null,
       detachedErrors: 0,
+      emptyMessages: 0,
       trackedPromises: [],
     };
 
@@ -237,10 +254,39 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
       return { op: "settleInput", ok: true };
     }
 
+    if (a.op === "nativeTurnEnds") {
+      state.handedAtNativeEnd = [...state.handedInputs];
+      lifecycle.rejectInputs();
+      await flushMicrotasks();
+      return { op: "nativeTurnEnds", ok: true };
+    }
+
     if (a.op === "emitDelta") {
-      lifecycle.emit({ type: "text.delta", messageId: "m1", delta: "hi" });
+      const { messageId, delta } = a;
+      const open = lifecycle.openMessage;
+      lifecycle.emit({ type: "text.delta", messageId, delta });
+      if (delta === "" && lifecycle.openMessage !== open) {
+        state.emptyMessages += 1;
+      }
       await flushMicrotasks();
       return { op: "emitDelta", ok: true };
+    }
+
+    if (a.op === "emitText") {
+      const { messageId, text } = a;
+      const open = lifecycle.openMessage;
+      lifecycle.emit({ type: "text.completed", messageId, text });
+      if (text === "" && open !== messageId && lifecycle.openMessage !== open) {
+        state.emptyMessages += 1;
+      }
+      await flushMicrotasks();
+      return { op: "emitText", ok: true };
+    }
+
+    if (a.op === "endMessage") {
+      lifecycle.endMessage();
+      await flushMicrotasks();
+      return { op: "endMessage", ok: true };
     }
 
     if (a.op === "emitComplete") {
@@ -312,6 +358,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
     events: [...state.events],
     streamClosed: state.streamClosed,
     handedInputs: [...state.handedInputs],
+    handedAtNativeEnd: [...state.handedAtNativeEnd],
     steerEndedErrors: state.steerEndedErrors,
     keepCalls: state.keepCalls,
     keptEndCalls: state.keptEndCalls,
@@ -324,6 +371,8 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
     exited: state.exited,
     interruptReqPending: state.resolveInterruptReq !== null,
     detachedErrors: state.detachedErrors,
+    emptyMessages: state.emptyMessages,
+    openMessage: lifecycle.openMessage,
   }),
   close: async ({ turn, state }) => {
     if (state.resolveInterruptReq !== null) {
@@ -363,7 +412,18 @@ export default test<
         { op: "settleInput", inputId: "in-2", status: "rejected" },
         2,
       ),
-      choice<Act>({ op: "emitDelta" }, 2),
+      choice<Act>({ op: "nativeTurnEnds" }, 1),
+      choice<Act>({ op: "emitDelta", messageId: "m1", delta: "a" }, 2),
+      choice<Act>({ op: "emitDelta", messageId: "m1", delta: "b" }, 2),
+      choice<Act>({ op: "emitDelta", messageId: "m2", delta: "c" }, 2),
+      choice<Act>({ op: "emitDelta", messageId: "m3", delta: "d" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m1", text: WHOLE_TEXT }, 1),
+      choice<Act>({ op: "emitText", messageId: "m2", text: WHOLE_TEXT }, 1),
+      choice<Act>({ op: "emitText", messageId: "m3", text: WHOLE_TEXT }, 1),
+      choice<Act>({ op: "emitDelta", messageId: "m2", delta: "" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m1", text: "" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m2", text: "" }, 1),
+      choice<Act>({ op: "endMessage" }, 2),
       choice<Act>({ op: "emitComplete" }, 2),
       choice<Act>({ op: "emitFail" }, 1),
       choice<Act>({ op: "interrupt" }, 2),
@@ -425,6 +485,15 @@ export default test<
       settledIds.length,
     );
 
+    // An input the harness had not read when its own turn ended is handed back then.
+    for (const id of snap.handedAtNativeEnd) {
+      assert(
+        settledIds.includes(id),
+        "unread-input-settled-with-its-turn",
+        `input ${id} outlived the harness's turn`,
+      );
+    }
+
     // Once the turn has ended, every handed input has been settled before the terminal event.
     if (snap.ended) {
       for (const id of snap.handedInputs) {
@@ -434,6 +503,41 @@ export default test<
           `handed input ${id} was never settled before turn ended`,
         );
       }
+    }
+
+    // An empty message is none: it opens nothing and ends nothing but itself.
+    expect(snap.emptyMessages, "empty-message-is-none").toEqual(0);
+
+    // One message is written at a time: it ends once, before the next one
+    // begins or comes whole, with the harness's own text or exactly the words
+    // that streamed.
+    let openId: string | null = null;
+    let streamed = "";
+    const endedIds = new Set<string>();
+    for (const ev of snap.events) {
+      if (ev.type !== "text.delta" && ev.type !== "text.completed") {
+        continue;
+      }
+      expect(endedIds.has(ev.messageId), "message-ends-once").toEqual(false);
+      openId ??= ev.messageId;
+      expect(ev.messageId, "message-ends-before-the-next").toEqual(openId);
+      if (ev.type === "text.delta") {
+        streamed += ev.delta;
+        continue;
+      }
+      assert(
+        (ev.text === streamed && streamed !== "") || ev.text === WHOLE_TEXT,
+        "message-ends-with-its-words",
+        `streamed ${streamed}, ended ${ev.text}`,
+      );
+      endedIds.add(ev.messageId);
+      openId = null;
+      streamed = "";
+    }
+    if (!snap.ended) {
+      expect(snap.openMessage, "open-message-is-the-unended-one").toEqual(
+        openId,
+      );
     }
 
     // A kept live session is handed out by release() at most once, and never both released and ended by dispose().

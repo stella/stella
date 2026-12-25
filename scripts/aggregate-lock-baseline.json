@@ -1417,12 +1417,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/agent-auth.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/agent-skills/access.ts",
-    "fingerprint": "63f7d8169fdeb868caa4b582e5f54c6c35be98b0bfe0ca7c02eae8b5674eab37",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/agent-skills/access.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/agent-skills/content-hash.ts",
     "fingerprint": "b2d38628d5502c60dc8a4e8f1f907983354c073f775be9645d7c1c58914c476a",
     "count": 1,
@@ -2584,12 +2578,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/chat-turn-reaper.ts",
-    "fingerprint": "fdf882c6147e66866bcc39e7674999a42d0f769c3fccc2246567d08693da7ee5",
-    "count": 1,
-    "reason": "The reaper's transaction now runs inside the collector that pings each reaped turn's owner after commit; the transaction boundary and its single acquisition are unchanged."
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/corpus-index-job-detail-backfill.ts",
     "fingerprint": "708304bcac52ba367f904b1284e331b69fd0cf3bb085f897fb3cadeaaf125e80",
     "count": 1,
@@ -2612,12 +2600,6 @@
     "fingerprint": "d44902e3c7c8dacf7cac784dd371fcb53f28674ab92555568fcca321d9437397",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/infosoud.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts",
-    "fingerprint": "b52188334fb6574e1a3cfd3bdb68b88df2e1d322d623074c482078140cd4055e",
-    "count": 1,
-    "reason": "for update in apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",
@@ -2682,9 +2664,9 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "31bbd98c5f73b097e86671c25021ae03dd3e50aa979258e0372c80b37c966840",
+    "fingerprint": "9641d0304b7564b05f1af93b1152c13570b38e2dafa782c0d0bda7264f4703f0",
     "count": 1,
-    "reason": "The existing native extraction transaction normalizes driver results after both statements. Its SQL, lock order and transaction scope are unchanged."
+    "reason": "The native extraction statement also stores the open citation state of the new text. Its lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",

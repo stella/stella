@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Export activity log",
     "auditArchiveRequestNew": "Export activity log again",
     "auditArchiveWorking": "Preparing the activity log archive…",
-    "billingProfiles": "Billing profiles",
     "deleteDescription": "Permanently delete this organization and its data. This cannot be undone.",
     "deleteOrganization": "Delete organization",
     "deleteRefusedSubscription": "This organization has a subscription that renews. Cancel it in Plan and usage first, then delete the organization.",
@@ -39,6 +38,7 @@
     "organizationId": "Organization ID",
     "organizationLeft": "You have left the organization.",
     "planAndUsage": "Plan and usage",
+    "timeAndBilling": "Time and billing",
     "toolsDescription": "Enable or disable native tools for everyone in this organization."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Use the Azure OpenAI or Azure Foundry /openai/v1 endpoint. stella stores the normalized endpoint.",
       "googleApiNotEnabled": "Enable the Generative Language API in the Google Cloud project that owns this key, then retry.",
       "googleKeyRestricted": "Check this key’s API, IP address and referrer restrictions in Google Cloud. Allow the required API and your server’s requests, then retry.",
-      "keepSavedKey": "Keep saved key",
       "keyFormatHint": "This key has an unusual format for {provider}. Save to check it with the provider.",
       "keyNeed": {
         "builtIn": "Optional. Without a key of your own, AI in this organization runs on models provided by stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Choose a provider and one offered multimodal model for each AI category.",
       "modelsPanel": "Modes",
       "newApiKey": "New API key",
-      "newApiKeyDescription": "This will replace the saved key when you save changes.",
       "noModelResults": "No matching offered models",
       "noProviders": "No provider keys added.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Remove provider",
       "removeProviderConfirm": "Remove {provider} and its saved credential?",
       "replaceKey": "Replace key",
-      "requireProvider": "Keep at least one provider configured.",
       "resolveErrorsBeforeSaving": "Resolve the highlighted settings errors before saving.",
       "roleUnavailable": "{provider} does not support this role.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "Disconnected {clientName}",
       "integrationsDescription": "Outside services the AI can use for you, such as your document drive.",
       "integrationsEmpty": "Add your first service",
+      "integrationsOverLimit": "Too many services are connected. The AI uses the tools of only the first {max}; disconnect one you do not need to make room for another.",
       "integrationsTitle": "Connected services",
       "mcpAnonymizedLabel": "Anonymized endpoint",
       "mcpAnonymizedShortNote": "The same tools, with personal data masked.",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "unknown item",
       "auditResourceKinds": {
         "agent_skill": "skill",
-        "agent_skill_comment": "skill comment",
+        "agent_skill_comment": "skill note",
         "agent_skill_proposal": "skill proposal",
         "ai_memory": "AI memory",
         "announcement": "announcement",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Set time rounding, editing limits and monthly locks.",
-        "editWindow": "Editing window (days)",
-        "editWindowHelp": "Zero allows edits only on the work date.",
+        "editWindow": "Days people can still change an entry",
+        "editWindowHelp": "Counted from the day of the work. With 0, only on that same day.",
         "invalidEditWindow": "Enter a whole number of days, zero or more.",
         "invalidLockedMonth": "Choose a completed month.",
         "invalidMinimumUnit": "Choose a time unit that divides 60 minutes.",
-        "lockedThrough": "Locked through",
-        "lockedThroughHelp": "Entries in this month and earlier months cannot be edited.",
-        "minimumUnit": "Minimum time unit",
-        "minimumUnitHelp": "Time is billed in multiples of this many minutes.",
-        "narrativeRequired": "Require a narrative",
-        "title": "Time policy"
+        "lockedThrough": "Close all months up to and including",
+        "lockedThroughHelp": "Nobody can change time recorded in a closed month.",
+        "minimumUnit": "Round time up to",
+        "minimumUnitHelp": "Each entry is billed in steps of this length.",
+        "narrativeRequired": "Require a description",
+        "narrativeRequiredHelp": "People say what they worked on before they can save an entry.",
+        "title": "Recording time"
       },
       "timeZone": {
         "description": "Locked months, invoice dates and due work follow the calendar day in this time zone. Until one is chosen, it follows the primary jurisdiction: Europe/Prague for Czechia and Slovakia, UTC otherwise.",

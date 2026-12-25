@@ -4,10 +4,10 @@ import { InputFace } from "@stll/ui/control-face";
 import { SearchIcon } from "@stll/ui/icons";
 import { RowsPage, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
-import { AssistantSetupPending } from "@/components/assistant-setup.pending";
 import { PendingText, useRowsLabel } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { AssistantSetupPending } from "@/routes/_protected.settings/-components/assistant-setup.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
 /*

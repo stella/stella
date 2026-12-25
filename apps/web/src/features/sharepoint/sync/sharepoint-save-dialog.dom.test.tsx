@@ -6,6 +6,7 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_ITEM_KIND,
   SHAREPOINT_LINK_DESTINATION,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
@@ -198,6 +199,7 @@ const mount = ({
             seenAt: "2026-12-01T09:00:00Z",
             observedAt: "2026-12-01T09:00:00Z",
             failureCode: null,
+            lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
           },
         });
       }

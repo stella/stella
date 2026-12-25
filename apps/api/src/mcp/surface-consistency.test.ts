@@ -60,7 +60,9 @@ import {
   surfaceFileAtBase,
 } from "@/api/mcp/surface-base-revision";
 import {
+  callsAnOutputNames,
   echoedSubtreeGaps,
+  idsAnEchoedCallTakes,
   inspectCapabilityInputs,
   inspectSurface,
   misnamedCapabilityInputs,
@@ -288,6 +290,12 @@ const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
 ]);
 
 const ECHOED_INPUT_SUBTREES = SURFACE_ECHOES;
+
+/** Those the vocabulary lists, and those a payload names itself. */
+const EVERY_ECHOED_CALL = {
+  ...callsAnOutputNames(exactOutputs.properties),
+  ...ECHOED_INPUT_SUBTREES,
+};
 
 /** Snake_case keys spelled as a value, and the ones still to be renamed. */
 const SNAKE_CASE_OUTPUT_DEBT = Object.keys(
@@ -833,6 +841,7 @@ describe("MCP surface vocabulary", () => {
         depth: 0,
         schema: { type: "string" },
         documents: [],
+        beside: {},
       },
     ];
     const misnamedIn = (vocabulary: typeof parked) =>
@@ -842,6 +851,7 @@ describe("MCP surface vocabulary", () => {
           vocabulary,
           table: "idInputNames",
         }),
+        takenByEchoedCall: new Set(),
         outputOnlyIdNames: vocabulary.outputIdNames,
         publicReadTools: new Set(),
       });
@@ -1243,6 +1253,12 @@ describe("MCP surface consistency", () => {
           vocabulary: SURFACE_VOCABULARY,
           table: "idInputNames",
         }),
+        takenByEchoedCall: idsAnEchoedCallTakes({
+          capabilityInputs,
+          echoes: EVERY_ECHOED_CALL,
+          inputs: inputProperties,
+          outputs: exactOutputs.properties,
+        }),
         outputOnlyIdNames: SURFACE_VOCABULARY.outputIdNames,
         publicReadTools,
       }),
@@ -1466,7 +1482,7 @@ describe("MCP surface consistency", () => {
       echoedSubtreeGaps({
         senders: exactOutputTools,
         receivers: wireTools,
-        echoes: ECHOED_INPUT_SUBTREES,
+        echoes: EVERY_ECHOED_CALL,
       }),
       "An output subtree listed in the vocabulary's echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name, every bound of the input kept to. An echoesLooserThanInput place excuses one keyword of the input at one place: the bound or the undecided keyword the answer names, or else type, enum or const, required, additionalProperties, items, anyOf or oneOf.",
     ).toEqual([]);

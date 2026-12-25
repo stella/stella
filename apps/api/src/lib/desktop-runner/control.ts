@@ -160,6 +160,13 @@ export type LocalRunAttachment = {
   s3Key: string;
 };
 
+/**
+ * A file the member attached to a message. A run is also handed the document
+ * open beside the chat, which is no file of its messages: the mark keeps that
+ * one out of what only reads the conversation, such as a consult's models.
+ */
+export type MessageFileAttachment = LocalRunAttachment & { source: "message" };
+
 export type StartLocalRunInput = {
   owner: RunOwner;
   desktopId: string;
@@ -373,6 +380,19 @@ const invalid = (
     message: `${kind} is invalid: ${issues.map(({ message }) => message).join("; ")}`,
   });
 
+/** The parts of a run whose length the caller's content decides. */
+const RUN_CONTENT_FIELDS: ReadonlySet<unknown> = new Set([
+  "instructions",
+  "messages",
+]);
+
+/** The run is well formed and only holds more than one may. */
+const refusedForLength = (issues: readonly v.BaseIssue<unknown>[]): boolean =>
+  issues.every(
+    ({ path, type }) =>
+      type === "max_length" && RUN_CONTENT_FIELDS.has(path?.at(0)?.key),
+  );
+
 /** Runners seen this recently may take a run. */
 const seenSince = ({ now, timing }: ControlDeps) =>
   new Date(now().getTime() - timing.runnerFreshnessMs);
@@ -417,14 +437,17 @@ const pickDesktop = async (
       });
     }
   }
-  const latest = runners.at(0);
+  const reported = runners.find((runner) =>
+    runner.harnesses.some(({ id }) => id === harness),
+  );
+  const chosen = reported ?? runners.at(0);
   return Result.ok(
-    latest === undefined
+    chosen === undefined
       ? { type: "no_computer" }
       : {
           type: "harness_unavailable",
-          desktopId: latest.desktopId,
-          report: latest.harnesses.find(({ id }) => id === harness) ?? null,
+          desktopId: chosen.desktopId,
+          report: chosen.harnesses.find(({ id }) => id === harness) ?? null,
         },
   );
 };
@@ -546,6 +569,9 @@ const checkRunStartWireFrame = (
     },
   });
   if (!checked.success) {
+    if (refusedForLength(checked.issues)) {
+      return { status: "too_large" as const };
+    }
     return {
       status: "invalid" as const,
       kind: plain.type,
@@ -663,7 +689,9 @@ const startCompletionRun = async (
         }),
   });
   if (!checked.success) {
-    return Result.err(invalid(message.type, checked.issues));
+    return refusedForLength(checked.issues)
+      ? Result.ok({ type: "too_large" })
+      : Result.err(invalid(message.type, checked.issues));
   }
   if (!fitsOneFrame(checked.output)) {
     return Result.ok({ type: "too_large" });

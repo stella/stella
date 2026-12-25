@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import {
+  anonymizationTermLabelSchema,
   anonymizationTermWriteError,
   changeOrganizationAnonymizationBlacklist,
   normalizeAnonymizationBlacklistEntries,
@@ -19,7 +20,7 @@ const canonicalSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
 const blacklistEntrySchema = v.strictObject({
   canonical: canonicalSchema,
   enabled: v.optional(v.boolean()),
-  label: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  label: anonymizationTermLabelSchema,
   variants: v.optional(
     v.pipe(
       v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),

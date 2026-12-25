@@ -13,6 +13,7 @@ import { FolioUIProvider, FormattingBar } from "@stll/folio-react";
 import type {
   DocxCompatibility,
   DocxEditorCollaboration,
+  DocxEditorProps,
   DocxEditorRef,
 } from "@stll/folio-react";
 import {
@@ -28,7 +29,6 @@ import { Button } from "@stll/ui/button";
 import { CheckCircle2Icon, EyeIcon, PenLineIcon, XIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
-import type { ReviewOutOfDateReason } from "@stll/ui/review-out-of-date-notice";
 import {
   Select as StSelect,
   SelectItem as StSelectItem,
@@ -103,6 +103,8 @@ import {
   useDocxSessionFinish,
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
+import { useDraftHistory } from "./use-draft-history";
+import { activeDraft } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
@@ -114,6 +116,7 @@ import type {
   FolioCollaborationRoomState,
 } from "./use-folio-collaboration-room";
 import { useRetainedStylePickerLabel } from "./use-retained-style-picker-label";
+import { useShownDocument } from "./use-shown-document";
 
 const noop = () => undefined;
 
@@ -156,9 +159,6 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   sharepoint: SharepointPublishSync;
 };
 
-const activeEditSessionId = (state: EditSessionState) =>
-  state.status === "editing" ? state.sessionId : null;
-
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
   const [evidenceReferencesDialogState, setEvidenceReferencesDialogState] =
@@ -189,6 +189,19 @@ export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   );
 };
 
+/** The editor's optional props are exact: one that is not given is left out. */
+const givenEditorOptions = (
+  {
+    initialScrollTop,
+    onScrollTopChange,
+  }: Pick<DocxBrowserEditorProps, "initialScrollTop" | "onScrollTopChange">,
+  collaboration: DocxEditorProps["collaboration"],
+) => ({
+  ...(collaboration === undefined ? {} : { collaboration }),
+  ...(initialScrollTop === undefined ? {} : { initialScrollTop }),
+  ...(onScrollTopChange === undefined ? {} : { onScrollTopChange }),
+});
+
 const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const {
     workspaceId,
@@ -203,13 +216,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     collaboration,
     isEditing = true,
-    initialScrollTop,
     onClose,
     onCompatibilityChange,
     onBlockedUnlock,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
-    onScrollTopChange,
     scaleOffset = 0,
     showActionBar = true,
     surface,
@@ -286,10 +297,30 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     resetCompatibility();
   }, [editTargetKey, fieldId, resetCompatibility]);
 
+  // Hold the last editing buffer so the editor doesn't swap to the
+  // preview buffer during the save transition (`state` becomes
+  // "saving" with no buffer of its own). Without this we'd reload the
+  // editor against `previewFile.buffer` for the few hundred ms before
+  // the parent unmounts us — and the Stella fallback would flash.
+  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
+  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
+    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
+    fieldId,
+    lastEditingBufferRef,
+    preservedLoadedBufferRef,
+    previewBuffer: previewFile?.buffer,
+    state,
+  });
+  /* oxlint-enable react/refs */
+  const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
+    useShownDocument({ collaborationSession, editorBuffer, previewFile });
+
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
+    documentLoad,
+    editorRef,
     editSession,
     fieldId,
     isEditing,
@@ -303,7 +334,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
   useDocxWheelZoom(containerRef, editorRef);
-  const editorHandle = useComposedRefs(attachEditor, view.attachScroll);
+  const editorHandle = useComposedRefs<DocxEditorRef>(
+    attachEditor,
+    editSession.record.attachEditor,
+    view.attachScroll,
+  );
 
   const evidence = useEvidenceReferenceInsertion({
     canUnlock,
@@ -317,29 +352,35 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
+  const historyProps = useDraftHistory(evidence.plugins, state, editorRef);
+
   useExternalSyncEffect(() => {
     onUnlockedChange?.(isUnlocked);
   }, [isUnlocked, onUnlockedChange]);
 
-  useActiveDocxRegistration({
-    editorRef,
-    entityId,
-    fieldId,
-    isUnlocked,
-    requestEditMode,
-  });
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
   const autosave = useDocxCheckpointAutosave({
+    draft: activeDraft(state),
     editorRef,
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
-    markDirty: editSession.markDirty,
+    record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
-    sessionId: activeEditSessionId(state),
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
+  });
+
+  // The final snapshot is taken while the draft closes, so nothing may change
+  // the document then, the inspector included.
+  const canEdit = isUnlocked && !autosave.isClosing;
+  useActiveDocxRegistration({
+    editorRef,
+    entityId,
+    fieldId,
+    canEdit,
+    requestEditMode,
   });
 
   const { handleFinalize } = useDocxSessionFinish({
@@ -359,7 +400,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
   });
 
-  useDocxSessionEvents(state, handleFinalize);
+  useDocxSessionEvents(editSession, handleFinalize);
   useDocxBrowserEditorActions({
     hostActionsRef: props.hostActionsRef,
     actionsKey,
@@ -373,24 +414,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  // Hold the last editing buffer so the editor doesn't swap to the
-  // preview buffer during the save transition (`state` becomes
-  // "saving" with no buffer of its own). Without this we'd reload the
-  // editor against `previewFile.buffer` for the few hundred ms before
-  // the parent unmounts us — and the Stella fallback would flash.
-  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
-  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
-    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
-    fieldId,
-    lastEditingBufferRef,
-    preservedLoadedBufferRef,
-    previewBuffer: previewFile?.buffer,
-    state,
-  });
-  /* oxlint-enable react/refs */
-
   const toolbarExtra = (
     <DocxEditorToolbarExtra
+      isLoadingDraft={opening.isLoadingDraft}
       actionBarControls={actionBarControls}
       autosaveStatus={autosaveStatus}
       showAutosave={isUnlocked && !collaborationRuntime.isCollaborativeEditing}
@@ -431,9 +457,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     return loadingFallback;
   }
 
-  const canEdit = isUnlocked && !autosave.isClosing;
-  const previewIdentity = previewFile.fileId;
-
   return (
     <div
       ref={composedContainerRef}
@@ -457,7 +480,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       <DocxEditorAiOverlay
-        key={`ai-${previewIdentity}`}
+        key={`ai-${previewFile.fileId}`}
         closing={autosave.isClosing}
         onEditAttempt={opening.handleLockedEditAttempt}
         citationCheckCard={view.citationCheckCard}
@@ -472,7 +495,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         workspaceId={workspaceId}
       >
         <DocxEditor
-          key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
+          key={editorKey}
           ref={editorHandle}
           accessibleName={previewFile.fileName}
           autoOpenReviewSidebar={false}
@@ -485,21 +508,21 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
           mode={canEdit ? editorMode : "viewing"}
           onModeChange={handleEditorModeChange}
-          onCompatibilityChange={handleCompatibilityChange}
+          onCompatibilityChange={(next) => {
+            noteDocumentLoaded();
+            handleCompatibilityChange(next);
+          }}
+          onError={noteEditorError}
           {...view.editorProps}
-          plugins={evidence.plugins}
+          {...historyProps}
           derivedFields={evidence.derivedFields}
-          showToolbar={showActionBar ? true : isUnlocked}
+          showToolbar={showActionBar || opening.showsEditTools}
           toolbarExtra={toolbarExtra}
-          {...(activeCollaboration !== undefined
-            ? { collaboration: activeCollaboration }
-            : {})}
           onChange={view.editorChange(
             isUnlocked ? autosave.handleChange : null,
           )}
           onReadonlyEditAttempt={handleReadonlyEditAttempt}
-          {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
-          {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
+          {...givenEditorOptions(props, activeCollaboration)}
           loadingIndicator={loadingFallback}
           preserveDocumentWhileLoading
         />
@@ -548,6 +571,7 @@ const resolveAndPreserveDocxEditorBuffer = ({
 };
 
 type DocxEditorToolbarExtraProps = {
+  isLoadingDraft: boolean;
   autosaveStatus: AutosaveStatus;
   showAutosave: boolean;
   actionBarControls: ReactNode;
@@ -561,6 +585,7 @@ type DocxEditorToolbarExtraProps = {
 };
 
 const DocxEditorToolbarExtra = ({
+  isLoadingDraft,
   autosaveStatus,
   showAutosave,
   actionBarControls,
@@ -570,6 +595,7 @@ const DocxEditorToolbarExtra = ({
   showActionBar,
 }: DocxEditorToolbarExtraProps) => (
   <>
+    {isLoadingDraft && <DocxDraftLoadingStatus />}
     {showAutosave && <DocxAutosaveStatus status={autosaveStatus} />}
     {!showActionBar && collaborationState.room !== null && (
       <CollaborationStatusIndicator status={collaborationState.status} />
@@ -675,6 +701,15 @@ const DocxEditorBlockingErrorMessage = ({
       description={description}
       title={title}
     />
+  );
+};
+
+const DocxDraftLoadingStatus = () => {
+  const t = useTranslations();
+  return (
+    <span className="text-foreground-muted px-2 text-xs" role="status">
+      {t("folio.loadingDocument")}
+    </span>
   );
 };
 
@@ -955,6 +990,7 @@ const DocxLoadingToolbar = ({
 
 const DocxLoadingPriorityExtra = () => {
   const t = useTranslations("folio");
+  const tFileDetail = useTranslations("fileDetail");
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -973,6 +1009,7 @@ const DocxLoadingPriorityExtra = () => {
       </Button>
       <StSelect value="all-markup" onValueChange={noop}>
         <StSelectTrigger
+          aria-label={tFileDetail("redlinePreview")}
           size="sm"
           className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-xs text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
         >
@@ -1082,7 +1119,7 @@ const DocxEditorNotices = ({
   <>
     {editSession.status === "released" && (
       <EditSessionReleasedNotice
-        hasUnsavedChanges={editSession.hasUnsavedChanges}
+        reasons={releasedReasons(editSession)}
         onReopen={onReopen}
       />
     )}
@@ -1094,37 +1131,53 @@ const DocxEditorNotices = ({
   </>
 );
 
+const releasedReasons = (
+  state: Extract<EditSessionState, { status: "released" }>,
+): readonly (keyof typeof RELEASED_REASON_LABELS)[] => {
+  switch (state.reason) {
+    case "takenOver":
+      return state.hasUnsavedChanges
+        ? ["released", "unsavedChanges"]
+        : ["released"];
+    case "ended":
+      return ["notApplied"];
+    default:
+      state satisfies never;
+      return panic("Unhandled release reason");
+  }
+};
+
+const RELEASED_REASON_LABELS = {
+  released: "folio.editSessionReleased",
+  unsavedChanges: "folio.editSessionReleasedUnsaved",
+  // What showed the person that the session was over.
+  notApplied: "docxReview.notApplied",
+} as const;
+
 type EditSessionReleasedNoticeProps = {
-  hasUnsavedChanges: boolean;
+  reasons: ReturnType<typeof releasedReasons>;
   onReopen: () => void;
 };
 
 /**
- * The session moved to another tab, window or device. Losing the lock is not a
- * failure the user has to clear: the document stays open read-only, so this
- * states what happened and offers the way back.
+ * The session is over, or moved to another tab, window or device. Losing the
+ * lock is not a failure the user has to clear: the document stays open
+ * read-only, so this states what happened and offers the way back.
  */
 const EditSessionReleasedNotice = ({
-  hasUnsavedChanges,
+  reasons,
   onReopen,
 }: EditSessionReleasedNoticeProps) => {
   const t = useTranslations();
-  const reasons: ReviewOutOfDateReason[] = [
-    { id: "released", label: t("folio.editSessionReleased") },
-  ];
-  if (hasUnsavedChanges) {
-    reasons.push({
-      id: "unsavedChanges",
-      label: t("folio.editSessionReleasedUnsaved"),
-    });
-  }
-
   return (
     <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
       <ReviewOutOfDateNotice
         actionLabel={t("folio.editSessionReopen")}
         onAction={onReopen}
-        reasons={reasons}
+        reasons={reasons.map((id) => ({
+          id,
+          label: t(RELEASED_REASON_LABELS[id]),
+        }))}
         tone="muted"
       />
     </div>

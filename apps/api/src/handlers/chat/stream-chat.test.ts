@@ -151,7 +151,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
-import type { GuardedChatSurfaces, StreamChatFinishEvent } from "./stream-chat";
+import type { GuardedChatSurfaces, StreamedTurnEnd } from "./stream-chat";
 import {
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
@@ -160,7 +160,6 @@ import {
   hydrateMessages,
   prepareResumeForThirdParty,
   processServerChatStream,
-  pruneOrphanedToolParts,
   recordChatAttemptFinish,
   resolveAgentRunBoundaryError,
   shouldAttemptChatFallback,
@@ -224,31 +223,6 @@ const stripTimestamps = (chunks: readonly StreamChunk[]) =>
     const { timestamp, ...rest } = chunk;
     return rest;
   });
-
-describe("tool-call history pruning", () => {
-  test("drops partial calls while retaining resumable and terminal calls", () => {
-    const states = ["input-streaming", "input-complete", "error"] as const;
-    const message = {
-      id: "assistant-1",
-      parts: states.map((state) => ({
-        arguments: "{}",
-        id: `tool-${state}`,
-        name: "web_search",
-        state,
-        type: "tool-call" as const,
-      })),
-      role: "assistant" as const,
-    } satisfies ChatMessage;
-
-    const prunedMessage = pruneOrphanedToolParts([message]).at(0);
-
-    expect(
-      prunedMessage?.parts.flatMap((part) =>
-        part.type === "tool-call" ? [part.state] : [],
-      ),
-    ).toEqual(["input-complete", "error"]);
-  });
-});
 
 describe("streaming tool-use capability gate", () => {
   test("allows a tool-carrying turn on a model that streams tools", () => {
@@ -5467,7 +5441,7 @@ describe("chat stream client-disconnect persistence", () => {
           },
         },
       });
-      let finished: StreamChatFinishEvent | undefined;
+      let finished: StreamedTurnEnd | undefined;
       const source = async function* (): AsyncIterable<PublicStreamChunk> {
         yield* streamChunks([
           { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },
@@ -6740,7 +6714,7 @@ describe("chat message hydration", () => {
       });
 
       const result = await hydrateMessages({
-        copiesFilesToComputer: false,
+        filesPlace: { type: "in_messages" },
         messages: [
           {
             id: "msg_1",
@@ -6795,7 +6769,17 @@ describe("chat message hydration", () => {
     });
 
     const result = await hydrateMessages({
-      copiesFilesToComputer: true,
+      filesPlace: {
+        type: "in_run_folder",
+        copied: [
+          {
+            path: `attachments/${userFileId}/draft.pdf`,
+            fileId: userFileId,
+            fileName: "draft.pdf",
+            s3Key: "user/file",
+          },
+        ],
+      },
       messages: [
         {
           id: "msg_1",

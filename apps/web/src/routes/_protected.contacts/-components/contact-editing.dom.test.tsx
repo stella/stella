@@ -70,7 +70,7 @@ const { Route: contactRoute } =
 const { Input } = await import("@stll/ui/input");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { organizationKeys } = await import("@/lib/organization/queries");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
@@ -337,7 +337,9 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
     );
   };
   const initial = await mountPage(BillingRows, client);
-  testing.fireEvent.click(initial.view.getByRole("button", { name: "1.00" }));
+  testing.fireEvent.click(
+    initial.view.getByRole("button", { name: "Hourly rate 1.00" }),
+  );
   const input = initial.view.getByRole("textbox");
   testing.fireEvent.change(input, { target: { value: "150.50" } });
   testing.fireEvent.blur(input);
@@ -348,10 +350,12 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
   const { view } = await mountPage(BillingRows, client);
   const button = (name: string) => view.getByRole("button", { name });
   const expectPending = () => {
-    expect(button("1.00").getAttribute("aria-disabled")).toBe("true");
-    expect(button("GBP").getAttribute("aria-disabled")).toBe("true");
-    expect(button("ABC").getAttribute("aria-disabled")).toBeNull();
-    testing.fireEvent.click(button("1.00"));
+    expect(button("Hourly rate 1.00").getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    expect(button("Currency GBP").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Tax ID ABC").getAttribute("aria-disabled")).toBeNull();
+    testing.fireEvent.click(button("Hourly rate 1.00"));
     expect(view.queryByRole("textbox") === null).toBe(true);
   };
   expectPending();
@@ -372,9 +376,11 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
     );
   });
   await testing.waitFor(() =>
-    expect(button("150.50").getAttribute("aria-disabled")).toBeNull(),
+    expect(
+      button("Hourly rate 150.50").getAttribute("aria-disabled"),
+    ).toBeNull(),
   );
-  testing.fireEvent.click(button("150.50"));
+  testing.fireEvent.click(button("Hourly rate 150.50"));
   const revert = view.getByRole("textbox");
   testing.fireEvent.change(revert, { target: { value: "1.00" } });
   testing.fireEvent.blur(revert);
@@ -385,7 +391,7 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
     second.response.resolve(Response.json({ id: A }));
   });
   await testing.waitFor(() =>
-    expect(button("1.00").getAttribute("aria-disabled")).toBeNull(),
+    expect(button("Hourly rate 1.00").getAttribute("aria-disabled")).toBeNull(),
   );
   expect(posts).toHaveLength(2);
   view.unmount();
@@ -899,7 +905,11 @@ const editBirthYear = (view: ReturnType<typeof testing.render>) => {
 };
 const dirtyPage = (view: ReturnType<typeof testing.render>) => {
   editBirthYear(view);
-  testing.fireEvent.click(view.getByRole("button", { name: "Alice" }));
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: `${messages.contacts.fields.firstName} Alice`,
+    }),
+  );
   testing.fireEvent.change(view.getByDisplayValue("Alice"), {
     target: { value: "Edited Alice" },
   });
@@ -972,7 +982,11 @@ test.each(["untouched", "year", "clear", "reverted", "nationality"])(
     }
     await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
     await testing.waitFor(() =>
-      expect(view.getByRole("button", { name: "Bob" })).toBeDefined(),
+      expect(
+        view.getByRole("button", {
+          name: `${messages.contacts.fields.firstName} Bob`,
+        }),
+      ).toBeDefined(),
     );
     if (edit === "untouched" || edit === "reverted") {
       expect(posts).toHaveLength(0);
@@ -1118,7 +1132,11 @@ test.each(["link", "history"])(
     await testing.waitFor(() =>
       expect(view.getByRole("heading", { name: "Contact B" })).toBeDefined(),
     );
-    expect(view.getByRole("button", { name: "Bob" })).toBeDefined();
+    expect(
+      view.getByRole("button", {
+        name: `${messages.contacts.fields.firstName} Bob`,
+      }),
+    ).toBeDefined();
     expect(
       view.getByRole("textbox", { name: messages.common.notes }),
     ).toHaveProperty("value", "B notes");
@@ -1327,7 +1345,11 @@ test("cancelled notes and inline drafts do not flush when leaving", async () => 
   const client = createClient();
   warmPage(client);
   const { view } = await mountPage(RealPage, client);
-  testing.fireEvent.click(view.getByRole("button", { name: "Alice" }));
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: `${messages.contacts.fields.firstName} Alice`,
+    }),
+  );
   const row = view.getByDisplayValue("Alice");
   testing.fireEvent.change(row, { target: { value: "cancelled name" } });
   testing.fireEvent.keyDown(row, { key: "Escape" });
@@ -1344,7 +1366,11 @@ test("blurred notes and committed rows flush only once when leaving", async () =
   const client = createClient();
   warmPage(client);
   const { view } = await mountPage(RealPage, client);
-  testing.fireEvent.click(view.getByRole("button", { name: "Alice" }));
+  testing.fireEvent.click(
+    view.getByRole("button", {
+      name: `${messages.contacts.fields.firstName} Alice`,
+    }),
+  );
   const row = view.getByDisplayValue("Alice");
   testing.fireEvent.change(row, { target: { value: "saved name" } });
   testing.fireEvent.blur(row);

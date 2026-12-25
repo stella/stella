@@ -39,6 +39,7 @@ export const FlowExtensionInput = ({
   return (
     <div className="grid gap-2">
       <Input
+        aria-label={t("flows.fileUpload.extensions")}
         onBlur={commit}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {

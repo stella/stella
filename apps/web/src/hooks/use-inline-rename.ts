@@ -13,7 +13,8 @@ import { detached } from "@/lib/detached";
  * validation failures such as 409 conflicts).
  *
  * Commit semantics:
- *  - Trimmed value equals current `initial`: silently cancel.
+ *  - Trimmed value equals the text the field opened with: silently
+ *    cancel, also when `initial` has changed since.
  *  - `validate` runs next and may return a string for any value
  *    (including the empty string) to keep the editor open with
  *    `state.error` set; returning `null` lets the commit proceed.
@@ -49,7 +50,7 @@ type CommitHelpers = {
 };
 
 type UseInlineRenameOptions = {
-  /** Current persisted value; used as the seed for `draft` and to detect no-op commits. */
+  /** Current persisted value: the seed for `draft` when an edit starts. */
   initial: string;
   /**
    * Invoked with the trimmed draft once it has passed `validate`
@@ -94,12 +95,17 @@ export const useInlineRename = ({
   // started or cancelled. Bumped on every commit, cancel, and
   // explicit `startEditing`.
   const generationRef = useRef(0);
+  // The text the field opened with: text nobody changed is no new name, whatever
+  // the persisted value has become meanwhile.
+  const openedWithRef = useRef(initial);
 
   const startEditing = (override?: string) => {
     cancelledRef.current = false;
     committedRef.current = false;
     generationRef.current += 1;
-    setState({ mode: "edit", draft: override ?? initial });
+    const draft = override ?? initial;
+    openedWithRef.current = draft;
+    setState({ mode: "edit", draft });
   };
 
   const setDraft = (draft: string) => {
@@ -121,7 +127,7 @@ export const useInlineRename = ({
       return { kind: "skip" };
     }
     const trimmed = state.draft.trim();
-    if (trimmed === initial) {
+    if (trimmed === openedWithRef.current.trim()) {
       return { kind: "close" };
     }
     // Run client-side validation before the empty-string

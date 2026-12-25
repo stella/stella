@@ -17,13 +17,17 @@ import {
   createSafeSessionHandler,
 } from "@/api/lib/api-handlers";
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
-import { isActiveOrganizationMember } from "@/api/lib/auth";
+import {
+  declaredOrganizationScope,
+  isActiveOrganizationMember,
+} from "@/api/lib/auth";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { azureFoundryDeploymentsInputSchema } from "@/api/lib/azure-foundry";
 import { ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 import { openAICompatibleModelsSchema } from "@/api/lib/openai-compatible/config";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const validateProviderBody = v.object({
   provider: v.picklist(ORGANIZATION_AI_PROVIDERS),
@@ -51,7 +55,11 @@ const config = {
   effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  sessionScope: "active-organization",
   mcp: { type: "internal", reason: "provider_secret" },
+  realtime: noResourceSetUpdates(
+    "Asks the provider about a key; nothing is stored.",
+  ),
   body: validateProviderBody,
 } satisfies SessionHandlerConfig;
 
@@ -77,7 +85,7 @@ const probeUnavailable = (error: unknown): HandlerError =>
  */
 const validateProvider = createSafeSessionHandler(
   config,
-  async function* ({ body, request, set, user }) {
+  async function* ({ body, sessionScope, user }) {
     if (
       body.anthropicWorkspaceId !== undefined &&
       body.provider !== "anthropic"
@@ -160,9 +168,8 @@ const validateProvider = createSafeSessionHandler(
       Result.tryPromise({
         try: async () =>
           await isActiveOrganizationMember({
-            headers: request.headers,
-            responseHeaders: set.headers,
             userId: user.id,
+            scope: declaredOrganizationScope(sessionScope),
           }),
         catch: probeUnavailable,
       }),

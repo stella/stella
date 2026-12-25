@@ -205,6 +205,8 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
         if (plan.executionId !== null) {
           // A run this process produces settles sooner when told directly.
           const { executionId } = plan;
+          // loss-ok: the stop is stored on the turn, and its run reads it with
+          // the next heartbeat
           detached(
             async () => await stopLocalChatTurnRun(executionId),
             "chat-queue.send-now-stop",

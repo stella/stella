@@ -64,6 +64,7 @@ import {
 } from "@/components/collection-empty.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
+import { ContactsPreview } from "@/components/empty-screen-scenes";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
@@ -450,6 +451,7 @@ export function ContactsPage() {
                 icon={PlusIcon}
                 label={tContacts("emptyTitle")}
                 onClick={() => setCreateContactOpen(true)}
+                preview={<ContactsPreview />}
               />
             ) : (
               tContacts("noContactsFound")
@@ -1237,6 +1239,9 @@ const CreateContactDialog = ({
                             <Field name={field.name}>
                               <div className="flex gap-2">
                                 <Input
+                                  aria-label={t(
+                                    "contacts.fields.registrationNumber",
+                                  )}
                                   dir="ltr"
                                   inputMode="numeric"
                                   onBlur={field.handleBlur}

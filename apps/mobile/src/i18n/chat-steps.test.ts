@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -19,36 +19,12 @@ import { CHAT_FAILURE_KEYS } from "@/state/chat-failure";
 
 import { CATALOGS } from "./catalogs";
 import type { MobileMessages } from "./catalogs";
-
-const REPO_ROOT = path.resolve(import.meta.dir, "../../../..");
-
-/** The web's catalogue for a locale, read as the web ships it. */
-const webCatalog = (locale: string): unknown => {
-  const dir = path.join(REPO_ROOT, "apps/web/src/i18n/namespaces", locale);
-  const entries: [string, unknown][] = [];
-  for (const file of readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .toSorted()) {
-    const parsed = v.parse(
-      nodeSchema,
-      JSON.parse(readFileSync(path.join(dir, file), "utf-8")),
-    );
-    entries.push(...Object.entries(parsed));
-  }
-  return Object.fromEntries(entries);
-};
-
-const nodeSchema = v.record(v.string(), v.unknown());
-
-/** The message at `keys` in a catalogue, or undefined. */
-const at = (catalog: unknown, keys: readonly string[]): unknown => {
-  let node = catalog;
-  for (const key of keys) {
-    const parsed = v.safeParse(nodeSchema, node);
-    node = parsed.success ? parsed.output[key] : undefined;
-  }
-  return node;
-};
+import {
+  at,
+  nodeSchema,
+  REPO_ROOT,
+  webCatalog,
+} from "./test-support/web-catalog";
 
 /** Titles the web keeps outside `chat.tool` (`getChatToolTitleKey`). */
 const WEB_TITLE_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -217,7 +193,9 @@ const WEB_FAILURE_KEYS = {
   errorRelinked: ["chat", "localRun", "errorRelinked"],
   errorRestoring: ["chat", "localRun", "errorRestoring"],
   errorToolsUnavailable: ["chat", "localRun", "errorToolsUnavailable"],
+  errorTurnedOff: ["chat", "localRun", "errorTurnedOff"],
   errorUnavailable: ["chat", "localRun", "errorUnavailable"],
+  errorUnlinked: ["chat", "localRun", "errorUnlinked"],
   refusalFolderNotApproved: ["chat", "localRun", "refusalFolderNotApproved"],
   refusalHarnessUnavailable: ["chat", "localRun", "refusalHarnessUnavailable"],
   refusalModelUnavailable: ["chat", "localRun", "refusalModelUnavailable"],

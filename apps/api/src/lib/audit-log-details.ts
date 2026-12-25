@@ -1,14 +1,18 @@
 import { panic } from "better-result";
-import { and, inArray, notInArray, sql } from "drizzle-orm";
-import type { SQLWrapper } from "drizzle-orm";
+import { and, desc, inArray, notInArray, sql } from "drizzle-orm";
+import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
+import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
-import { anyOf } from "@/api/db/predicates";
+import { allOf, anyOf } from "@/api/db/predicates";
 import { auditActivityActionSql, auditLogs } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log.constants";
 import type { AuditResourceType } from "@/api/lib/audit-log.constants";
+import { indexWalk } from "@/api/lib/db/index-order-read";
+import type { IndexLead } from "@/api/lib/db/index-order-read";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -581,4 +585,56 @@ export const projectAuditReadChanges = ({
     changesStatus: AUDIT_CHANGES_STATUS.visible,
     changes: auditChangesForResource(resourceType, changes),
   };
+};
+
+/** A column, not an expression: see `indexWalk` on row-level security. */
+type AuditLead = IndexLead & { column: Column };
+
+type AuditWalk = {
+  /**
+   * The columns the walk's index begins with, after the organization. The
+   * walk reads this index and none that covers more.
+   */
+  leads: readonly [AuditLead, ...AuditLead[]];
+  condition: SQL | undefined;
+};
+
+type NewestAuditRowsOptions = {
+  /**
+   * Where one index cannot order all the wanted rows, two walks that share no
+   * row each follow their own.
+   */
+  walks: readonly [AuditWalk, AuditWalk?];
+  limit: number;
+};
+
+/**
+ * The newest rows of all walks together, under the table's own name: a query
+ * that selects from it reads these rows and no others, and every projection
+ * of this module applies to it as it does to the table.
+ */
+export const newestAuditRows = (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  { walks, limit }: NewestAuditRowsOptions,
+): Subquery<"audit_logs"> => {
+  const walk = ({ leads, condition }: AuditWalk) => {
+    const newest = indexWalk({
+      leads,
+      order: [auditLogs.createdAt, auditLogs.id],
+      direction: "descending",
+    });
+    return tx
+      .select()
+      .from(auditLogs)
+      .where(allOf([newest.condition, condition]))
+      .orderBy(newest.orderBy)
+      .limit(limit);
+  };
+  const [first, second] = walks;
+  return second === undefined
+    ? walk(first).as("audit_logs")
+    : unionAll(walk(first), walk(second))
+        .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+        .limit(limit)
+        .as("audit_logs");
 };

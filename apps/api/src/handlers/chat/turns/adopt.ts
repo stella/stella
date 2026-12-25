@@ -11,6 +11,7 @@ import {
   type AnswerQuoteChecker,
   createTurnAnswerQuoteChecker,
 } from "@/api/handlers/chat/answer-quote-checks";
+import type { FlushChatSearchRepairs } from "@/api/handlers/chat/chat-message-persistence";
 import { extractTitle } from "@/api/handlers/chat/chat-prompt";
 import { createChatTurnBudget } from "@/api/handlers/chat/chat-turn-budget";
 import { adoptHandedOverChatTurn } from "@/api/handlers/chat/chat-turn-persistence";
@@ -29,7 +30,6 @@ import {
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { adoptChatLocalRun } from "@/api/handlers/chat/local-run-plan";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
-import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
 import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   produceChatTurn,
@@ -37,6 +37,7 @@ import {
 } from "@/api/handlers/chat/stream-chat";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
+import { computerSideModels } from "@/api/handlers/chat/turn-place";
 import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
@@ -44,10 +45,8 @@ import {
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
-import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
 import { answerChatTurnAdopterDoorbell } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { createContextNoticeStamp } from "@/api/lib/chat/context-notice";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -59,7 +58,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 /** Turns one sweep visits; a larger backlog continues on the next sweep. */
 const SWEEP_BATCH_SIZE = 25;
@@ -91,7 +90,7 @@ const ADOPTED_TURN_FOLLOW_UPS_FAILED = failureSink({
 type ChatTurnAdoptionDependencies = {
   /** Ends adoption when this process stops: a stopping task adopts nothing. */
   signal: AbortSignal;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   /** Who tracks the adopted runs; the process by default. */
   ownership?: ChatTurnOwnership | undefined;
   /** The gateway control; the process's own by default. */
@@ -109,36 +108,31 @@ type ChatTurnAdoptionDependencies = {
 
 /** The steps a completed turn's follow-ups take, as the send path takes them. */
 type AdoptedTurnFollowUpSteps = {
-  markCompactionDue: typeof markChatCompactionDue;
   generateTitle: typeof generateThreadTitle;
 };
 
 const ADOPTED_TURN_FOLLOW_UP_STEPS = {
-  markCompactionDue: markChatCompactionDue,
   generateTitle: generateThreadTitle,
 } as const satisfies AdoptedTurnFollowUpSteps;
 
 /**
  * What a completed turn runs once settled, for a turn a task adopted, as the
  * send that started it would have (`runCompletedTurnFollowUps`), from the
- * turn's rows instead of that send's request: compaction marked due when the
- * thread's window crosses its trigger, and a title for a thread this turn
- * opened. Neither touches the settled turn; an anonymized turn runs neither.
+ * turn's rows instead of that send's request: a title for a thread this turn
+ * opened. It does not touch the settled turn; an anonymized turn runs none.
  */
 const runAdoptedTurnFollowUps = async ({
   caller,
   context,
-  followUps: { messagesAfterAssistantPersist, resolvedResponseMessage },
-  indexThread,
-  modelTier,
+  followUps: { resolvedResponseMessage },
+  flushSearchRepairs,
   run,
   steps,
 }: {
   caller: SessionMemberCaller;
   context: StreamedTurnSettlementContext;
   followUps: CompletedTurnFollowUps;
-  indexThread: ChatTurnAdoptionDependencies["indexThread"];
-  modelTier: Parameters<typeof markChatCompactionDue>[0]["modelTier"];
+  flushSearchRepairs: ChatTurnAdoptionDependencies["flushSearchRepairs"];
   run: ChatTurnRun;
   steps: AdoptedTurnFollowUpSteps;
 }): Promise<void> => {
@@ -146,18 +140,10 @@ const runAdoptedTurnFollowUps = async ({
   if (context.turn.sendMode === CHAT_SEND_MODE.anonymized) {
     return;
   }
-  const settings = await caller.getOrgAISettings();
-  // A send refuses outright while the organization's AI settings cannot be
-  // read; the follow-ups' model choices depend on them the same way.
-  if (settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return;
-  }
   const read = await caller.safeDb(async (tx) =>
     (
       await tx
         .select({
-          chatModel: chatThreads.chatModel,
-          chatReasoningEffort: chatThreads.chatReasoningEffort,
           titleSource: chatThreads.titleSource,
         })
         .from(chatThreads)
@@ -173,25 +159,9 @@ const runAdoptedTurnFollowUps = async ({
     return;
   }
   const thread = read.value;
-  // A thread deleted since the turn settled needs neither.
+  // A thread deleted since the turn settled needs none.
   if (thread === undefined) {
     return;
-  }
-  if (messagesAfterAssistantPersist !== null) {
-    await steps.markCompactionDue({
-      chatModelOverride: resolveEffectiveChatModelSelection({
-        devModelId: undefined,
-        threadChatModel: thread.chatModel,
-        threadReasoningEffort: thread.chatReasoningEffort,
-        orgAIConfig: settings.orgAIConfig,
-      }).modelId,
-      messages: messagesAfterAssistantPersist,
-      modelTier,
-      organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: settings.orgAIConfig,
-      safeDb: caller.safeDb,
-      threadId,
-    });
   }
   // The send that opened the thread titles it once its first turn
   // completes; the first turn is the only member's message so far.
@@ -204,22 +174,24 @@ const runAdoptedTurnFollowUps = async ({
   ) {
     return;
   }
+  // An adopted turn reads on a run on the member's computer.
+  const { orgAIConfigStatus } = await caller.getOrgAISettings();
   const title = async () =>
     await steps.generateTitle({
-      indexThread,
+      flushSearchRepairs,
       initialTitle: extractTitle(opening.parts),
       messages: [opening, resolvedResponseMessage],
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: settings.orgAIConfig,
-      managedAIResidency: settings.managedAIResidency,
-      promptCachingEnabled: settings.promptCachingEnabled,
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
       organizationStateDb: caller.scopedDb,
+      sideModels: computerSideModels(orgAIConfigStatus),
       threadId,
       threadWorkspaceId: workspaceId,
       userId,
     });
+  // loss-ok: the chat keeps its opening words as its title, and the member can
+  // rename it
   detached(
     async () => run.followUpAfterSettlement(title),
     "chat-turn-adopter.generate-thread-title",
@@ -468,7 +440,7 @@ const adoptChatTurn = async ({
     checkpointMessageId: adopted.checkpointMessageId,
     createRefRegistry: createChatRefRegistry,
     execution: adopted.execution,
-    indexThread: dependencies.indexThread,
+    flushSearchRepairs: dependencies.flushSearchRepairs,
     member: caller,
     threadId,
   });
@@ -530,7 +502,7 @@ const adoptChatTurn = async ({
     // A turn on a computer is never sent anonymized.
     mode: CHAT_TURN_BOUNDARY_MODE.rawOverride,
     owner: {
-      indexThread: dependencies.indexThread,
+      flushSearchRepairs: dependencies.flushSearchRepairs,
       execution: adopted.execution,
       owningAssistantMessage: checkpoint,
       recordAuditEvent: caller.recordAuditEvent,
@@ -560,6 +532,7 @@ const adoptChatTurn = async ({
       resume: undefined,
       abortSignal: run.control.abortController.signal,
       handOverSignal: run.control.handOverSignal,
+      historyTrimmed: false,
     }),
     run,
     safeDb: caller.safeDb,
@@ -609,8 +582,7 @@ const adoptChatTurn = async ({
             caller,
             context,
             followUps,
-            indexThread: dependencies.indexThread,
-            modelTier: admission.modelAdmission.modelTier,
+            flushSearchRepairs: dependencies.flushSearchRepairs,
             run,
             steps: dependencies.followUps ?? ADOPTED_TURN_FOLLOW_UP_STEPS,
           }),
@@ -683,7 +655,7 @@ export const startChatTurnAdopter = (): (() => void) => {
   const stopping = new AbortController();
   const adopter = createChatTurnAdopter({
     signal: stopping.signal,
-    indexThread: upsertChatThreadSearchDocument,
+    flushSearchRepairs: flushChatThreadSearchRepairs,
   });
   let sweeping = false;
   const timer = setInterval(() => {
@@ -691,6 +663,7 @@ export const startChatTurnAdopter = (): (() => void) => {
       return;
     }
     sweeping = true;
+    // loss-ok: the next sweep, on any API task, looks for the same turns
     detached(async () => {
       const swept = await Result.tryPromise(async () => await adopter.sweep());
       sweeping = false;
@@ -700,6 +673,7 @@ export const startChatTurnAdopter = (): (() => void) => {
     }, "chat-turn-adopter.sweep");
   }, CHAT_TURN_ADOPTION_SWEEP_INTERVAL_MS);
   const stopAnswering = answerChatTurnAdopterDoorbell((turn) => {
+    // loss-ok: the sweep above also finds a turn nobody rang for
     detached(async () => await adopter.adopt(turn), "chat-turn-adopter.ring");
   });
   return () => {

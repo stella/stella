@@ -920,6 +920,7 @@ export const initDataExportWorker = (_context: BullMqWorkerContext) => {
   );
   // A queue-wide cap across every API process, so exports for many
   // organisations never take more than a sliver of storage and database.
+  // loss-ok: every API process sets the same limit when its worker starts
   detached(
     async () =>
       await getDataExportQueue().setGlobalConcurrency(

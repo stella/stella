@@ -13,7 +13,6 @@
     "apps/web/src/components/app-sidebar.tsx": 2,
     "apps/web/src/components/billing/billing-arrangement-editor.tsx": 1,
     "apps/web/src/components/billing/rate-management-dialog.tsx": 1,
-    "apps/web/src/components/billing/time-suggestion-row.tsx": 1,
     "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx": 1,
     "apps/web/src/components/catalogue/catalogue-row.tsx": 1,
     "apps/web/src/components/chat/attachment-chip.tsx": 3,
@@ -26,6 +25,7 @@
     "apps/web/src/components/chat/tool-approval-card.tsx": 1,
     "apps/web/src/components/chat/tool-call-card.tsx": 2,
     "apps/web/src/components/chat/web-search-sources.tsx": 1,
+    "apps/web/src/components/empty-screen-scenes.tsx": 2,
     "apps/web/src/components/entity-views/table.tsx": 1,
     "apps/web/src/components/file-parts/file-parts.tsx": 1,
     "apps/web/src/components/file-tree/file-tree.tsx": 1,
@@ -42,6 +42,7 @@
     "apps/web/src/components/inspector/mailbox-viewer.tsx": 1,
     "apps/web/src/components/inspector/pdf-sign-placement.tsx": 1,
     "apps/web/src/components/inspector/playbook-facet.tsx": 4,
+    "apps/web/src/components/inspector/skill-history/skill-note-list.tsx": 1,
     "apps/web/src/components/inspector/unscanned-content-notice.tsx": 1,
     "apps/web/src/components/legal-reader/citation-copy-options.tsx": 1,
     "apps/web/src/components/legal-reader/citation-style-line.tsx": 2,
@@ -96,7 +97,6 @@
     "apps/web/src/features/knowledge/views/playbooks/playbooks-page-view.tsx": 4,
     "apps/web/src/features/knowledge/views/templates/template-list-view.tsx": 1,
     "apps/web/src/features/knowledge/views/templates/template-row-view.tsx": 2,
-    "apps/web/src/features/knowledge/views/tools/tools-catalogue-view.tsx": 1,
     "apps/web/src/features/my-week/week-strip.tsx": 1,
     "apps/web/src/features/sharepoint/sharepoint-browser.tsx": 1,
     "apps/web/src/features/statutes/components/provision-version-menu.tsx": 2,
@@ -109,6 +109,9 @@
     "apps/web/src/routes/_protected.contacts/-contact-import.page.tsx": 1,
     "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx": 1,
     "apps/web/src/routes/_protected.settings/-components/settings-shell/settings-shell.tsx": 1,
+    "apps/web/src/routes/_protected.settings/organization/-components/organization/rate-card-section.tsx": 1,
+    "apps/web/src/routes/_protected.settings/organization/-components/organization/seller-profiles-card.tsx": 1,
+    "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rates-card.tsx": 1,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.tsx": 6,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx": 2,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/bottom-row.tsx": 1,
@@ -139,8 +142,6 @@
     "apps/web/src/routes/knowledge/-member/skill-build/skill-build-checks.tsx": 1,
     "apps/web/src/routes/knowledge/-member/skill-build/skill-build-files.tsx": 1,
     "apps/web/src/routes/law/-law-home/law-recent.tsx": 1,
-    "apps/web/src/routes/onboarding/-components/catalogue-stack-preview.tsx": 1,
-    "apps/web/src/routes/onboarding/-components/steps/download-step.tsx": 1,
     "packages/decision-reader/src/annotation-anchors.tsx": 1,
     "packages/decision-reader/src/document-ast-text.tsx": 3,
     "packages/mcp-apps/src/citation-graph/app.tsx": 1
@@ -155,9 +156,6 @@
     "apps/web/src/components/search-dialog-controls.tsx": 1,
     "apps/web/src/components/search-dialog-results.tsx": 1,
     "apps/web/src/components/search-dialog.tsx": 1,
-    "apps/web/src/components/shortcut-echo-hud.tsx": 1,
-    "apps/web/src/routes/onboarding/-components/clipboard-workflow-preview.tsx": 2,
-    "apps/web/src/routes/onboarding/-components/sidebar-preview.tsx": 1,
-    "apps/web/src/routes/onboarding/-components/steps/download-step.tsx": 1
+    "apps/web/src/components/shortcut-echo-hud.tsx": 1
   }
 }

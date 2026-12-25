@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -288,7 +289,7 @@ export const discoverSafeHandlers = async (): Promise<SafeHandlerDiscovery> => {
     if (abs.endsWith(".test.ts")) {
       continue;
     }
-    const source = await Bun.file(abs).text();
+    const source = readFileSync(abs, "utf-8");
     const id = toEndpointIdentifier(abs, REPO_ROOT);
     const { callCount, kinds } = inspectSafeHandlerCalls(source);
     if (callCount === 0) {

@@ -643,6 +643,19 @@
         "file": "Endereço do arquivo",
         "page": "Baixado de"
       },
+      "citations": {
+        "failed": "Não foi possível verificar algumas citações no momento.",
+        "itemStates": {
+          "ambiguous": "Norma incerta",
+          "notChecked": "Não verificada",
+          "unresolved": "Não encontrada na biblioteca"
+        },
+        "loadMoreFailed": "Não foi possível carregar mais citações.",
+        "loadingMore": "Carregando mais citações…",
+        "maximumReached": "Esta lista pode estar incompleta: o documento contém mais texto ou citações do que a stella consegue verificar.",
+        "noneFound": "Nenhuma citação jurídica encontrada neste documento.",
+        "notIndexed": "As citações deste documento ainda não foram verificadas."
+      },
       "documentProperties": {
         "empty": "Este arquivo não contém propriedades próprias",
         "heading": "Propriedades do arquivo",
@@ -695,6 +708,8 @@
     "review": {
       "acceptChange": "Aceitar alteração",
       "acceptFinding": "Aceitar constatação",
+      "acceptedInDraft": "Aceito em um rascunho, ainda não concluído",
+      "acceptedInOthersDraft": "Aceito no rascunho de outra pessoa, ainda não concluído",
       "addNote": "Adicionar comentário para a contraparte",
       "addNotePlaceholder": "O que a contraparte deve ver",
       "addNoteSubmit": "Adicionar comentário",
@@ -716,6 +731,7 @@
       "checks": "O que é verificado:",
       "commentFailed": "Não foi possível adicionar o comentário",
       "completePositionIssues": "Insira uma questão para cada posição selecionada.",
+      "continueDraft": "Continuar editando",
       "decidedCount": "{count, number} decidido",
       "decision": "Decisão",
       "decisionFailed": "Não foi possível registrar sua decisão",

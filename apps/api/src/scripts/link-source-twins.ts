@@ -101,7 +101,7 @@ const PAGE_WORK_TIMEOUT_MS = 5 * 60_000;
 const LANE_WAIT_MS = 10 * 60_000;
 
 await runScriptWithErrorOutput(async () => {
-  const stop = openScriptStop();
+  using stop = openScriptStop();
   const readSignal = AbortSignal.any([
     stop.signal,
     AbortSignal.timeout(PAIRS_READ_DEADLINE_MS),
@@ -124,7 +124,9 @@ await runScriptWithErrorOutput(async () => {
 
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = schedulerBackfillConfig();
-  const reads = await openCaseLawReadOnlySession({ reads: "self-governed" });
+  const reads = await openCaseLawReadOnlySession({
+    reads: { listedFor: "src/scripts/link-source-twins.ts" },
+  });
   const readVerdict = createDatabaseLoadVerdictReader({
     db: { transaction: async (work) => await reads.ingestionDb(work) },
     tableName: "case_law_decisions",

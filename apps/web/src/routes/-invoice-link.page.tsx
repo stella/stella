@@ -19,7 +19,6 @@ import { OutcomeScreen } from "@stll/ui/outcome-screen";
 import { useFormatter } from "@/i18n/formatting-context";
 import { invoiceLinkDownload, invoiceLinkView } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
-import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitleLiteral } from "@/lib/page-title";
 import { downloadFile } from "@/lib/utils";
@@ -75,19 +74,13 @@ const downloadInvoiceFile = async (
   file: InvoiceLinkFile,
   fileName: string,
 ) => {
-  const downloaded = await Result.tryPromise({
-    try: async () => {
-      downloadFile(await invoiceLinkDownload.open({ token, file }), fileName);
-      return Result.ok(undefined);
-    },
-    catch: (cause) =>
-      new APIError({
-        status: 0,
-        message: "Invoice file download failed",
-        cause,
-      }),
-  });
-  return downloaded.isErr() ? Result.err(downloaded.error) : downloaded.value;
+  const opened = await Result.tryPromise(
+    async () => await invoiceLinkDownload.open({ token, file }),
+  );
+  if (opened.isOk()) {
+    downloadFile(opened.value, fileName);
+  }
+  return opened;
 };
 
 /** The invoice a link opens, read with the token in its fragment. */

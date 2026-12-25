@@ -16,6 +16,7 @@ import { ExternalReferencePanel } from "@/components/inspector/external-referenc
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { FileTabPanel } from "@/components/inspector/file-tab-panel";
 import { useInspectorGroups } from "@/components/inspector/inspector-group-controls";
+import { fileFieldSyncKey } from "@/components/inspector/inspector-panel.logic";
 import { InspectorRail } from "@/components/inspector/inspector-rail";
 import {
   InspectorTabHeader,
@@ -32,6 +33,7 @@ import type {
   FileTab,
   GenericTab,
 } from "@/components/inspector/inspector-tabs-store";
+import { useMarkdownDraftTabIds } from "@/components/inspector/markdown-drafts";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
@@ -110,6 +112,8 @@ export const InspectorPanel = ({
       activeId: s.activeId,
     })),
   );
+  // Unsaved Markdown text stays on the version it was typed into.
+  const markdownDraftTabIds = useMarkdownDraftTabIds();
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
   const closeAll = useInspectorTabsStore((s) => s.closeAll);
   const minimized = useInspectorTabsStore((s) => s.minimized);
@@ -475,13 +479,15 @@ export const InspectorPanel = ({
           />
         )}
 
-        {pdfTabs.map((tab) => (
+        {pdfTabs.map((tab, index) => (
           <CurrentFileFieldSync
             isFieldIdPinned={
-              editingDocxTabId === tab.id || routeOwnedEditingFieldId === tab.id
+              editingDocxTabId === tab.id ||
+              routeOwnedEditingFieldId === tab.id ||
+              markdownDraftTabIds.includes(tab.id)
             }
             isActive={!minimized && tab.id === activeId}
-            key={`${tab.workspaceId}:${tab.entityId}:${tab.propertyId ?? tab.id}`}
+            key={fileFieldSyncKey(tab, pdfTabs.slice(0, index))}
             tab={tab}
           />
         ))}

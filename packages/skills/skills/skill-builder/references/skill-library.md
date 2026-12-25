@@ -13,7 +13,7 @@ direct tool calls, never functions in a script.
    it. When a page reports `editionsTruncated`, some editions are missing from
    it: do not conclude that the library lacks one. Say that not every edition
    could be listed, and ask the author which edition they have.
-2. Search the text of those editions with `editionId` and a few words at a
+2. Search the text of those editions with `edition_id` and a few words at a
    time. Every word must occur exactly as written, accents and endings
    included, so try the word forms and the provision numbers the book would
    use. No hit for one wording does not mean the book is silent. A search

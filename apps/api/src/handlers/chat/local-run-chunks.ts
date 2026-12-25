@@ -23,7 +23,6 @@ import {
   CHAT_TOOL_EXECUTOR,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
-import { RUN_OUTPUT_FILE_EXTENSIONS } from "@stll/api-contract/chat-file-types";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   type ChatLocalRunNotice,
@@ -116,6 +115,10 @@ import {
   type ChatTurnRunCut,
   chatTurnRunCutOf,
 } from "@/api/handlers/chat/chat-turn-run-cut";
+import {
+  createRunParagraphs,
+  inParagraphs,
+} from "@/api/handlers/chat/local-run-paragraphs";
 import {
   type LocalRunRouteRefusal,
   type LocalRunTarget,
@@ -259,9 +262,12 @@ type LocalRunStreamInput = {
    * `CHAT_TURN_RELEASED_EVENT`; the run on the computer goes on.
    */
   handOverSignal: AbortSignal;
+  /** Whether the send already left earlier history out of `messages`. */
+  historyTrimmed: boolean;
   /**
-   * Called when earlier history was compacted or trimmed to fit the desktop
-   * wire envelope on a standalone (`fresh` or `lost`) session.
+   * Called when the answer's session starts from `messages` (`fresh` or
+   * `lost`) and they leave earlier history out: the send's own cut, or the
+   * one that fits them into the desktop wire envelope.
    */
   onHistoryTrimmed?: () => void;
 };
@@ -306,6 +312,8 @@ type LocalRunFailure =
   | typeof AI_FAILURE_CODES.local_runner_turn_too_large
   | typeof AI_FAILURE_CODES.local_runner_not_reached
   | typeof AI_FAILURE_CODES.local_runner_relinked
+  | typeof AI_FAILURE_CODES.local_runner_turned_off
+  | typeof AI_FAILURE_CODES.local_runner_unlinked
   | typeof AI_FAILURE_CODES.local_runner_restoring
   | typeof AI_FAILURE_CODES.local_runner_folder_unavailable
   | typeof AI_FAILURE_CODES.local_runner_no_computer
@@ -333,6 +341,10 @@ const FAILURE_MESSAGE = {
     "The computer did not pick up the turn; it is not connected.",
   [AI_FAILURE_CODES.local_runner_relinked]:
     "The computer was linked again, so the run of its previous link stopped.",
+  [AI_FAILURE_CODES.local_runner_turned_off]:
+    "Agents on the member's computer were turned off, so the run stopped.",
+  [AI_FAILURE_CODES.local_runner_unlinked]:
+    "The computer was unlinked, so the run on it stopped.",
   [AI_FAILURE_CODES.local_runner_restoring]:
     "The computer is still undoing an earlier turn's file changes.",
   [AI_FAILURE_CODES.local_runner_folder_unavailable]:
@@ -1373,19 +1385,24 @@ const finishedRunChunks = ({
   }
 };
 
-/** Telling a turn's agent where the member's files go, on local runs only. */
-export const LOCAL_RUN_OUTPUTS_INSTRUCTIONS = `Files meant for the member go in the outputs/ folder of your working folder, as ${RUN_OUTPUT_FILE_EXTENSIONS.join(", ")}: when your turn ends, the chat shows what you wrote there. Everything else in the working folder, scratch files and caches included, stays on this computer. Create scratch files by path in the folder $TMPDIR names, as in mktemp "$TMPDIR/draft.XXXXXX"; plain mktemp and /tmp may not be writable. On macOS, redirect what textutil converts, as in textutil -convert docx -stdout letter.txt > outputs/letter.docx, instead of letting it save the file.`;
-
 /**
  * Why a lost run ended the turn: its computer was linked again under a new
- * key, which can never continue it; it never reached a computer (or the
- * relink ended it before one accepted it); or its computer took it and
- * never came back (`local_runner_lost`).
+ * key, which can never continue it; the member turned their agents off, or
+ * the computer was unlinked; it never reached a computer (or the relink ended
+ * it before one accepted it); or its computer took it and never came back
+ * (`local_runner_lost`). An account that lost its access reads no more than
+ * that the computer stopped: there is nothing for it to turn on.
  */
 const lostRunFailure = (run: DesktopRunnerRunView): LocalRunFailure => {
   switch (run.lostReason) {
     case "computer_relinked":
       return AI_FAILURE_CODES.local_runner_relinked;
+    case "turned_off_by_member":
+      return AI_FAILURE_CODES.local_runner_turned_off;
+    case "computer_unlinked":
+      return AI_FAILURE_CODES.local_runner_unlinked;
+    case "access_removed":
+      return AI_FAILURE_CODES.local_runner_unavailable;
     case "not_reached":
       return AI_FAILURE_CODES.local_runner_not_reached;
     case null:
@@ -1975,8 +1992,9 @@ const unshownOf = (
 /**
  * What a read of a run had built when it stopped at a position: the calls it
  * saw open, whether the harness finished and with which error, the files and
- * steers it reported, the app calls still waiting for a result, what the
- * run asked the member and what it said about itself.
+ * steers it reported, the app calls still waiting for a result, where its
+ * messages stand in the answer's text, what the run asked the member and what
+ * it said about itself.
  *
  * An adopted read also starts as one whose run start went out: the task that
  * released the turn sent it before it handed the turn over.
@@ -1987,6 +2005,7 @@ type AdoptedRead = {
   harnessError: HarnessError | null;
   runReports: ReturnType<typeof createRunReports>;
   runApps: ReturnType<typeof createRunApps>;
+  paragraphs: ReturnType<typeof createRunParagraphs>;
   runRequests: RunRequests;
   runNotices: RunNotices;
 };
@@ -2016,6 +2035,7 @@ const foldAdoptedRead = async ({
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
+    paragraphs: createRunParagraphs(),
     runRequests: createRunRequests(context, rewrite),
     runNotices: createRunNotices(rewrite),
   };
@@ -2055,7 +2075,9 @@ const foldAdoptedRead = async ({
       if (read.runNotices.report(message.chunk) !== null) {
         continue;
       }
-      if ((await read.runReports(message.chunk)) !== null) {
+      const reported = await read.runReports(message.chunk);
+      if (reported !== null) {
+        inParagraphs(read.paragraphs, reported);
         continue;
       }
       const chunk = asChatChunk(message.chunk, rewrite, read.toolCalls);
@@ -2071,6 +2093,7 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.type !== EventType.RUN_FINISHED) {
+        read.paragraphs(chunk);
         read.runApps.replay(chunk);
         continue;
       }
@@ -2189,6 +2212,7 @@ const readStartOf = (
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
+        paragraphs: createRunParagraphs(),
         runRequests: createRunRequests(context, rewrite),
         runNotices: createRunNotices(rewrite),
         told: "connected",
@@ -2199,6 +2223,7 @@ const readStartOf = (
         harnessError: adopted.harnessError,
         runReports: adopted.runReports,
         runApps: adopted.runApps,
+        paragraphs: adopted.paragraphs,
         runRequests: adopted.runRequests,
         runNotices: adopted.runNotices,
         told: null,
@@ -2493,7 +2518,7 @@ async function* readRunChunks({
     threadId: context.chatThreadId,
   });
   const computer = computerStatusChunks(start, initial.told);
-  const { runApps, runReports, runRequests, runNotices } = initial;
+  const { paragraphs, runApps, runReports, runRequests, runNotices } = initial;
   /**
    * The read ends without the run's own end: what the run asked can no
    * longer be answered, and the member reads it so before the failure.
@@ -2519,6 +2544,8 @@ async function* readRunChunks({
   const release = () =>
     releasedRead({ pause, position, releaseRun, rewrite, start, stopRun });
   const onCut = () => {
+    // loss-ok: the gateway's sweep cancels every open run whose chat turn has
+    // ended
     detached(held.endForCut, "local-run-chunks.interrupt");
   };
   abortSignal.addEventListener("abort", onCut, { once: true });
@@ -2582,11 +2609,11 @@ async function* readRunChunks({
             }
             const reported = await runReports(message.chunk);
             if (reported !== null) {
-              yield* start();
-              yield* reported;
+              yield* afterStart(start, inParagraphs(paragraphs, reported));
               continue;
             }
-            const chunk = asChatChunk(message.chunk, rewrite, toolCalls);
+            const read = asChatChunk(message.chunk, rewrite, toolCalls);
+            const chunk = read === null ? null : paragraphs(read);
             if (chunk === null) {
               continue;
             }
@@ -2725,6 +2752,8 @@ const startRefusalFailure = (
   switch (refusal.type) {
     case "no_computer":
       return AI_FAILURE_CODES.local_runner_no_computer;
+    case "harness_not_reported":
+      return AI_FAILURE_CODES.local_runner_harness_unavailable;
     case "harness_unavailable":
       return unavailableHarnessFailure(refusal.report?.state);
     case "model_unavailable":
@@ -2735,6 +2764,7 @@ const startRefusalFailure = (
       return AI_FAILURE_CODES.local_runner_approvals_unavailable;
     case "network_policy_unavailable":
       return AI_FAILURE_CODES.local_runner_network_policy_unavailable;
+    case "folder_computer_away":
     case "folder_unavailable":
       // The linked folder is away, offline or moved; the insert also answers
       // this for a folder whose approval was withdrawn since the pick.
@@ -2878,7 +2908,7 @@ async function* startLocalRun({
     return;
   }
   if (
-    bounded.trimmed &&
+    (bounded.trimmed || input.historyTrimmed) &&
     (session.value.type === "fresh" || session.value.type === "lost")
   ) {
     input.onHistoryTrimmed?.();

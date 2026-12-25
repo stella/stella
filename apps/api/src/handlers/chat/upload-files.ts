@@ -28,6 +28,7 @@ import {
 import {
   CHAT_MAX_FILE_BYTES,
   chatUploadMimeType,
+  isPlainTextChatFileMimeType,
 } from "@/api/handlers/chat/attachment-validation";
 import {
   createChatAttachmentPart,
@@ -52,6 +53,7 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
   settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   isDataUrlSizeLimitError,
   parseDataUrl,
@@ -88,8 +90,12 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { quotedPromptName } from "@/api/lib/prompt-safety";
 import { putS3ObjectWithSignal, S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { isUserFileUrl, toUserFileUrl } from "@/api/lib/user-files/types";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -451,10 +457,8 @@ export type HydratedFilePart =
       type: "rawOverride";
     };
 
-export const canHydrateFilePartAsPlainText = (mimeType: string): boolean => {
-  const source = chatFileSource(mimeType);
-  return source !== undefined && source !== "native";
-};
+export const canHydrateFilePartAsPlainText = (mimeType: string): boolean =>
+  isPlainTextChatFileMimeType(mimeType);
 
 export const createRawChatFilePart = ({
   bytes,
@@ -501,7 +505,8 @@ export const attachmentText = ({
 }: {
   fileName: string;
   content: string;
-}): string => `Attached file "${fileName}":\n\n${content}`;
+}): string =>
+  `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: fileName })}:\n\n${content}`;
 
 // A chat attachment is read whole and then cut to the chat context limit; it
 // is not a windowed document read.
@@ -516,7 +521,7 @@ const extractChatAttachmentText = async (
     })
   ).map((extracted) => {
     const text = extracted?.trim();
-    return text ? text.slice(0, LIMITS.chatContextFileMaxChars) : null;
+    return text ? headOf(text, LIMITS.chatContextFileMaxChars) : null;
   });
 
 export const hydrateFilePart = async ({
@@ -587,9 +592,10 @@ export const hydrateFilePart = async ({
             fileName,
             // Cap like the DOCX branch: a text/csv/md attachment can be up to
             // the full upload size, and the model context budget is bounded.
-            content: decodeDeclared(bytes, {
-              contentType: storedMimeType,
-            }).text.slice(0, LIMITS.chatContextFileMaxChars),
+            content: headOf(
+              decodeDeclared(bytes, { contentType: storedMimeType }).text,
+              LIMITS.chatContextFileMaxChars,
+            ),
           }),
         ),
         type: "anonymizable",
@@ -604,8 +610,8 @@ export const hydrateFilePart = async ({
       const markdown = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            (await scannedDocxToMarkdown(stored)).slice(
-              0,
+            headOf(
+              await scannedDocxToMarkdown(stored),
               LIMITS.chatContextFileMaxChars,
             ),
           catch: (cause) =>

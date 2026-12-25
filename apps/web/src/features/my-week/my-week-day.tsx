@@ -5,21 +5,26 @@ import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { PencilIcon } from "@stll/ui/icons";
+import {
+  List,
+  ListGroup,
+  ListGroupDescription,
+  ListGroupHeader,
+  ListGroupHeading,
+  ListGroupTitle,
+} from "@stll/ui/list";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { plainDateEpoch } from "@/components/billing/format-plain-date";
 import { timeEntryActionLabel } from "@/components/billing/time-entry-copy.logic";
 import {
   TimeSuggestionRow,
   type TimeSuggestionRowActions,
 } from "@/components/billing/time-suggestion-row";
+import { EmptyPeriod } from "@/components/empty-period";
 import {
-  MY_WEEK_LONG_DAY,
-  MyWeekDayShell,
   MyWeekEntryList,
   TimeEntryRow,
 } from "@/features/my-week/my-week-day.pending";
-import { useFormatter } from "@/i18n/formatting-context";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import type { MyTimeEntriesPage } from "@/lib/workspaces/queries/my-time-entries";
 import type { MyTimeSuggestionRange } from "@/lib/workspaces/queries/my-time-suggestions";
@@ -37,8 +42,6 @@ type SuggestionActions = {
 };
 
 type MyWeekDayProps = SuggestionActions & {
-  date: string;
-  loggedMinutes: number;
   entries: MyTimeEntry[];
   /** False while some of the day's entries sit on week pages not yet loaded. */
   entriesComplete: boolean;
@@ -51,7 +54,6 @@ type MyWeekDayProps = SuggestionActions & {
   /** Per-entry notes from the last submission, by entry id. */
   notes: ReadonlyMap<string, string>;
   onEditEntry: (entry: MyTimeEntry) => void;
-  onCreate: () => void;
 };
 
 const isEditableDraft = (entry: MyTimeEntry) =>
@@ -73,15 +75,16 @@ const DaySuggestions = ({
   >) => {
   const t = useTranslations("billing.suggestions");
   return (
-    <section
-      aria-labelledby="my-week-suggestions-title"
-      className="flex flex-col gap-2 rounded-lg border border-dashed p-3"
-    >
-      <h2 className="text-sm font-medium" id="my-week-suggestions-title">
-        {t("title")}
-      </h2>
-      <p className="text-muted-foreground text-xs">{t("privacyNote")}</p>
-      <ul className="flex flex-col gap-2">
+    <ListGroup aria-labelledby="my-week-suggestions-title">
+      <ListGroupHeader>
+        <ListGroupHeading>
+          <ListGroupTitle id="my-week-suggestions-title">
+            {t("title")}
+          </ListGroupTitle>
+          <ListGroupDescription>{t("privacyNote")}</ListGroupDescription>
+        </ListGroupHeading>
+      </ListGroupHeader>
+      <List>
         {suggestions.flatMap(({ matter, items }) =>
           items.map((suggestion) => (
             <TimeSuggestionRow
@@ -96,8 +99,8 @@ const DaySuggestions = ({
             />
           )),
         )}
-      </ul>
-    </section>
+      </List>
+    </ListGroup>
   );
 };
 
@@ -184,8 +187,6 @@ const EntryRow = ({
 
 /** The opened day: what is waiting to be logged, then what already is. */
 export const MyWeekDay = ({
-  date,
-  loggedMinutes,
   entries,
   entriesComplete,
   suggestions,
@@ -195,19 +196,13 @@ export const MyWeekDay = ({
   logTimeRefusal,
   notes,
   onEditEntry,
-  onCreate,
   ...actions
 }: MyWeekDayProps) => {
   const t = useTranslations("timesheets.week");
-  const tCommon = useTranslations("common");
-  const format = useFormatter();
   const pending = canDecide && suggestions.length > 0;
 
   return (
-    <MyWeekDayShell
-      dateLabel={format.dateTime(plainDateEpoch(date), MY_WEEK_LONG_DAY)}
-      duration={formatMinutes(loggedMinutes)}
-    >
+    <>
       {pending && (
         <DaySuggestions
           busyFingerprints={busyFingerprints}
@@ -230,20 +225,10 @@ export const MyWeekDay = ({
         </MyWeekEntryList>
       )}
       {!pending && entriesComplete && (
-        <div className="text-muted-foreground flex flex-col items-center gap-3 rounded-lg border border-dashed py-8 text-center text-sm">
-          <p>{entries.length === 0 ? t("noActivity") : t("allLogged")}</p>
-          {entries.length === 0 && canDecide && (
-            <Button
-              disabled={logTimeRefusal !== null}
-              disabledReason={logTimeRefusal}
-              onClick={onCreate}
-              variant="outline"
-            >
-              {tCommon("logTime")}
-            </Button>
-          )}
-        </div>
+        <EmptyPeriod>
+          {entries.length === 0 ? t("noActivity") : t("allLogged")}
+        </EmptyPeriod>
       )}
-    </MyWeekDayShell>
+    </>
   );
 };

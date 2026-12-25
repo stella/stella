@@ -1,6 +1,10 @@
 import { useTranslations } from "use-intl";
 
-import type { LegislationExpressionEligibility } from "@stll/api-contract/legislation-expression";
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationExpressionEligibility,
+  LegislationWindowDispositionBasis,
+} from "@stll/api-contract/legislation-expression";
 import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { cn } from "@stll/ui/utils";
@@ -11,8 +15,7 @@ import {
   STATUTE_STATUS_LABEL_KEYS,
   type StatuteDisplayStatus,
 } from "@/features/statutes/statute-status";
-import { useFormatter } from "@/i18n/formatting-context";
-import { formatValidityRange } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const STATUS_TONE = {
   current: "success",
@@ -33,7 +36,9 @@ const STATUS_DOT_CLASS = {
 } as const satisfies Record<StatuteDisplayStatus, string | undefined>;
 
 type StatuteValidityIndicatorProps = {
-  expression: LegislationExpressionEligibility;
+  expression: LegislationExpressionEligibility & {
+    windowDispositionBasis: LegislationWindowDispositionBasis | null;
+  };
   status: string;
   validFrom: string | null;
   validTo: string | null;
@@ -84,14 +89,15 @@ export const StatuteValidityIndicator = ({
   validTo,
 }: StatuteValidityIndicatorProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   const displayStatus = resolveStatuteDisplayStatus({ status, validFrom });
   const ineligibleLabel = ineligibleExpressionLabelKey(expression);
-  const range = formatValidityRange({
-    format,
-    openEnded: t("statutes.openEnded"),
+  const range = validityRange({
     validFrom,
-    validTo,
+    end: legislationWindowEnd({
+      versionValidTo: validTo,
+      windowDispositionBasis: expression.windowDispositionBasis,
+    }),
   });
   const lifecycleLabel =
     displayStatus === null

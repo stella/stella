@@ -163,6 +163,10 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: the agent's own website notes, read through the store the chat tool and Settings share (apps/api/src/mcp/site-notes-tools.ts)",
   search_memory:
     "no dedicated endpoint: the assistant's search of saved memories within one chat's matters; Settings lists memories at /v1/memories (apps/api/src/mcp/memory-tools.ts)",
+  search_library:
+    "no dedicated endpoint: one search over every book of the organization, with where each hit is, or the book list; the library routes it shares its reads with are the `library.list` and `library.editions.search` capabilities (apps/api/src/mcp/library-tools.ts)",
+  read_library_section:
+    "no dedicated endpoint: a section's text in windows by section id alone; the page's own read is the `library.editions.sections.get` capability (apps/api/src/mcp/library-tools.ts)",
   remember:
     "no dedicated endpoint: the assistant saves a memory from one chat with the member's approval; Settings creates memories at /v1/memories (apps/api/src/mcp/memory-tools.ts)",
   save_site_notes:

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -75,7 +75,10 @@ import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
 import { planAssistantFinishPersistence } from "@/api/handlers/chat/persist-message";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
+import { applySendThreadSettingsOnTx } from "@/api/handlers/chat/send-thread-settings";
+import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
 import {
   chatRewriteKeepingOnTx,
@@ -104,8 +107,11 @@ import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import {
   expandThreadDataScopeOnTx,
-  replaceThreadDataScopeOnTx,
+  reviseThreadDataScopeOnTx,
+  type ThreadDataScopeRevision,
 } from "@/api/lib/chat/data-scope";
+import { joinChatRefContexts } from "@/api/lib/chat/ref-token";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import { lockedChatThreadContextModeOnTx } from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesAdded,
@@ -121,17 +127,19 @@ import {
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError, TelemetryError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { isThreadMemoryEnabled } from "@/api/lib/memory/memory-access";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { chatThreadSearchRepairMark } from "@/api/lib/search/projection-repair-queue";
 
 type InsertMessagesProps = {
   acceptedSendMode: ChatSendMode | null;
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
+  historyRewrite: HistoryRewrite | undefined;
   threadNames?: ChatThreadNamesWrite | undefined;
-  messages: PersistableChatMessage[];
+  persistencePlan: Extract<MessagePersistencePlan, { type: "insert" }>;
   pings: ChatRunPings;
   recordAuditEvent: AuditRecorder;
   database: SafeDbOrTx;
@@ -144,11 +152,6 @@ type InsertMessagesProps = {
 
 export type ChatDataScopeExpansion = {
   newWorkspaceIds: readonly SafeId<"workspace">[];
-};
-
-type ChatDataScopeReplacement = {
-  newDataWorkspaceIds: readonly SafeId<"workspace">[];
-  observedDataWorkspaceIds: readonly SafeId<"workspace">[];
 };
 
 /**
@@ -341,10 +344,10 @@ const applyThreadNamesOnTx = async ({
   await recordChatThreadNamesOnTx({ ...names, threadId, tx });
 };
 
-const applyChatDataScopeReplacementOnTx = async ({
+const applyChatDataScopeRevisionOnTx = async ({
   keepsMatters,
   recordAuditEvent,
-  replacement,
+  revision,
   threadId,
   tx,
   workspaceId,
@@ -355,26 +358,16 @@ const applyChatDataScopeReplacementOnTx = async ({
    */
   keepsMatters: boolean;
   recordAuditEvent: AuditRecorder;
-  replacement: ChatDataScopeReplacement | undefined;
+  revision: ThreadDataScopeRevision | undefined;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
-  if (replacement === undefined) {
+  if (revision === undefined) {
     return;
   }
-  if (keepsMatters) {
-    await expandThreadDataScopeOnTx({
-      newWorkspaceIds: replacement.newDataWorkspaceIds,
-      recordAuditEvent,
-      threadId,
-      threadWorkspaceId: workspaceId,
-      tx,
-    });
-    return;
-  }
-  await replaceThreadDataScopeOnTx({
-    ...replacement,
+  await reviseThreadDataScopeOnTx({
+    revision: keepsMatters ? { ...revision, leaving: [] } : revision,
     recordAuditEvent,
     threadId,
     threadWorkspaceId: workspaceId,
@@ -382,11 +375,84 @@ const applyChatDataScopeReplacementOnTx = async ({
   });
 };
 
+/** What a rewrite of the thread's history does before its message is written. */
+const applyHistoryRewriteOnTx = async ({
+  historyRewrite,
+  persistencePlan,
+  recordAuditEvent,
+  threadId,
+  threadNames,
+  tx,
+  workspaceId,
+}: {
+  historyRewrite: HistoryRewrite | undefined;
+  persistencePlan: MessagePersistencePlan;
+  recordAuditEvent: AuditRecorder;
+  threadId: SafeId<"chatThread">;
+  threadNames: ChatThreadNamesWrite | undefined;
+  tx: Transaction;
+  workspaceId: SafeId<"workspace"> | null;
+}): Promise<void> => {
+  await applyChatDataScopeRevisionOnTx({
+    keepsMatters: historyRewrite?.holdsCopies === true,
+    recordAuditEvent,
+    revision: historyRewrite?.dataScopeRevision,
+    threadId,
+    tx,
+    workspaceId,
+  });
+  await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
+  await historyRewrite?.removeMessages();
+  await reconcileChatCompactionChainOnTx({
+    deletedMessageIds:
+      historyRewrite === undefined ? [] : historyRewrite.removedMessageIds,
+    persistencePlan,
+    threadId,
+    tx,
+  });
+};
+
+/**
+ * Whether storing this plan marks the thread as anonymized. A turn accepted in
+ * anonymized send mode marks it even when it writes no message (a resend of an
+ * already-persisted user message): readers gate raw-content reuse on that mark,
+ * so it must not depend on which persistence plan the turn happened to take.
+ */
+const marksThreadAnonymized = ({
+  acceptedSendMode = null,
+  persistencePlan,
+}: Pick<PersistMessageProps, "acceptedSendMode" | "persistencePlan">) =>
+  shouldMarkThreadUsedAnonymization({
+    messages: persistencePlan.type === "none" ? [] : [persistencePlan.message],
+    sendMode: acceptedSendMode,
+  });
+
+type FenceMarkedContentOptions = Pick<
+  PersistMessageProps,
+  "acceptedSendMode" | "persistencePlan" | "threadId"
+> & { tx: Transaction };
+
+/**
+ * A write that marks the thread as anonymized waits for the provider calls that
+ * read its stored content. A transaction that locks the chat's row before the
+ * write calls this first of all (`assertContentFenceBeforeChatRow`).
+ */
+const fenceMarkedContentOnTx = async ({
+  threadId,
+  tx,
+  ...write
+}: FenceMarkedContentOptions): Promise<void> => {
+  if (marksThreadAnonymized(write)) {
+    await lockThreadStoredContentTransitionOnTx(tx, threadId);
+  }
+};
+
 const insertMessages = async ({
   acceptedSendMode,
   dataScopeExpansion,
+  historyRewrite,
   threadNames,
-  messages,
+  persistencePlan,
   pings,
   recordAuditEvent,
   database,
@@ -396,19 +462,11 @@ const insertMessages = async ({
   userId,
   workspaceId,
 }: InsertMessagesProps) => {
-  if (messages.length === 0) {
-    return Result.ok(NO_TURN_WRITES);
-  }
-
-  const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
-    messages,
-    sendMode: acceptedSendMode,
-  });
+  const { message } = persistencePlan;
+  const write = { acceptedSendMode, persistencePlan };
 
   return await withScopedResultTx(database, async (tx) => {
-    if (marksUsedAnonymization) {
-      await lockThreadStoredContentTransitionOnTx(tx, threadId);
-    }
+    await fenceMarkedContentOnTx({ ...write, threadId, tx });
     if (
       !(await reserveChatTurnAcceptanceOnTx({
         acceptance: turnAcceptance,
@@ -430,37 +488,45 @@ const insertMessages = async ({
       tx,
       workspaceId,
     });
-    await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
+    await applyHistoryRewriteOnTx({
+      historyRewrite,
+      persistencePlan,
+      recordAuditEvent,
+      threadId,
+      threadNames,
+      tx,
+      workspaceId,
+    });
     const memoryEnabled = await isThreadMemoryEnabled({ tx, threadId, userId });
-    await tx.insert(chatMessages).values(
-      messages.map((persistedMessage) => ({
-        id: persistedMessage.id,
+    await tx.insert(chatMessages).values([
+      {
+        id: message.id,
         threadId,
         workspaceId,
         userId,
-        role: persistedMessage.role,
-        content: chatMessageContentFromMessage(persistedMessage),
-        memoryExtractionEligible: memoryEnabled,
-      })),
-    );
+        role: message.role,
+        content: chatMessageContentFromMessage(message),
+        memoryExtractionEligible:
+          memoryEnabled &&
+          persistencePlan.copyOf?.memoryExtractionEligible !== false,
+      },
+    ]);
     await tx
+      .with(chatThreadSearchRepairMark(tx, threadId))
       .update(chatThreads)
       .set({
         updatedAt: new Date(),
-        ...(marksUsedAnonymization ? { usedAnonymization: true } : {}),
+        ...(marksThreadAnonymized(write) ? { usedAnonymization: true } : {}),
       })
       .where(eq(chatThreads.id, threadId));
 
-    await recordAuditEvent(
-      tx,
-      messages.map((persistedMessage) => ({
-        action: AUDIT_ACTION.CREATE,
-        resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-        resourceId: persistedMessage.id,
-        workspaceId,
-        metadata: { threadId, role: persistedMessage.role },
-      })),
-    );
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+      resourceId: message.id,
+      workspaceId,
+      metadata: { threadId, role: message.role },
+    });
     return await applyChatTurnWritesOnTx({
       acceptance: turnAcceptance,
       pings,
@@ -469,6 +535,14 @@ const insertMessages = async ({
     });
   });
 };
+
+/**
+ * Brings the search documents of these chats up to their committed messages
+ * and titles, and settles the marks. What it answers is telemetry only.
+ */
+export type FlushChatSearchRepairs = (
+  threadIds: readonly SafeId<"chatThread">[],
+) => Promise<unknown>;
 
 export type PersistMessageProps = {
   acceptedSendMode?: ChatSendMode | null;
@@ -484,7 +558,7 @@ export type PersistMessageProps = {
   workspaceId: SafeId<"workspace"> | null;
   persistencePlan: MessagePersistencePlan;
   /** Refreshes the thread's search document once its messages changed. */
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
 };
 
 export const persistMessage = async (props: PersistMessageProps) => {
@@ -496,21 +570,23 @@ export const persistMessage = async (props: PersistMessageProps) => {
         pings,
       }),
   );
-  // Refresh the thread's global-search document whenever its messages
-  // actually changed. Fire-and-forget: indexing must never block or
-  // fail a chat turn.
+  // Acceleration only: a changed message committed its thread's search mark,
+  // and the standing drain repairs whatever a lost flush leaves behind.
   if (Result.isOk(result) && props.persistencePlan.type !== "none") {
-    detached(
-      async () =>
-        props
-          .indexThread(props.threadId)
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("persistMessage.props_indexThread"),
+    afterCommit(() => {
+      // recovered-by: search.repairProjections
+      detached(
+        async () =>
+          props
+            .flushSearchRepairs([props.threadId])
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("persistMessage.props_flushSearchRepairs"),
+              ),
             ),
-          ),
-      "chat-message-persistence.index-thread",
-    );
+        "chat-message-persistence.flush-search-repairs",
+      );
+    });
   }
   return result;
 };
@@ -524,10 +600,8 @@ type TerminalAssistantMessageProps = {
 
 /**
  * The one message a terminal turn writes. A continuation writes it over the
- * owning assistant row, so it keeps what the run did not reproduce: the owning
- * parts when the run produced none, and the owning metadata beneath the run's.
- * Restoration pairs accumulate because the owning text still needs the earlier
- * ones; token usage sums because the row now spans both runs.
+ * owning assistant row, so it keeps what the run did not reproduce
+ * (`continueAnswer`).
  */
 const toTerminalAssistantMessage = ({
   outcome,
@@ -547,22 +621,12 @@ const toTerminalAssistantMessage = ({
   ) {
     panic("A continuation must persist under its owning message id");
   }
-  // A run that failed before its first chunk produced no parts; the owning
-  // message keeps the ones it already had.
-  const runProducedParts =
-    responseMessage !== undefined && responseMessage.parts.length > 0;
-  const owningParts =
-    owningAssistantMessage === undefined ? [] : owningAssistantMessage.parts;
   const message = toPersistableChatMessage({
     id:
       responseMessage?.id ??
       owningAssistantMessage?.id ??
       createSafeId<"chatMessage">(),
-    metadata: mergeContinuationMetadata({
-      owning: owningAssistantMessage?.metadata,
-      run: responseMessage?.metadata,
-    }),
-    parts: runProducedParts ? responseMessage.parts : owningParts,
+    ...continueAnswer({ owning: owningAssistantMessage, run: responseMessage }),
     role: responseMessage?.role ?? "assistant",
     ...(owningAssistantMessage?.createdAt !== undefined
       ? { createdAt: owningAssistantMessage.createdAt }
@@ -707,6 +771,60 @@ const mergeContinuationMetadata = ({
 };
 
 /**
+ * What an answer stores once a run went on with it: the owning parts when the
+ * run produced none, and the owning metadata beneath the run's. Restoration
+ * pairs accumulate because the owning text still needs the earlier ones, token
+ * usage sums because the row now spans both runs, and the matters both runs
+ * read join. How to read the stored refs always comes with the stored parts.
+ */
+const continueAnswer = ({
+  owning,
+  run,
+}: {
+  /** The answer as stored before the run; absent when the run starts one. */
+  owning: PersistableChatMessage | undefined;
+  run: PersistableChatMessage | undefined;
+}): Pick<PersistableChatMessage, "parts"> & {
+  metadata: ChatMessageMetadata;
+} => {
+  const keepsOwningParts =
+    owning !== undefined && (run === undefined || run.parts.length === 0);
+  const {
+    refContext: _oneRunsContext,
+    refEncoding: mergedEncoding,
+    ...metadata
+  } = mergeContinuationMetadata({
+    owning: owning?.metadata,
+    run: run?.metadata,
+  });
+  const refContext = joinChatRefContexts(
+    keepsOwningParts
+      ? {
+          ofParts: owning.metadata?.refContext,
+          other: run?.metadata?.refContext,
+        }
+      : {
+          ofParts: run?.metadata?.refContext,
+          other: owning?.metadata?.refContext,
+        },
+  );
+  const refEncoding = keepsOwningParts
+    ? owning.metadata?.refEncoding
+    : mergedEncoding;
+  // A turn that ends before any run wrote, with nothing stored, ends on an
+  // empty answer.
+  const runParts = run === undefined ? [] : run.parts;
+  return {
+    metadata: {
+      ...metadata,
+      ...(refContext === undefined ? {} : { refContext }),
+      ...(refEncoding === undefined ? {} : { refEncoding }),
+    },
+    parts: keepsOwningParts ? owning.parts : runParts,
+  };
+};
+
+/**
  * Persist the assistant message and settle its durable execution owner in the
  * same transaction. The stream boundary resolves refs and computes accessible
  * data scope before calling this function; this boundary owns only durable
@@ -726,7 +844,7 @@ export const finalizeAssistantTurn = async ({
   threadId,
   userId,
   workspaceId,
-  indexThread,
+  flushSearchRepairs,
 }: {
   acceptedSendMode: ChatSendMode | null;
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
@@ -742,7 +860,7 @@ export const finalizeAssistantTurn = async ({
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
 }) => {
   const persistResult = await settleHonouringStop(async (stopped) => {
     // The run streamed: it may have started any approved call.
@@ -782,7 +900,7 @@ export const finalizeAssistantTurn = async ({
       },
       userId,
       workspaceId,
-      indexThread,
+      flushSearchRepairs,
     });
     if (Result.isError(persisted)) {
       return Result.err(persisted.error);
@@ -856,7 +974,7 @@ const reportStoredTurnDefects = ({
 
 type StoreTerminalAssistantTurnProps = {
   execution: ChatTurnExecution;
-  indexThread: PersistMessageProps["indexThread"];
+  flushSearchRepairs: PersistMessageProps["flushSearchRepairs"];
   failure?:
     | {
         code: ChatTurnFailureCode;
@@ -881,7 +999,7 @@ type StoreTerminalAssistantTurnProps = {
 
 const storeTerminalAssistantTurn = async ({
   execution,
-  indexThread,
+  flushSearchRepairs,
   failure,
   outcome,
   owningAssistantMessage,
@@ -901,7 +1019,7 @@ const storeTerminalAssistantTurn = async ({
       unstarted,
     });
     return await persistMessage({
-      indexThread,
+      flushSearchRepairs,
       persistencePlan:
         owningAssistantMessage === undefined
           ? { type: "insert", message: settlement.message }
@@ -979,7 +1097,7 @@ type HandedOverChatTurn =
  */
 export const persistHandedOverChatTurn = async ({
   execution,
-  indexThread,
+  flushSearchRepairs,
   owningAssistantMessage,
   recordAuditEvent,
   responseMessage,
@@ -1008,7 +1126,7 @@ export const persistHandedOverChatTurn = async ({
         unstarted: NO_UNSTARTED_APPROVALS,
       });
       const ended = await persistMessage({
-        indexThread,
+        flushSearchRepairs,
         persistencePlan: planOf(settlement.message),
         recordAuditEvent,
         safeDb,
@@ -1034,7 +1152,7 @@ export const persistHandedOverChatTurn = async ({
       responseMessage,
     });
     const released = await persistMessage({
-      indexThread,
+      flushSearchRepairs,
       persistencePlan: planOf(answer),
       recordAuditEvent,
       safeDb,
@@ -1078,17 +1196,15 @@ const handedOverAssistantMessage = ({
   }
   // The outcome an owning message carries is how its earlier part ended (a
   // stop to ask the member); the released answer has none until it ends.
-  const { turnOutcome: _turnOutcome, ...metadata } = mergeContinuationMetadata({
-    owning: owningAssistantMessage?.metadata,
-    run: responseMessage.metadata,
+  const { metadata: merged, parts } = continueAnswer({
+    owning: owningAssistantMessage,
+    run: responseMessage,
   });
+  const { turnOutcome: _turnOutcome, ...metadata } = merged;
   return toPersistableChatMessage({
     id: responseMessage.id,
     metadata,
-    parts:
-      responseMessage.parts.length > 0 || owningAssistantMessage === undefined
-        ? responseMessage.parts
-        : owningAssistantMessage.parts,
+    parts,
     role: "assistant",
     ...(owningAssistantMessage?.createdAt !== undefined
       ? { createdAt: owningAssistantMessage.createdAt }
@@ -1106,7 +1222,7 @@ export const persistFailedChatTurn = async ({
   code,
   error = "unknown",
   execution,
-  indexThread,
+  flushSearchRepairs,
   recordAuditEvent,
   retryable,
   owningAssistantMessage,
@@ -1120,7 +1236,7 @@ export const persistFailedChatTurn = async ({
   /** What the turn tells the member; a failure nothing explained is unknown. */
   error?: AIErrorKind | undefined;
   execution: ChatTurnExecution;
-  indexThread: PersistMessageProps["indexThread"];
+  flushSearchRepairs: PersistMessageProps["flushSearchRepairs"];
   recordAuditEvent: AuditRecorder;
   retryable: boolean;
   owningAssistantMessage?: PersistableChatMessage | undefined;
@@ -1134,7 +1250,7 @@ export const persistFailedChatTurn = async ({
   return await persistTerminalAssistantTurn({
     execution,
     failure: { code, retryable },
-    indexThread,
+    flushSearchRepairs,
     outcome,
     owningAssistantMessage,
     recordAuditEvent,
@@ -1149,7 +1265,7 @@ export const persistFailedChatTurn = async ({
 /** Persist a pre-stream client disconnect as a reloadable terminal turn. */
 export const persistInterruptedChatTurn = async ({
   execution,
-  indexThread,
+  flushSearchRepairs,
   owningAssistantMessage,
   recordAuditEvent,
   safeDb,
@@ -1160,7 +1276,7 @@ export const persistInterruptedChatTurn = async ({
 }: Omit<PersistTerminalAssistantTurnProps, "failure" | "outcome">) =>
   await persistTerminalAssistantTurn({
     execution,
-    indexThread,
+    flushSearchRepairs,
     outcome: { type: "interrupted", reason: "client-disconnected" },
     owningAssistantMessage,
     recordAuditEvent,
@@ -1179,7 +1295,7 @@ export const persistStoppedChatTurn = async (
 
 /** What a rewrite does to the thread's history beside the message it stores. */
 type HistoryRewrite = {
-  dataScopeReplacement: ChatDataScopeReplacement | undefined;
+  dataScopeRevision: ThreadDataScopeRevision | undefined;
   /** Whether the thread holds kept messages once this rewrite is stored. */
   holdsCopies: boolean;
   /** Keeps what has to be kept, then removes the messages. */
@@ -1210,12 +1326,14 @@ const runPersistMessage = async ({
   pings: ChatRunPings;
   historyRewrite?: HistoryRewrite | undefined;
 }) => {
+  const write = { acceptedSendMode, persistencePlan };
   if (persistencePlan.type === "insert") {
     return await insertMessages({
       acceptedSendMode,
       dataScopeExpansion,
+      historyRewrite,
       threadNames,
-      messages: [persistencePlan.message],
+      persistencePlan,
       pings,
       recordAuditEvent,
       database,
@@ -1228,14 +1346,8 @@ const runPersistMessage = async ({
   }
 
   if (persistencePlan.type === "update") {
-    const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
-      messages: [persistencePlan.message],
-      sendMode: acceptedSendMode,
-    });
     return await withScopedResultTx(database, async (tx) => {
-      if (marksUsedAnonymization) {
-        await lockThreadStoredContentTransitionOnTx(tx, threadId);
-      }
+      await fenceMarkedContentOnTx({ ...write, threadId, tx });
       if (
         !(await reserveChatTurnAcceptanceOnTx({
           acceptance: turnAcceptance,
@@ -1257,27 +1369,18 @@ const runPersistMessage = async ({
         tx,
         workspaceId,
       });
-      await applyChatDataScopeReplacementOnTx({
-        keepsMatters: historyRewrite?.holdsCopies === true,
+      await applyHistoryRewriteOnTx({
+        historyRewrite,
+        persistencePlan,
         recordAuditEvent,
-        replacement: historyRewrite?.dataScopeReplacement,
         threadId,
+        threadNames,
         tx,
         workspaceId,
       });
-      await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
-      await historyRewrite?.removeMessages();
-
-      await reconcileChatCompactionChainOnTx({
-        deletedMessageIds:
-          historyRewrite === undefined ? [] : historyRewrite.removedMessageIds,
-        persistencePlan,
-        threadId,
-        tx,
-      });
 
       const updatedMessageId = persistencePlan.messageId;
-      await tx
+      const storedMessages = await tx
         .update(chatMessages)
         .set({
           role: persistencePlan.message.role,
@@ -1286,15 +1389,32 @@ const runPersistMessage = async ({
             memoryExtractionEligible: false,
           }),
         })
-        .where(eq(chatMessages.id, updatedMessageId));
-      await tx
+        .where(eq(chatMessages.id, updatedMessageId))
+        .returning({ id: chatMessages.id });
+      const storedThreads = await tx
+        .with(chatThreadSearchRepairMark(tx, threadId))
         .update(chatThreads)
         .set({
           updatedAt: new Date(),
-          ...(marksUsedAnonymization ? { usedAnonymization: true } : {}),
+          ...(marksThreadAnonymized(write) ? { usedAnonymization: true } : {}),
         })
-        .where(eq(chatThreads.id, threadId));
+        .where(eq(chatThreads.id, threadId))
+        .returning({ id: chatThreads.id });
 
+      // A thread deleted while its turn ran took the turn with it, and the
+      // settlement refuses that turn.
+      const turnWrites = await applyChatTurnWritesOnTx({
+        acceptance: turnAcceptance,
+        pings,
+        settlement: turnSettlement,
+        tx,
+      });
+      if (Result.isError(turnWrites)) {
+        return turnWrites;
+      }
+      if (storedMessages.length === 0 || storedThreads.length === 0) {
+        return panic("A held chat thread lost the message its turn updates");
+      }
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
@@ -1302,36 +1422,21 @@ const runPersistMessage = async ({
         workspaceId,
         metadata: { threadId, role: persistencePlan.message.role },
       });
-      return await applyChatTurnWritesOnTx({
-        acceptance: turnAcceptance,
-        pings,
-        settlement: turnSettlement,
-        tx,
-      });
+      return turnWrites;
     });
   }
 
   persistencePlan satisfies { type: "none" };
 
-  // A turn accepted in anonymized send mode marks the thread even when it
-  // writes no message (a resend of an already-persisted user message):
-  // readers gate raw-content reuse on that mark, so it must not depend on
-  // which persistence plan the turn happened to take.
-  const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
-    messages: [],
-    sendMode: acceptedSendMode,
-  });
   if (
     turnAcceptance === undefined &&
     turnSettlement === undefined &&
-    !marksUsedAnonymization
+    !marksThreadAnonymized(write)
   ) {
     return Result.ok(NO_TURN_WRITES);
   }
   return await withScopedResultTx(database, async (tx) => {
-    if (marksUsedAnonymization) {
-      await lockThreadStoredContentTransitionOnTx(tx, threadId);
-    }
+    await fenceMarkedContentOnTx({ ...write, threadId, tx });
     if (
       !(await reserveChatTurnAcceptanceOnTx({
         acceptance: turnAcceptance,
@@ -1353,7 +1458,7 @@ const runPersistMessage = async ({
       tx,
       workspaceId,
     });
-    if (marksUsedAnonymization) {
+    if (marksThreadAnonymized(write)) {
       // audit: skip — thread-level turn bookkeeping. The sibling plans
       // leave the same chat_threads mark unaudited and audit the message
       // rows they write; this plan writes no message row.
@@ -1375,7 +1480,7 @@ const runPersistMessage = async ({
  * A write that settles no turn meets no settlement refusal: only
  * `applyChatTurnWritesOnTx` given a settlement answers with one.
  */
-export const withoutSettlementRefusal = <E>(
+const withoutSettlementRefusal = <E>(
   error: E | ChatTurnStopRequestedError | ChatTurnNotOwnedError,
 ) =>
   ChatTurnStopRequestedError.is(error) || ChatTurnNotOwnedError.is(error)
@@ -1392,6 +1497,8 @@ type PersistClaimedReplayMessageProps = Omit<
   persistencePlan: Extract<MessagePersistencePlan, { type: "update" }>;
   /** The interrupts the stored message answers (`validateMessage`). */
   answeredInterrupts: AnsweredInterrupts;
+  /** The thread settings the answer carries, stored once it is claimed. */
+  threadSettings: SendThreadSettings;
 };
 
 /**
@@ -1452,8 +1559,9 @@ type PersistAcceptedMessageWithClaimProps = Omit<
 > & {
   /** What a rewrite removes: every message after the one it replaces. */
   deleteMessageIds?: SafeId<"chatMessage">[];
-  /** What a rewrite's history draws on, read before the thread lock. */
-  dataScopeReplacement?: ChatDataScopeReplacement | undefined;
+  /** What a rewrite changes in the thread's matters, by the history it was
+   *  planned on. */
+  dataScopeRevision?: ThreadDataScopeRevision | undefined;
   /** Where the message goes in the thread; read for a member's own turn. */
   placement: ChatMemberMessagePlacementOf;
   /** The history the message's plan read: its persistence plan, deletions,
@@ -1467,6 +1575,8 @@ type PersistAcceptedMessageWithClaimProps = Omit<
   turnAcceptance: ChatTurnAcceptance;
   /** The member's command under their client's id, receipted on acceptance. */
   command?: ChatCommand | undefined;
+  /** The thread settings the message carries, stored once it is accepted. */
+  threadSettings: SendThreadSettings;
 };
 
 /** The claimed execution of an accepted message, with what accepting it
@@ -1478,7 +1588,10 @@ type AcceptedMessageClaim = ChatTurnWrites & {
 /** How accepting a message ended under the thread lock. */
 type AcceptedMessageClaimOutcome = Result<
   AcceptedMessageClaim,
-  HandlerError<409> | ChatCommandReplayedError | SafeDbError
+  | HandlerError<404 | 409>
+  | ChatCommandReplayedError
+  | ServerStartedTurnPlaceChangedError
+  | SafeDbError
 >;
 
 const CHAT_TURN_REFUSAL_MESSAGE = {
@@ -1516,6 +1629,14 @@ const MEMBER_MESSAGE_REFUSAL = {
   { code: string; message: string }
 >;
 
+/**
+ * Lock-time acceptance found that the thread moved to a different run target
+ * since a server-started turn was prepared.
+ */
+export class ServerStartedTurnPlaceChangedError extends TaggedError(
+  "ServerStartedTurnPlaceChangedError",
+)<{ readonly message: string }> {}
+
 /** What a server-started turn names is no longer the server's to send. */
 const serverStartedTurnNotDue = (): HandlerError<409> =>
   new HandlerError({
@@ -1523,6 +1644,71 @@ const serverStartedTurnNotDue = (): HandlerError<409> =>
     code: CHAT_QUEUE_ERROR_CODE.notDue,
     message: "The turn the server would start is no longer due",
   });
+
+type ServerStartedTurnPlaceCheck = "same-place" | "moved" | "thread-gone";
+
+/**
+ * A server-started turn that took its place from the thread must still match
+ * where the thread runs under the lock: if the member moved it since
+ * preparation, leave the message queued and let the drain try again.
+ */
+const checkServerStartedTurnPlaceOnTx = async ({
+  source,
+  threadId,
+  tx,
+}: {
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<ServerStartedTurnPlaceCheck> => {
+  if (source.type === "member") {
+    return "same-place";
+  }
+  const lockedThread = await tx.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+  });
+  if (lockedThread === undefined) {
+    return "thread-gone";
+  }
+  return source.placement.matchesThread(chatRunTargetOf(lockedThread))
+    ? "same-place"
+    : "moved";
+};
+
+const requireServerStartedTurnPlaceOnTx = async ({
+  source,
+  threadId,
+  tx,
+}: {
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<
+  Result<void, HandlerError<404> | ServerStartedTurnPlaceChangedError>
+> => {
+  const placeCheck = await checkServerStartedTurnPlaceOnTx({
+    source,
+    threadId,
+    tx,
+  });
+  switch (placeCheck) {
+    case "same-place":
+      return Result.ok();
+    case "thread-gone":
+      return Result.err(chatThreadNotFound());
+    case "moved":
+      return Result.err(
+        new ServerStartedTurnPlaceChangedError({
+          message:
+            "The chat moved to a different place before the turn was accepted",
+        }),
+      );
+    default:
+      placeCheck satisfies never;
+      return panic("Unhandled server-started turn place check");
+  }
+};
 
 /**
  * A member's own turn releases the thread's held queue: it is the member's
@@ -1536,11 +1722,13 @@ const takeTurnSourceOnTx = async ({
   source,
   threadId,
   tx,
+  userMessageId,
 }: {
   placement: ChatMemberMessagePlacement;
   source: ChatTurnSource;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
+  userMessageId: SafeId<"chatMessage">;
 }): Promise<
   "taken" | "not-due" | Exclude<MemberMessageAdmission, "admitted">
 > => {
@@ -1550,7 +1738,11 @@ const takeTurnSourceOnTx = async ({
         await releaseChatQueueOnTx({ threadId, tx });
         return "taken";
       }
-      const admission = await admitMemberMessageOnTx({ threadId, tx });
+      const admission = await admitMemberMessageOnTx({
+        messageId: userMessageId,
+        threadId,
+        tx,
+      });
       return admission === "admitted" ? "taken" : admission;
     }
     case "queue":
@@ -1572,32 +1764,89 @@ const takeTurnSourceOnTx = async ({
   }
 };
 
+const claimTurnSourceOnTx = async ({
+  command,
+  placement,
+  source,
+  threadId,
+  tx,
+  userMessageId,
+}: {
+  command: ChatCommand | undefined;
+  placement: ChatMemberMessagePlacement;
+  source: ChatTurnSource;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userMessageId: SafeId<"chatMessage">;
+}): Promise<Result<void, HandlerError<409> | ChatCommandReplayedError>> => {
+  const taken = await takeTurnSourceOnTx({
+    placement,
+    source,
+    threadId,
+    tx,
+    userMessageId,
+  });
+  if (taken !== "taken" && command !== undefined) {
+    const replayed = await chatCommandReceiptOutcomeOnTx({
+      command,
+      threadId,
+      tx,
+    });
+    if (replayed !== undefined) {
+      return Result.err(replayed);
+    }
+  }
+  switch (taken) {
+    case "taken":
+      return Result.ok();
+    case "not-due":
+      return Result.err(serverStartedTurnNotDue());
+    case "turn-awaiting-member":
+    case "queued-ahead":
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          ...MEMBER_MESSAGE_REFUSAL[taken],
+        }),
+      );
+    default:
+      taken satisfies never;
+      return panic("Unhandled turn source");
+  }
+};
+
 /**
- * Persist a new user message, create its durable turn, and claim execution
- * before releasing the thread lock. No other sender can observe and supersede
+ * Persist the message a turn starts from (a user message, or an assistant
+ * message whose question was answered again), create its durable turn, and
+ * claim execution before releasing the thread lock. No other sender can observe and supersede
  * an accepted-but-unclaimed turn between these operations, and the history
  * the message was planned on is the thread's history when the lock is taken.
  */
 export const persistAcceptedMessageWithClaim = async ({
   command,
-  dataScopeReplacement,
+  dataScopeRevision,
   deleteMessageIds = [],
   placement,
   plannedContextMode,
   plannedOnHistory,
   refuseTurn = refuseChatTurn,
   safeDb,
+  threadSettings,
   turnAcceptance,
   ...persistenceProps
 }: PersistAcceptedMessageWithClaimProps): Promise<
   Result<
     AcceptedMessageClaim,
-    HandlerError | ChatCommandReplayedError | SafeDbError
+    | HandlerError
+    | ChatCommandReplayedError
+    | ServerStartedTurnPlaceChangedError
+    | SafeDbError
   >
 > => {
   const result = await withChatRunPings(
     async (pings) =>
       await safeDb(async (tx): Promise<AcceptedMessageClaimOutcome> => {
+        await fenceMarkedContentOnTx({ ...persistenceProps, tx });
         // A retry that lost the race to its own first attempt is refused
         // below (the thread changed, or its turn runs); the first attempt's
         // receipt, committed before the thread lock was released, says so.
@@ -1658,6 +1907,9 @@ export const persistAcceptedMessageWithClaim = async ({
           threadId: turnAcceptance.threadId,
           tx,
         });
+        if (reservation === "thread-gone") {
+          return Result.err(chatThreadNotFound());
+        }
         if (reservation !== "reserved") {
           return Result.err((await receipted()) ?? refuseTurn(reservation));
         }
@@ -1673,37 +1925,37 @@ export const persistAcceptedMessageWithClaim = async ({
             (await receipted()) ?? refuseTurn("history-changed"),
           );
         }
-        const taken = await takeTurnSourceOnTx({
-          placement: placement.type,
+        const place = await requireServerStartedTurnPlaceOnTx({
           source: turnAcceptance.source,
           threadId: turnAcceptance.threadId,
           tx,
         });
-        if (taken !== "taken") {
-          const replayed = await receipted();
-          if (replayed !== undefined) {
-            return Result.err(replayed);
-          }
+        if (Result.isError(place)) {
+          return place;
         }
-        switch (taken) {
-          case "taken":
-            break;
-          case "not-due":
-            return Result.err(serverStartedTurnNotDue());
-          case "turn-awaiting-member":
-          case "queued-ahead":
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                ...MEMBER_MESSAGE_REFUSAL[taken],
-              }),
-            );
-          default:
-            taken satisfies never;
-            return panic("Unhandled turn source");
+        const taken = await claimTurnSourceOnTx({
+          command,
+          placement: placement.type,
+          source: turnAcceptance.source,
+          threadId: turnAcceptance.threadId,
+          tx,
+          userMessageId: turnAcceptance.userMessageId,
+        });
+        if (Result.isError(taken)) {
+          return taken;
         }
         const { recordAuditEvent, threadId, userId, workspaceId } =
           persistenceProps;
+        // Before the message is stored: a send adopts only a thread that holds
+        // none, and the message's own matters extend the adopted data scope.
+        await applySendThreadSettingsOnTx({
+          recordAuditEvent,
+          settings: threadSettings,
+          threadId,
+          tx,
+          userId,
+          workspaceId,
+        });
         const persistenceResult = await runPersistMessage({
           ...persistenceProps,
           pings,
@@ -1712,7 +1964,7 @@ export const persistAcceptedMessageWithClaim = async ({
             rewrite === undefined
               ? undefined
               : {
-                  dataScopeReplacement,
+                  dataScopeRevision,
                   holdsCopies:
                     rewrite.keeping.type !== "nothing" ||
                     rewrite.keeping.holdsCopies,
@@ -1782,7 +2034,7 @@ export const persistAcceptedMessageWithClaim = async ({
           userId: turnAcceptance.userId,
           workspaceId: turnAcceptance.workspaceId,
         });
-        if (execution === null) {
+        if (execution === null || execution === "thread-gone") {
           panic("Newly accepted chat turn lost execution ownership");
         }
         if (command !== undefined) {
@@ -1808,20 +2060,78 @@ export const persistAcceptedMessageWithClaim = async ({
   if (Result.isError(result.value)) {
     return Result.err(result.value.error);
   }
-  detached(
-    async () =>
-      persistenceProps
-        .indexThread(persistenceProps.threadId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "persistAcceptedMessageWithClaim.persistenceProps_indexThread",
+  afterCommit(() => {
+    // recovered-by: search.repairProjections
+    detached(
+      async () =>
+        persistenceProps
+          .flushSearchRepairs([persistenceProps.threadId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "persistAcceptedMessageWithClaim.persistenceProps_flushSearchRepairs",
+              ),
             ),
           ),
-        ),
-    "chat-message-persistence.index-thread",
-  );
+      "chat-message-persistence.flush-search-repairs",
+    );
+  });
   return Result.ok(result.value.value);
+};
+
+type ClaimStoredMessageTurnProps = Omit<
+  PersistMessageProps,
+  "persistencePlan" | "turnAcceptance" | "turnSettlement"
+> & {
+  claim: ChatTurnExecutionClaim;
+  persistencePlan: Extract<MessagePersistencePlan, { type: "none" }>;
+  /** The thread settings the request carries, stored once it is claimed. */
+  threadSettings: SendThreadSettings;
+};
+
+/** Claim the turn of a message the thread already stores; null when the turn
+ *  is not the request's to run, a refusal when the thread was deleted. */
+export const claimStoredMessageTurn = async ({
+  claim,
+  safeDb,
+  threadSettings,
+  ...persistenceProps
+}: ClaimStoredMessageTurnProps): Promise<
+  Result<ChatTurnExecution | null, HandlerError | SafeDbError>
+> => {
+  const { recordAuditEvent, threadId, userId, workspaceId } = persistenceProps;
+  const claimed = await withClaimedChatTurnExecution({
+    beforeClaim: async (tx) =>
+      await fenceMarkedContentOnTx({ ...persistenceProps, tx }),
+    claim,
+    mutate: async ({ pings, tx }) => {
+      const persisted = await runPersistMessage({
+        ...persistenceProps,
+        pings,
+        database: { tx },
+      });
+      if (Result.isError(persisted)) {
+        return Result.err(withoutSettlementRefusal(persisted.error));
+      }
+      await applySendThreadSettingsOnTx({
+        recordAuditEvent,
+        settings: threadSettings,
+        threadId,
+        tx,
+        userId,
+        workspaceId,
+      });
+      return Result.ok();
+    },
+    safeDb,
+  });
+  if (Result.isError(claimed)) {
+    return Result.err(claimed.error);
+  }
+  if (claimed.value === "thread-gone") {
+    return Result.err(chatThreadNotFound());
+  }
+  return Result.ok(claimed.value?.execution ?? null);
 };
 
 /**
@@ -1834,11 +2144,14 @@ export const persistClaimedReplayMessage = async ({
   command,
   answeredInterrupts,
   safeDb,
+  threadSettings,
   ...persistenceProps
 }: PersistClaimedReplayMessageProps): Promise<
   Result<ClaimedReplay, HandlerError | ChatCommandReplayedError | SafeDbError>
 > => {
   const result = await withClaimedChatTurnExecution({
+    beforeClaim: async (tx) =>
+      await fenceMarkedContentOnTx({ ...persistenceProps, tx }),
     claim,
     safeDb,
     mutate: async ({ execution, pings, tx }) => {
@@ -1850,6 +2163,14 @@ export const persistClaimedReplayMessage = async ({
       if (Result.isError(persistenceResult)) {
         return Result.err(withoutSettlementRefusal(persistenceResult.error));
       }
+      await applySendThreadSettingsOnTx({
+        recordAuditEvent: persistenceProps.recordAuditEvent,
+        settings: threadSettings,
+        threadId: persistenceProps.threadId,
+        tx,
+        userId: persistenceProps.userId,
+        workspaceId: persistenceProps.workspaceId,
+      });
       if (command !== undefined) {
         await insertChatCommandReceiptOnTx({
           command,
@@ -1865,6 +2186,9 @@ export const persistClaimedReplayMessage = async ({
   });
   if (Result.isError(result)) {
     return Result.err(result.error);
+  }
+  if (result.value === "thread-gone") {
+    return Result.err(chatThreadNotFound());
   }
   if (result.value === null) {
     // The turn no longer waits: when this answer's own first attempt took
@@ -1884,19 +2208,22 @@ export const persistClaimedReplayMessage = async ({
       ? Result.ok(NOT_CLAIMED)
       : Result.err(receipted.value);
   }
-  detached(
-    async () =>
-      persistenceProps
-        .indexThread(persistenceProps.threadId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "persistClaimedReplayMessage.persistenceProps_indexThread",
+  afterCommit(() => {
+    // recovered-by: search.repairProjections
+    detached(
+      async () =>
+        persistenceProps
+          .flushSearchRepairs([persistenceProps.threadId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "persistClaimedReplayMessage.persistenceProps_flushSearchRepairs",
+              ),
             ),
           ),
-        ),
-    "chat-message-persistence.index-thread",
-  );
+      "chat-message-persistence.flush-search-repairs",
+    );
+  });
   return Result.ok({
     answers: new StoredContinuationAnswers(answeredInterrupts.interruptIds),
     execution: result.value.execution,

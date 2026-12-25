@@ -20,20 +20,21 @@ import {
   SIGNAL_EVENT_TYPE,
   transitionSignal,
 } from "@/api/handlers/signals/transition";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
@@ -237,18 +238,10 @@ export const createAcceptSignal = (
               );
             }),
           );
-          afterCommit(() => {
-            detached(
-              async () =>
-                dependencies
-                  .flushEntitySearchRepairs([created.entityId])
-                  .catch(
-                    createErrorCapture(
-                      handlerErrorContext("createAcceptSignal.rejection"),
-                    ),
-                  ),
-              "acceptances-create.flush-entity-search-repairs",
-            );
+          flushSearchRepairsAfterCommit({
+            flush: dependencies.flushEntitySearchRepairs,
+            ids: [created.entityId],
+            context: handlerErrorContext("createAcceptSignal.rejection"),
           });
 
           const row = yield* yield* loadVisibleSignal({

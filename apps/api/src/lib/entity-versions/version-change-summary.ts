@@ -8,6 +8,7 @@ import {
   type VersionSummaryCompletionDeps,
 } from "@/api/lib/ai-change-summary";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import { ranOnOf } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -24,6 +25,7 @@ type SummarizeVersionChangeOptions = {
   /** Analytics feature the model call is reported under. */
   feature: string;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -42,6 +44,7 @@ export const summarizeVersionChange = async ({
   currentText,
   feature,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   organizationId,
   admission,
@@ -80,6 +83,7 @@ export const summarizeVersionChange = async ({
         completion,
         diffText: diffSegmentsToText(segments),
         orgAIConfig,
+        orgAIConfigStatus,
         managedAIResidency,
         organizationId,
         admission,

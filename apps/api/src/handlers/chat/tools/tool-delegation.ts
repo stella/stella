@@ -209,14 +209,6 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
     type: "waiver",
     reason: "Searches authorized chat messages without modifying them.",
   },
-  search_library: {
-    type: "capability",
-    delegatesTo: "library.editions.search",
-  },
-  read_library_section: {
-    type: "capability",
-    delegatesTo: "library.editions.sections.get",
-  },
   "search-past-chats": {
     type: "waiver",
     reason:

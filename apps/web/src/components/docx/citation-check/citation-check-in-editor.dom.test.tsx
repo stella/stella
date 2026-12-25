@@ -26,7 +26,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { memberSessionFor } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsOptions } =
@@ -63,6 +64,9 @@ const CLOCK_PARAGRAPHS = [
 
 const TOO_LONG =
   "The selected text is too long to check. Select at most 2,000 characters.";
+
+/** Half the writer's wait: still far longer than any step a test takes in it. */
+const SETTLE_MS = 750;
 
 const originalFetch = globalThis.fetch;
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -213,6 +217,7 @@ const openDocument = async (
     const { card, editorProps } = useDocxCitationCheck({
       editorRef,
       onSelectionTextChange: () => undefined,
+      settleMs: SETTLE_MS,
     });
     const { onCustomContextAction } = editorProps;
     useExternalSyncEffect(() => {

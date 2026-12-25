@@ -5,9 +5,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  OrganizationAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 import {
   AI_PROVIDER_CONFIGURATION,
+  canRunAIAction,
   resolveAIProviderSettings,
 } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
@@ -67,13 +71,16 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
-type AIAvailabilityStatus = "pending" | "available" | "unavailable";
+export type AIAvailabilityStatus = "pending" | "available" | "unavailable";
 
 type AIAvailabilityContextValue = {
-  availability: AIAvailabilityStatus;
-  ensureAIAvailable: () => Promise<boolean>;
-  openAIKeyDialog: () => void;
-  openIfAIUnavailable: () => void;
+  availabilityOf: (actionKind: AIActionKind) => AIAvailabilityStatus;
+  /** The member may start no AI work anywhere, their own computer included. */
+  memberBarred: boolean;
+  ensureAvailable: (actionKind: AIActionKind) => Promise<boolean>;
+  openAIKeyDialog: (actionKind: AIActionKind) => void;
+  /** Whether it opened: not while the answer is read, nor for a member who cannot connect. */
+  openDialogUnlessAvailable: (actionKind: AIActionKind) => boolean;
 };
 
 const AIAvailabilityContext = createContext<AIAvailabilityContextValue | null>(
@@ -89,7 +96,9 @@ type AIUnavailableState =
   | { type: "unavailable"; retry: () => void; retrying: boolean };
 
 const AIUnavailableContext = createContext<AIUnavailableState | null>(null);
-const AIAvailabilityFeedbackContext = createContext(false);
+
+/** How long a press waits for a newer answer before the known one decides. */
+const ASK_AGAIN_LIMIT_MS = 3000;
 
 /**
  * Provides the AI key gate. Idempotent: under an existing provider it renders
@@ -109,42 +118,95 @@ export const AIAvailabilityProvider = ({
 };
 
 const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
-  const [open, setOpen] = useState(false);
+  // The action the dialog was opened for, while it is open.
+  const [openFor, setOpenFor] = useState<AIActionKind | null>(null);
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const availabilityOptions = aiAvailabilityOptions({
     organizationId: activeOrganizationId,
+    userId,
   });
   const dataQuery = useChromeQuery(availabilityOptions);
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "AIAvailabilityRoot:query");
   const { isFetching } = dataQuery;
   const data = dataView.type === "items" ? dataView.items : undefined;
+  // A failed read takes back a "yes" but not a "no": the reason already given
+  // stands, and so does the way to change it.
+  const answer =
+    dataQuery.status === "success" || data?.available === false
+      ? data
+      : undefined;
+  const mayConnectProvider =
+    answer?.providerConfiguration === "allowed" &&
+    answer.unavailableReason !== "unreadable";
 
-  const openAIKeyDialog = () => {
-    if (
-      dataQuery.status === "success" &&
-      data?.providerConfiguration === "allowed" &&
-      data.unavailableReason !== "unreadable"
-    ) {
-      setOpen(true);
+  // A first read made again after a failure is no longer "not known yet": the
+  // page keeps saying that the read failed until it ends.
+  const isFirstRead = dataQuery.status === "pending" && !dataQuery.isFetched;
+
+  const openAIKeyDialog = (actionKind: AIActionKind) => {
+    if (mayConnectProvider) {
+      setOpenFor(actionKind);
     }
   };
 
-  const ensureAIAvailable = async () => {
-    const availability = await queryClient
+  const availabilityOf = (actionKind: AIActionKind): AIAvailabilityStatus => {
+    if (isFirstRead) {
+      return "pending";
+    }
+    return dataQuery.status === "success" &&
+      data !== undefined &&
+      canRunAIAction(data, actionKind)
+      ? "available"
+      : "unavailable";
+  };
+
+  const reportFailedRead = (error: unknown) => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "AIAvailabilityRoot:failure",
+      scope: { type: "handler", handlerId: "AIAvailabilityRoot:failure" },
+    });
+  };
+
+  // A press asks again before it refuses: the member may have just opened
+  // stella desktop or signed in there. It waits only a moment, and a read that
+  // fails or comes late leaves the decision to the answer the page has.
+  const askAgain = async (known: OrganizationAIAvailability) => {
+    const late = Promise.withResolvers<OrganizationAIAvailability>();
+    const limit = setTimeout(() => late.resolve(known), ASK_AGAIN_LIMIT_MS);
+    const newer = queryClient
+      .query({ ...availabilityOptions, staleTime: 0 })
+      .catch((error: unknown) => {
+        reportFailedRead(error);
+        return known;
+      });
+    return await Promise.race([newer, late.promise]).finally(() =>
+      clearTimeout(limit),
+    );
+  };
+
+  const readAnswer = async () =>
+    await queryClient
       .query({
         ...availabilityOptions,
         ...(dataQuery.status === "error" ? { staleTime: 0 } : {}),
       })
       .catch((error: unknown) => {
-        getAnalytics().captureError(error, {
-          fingerprintKey: "AIAvailabilityRoot:failure",
-          scope: { type: "handler", handlerId: "AIAvailabilityRoot:failure" },
-        });
+        reportFailedRead(error);
         return null;
       });
+
+  const ensureAvailable = async (actionKind: AIActionKind) => {
+    const known = queryClient.getQueryData(availabilityOptions.queryKey);
+    const availability =
+      known !== undefined && !canRunAIAction(known, actionKind)
+        ? await askAgain(known)
+        : await readAnswer();
+    if (availability !== null && canRunAIAction(availability, actionKind)) {
+      return true;
+    }
 
     const settingsResolution = resolveAIProviderSettings({
       orgConfigured: availability?.orgConfigured ?? false,
@@ -173,12 +235,8 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
       return panic("Available provider settings have no availability response");
     }
 
-    if (availability.available) {
-      return true;
-    }
-
     if (availability.providerConfiguration === "allowed") {
-      setOpen(true);
+      setOpenFor(actionKind);
       return false;
     }
     // This member cannot connect a provider, so the action they triggered
@@ -190,67 +248,57 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     return false;
   };
 
-  const openIfAIUnavailable = () => {
+  const openDialogUnlessAvailable = (actionKind: AIActionKind) => {
     if (
-      dataQuery.status === "success" &&
-      data &&
-      !data.available &&
-      data.providerConfiguration === "allowed" &&
-      data.unavailableReason !== "unreadable" &&
-      !isFetching
+      !mayConnectProvider ||
+      isFetching ||
+      canRunAIAction(answer, actionKind)
     ) {
-      setOpen(true);
+      return false;
     }
+    setOpenFor(actionKind);
+    return true;
   };
   let aiUnavailable: AIUnavailableState | null = null;
   if (
-    dataQuery.status === "error" ||
-    data?.unavailableReason === "unreadable"
+    answer === undefined
+      ? !isFirstRead
+      : answer.unavailableReason === "unreadable"
   ) {
     aiUnavailable = {
       type: "unavailable",
       retry: () => detached(dataQuery.refetch(), "ai-availability.retry"),
       retrying: isFetching,
     };
-  } else if (
-    dataQuery.status === "success" &&
-    data &&
-    !data.available &&
-    !isFetching
-  ) {
+  } else if (answer !== undefined && !answer.available) {
     aiUnavailable = {
       type: "configurationRequired",
-      availability: data,
+      availability: answer,
       retry: () => detached(dataQuery.refetch(), "ai-availability.retry"),
       retrying: isFetching,
     };
   }
 
-  // Force-close the dialog whenever the availability query flips to available
-  // (e.g. keys configured elsewhere and refetched). Adjust-state-during-render on
-  // the availability transition rather than in an effect; `open` stays
-  // independent user-controlled state the rest of the time.
-  const isAvailable = data?.available;
-  const [prevAvailable, setPrevAvailable] = useState(isAvailable);
-  if (isAvailable !== prevAvailable) {
-    setPrevAvailable(isAvailable);
-    if (isAvailable) {
-      setOpen(false);
+  // Close the dialog once its action can run: a key was saved elsewhere, or the
+  // member's computer took over, perhaps in an answer that came after the press
+  // was decided. Adjusted during render on that change, not in an effect, and
+  // not derived: a later "no" must not bring the dialog back.
+  const isSolved =
+    openFor !== null && data !== undefined && canRunAIAction(data, openFor);
+  const [wasSolved, setWasSolved] = useState(isSolved);
+  if (isSolved !== wasSolved) {
+    setWasSolved(isSolved);
+    if (isSolved) {
+      setOpenFor(null);
     }
   }
 
-  let availability: AIAvailabilityStatus = "unavailable";
-  if (dataQuery.status === "pending") {
-    availability = "pending";
-  } else if (dataQuery.status === "success" && data?.available) {
-    availability = "available";
-  }
-
   const value = {
-    availability,
-    ensureAIAvailable,
+    availabilityOf,
+    memberBarred: data?.computer.status === "not_permitted",
+    ensureAvailable,
     openAIKeyDialog,
-    openIfAIUnavailable,
+    openDialogUnlessAvailable,
   };
 
   return (
@@ -258,118 +306,39 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
       <AIUnavailableContext value={aiUnavailable}>
         {children}
         <AIKeyRequiredDialog
-          onOpenChange={setOpen}
-          open={open && aiUnavailable?.type !== "unavailable"}
+          onOpenChange={(next) => {
+            if (!next) {
+              setOpenFor(null);
+            }
+          }}
+          open={openFor !== null && aiUnavailable?.type !== "unavailable"}
         />
       </AIUnavailableContext>
     </AIAvailabilityContext>
   );
 };
 
-export const useAIKeyGate = () =>
-  useRequiredRouteProvider({
+/**
+ * The gate of one AI action. It names its kind because the member's computer
+ * runs some kinds without a cloud model.
+ */
+export const useAIKeyGate = (actionKind: AIActionKind) => {
+  const gate = useRequiredRouteProvider({
     context: AIAvailabilityContext,
     scope: PROVIDER_SCOPE.ai,
     missingMessage: "useAIKeyGate must be used within AIAvailabilityProvider",
   });
-
-export const useAISendBlockReason = () => {
-  const t = useTranslations();
-  const gate = use(AIAvailabilityContext);
-  const state = use(AIUnavailableContext);
-  if (gate?.availability === "pending") {
-    return t("common.loading");
-  }
-  if (state === null) {
-    return undefined;
-  }
-  switch (state.type) {
-    case "unavailable":
-      return t("chat.sendErrorProviderUnavailable");
-    case "configurationRequired":
-      return t(aiUnavailableMessageKey(state.availability));
-    default:
-      state satisfies never;
-      return panic("Unhandled AI send availability state");
-  }
+  return {
+    availability: gate.availabilityOf(actionKind),
+    memberBarred: gate.memberBarred,
+    ensureAIAvailable: async () => await gate.ensureAvailable(actionKind),
+    openAIKeyDialog: () => gate.openAIKeyDialog(actionKind),
+    openIfAIUnavailable: () => gate.openDialogUnlessAvailable(actionKind),
+  };
 };
 
-export const AIUnavailableDialogTrigger = () => {
-  const state = use(AIUnavailableContext);
-  const feedbackAlreadyShown = use(AIAvailabilityFeedbackContext);
-  const { openAIKeyDialog } = useAIKeyGate();
-  const t = useTranslations();
-  if (state === null || feedbackAlreadyShown) {
-    return null;
-  }
-  switch (state.type) {
-    case "unavailable":
-      return (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground flex shrink-0 items-center gap-3 rounded-md p-3 text-sm"
-        >
-          <p>{t("chat.sendErrorProviderUnavailable")}</p>
-          <Button
-            size="sm"
-            variant="ghost"
-            loading={state.retrying}
-            onClick={state.retry}
-          >
-            {t("common.retry")}
-          </Button>
-        </div>
-      );
-    case "configurationRequired":
-      return (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground flex shrink-0 flex-wrap items-center gap-3 rounded-md p-3 text-sm"
-        >
-          <p>{t(aiUnavailableMessageKey(state.availability))}</p>
-          {state.availability.providerConfiguration === "allowed" ? (
-            <Button size="sm" variant="ghost" onClick={openAIKeyDialog}>
-              {t("ai.keyRequired.cta")}
-            </Button>
-          ) : null}
-          {/* Nothing a retry reads can change for a restricted account. */}
-          {state.availability.providerConfiguration ===
-          AI_PROVIDER_CONFIGURATION.accountRestricted ? null : (
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={state.retrying}
-              onClick={state.retry}
-            >
-              {t("common.retry")}
-            </Button>
-          )}
-        </div>
-      );
-    default:
-      state satisfies never;
-      return panic("Unhandled AI availability feedback state");
-  }
-};
-
-/**
- * Keep the route's composer and draft mounted in every availability state.
- * While availability is read, nothing is added above the page: the
- * composer's send control stays unavailable until it is known (each chat
- * surface passes `sendDisabled` while it is not "available"), so the wait
- * shows in the composer row and the page does not move when it ends.
- */
-export const RequireAIKey = ({ children }: PropsWithChildren) => {
-  const { availability } = useAIKeyGate();
-  return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-      {availability === "pending" ? null : <AIUnavailableDialogTrigger />}
-      <AIAvailabilityFeedbackContext value={true}>
-        {children}
-      </AIAvailabilityFeedbackContext>
-    </div>
-  );
-};
+/** What keeps a cloud model from answering, for a surface that explains it. */
+export const useAIUnavailableState = () => use(AIUnavailableContext);
 
 // Credentials are missing: name who can add them. Asking someone who cannot
 // leaves them with an instruction they have no way to follow.
@@ -389,7 +358,9 @@ const missingCredentialsMessageKey = (
   }
 };
 
-function aiUnavailableMessageKey(availability: OrganizationAIAvailability) {
+export function aiUnavailableMessageKey(
+  availability: OrganizationAIAvailability,
+) {
   switch (availability.unavailableReason) {
     case "member_assignment_required":
       return "ai.keyRequired.seatRequired" as const;
@@ -466,9 +437,9 @@ export const AIKeyRequiredDialog = ({
   const tSuccess = useTranslations("success");
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const availabilityQuery = useChromeQuery(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId }),
+    aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
   );
   const availabilityView = queryView(availabilityQuery);
   useQueryViewError(availabilityView, "AIKeyRequiredDialog:availability-query");
@@ -587,7 +558,7 @@ export const AIKeyRequiredDialog = ({
       const savedProviders = providerDraftsFromStoredProviders(data.providers);
       setProviders(savedProviders);
       queryClient.setQueryData(
-        aiAvailabilityOptions({ organizationId: activeOrganizationId })
+        aiAvailabilityOptions({ organizationId: activeOrganizationId, userId })
           .queryKey,
         (current) =>
           updateCachedAIAvailability({
@@ -683,7 +654,6 @@ export const AIKeyRequiredDialog = ({
             <div className="grid gap-3">
               <QueryViewFeedback view={configView} />
               <AIConfigProvidersEditor
-                compact
                 disabled={saveMutation.isPending}
                 onProvidersChange={(next) => {
                   saveMutation.reset();

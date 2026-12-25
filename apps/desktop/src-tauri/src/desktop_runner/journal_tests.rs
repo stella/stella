@@ -582,3 +582,39 @@ fn only_an_accepted_run_that_has_not_finished_counts_as_running() {
   assert!(journal.get(RUN).unwrap().is_held());
   assert!(!journal.has_running_run());
 }
+
+#[test]
+fn an_agent_is_at_work_while_its_run_or_its_background_work_goes_on() {
+  let journal = SharedJournal::default();
+  journal.replace(
+    "account".to_owned(),
+    Journal::open(JournalBacking::Memory, 0),
+  );
+  assert_eq!(journal.at_work(), 0);
+  let other = "0192f3a0-6b1c-7d2e-8f30-000000000003";
+  for run in [RUN, other] {
+    journal
+      .insert(run.to_owned(), Decision::Accepted, 0)
+      .unwrap();
+  }
+  assert_eq!(journal.at_work(), 2);
+
+  // One agent, whether its run goes on, its background work or both.
+  journal.report_background(RUN.to_owned(), 3);
+  assert_eq!(journal.at_work(), 2);
+  journal
+    .record_output(
+      RUN,
+      RunOutput::Finished {
+        outcome: crate::runner_protocol::RunOutcome::Completed,
+        harness_session_id: None,
+        harness_boundary: None,
+        harness_session_lost: None,
+      },
+      None,
+    )
+    .unwrap();
+  assert_eq!(journal.at_work(), 2);
+  journal.report_background(RUN.to_owned(), 0);
+  assert_eq!(journal.at_work(), 1);
+}

@@ -1,4 +1,5 @@
 // parser-output-unchanged: Without further editions the same ordered blocks claim the same anchors and links.
+// parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
 /**
  * Stable decision block anchors.
  *
@@ -167,6 +168,10 @@ const remapInlines = (
   renamed: ReadonlyMap<string, string>,
 ): Inline[] =>
   inlines.map((node): Inline => {
+    // A gap's child is one fixed sign, and its address leaves the document.
+    if (node.type === "gap") {
+      return node;
+    }
     const withChildren = hasInlineChildren(node)
       ? { ...node, children: remapInlines(node.children, renamed) }
       : node;

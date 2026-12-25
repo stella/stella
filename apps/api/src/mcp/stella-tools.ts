@@ -528,7 +528,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
       v.pipe(
         v.array(v.picklist(DECISION_READ_INCLUDE)),
         v.description(
-          "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only.",
+          "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only.",
         ),
       ),
     ),
@@ -1043,19 +1043,18 @@ const handleListMattersTool: TypedMcpToolHandler<
     matters = found;
   }
 
-  // An empty page carries no tenant text to anonymize, so return the finished
-  // result directly (with the onboarding next step, if any). A non-empty page
-  // runs through the egress pipeline, which anonymizes each matter's name under
-  // its own workspace scope in anonymized mode. The matter id is its workspace
-  // id.
+  // An empty page has no text to anonymize, only the onboarding next step, if
+  // any. On any other page each matter's name anonymizes under its own
+  // workspace scope. The matter id is its workspace id.
   if (matters.length === 0) {
-    return toolDataResult(
-      projectionPayload(LIST_MATTERS_PROJECTION, {
+    return structuredEgressPlan({
+      payload: projectionPayload(LIST_MATTERS_PROJECTION, {
         matters,
         nextCursor: page.nextCursor,
         ...(await onboardingNextStep(context)),
       }),
-    );
+      textFields: [],
+    });
   }
 
   const payload = projectionPayload(LIST_MATTERS_PROJECTION, {
@@ -2439,6 +2438,27 @@ const publishedTextFields = (read: ReadCaseLawDecisionSuccess) =>
     }),
   );
 
+/**
+ * The courts' own legal sentences about the decision, named with their
+ * source. Each record's source says whether a model may read it.
+ */
+const courtSentencesForModel = ({
+  courtLegalSentences = [],
+}: ReadCaseLawDecisionSuccess) =>
+  courtLegalSentences.flatMap(
+    ({ allowsDerivedAi, source, sentences, keywords }) =>
+      allowsDerivedAi
+        ? [
+            {
+              source: source.name,
+              ...(source.url === null ? {} : { source_url: source.url }),
+              sentences,
+              keywords,
+            },
+          ]
+        : [],
+  );
+
 /** The optional fields `include` asked for, each only where it says something. */
 const decisionStaticFields = ({
   url,
@@ -2497,7 +2517,11 @@ const decisionStaticFields = ({
       );
     }
   }
+  const courtLegalSentences = includedFields.has("textFields")
+    ? courtSentencesForModel(read)
+    : [];
   return {
+    ...(courtLegalSentences.length === 0 ? {} : { courtLegalSentences }),
     ...(includedFields.has("details")
       ? { appealReviews: read.appealReviews }
       : {}),

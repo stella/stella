@@ -22,6 +22,16 @@ export default {
         reason: "Hands the upgrade request to the gateway.",
       },
       {
+        path: "apps/api/src/handlers/desktop-registry/request.ts",
+        reason:
+          "Asks for the end of an account's runs once the member unlinked the computer.",
+      },
+      {
+        path: "apps/api/src/lib/feature-access/turned-off.ts",
+        reason:
+          "Names what ends when a member turns agents on their computer off.",
+      },
+      {
         path: "apps/api/src/handlers/chat/queue/chat-queue-sender.ts",
         reason:
           "Checks a queued message bound for the member's computer finds one connected before sending it.",
@@ -55,6 +65,11 @@ export default {
         path: "apps/api/src/lib/ai-execution/customer-completion.ts",
         reason:
           "Starts an AI action's completion on the acting member's computer through the control and waits for its answer on the run bell.",
+      },
+      {
+        path: "apps/api/src/lib/ai-execution/action-place-deps.ts",
+        reason:
+          "Reads the member's computers and their open completions to decide where an AI action can run.",
       },
       {
         path: "apps/api/src/handlers/chat/multi-model-consult-local.ts",

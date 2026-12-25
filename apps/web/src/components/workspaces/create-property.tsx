@@ -210,7 +210,7 @@ export const CreateProperty = ({
       ? editingProperty.items?.tool.type
       : undefined,
   );
-  const { capabilities } = useActionCapabilities(action.capability);
+  const { capabilities } = useActionCapabilities(action);
   // Both mutations are lifted out of the dialog body so an in-flight
   // request survives a close/reopen cycle. Whichever one applies is
   // chosen inside the body based on edit mode.
@@ -391,7 +391,7 @@ export const CreateProperty = ({
 
       <DialogPopup className="sm:max-w-[600px]">
         {dialogOpen && (
-          <Suspense fallback={<DialogLoading />}>
+          <Suspense fallback={<DialogLoading isEditMode={isEditMode} />}>
             <PropertyComposerBody
               createProperty={createProperty}
               onClose={() => setDialogOpen(false)}
@@ -408,8 +408,20 @@ export const CreateProperty = ({
   );
 };
 
-const DialogLoading = () => (
+const ColumnDialogTitle = ({ isEditMode }: { isEditMode: boolean }) => {
+  const t = useTranslations();
+  return (
+    <DialogTitle className="sr-only">
+      {isEditMode
+        ? t("workspaces.properties.editColumn")
+        : t("workspaces.properties.composerTitle")}
+    </DialogTitle>
+  );
+};
+
+const DialogLoading = ({ isEditMode }: { isEditMode: boolean }) => (
   <div className="space-y-4 p-5">
+    <ColumnDialogTitle isEditMode={isEditMode} />
     <Skeleton className="h-6 w-1/3" />
     <Skeleton className="h-32 w-full" />
   </div>
@@ -504,7 +516,10 @@ const PropertyComposerBody = ({
   const editingTool = editingProperty?.tool;
   const isManualEdit = editingTool?.type === "manual-input";
   const showAiSections = !isManualEdit;
-  const { capabilities } = useActionCapabilities("ai");
+  const { capabilities } = useActionCapabilities({
+    capability: "ai",
+    actionKind: "workflow.start",
+  });
   const { initialContentType, editingCurrency } =
     composerContentOf(editingProperty);
   // An existing money column keeps its chip for everyone; offering money for
@@ -903,14 +918,11 @@ const PropertyComposerBody = ({
           setScopeDocType(initialDraft.scopeDocType);
         }}
       />
-      <DialogTitle className="sr-only">
-        {isEditMode
-          ? t("workspaces.properties.editColumn")
-          : t("workspaces.properties.composerTitle")}
-      </DialogTitle>
+      <ColumnDialogTitle isEditMode={isEditMode} />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-5 pb-4">
         <Input
+          aria-label={t("workspaces.properties.newColumnName")}
           autoComplete="off"
           autoFocus
           className="text-foreground placeholder:text-foreground-placeholder w-full text-base font-semibold tracking-tight"
@@ -1006,7 +1018,11 @@ const PropertyComposerBody = ({
           {t("common.cancel")}
         </DialogClose>
         <CapabilityAction
-          action={{ capability: showAiSections ? "ai" : null }}
+          action={
+            showAiSections
+              ? { capability: "ai", actionKind: "workflow.start" }
+              : { capability: null }
+          }
           surface="control"
         >
           {(capabilityProps) => (
@@ -1177,7 +1193,7 @@ const ComposerCard = ({
       />
 
       <TypeChipsRow
-        capability="ai"
+        action={{ capability: "ai", actionKind: "workflow.start" }}
         chipDefs={chipDefs}
         contentType={contentType}
         onContentTypeChange={onContentTypeChange}
@@ -1223,7 +1239,11 @@ const DocumentTypeScopeRow = ({
         }
         value={value ?? SCOPE_ALL_VALUE}
       >
-        <SelectTrigger className="h-7 min-h-0 w-auto min-w-40" size="sm">
+        <SelectTrigger
+          aria-label={classifierName}
+          className="h-7 min-h-0 w-auto min-w-40"
+          size="sm"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
@@ -1256,7 +1276,7 @@ const ManualTypeRow = ({
   return (
     <div className={cn(COMPOSER_CARD_CLASS, "gap-2")}>
       <TypeChipsRow
-        capability={null}
+        action={{ capability: null }}
         chipDefs={chipDefs}
         contentType={contentType}
         onContentTypeChange={onContentTypeChange}

@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import type { InstalledSkillResourceTab } from "@/components/inspector/inspector-store-types";
 import messages from "@/i18n/langs/en.json";
 
@@ -178,7 +179,8 @@ const NOT_SAVED = messages.knowledge.agentSkills.fileSwitcher.notSaved.replace(
 
 type SentRequest = { body: unknown; method: string; path: string };
 
-/** Answers every save with `onSave`, and every read with `stored`. */
+/** Answers every save with `onSave`, and every read of the skill with
+ *  `stored`. */
 const serve = (options: {
   onSave: (count: number) => Promise<Response> | Response;
   stored?: () => { content: string; copyVersion: string };
@@ -191,13 +193,17 @@ const serve = (options: {
         init?: Parameters<typeof globalThis.fetch>[1],
       ) => {
         const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (pathname.endsWith("/organization-settings/ai-availability")) {
+          return Response.json(aiAvailableResponse());
+        }
         if (request.method !== "PATCH") {
           return Response.json(skillDetail(options.stored?.() ?? tab));
         }
         saves.push({
           body: await request.json(),
           method: request.method,
-          path: new URL(request.url).pathname,
+          path: pathname,
         });
         return await options.onSave(saves.length);
       },

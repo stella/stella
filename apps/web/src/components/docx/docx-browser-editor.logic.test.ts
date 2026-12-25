@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { keysOf } from "@/lib/arrays";
+
 import {
+  getDocxEditAccess,
   getDocxEditBlockReason,
   getDocxLeaveAction,
-  isDocxEditorUnlocked,
   selectDocxBrowserEditorBuffer,
   selectEditorBuffer,
   selectPreviewFile,
@@ -14,7 +16,12 @@ import {
   shouldReuseCollaborationPublication,
   shouldUseDocxBrowserEditor,
 } from "./docx-browser-editor.logic";
-import type { DocxPreviewFile } from "./docx-browser-editor.logic";
+import type {
+  DocxDocumentLoad,
+  DocxEditAccess,
+  DocxPreviewFile,
+} from "./docx-browser-editor.logic";
+import type { EditSessionState } from "./use-edit-session.logic";
 
 const bufferFrom = (values: number[]) => new Uint8Array(values).buffer;
 
@@ -226,40 +233,73 @@ describe("DOCX readonly unlock prompt", () => {
   });
 });
 
-describe("DOCX editor read-only gate", () => {
-  test("unlocks only an acquired session or a writable collaboration room", () => {
-    expect(
-      isDocxEditorUnlocked({
-        canEditCollaboratively: false,
-        state: {
-          status: "editing",
-          sessionId: "session-1",
-          sessionToken: "token-1",
-          buffer: bufferFrom([1]),
-          fileName: "Contract.docx",
-        },
-      }),
-    ).toBe(true);
-    expect(
-      isDocxEditorUnlocked({
-        canEditCollaboratively: true,
-        state: { status: "idle" },
-      }),
-    ).toBe(true);
-  });
+const OPEN_SESSION = {
+  status: "editing",
+  draft: { sessionId: "session-1", entityId: "document" },
+  sessionToken: "token-1",
+  buffer: bufferFrom([1]),
+  fileName: "Contract.docx",
+} as const satisfies EditSessionState;
 
-  test("keeps a session another tab took over read-only", () => {
-    expect(
-      isDocxEditorUnlocked({
-        canEditCollaboratively: false,
-        state: {
-          status: "released",
-          reason: "takenOver",
-          hasUnsavedChanges: true,
-        },
-      }),
-    ).toBe(false);
-  });
+const NO_ROOM = {
+  canEditCollaboratively: false,
+  isCollaborativeEditing: false,
+};
+const ROOM = { canEditCollaboratively: true, isCollaborativeEditing: true };
+
+describe("DOCX edit access", () => {
+  const BY_LOAD = {
+    loading: { type: "loading" },
+    shown: { type: "editing" },
+    unreadable: { type: "blocked", reason: "unreadable" },
+  } as const satisfies Record<DocxDocumentLoad, DocxEditAccess>;
+
+  for (const documentLoad of keysOf(BY_LOAD)) {
+    test(`a session of this tab and a shared one answer alike while the document is ${documentLoad}`, () => {
+      expect(
+        getDocxEditAccess({
+          collaboration: NO_ROOM,
+          documentLoad,
+          state: OPEN_SESSION,
+        }),
+      ).toEqual(BY_LOAD[documentLoad]);
+      expect(
+        getDocxEditAccess({
+          collaboration: ROOM,
+          documentLoad,
+          state: { status: "idle" },
+        }),
+      ).toEqual(BY_LOAD[documentLoad]);
+    });
+
+    test(`without a session that takes edits none are taken while the document is ${documentLoad}`, () => {
+      expect(
+        getDocxEditAccess({
+          collaboration: NO_ROOM,
+          documentLoad,
+          state: { status: "idle" },
+        }),
+      ).toEqual({ type: "closed" });
+      expect(
+        getDocxEditAccess({
+          collaboration: NO_ROOM,
+          documentLoad,
+          state: {
+            status: "released",
+            reason: "takenOver",
+            hasUnsavedChanges: true,
+          },
+        }),
+      ).toEqual({ type: "blocked", reason: "released" });
+      expect(
+        getDocxEditAccess({
+          collaboration: { ...ROOM, canEditCollaboratively: false },
+          documentLoad,
+          state: { status: "idle" },
+        }),
+      ).toEqual({ type: "blocked", reason: "readOnly" });
+    });
+  }
 });
 
 describe("DOCX edit finalization", () => {
@@ -320,7 +360,7 @@ describe("DOCX route leave policy", () => {
     expect(
       getDocxLeaveAction({
         status: "editing",
-        sessionId: "session-1",
+        draft: { sessionId: "session-1", entityId: "document" },
         sessionToken: "token-1",
         buffer: bufferFrom([1]),
         fileName: "Contract.docx",

@@ -40,10 +40,18 @@ export const ControlSizesPlayground = () => {
           >
             <code className="text-muted-foreground text-xs">{size}</code>
             <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
-              <Input placeholder={`Input ${size}`} size={size} />
-              <Textarea placeholder={`Textarea ${size}`} size={size} />
+              <Input
+                aria-label={`Input ${size}`}
+                placeholder={`Input ${size}`}
+                size={size}
+              />
+              <Textarea
+                aria-label={`Textarea ${size}`}
+                placeholder={`Textarea ${size}`}
+                size={size}
+              />
               <Select defaultValue="litigation">
-                <SelectTrigger size={size}>
+                <SelectTrigger aria-label={`Select ${size}`} size={size}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -55,6 +63,7 @@ export const ControlSizesPlayground = () => {
                 items={EMPTY_CONTROL_ITEMS}
               >
                 <ComboboxInput
+                  aria-label={`Combobox ${size}`}
                   placeholder={`Combobox ${size}`}
                   size={size}
                   triggerLabel={t("common.showOptions")}

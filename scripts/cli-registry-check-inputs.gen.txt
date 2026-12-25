@@ -32,6 +32,7 @@ apps/api/src/lib/desktop-runner/doorbell.ts
 apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
+apps/api/src/lib/desktop-runner/run-access.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
 apps/api/src/lib/desktop-runner/runtime.ts
 apps/api/src/lib/desktop-runner/sealed-answers.ts
@@ -40,6 +41,10 @@ apps/api/src/lib/desktop-runner/states.ts
 apps/api/src/lib/desktop-runner/step-contents.ts
 apps/api/src/lib/desktop-runner/store.ts
 apps/api/src/lib/desktop-runner/tool-grants.ts
+apps/api/src/lib/document-citations/extract.ts
+apps/api/src/lib/document-citations/project.ts
+apps/api/src/lib/document-citations/read-links.ts
+apps/api/src/lib/document-citations/resolve.ts
 apps/api/src/lib/document-types/defaults.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
 apps/api/src/lib/docx-authoring/create-template-buffer.ts
@@ -132,6 +137,7 @@ apps/api/src/lib/template-binding/apply-source-fields.ts
 apps/api/src/lib/template-binding/binding-catalog.ts
 apps/api/src/lib/template-binding/build-binding-context.ts
 apps/api/src/lib/templates/lookup-formats/set-user-default.ts
+apps/api/src/lib/uploads/contact-extraction-upload.ts
 apps/api/src/lib/uploads/entity-create.ts
 apps/api/src/lib/uploads/exact-duplicates.ts
 apps/api/src/lib/uploads/file-comparison/deliver-redline.ts
@@ -144,6 +150,7 @@ apps/api/src/lib/uploads/near-duplicates/record-signature.ts
 apps/api/src/lib/uploads/promote-tmp-object.ts
 apps/api/src/lib/uploads/reserve-presigned-upload.ts
 apps/api/src/lib/uploads/runtime.ts
+apps/api/src/lib/uploads/staged-object-deletion.ts
 apps/api/src/lib/usage/model-run-caps/caps.ts
 apps/api/src/lib/usage/model-run-caps/config.ts
 apps/api/src/lib/user-files/types.ts
@@ -242,4 +249,5 @@ packages/user-agent/src/parse-user-agent.ts
 packages/uuid-codec/src/index.ts
 scripts/check-mcp-generated-tracking.ts
 scripts/generated-files.ts
+scripts/mcp-app-build-inputs.ts
 scripts/prepare-mcp-apps.ts

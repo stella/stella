@@ -424,6 +424,7 @@ const NOT_MATCHED = [
   // An opening mark may be empty: a closer the value must carry. Its blank
   // form is legal; spaces alone are a load problem of their own.
   /^levelValues\.[^.]+\.wrappers\.\d+\.0$/u,
+  /^sharedNameGrammar\.ofOneAct\.\d+\.kind$/u,
 ];
 
 /**
@@ -436,6 +437,8 @@ const FIELD_NAMES = new Set([
   "sharedNameGrammar",
   "position",
   "wrappers",
+  "refusesAmendedAct",
+  "refusesUnread",
   "sectionNumberShapes",
   "paragraph",
   "levelValues",
@@ -444,7 +447,11 @@ const FIELD_NAMES = new Set([
   "actLeadIns",
   "aliases",
   "amendedActStems",
+  "amendingActNouns",
   "amendingClause",
+  "amendmentTime",
+  "actLinks",
+  "prepositions",
   "amendmentPrefixes",
   "amendmentStems",
   "anchor",
@@ -465,6 +472,7 @@ const FIELD_NAMES = new Set([
   "identifier",
   "inLegalWriting",
   "jurisdiction",
+  "kind",
   "language",
   "letter",
   "level",
@@ -472,6 +480,8 @@ const FIELD_NAMES = new Set([
   "monthNames",
   "nominative",
   "number",
+  "ofOneAct",
+  "olderLawStems",
   "openers",
   "ordinalWords",
   "pageTerms",
@@ -482,7 +492,9 @@ const FIELD_NAMES = new Set([
   "section",
   "sectionTerms",
   "sentenceAbbreviations",
+  "spelling",
   "spellings",
+  "stateGenitives",
   "subdivisionOrder",
   "subdivisionTerms",
   "subsection",
@@ -499,6 +511,12 @@ const FIELD_NAMES = new Set([
 /** A profile that states every optional field, so the walk reaches them all. */
 const EVERY_FIELD: JurisdictionProfile = {
   ...POLISH_STYLE,
+  amendingClause: {
+    ...POLISH_STYLE.amendingClause,
+    amendingActNouns: ["nowela"],
+    amendmentTime: { prepositions: ["po"], actLinks: ["do"] },
+    refusesAmendedAct: true,
+  },
   citationTerms: { ...POLISH_STYLE.citationTerms, paragraph: "§" },
   sectionTerms: [
     ...POLISH_STYLE.sectionTerms,
@@ -511,7 +529,7 @@ const EVERY_FIELD: JurisdictionProfile = {
   ],
   levelValues: {
     subsection: { shape: "digits-suffix" },
-    letter: { shape: "letters", closers: [")"] },
+    letter: { shape: "letters", closers: [")"], refusesUnread: true },
     point: {
       shape: "digits",
       wrappers: [

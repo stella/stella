@@ -169,6 +169,7 @@ const TemplatePickList = ({
   return (
     <div className="flex min-h-0 flex-col gap-2 p-4">
       <Input
+        aria-label={t("templates.searchTemplates")}
         autoFocus
         onChange={(e) => setSearch(e.target.value)}
         placeholder={t("templates.searchTemplates")}

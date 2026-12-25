@@ -46,6 +46,7 @@ export const startChatLimitResumer = (): (() => void) => {
       return;
     }
     sweeping = true;
+    // loss-ok: the next sweep, on any API task, reads the same due chats
     detached(async () => {
       const swept = await Result.tryPromise(async () => await sweep());
       sweeping = false;

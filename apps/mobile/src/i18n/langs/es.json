@@ -127,7 +127,6 @@
     "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
     "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
-    "emptyDescription": "Aquí aparecerán las conversaciones nuevas y los hilos recientes.",
     "emptyTitle": "Aún no hay conversaciones",
     "failure": {
       "aiDeadlineExceeded": "La IA no respondió a tiempo. Inténtalo de nuevo en un momento.",
@@ -146,7 +145,9 @@
       "errorRelinked": "stella desktop se volvió a vincular en tu ordenador, así que esta respuesta se detuvo. Vuelve a enviarla.",
       "errorRestoring": "Tu ordenador aún está deshaciendo cambios en archivos. Vuelve a enviarlo en un momento.",
       "errorToolsUnavailable": "El agente de programación de tu ordenador no pudo conectarse a las herramientas de stella, así que esta respuesta no se ejecutó. Comprueba que tu ordenador pueda conectarse a stella y vuelve a intentarlo.",
+      "errorTurnedOff": "Se desactivó «Agentes en tu ordenador», así que el agente se detuvo. Activa la opción en Configuración y vuelve a intentarlo.",
       "errorUnavailable": "Tu ordenador dejó de procesar esta respuesta. Comprueba que stella desktop esté abierto y conectado, y vuelve a intentarlo.",
+      "errorUnlinked": "Tu ordenador se desconectó de stella, así que el agente que se ejecutaba en él se detuvo. Vuelve a conectarlo en stella desktop e inténtalo de nuevo.",
       "refusalFolderNotApproved": "Primero permite que el agente de programación trabaje en la carpeta vinculada a este chat.",
       "refusalHarnessUnavailable": "El agente de programación de tu ordenador no puede atender esta solicitud ahora. Revísalo en stella desktop.",
       "refusalModelUnavailable": "El agente de programación de tu ordenador ya no ofrece este modelo. Elige otro en Ejecutar en.",
@@ -837,6 +838,7 @@
     "warmTitle": "Mantener el micrófono listo"
   },
   "law": {
+    "courtSentencesReadFailed": "No se han podido cargar los sumarios del tribunal",
     "headnote": "Sumario",
     "loadFailed": "No se pudo cargar la jurisprudencia.",
     "newest": "Resoluciones más recientes",
@@ -1251,8 +1253,9 @@
     "continueWithEmail": "Continuar con correo electrónico",
     "continueWithGoogle": "Continuar con Google",
     "continueWithMicrosoft": "Continuar con Microsoft",
-    "continueWithSso": "Inicio de sesión único (SSO)",
+    "continueWithSso": "Continuar con SSO",
     "done": "Listo",
+    "email": "Correo",
     "errors": {
       "address": "Introduce una dirección https, por ejemplo stella.example.com.",
       "denied": "No se aprobó el inicio de sesión.",
@@ -1260,14 +1263,21 @@
       "unreachable": "Ningún servidor stella respondió en esta dirección."
     },
     "options": "Opciones de inicio de sesión",
+    "reason": "Lee y escanea documentos, y pregunta a stella sobre cualquiera de ellos.",
+    "scene": {
+      "matter": "Renovación del arrendamiento de Riverside",
+      "saved": "Guardado en el asunto",
+      "scan": "Contrato firmado",
+      "scanDetail": "Escaneo, 4 páginas"
+    },
     "serverDescription": "La aplicación inicia sesión en stella. Indica otro servidor solo si tu organización tiene uno propio.",
     "serverLabel": "Dirección del servidor",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Servidor",
     "sessionEnded": "Tu sesión ha terminado. Vuelve a iniciar sesión.",
     "submit": "Iniciar sesión",
-    "subtitle": "Documentos, jurisprudencia y revisión bajo control. Con ayuda de la IA.",
     "terms": "Al continuar, aceptas nuestros <terms>Términos de servicio</terms>.",
+    "title": "Tus asuntos, estés donde estés",
     "useStella": "Usar stella"
   },
   "signedFile": {

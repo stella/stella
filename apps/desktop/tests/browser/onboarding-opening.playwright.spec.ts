@@ -28,6 +28,22 @@ test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
 });
 
+test("no part of a step shows before the opening covers it", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_changes, observer) => {
+      if (document.querySelector("[data-opening]")) {
+        observer.disconnect();
+      } else if (document.querySelector("[data-slot=setup-stage]")) {
+        document.documentElement.dataset["uncovered"] = "";
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openHeldOpening(page, { ...WINDOW, language: "en" });
+  await expect(page.locator("html[data-uncovered]")).toHaveCount(0);
+});
+
 for (const motion of ["reduce", "no-preference"] as const) {
   test(`setup opens by itself and asks for nothing (motion: ${motion})`, async ({
     page,
@@ -63,11 +79,14 @@ for (const [press, motion] of [
       next: nextStep,
     });
     // Slowed so far that the press, and not the wait, is what moves it on.
-    await opening.evaluate((pane) => {
-      for (const animation of pane.getAnimations({ subtree: true })) {
+    await opening.evaluate(async (pane) => {
+      const animations = pane.getAnimations({ subtree: true });
+      for (const animation of animations) {
         animation.updatePlaybackRate(0.001);
         animation.play();
       }
+      // The new speed holds once an animation is ready, not from the call on.
+      await Promise.all(animations.map(async ({ ready }) => await ready));
     });
 
     // A screen reader's own keys leave it alone.

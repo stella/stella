@@ -47,7 +47,9 @@ import {
   resolveEffectiveChatModelId,
 } from "@/api/lib/chat-model-selection";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
+import { headOf } from "@/api/lib/chat/text-head";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 
@@ -235,7 +237,8 @@ export const loadResolvedThreadMessagePage = async ({
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch: webSearchAvailable && webSearchEnabled,
+      webResearch:
+        webSearchAvailable && webSearchEnabled ? "search_and_fetch" : "none",
       folioAgentDocTools: false,
       library: false,
       subagents: areSubagentToolsRegistered({ delegationDepth: 0 }),
@@ -482,9 +485,10 @@ export const createFileChatThread = async ({
       await tx
         .update(chatThreads)
         .set({
-          title: content.fileName.slice(0, CHAT_THREAD_TITLE_MAX_LENGTH),
+          title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
         })
         .where(eq(chatThreads.id, occupant.id));
+      await enqueueChatThreadSearchRepairs(tx, [occupant.id]);
       await insertFileChatThread(
         tx,
         { entityId, fieldId, organizationId, userId, workspaceId },
@@ -517,7 +521,7 @@ export const createFileChatThread = async ({
   await tx.insert(chatThreads).values({
     id: chatThreadId,
     organizationId,
-    title: content.fileName.slice(0, CHAT_THREAD_TITLE_MAX_LENGTH),
+    title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
     userId,
     workspaceId,
     contextMatterIds: [],

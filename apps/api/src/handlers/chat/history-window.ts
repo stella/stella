@@ -382,11 +382,13 @@ type ResolveTruncationTargetArgs = {
 
 export type TruncationTarget = {
   /** Retained prefix (rows at or before the target), ascending. */
-  messagesForPersistence: WindowedThreadMessage[];
+  messagesForPersistence: ChatMessagePrefixRow[];
   /** Rows strictly after the target — deleted on replay. */
   deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[];
   /** Whether replaying this target would discard a newer user turn. */
   hasLaterUserMessage: boolean;
+  /** Every message of the thread as this resolution read it, ascending. */
+  storedMessages: Pick<ChatMessagePrefixRow, "content" | "id" | "role">[];
   /** The whole thread as this resolution read it. */
   snapshot: ChatHistorySnapshot;
 };
@@ -395,8 +397,9 @@ export type TruncationTarget = {
  * Resolve a truncation target by id against the full thread history, not the
  * (windowed) in-memory list, so an edit/replay target older than the window
  * stays findable. Returns the retained prefix (needed to recompute the thread
- * data scope) and the set of ids strictly newer than the target (deleted on
- * replay). Returns null when the target id does not belong to this thread.
+ * data scope), the set of ids strictly newer than the target (deleted on
+ * replay) and the whole thread as it stood. Returns null when the target id
+ * does not belong to this thread.
  */
 export const resolveTruncationTarget = async ({
   safeDb,
@@ -417,8 +420,9 @@ export const resolveTruncationTarget = async ({
       return null;
     }
 
-    const idsAfterTarget = await tx
+    const rowsAfterTarget = await tx
       .select({
+        content: chatMessages.content,
         id: chatMessages.id,
         role: chatMessages.role,
         version: chatMessageRowVersion,
@@ -434,23 +438,24 @@ export const resolveTruncationTarget = async ({
           }),
         ),
       )
-      // SAFETY: ids only, of one thread's rows after one of its messages. A
-      // replay deletes every one of them, so a page limit would leave later
-      // turns behind; there is no smaller correct result.
+      // SAFETY: one thread's rows after one of its messages. A replay deletes
+      // every one of them, so a page limit would leave later turns behind;
+      // there is no smaller correct result. Their content is read for the
+      // matters they name, which may leave the thread's list with them.
       // oxlint-disable-next-line require-query-limit/require-query-limit -- a replay deletes every row after the target, so a limit would leave some behind; see SAFETY above
       .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
 
     return {
       messagesForPersistence: retainedPrefix,
-      deleteMessageIdsBeforeLatest: idsAfterTarget.map((row) => row.id),
-      hasLaterUserMessage: idsAfterTarget.some((row) => row.role === "user"),
+      deleteMessageIdsBeforeLatest: rowsAfterTarget.map((row) => row.id),
+      hasLaterUserMessage: rowsAfterTarget.some((row) => row.role === "user"),
+      storedMessages: [...retainedPrefix, ...rowsAfterTarget],
       // Exactly the rows every decision above came from, so whenever the
       // snapshot still matches the thread, so do they.
       snapshot: {
-        rows: [...retainedPrefix, ...idsAfterTarget].map(({ id, version }) => ({
-          id,
-          version,
-        })),
+        rows: [...retainedPrefix, ...rowsAfterTarget].map(
+          ({ id, version }) => ({ id, version }),
+        ),
         scope: { type: "thread" },
       },
     };

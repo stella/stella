@@ -1,5 +1,6 @@
 import { StrictMode, useRef, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root as ReactRoot } from "react-dom/client";
 
@@ -7,25 +8,27 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { panic } from "better-result";
 
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { TooltipProvider } from "@stll/ui/tooltip";
 
-import { CLIPBOARD_WINDOW_CLASS } from "../clipboard/clipboard-window-class";
+import { ClipboardWindowOutline } from "../clipboard/ClipboardWindowOutline";
 import { installClipsCopyRouting } from "../clipboard/clips-copy-routing";
 import {
   applyDocumentLanguage,
-  defaultMessages,
   DESKTOP_LANGUAGE_CHANGED_EVENT,
   DesktopIntlProvider,
   getPreferredLanguage,
   isSupportedLanguage,
   loadMessages,
+  readOpeningLanguage,
   synchronizeDesktopLanguage,
 } from "../i18n";
-import type { DesktopMessages } from "../i18n";
+import type { DesktopMessages, SupportedLanguage } from "../i18n";
 import { installAccountActivity } from "../shared/account-activity";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { installNativeContextMenuPolicy } from "../shared/native-context-menu";
+import { loadTypefaces, pageLoaded, reportTypeface } from "../shared/typefaces";
 import {
   DesktopAppearanceProvider,
   useAppliedDesktopAppearance,
@@ -43,12 +46,12 @@ import type { NamedWindow } from "./named-windows";
 import "./index.css";
 
 const REACT_ROOT_KEY = Symbol.for("legal.stella.desktop.react-root");
-const PAGE_FRAME = "bg-background min-h-dvh";
+const PAGE_FRAME = <main className="bg-background min-h-dvh" />;
 
 type WindowScreen = {
   load: () => Promise<{ default: ComponentType }>;
-  /** The class of the empty page shown while the screen's code loads. */
-  frame: string | null;
+  /** Shown while the screen's code loads. */
+  frame: ReactNode;
 };
 
 const SETTINGS_SCREEN: WindowScreen = {
@@ -59,12 +62,11 @@ const SETTINGS_SCREEN: WindowScreen = {
 const NAMED_WINDOW_SCREENS: Record<NamedWindow, WindowScreen> = {
   clipboard: {
     load: async () => import("../clipboard/ClipboardApp"),
-    // The mark keeps the window's own material on show.
-    frame: `${CLIPBOARD_WINDOW_CLASS} min-h-dvh`,
+    frame: <ClipboardWindowOutline />,
   },
   "clipboard-editor": {
     load: async () => import("../clipboard/ClipboardEditor"),
-    frame: `clipboard-editor-window ${PAGE_FRAME}`,
+    frame: <main className="clipboard-editor-window bg-background min-h-dvh" />,
   },
   activity: {
     load: async () => import("../activity/ActivityApp"),
@@ -107,16 +109,32 @@ const isReactRoot = (value: unknown): value is ReactRoot =>
   "render" in value &&
   typeof value.render === "function";
 
-// Applied before the first render so an RTL window never paints left-to-right
-// first; the effect below follows later switches.
-const initialLanguage = getPreferredLanguage();
-applyDocumentLanguage(initialLanguage);
+/** How long the first frame waits for the native side to say the app's
+ *  language when no window has stored it yet. */
+const LANGUAGE_WAIT_MS = 1000;
 
-const Root = ({ Screen }: { Screen: ComponentType }) => {
+/** A language's catalogue, once the typefaces are there for its letters. */
+const loadTexts = async (language: SupportedLanguage) => {
+  const messages = await loadMessages(language);
+  await loadTypefaces(JSON.stringify(messages)).catch((error: unknown) => {
+    reportTypeface(telemetryWindow, error);
+  });
+  return messages;
+};
+
+type RootProps = {
+  /** The language the window opens in, and its catalogue. */
+  initialLanguage: SupportedLanguage;
+  initialMessages: DesktopMessages;
+  Screen: ComponentType;
+};
+
+const Root = ({ initialLanguage, initialMessages, Screen }: RootProps) => {
   const appearance = useAppliedDesktopAppearance(telemetryWindow);
 
   const [language, setLanguage] = useState(initialLanguage);
-  const [messages, setMessages] = useState<DesktopMessages>(defaultMessages);
+  const [messages, setMessages] = useState(initialMessages);
+  const messagesLanguage = useRef(initialLanguage);
 
   useExternalSyncEffect(() => {
     applyDocumentLanguage(language);
@@ -147,9 +165,13 @@ const Root = ({ Screen }: { Screen: ComponentType }) => {
   });
 
   useExternalSyncEffect(() => {
+    if (messagesLanguage.current === language) {
+      return undefined;
+    }
     let disposed = false;
-    void loadMessages(language).then((nextMessages) => {
+    void loadTexts(language).then((nextMessages) => {
       if (!disposed) {
+        messagesLanguage.current = language;
         setMessages(nextMessages);
       }
       return;
@@ -236,15 +258,6 @@ const removeClipsCopyRouting = installClipsCopyRouting({
 const windowScreen =
   WINDOW_SCREENS.get(getCurrentWindow().label) ?? SETTINGS_SCREEN;
 const existingRoot: unknown = Reflect.get(rootElement, REACT_ROOT_KEY);
-if (!isReactRoot(existingRoot) && windowScreen.frame !== null) {
-  // React clears it with its first render.
-  const frame = document.createElement("main");
-  frame.className = windowScreen.frame;
-  rootElement.replaceChildren(frame);
-}
-// The pre-paint background stands in for the stylesheet, loaded by now, and
-// would cover a window that shows its own material.
-document.documentElement.style.removeProperty("background-color");
 const reactRoot = isReactRoot(existingRoot)
   ? existingRoot
   : createRoot(rootElement, {
@@ -274,22 +287,63 @@ const reactRoot = isReactRoot(existingRoot)
       },
     });
 Reflect.set(rootElement, REACT_ROOT_KEY, reactRoot);
-// Loaded before the first render, not through `lazy`: React keeps a screen back
-// for 300 ms once it has shown a `Suspense` fallback.
-windowScreen
-  .load()
-  .then(({ default: Screen }) => {
-    reactRoot.render(<Root Screen={Screen} />);
-    return undefined;
-  })
-  .catch((error: unknown) => {
-    reportDesktopError({
-      code: DESKTOP_TELEMETRY_ERROR_CODES.reactUncaught,
-      detail: describeError(error),
-      operation: DESKTOP_TELEMETRY_OPERATIONS.render,
-      window: telemetryWindow,
-    });
+if (!isReactRoot(existingRoot) && windowScreen.frame !== null) {
+  // The frame already runs in the direction its screen will.
+  applyDocumentLanguage(getPreferredLanguage());
+  // Drawn before anything else loads: the native side may show the window as
+  // soon as the page itself has.
+  flushSync(() => reactRoot.render(windowScreen.frame));
+}
+// The pre-paint background stands in for the stylesheet, loaded by now, and
+// would cover a window that shows its own material.
+document.documentElement.style.removeProperty("background-color");
+const reportStart = (error: unknown) => {
+  reportDesktopError({
+    code: DESKTOP_TELEMETRY_ERROR_CODES.reactUncaught,
+    detail: describeError(error),
+    operation: DESKTOP_TELEMETRY_OPERATIONS.render,
+    window: telemetryWindow,
   });
+};
+
+/** Loads what the first frame needs before the first render, so a window never
+ *  opens in another language or changes the shape of its letters. The screen
+ *  comes with it, not through `lazy`: React keeps a screen back for 300 ms once
+ *  it has shown a `Suspense` fallback. */
+const openScreen = async () => {
+  if (windowScreen === NAMED_WINDOW_SCREENS.clipboard) {
+    // Its code would otherwise count as part of the page, and keep the window
+    // with its outline hidden until it is there.
+    await pageLoaded();
+  }
+  const [{ default: Screen }, language] = await Promise.all([
+    windowScreen.load(),
+    // `Root` asks again: it follows a change made since, and reports a
+    // language that cannot be read.
+    withTimeout(readOpeningLanguage, {
+      label: "language",
+      timeoutMs: LANGUAGE_WAIT_MS,
+    }).catch(getPreferredLanguage),
+  ]);
+  // Before the first render, so an RTL window never paints left-to-right
+  // first; `Root` follows later switches.
+  applyDocumentLanguage(language);
+  const messages = await loadTexts(language);
+  reactRoot.render(
+    <Root
+      initialLanguage={language}
+      initialMessages={messages}
+      Screen={Screen}
+    />,
+  );
+};
+void openScreen().catch((error: unknown) => {
+  reportStart(error);
+  if (windowScreen === NAMED_WINDOW_SCREENS.clipboard) {
+    // Its outline promises clips that no longer come.
+    reactRoot.render(null);
+  }
+});
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {

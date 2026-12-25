@@ -19,6 +19,7 @@ import type {
   ArtefactOrigin,
   GeneratedOrigin,
 } from "@/api/lib/chat/artefact-provenance";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 export class ArtefactSourceLimitError extends TaggedError(
   "ArtefactSourceLimitError",
@@ -240,6 +241,7 @@ export const writeThreadArtefactTitle = async ({
   if (row === undefined) {
     return false;
   }
+  await enqueueChatThreadSearchRepairs(tx, [row.id]);
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,

@@ -1,9 +1,15 @@
-import { panic, Result } from "better-result";
+import { type InferOk, panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
+import type { ChatBackgroundAbsence } from "@stll/api-contract/chat-background-absence";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import {
+  absenceOf,
+  barredAbsence,
+  NOT_FOR_THIS_CHAT,
+} from "@/api/handlers/chat/background-absence";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import {
   assertChatThreadScopeMatches,
@@ -13,15 +19,20 @@ import { buildRecapTranscript } from "@/api/handlers/chat/thread-recap-transcrip
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
+import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
 import {
+  completionDepsOfRequest,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerTextDeps,
   generateCustomerText,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import {
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -29,16 +40,19 @@ import {
   admitFiniteAction,
   authorizeHandlerUsage,
   createSafeRootHandler,
+  ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
+import {
+  type ReadableStoredChat,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { cloneOperationInput } from "@/api/lib/proofs/checked-transaction";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 // How many follow-up suggestions to generate. The composer shows the
 // first and reveals the rest behind a toggle.
@@ -65,7 +79,43 @@ const config = {
 
 // Follow-ups that were written say where; none written ran nowhere.
 type SuggestedPromptsResult =
-  OwnedResult<{ prompts: string[] }> | { prompts: []; ranOn?: never };
+  | OwnedResult<{ prompts: string[] }>
+  | { prompts: []; ranOn?: never; absence: ChatBackgroundAbsence };
+
+const noPrompts = (absence: ChatBackgroundAbsence) =>
+  Result.ok<SuggestedPromptsResult>({ prompts: [], absence });
+
+type RecapMessageWindow = InferOk<
+  Awaited<ReturnType<typeof loadRecapMessageWindow>>
+>;
+
+/**
+ * The conversation as a prompt, with the models that may read it, or null
+ * when it leaves nothing to follow up.
+ */
+const conversationToFollowUp = ({
+  sendMode,
+  messages,
+}: RecapMessageWindow): {
+  transcript: string;
+  storedChat: ReadableStoredChat;
+} | null => {
+  if (
+    sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized ||
+    messages.length === 0
+  ) {
+    return null;
+  }
+  const recapMessages = messages.map((row) => ({
+    role: row.role,
+    parts: normalizePersistedChatMessageContent(row.content).parts,
+  }));
+  if (latestAssistantTurnAwaitsUser(recapMessages)) {
+    return null;
+  }
+  const transcript = buildRecapTranscript(recapMessages);
+  return transcript === "" ? null : { transcript, storedChat: sendMode };
+};
 
 type SuggestedPromptsCompletionDeps = (
   safeDb: SafeDb,
@@ -246,6 +296,40 @@ export const generateSuggestedPrompts = async (
   };
 };
 
+type SuggestionAnalyticsOptions = Pick<
+  Parameters<typeof authorizeHandlerUsage>[0],
+  "organizationId" | "orgAIConfig" | "safeDb" | "userId" | "workspaceId"
+> &
+  Pick<ModelDispatchAdmission, "modelTier">;
+
+/** The follow-ups' usage metering and analytics. */
+const suggestionAnalytics = ({
+  modelTier,
+  organizationId,
+  orgAIConfig,
+  safeDb,
+  userId,
+  workspaceId,
+}: SuggestionAnalyticsOptions) =>
+  createTanStackAIAnalyticsCallbacks({
+    dataClass: "customer",
+    usageMetering: {
+      actionType: "chat",
+      organizationId,
+      safeDb,
+      serviceTier: "standard",
+      userId,
+      workspaceId,
+    },
+    feature: "chat.suggested_prompts",
+    modelTask: "short-text",
+    organizationId,
+    orgAIConfig,
+    modelTier,
+    properties: workspaceId ? { workspace_id: workspaceId } : {},
+    traceId: Bun.randomUUIDv7(),
+  });
+
 /**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
@@ -276,23 +360,16 @@ export const createGetSuggestedPrompts = (
       managedAIResidency,
       orgAIConfigStatus,
       promptCachingEnabled,
-    } = await getOrgAISettings();
+    } = aiWorkSettings(await getOrgAISettings());
 
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
-    }
-
-    if (
-      Result.isError(
-        requireTanStackAIAvailableForTask({
-          dataClass: "customer",
-          configStatus: orgAIConfigStatus,
-          orgConfig: orgAIConfig,
-          task: "short-text",
-        }),
-      )
-    ) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
+    const access = await requireMemberAIAccess({
+      organizationId: session.activeOrganizationId,
+      orgAIConfigStatus,
+      safeDb,
+      userId: user.id,
+    });
+    if (Result.isError(access)) {
+      return noPrompts(barredAbsence(access.error));
     }
 
     const thread = yield* Result.await(
@@ -303,7 +380,6 @@ export const createGetSuggestedPrompts = (
             userId: { eq: user.id },
           },
           columns: {
-            chatLocalRunTarget: true,
             workspaceId: true,
             usedAnonymization: true,
           },
@@ -332,52 +408,49 @@ export const createGetSuggestedPrompts = (
     yield* assertChatThreadScopeMatches({ persistedWorkspaceId, scope });
 
     if (thread.usedAnonymization) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
-    }
-
-    // A thread whose turns run on the member's computer never reaches
-    // stella's cloud models for them, so its follow-ups are not written by one
-    // either: the member chose where the conversation goes. Any stored target
-    // counts, also one the contract no longer reads, since only a computer
-    // target is ever stored.
-    if (thread.chatLocalRunTarget !== null) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
+      return noPrompts(NOT_FOR_THIS_CHAT);
     }
 
     const latestTurn = thread.turns.at(0);
     if (latestTurn !== undefined && latestTurn.status !== "completed") {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
+      return noPrompts(NOT_FOR_THIS_CHAT);
     }
 
     const messageWindow = yield* Result.await(
       loadRecapMessageWindow({ safeDb, threadId, userId: user.id }),
     );
 
-    if (
-      messageWindow.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized ||
-      messageWindow.messages.length === 0
-    ) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
+    const conversation = conversationToFollowUp(messageWindow);
+    if (conversation === null) {
+      return noPrompts(NOT_FOR_THIS_CHAT);
     }
+    const { transcript, storedChat } = conversation;
 
-    const recapMessages = messageWindow.messages.map((row) => ({
-      role: row.role,
-      parts: normalizePersistedChatMessageContent(row.content).parts,
-    }));
-
-    if (latestAssistantTurnAwaitsUser(recapMessages)) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
-    }
-
-    const transcript = buildRecapTranscript(recapMessages);
-    if (!transcript) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
+    const completion = completionDepsOfRequest(completionDeps);
+    const refusal = await refusalBeforeStart(completion(safeDb), {
+      actionKind: "chat.suggested-prompts",
+      userId: user.id,
+      organizationId: session.activeOrganizationId,
+      orgAIConfig,
+      orgAIConfigStatus,
+      storedChat,
+      dataClass: "customer",
+      task: "short-text",
+    });
+    if (refusal !== null) {
+      return noPrompts(absenceOf(refusal));
     }
 
     const authorization = await authorizeHandlerUsage({
-      metering: { actionType: "chat", modelTask: "short-text" },
+      metering: ownedActionMetering({
+        metering: { actionType: "chat", modelTask: "short-text" },
+        orgAIConfig,
+        orgAIConfigStatus,
+        storedChat,
+      }),
       organizationId: session.activeOrganizationId,
       orgAIConfig,
+      orgAIConfigStatus,
       workspaceId: persistedWorkspaceId,
       userId: user.id,
       safeDb,
@@ -401,25 +474,9 @@ export const createGetSuggestedPrompts = (
           actionSignal: AbortSignal;
           modelAdmission: ModelDispatchAdmission;
         }): Promise<Result<SuggestedPromptsResult, never>> => {
-          const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-            dataClass: "customer",
-            usageMetering: {
-              actionType: "chat",
-              organizationId: checked.organizationId,
-              safeDb: checked.safeDb,
-              serviceTier: "standard",
-              userId: checked.userId,
-              workspaceId: checked.workspaceId,
-            },
-            feature: "chat.suggested_prompts",
-            modelTask: "short-text",
-            organizationId: checked.organizationId,
-            orgAIConfig: checked.orgAIConfig,
+          const aiAnalytics = suggestionAnalytics({
+            ...checked,
             modelTier: modelAdmission.modelTier,
-            properties: checked.workspaceId
-              ? { workspace_id: checked.workspaceId }
-              : {},
-            traceId: Bun.randomUUIDv7(),
           });
 
           try {
@@ -429,6 +486,8 @@ export const createGetSuggestedPrompts = (
                 userId: modelAdmission.userId,
                 dataClass: "customer",
                 orgAIConfig: checked.orgAIConfig,
+                orgAIConfigStatus: checked.orgAIConfigStatus,
+                storedChat,
                 managedAIResidency: checked.managedAIResidency,
                 organizationId: checked.organizationId,
                 admission: modelAdmission,
@@ -445,7 +504,7 @@ export const createGetSuggestedPrompts = (
                 abortSignal: actionSignal,
                 deadlineMs: 15_000,
               },
-              completionDeps(checked.safeDb),
+              completion(checked.safeDb),
             );
             return Result.ok<SuggestedPromptsResult>(suggested);
           } catch (error) {
@@ -459,7 +518,7 @@ export const createGetSuggestedPrompts = (
                 }),
               );
             }
-            return Result.ok<SuggestedPromptsResult>({ prompts: [] });
+            return noPrompts(absenceOf(error));
           }
         };
 

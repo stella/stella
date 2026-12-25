@@ -3,6 +3,7 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
 import type { listCitingDecisionsHandler } from "@/api/handlers/case-law/provisions/citing-decisions";
@@ -17,6 +18,7 @@ import {
   citingDecisionsSuccessResponseSchema,
   decisionProvisionsSuccessResponseSchema,
   PROVISION_PREVIEW_BLOCKS_MAX,
+  PROVISION_PREVIEW_TEXT_BYTES,
 } from "./response-schema";
 
 const unicode = fc
@@ -151,6 +153,43 @@ test("public decision provision previews bound serialized Unicode and disclose d
     }),
     { numRuns: 12 },
   );
+});
+
+test("a preview cut before its missing words still says that words are missing", () => {
+  const before = "The rate is ";
+  const long = "w".repeat(PROVISION_PREVIEW_TEXT_BYTES);
+  const block = (id: string, text: string) => ({
+    id,
+    anchorId: id,
+    text,
+    gaps: [
+      { kind: "formula" as const, at: text.indexOf(OBJECT_SIGN), anchorId: id },
+    ],
+  });
+  const preview = projectProvisionPreview({
+    key: "preview",
+    documentId: toSafeId<"legislationDocument">(
+      "00000000-0000-4000-8000-000000000001",
+    ),
+    language: "en",
+    anchorId: "par_1",
+    citedAnchorId: "par_1",
+    wordingOnDay: { status: "undated" },
+    headings: [],
+    heading: null,
+    blocks: [
+      block("whole", `${before}${OBJECT_SIGN} of the fee.`),
+      block("cut", `${long}${OBJECT_SIGN}`),
+    ],
+  });
+
+  const [, cutText] = preview.blocks.map(({ text }) => text);
+  expect(cutText).toBe(long);
+  expect(preview.blocks.map(({ gaps }) => gaps)).toEqual([
+    [{ kind: "formula", at: before.length }],
+    [{ kind: "formula", at: long.length }],
+  ]);
+  expect(preview.truncated).toBe(true);
 });
 
 test("public provision citing decisions bound serialized Unicode and retain withheld excerpts", () => {

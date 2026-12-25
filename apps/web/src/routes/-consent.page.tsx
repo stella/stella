@@ -22,11 +22,8 @@ import { useOAuthAccountSwitch } from "@/components/oauth-consent/oauth-account"
 import { OAuthClientDetails } from "@/components/oauth-consent/oauth-client-details";
 import { ScopeSummary } from "@/components/oauth-consent/scope-summary";
 import { authClient, submitOAuthConsent } from "@/lib/auth-client";
-import {
-  refreshAuthQueries,
-  roleOptions,
-  sessionOptions,
-} from "@/lib/auth-queries";
+import { refreshAuthQueries, roleOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
@@ -39,10 +36,10 @@ import {
 } from "@/lib/oauth-provider";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import { optionalOrganizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceQuery } from "@/lib/workspace-realtime";
+import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 import {
   consentCompletion,
   isConsentAiClientRefused,

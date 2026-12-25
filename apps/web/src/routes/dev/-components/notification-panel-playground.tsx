@@ -102,6 +102,7 @@ export const NotificationPanelPlayground = () => (
         onMarkAllRead={noop}
         onRead={noop}
         onRetry={noop}
+        placement="toolbar"
         unreadCount={3}
       />
     </Popover>

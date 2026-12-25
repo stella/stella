@@ -95,6 +95,7 @@ export const PersonDetailsFields = ({
         <div className="flex flex-wrap items-center gap-2">
           {birthDate.precision === "day" ? (
             <DatePickerPopover
+              day="personal"
               {...picker?.("birthDate")}
               className="w-auto max-w-full"
               dateInputLabel={t("common.anonymizationLabels.dateOfBirth")}

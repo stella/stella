@@ -127,7 +127,6 @@
     "elsewhereReview": "Skontrolujte navrhované zmeny v editore dokumentov. Potom sa sem vráťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potrebuje kľúč. Z bezpečnostných dôvodov sa kľúče pridávajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
     "elsewhereUnreadable": "Aplikácii sa nepodarilo načítať ďalší krok. Obnovte chat alebo ho otvorte na webe.",
-    "emptyDescription": "Tu sa zobrazia nové konverzácie a nedávne vlákna.",
     "emptyTitle": "Zatiaľ žiadne konverzácie",
     "failure": {
       "aiDeadlineExceeded": "AI neodpovedala včas. Skúste to o chvíľu znova.",
@@ -146,7 +145,9 @@
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",
       "errorRestoring": "Váš počítač ešte vracia zmeny súborov. Odošlite to znova o chvíľu.",
       "errorToolsUnavailable": "Programovací agent vo vašom počítači sa nemohol pripojiť k nástrojom aplikácie stella, takže táto odpoveď neprebehla. Overte, že sa váš počítač môže pripojiť k aplikácii stella, a skúste to znova.",
+      "errorTurnedOff": "Voľba „Agenti na vašom počítači“ bola vypnutá, takže agent skončil. Zapnite ju v nastaveniach a skúste to znova.",
       "errorUnavailable": "Váš počítač prestal túto odpoveď spracúvať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
+      "errorUnlinked": "Váš počítač bol odpojený od aplikácie stella, takže agent na ňom skončil. Znova ho pripojte v aplikácii stella desktop a skúste to znova.",
       "refusalFolderNotApproved": "Najprv povoľte programovaciemu agentovi pracovať v priečinku prepojenom s týmto chatom.",
       "refusalHarnessUnavailable": "Programovací agent vo vašom počítači teraz túto požiadavku nemôže prevziať. Skontrolujte ho v aplikácii stella desktop.",
       "refusalModelUnavailable": "Programovací agent vo vašom počítači už tento model neponúka. Vyberte iný v ponuke Spustiť na.",
@@ -837,6 +838,7 @@
     "warmTitle": "Nechať mikrofón zapnutý"
   },
   "law": {
+    "courtSentencesReadFailed": "Právne vety súdu sa nepodarilo načítať",
     "headnote": "Právna veta",
     "loadFailed": "Judikatúru sa nepodarilo načítať.",
     "newest": "Najnovšie rozhodnutia",
@@ -1251,8 +1253,9 @@
     "continueWithEmail": "Pokračovať e-mailom",
     "continueWithGoogle": "Pokračovať cez Google",
     "continueWithMicrosoft": "Pokračovať cez Microsoft",
-    "continueWithSso": "Jednotné prihlášenie (SSO)",
+    "continueWithSso": "Pokračovať cez SSO",
     "done": "Hotovo",
+    "email": "E-mail",
     "errors": {
       "address": "Zadajte adresu https, napríklad stella.example.com.",
       "denied": "Prihlásenie nebolo schválené.",
@@ -1260,14 +1263,21 @@
       "unreachable": "Na tejto adrese neodpovedal žiadny server stella."
     },
     "options": "Možnosti prihlásenia",
+    "reason": "Dokumenty si prečítate, naskenujete a na čokoľvek z nich sa opýtate.",
+    "scene": {
+      "matter": "Predĺženie nájmu Riverside",
+      "saved": "Uložené do spisu",
+      "scan": "Podpísaná nájomná zmluva",
+      "scanDetail": "Sken, 4 strany"
+    },
     "serverDescription": "Aplikácia sa prihlasuje do služby stella. Iný server zadajte, len ak vaša organizácia prevádzkuje vlastný.",
     "serverLabel": "Adresa servera",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Vaša relácia skončila. Prihláste sa znova.",
     "submit": "Prihlásiť sa",
-    "subtitle": "Dokumenty, judikatúra aj revízie pod kontrolou. S pomocou AI.",
     "terms": "Pokračovaním súhlasíte s našimi <terms>zmluvnými podmienkami</terms>.",
+    "title": "Vaše spisy vždy po ruke",
     "useStella": "Použiť stella"
   },
   "signedFile": {

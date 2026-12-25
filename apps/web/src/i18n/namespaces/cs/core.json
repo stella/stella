@@ -165,9 +165,11 @@
     "deleteConfirmDescription": "Opravdu chcete smazat „{name}“? Tuto akci nelze vrátit zpět.",
     "deleteFile": "Smazat soubor",
     "deleteNamedTitle": "Smazat „{name}“?",
+    "deleteNoteTitle": "Smazat tuto poznámku?",
     "deletedCount": "{count, plural, one {# položka smazána} few {# položky smazány} other {# položek smazáno} many {# položky smazáno}}",
     "deleting": "Mazání…",
     "description": "Popis",
+    "desktopApp": "Desktopová aplikace",
     "details": "Detaily",
     "detailsHiddenFeatureUnavailable": "Podrobnosti jsou skryté: funkce není zapnutá",
     "detailsHiddenUnrecognizedResource": "Změny byly zaznamenány u typu prostředku, který tato verze nerozpoznává.",
@@ -210,8 +212,73 @@
     "email": "E-mail",
     "empty": "Prázdné",
     "emptyScreen": {
-      "letUsKnowAt": "Napište nám na",
-      "needHelp": "Potřebujete pomoc?"
+      "example": "Ukázka",
+      "scenes": {
+        "clauses": {
+          "before": "Dodavatel dodá zboží do 30 dnů od objednávky.",
+          "courts": {
+            "name": "Řešení sporů",
+            "text": "Veškeré spory rozhodují soudy v Brně."
+          },
+          "liability": {
+            "text": "Celková odpovědnost dodavatele za újmu je omezena na 15 % ceny."
+          },
+          "secrecy": {
+            "name": "Mlčenlivost",
+            "text": "Každá strana zachová mlčenlivost o informacích druhé strany po dobu pěti let."
+          }
+        },
+        "contacts": {
+          "amira": "Advokátka protistrany ve spisu Vltava",
+          "eva": "Klientka ve spisech Meridian a Harbour a na 3 fakturách",
+          "lukas": "Svědek ve spisu Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Celková <hit>odpovědnost dodavatele za újmu je omezena</hit> na 15 % ceny.",
+            "notice": "Kterákoli strana může smlouvu vypovědět <hit>s tříměsíční výpovědní dobou</hit>."
+          },
+          "cap": "Omezení odpovědnosti",
+          "nda": {
+            "cap": "Při porušení mlčenlivosti <hit>odpovědnost není omezena</hit>.",
+            "notice": "Dohodu o mlčenlivosti lze vypovědět <hit>s výpovědní dobou 30 dnů</hit>."
+          },
+          "notice": "Výpovědní doba",
+          "search": "Hledat v dokumentech"
+        },
+        "invoices": {
+          "call": "Telefonát s klientem",
+          "draft": "Sepsání odvolání",
+          "number": "Faktura {number}",
+          "review": "Kontrola smlouvy"
+        },
+        "matters": {
+          "deadline": "Podat odvolání",
+          "deadlineWhen": "Lhůta do {date}",
+          "documentsMore": "a {count, plural, one {další # dokument} few {další # dokumenty} many {dalšího # dokumentu} other {dalších # dokumentů}}",
+          "invoicePaid": "Zaplaceno {date}",
+          "invoices": "Faktury",
+          "time": "Čas",
+          "timeThisMonth": "Vykázáno tento měsíc"
+        },
+        "templates": {
+          "client": "Kdo je klient?",
+          "fee": "Jak klient platí?",
+          "feeFixed": "Paušálně",
+          "feeHourly": "Hodinově",
+          "fixed": "Klient platí paušální odměnu <amount></amount>.",
+          "hourly": "Klient platí <amount></amount> za každou hodinu práce.",
+          "parties": "Tuto smlouvu uzavírá klient <client></client>.",
+          "title": "Smlouva o poskytování služeb"
+        },
+        "workflows": {
+          "approve": "Schválit",
+          "compare": "3 ustanovení se liší od vašeho standardu",
+          "read": "NDA je přečtená",
+          "saved": "Uloženo do spisu",
+          "yourTurn": "Vaše schválení"
+        }
+      }
     },
     "enterConfirmationPhrase": "Zadejte potvrzovací frázi.",
     "enterContactMethod": "Zadejte kontaktní údaje.",
@@ -311,6 +378,7 @@
     "lastUpdated": "Naposledy aktualizováno",
     "layoutResetAfterProblem": "Po problému bylo obnoveno výchozí rozložení.",
     "legalDatabase": "Právní databáze",
+    "legislation": "Legislativa",
     "letterhead": {
       "description": "Vyberte soubor DOCX se záhlavím nebo zápatím, včetně případných variant pro první stránku. Stávající dokumenty se nezmění.",
       "remove": "Odebrat hlavičkový papír pro budoucí dokumenty a vzory?",
@@ -357,12 +425,14 @@
     "notConnected": "Nepřipojeno",
     "notNow": "Teď ne",
     "notStated": "Neuvedeno",
+    "note": "Poznámka",
     "notes": "Poznámky",
     "open": "Otevřít",
     "openInNewTab": "Otevřít na nové kartě",
     "openInSidePanel": "Otevřít v bočním panelu",
     "openInStella": "Otevřít v aplikaci stella",
     "openOriginalSource": "Otevřít originál",
+    "openProposal": "Otevřít návrh",
     "options": "Možnosti",
     "or": "Nebo",
     "organization": "Organizace",
@@ -448,6 +518,7 @@
     "showSecretValue": "Zobrazit tajnou hodnotu",
     "signOut": "Odhlásit se",
     "signingOut": "Odhlašování…",
+    "skip": "Přeskočit",
     "skipToContent": "Přeskočit na obsah",
     "somethingWentWrong": "Něco se pokazilo. Zkuste to znovu, a pokud se to opakuje, načtěte stránku znovu.",
     "sort": "Řadit",
@@ -503,6 +574,7 @@
     "whenToUse": "Kdy použít",
     "workflow": "Pracovní postup",
     "workflows": "Pracovní postupy",
+    "you": "Vy",
     "zoomIn": "Přiblížit",
     "zoomOut": "Oddálit"
   },
@@ -558,8 +630,8 @@
       "aiProviderTaskUnsupported": "Nastavený poskytovatel AI tuto úlohu nezvládá. Zvolte poskytovatele, který ji zvládá.",
       "aiUnknown": "Požadavek AI se nezdařil. Zkuste to znovu.",
       "alreadyOrganizationMember": "Tato osoba už je členem této organizace.",
-      "anonymizationTermConflict": "Některý pojem se shoduje s jinou položkou seznamu, jen má jiný zápis. Vynechte ho, nebo nejprve odeberte druhou položku.",
-      "anonymizationTermLimitReached": "Seznam dosáhl limitu pojmů. Odeberte pojmy, které už nepotřebujete, nebo jich přidejte méně.",
+      "anonymizationTermConflict": "Jedna z položek už v seznamu je, jen s jiným zápisem. Vynechte ji, nebo nejprve odeberte tu původní.",
+      "anonymizationTermLimitReached": "Tolik položek se do seznamu nevejde. Odeberte ty, které už nepotřebujete, nebo jich přidejte méně.",
       "browserSiteGrantLimitReached": "Povolit lze nejvýše 100 webů. Nejdřív některý odeberte v Nastavení, v části Připojení.",
       "chatQueueSenderFull": "V tomto chatu už čeká tolik vašich zpráv, kolik může mít jeden člověk. Počkejte, až se některé odešlou.",
       "chatShareAlreadyParticipant": "Tento chat už je s touto osobou sdílený.",
@@ -589,6 +661,7 @@
       "deeplKeyRejected": "Uložený klíč DeepL byl odmítnut. Nahraďte ho v nastavení organizace.",
       "deeplQuotaExceeded": "Limit znaků DeepL pro tuto organizaci byl vyčerpán.",
       "disposableEmailNotAllowed": "Dočasné e-mailové adresy nejsou povoleny. Použijte trvalou e-mailovou adresu.",
+      "documentMaskOverLimit": "Dokument je příliš dlouhý a stella v něm nestihla vyhledat všechna jména a slova, která vaše organizace vždy anonymizuje. Odeberte ze seznamu ta, která už nepotřebujete, nebo dokument rozdělte.",
       "encryptedContent": "Obsah šifrovaného dokumentu nelze extrahovat. Odstraňte ze souboru heslo a zkuste to znovu.",
       "filePropertyTypeImmutable": "Typ souborové vlastnosti nelze změnit. Ponechte stávající typ; pro jiné hodnoty vytvořte vlastní vlastnost.",
       "fileSecurityRejected": "Soubor neprošel bezpečnostní kontrolou. Odstraňte označený obsah a nahrajte upravenou kopii.",
@@ -734,8 +807,6 @@
   "feedback": {
     "area": "Oblast",
     "areas": {
-      "desktop": "Desktopová aplikace",
-      "legislation": "Legislativa",
       "mcpCli": "MCP a CLI",
       "other": "Něco jiného",
       "webApp": "Webová aplikace"

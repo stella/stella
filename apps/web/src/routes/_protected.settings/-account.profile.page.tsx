@@ -42,12 +42,15 @@ import {
 } from "@/i18n/i18n-store";
 import { pendingDeletionTasksOptions } from "@/lib/account/queries";
 import { hideSessionDocument } from "@/lib/account/session-document";
-import { signalSessionChange } from "@/lib/account/session-signal";
+import {
+  SESSION_CHANGE,
+  signalSessionChange,
+} from "@/lib/account/session-signal";
 import { createUserUpdateMutation } from "@/lib/account/update-user";
 import { forgetUserStorage } from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
@@ -258,7 +261,7 @@ function ProfilePageBody() {
         // account. The page leaves for sign-in either way.
       }
       forgetUserStorage(deletedUserId);
-      signalSessionChange();
+      signalSessionChange(SESSION_CHANGE.signedOut);
       hideSessionDocument();
       window.location.href = "/auth";
     },

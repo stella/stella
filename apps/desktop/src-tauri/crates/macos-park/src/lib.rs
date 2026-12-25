@@ -120,6 +120,11 @@ pub use managed_preferences::{
 };
 
 #[cfg(target_os = "macos")]
+mod menu_tracking;
+#[cfg(target_os = "macos")]
+pub use menu_tracking::menu_is_open;
+
+#[cfg(target_os = "macos")]
 mod microphone;
 #[cfg(target_os = "macos")]
 pub use microphone::{
@@ -173,6 +178,11 @@ mod work_priority;
 pub use work_priority::prefer_user_initiated;
 
 #[cfg(target_os = "windows")]
+mod windows_clock;
+#[cfg(target_os = "windows")]
+pub use windows_clock::taskbar_date;
+
+#[cfg(target_os = "windows")]
 mod windows_languages;
 #[cfg(target_os = "windows")]
 pub use windows_languages::{keyboard_languages, preferred_languages};
@@ -207,6 +217,16 @@ pub use process_identity::parent_process_id;
 #[cfg(target_os = "windows")]
 pub use process_identity::{create_owner_only_pipe, named_pipe_client_process_id};
 
+#[cfg(target_os = "macos")]
+mod quit_event;
+#[cfg(target_os = "macos")]
+pub use quit_event::observe_quit_events;
+
+#[cfg(target_os = "windows")]
+mod windows_process_job;
+#[cfg(target_os = "windows")]
+pub use windows_process_job::{contain_process, end_contained};
+
 /// Why the operating system could not decode a recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemAudioError {
@@ -230,6 +250,13 @@ pub use system_audio_windows::SystemAudioReader;
 mod windows_media_sessions;
 #[cfg(target_os = "windows")]
 pub use windows_media_sessions::{MediaPlayback, MediaSession, media_sessions};
+
+#[cfg(any(test, target_os = "windows"))]
+mod clipboard_turn;
+#[cfg(target_os = "windows")]
+pub use clipboard_turn::{ClipboardTurn, ClipboardTurns};
+#[cfg(target_os = "windows")]
+mod windows_clipboard_turn;
 
 #[cfg(target_os = "windows")]
 mod windows_password_field;
@@ -274,7 +301,8 @@ mod activation;
 #[cfg(target_os = "macos")]
 pub use activation::{
   ActivationRequest, ActivationReturn, EditingWindow, EditingWindowActivation,
-  InputActivationMonitor, install_input_activation, return_activation,
+  InputActivationMonitor, activate_for_dialog, install_input_activation,
+  return_activation,
 };
 
 #[cfg(target_os = "macos")]
@@ -282,6 +310,7 @@ mod park;
 #[cfg(target_os = "macos")]
 pub use park::{
   disable_occlusion_detection, editing_window_activation, is_panel_presented,
-  observe_panel_deactivation, park_window, prepare_transient_overlay,
-  present_activating_window, present_key_panel, present_passive_overlay,
+  observe_panel_deactivation, park_unshown_window, park_window,
+  prepare_transient_overlay, present_activating_window, present_key_panel,
+  present_passive_overlay,
 };

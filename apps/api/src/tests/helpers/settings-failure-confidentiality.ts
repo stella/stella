@@ -3,6 +3,7 @@ import { expect } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import type { OrgAIConfigReadFailure } from "@/api/lib/ai-config-crypto";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import type {
   OrganizationGroupIdentifyParams,
@@ -341,7 +342,8 @@ const assertReturnedAllowlist = (returned: unknown): void => {
         orgAIConfigStatus: "unreadable",
         promptCachingEnabled: null,
         managedAIResidency: null,
-      }),
+        desktopAIActions: null,
+      } satisfies OrgSettingsForAuth),
     );
     return;
   }

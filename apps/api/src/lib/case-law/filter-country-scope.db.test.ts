@@ -30,41 +30,36 @@ import type {
 import {
   callScopedCaseLawFilterScopeReader,
   CASE_LAW_FILTER_SCOPE_BASIS,
-  caseLawLanguageMembershipQuery,
   readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { logger } from "@/api/lib/observability/logger";
+import {
+  capturingReaderDb,
+  createFilterScopeDatabase,
+  drainPopulation,
+  foldPopulation,
+  openSourceId,
+  planSharedBlocks,
+  plansOf,
+  readerDb,
+  withheldSourceId,
+} from "@/api/tests/helpers/case-law-filter-scope-fixture";
+import type { CapturedStatement } from "@/api/tests/helpers/case-law-filter-scope-fixture";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  createTestPglite,
-  withPublicLawReaderRole,
-} from "@/api/tests/pglite-test-db";
+import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import {
   explainRoot,
-  indexedAccessPaths,
   scanOccurrences,
 } from "@/api/tests/query-plans/plan-walker";
 
-const openSourceId = createSafeId<"caseLawSource">();
-const withheldSourceId = createSafeId<"caseLawSource">();
 const absentSourceId = createSafeId<"caseLawSource">();
 const backlogSourceId = createSafeId<"caseLawSource">();
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 let counted: ReturnType<typeof drizzle>;
 let statements = 0;
-
-const readerDb = (database: ReturnType<typeof drizzle>) =>
-  asTestRaw<CaseLawPublicReadDb>(
-    async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
-      await withPublicLawReaderRole(
-        database,
-        async (roleTx) =>
-          await read(asTestRaw<CaseLawPublicReadTransaction>(roleTx)),
-      ),
-  );
 
 /** Statements a read issues inside its reader transaction, role setup excluded. */
 const countingReaderDb = () => {
@@ -95,8 +90,7 @@ const nonPublicCountry =
   ) ?? panic("Every candidate country is public");
 
 beforeAll(async () => {
-  client = await createTestPglite();
-  db = drizzle({ client });
+  ({ client, db } = await createFilterScopeDatabase());
   counted = drizzle({
     client,
     logger: {
@@ -105,20 +99,11 @@ beforeAll(async () => {
       },
     },
   });
-  await db.insert(caseLawSources).values([
-    caseLawSourceRow({ id: openSourceId, adapterKey: "scope-open" }),
-    caseLawSourceRow({ id: backlogSourceId, adapterKey: "scope-backlog" }),
-    caseLawSourceRow({
-      id: withheldSourceId,
-      adapterKey: "scope-withheld",
-      descriptor: {
-        allowsDerivedAi: false,
-        allowsRedistribution: false,
-        attribution: null,
-        license: "restricted",
-      },
-    }),
-  ]);
+  await db
+    .insert(caseLawSources)
+    .values(
+      caseLawSourceRow({ id: backlogSourceId, adapterKey: "scope-backlog" }),
+    );
 });
 
 afterAll(async () => {
@@ -280,24 +265,6 @@ const queueUnrelatedChanges = async (rows: number) => {
   `);
 };
 
-const foldPopulation = async (batchSize: number) =>
-  (
-    await client.query<{ done: boolean }>(
-      "SELECT done FROM public.fold_case_law_population_counts($1)",
-      [batchSize],
-    )
-  ).rows.at(0)?.done === true;
-
-const drainPopulation = async () => {
-  for (let batch = 0; batch < 64; batch += 1) {
-    // db-await-in-loop: the fold owner drains its queue in bounded batches.
-    if (await foldPopulation(2048)) {
-      return;
-    }
-  }
-  panic("The population fold did not drain");
-};
-
 /** Folded queue rows are dead tuples until vacuumed, as autovacuum does. */
 const vacuumPopulation = async () => {
   await client.exec(
@@ -315,12 +282,12 @@ const countsStatus = async () => {
 };
 
 test("the live counts include pending changes up to the window and no further", async () => {
-  await drainPopulation();
+  await drainPopulation(client);
   await queueUnrelatedChanges(BACKLOG_WINDOW);
   expect(await countsStatus()).toBe("current");
   await queueUnrelatedChanges(1);
   expect(await countsStatus()).toBe("stale");
-  await drainPopulation();
+  await drainPopulation(client);
   expect(await countsStatus()).toBe("current");
 });
 
@@ -487,13 +454,13 @@ test(
           return;
         }
         case "fold":
-          await foldPopulation(step.batchSize);
+          await foldPopulation(client, step.batchSize);
           return;
         case "overflow":
           await queueUnrelatedChanges(BACKLOG_WINDOW + 1);
           return;
         case "drain":
-          await drainPopulation();
+          await drainPopulation(client);
           return;
         case "read": {
           const { country, courts, ...sent } = step.request;
@@ -559,7 +526,7 @@ test(
               .where(
                 sql`${caseLawDecisions.sourceId} IN (${openSourceId}::uuid, ${withheldSourceId}::uuid)`,
               );
-            await drainPopulation();
+            await drainPopulation(client);
             const live: string[] = [];
             for (const step of steps) {
               // db-await-in-loop: generated steps are ordered writes and reads.
@@ -612,7 +579,7 @@ test("while the population seed is pending every court and source is kept, a lan
 });
 
 test("a court held only abroad is removed with its holding countries", async () => {
-  await drainPopulation();
+  await drainPopulation(client);
   const foreignCountry = secondCountry ?? panic("Needs two public countries");
   await db.insert(caseLawDecisions).values({
     id: createSafeId<"caseLawDecision">(),
@@ -681,10 +648,10 @@ test("court and source scope reads no decision relation at any court count", asy
       country: homeCountry,
       filters: { sourceId: openSourceId },
       courts,
-      caseLawDb: capturingReaderDb(captured),
+      caseLawDb: capturingReaderDb(client, captured),
     });
     expect(captured).toHaveLength(1);
-    const relations = (await plansOf(captured)).flatMap((plan) =>
+    const relations = (await plansOf(client, captured)).flatMap((plan) =>
       scanOccurrences(explainRoot(plan)).map(({ relation }) => relation),
     );
     expect(relations).toContain("case_law_population_counts");
@@ -698,104 +665,10 @@ test("court and source scope reads no decision relation at any court count", asy
   }
 });
 
-test("the language probe keeps an indexed plan at N and 10N", async () => {
-  let previousRows = 0;
-  for (const rows of [1200, 12_000]) {
-    await db.execute(sql`
-      INSERT INTO case_law_decisions (id, source_id, case_number, country, court, language, metadata)
-      SELECT gen_random_uuid(), ${openSourceId}::uuid, 'bulk-' || i::text, 'CZE', 'Bulk court', 'cs', '{}'
-      FROM generate_series(${previousRows + 1}::integer, ${rows}::integer) i
-    `);
-    previousRows = rows;
-    await db.execute(sql`ANALYZE case_law_decisions`);
-    await withPublicLawReaderRole(db, async (roleTx) => {
-      const query = caseLawLanguageMembershipQuery({
-        tx: asTestRaw<CaseLawPublicReadTransaction>(roleTx),
-        country: "CZE",
-        language: "zz",
-      });
-      const root = explainRoot(
-        await roleTx.execute(sql`EXPLAIN (FORMAT JSON) ${query}`),
-      );
-      const decisions = scanOccurrences(root).filter(
-        ({ relation }) => relation === "case_law_decisions",
-      );
-      expect(decisions).toHaveLength(1);
-      expect(
-        indexedAccessPaths(root, "case_law_decisions", { accessKind: "index" }),
-      ).toHaveLength(1);
-      expect(
-        decisions
-          .at(0)
-          ?.indexCond?.replaceAll(/[()]/gu, "")
-          .replaceAll("::text", ""),
-      ).toContain("language =");
-      await roleTx.execute(sql`SET LOCAL enable_indexscan = off`);
-      await roleTx.execute(sql`SET LOCAL enable_bitmapscan = off`);
-      expect(
-        scanOccurrences(
-          explainRoot(
-            await roleTx.execute(sql`EXPLAIN (FORMAT JSON) ${query}`),
-          ),
-        ).some(
-          ({ relation, nodeType }) =>
-            relation === "case_law_decisions" && nodeType === "Seq Scan",
-        ),
-      ).toBe(true);
-      expect(await query).toEqual([]);
-    });
-  }
-});
-
-type CapturedStatement = { text: string; params: unknown[] };
-
-const capturingReaderDb = (captured: CapturedStatement[]) => {
-  const capturing = drizzle({
-    client,
-    logger: {
-      logQuery: (text, params) => {
-        if (!/^\s*set\b/iu.test(text)) {
-          captured.push({ text, params });
-        }
-      },
-    },
-  });
-  return readerDb(capturing);
-};
-
-const sharedBlocks = (plan: unknown): number => {
-  const root = explainRoot(plan);
-  const hit = root["Shared Hit Blocks"];
-  const read = root["Shared Read Blocks"];
-  return (
-    (typeof hit === "number" ? hit : 0) + (typeof read === "number" ? read : 0)
-  );
-};
-
-/** Each captured statement executed and explained as the public reader. */
-const plansOf = async (captured: readonly CapturedStatement[]) => {
-  const plans: unknown[] = [];
-  for (const { text, params } of captured) {
-    // db-await-in-loop: a scope read issues at most one statement; each is measured in turn.
-    plans.push(
-      await client.transaction(async (tx) => {
-        await tx.query("SET LOCAL ROLE stella_public_law_reader");
-        return (
-          await tx.query(
-            `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`,
-            params,
-          )
-        ).rows;
-      }),
-    );
-  }
-  return plans;
-};
-
 /** Shared blocks the captured statements touch, executed as the public reader. */
 const blocksOf = async (captured: readonly CapturedStatement[]) =>
-  (await plansOf(captured)).reduce<number>(
-    (total, plan) => total + sharedBlocks(plan),
+  (await plansOf(client, captured)).reduce<number>(
+    (total, plan) => total + planSharedBlocks(explainRoot(plan)),
     0,
   );
 
@@ -879,14 +752,14 @@ test(
         // db-await-in-loop: one fixed input per case, measured in isolation.
         const read = await readCaseLawFilterScope({
           ...input,
-          caseLawDb: capturingReaderDb(current),
+          caseLawDb: capturingReaderDb(client, current),
         });
         expect(read.basis).toBe(CASE_LAW_FILTER_SCOPE_BASIS.fresh);
         if (withLegacy) {
           await legacyScope({
             ...input,
             courts: input.courts ?? [],
-            caseLawDb: capturingReaderDb(legacy),
+            caseLawDb: capturingReaderDb(client, legacy),
           });
         }
         blocks[name] = {
@@ -897,13 +770,13 @@ test(
       return blocks;
     };
     const measure = async () => {
-      await drainPopulation();
+      await drainPopulation(client);
       await vacuumPopulation();
       const folded = await measureInputs(true);
       // The widest backlog the live counts still read.
       await queueUnrelatedChanges(BACKLOG_WINDOW);
       const pending = await measureInputs(false);
-      await drainPopulation();
+      await drainPopulation(client);
       return { folded, pending };
     };
     await seedRejectedPopulation(2000, 0);

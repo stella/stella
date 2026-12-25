@@ -45,7 +45,7 @@ const SkillLawNotice = ({
               }
               size="inline"
             >
-              {t("inbox.lawChange.openProposal")}
+              {t("common.openProposal")}
             </Button>
           </>
         )}

@@ -156,7 +156,7 @@ const { AuthenticatedUserProvider } =
 const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { toSafeId } = await import("@/lib/safe-id");
 const { propertiesKeys } = await import("@/lib/workspaces/queries/properties");
 const { viewsOptions } = await import("@/lib/workspaces/queries/views");

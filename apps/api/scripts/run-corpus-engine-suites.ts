@@ -12,6 +12,7 @@ import {
   QUICKWIT_V09_RUNTIME,
   QUICKWIT_V093_RUNTIME,
 } from "../src/lib/legal-search/corpus-index-engine-version";
+import { apiTestNetwork } from "../src/tests/test-network-policy";
 import { buildApiTestCommand } from "./api-test-command";
 import {
   dockerContainerName,
@@ -831,6 +832,7 @@ const runCorpusSuiteStage = async ({
     command: buildApiTestCommand({
       bunExecutable: process.execPath,
       bunRuntimeArguments: [],
+      network: apiTestNetwork(corpusRunner.network),
       testArguments: [
         "--preload",
         API_TEST_PRELOADS.environment,
@@ -906,7 +908,9 @@ export const executeCorpusSuite = async ({
       [CORPUS_ENGINE_GATE]: corpusRunner.gateValue,
       STELLA_RUN_POSTGRES_TESTS: undefined,
       ...engineEnvironment,
-      PGLITE_TEST_SNAPSHOT: undefined,
+      // Mirrors PGLITE_FULL_BUILD in src/tests/pglite-direct-snapshot.ts: each
+      // suite builds its own schema and shares no snapshot.
+      PGLITE_TEST_SNAPSHOT: "full-build",
       TMPDIR: temporaryDir,
     };
     for (const [stage, build] of suite.stages.entries()) {

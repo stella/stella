@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exportar registro de atividades",
     "auditArchiveRequestNew": "Exportar o registro de atividades novamente",
     "auditArchiveWorking": "Preparando o arquivo do registro de atividades…",
-    "billingProfiles": "Perfis de faturamento",
     "deleteDescription": "Exclua permanentemente esta organização e seus dados. Esta ação não pode ser desfeita.",
     "deleteOrganization": "Excluir organização",
     "deleteRefusedSubscription": "Esta organização tem uma assinatura que é renovada. Cancele-a primeiro em Plano e uso e depois exclua a organização.",
@@ -39,6 +38,7 @@
     "organizationId": "ID da organização",
     "organizationLeft": "Você saiu da organização.",
     "planAndUsage": "Plano e uso",
+    "timeAndBilling": "Tempo e faturamento",
     "toolsDescription": "Ative ou desative as ferramentas integradas para todas as pessoas desta organização."
   },
   "appearance": {
@@ -216,7 +216,6 @@
       "endpointDescription": "Use o endpoint /openai/v1 do Azure OpenAI ou Azure Foundry. stella armazena o endpoint normalizado.",
       "googleApiNotEnabled": "Ative a Generative Language API no projeto do Google Cloud ao qual esta chave pertence e tente novamente.",
       "googleKeyRestricted": "Confira as restrições de API, endereços IP e sites de referência desta chave no Google Cloud. Permita a API necessária e as solicitações do seu servidor e tente novamente.",
-      "keepSavedKey": "Manter chave salva",
       "keyFormatHint": "Esta chave tem um formato incomum para {provider}. Salve para verificá-la com o provedor.",
       "keyNeed": {
         "builtIn": "Opcional. Sem uma chave própria, a IA desta organização usa modelos fornecidos pela stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Escolha um fornecedor e um modelo multimodal oferecido para cada categoria de IA.",
       "modelsPanel": "Modelos",
       "newApiKey": "Nova chave de API",
-      "newApiKeyDescription": "Isso substituirá a chave salva quando você salvar as alterações.",
       "noModelResults": "Nenhum modelo oferecido correspondente",
       "noProviders": "Nenhuma chave de provedor adicionada.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Remover provedor",
       "removeProviderConfirm": "Remover {provider} e suas credenciais salvas?",
       "replaceKey": "Substituir chave",
-      "requireProvider": "Mantenha pelo menos um provedor configurado.",
       "resolveErrorsBeforeSaving": "Corrija os erros destacados nas configurações antes de salvar.",
       "roleUnavailable": "{provider} não oferece suporte a esta função.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "{clientName} foi desconectado",
       "integrationsDescription": "Serviços externos que a IA pode usar por você, como seu repositório de documentos.",
       "integrationsEmpty": "Adicione seu primeiro serviço",
+      "integrationsOverLimit": "Há serviços conectados demais. A IA usa as ferramentas apenas dos primeiros {max}; desconecte um de que você não precisa para abrir espaço para outro.",
       "integrationsTitle": "Serviços conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
       "mcpAnonymizedShortNote": "As mesmas ferramentas, com dados pessoais mascarados.",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "item desconhecido",
       "auditResourceKinds": {
         "agent_skill": "habilidade",
-        "agent_skill_comment": "comentário da habilidade",
+        "agent_skill_comment": "nota da habilidade",
         "agent_skill_proposal": "proposta de habilidade",
         "ai_memory": "memória da IA",
         "announcement": "anúncio",
@@ -1259,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Defina o arredondamento do tempo, os limites de edição e os bloqueios mensais.",
-        "editWindow": "Prazo de edição (dias)",
-        "editWindowHelp": "Zero permite edições apenas na data do trabalho.",
+        "editWindow": "Dias em que ainda é possível alterar um registro",
+        "editWindowHelp": "Contados a partir do dia do trabalho. Com 0, somente no mesmo dia.",
         "invalidEditWindow": "Insira um número inteiro de dias, igual ou maior que zero.",
         "invalidLockedMonth": "Escolha um mês já encerrado.",
         "invalidMinimumUnit": "Escolha uma unidade de tempo que divida 60 minutos sem resto.",
-        "lockedThrough": "Bloqueado até",
-        "lockedThroughHelp": "As entradas deste mês e dos meses anteriores não podem ser editadas.",
-        "minimumUnit": "Unidade mínima de tempo",
-        "minimumUnitHelp": "O tempo é faturado em múltiplos deste número de minutos.",
-        "narrativeRequired": "Exigir uma narrativa",
-        "title": "Política de registro de tempo"
+        "lockedThrough": "Fechar todos os meses até (inclusive)",
+        "lockedThroughHelp": "Ninguém pode alterar o tempo registrado em um mês fechado.",
+        "minimumUnit": "Arredondar o tempo para cima até",
+        "minimumUnitHelp": "Cada registro é faturado em múltiplos desta duração.",
+        "narrativeRequired": "Exigir uma descrição",
+        "narrativeRequiredHelp": "É preciso informar o que foi feito antes de salvar um registro.",
+        "title": "Registro de tempo"
       },
       "timeZone": {
         "description": "Meses bloqueados, datas de fatura e trabalho com prazo seguem o dia do calendário neste fuso horário. Enquanto nenhum for escolhido, ele segue a jurisdição principal: Europe/Prague para a Tchéquia e a Eslováquia, UTC nos demais casos.",

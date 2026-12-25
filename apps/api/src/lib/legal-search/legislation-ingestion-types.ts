@@ -94,7 +94,7 @@ export type VersionWindow =
       end: VersionWindowEnd;
       basis: NeverInForceBasis;
     }
-  /** The publisher's window is reversed, empty, or has no start. */
+  /** The publisher's window is reversed, empty, or lacks a bound. */
   | {
       type: "invalid-window";
       validFrom: string | null;
@@ -223,6 +223,20 @@ export type LegislationAmendmentStoredCoverage =
     };
   };
 
+/**
+ * An observation that brings no document: why, and what becomes of one the row
+ * already holds.
+ *
+ * `keep` leaves it standing: one empty answer says nothing about the text read
+ * before. `clear` takes it away, and is for a publisher's own statement that the
+ * version has no text, or a corrected parser refusing the payload the document
+ * was read from.
+ */
+type LegislationDocumentAbsence = {
+  reason: string;
+  storedDocument: "keep" | "clear";
+};
+
 /** Normalized legislation document — what every source produces. */
 export type LegislationDocumentInput = {
   /**
@@ -286,6 +300,12 @@ export type LegislationDocumentInput = {
   fulltext?: string | null;
   sections?: DecisionSection[] | null;
   ast?: DocumentAst | EmptyAst | null;
+  /**
+   * Stated only beside no text, sections or AST. An observation without a
+   * document that omits it keeps the stored one: an empty value alone never
+   * clears a text.
+   */
+  documentAbsence?: LegislationDocumentAbsence | undefined;
   sourceUrl?: string | null;
   documentUrl?: string | null;
   /** Exact work aliases for publisher-identity sources; language/edition identifiers are not work aliases. */

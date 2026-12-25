@@ -560,6 +560,9 @@ export const DESKTOP_RUNNER_MODEL_INPUT_LIMITS = {
 /** UTF-16 code units of a completion run's serialized `outputSchema`. */
 export const DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH = 65_536;
 
+/** UTF-16 code units of a run's `instructions`, chat and completion alike. */
+export const DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH = 65_536;
+
 export {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
@@ -672,7 +675,10 @@ const tokenSchema = v.pipe(
 );
 
 const reasoningEffortSchema = v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS);
-const instructionsSchema = v.pipe(v.string(), v.maxLength(65_536));
+const instructionsSchema = v.pipe(
+  v.string(),
+  v.maxLength(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH),
+);
 
 const harnessModelSchema = v.object({
   id: modelIdSchema,

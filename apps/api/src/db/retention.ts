@@ -10,6 +10,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "claimed_at",
     sweeper: "requests.sweepReceipts",
   },
+  contact_extraction_uploads: {
+    ttlColumn: "expires_at",
+    sweeper: "contacts.sweepExtractionUploads",
+  },
   desktop_time_entry_batches: {
     boundedBy:
       "One receipt per authenticated account, organization and idempotency key; cascade-deleted with its account or organization.",
@@ -36,6 +40,14 @@ export const TABLE_RETENTION = {
   chat_subagent_runs: {
     ttlColumn: "updated_at",
     sweeper: "chat.sweepSubagentRuns",
+  },
+  chat_thread_search_documents: {
+    boundedBy:
+      "One row per chat thread, rewritten after an edit of the thread; cascade-deleted with the thread, whichever deletion takes it.",
+  },
+  chat_message_search_documents: {
+    boundedBy:
+      "One row per chat message, rewritten with its thread's row; cascade-deleted with the message or the thread.",
   },
   chat_secrets: {
     boundedBy:
@@ -191,6 +203,10 @@ export const TABLE_RETENTION = {
   },
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
+  },
+  document_citations: {
+    boundedBy:
+      "One set of citation occurrences per indexed document, replaced on reindex and cascade-deleted with its source version, document or matter.",
   },
   document_understanding_records: {
     boundedBy:

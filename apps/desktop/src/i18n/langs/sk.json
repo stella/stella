@@ -172,7 +172,8 @@
         "app": "Ktorá aplikácia je v popredí, každých pár sekúnd",
         "browserTitles": "Názvy kariet a domény webov, len v povolených prehliadačoch",
         "calls": "Čas v hovoroch, kým to nevypnete",
-        "details": "Názvy okien a na Macu celá cesta ku každému otvorenému dokumentu vrátane priečinkov, len ak ich zvolíte"
+        "detailsMac": "Názvy okien a celá cesta ku každému otvorenému dokumentu vrátane priečinkov, len ak ich zvolíte",
+        "detailsPc": "Názvy okien, len ak ich zvolíte"
       },
       "recordedTitle": "Čo sa zaznamenáva",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "V tomto úseku aj: {apps}, bez spisu",
     "stopReason": {
       "blockedByPolicy": "Vypnuté vašou organizáciou",
-      "keychainNotAnswering": "Kľúčenka neodpovedá",
+      "keychainNotAnsweringMac": "Kľúčenka neodpovedá",
+      "keychainNotAnsweringPc": "Úložisko hesiel neodpovedá",
       "notAvailable": "Pre tento účet nie je k dispozícii",
       "notConfirmed": "Aplikácia stella zatiaľ nie je dostupná",
       "reconnectNeeded": "Je potrebné znova pripojiť účet",
@@ -469,7 +471,7 @@
       "codeExpired": "Platnosť prihlásenia vypršala skôr, ako sa dokončilo. Skúste to znova.",
       "declined": "Prihlásenie bolo v prehliadači odmietnuté.",
       "differentAccount": "Prihlásili ste sa iným účtom ChatGPT. Uložené pripojenie zostalo bez zmeny.",
-      "planUsageNotGranted": "Stella nedostala povolenie používať váš plán ChatGPT. Prihláste sa znova a povoľte to.",
+      "planUsageNotGranted": "stella nedostala povolenie používať váš plán ChatGPT. Prihláste sa znova a povoľte to.",
       "registrationIncomplete": "ChatGPT nedokončil pripojenie aplikácie stella. Skúste to znova.",
       "stateMismatch": "Prihlásenie sa nepodarilo overiť. Skúste to znova.",
       "storage": "Pripojenie sa v tomto počítači nepodarilo načítať ani uložiť.",
@@ -510,6 +512,14 @@
     "signingIn": "Dokončite prihlásenie v prehliadači.",
     "title": "Predplatné AI",
     "useDifferentAccount": "Použiť iný účet"
+  },
+  "agentsEnding": {
+    "ending": "Ukončujú sa agenti na tomto počítači…",
+    "notEndedBody": "Aplikácia stella desktop ho zatiaľ nedokázala ukončiť a skúša to ďalej. Ak ho chcete ukončiť hneď, reštartujte počítač.",
+    "severalStillWorking": "Na tomto počítači stále pracujú agenti.",
+    "stillWorking": "Na tomto počítači stále pracuje agent.",
+    "stopAllAndQuit": "Ukončiť ich a zavrieť aplikáciu",
+    "stopAndQuit": "Ukončiť ho a zavrieť aplikáciu"
   },
   "clipboard": {
     "allClips": "Všetky klipy",
@@ -579,8 +589,8 @@
     "imageTextCopy": "Kopírovať text",
     "imageTextFailed": "Text sa nepodarilo skopírovať. Skúste to znova.",
     "imageTextNotFound": "Na obrázku sa nenašiel žiadny text.",
-    "imageTextOpenSettings": "Otvoriť nastavenia Windowsu",
-    "imageTextPackMissing": "Vo Windowse chýba rozpoznávanie textu pre tento jazyk: {language}.",
+    "imageTextOpenSettingsWindows": "Otvoriť nastavenia Windowsu",
+    "imageTextPackMissingWindows": "Vo Windowse chýba rozpoznávanie textu pre tento jazyk: {language}.",
     "imageTextReading": "Číta sa obrázok…",
     "imageTextReadingSlow": "Stále sa číta. Prvýkrát to môže trvať až minútu.",
     "italic": "Kurzíva",
@@ -652,7 +662,8 @@
     "registryErrorCopy": "Výsledok sa nepodarilo skopírovať. Skúste to znova.",
     "registryErrorDisconnect": "Váš účet sa nepodarilo odpojiť. Skúste to znova.",
     "registryErrorFormat": "Formát výsledku sa nepodarilo zmeniť. Skúste to znova.",
-    "registryErrorKeychain": "stella desktop nedokázal odstrániť odpojený účet z Kľúčenky. Skúste to znova.",
+    "registryErrorKeychainMac": "stella desktop nedokázal odstrániť odpojený účet z Kľúčenky. Skúste to znova.",
+    "registryErrorKeychainPc": "stella desktop nedokázal odstrániť odpojený účet z úložiska hesiel v tomto počítači. Skúste to znova.",
     "registryErrorRole": "Vaša rola nezahŕňa vyhľadávanie v registri. O prístup požiadajte správcu vašej organizácie.",
     "registryErrorSearch": "Vyhľadávanie v registri sa nepodarilo. Skontrolujte pripojenie na internet a skúste to znova.",
     "registryErrorSetDefaultFormat": "Predvolený formát sa nepodarilo uložiť. Skúste to znova.",
@@ -713,7 +724,7 @@
     "welcomeCaptureDescription": "Text a obrázky skopírované v ľubovoľnej aplikácii sa tu zobrazia automaticky.",
     "welcomeCaptureDescriptionTextOnly": "Text skopírovaný v ľubovoľnej aplikácii sa tu zobrazí automaticky.",
     "welcomeCaptureTitle": "Kopírujte ako zvyčajne.",
-    "welcomeDescription": "Stella uchováva skopírovaný obsah poruke bez toho, aby vás rušila pri práci.",
+    "welcomeDescription": "stella uchováva skopírovaný obsah poruke bez toho, aby vás rušila pri práci.",
     "welcomeHelp": "Ako funguje schránka",
     "welcomeLocalDescription": "História schránky zostáva v tomto počítači.",
     "welcomeLocalTitle": "Zostáva v tomto zariadení.",
@@ -769,7 +780,7 @@
     "pdfSignDetails": "Podrobnosti",
     "pdfSignDownloadDriver": "Stiahnuť ovládač",
     "pdfSignDriverMissing": "Karta v čítačke potrebuje ovládač {vendor}, ktorý nie je nainštalovaný. Na podpisovanie touto kartou ho nainštalujte.",
-    "pdfSignDriverNeedsUpdate": "Nainštalovaný ovládač {vendor} na procesore tohto Macu nefunguje. Na podpisovanie touto kartou nainštalujte jeho aktuálnu verziu.",
+    "pdfSignDriverNeedsUpdate": "Nainštalovaný ovládač {vendor} na procesore tohto počítača nefunguje. Na podpisovanie touto kartou nainštalujte jeho aktuálnu verziu.",
     "pdfSignErrorCode": "Kód chyby: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Kľúčenka potrebuje váš súhlas s prístupom k certifikátu. Skúste to znova a prístup povoľte.",
@@ -1005,7 +1016,8 @@
       "cloudTranscription": "stella AI tento diktát nepreviedla a rečový model v tomto počítači nie je. Skúste to znova alebo pri „Prevádzať pomocou“ zvoľte „Tento počítač“ a model stiahnite.",
       "focusChanged": "Kým bol text pripravený, prepli ste do inej aplikácie, takže sa nič nenapísalo. Skúste to znova.",
       "focusUnconfirmed": "stella nemohla overiť, ktorá aplikácia je aktívna, takže sa nič nenapísalo. Skúste to znova.",
-      "microphone": "stella nepočuje váš mikrofón. Skontrolujte prístup k mikrofónu v Systémových nastaveniach.",
+      "microphoneMac": "stella nepočuje váš mikrofón. Skontrolujte prístup k mikrofónu v Systémových nastaveniach.",
+      "microphonePc": "stella nepočuje váš mikrofón. Skontrolujte prístup k mikrofónu v Nastaveniach Windows.",
       "modelMissing": "Najprv stiahnite rečový model.",
       "nothingHeard": "stella nepočula žiadnu reč. Skontrolujte vstupné zariadenie v nastaveniach Zvuku.",
       "passwordField": "Je vybrané pole na heslo, preto sa diktát neuložil ani nenapísal.",
@@ -1047,7 +1059,7 @@
       "description": "Ostatné skratky s týmto klávesom fungujú ďalej.",
       "openKeyboardSettings": "Otvoriť nastavenia Klávesnice",
       "right": "Pravý {key}",
-      "systemResponds": "{shortcut} používa aj macOS, napríklad na emoji. V nastaveniach Klávesnice vyberte „Neurobí nič“.",
+      "systemRespondsMac": "{shortcut} používa aj macOS, napríklad na emoji. V nastaveniach Klávesnice vyberte „Neurobí nič“.",
       "title": "Kláves na podržanie",
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
@@ -1231,7 +1243,7 @@
     }
   },
   "keepAwake": {
-    "description": "Kým v tomto počítači pracuje agent, počítač pri nečinnosti nezaspí, takže dlhé úlohy dobehnú. Displej sa môže ďalej vypínať. Notebook Mac po zatvorení veka zaspí aj tak.",
+    "description": "Kým v tomto počítači pracuje agent, počítač pri nečinnosti nezaspí, takže dlhé úlohy dobehnú. Displej sa môže ďalej vypínať. Notebook môže po zatvorení veka zaspať aj tak.",
     "enabled": "Nechať počítač zapnutý, kým pracujú agenti",
     "errorSave": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
     "onBattery": "Aj na batérii",
@@ -1303,14 +1315,16 @@
     "unusable": "Nedá sa použiť"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Kľúčenka neodpovedala včas. Aktivita znova začne zaznamenávať, hneď ako odpovie.",
+    "activityStoppedKeychainBodyMac": "Kľúčenka neodpovedala včas. Aktivita znova začne zaznamenávať, hneď ako odpovie.",
+    "activityStoppedKeychainBodyPc": "Úložisko hesiel v tomto počítači neodpovedalo včas. Aktivita znova začne zaznamenávať, hneď ako odpovie.",
     "activityStoppedNotAvailableBody": "Aktivita nie je pre tento účet zapnutá. Zapnete ju v aplikácii stella v sekcii Nastavenia › Účet › Beta funkcie; vyžaduje funkciu Čas a fakturácia. Čo sa zaznamenalo, zostáva na tomto počítači.",
     "activityStoppedNotConfirmedBody": "Od spustenia sa nepodarilo spojiť s aplikáciou stella. Aktivita znova začne zaznamenávať, hneď ako to bude možné.",
     "activityStoppedPolicyBody": "Vaša organizácia vypla Aktivitu na tomto počítači. Čo sa zaznamenalo, zostáva na tomto počítači.",
     "activityStoppedReconnectBody": "Znova sa pripojte k svojmu účtu stella, aby záznam pokračoval.",
     "activityStoppedSamplerStalledBody": "Zaznamenávanie aktivity sa zastavilo. Ak chcete pokračovať, reštartujte aplikáciu stella.",
     "activityStoppedSignedOutBody": "Znova sa prihláste k svojmu účtu stella, aby záznam pokračoval.",
-    "activityStoppedStoreKeyBody": "Kľúčenka nevydala aplikácii stella kľúč k uloženej aktivite. Otvorte Aktivitu a pozrite sa, čo môžete urobiť.",
+    "activityStoppedStoreKeyBodyMac": "Kľúčenka nevydala aplikácii stella kľúč k uloženej aktivite. Otvorte Aktivitu a pozrite sa, čo môžete urobiť.",
+    "activityStoppedStoreKeyBodyPc": "Úložisko hesiel v tomto počítači nevydalo aplikácii stella kľúč k uloženej aktivite. Otvorte Aktivitu a pozrite sa, čo môžete urobiť.",
     "activityStoppedStoreUnreadableBody": "Uloženú aktivitu na tomto počítači nemožno prečítať. Otvorte Aktivitu a pozrite sa, čo môžete urobiť.",
     "activityStoppedTitle": "Aktivita prestala zaznamenávať",
     "checkpointDelayedBody": "{fileName}: vaše zmeny sú uložené v tomto počítači. stella sa ich pokúsi synchronizovať znova",
@@ -1350,7 +1364,8 @@
         "browsers": "Na každý prehliadač sa Aktivita opýta zvlášť.",
         "choiceNotes": {
           "appNamesOnly": "Napríklad Microsoft Word",
-          "withDetails": "Napríklad Predĺženie nájmu.docx; na Macu aj priečinok dokumentu"
+          "withDetailsMac": "Napríklad Predĺženie nájmu.docx a priečinok dokumentu",
+          "withDetailsPc": "Napríklad Predĺženie nájmu.docx"
         },
         "choices": {
           "appNamesOnly": "Len názvy aplikácií",
@@ -1367,6 +1382,7 @@
     },
     "activityStoryDraft": "Koncept",
     "back": "Späť",
+    "connectAccountUnread": "Vaše meno a organizáciu sa nepodarilo načítať.",
     "connectBody": "Prihlásenie sa otvorí v prehliadači.",
     "connectConnected": "Pripojené",
     "connectFailed": "stella desktop nemohol otvoriť prehliadač. Skúste to znova.",
@@ -1377,19 +1393,21 @@
     "connectWhy": "Uvidíte tu svoje spisy a dokumenty uložíte rovno späť do nich.",
     "continue": "Pokračovať",
     "dictationAccessibility": "Na napísanie toho, čo poviete",
-    "dictationDownloadContinues": "Môžete pokračovať. Sťahovanie pobeží na pozadí.",
     "dictationFailed": "stella desktop nemohol zapnúť diktovanie. Skúste to znova.",
     "dictationMicrophone": "Aby vás bolo počuť",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Opraví chyby a formátovanie. Text sa odosiela poskytovateľovi AI vašej organizácie.",
-        "computer": "Opraví chyby a formátovanie pomocou vášho vlastného účtu Claude, alebo cez poskytovateľa AI vašej organizácie, keď Claude nie je dostupný."
+        "body": "Opraví chyby a formátovanie a vynechá, čo vezmete späť.",
+        "cloud": "Text sa odosiela poskytovateľovi AI vašej organizácie.",
+        "computer": "Používa váš vlastný účet Claude, alebo poskytovateľa AI vašej organizácie, keď Claude nie je dostupný.",
+        "title": "Nechajte si diktát upraviť"
       },
       "microphone": {
         "body": "Podržte {shortcut}, hovorte a pustite. Text sa objaví tam, kde píšete.",
         "title": "Hovorte namiesto písania"
       },
       "screens": {
+        "cleanup": "Úprava",
         "microphone": "Mikrofón",
         "transcription": "Prepis"
       },
@@ -1398,8 +1416,9 @@
         "bodyLocal": "Rečový model beží tu, takže diktovanie funguje aj offline.",
         "cloudBody": "Vyššia kvalita. Zvuk sa posiela poskytovateľovi AI; stella ho neukladá.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Stiahnuť rečový model ({size} MB)",
+        "downloading": "Sťahuje sa: {percent} %. Zatiaľ môžete pokračovať.",
         "localBody": "Funguje offline. Zvuk nikdy neopustí tento počítač.",
-        "localModel": "Potrebuje rečový model ({size} MB), ktorý sa stiahne raz.",
         "localTitle": "Na tomto počítači",
         "title": "Kde sa reč prevádza na text?",
         "titleLocal": "Vaša reč sa prepisuje na tomto počítači"
@@ -1449,7 +1468,7 @@
       "clip": "Prenajímateľ vráti zábezpeku do 30 dní.",
       "draftReady": "Časový záznam na kontrolu",
       "entry": "Kontrola návrhu nájomnej zmluvy a návrh zmien ustanovenia o zábezpeke.",
-      "heard": "ehm no pošlite mi prosím tú tú podpísanú nájomnú zmluvu do do piatka",
+      "heard": "pošlite mi prosím podpísanú nájomnú zmluvu do štvrtka teda do piatka",
       "matterEmployment": "Pracovnoprávny spor",
       "matterShares": "Kúpa akcií",
       "matterTrademark": "Registrácia ochrannej známky",
@@ -1633,6 +1652,7 @@
     "managed": "Vaša organizácia vypla históriu schránky.",
     "needsModifier": "Pridajte {modifiers}, aby skratka len nenapísala písmeno.",
     "recording": "Stlačte novú skratku. Esc zruší.",
+    "reservedByWindows": "Skratky s klávesom Windows si Windows vyhradzuje pre seba. Použite Ctrl alebo Alt.",
     "reset": "Obnoviť na {shortcut}",
     "same": "Túto skratku už používate.",
     "saving": "Ukladá sa klávesová skratka…",
@@ -1642,8 +1662,7 @@
     "unavailable": "Skratku {shortcut} používa iná aplikácia, takže schránku neotvorí. Vyberte inú skratku.",
     "unsupportedKey": "Tento kláves nemôže byť súčasťou skratky. Skúste písmeno, číslicu alebo funkčný kláves.",
     "use": "Použiť {shortcut}",
-    "waiting": "Čakám na klávesy…",
-    "windowsKeyReserved": "Skratky s klávesom Windows si Windows vyhradzuje pre seba. Použite Ctrl alebo Alt."
+    "waiting": "Čakám na klávesy…"
   },
   "signingCertificates": {
     "expired": "Platnosť vypršala",
@@ -1661,7 +1680,7 @@
     "notice": {
       "action_failed": "Nepodarilo sa to. Skúste to znova.",
       "missing": "Tento súbor už neexistuje. Vyberte súbor ovládača znova.",
-      "needs_update": "Tento ovládač na procesore tohto Macu nefunguje. Nainštalujte jeho aktuálnu verziu.",
+      "needs_update": "Tento ovládač na procesore tohto počítača nefunguje. Nainštalujte jeho aktuálnu verziu.",
       "not_a_library": "Tento súbor nie je ovládač karty. Vyberte súbor PKCS #11 od poskytovateľa karty."
     },
     "remove": "Odstrániť",
@@ -1840,7 +1859,8 @@
     "activityRecording": "Aktivita: Záznam · dnes {hours} h",
     "activityRestart": "Reštartovať aplikáciu stella",
     "activityResume": "Pokračovať v zázname",
-    "activityStoppedKeychain": "Aktivita: Zastavené · Kľúčenka neodpovedá",
+    "activityStoppedKeychainMac": "Aktivita: Zastavené · Kľúčenka neodpovedá",
+    "activityStoppedKeychainPc": "Aktivita: Zastavené · Úložisko hesiel neodpovedá",
     "activityStoppedNotAvailable": "Aktivita: Zastavené · Zapnite ju v Beta funkciách aplikácie stella",
     "activityStoppedNotConfirmed": "Aktivita: Zastavené · Aplikácia stella zatiaľ nie je dostupná",
     "activityStoppedPolicy": "Aktivita: Zastavené · Vypnuté vašou organizáciou",

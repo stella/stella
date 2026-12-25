@@ -16,7 +16,10 @@ type LibraryRequest = {
 };
 
 /** A member of the fixture's organization, writing its library. */
-export const libraryActor = ({ testDb, ids }: LibraryFixture) => {
+export const libraryActor = ({
+  testDb,
+  ids,
+}: Pick<LibraryFixture, "ids" | "testDb">) => {
   const { orgA: organizationId, userA1: userId } = ids;
   const context = ({ role, method, route }: LibraryRequest) => {
     const request = new Request(`https://example.test${route}`, { method });

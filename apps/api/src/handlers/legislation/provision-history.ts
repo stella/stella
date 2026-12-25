@@ -10,6 +10,7 @@ import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { mapWithConcurrency } from "@stll/concurrency";
+import { blockGaps, concernsWholeAct } from "@stll/legal-ast/text-gap";
 
 import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
@@ -250,7 +251,15 @@ export const readProvisionHistoryHandler = async ({
           },
         ),
       );
-      return reading === null ? { type: "absent" } : { type: "found", reading };
+      if (reading !== null) {
+        return { type: "found", reading };
+      }
+      // An act whose text as a whole is missing does not lack the provision.
+      return structure.blocks.some((block) =>
+        blockGaps(block).some(concernsWholeAct),
+      )
+        ? { type: "unavailable" }
+        : { type: "absent" };
     },
   });
 
@@ -296,8 +305,17 @@ export const readProvisionHistoryHandler = async ({
             ...item,
             status: "found",
             wordingChange: provisionWordingChange(reading.reading, older),
-            text: reading.reading.text,
-            governingText: reading.reading.governing,
+            text: reading.reading.body.text,
+            gaps: [...reading.reading.body.gaps],
+            otherGaps: reading.reading.otherGaps,
+            governingText: reading.reading.governing.map(
+              ({ anchor: unitAnchor, body, position }) => ({
+                anchor: unitAnchor,
+                position,
+                text: body.text,
+                gaps: [...body.gaps],
+              }),
+            ),
             ...(reading.reading.governingTruncated
               ? { governingTextTruncated: true as const }
               : {}),

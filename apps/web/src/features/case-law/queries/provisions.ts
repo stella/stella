@@ -12,6 +12,7 @@ import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const PROVISIONS_PAGE_SIZE = 50;
 const DECISION_PROVISIONS_ACTION = "listPublicDecisionProvisions";
@@ -30,13 +31,6 @@ const PROVISIONS_LINKING_PAGE_LIMIT = 20;
  * more is read in several requests at once rather than left partly unlinked.
  */
 const STATUTES_RESOLVE_CHUNK_SIZE = 200;
-/**
- * Consolidations read in one request, the endpoint's own maximum. An act
- * amended more times than this leaves its oldest versions unread, and a
- * reference to one of those does not link at all: an unresolved version is a
- * missing link, never a link to different wording.
- */
-const STATUTE_VERSIONS_PAGE_SIZE = 200;
 
 const decisionProvisionKeys = {
   all: ["case-law-decisions", "provisions"],
@@ -49,12 +43,6 @@ const decisionProvisionKeys = {
     "statutes",
     "resolve",
     works.map(({ asOf, country, eli }) => ({ asOf, country, eli })),
-  ],
-  statuteVersions: (documentId: string) => [
-    ...decisionProvisionKeys.all,
-    "statute",
-    documentId,
-    "versions",
   ],
 };
 
@@ -97,37 +85,40 @@ export const allowsLegacyProvisionFallback = (
 
 /** The provisions a decision applies, in the order its text states them. */
 export const decisionProvisionsInfiniteOptions = (decisionId: string) =>
-  infiniteQueryOptions({
-    queryKey: decisionProvisionKeys.forDecision(decisionId),
-    queryFn: async ({ client, pageParam, signal }) => {
-      // Read here rather than through fetchDecisionProvisionsPage: a conflict
-      // is classified from the response before it is unwrapped.
-      const response = await api.case
-        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-        .provisions.get({
-          query: {
-            limit: PROVISIONS_PAGE_SIZE,
-            ...(pageParam !== null && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
-      if (
-        pageParam !== null &&
-        response.error?.status === GENERATION_CONFLICT_STATUS
-      ) {
-        // Reset cancels this fetch and starts the active observer again with
-        // no old pages. Clearing data alone would not change its captured pages.
-        await client.resetQueries({
-          queryKey: decisionProvisionKeys.forDecision(decisionId),
-          exact: true,
-        });
-      }
-      return unwrapPublicLawResponse(response, DECISION_PROVISIONS_ACTION);
-    },
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: decisionProvisionKeys.forDecision(decisionId),
+      queryFn: async ({ client, pageParam, signal }) => {
+        // Read here rather than through fetchDecisionProvisionsPage: a conflict
+        // is classified from the response before it is unwrapped.
+        const response = await api.case
+          .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+          .provisions.get({
+            query: {
+              limit: PROVISIONS_PAGE_SIZE,
+              ...(pageParam !== null && { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
+        if (
+          pageParam !== null &&
+          response.error?.status === GENERATION_CONFLICT_STATUS
+        ) {
+          // Reset cancels this fetch and starts the active observer again with
+          // no old pages. Clearing data alone would not change its captured pages.
+          await client.resetQueries({
+            queryKey: decisionProvisionKeys.forDecision(decisionId),
+            exact: true,
+          });
+        }
+        return unwrapPublicLawResponse(response, DECISION_PROVISIONS_ACTION);
+      },
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * Every provision a decision applies, for linking them where the text states
@@ -135,48 +126,51 @@ export const decisionProvisionsInfiniteOptions = (decisionId: string) =>
  * first page reads as plain text until the panel is expanded.
  */
 export const decisionProvisionsForLinkingOptions = (decisionId: string) =>
-  queryOptions({
-    queryKey: [...decisionProvisionKeys.forDecision(decisionId), "linking"],
-    queryFn: async ({ signal }) => {
-      const items: DecisionProvisionsPage["items"] = [];
-      const previews: DecisionProvisionsPage["previews"] = [];
-      const first = await fetchDecisionProvisionsPage({
-        cursor: null,
-        decisionId,
-        limit: PROVISIONS_LINKING_PAGE_SIZE,
-        signal,
-      });
-      pushEach(items, first.items);
-      pushEach(previews, first.previews);
-      let cursor = first.nextCursor;
-      for (
-        let page = 1;
-        cursor !== null && page < PROVISIONS_LINKING_PAGE_LIMIT;
-        page += 1
-      ) {
-        const data = await fetchDecisionProvisionsPage({
-          cursor,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [...decisionProvisionKeys.forDecision(decisionId), "linking"],
+      queryFn: async ({ signal }) => {
+        const items: DecisionProvisionsPage["items"] = [];
+        const previews: DecisionProvisionsPage["previews"] = [];
+        const first = await fetchDecisionProvisionsPage({
+          cursor: null,
           decisionId,
           limit: PROVISIONS_LINKING_PAGE_SIZE,
           signal,
         });
-        pushEach(items, data.items);
-        pushEach(previews, data.previews);
-        cursor = data.nextCursor;
-        if (cursor === null) {
-          break;
+        pushEach(items, first.items);
+        pushEach(previews, first.previews);
+        let cursor = first.nextCursor;
+        for (
+          let page = 1;
+          cursor !== null && page < PROVISIONS_LINKING_PAGE_LIMIT;
+          page += 1
+        ) {
+          const data = await fetchDecisionProvisionsPage({
+            cursor,
+            decisionId,
+            limit: PROVISIONS_LINKING_PAGE_SIZE,
+            signal,
+          });
+          pushEach(items, data.items);
+          pushEach(previews, data.previews);
+          cursor = data.nextCursor;
+          if (cursor === null) {
+            break;
+          }
         }
-      }
-      return {
-        items,
-        nextCursor: cursor,
-        previews,
-        status: first.status,
-        generation: first.generation,
-      };
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return {
+          items,
+          nextCursor: cursor,
+          previews,
+          status: first.status,
+          generation: first.generation,
+        };
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 export type CitedWorkAtDate = {
   /** Date whose applicable consolidation must resolve the cited work. */
@@ -266,46 +260,22 @@ export const statutesResolveOptions = (works: readonly CitedWorkAtDate[]) => {
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
     .map(([, work]) => work);
 
-  return queryOptions({
-    queryKey: decisionProvisionKeys.statutesResolve(sorted),
-    queryFn: async ({ signal }) => {
-      const chunks = chunkItems(sorted, STATUTES_RESOLVE_CHUNK_SIZE);
-      const answers = await Promise.all(
-        chunks.map(
-          async (chunk) => await fetchStatutesResolveChunk(chunk, signal),
-        ),
-      );
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: decisionProvisionKeys.statutesResolve(sorted),
+      queryFn: async ({ signal }) => {
+        const chunks = chunkItems(sorted, STATUTES_RESOLVE_CHUNK_SIZE);
+        const answers = await Promise.all(
+          chunks.map(
+            async (chunk) => await fetchStatutesResolveChunk(chunk, signal),
+          ),
+        );
 
-      return answers.flat();
-    },
-    enabled: sorted.length > 0,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return answers.flat();
+      },
+      enabled: sorted.length > 0,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 };
-
-/**
- * Every consolidation of the work a document belongs to, newest first.
- *
- * Read only when a reference states a version the current consolidation does
- * not cover: a citation to the wording still in force needs no second read.
- */
-export const statuteVersionsOptions = (documentId: string) =>
-  queryOptions({
-    queryKey: decisionProvisionKeys.statuteVersions(documentId),
-    queryFn: async ({ signal }) => {
-      const response = await api.law
-        .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
-        .versions.get({
-          query: { limit: STATUTE_VERSIONS_PAGE_SIZE },
-          fetch: { signal },
-        });
-
-      const data = unwrapPublicLawResponse(
-        response,
-        "listPublicStatuteVersionsForProvision",
-      );
-
-      return data.items;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });

@@ -79,6 +79,7 @@ import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** Maximum time a metered provider call may run before the server aborts it. */
@@ -120,6 +121,9 @@ export const AI_ERROR_RETRYABLE = {
   local_runner_not_reached: true,
   // The relinked computer takes the turn when it is sent again.
   local_runner_relinked: true,
+  // The turn runs when sent again once the member's agents are back.
+  local_runner_turned_off: true,
+  local_runner_unlinked: true,
   // The undo finishes in a moment; the turn runs when sent again.
   local_runner_restoring: true,
   // The turn runs when sent again once the linked folder is back.
@@ -164,6 +168,8 @@ export const AI_ERROR_FAILURE_CODE = {
   turn_too_large: "persistence",
   local_runner_not_reached: "provider-error",
   local_runner_relinked: "provider-error",
+  local_runner_turned_off: "provider-error",
+  local_runner_unlinked: "provider-error",
   local_runner_restoring: "provider-error",
   local_runner_folder_unavailable: "provider-error",
   local_runner_no_computer: "provider-error",
@@ -402,6 +408,7 @@ const storeServerEndedMessageOnTx = async ({
     .where(
       and(eq(chatMessages.id, message.id), eq(chatMessages.threadId, threadId)),
     );
+  await enqueueChatThreadSearchRepairs(tx, [threadId]);
 };
 
 /**
@@ -658,9 +665,9 @@ export const reservePlannedChatTurnOnTx = async ({
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<ChatTurnRefusal | "reserved"> => {
+}): Promise<ChatTurnRefusal | "reserved" | "thread-gone"> => {
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return "turn-running";
+    return "thread-gone";
   }
   // Compared before `canAcceptChatTurnOnTx` ends an expired turn: that writes
   // the message the expired turn resumed, a change this transaction makes.
@@ -1375,12 +1382,14 @@ export const claimChatTurnForExecutionOnTx = async ({
   tx,
   userId,
   workspaceId,
-}: ClaimChatTurnForExecutionOnTxProps): Promise<ChatTurnExecution | null> => {
+}: ClaimChatTurnForExecutionOnTxProps): Promise<
+  ChatTurnExecution | "thread-gone" | null
+> => {
   // Acceptance and replay claims serialize on the exact same thread row.
   // This prevents a new user turn from cancelling an awaiting interaction
   // between its validation and ownership claim.
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-    return null;
+    return "thread-gone";
   }
   const executionId = Bun.randomUUIDv7();
   const leaseExpiresAt = nextChatTurnLeaseExpiry();
@@ -1717,13 +1726,19 @@ export const claimChatTurnForExecution = async ({
 > =>
   await withChatRunPings(
     async (pings) =>
-      await safeDb(
-        async (tx) =>
-          await claimChatTurnForExecutionOnTx({ ...claim, pings, tx }),
-      ),
+      await safeDb(async (tx) => {
+        const claimed = await claimChatTurnForExecutionOnTx({
+          ...claim,
+          pings,
+          tx,
+        });
+        return claimed === "thread-gone" ? null : claimed;
+      }),
   );
 
 type WithClaimedChatTurnExecutionProps<T, E> = {
+  /** Locks that come before the chat's row, which the claim takes. */
+  beforeClaim?: (tx: Transaction) => Promise<void>;
   claim: ChatTurnExecutionClaim;
   mutate: (args: {
     execution: ChatTurnExecution;
@@ -1735,11 +1750,12 @@ type WithClaimedChatTurnExecutionProps<T, E> = {
 
 /**
  * Run a turn-owned mutation only after winning its claim, on the exact same
- * transaction. A rejected/duplicate claim never invokes `mutate`; a mutation
- * err rolls the claim back with the rest of the transaction and comes back
- * as the failure.
+ * transaction. A rejected/duplicate claim (null) and one on a deleted thread
+ * never invoke `mutate`; a mutation err rolls the claim back with the rest of
+ * the transaction and comes back as the failure.
  */
 export const withClaimedChatTurnExecution = async <T, E>({
+  beforeClaim,
   claim,
   mutate,
   safeDb,
@@ -1747,13 +1763,14 @@ export const withClaimedChatTurnExecution = async <T, E>({
   await withChatRunPings(
     async (pings) =>
       await resultTx(safeDb, async (tx) => {
+        await beforeClaim?.(tx);
         const execution = await claimChatTurnForExecutionOnTx({
           ...claim,
           pings,
           tx,
         });
-        if (execution === null) {
-          return Result.ok(null);
+        if (execution === null || execution === "thread-gone") {
+          return Result.ok(execution);
         }
         const mutated = await mutate({ execution, pings, tx });
         if (mutated.isErr()) {

@@ -36,6 +36,7 @@ export const TAGGED_FAILURE_REASON = {
   AliasPageTooLarge: "request_invalid",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
+  ApiKeyVerificationError: "tagged_failure",
   ApiProtocolFailure: "tagged_failure",
   AppServerRequestError: "tagged_failure",
   ApnsProviderTokenError: "tagged_failure",
@@ -92,6 +93,7 @@ export const TAGGED_FAILURE_REASON = {
   ChatAnonInputLimitError: "tagged_failure",
   // A retry of a command accepted earlier: answered with its turn, no defect.
   ChatCommandReplayedError: "conflict",
+  ServerStartedTurnPlaceChangedError: "conflict",
   ChatCompactionError: "tagged_failure",
   ChatConfigurationError: "tagged_failure",
   ChatConsultPlanError: "tagged_failure",
@@ -122,6 +124,7 @@ export const TAGGED_FAILURE_REASON = {
   CitationStorageFieldError: "tagged_failure",
   CitationTextGateError: "tagged_failure",
   ClaudeCliRequestError: "tagged_failure",
+  ClaudeTextRestated: "tagged_failure",
   ClientDocumentUnsupportedError: "tagged_failure",
   CodexTerminalListError: "tagged_failure",
   ComparisonAppError: "tagged_failure",
@@ -333,6 +336,8 @@ export const TAGGED_FAILURE_REASON = {
   GithubWriteError: "tagged_failure",
   GoldenQueryFileError: "tagged_failure",
   GotenbergError: "tagged_failure",
+  // The Graph session answers a call with the refusal it carries.
+  GraphAccessRefused: "tagged_failure",
   HandlerError: "tagged_failure",
   HandoffCompletionError: "tagged_failure",
   HarnessProbeError: "tagged_failure",
@@ -438,6 +443,7 @@ export const TAGGED_FAILURE_REASON = {
   McpProbeError: "tagged_failure",
   McpProxyRegistrationError: "tagged_failure",
   McpRunChatUnavailable: "not_found",
+  McpSessionEndError: "upstream_unavailable",
   McpTokenVerificationError: "tagged_failure",
   MemoryWriteRefusedError: "tagged_failure",
   MessageFilesZipFetchError: "tagged_failure",
@@ -693,6 +699,7 @@ export const TAGGED_FAILURE_REASON = {
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
+  UnnamedDialogError: "tagged_failure",
   UnreadableCourtPdfError: "tagged_failure",
   UnrecognizedDerivativeStateError: "tagged_failure",
   UnrecognizedProviderStopReasonError: "tagged_failure",
@@ -789,6 +796,10 @@ export const TAGGED_FAILURE_REASON = {
   MultiplePrimaryJurisdictionsError: "request_invalid",
   XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
+  ErasedCopyAddressUnknownError: "tagged_failure",
+  ErasedCopyStillNamedError: "tagged_failure",
+  CorpusS3WriteOverdueError: "tagged_failure",
+  PriorSaveContendedError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

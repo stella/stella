@@ -39,6 +39,7 @@ import {
   localRunTargetState,
 } from "@/components/chat/chat-run-target-menu.logic";
 import { LocalFolderApproval } from "@/components/chat/local-folder-approval";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useChatConsult } from "@/features/chat/chat-consult-store";
 import {
   localRunnersOptions,
@@ -97,31 +98,54 @@ const unavailableChip = (unavailable: boolean) =>
 export const ChatComposerChips = ({
   disabled = false,
   models,
-}: ChatModelSelectorProps) =>
-  // Until the stored choice is read, neither chip can say what it is.
-  models.state === "loading" ? (
-    <ChatComposerChipsPending />
-  ) : (
-    <ChatComposerChipsReady disabled={disabled} models={models} />
-  );
+}: ChatModelSelectorProps) => {
+  const t = useTranslations();
+  switch (models.state.type) {
+    case "loading":
+      // Until the stored choice is read, neither chip can say what it is.
+      return <ChatComposerChipsPending />;
+    case "failed":
+      // Where turns run is known: a send names it. So is the model of the
+      // agent there; stella's own is the thread's to say.
+      return (
+        <>
+          <ComposerRunOnChip disabled={disabled} models={models} />
+          {chatRunOnTarget(models.runTarget).kind === "local" && (
+            <ChatModelSelector disabled={disabled} models={models} />
+          )}
+          <QueryViewFeedback
+            layout="compact"
+            message={t("common.loadFailed")}
+            view={models.state.view}
+          />
+        </>
+      );
+    case "ready":
+      return (
+        <>
+          <ComposerRunOnChip disabled={disabled} models={models} />
+          <ChatModelSelector disabled={disabled} models={models} />
+        </>
+      );
+    default:
+      models.state satisfies never;
+      return panic("Unknown stored choice state");
+  }
+};
 
-const ChatComposerChipsReady = ({
+const ComposerRunOnChip = ({
   disabled,
   models,
-}: Required<ChatModelSelectorProps>) => (
-  <>
-    {models.runTarget.type === "choice" && (
-      <ChatRunOnChip
-        activeOrganizationId={models.activeOrganizationId}
-        disabled={disabled || models.state === "loading"}
-        onSelect={models.runTarget.select}
-        selected={models.runTarget.selected}
-        startedInCloud={models.runTarget.startedInCloud}
-      />
-    )}
-    <ChatModelSelector disabled={disabled} models={models} />
-  </>
-);
+}: Required<ChatModelSelectorProps>) =>
+  models.runTarget.type === "choice" && (
+    <ChatRunOnChip
+      activeOrganizationId={models.activeOrganizationId}
+      disabled={disabled}
+      onSelect={models.runTarget.select}
+      selected={models.runTarget.selected}
+      startedInCloud={models.runTarget.startedInCloud}
+    />
+  );
 
 type ChatRunOnChipProps = {
   activeOrganizationId: string;
@@ -295,7 +319,7 @@ export const ChatModelSelector = ({
       <ModelChip
         key={JSON.stringify([
           getChatThreadKey(models.threadRef),
-          disabled || models.state === "loading",
+          disabled || models.state.type === "loading",
           anonymized,
         ])}
         anonymized={anonymized}
@@ -350,9 +374,9 @@ const ModelChip = ({
     return <ChatComposerChipsPending />;
   }
 
-  const modelChipDisabled = disabled || models.state === "loading";
+  const modelChipDisabled = disabled || models.state.type === "loading";
   let modelChipTooltip: string = trigger.label;
-  if (models.state === "loading") {
+  if (models.state.type === "loading") {
     modelChipTooltip = t("common.loading");
   } else if (disabled) {
     modelChipTooltip = t("chat.composer.waitForChat");

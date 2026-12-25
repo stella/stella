@@ -45,21 +45,31 @@ import type {
 } from "@/api/http/handler-config-types";
 import { decodeRequestInput } from "@/api/http/input";
 import type { QueryRecord } from "@/api/http/input";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import type { AnySchema, RouteAccess, RouteRequest } from "@/api/http/route";
 import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
 import { HttpStatusResponse, status, unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import {
   memberAssignmentRequiredError,
   orgAIConfigStatusError,
 } from "@/api/lib/ai-config-response";
+import {
+  type CallCloudOptions,
+  cloudSideOfCall,
+  readCloudSide,
+} from "@/api/lib/ai-execution/action-place";
+import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
+import { isOwnedCompletionKind } from "@/api/lib/ai-execution/owned-kinds";
 import { captureObservedError } from "@/api/lib/analytics/capture";
 import {
   authenticateMember,
   authenticateSession,
   authorizeWorkspace,
 } from "@/api/lib/auth";
+import type { SessionCaller, SessionRouteAccess } from "@/api/lib/auth";
 import { ACCOUNT_ACCESS } from "@/api/lib/auth/account-access";
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import { hasAccountCapabilityAuthority } from "@/api/lib/auth/account-export-policy";
@@ -143,7 +153,10 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import type { CheckedOperationContext } from "@/api/lib/proofs/checked-transaction";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
-import type { PeriodActionKind } from "@/api/lib/rate-limit/action-kinds";
+import type {
+  ActionKind,
+  PeriodActionKind,
+} from "@/api/lib/rate-limit/action-kinds";
 import {
   admitModelDispatch,
   type ModelDispatchAdmission,
@@ -294,7 +307,8 @@ export type SessionHandlerConfig = InputSchema &
   CapabilityDescription &
   ContentDeliveryDisposition &
   CapabilityAccess &
-  CapabilityTransportDisposition & {
+  CapabilityTransportDisposition &
+  Pick<SessionRouteAccess, "sessionScope"> & {
     accountAccess: AccountAccess;
     idempotency?: { type: "replay" };
     /**
@@ -308,11 +322,7 @@ type SessionHandlerContext<
   TConfig extends SessionHandlerConfig = SessionHandlerConfig,
 > = RouteContext<TConfig> & {
   accountAuthority?: AccountCapabilityAuthority;
-  user: {
-    id: SafeId<"user">;
-    email: string;
-  };
-};
+} & SessionCaller;
 
 type BaseHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
   RouteContext<TConfig> &
@@ -609,12 +619,11 @@ const applyRetryAfterHeader = (
   ctx: SafeHandlerLogContext,
   retryAfterMs: number | undefined,
 ) => {
-  if (retryAfterMs === undefined || ctx.set === undefined) {
+  const retryAfter = retryAfterHeaderValue(retryAfterMs);
+  if (retryAfter === undefined || ctx.set === undefined) {
     return;
   }
-  ctx.set.headers["Retry-After"] = String(
-    Math.max(1, Math.ceil((retryAfterMs * (1 + Math.random() * 0.5)) / 1000)),
-  );
+  ctx.set.headers["Retry-After"] = retryAfter;
 };
 
 const runSafeHandlerInDeliveryScope = async <
@@ -1104,6 +1113,13 @@ type HandlerAdmissionDependencies<TContext> = {
     ctx: TContext,
     body: unknown,
   ) => Promise<Result<void, HandlerError>>;
+  /**
+   * Runs once the request is refused, by a check before the handler or by the
+   * handler: the answer to give instead, or nothing to keep the refusal. For
+   * a request whose refusal must also say what became of an earlier one. Must
+   * capture failures without throwing.
+   */
+  answerRefusal?: (ctx: TContext) => Promise<HandlerError | undefined>;
   admit?: typeof withActionAdmission;
   checkAccountOperation?: typeof checkRestrictedAccountOperation;
   announce?: typeof announceResourceSetUpdates;
@@ -1425,6 +1441,30 @@ const admitHandlerFeatureAccess = async <
   return { ctx };
 };
 
+type RefusalAnswerScope<TContext> = {
+  answerRefusal: HandlerAdmissionDependencies<TContext>["answerRefusal"];
+  ctx: TContext;
+};
+
+/** Runs a request in its exception scope and lets its route answer a refusal. */
+const withRefusalAnswer = async <
+  TContext extends SafeHandlerLogContext,
+  TResult extends SafeHandlerPayload,
+>(
+  { answerRefusal, ctx }: RefusalAnswerScope<TContext>,
+  operation: () => Promise<SafeHandlerResult<TResult>>,
+): Promise<SafeHandlerResult<TResult>> =>
+  await withSafeHandlerExceptionScope(ctx, async () => {
+    const result = await operation();
+    if (answerRefusal === undefined || isSuccessfulHandlerResult(result)) {
+      return result;
+    }
+    const answer = await answerRefusal(ctx);
+    return answer === undefined
+      ? result
+      : toSafeStatusResponse(answer.status, safeErrorBody(answer));
+  });
+
 const createSafeScopedHandler = <
   TConfig extends HandlerConfig,
   TContext extends BaseHandlerContext<TConfig>,
@@ -1437,6 +1477,7 @@ const createSafeScopedHandler = <
     authorize,
     authorizeReplay,
     reconcileWrite,
+    answerRefusal,
     admit = withActionAdmission,
     checkAccountOperation = checkRestrictedAccountOperation,
     announce = announceResourceSetUpdates,
@@ -1446,7 +1487,7 @@ const createSafeScopedHandler = <
     config,
     access,
     handler: async (requestCtx): Promise<SafeHandlerResult<TResult>> =>
-      await withSafeHandlerExceptionScope(requestCtx, async () => {
+      await withRefusalAnswer({ answerRefusal, ctx: requestCtx }, async () => {
         const memberRole = readAuthorizedMemberRole(requestCtx);
         if (!memberRole) {
           return toSafeStatusResponse(403, {
@@ -1528,32 +1569,46 @@ const createSafeScopedHandler = <
             ctx: checkedContext,
             config: checkedConfig,
           }): Promise<Result<void, HandlerError>> => {
-            const skipsUsage =
-              checkedConfig.skipUsageForBody?.(checkedContext.body) === true;
-            if (!checkedConfig.requiresUsage || skipsUsage) {
+            if (!checkedConfig.requiresUsage) {
               return Result.ok(undefined);
             }
-            const { orgAIConfig, orgAIConfigStatus } =
-              await checkedContext.getOrgAISettings();
-            const configStatusError = orgAIConfigStatusError(orgAIConfigStatus);
-            if (configStatusError) {
-              return Result.err(configStatusError);
+            const settings = await checkedContext.getOrgAISettings();
+            const admitted = await admitAIAction({
+              actionKind: checkedConfig.actionAdmission?.actionKind,
+              metering: checkedConfig.requiresUsage,
+              organizationId: checkedContext.session.activeOrganizationId,
+              safeDb: checkedContext.safeDb,
+              settings,
+              userId: checkedContext.user.id,
+            });
+            if (Result.isError(admitted)) {
+              return Result.err(admitted.error);
             }
-            if (env.USAGE_ENFORCEMENT_ENABLED) {
+            const metering = admitted.value;
+            if (metering !== null && env.USAGE_ENFORCEMENT_ENABLED) {
               const meteringContext = resolveMeteringContext({
-                metering: checkedConfig.requiresUsage,
+                metering,
                 organizationId: checkedContext.session.activeOrganizationId,
-                orgAIConfig,
+                orgAIConfig: settings.orgAIConfig,
                 workspaceId: hasWorkspaceId(checkedContext)
                   ? checkedContext.workspaceId
                   : null,
                 userId: checkedContext.user.id,
               });
               const preflight = await runUsagePreflight({
-                ctx: checkedContext,
                 meteringContext,
+                safeDb: checkedContext.safeDb,
               });
               if (Result.isError(preflight)) {
+                if (preflight.error.status === 500) {
+                  logAndCaptureSafeError({
+                    request: checkedContext.request,
+                    route: checkedContext.route,
+                    error: preflight.error.cause,
+                    statusCode: 500,
+                    telemetry: "capture",
+                  });
+                }
                 return Result.err(preflight.error);
               }
               usageLane = preflight.value;
@@ -1668,26 +1723,21 @@ export const resolveMeteringContext = ({
   };
 };
 
-type PreflightCtx = {
-  request: Request;
-  route: string;
-  safeDb: SafeDb;
-};
-
+/** The lane metered work settles against, or why its budget refuses it. */
 const runUsagePreflight = async ({
-  ctx,
   meteringContext,
+  safeDb,
 }: {
-  ctx: PreflightCtx;
   meteringContext: ResolvedMeteringContext;
+  safeDb: SafeDb;
 }): Promise<Result<UsageLaneDecision, HandlerError<402 | 403 | 500>>> => {
   if (meteringContext.cost <= 0) {
     // BYOK (and other zero-cost) turns never draw a managed budget.
     return Result.ok({ lane: "pool" });
   }
-  const checkResult = await ctx.safeDb(async (tx) => {
-    // Only endpoints that opted into lane routing (the interactive
-    // chat send) resolve a per-user budget lane; a turn inside the
+  const checkResult = await safeDb(async (tx) => {
+    // Only work that opted into lane routing (an interactive chat
+    // turn) resolves a per-user budget lane; a turn inside the
     // included budget settles there and skips the pool check
     // entirely. A fallback verdict must also be servable on this
     // deployment, otherwise it degrades to the pool path.
@@ -1735,18 +1785,12 @@ const runUsagePreflight = async ({
     // DB error during pre-flight — surface generic 500 so the
     // user retries; we don't let it look like an over-limit
     // situation when it's our infrastructure that failed.
-    logAndCaptureSafeError({
-      request: ctx.request,
-      route: ctx.route,
-      error: checkResult.error,
-      statusCode: 500,
-      telemetry: "capture",
-    });
     return Result.err(
       new HandlerError({
         status: 500,
         code: API_ERROR_CODE.internalServerError,
         message: "Internal server error",
+        cause: checkResult.error,
       }),
     );
   }
@@ -1767,6 +1811,68 @@ const runUsagePreflight = async ({
         required: check.error.required,
         available: check.error.available,
       },
+    }),
+  );
+};
+
+type OwnedActionMeteringOptions = Pick<
+  CallCloudOptions,
+  "orgAIConfig" | "orgAIConfigStatus" | "storedChat"
+> & {
+  metering: UsageMeteringConfig;
+};
+
+/**
+ * What an action the member's computer may run can spend in the cloud: nothing
+ * while no cloud model may answer it, so there is no usage to check.
+ */
+export const ownedActionMetering = ({
+  metering,
+  ...cloud
+}: OwnedActionMeteringOptions): UsageMeteringConfig | null =>
+  cloudSideOfCall(readCloudSide, {
+    ...cloud,
+    dataClass: "customer",
+    task: metering.modelTask ?? "chat",
+  }).type === "usable"
+    ? metering
+    : null;
+
+type AdmitAIActionOptions = {
+  actionKind: ActionKind | undefined;
+  metering: UsageMeteringConfig;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  settings: Readonly<OrgSettingsForAuth>;
+  userId: SafeId<"user">;
+};
+
+/**
+ * Hold an action to the organization's AI settings before it starts, and say
+ * what it can spend. One the member's computer may run needs only their own
+ * admission to AI work; its owner decides whether a cloud model may answer.
+ */
+const admitAIAction = async ({
+  actionKind,
+  metering,
+  settings: { orgAIConfig, orgAIConfigStatus },
+  ...member
+}: AdmitAIActionOptions): Promise<
+  Result<UsageMeteringConfig | null, HandlerError>
+> => {
+  if (actionKind === undefined || !isOwnedCompletionKind(actionKind)) {
+    const refused = orgAIConfigStatusError(orgAIConfigStatus);
+    return refused === null ? Result.ok(metering) : Result.err(refused);
+  }
+  const access = await requireMemberAIAccess({ orgAIConfigStatus, ...member });
+  return access.map(() =>
+    ownedActionMetering({
+      metering,
+      orgAIConfig,
+      orgAIConfigStatus,
+      // Only what may be spent is checked here, before the handler reads
+      // anything; its own call to the owner names the chat it read.
+      storedChat: null,
     }),
   );
 };
@@ -1864,6 +1970,40 @@ export const authorizeHandlerUsage = async <Input extends UsagePreflightInput>(
       return error === null ? Result.ok(undefined) : Result.err(error);
     },
   });
+
+/**
+ * {@link authorizeHandlerUsage} for interactive work that settles against a
+ * budget lane: the checked execution receives the lane, so nothing runs on a
+ * budget the preflight did not name. The pool while
+ * `USAGE_ENFORCEMENT_ENABLED` is off, as on the static path.
+ */
+export const authorizeHandlerUsageLane = async (
+  input: UsagePreflightInput & { metering: UsageMeteringConfig },
+) => {
+  let usageLane: UsageLaneDecision = { lane: "pool" };
+  const authorization = await authorizeOperation({
+    kind: CONDITIONAL_USAGE_ALLOWED,
+    input,
+    check: async ({ safeDb, ...metered }) => {
+      if (!env.USAGE_ENFORCEMENT_ENABLED) {
+        return Result.ok(undefined);
+      }
+      const preflight = await runUsagePreflight({
+        meteringContext: resolveMeteringContext(metered),
+        safeDb,
+      });
+      if (Result.isError(preflight)) {
+        return Result.err(preflight.error);
+      }
+      usageLane = preflight.value;
+      return Result.ok(undefined);
+    },
+  });
+  return authorization.map((operation) => ({
+    execute: async <R>(run: (lane: UsageLaneDecision) => Promise<R>) =>
+      await operation.execute(async () => await run(usageLane)),
+  }));
+};
 
 /**
  * Above this many estimated units, a queued run must carry an explicit

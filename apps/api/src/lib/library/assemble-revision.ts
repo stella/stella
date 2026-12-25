@@ -32,6 +32,7 @@ import {
   type ProcessedLibraryRevision,
   publishParsedLibraryRevision,
   startLibraryRevisionParse,
+  startLibraryRevisionPart,
 } from "@/api/lib/library/process-revision";
 
 import { bindBookSections } from "./bind-book-sections";
@@ -154,12 +155,78 @@ const commitAssembledRevision = async ({
  * batch (keyed by SHA-256), namespaces slugs deterministically, builds a
  * hierarchical TOC, commits atomically, and triggers citation extraction.
  */
+type PartTocOptions = {
+  part: MultiPartRevisionInput;
+  firstPartSection: AssembledSection;
+  children: LibraryTocNode[];
+};
+
+/** The entry a file of several top-level headings gets in the contents. */
+const tocNodeOfPart = ({
+  part: { partLabel, volumeLabel },
+  firstPartSection: { id, sectionIndex, slug },
+  children,
+}: PartTocOptions): LibraryTocNode => ({
+  title: volumeLabel ? `${volumeLabel}: ${partLabel}` : partLabel,
+  slug,
+  sectionId: id,
+  sectionIndex,
+  headingLevel: 1,
+  children,
+});
+
+type ReadPart = { ingested: IngestedLibraryBook; processorVersion: number };
+
+type ReadPartOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+  part: MultiPartRevisionInput;
+  processingMode: DocumentProcessingMode;
+};
+
+/** Reads one file of a revision, which fails with it. */
+const readPart = async ({
+  safeDb,
+  organizationId,
+  revisionId,
+  part,
+  processingMode,
+}: ReadPartOptions): Promise<
+  Result<ReadPart, IngestBookError | SafeDbError>
+> => {
+  const started = await startLibraryRevisionPart({
+    safeDb,
+    organizationId,
+    revisionId,
+  });
+  if (Result.isError(started)) {
+    return started;
+  }
+  const { result, processorVersion, errorCode } = await ingestLibrarySourceFile(
+    part.file,
+    processingMode,
+  );
+  if (Result.isError(result)) {
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode,
+      errorMessage: `${part.partLabel}: ${result.error.message}`,
+    });
+    return result;
+  }
+  return Result.ok({ ingested: result.value, processorVersion });
+};
+
 export const assembleMultiPartLibraryRevision = async ({
   safeDb,
   organizationId,
   editionId,
   revisionId,
   replacesRevisionId,
+  unitsMissingBefore = null,
   parts,
   processingMode,
   lawReaders,
@@ -172,6 +239,12 @@ export const assembleMultiPartLibraryRevision = async ({
   revisionId: SafeId<"libraryRevision">;
   /** The active revision whose files `parts` was built from. */
   replacesRevisionId: SafeId<"libraryRevision"> | null;
+  /**
+   * For the same files read again: how many of their units the text people read
+   * is without. A reading that is without more, as when text recognition is off
+   * now, is not published in its place.
+   */
+  unitsMissingBefore?: number | null;
   parts: readonly MultiPartRevisionInput[];
   processingMode: DocumentProcessingMode;
   /** What was read of the law before the revision was stored. */
@@ -194,10 +267,7 @@ export const assembleMultiPartLibraryRevision = async ({
   }
 
   const orderedParts = parts.toSorted((a, b) => a.ordinal - b.ordinal);
-  const parseCache = new Map<
-    string,
-    { ingested: IngestedLibraryBook; processorVersion: number }
-  >();
+  const parseCache = new Map<string, ReadPart>();
 
   const assembledSections: AssembledSection[] = [];
   const combinedToc: LibraryTocNode[] = [];
@@ -217,19 +287,18 @@ export const assembleMultiPartLibraryRevision = async ({
   for (const part of orderedParts) {
     let cached = parseCache.get(part.sha256Hex);
     if (!cached) {
-      const { result, processorVersion, errorCode } =
-        await ingestLibrarySourceFile(part.file, processingMode);
-      if (Result.isError(result)) {
-        await markRevisionParseFailed({
-          safeDb,
-          organizationId,
-          revisionId,
-          errorCode,
-          errorMessage: `${part.partLabel}: ${result.error.message}`,
-        });
-        return result;
+      // db-await-in-loop: each file says when its own reading begins, which may be long after the one before it
+      const read = await readPart({
+        safeDb,
+        organizationId,
+        revisionId,
+        part,
+        processingMode,
+      });
+      if (Result.isError(read)) {
+        return read;
       }
-      cached = { ingested: result.value, processorVersion };
+      cached = read.value;
       parseCache.set(part.sha256Hex, cached);
     }
 
@@ -262,16 +331,9 @@ export const assembleMultiPartLibraryRevision = async ({
       if (partTocNodes.length === 1 && partTocNodes[0]) {
         combinedToc.push(partTocNodes[0]);
       } else if (firstPartSection) {
-        combinedToc.push({
-          title: part.volumeLabel
-            ? `${part.volumeLabel}: ${part.partLabel}`
-            : part.partLabel,
-          slug: firstPartSection.slug,
-          sectionId: firstPartSection.id,
-          sectionIndex: firstPartSection.sectionIndex,
-          headingLevel: 1,
-          children: partTocNodes,
-        });
+        combinedToc.push(
+          tocNodeOfPart({ part, firstPartSection, children: partTocNodes }),
+        );
       }
     } else {
       pushEach(combinedToc, partTocNodes);
@@ -303,7 +365,10 @@ export const assembleMultiPartLibraryRevision = async ({
     truncated: anyTruncated,
     warnings: combinedWarnings,
   };
-  const parseStatus = anyTruncated ? "incomplete" : "ready";
+  const losesUnits =
+    unitsMissingBefore !== null &&
+    totalExpectedUnits - totalExtractedUnits > unitsMissingBefore;
+  const parseStatus = anyTruncated || losesUnits ? "incomplete" : "ready";
 
   const committed = await commitAssembledRevision({
     safeDb,

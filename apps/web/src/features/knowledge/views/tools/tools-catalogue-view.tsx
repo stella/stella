@@ -1,48 +1,67 @@
 import type { ReactElement, ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { EU_MEMBER_STATES } from "@stll/catalogue";
 import { compareByLocale } from "@stll/collation";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  GlobeIcon,
-  SearchIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { TabsFace } from "@stll/ui/control-face";
+import { CheckIcon, GlobeIcon, SearchIcon } from "@stll/ui/icons";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@stll/ui/input-group";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 import {
-  ResponsiveActionToolbar,
-  ResponsiveActionToolbarItem,
-} from "@stll/workspace-ui/responsive-action-toolbar";
+  List,
+  ListGroup,
+  ListGroupAction,
+  ListGroupDescription,
+  ListGroupHeader,
+  ListGroupHeading,
+  ListGroupTitle,
+} from "@stll/ui/list";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { ScrollArea } from "@stll/ui/scroll-area";
+import { SearchField } from "@stll/ui/search-field";
+import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
+import { cn } from "@stll/ui/utils";
 
 import {
   nativeToolDescriptionKey,
   nativeToolLabelKey,
+  toolUse,
 } from "@/components/catalogue/native-tool-label";
+import type { ToolUse } from "@/components/catalogue/native-tool-label";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionMenuTriggerContent,
+  CollectionToolbarRow,
+} from "@/components/collection-toolbar.pending";
 import { McpIcon } from "@/components/mcp-icon";
 import {
   TOOLS_CATALOGUE_KIND_LABEL_KEYS,
   TOOLS_CATALOGUE_KINDS,
 } from "@/features/knowledge/views/tools/tools-catalogue-kinds.logic";
 import { filterToolsCatalogueEntries } from "@/features/knowledge/views/tools/tools-catalogue-search.logic";
+import {
+  TOOLS_TOOLBAR_SLOT,
+  ToolsCatalogueBody,
+  ToolsKindLabel,
+} from "@/features/knowledge/views/tools/tools-catalogue-view.pending";
 import type {
   KnowledgeTool,
   ToolsSource,
 } from "@/features/knowledge/views/tools/tools-seam";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 
 export type ToolsCatalogueKind = (typeof TOOLS_CATALOGUE_KINDS)[number];
@@ -51,6 +70,29 @@ const KIND_LABEL_KEY = TOOLS_CATALOGUE_KIND_LABEL_KEYS satisfies Record<
   ToolsCatalogueKind,
   TranslationKey
 >;
+
+/** Each group's name and the one line that says what it is good for, in the
+ *  page's order. */
+const USE_GROUPS = {
+  lookup: {
+    title: "catalogue.uses.lookup.title",
+    description: "catalogue.uses.lookup.description",
+  },
+  document: {
+    title: "catalogue.uses.document.title",
+    description: "catalogue.uses.document.description",
+  },
+  connection: {
+    title: "catalogue.uses.connection.title",
+    description: "catalogue.uses.connection.description",
+  },
+} as const satisfies Record<
+  ToolUse,
+  { title: TranslationKey; description: TranslationKey }
+>;
+
+const isToolsCatalogueKind = (value: unknown): value is ToolsCatalogueKind =>
+  TOOLS_CATALOGUE_KINDS.some((kind) => kind === value);
 
 type ToolsCatalogueViewProps<TTool extends KnowledgeTool> = {
   source: ToolsSource<TTool>;
@@ -64,8 +106,8 @@ type ToolsCatalogueViewProps<TTool extends KnowledgeTool> = {
   /** Renders one entry, normally a `CatalogueRow` with the route's actions. */
   renderEntry: (tool: TTool) => ReactElement;
   /** A control at the end of the toolbar, e.g. adding a custom tool. */
-  addAction?: ReactElement | undefined;
-  /** A control beside the "Recommended" heading, given the tools in view. */
+  addAction?: ReactNode;
+  /** A control beside a group's heading, given its recommended tools. */
   recommendedAction?: ((tools: readonly TTool[]) => ReactNode) | undefined;
   /** Replaces the empty list when the connector filter finds none at all. */
   mcpEmptyAction?: ReactNode;
@@ -96,6 +138,146 @@ const initialJurisdictions = (
   return initial;
 };
 
+const toggled = (codes: ReadonlySet<string>, code: string): Set<string> => {
+  const next = new Set(codes);
+  if (!next.delete(code)) {
+    next.add(code);
+  }
+  return next;
+};
+
+type JurisdictionFilterProps = {
+  codes: readonly string[];
+  onChange: (selected: Set<string>) => void;
+  selected: ReadonlySet<string>;
+};
+
+/** Which countries' tools show; none chosen means all of them. */
+const JurisdictionFilter = ({
+  codes,
+  onChange,
+  selected,
+}: JurisdictionFilterProps) => {
+  const t = useTranslations();
+  const [query, setQuery] = useState("");
+  const fieldRef = useRef<HTMLInputElement>(null);
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={t("onboarding.stepJurisdiction")}
+            size="xs"
+            variant="ghost"
+          />
+        }
+      >
+        <GlobeIcon />
+        <CollectionMenuTriggerContent
+          label={
+            <bdi>
+              {selected.size === 0
+                ? t("common.all")
+                : [...selected].toSorted().join(", ")}
+            </bdi>
+          }
+        />
+      </PopoverTrigger>
+      <PopoverPopup align="end" className="w-60" side="bottom">
+        <div className="border-border border-b p-2">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon className="text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label={t("common.search")}
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("common.search")}
+              ref={fieldRef}
+              size="sm"
+              value={query}
+            />
+          </InputGroup>
+        </div>
+        <div className="flex max-h-[260px] flex-col overflow-y-auto p-1">
+          {query.trim() === "" && (
+            <>
+              <Button
+                aria-pressed={selected.size === 0}
+                onClick={() => onChange(new Set())}
+                size="row"
+                variant="ghost"
+              >
+                <span
+                  className={cn(
+                    "border-border flex size-4 items-center justify-center rounded-sm border",
+                    selected.size === 0 && "border-foreground bg-foreground",
+                  )}
+                >
+                  {selected.size === 0 && (
+                    <CheckIcon className="text-background size-3" />
+                  )}
+                </span>
+                <span className="text-foreground font-medium">
+                  {t("common.all")}
+                </span>
+              </Button>
+              <div className="bg-border my-1 h-px" />
+            </>
+          )}
+          {(() => {
+            const matches = filterBySearchQuery({
+              items: codes,
+              query,
+              fields: (code) => [code],
+            });
+            if (matches.length === 0) {
+              return (
+                <div className="px-2 py-1.5">
+                  <CollectionEmpty
+                    elsewhere={null}
+                    filters={null}
+                    layout="inline"
+                    noRecords={t("common.noResults")}
+                    search={{
+                      field: fieldRef,
+                      onClear: () => setQuery(""),
+                      query: toSearchQuery(query),
+                    }}
+                  />
+                </div>
+              );
+            }
+            return matches.map((code) => {
+              const active = selected.has(code);
+              return (
+                <Button
+                  aria-pressed={active}
+                  key={code}
+                  onClick={() => onChange(toggled(selected, code))}
+                  size="row"
+                  variant="ghost"
+                >
+                  <span
+                    className={cn(
+                      "border-border flex size-4 items-center justify-center rounded-sm border",
+                      active && "border-foreground bg-foreground",
+                    )}
+                  >
+                    {active && <CheckIcon className="text-background size-3" />}
+                  </span>
+                  <span className="text-foreground">{code}</span>
+                </Button>
+              );
+            });
+          })()}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+};
+
 export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   source,
   initialKind,
@@ -107,15 +289,16 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   children,
 }: ToolsCatalogueViewProps<TTool>) => {
   const t = useTranslations();
+  const format = useFormatter();
   const locale = useFormattingLocale();
   const [filter, setFilter] = useState<ToolsCatalogueKind>(
     initialKind ?? "all",
   );
   const [query, setQuery] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const [jurisdictionFilter, setJurisdictionFilter] = useState<Set<string>>(
     () => initialJurisdictions(practiceJurisdictions),
   );
-  const [jurisdictionQuery, setJurisdictionQuery] = useState("");
 
   const entries = source.entries;
 
@@ -130,15 +313,17 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
     });
     return key ? t(key) : entry.description;
   };
-  const filtered = filterToolsCatalogueEntries({
-    compareName: compareByLocale(locale),
-    entries,
-    filter,
-    jurisdictionFilter,
-    localizedDescription,
-    localizedName,
-    query,
-  });
+  const entriesOfKind = (kind: ToolsCatalogueKind) =>
+    filterToolsCatalogueEntries({
+      compareName: compareByLocale(locale),
+      entries,
+      filter: kind,
+      jurisdictionFilter,
+      localizedDescription,
+      localizedName,
+      query,
+    });
+  const filtered = entriesOfKind(filter);
 
   const allJurisdictionCodes = (() => {
     const set = new Set<string>();
@@ -150,261 +335,199 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
     return [...set].toSorted();
   })();
 
-  const recommendedFiltered = filtered.filter(
-    (entry) => entry.isRecommendedForOrg === true,
-  );
-  const otherFiltered = filtered.filter(
-    (entry) => entry.isRecommendedForOrg !== true,
-  );
-  // "Others" only reads as such next to a ranking; a source that ranks
-  // nothing lists its tools without the heading.
-  const ranksTools = entries.some(
-    (entry) => entry.isRecommendedForOrg !== undefined,
-  );
+  // Recommended tools already lead the list, so they lead their group.
+  const groups = keysOf(USE_GROUPS)
+    .map((use) => ({
+      use,
+      tools: filtered.filter((entry) => toolUse(entry) === use),
+    }))
+    .filter(({ tools }) => tools.length > 0);
   const hasMcpEntries = entries.some((entry) => entry.kind === "mcp");
   // On a truly empty MCP catalogue, replace the generic "no entries" + reset
   // line with a prominent add-MCP call to action, when the route offers one.
   const showMcpEmptyCta =
     filter === "mcp" && !hasMcpEntries && mcpEmptyAction !== undefined;
 
-  return (
-    <div className="flex flex-col gap-6">
-      <ResponsiveActionToolbar>
-        <ResponsiveActionToolbarItem slot="primary">
-          <InputGroup className="min-h-11 sm:min-h-0">
-            <InputGroupInput
-              className="max-sm:h-11 max-sm:leading-11"
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("onboarding.catalogueSearchPlaceholder")}
-              type="search"
-              value={query}
-            />
-            {query.length > 0 && (
-              <InputGroupAddon align="inline-end">
-                <Button
-                  aria-label={t("common.clearSearch")}
-                  onClick={() => setQuery("")}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <XIcon />
-                </Button>
-              </InputGroupAddon>
-            )}
-          </InputGroup>
-        </ResponsiveActionToolbarItem>
+  const kindOptions = TOOLS_CATALOGUE_KINDS.map((kind) => ({
+    count: format.number(entriesOfKind(kind).length),
+    key: kind,
+    label: t(KIND_LABEL_KEY[kind]),
+  }));
+  const activeOption =
+    kindOptions.find((option) => option.key === filter) ??
+    panic(`Unknown kind: ${filter}`);
 
-        <ResponsiveActionToolbarItem slot="secondary">
-          <Popover>
-            <PopoverTrigger
+  return (
+    <>
+      <CollectionToolbarRow
+        create={addAction}
+        menu={
+          <Menu>
+            <MenuTrigger
               render={
                 <Button
-                  className="h-11 w-full justify-start sm:h-8 sm:w-auto"
-                  type="button"
-                  variant="outline"
+                  aria-label={t("common.type")}
+                  size="xs"
+                  variant="ghost"
                 />
               }
             >
-              <GlobeIcon className="size-3.5" />
-              <TruncatedText>
-                {jurisdictionFilter.size === 0
-                  ? t("common.all")
-                  : [...jurisdictionFilter].toSorted().join(", ")}
-              </TruncatedText>
-              <ChevronDownIcon className="size-3.5" />
-            </PopoverTrigger>
-            <PopoverPopup align="end" className="w-60" side="bottom">
-              <div className="border-border border-b p-2">
-                <InputGroup>
-                  <InputGroupAddon>
-                    <SearchIcon className="text-muted-foreground" />
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    autoFocus
-                    onChange={(e) => setJurisdictionQuery(e.target.value)}
-                    placeholder={t("common.search")}
-                    size="sm"
-                    value={jurisdictionQuery}
+              <CollectionMenuTriggerContent
+                label={
+                  <ToolsKindLabel
+                    label={activeOption.label}
+                    quietLabel={activeOption.count}
                   />
-                </InputGroup>
-              </div>
-              <div className="flex max-h-[260px] flex-col overflow-y-auto p-1">
-                {jurisdictionQuery.trim() === "" && (
-                  <>
-                    <Button
-                      aria-pressed={jurisdictionFilter.size === 0}
-                      onClick={() => setJurisdictionFilter(new Set())}
-                      size="row"
-                      variant="ghost"
-                    >
-                      <span
-                        className={cn(
-                          "border-border flex size-4 items-center justify-center rounded-sm border",
-                          jurisdictionFilter.size === 0 &&
-                            "border-foreground bg-foreground",
-                        )}
-                      >
-                        {jurisdictionFilter.size === 0 && (
-                          <CheckIcon className="text-background size-3" />
-                        )}
-                      </span>
-                      <span className="text-foreground font-medium">
-                        {t("common.all")}
-                      </span>
-                    </Button>
-                    <div className="bg-border my-1 h-px" />
-                  </>
-                )}
-                {(() => {
-                  const matches = filterBySearchQuery({
-                    items: allJurisdictionCodes,
-                    query: jurisdictionQuery,
-                    fields: (code) => [code],
-                  });
-                  if (matches.length === 0) {
-                    return (
-                      <p className="text-muted-foreground px-2 py-3 text-center text-xs">
-                        {t("common.noResults")}
-                      </p>
-                    );
-                  }
-                  return matches.map((code) => {
-                    const active = jurisdictionFilter.has(code);
-                    return (
-                      <Button
-                        aria-pressed={active}
-                        key={code}
-                        onClick={() =>
-                          setJurisdictionFilter((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(code)) {
-                              next.delete(code);
-                            } else {
-                              next.add(code);
-                            }
-                            return next;
-                          })
-                        }
-                        size="row"
-                        variant="ghost"
-                      >
-                        <span
-                          className={cn(
-                            "border-border flex size-4 items-center justify-center rounded-sm border",
-                            active && "border-foreground bg-foreground",
-                          )}
-                        >
-                          {active && (
-                            <CheckIcon className="text-background size-3" />
-                          )}
-                        </span>
-                        <span className="text-foreground">{code}</span>
-                      </Button>
-                    );
-                  });
-                })()}
-              </div>
-            </PopoverPopup>
-          </Popover>
-        </ResponsiveActionToolbarItem>
-
-        {addAction !== undefined && (
-          <ResponsiveActionToolbarItem slot="action">
-            {addAction}
-          </ResponsiveActionToolbarItem>
-        )}
-      </ResponsiveActionToolbar>
-
-      {jurisdictionFilter.size > 0 && (
-        <p className="text-muted-foreground -mt-3 text-xs">
-          {t("catalogue.filterHint", {
-            codes: [...jurisdictionFilter].toSorted().join(", "),
-          })}{" "}
-          <Button
-            className="group/plain"
-            onClick={() => setJurisdictionFilter(new Set())}
-            variant="plain"
+                }
+              />
+            </MenuTrigger>
+            <MenuPopup className="w-44">
+              {kindOptions.map((option) => (
+                <MenuItem
+                  key={option.key}
+                  onClick={() => setFilter(option.key)}
+                >
+                  <ToolsKindLabel
+                    label={option.label}
+                    quietLabel={option.count}
+                  />
+                  {option.key === filter && <CheckIcon className="ms-auto" />}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        }
+        search={
+          <SearchField
+            ref={searchFieldRef}
+            aria-label={t("onboarding.catalogueSearchPlaceholder")}
+            clearLabel={t("common.clearSearch")}
+            groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+            onValueChange={setQuery}
+            placeholder={t("onboarding.catalogueSearchPlaceholder")}
+            size="sm"
+            value={query}
+          />
+        }
+        slot={TOOLS_TOOLBAR_SLOT}
+        tabs={
+          <Tabs
+            className="min-w-0"
+            onValueChange={(value) => {
+              if (isToolsCatalogueKind(value)) {
+                setFilter(value);
+              }
+            }}
+            value={filter}
           >
-            <span className="group-hover/plain:text-foreground underline underline-offset-2">
-              {t("common.showAll")}
-            </span>
-          </Button>
-        </p>
-      )}
+            <TabsList size="sm">
+              {kindOptions.map((option) => (
+                <TabsTab key={option.key} value={option.key}>
+                  <ToolsKindLabel
+                    label={option.label}
+                    quietLabel={option.count}
+                  />
+                </TabsTab>
+              ))}
+            </TabsList>
+          </Tabs>
+        }
+        tabsMeasure={
+          <TabsFace
+            activeIndex={kindOptions.indexOf(activeOption)}
+            size="sm"
+            tabs={kindOptions.map((option) => ({
+              key: option.key,
+              label: (
+                <ToolsKindLabel
+                  label={option.label}
+                  quietLabel={option.count}
+                />
+              ),
+            }))}
+          />
+        }
+        view={
+          <JurisdictionFilter
+            codes={allJurisdictionCodes}
+            onChange={setJurisdictionFilter}
+            selected={jurisdictionFilter}
+          />
+        }
+      />
 
-      <div className="flex items-center gap-1.5">
-        {TOOLS_CATALOGUE_KINDS.map((option) => (
-          <Button
-            aria-pressed={filter === option}
-            key={option}
-            onClick={() => setFilter(option)}
-            selected={filter === option}
-            size="xs"
-            variant="muted"
-          >
-            {t(KIND_LABEL_KEY[option])}
-          </Button>
-        ))}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        {filtered.length === 0 && !showMcpEmptyCta && (
-          <p className="text-muted-foreground text-sm">
-            {t("catalogue.empty")}
-          </p>
-        )}
-        {showMcpEmptyCta && (
-          <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
-            <McpIcon className="text-muted-foreground size-8" />
-            {mcpEmptyAction}
-          </div>
-        )}
-        {recommendedFiltered.length > 0 && (
-          <>
-            <div className="mb-1 flex items-center justify-between gap-3">
-              <h2 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
-                {t("common.recommended")}
-              </h2>
-              {recommendedAction?.(recommendedFiltered)}
+      <ScrollArea axis="vertical" className="min-h-0 flex-1">
+        <ToolsCatalogueBody>
+          {filtered.length === 0 && !showMcpEmptyCta && (
+            <List>
+              <CollectionEmpty
+                filters={{
+                  active: jurisdictionFilter.size > 0 || filter !== "all",
+                  onClear: () => {
+                    setJurisdictionFilter(new Set());
+                    setFilter("all");
+                  },
+                }}
+                layout="list"
+                noRecords={t("catalogue.empty")}
+                search={{
+                  field: searchFieldRef,
+                  onClear: () => setQuery(""),
+                  query: toSearchQuery(query),
+                }}
+              />
+            </List>
+          )}
+          {showMcpEmptyCta && (
+            <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
+              <McpIcon className="text-muted-foreground size-8" />
+              {mcpEmptyAction}
             </div>
-            {recommendedFiltered.map((entry) => renderEntry(entry))}
-          </>
-        )}
-        {otherFiltered.length > 0 && ranksTools && (
-          <h2
-            className={cn(
-              "text-muted-foreground mb-1 text-xs font-medium tracking-wider uppercase",
-              recommendedFiltered.length > 0 && "mt-4",
-            )}
-          >
-            {t("catalogue.sectionOthers")}
-          </h2>
-        )}
-        {otherFiltered.map((entry) => renderEntry(entry))}
-        {/* Reset-all live at the bottom of the list whenever a
-            filter is hiding entries. Always there, regardless of
-            whether the filtered subset is empty or partial — the
-            user's question is the same: "where's the rest?". */}
-        {entries.length - filtered.length > 0 && !showMcpEmptyCta && (
-          <div className="flex justify-center pt-2">
-            <Button
-              onClick={() => {
-                setQuery("");
-                setJurisdictionFilter(new Set());
-                setFilter("all");
-              }}
-              size="sm"
-              type="button"
-              variant="link"
-            >
-              {t("common.showAll")} ({entries.length - filtered.length})
-            </Button>
-          </div>
-        )}
-      </div>
+          )}
+          {groups.map(({ use, tools }) => (
+            <ListGroup key={use}>
+              <ListGroupHeader>
+                <ListGroupHeading>
+                  <ListGroupTitle>{t(USE_GROUPS[use].title)}</ListGroupTitle>
+                  <ListGroupDescription>
+                    {t(USE_GROUPS[use].description)}
+                  </ListGroupDescription>
+                </ListGroupHeading>
+                {recommendedAction !== undefined && (
+                  <ListGroupAction>
+                    {recommendedAction(
+                      tools.filter(
+                        (entry) => entry.isRecommendedForOrg === true,
+                      ),
+                    )}
+                  </ListGroupAction>
+                )}
+              </ListGroupHeader>
+              <List>{tools.map((entry) => renderEntry(entry))}</List>
+            </ListGroup>
+          ))}
+          {/* A filter that hides some of the tools says how many, and brings
+              them back. */}
+          {filtered.length > 0 && entries.length > filtered.length && (
+            <div className="flex justify-center pt-2">
+              <Button
+                onClick={() => {
+                  setQuery("");
+                  setJurisdictionFilter(new Set());
+                  setFilter("all");
+                }}
+                size="sm"
+                type="button"
+                variant="link"
+              >
+                {t("common.showAll")} ({entries.length - filtered.length})
+              </Button>
+            </div>
+          )}
+        </ToolsCatalogueBody>
+      </ScrollArea>
 
       {children}
-    </div>
+    </>
   );
 };

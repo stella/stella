@@ -5,7 +5,6 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { FetchBoundaryError } from "@stll/errors";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -40,6 +39,7 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
 import { useProxiedIconSrc } from "@/components/proxied-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { createChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
@@ -131,9 +131,8 @@ const useExternalPdfBuffer = ({
 
       // The source URL runs to 2048 characters, so it travels in the body.
       const previewUrl = apiUrl(EXTERNAL_FILE_PREVIEW_PATH);
-      const response = await fetchWithTimeout(previewUrl, {
+      const response = await sessionFetch(previewUrl, {
         method: "POST",
-        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url }),
         signal,
@@ -595,7 +594,7 @@ const GenericExternalReferencePanel = ({
         open={confirmHref !== undefined}
       >
         <DialogPopup className="sm:max-w-md">
-          <DialogHeader className="pe-12">
+          <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ExternalLinkIcon className="size-5" />
               {t("inspector.external.confirmTitle")}

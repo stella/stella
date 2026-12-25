@@ -13,6 +13,7 @@ import {
   type HarnessAdapter,
   type HarnessAuth,
   type HarnessCapability,
+  type HarnessCapabilityRecord,
   type HarnessCompletionInput,
   type HarnessInputFile,
   type HarnessInputFileType,
@@ -27,6 +28,7 @@ import {
   limitsNetwork,
   networkPolicyRefusal,
 } from "../adapter";
+import type { CoalesceSchedule } from "../chunk-coalescer";
 import { type HarnessContinuation, sessionHoldsHistory } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
 import { redactingSkillPaths } from "../skill-redaction";
@@ -108,6 +110,8 @@ export type CodexHarnessAdapterOptions = {
   requestTimeoutMs: number;
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
+  /** See `HarnessProcessDeadlines.schedule`. */
+  scheduleRequestTimeout?: CoalesceSchedule;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the app server's protocol lines go, redacted. */
@@ -137,7 +141,7 @@ const USER_AGENT_VERSION = /^[^/\s]+\/(\S+)/u;
 
 /** What this adapter does with Codex. */
 // Typed, not literal: every row could turn off, so each is a real check.
-const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
+export const CODEX_CAPABILITIES: HarnessCapabilityRecord = {
   approvals: true,
   interrupt: true,
   resume: true,
@@ -261,6 +265,7 @@ const connect = async ({
       requestMs: options.requestTimeoutMs,
       startupRequestMs: options.startupRequestTimeoutMs,
       terminateMs: options.gracePeriodMs,
+      schedule: options.scheduleRequestTimeout,
     },
     cwd,
     env: {

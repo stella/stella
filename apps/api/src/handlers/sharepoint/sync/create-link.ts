@@ -30,11 +30,14 @@ import {
   downloadSharepointFile,
   type DriveChild,
   getSharepointChildByName,
+  type GraphAccess,
+  GraphAccessRefused,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import {
   type CreatedDriveItem,
   createDriveItemWithContent,
+  recordedRefusal,
   type SharepointCreateRefusal,
   UPLOAD_FAILURE,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -47,7 +50,6 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 export const CREATE_OUTCOME = {
   created: "created",
@@ -340,7 +342,7 @@ const settleRefused = async ({
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-        set: { errorCode: refusal.kind },
+        set: { errorCode: recordedRefusal(refusal) },
       },
       recordTransitionAuditEvent: async () => {
         await Promise.resolve();
@@ -363,7 +365,7 @@ type FoundFile =
   | { type: typeof FOUND.other };
 
 type FindOwnFileOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   attempt: CreateAttempt;
   /** The bytes' length when known; a file of another size is not read. */
   size: number | null;
@@ -375,16 +377,17 @@ type FindOwnFileOptions = {
  * a file is not recognised here and stays the folder's.
  */
 const findOwnFile = async ({
-  accessToken,
+  graphAccess,
   attempt,
   size,
 }: FindOwnFileOptions): Promise<Result<FoundFile, SharepointGraphError>> => {
   const child = await getSharepointChildByName({
-    accessToken,
+    graphAccess,
     ...attempt.destination,
   });
   if (Result.isError(child)) {
-    return child.error.status === 404
+    return !GraphAccessRefused.is(child.error) &&
+      child.error.code === SHAREPOINT_REFUSAL_CODE.notFound
       ? Result.ok({ type: FOUND.missing })
       : Result.err(child.error);
   }
@@ -402,14 +405,15 @@ const findOwnFile = async ({
     return Result.ok({ type: FOUND.other });
   }
   const bytes = await downloadSharepointFile({
-    accessToken,
+    graphAccess,
     driveId: attempt.destination.driveId,
     itemId: id,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
   });
   if (Result.isError(bytes)) {
     // The file grew past the limit after it was listed.
-    return bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
+    return !GraphAccessRefused.is(bytes.error) &&
+      bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
       ? Result.ok({ type: FOUND.other })
       : Result.err(bytes.error);
   }
@@ -421,7 +425,7 @@ const findOwnFile = async ({
 };
 
 type ResolveStaleOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   writer: PushWriter;
   accessWarning: SaveAccessWarning;
   attempt: CreateAttempt;
@@ -433,14 +437,14 @@ type ResolveStaleOptions = {
  * Null when it was refused, so the caller may save again.
  */
 const resolveStaleCreate = async ({
-  accessToken,
+  graphAccess,
   writer,
   accessWarning,
   attempt,
 }: ResolveStaleOptions): Promise<
   Result<CreateOutcome | null, SharepointGraphError | SafeDbError>
 > => {
-  const found = await findOwnFile({ accessToken, attempt, size: null });
+  const found = await findOwnFile({ graphAccess, attempt, size: null });
   if (Result.isError(found)) {
     return Result.err(found.error);
   }
@@ -471,7 +475,7 @@ const resolveStaleCreate = async ({
 };
 
 type CreateLinkedFileOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   writer: PushWriter;
   /** Checked before the save; a confirmation is audited with the link. */
   accessWarning: SaveAccessWarning;
@@ -490,7 +494,7 @@ type CreateLinkedFileOptions = {
  * stays open and the next save after its lease settles it.
  */
 export const createLinkedFile = async ({
-  accessToken,
+  graphAccess,
   writer,
   accessWarning,
   entityId,
@@ -516,7 +520,7 @@ export const createLinkedFile = async ({
   if (claim.type === CLAIM.unresolved) {
     const stale = claim.attempt;
     const resolved = await resolveStaleCreate({
-      accessToken,
+      graphAccess,
       writer,
       accessWarning,
       attempt: stale,
@@ -552,7 +556,7 @@ export const createLinkedFile = async ({
   }
   const { attempt } = claim;
   const created = await createDriveItemWithContent({
-    accessToken,
+    graphAccess,
     ...destination,
     bytes: version.bytes,
   });
@@ -575,7 +579,7 @@ export const createLinkedFile = async ({
       return panic("Unhandled SharePoint upload failure");
   }
   const found = await findOwnFile({
-    accessToken,
+    graphAccess,
     attempt,
     size: version.bytes.byteLength,
   });

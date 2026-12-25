@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { Temporal } from "@stll/time";
 
+import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import type { ActivityDayOutages, ActivityStopReason } from "./activity-types";
 
 /** The message naming each reason Activity could not record. */
@@ -12,7 +13,10 @@ export const STOP_REASON_KEYS = {
   signedOut: "stopReason.signedOut",
   notConfirmed: "stopReason.notConfirmed",
   storeKeyUnavailable: "stopReason.storeKeyUnavailable",
-  keychainNotAnswering: "stopReason.keychainNotAnswering",
+  keychainNotAnswering:
+    DESKTOP_PLATFORM === "mac"
+      ? "stopReason.keychainNotAnsweringMac"
+      : "stopReason.keychainNotAnsweringPc",
   storeUnreadable: "stopReason.storeUnreadable",
   samplerStalled: "stopReason.samplerStalled",
 } as const satisfies Record<ActivityStopReason, string>;

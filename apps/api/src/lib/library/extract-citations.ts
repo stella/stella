@@ -55,6 +55,7 @@ import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-line
 import {
   type NationalAct,
   nationalActFromEli,
+  nationalActOf,
   normalizeLibraryEli,
 } from "./act-address";
 import {
@@ -72,6 +73,7 @@ import type { SectionActScope, SectionStatements } from "./section-statements";
 import {
   closingSourceOf,
   isSharedNameOpen,
+  meansOlderWording,
   PASSAGE_PIECES,
   type PassagePiece,
 } from "./shared-act-name";
@@ -87,7 +89,7 @@ import {
 } from "./stated-citations";
 import { type OffsetSpan, outsideSpans } from "./text-spans";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 8;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 9;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -617,15 +619,16 @@ type OwnTargetOptions = {
 
 /** The provision of the book's act a reference means, if it means one. */
 const ownTargetOf = ({
-  reference: { text, unit, context, list },
+  reference,
   piece,
   following,
-  act: { jurisdiction, suffix, corpusEli, work },
+  act,
   citedOn,
 }: OwnTargetOptions): StatuteTarget => {
+  const { context, list } = reference;
+  const { jurisdiction } = act;
   const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
-  const actUnit = actUnitOf(work, profile);
-  if (context.type === "other_act" || (actUnit !== null && actUnit !== unit)) {
+  if (context.type === "other_act") {
     return { type: "unknown_act" };
   }
   // A heading says itself what it comments on; no source closes it.
@@ -647,6 +650,24 @@ const ownTargetOf = ({
       return { type: "shared_name" };
     }
   }
+  return provisionOf({ reference, act, citedOn });
+};
+
+type ProvisionOfOptions = Pick<OwnTargetOptions, "act" | "citedOn"> & {
+  reference: Pick<ProvisionActReference, "text" | "unit">;
+};
+
+/** The provision a reference names in an act, numbered as the act numbers. */
+const provisionOf = ({
+  reference: { text, unit },
+  act: { jurisdiction, suffix, corpusEli, work },
+  citedOn,
+}: ProvisionOfOptions): StatuteTarget => {
+  const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
+  const actUnit = actUnitOf(work, profile);
+  if (actUnit !== null && actUnit !== unit) {
+    return { type: "unknown_act" };
+  }
   const resolved = resolveProvisionCitation({
     text: `${text} ${suffix}`,
     profile,
@@ -661,6 +682,39 @@ const ownTargetOf = ({
         anchor: resolved.anchor,
       }
     : { type: "unknown_act" };
+};
+
+type NamedTargetOptions = {
+  reference: ProvisionActReference;
+  text: string;
+  jurisdiction: AdmittedProvisionJurisdiction;
+  citedOn: string;
+};
+
+/**
+ * The provision of another act a reference names by an abbreviation only that
+ * act bears. Beside words for an older wording it stays open: the link would
+ * show one the book does not mean.
+ */
+const namedTargetOf = ({
+  reference,
+  text,
+  jurisdiction,
+  citedOn,
+}: NamedTargetOptions): StatuteTarget | null => {
+  const { context, list } = reference;
+  if (context.type !== "other_act" || context.named === null) {
+    return null;
+  }
+  const act = nationalActOf(context.named, jurisdiction);
+  return act === null ||
+    meansOlderWording({
+      before: text.slice(0, list.start),
+      after: text.slice(list.end),
+      profile: ADMITTED_PROVISION_PROFILES[jurisdiction],
+    })
+    ? null
+    : provisionOf({ reference, act, citedOn });
 };
 
 const extractStatuteOccurrencesFromPiece = ({
@@ -841,16 +895,25 @@ const extractStatuteOccurrencesFromPiece = ({
     explicitSpans,
   )) {
     const { start, end, text, context } = reference;
-    const target: StatuteTarget =
+    const named = namedTargetOf({
+      reference,
+      text: piece.text,
+      jurisdiction,
+      citedOn,
+    });
+    const own: StatuteTarget =
       scopeAct === null
         ? { type: "unknown_act" }
         : ownTargetOf({ reference, piece, following, act: scopeAct, citedOn });
     addProvision({
       start,
       end,
-      target,
+      target: named ?? own,
       label: text,
-      basis: context.type === "scope_act" ? "explicit" : piece.actContextBasis,
+      basis:
+        context.type === "scope_act" || named !== null
+          ? "explicit"
+          : piece.actContextBasis,
     });
   }
 

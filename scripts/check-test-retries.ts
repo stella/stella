@@ -1012,20 +1012,47 @@ const importedRepositoryModule = (source: Source, specifier: string) => {
     : undefined;
 };
 
+// What a configuration is composed from: factory arguments and `{ ...base }`
+// spreads, followed through local names.
+const composedExpressions = (
+  expression: Node,
+  source: Source,
+  visited = new Set<Node>(),
+): readonly Node[] => {
+  const value = unwrap(expression, [
+    "ParenthesizedExpression",
+    "TSAsExpression",
+    "TSSatisfiesExpression",
+  ]);
+  if (value.type === "CallExpression") {
+    return value.arguments.flatMap((argument) =>
+      composedExpressions(argument, source, visited),
+    );
+  }
+  const object = resolveObject(value, source);
+  if (object === undefined) {
+    return [value];
+  }
+  if (visited.has(object)) {
+    return [];
+  }
+  visited.add(object);
+  return object.properties.flatMap((member) =>
+    member.type === "SpreadElement"
+      ? composedExpressions(member.argument, source, visited)
+      : [],
+  );
+};
+
 const composedConfigurationSources = (source: Source) => {
   const configs = new Map([[source.file, source]]);
   for (const config of configs.values()) {
     for (const statement of config.program.body) {
       const expression = exportedExpression(statement);
-      if (expression?.type !== "CallExpression") {
+      if (expression === undefined) {
         continue;
       }
-      for (const argument of expression.arguments) {
-        const value = unwrap(argument, [
-          "ParenthesizedExpression",
-          "TSAsExpression",
-          "TSSatisfiesExpression",
-        ]);
+      for (const value of composedExpressions(expression, config)) {
         const binding =
           value.type === "Identifier"
             ? importedBinding(config, value.name)

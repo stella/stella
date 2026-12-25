@@ -643,6 +643,19 @@
         "file": "Failo adresas",
         "page": "Atsisiųsta iš"
       },
+      "citations": {
+        "failed": "Kai kurių nuorodų šiuo metu patikrinti nepavyko.",
+        "itemStates": {
+          "ambiguous": "Neaišku, kuris teisės aktas",
+          "notChecked": "Nepatikrinta",
+          "unresolved": "Nerasta bibliotekoje"
+        },
+        "loadMoreFailed": "Nepavyko įkelti daugiau nuorodų.",
+        "loadingMore": "Įkeliamos kitos nuorodos…",
+        "maximumReached": "Šis sąrašas gali būti neišsamus: dokumente yra daugiau teksto arba nuorodų, nei stella gali patikrinti.",
+        "noneFound": "Šiame dokumente teisinių nuorodų nerasta.",
+        "notIndexed": "Šio dokumento nuorodos dar nepatikrintos."
+      },
       "documentProperties": {
         "empty": "Šiame faile nėra jo paties ypatybių",
         "heading": "Failo ypatybės",
@@ -695,6 +708,8 @@
     "review": {
       "acceptChange": "Priimti pakeitimą",
       "acceptFinding": "Priimti išvadą",
+      "acceptedInDraft": "Priimta juodraštyje, dar nebaigta",
+      "acceptedInOthersDraft": "Priimta kito asmens juodraštyje, dar nebaigta",
       "addNote": "Pridėti komentarą priešingai šaliai",
       "addNotePlaceholder": "Ką turėtų matyti priešinga šalis",
       "addNoteSubmit": "Pridėti komentarą",
@@ -716,6 +731,7 @@
       "checks": "Tikrinama:",
       "commentFailed": "Nepavyko pridėti komentaro",
       "completePositionIssues": "Įveskite klausimą kiekvienai pasirinktai pozicijai.",
+      "continueDraft": "Tęsti redagavimą",
       "decidedCount": "{count, number} nuspręsta",
       "decision": "Sprendimas",
       "decisionFailed": "Nepavyko įrašyti sprendimo",

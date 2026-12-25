@@ -165,9 +165,11 @@
     "deleteConfirmDescription": "Tem certeza de que deseja excluir \"{name}\"? Esta ação não pode ser desfeita.",
     "deleteFile": "Excluir arquivo",
     "deleteNamedTitle": "Excluir \"{name}\"?",
+    "deleteNoteTitle": "Excluir esta nota?",
     "deletedCount": "{count, plural, one {# item excluído} many {# itens excluídos} other {# itens excluídos}}",
     "deleting": "Excluindo…",
     "description": "Descrição",
+    "desktopApp": "Aplicativo de desktop",
     "details": "Detalhes",
     "detailsHiddenFeatureUnavailable": "Detalhes ocultos: recurso não ativado",
     "detailsHiddenUnrecognizedResource": "Foram registradas alterações em um tipo de recurso que esta versão não reconhece.",
@@ -210,8 +212,73 @@
     "email": "E-mail",
     "empty": "Vazio",
     "emptyScreen": {
-      "letUsKnowAt": "Deixe-nos saber em",
-      "needHelp": "Precisa de ajuda?"
+      "example": "Exemplo",
+      "scenes": {
+        "clauses": {
+          "before": "O fornecedor entregará os produtos em até 30 dias após o pedido.",
+          "courts": {
+            "name": "Foro",
+            "text": "Fica eleito o foro de Brno para resolver qualquer controvérsia."
+          },
+          "liability": {
+            "text": "A responsabilidade total do fornecedor é limitada a 15% do preço."
+          },
+          "secrecy": {
+            "name": "Confidencialidade",
+            "text": "Cada parte manterá em sigilo as informações da outra por cinco anos."
+          }
+        },
+        "contacts": {
+          "amira": "Advogada da parte contrária no caso Vltava",
+          "eva": "Cliente nos casos Meridian e Harbour e em 3 faturas",
+          "lukas": "Testemunha no caso Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "A <hit>responsabilidade total do fornecedor é limitada</hit> a 15% do preço.",
+            "notice": "Qualquer das partes pode rescindir este contrato <hit>com aviso prévio de três meses</hit>."
+          },
+          "cap": "Limite de responsabilidade",
+          "nda": {
+            "cap": "Em caso de quebra de sigilo, <hit>a responsabilidade não é limitada</hit>.",
+            "notice": "O acordo de confidencialidade pode ser rescindido <hit>com aviso prévio de 30 dias</hit>."
+          },
+          "notice": "Aviso prévio",
+          "search": "Pesquisar nos documentos"
+        },
+        "invoices": {
+          "call": "Ligação com o cliente",
+          "draft": "Redação da apelação",
+          "number": "Fatura {number}",
+          "review": "Revisão do contrato"
+        },
+        "matters": {
+          "deadline": "Interpor a apelação",
+          "deadlineWhen": "Prazo: {date}",
+          "documentsMore": "e mais {count, plural, one {# documento} many {# documentos} other {# documentos}}",
+          "invoicePaid": "Paga em {date}",
+          "invoices": "Faturas",
+          "time": "Tempo",
+          "timeThisMonth": "Registrado neste mês"
+        },
+        "templates": {
+          "client": "Quem é o cliente?",
+          "fee": "Como são os honorários?",
+          "feeFixed": "Fixos",
+          "feeHourly": "Por hora",
+          "fixed": "O cliente paga honorários fixos de <amount></amount>.",
+          "hourly": "O cliente paga <amount></amount> por hora de trabalho.",
+          "parties": "Este contrato é celebrado com <client></client>.",
+          "title": "Contrato de prestação de serviços"
+        },
+        "workflows": {
+          "approve": "Aprovar",
+          "compare": "3 cláusulas divergem do seu padrão",
+          "read": "Acordo de confidencialidade lido",
+          "saved": "Salvo no caso",
+          "yourTurn": "Sua aprovação"
+        }
+      }
     },
     "enterConfirmationPhrase": "Digite a frase de confirmação.",
     "enterContactMethod": "Insira os dados de contato.",
@@ -311,6 +378,7 @@
     "lastUpdated": "Última atualização",
     "layoutResetAfterProblem": "O layout foi redefinido após um problema.",
     "legalDatabase": "Base de dados jurídica",
+    "legislation": "Legislação",
     "letterhead": {
       "description": "Escolha um arquivo DOCX com cabeçalhos ou rodapés, incluindo os da primeira página. Os documentos existentes não serão alterados.",
       "remove": "Remover o papel timbrado dos próximos documentos e modelos?",
@@ -357,12 +425,14 @@
     "notConnected": "Não conectado",
     "notNow": "Agora não",
     "notStated": "Não informado",
+    "note": "Nota",
     "notes": "Notas",
     "open": "Abrir",
     "openInNewTab": "Abrir em nova aba",
     "openInSidePanel": "Abrir no painel lateral",
     "openInStella": "Abrir no stella",
     "openOriginalSource": "Abrir fonte original",
+    "openProposal": "Abrir proposta",
     "options": "Opções",
     "or": "Ou",
     "organization": "Organização",
@@ -448,6 +518,7 @@
     "showSecretValue": "Mostrar valor secreto",
     "signOut": "Sair",
     "signingOut": "Saindo da conta…",
+    "skip": "Pular",
     "skipToContent": "Pular para o conteúdo",
     "somethingWentWrong": "Algo deu errado. Tente novamente ou recarregue a página se isso continuar acontecendo.",
     "sort": "Classificar",
@@ -503,6 +574,7 @@
     "whenToUse": "Quando usar",
     "workflow": "Fluxo de trabalho",
     "workflows": "Fluxos de trabalho",
+    "you": "Você",
     "zoomIn": "Ampliar",
     "zoomOut": "Diminuir zoom"
   },
@@ -589,6 +661,7 @@
       "deeplKeyRejected": "A chave do DeepL salva foi rejeitada. Substitua-a nas configurações da organização.",
       "deeplQuotaExceeded": "A cota de caracteres do DeepL desta organização foi esgotada.",
       "disposableEmailNotAllowed": "Endereços de e-mail temporários não são permitidos. Use um endereço de e-mail permanente.",
+      "documentMaskOverLimit": "Este documento é longo demais para a quantidade de termos na lista da sua organização. Remova os que não precisa mais ou divida o documento.",
       "encryptedContent": "Não é possível extrair o conteúdo de um documento criptografado. Remova a senha do arquivo e tente novamente.",
       "filePropertyTypeImmutable": "Não é possível alterar o tipo de uma propriedade de arquivo. Mantenha o tipo atual; crie uma propriedade personalizada para outros valores.",
       "fileSecurityRejected": "O arquivo foi rejeitado por uma verificação de segurança. Remova o conteúdo sinalizado e envie uma cópia limpa.",
@@ -734,8 +807,6 @@
   "feedback": {
     "area": "Área",
     "areas": {
-      "desktop": "Aplicativo de desktop",
-      "legislation": "Legislação",
       "mcpCli": "MCP e CLI",
       "other": "Outra coisa",
       "webApp": "Aplicativo web"

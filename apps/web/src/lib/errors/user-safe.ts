@@ -2,12 +2,15 @@ import { UnhandledException } from "better-result";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { isAIFailureCode } from "@stll/api-contract/ai-errors";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
   APIError,
+  isCancellation,
   isDisplayableAPIError,
+  isUnconfirmedWriteError,
   toAPIError,
   type ToAPIErrorProps,
 } from "@/lib/errors/api";
@@ -18,6 +21,7 @@ import {
 } from "@/lib/errors/client";
 import { UploadFileSizeError } from "@/lib/files/upload-file-validation";
 
+const CLIENT_ERROR_THRESHOLD = 400;
 const SERVER_ERROR_THRESHOLD = 500;
 
 /**
@@ -36,23 +40,26 @@ const isActionableServerError = ({ code }: APIError): boolean =>
   code === "ai_config_provider_unavailable" ||
   (typeof code === "string" && CONNECTOR_GATEWAY_CODES.has(code));
 
+const refusalMessage = (error: APIError): string | null => {
+  if (isActionAdmissionCode(error.code)) {
+    return error.message;
+  }
+  if (!isDisplayableAPIError(error)) {
+    return null;
+  }
+  return error.status < SERVER_ERROR_THRESHOLD || isActionableServerError(error)
+    ? error.message
+    : null;
+};
+
 /**
  * Which text the user sees for an API error. A server error keeps the
  * caller's own fallback: its message describes the server, not the action.
  * The exceptions are typed failures whose message says what to do: an AI
  * failure (retry, fix the provider key) and a connector's failed sign-in setup.
  */
-const displayedMessage = (error: APIError, fallback: string): string => {
-  if (isActionAdmissionCode(error.code)) {
-    return error.message;
-  }
-  if (!isDisplayableAPIError(error)) {
-    return fallback;
-  }
-  return error.status < SERVER_ERROR_THRESHOLD || isActionableServerError(error)
-    ? error.message
-    : fallback;
-};
+const displayedMessage = (error: APIError, fallback: string): string =>
+  refusalMessage(error) ?? fallback;
 
 export const userErrorMessage = (
   error: ToAPIErrorProps,
@@ -61,17 +68,54 @@ export const userErrorMessage = (
 
 /**
  * `Result.tryPromise` wraps whatever a call threw, so the typed error the
- * message depends on sits one level down. A transport failure stays wrapped:
- * it says nothing about the operation, so the caller's own wording stands.
+ * message depends on sits one level down. A lost connection or a timeout reads
+ * the same whether or not a caller wrapped it. The other transport failures
+ * have no message for a person, so the caller's own wording stands.
  */
 const unwrapThrown = (error: unknown): unknown => {
   if (!UnhandledException.is(error)) {
     return error;
   }
   const { cause } = error;
-  return APIError.is(cause) && cause.transportKind !== undefined
+  return APIError.is(cause) &&
+    cause.transportKind !== undefined &&
+    !isUnconfirmedWriteError(cause)
     ? error
     : cause;
+};
+
+/** The sentence for a lost connection or a timeout; null for other failures. */
+export const connectionFailureMessage = (thrown: unknown): string | null => {
+  const error = unwrapThrown(thrown);
+  return isUnconfirmedWriteError(error) ? error.message : null;
+};
+
+export type APIFailureNotice =
+  | { type: "expected_refusal"; message: string }
+  | { type: "reported_failure"; message: string }
+  | { type: "unexpected" };
+
+/**
+ * Classifies a failure for an inline surface that shows a localized API
+ * message when one exists, while keeping telemetry on server failures (5xx)
+ * and client validation bugs (4xx `validation`).
+ */
+export const classifyAPIFailureNotice = (thrown: unknown): APIFailureNotice => {
+  const error = unwrapThrown(thrown);
+  if (!APIError.is(error) || error.transportKind !== undefined) {
+    return { type: "unexpected" };
+  }
+  const message = refusalMessage(error);
+  if (message === null) {
+    return { type: "unexpected" };
+  }
+  const isExpectedClientRefusal =
+    error.status >= CLIENT_ERROR_THRESHOLD &&
+    error.status < SERVER_ERROR_THRESHOLD &&
+    error.code !== API_VALIDATION_ERROR_CODE;
+  return isExpectedClientRefusal
+    ? { type: "expected_refusal", message }
+    : { type: "reported_failure", message };
 };
 
 export const userErrorFromThrown = (
@@ -89,7 +133,8 @@ export const userErrorFromThrown = (
   }
   if (APIError.is(error)) {
     if (error.transportKind !== undefined) {
-      return error.message;
+      // The message of a request that was called off is not for a person.
+      return isCancellation(error) ? fallback : error.message;
     }
     return displayedMessage(error, fallback);
   }

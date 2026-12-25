@@ -823,7 +823,7 @@
       "behaviour": "The reaper ends a turn whose owner stopped renewing its lease, without waiting for a next message.",
       "status": "active",
       "file": "src/lib/scheduler/tasks/chat-turn-reaper.ts",
-      "search": "async (tx) =>\n                await reapOwnerlessChatTurnOnTx({ pings, threadId, tx }),",
+      "search": "async (tx) =>\n                        await reapOwnerlessChatTurnOnTx({\n                          pings,\n                          threadId,\n                          tx,\n                        }),",
       "replace": "async () => await Promise.resolve(),",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-3.integration.test.ts",
@@ -1120,8 +1120,8 @@
       "behaviour": "A call the engine answered with an error is stored as a failed call whatever its input, so a turn whose model recovers from input the tool's schema rejected stores the whole turn instead of failing to persist it.",
       "status": "active",
       "file": "src/handlers/chat/chat-schema.ts",
-      "search": "  if (TOOL_CALL_OUTPUT_VALIDATION[part.state] === \"error\") {\n    return validateErrorToolCallPart({ part, tool });\n  }",
-      "replace": "  if (\n    TOOL_CALL_OUTPUT_VALIDATION[part.state] === \"error\" &&\n    tool !== undefined &&\n    Result.isOk(validateToolCallInput({ part, tool }))\n  ) {\n    return validateErrorToolCallPart({ part, tool });\n  }",
+      "search": "  if (validation === \"error\") {\n    return validateErrorToolCallPart({ part, tool });\n  }",
+      "replace": "  if (\n    validation === \"error\" &&\n    tool !== undefined &&\n    Result.isOk(validateToolCallInput({ part, tool }))\n  ) {\n    return validateErrorToolCallPart({ part, tool });\n  }",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "keeps a turn whose model corrects a tool input the tool rejected"

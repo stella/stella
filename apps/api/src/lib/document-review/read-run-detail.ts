@@ -26,7 +26,10 @@ import {
   playbookDefinitionVersions,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { tallyDecisions } from "@/api/lib/document-review/decision-counts";
+import {
+  readDecision,
+  tallyDecisions,
+} from "@/api/lib/document-review/decision-counts";
 import { resolvePlaybookStaleness } from "@/api/lib/document-review/playbook-staleness";
 import { basisReferenceWorkspaceIds } from "@/api/lib/document-review/reference-passages";
 import {
@@ -46,6 +49,8 @@ type ReadRunDetailArgs = {
   /** Whose playbook library the pinned definition is compared against. */
   organizationId: SafeId<"organization">;
   runId: SafeId<"documentReviewRun">;
+  /** Whose own unfinished draft counts as a decision. */
+  userId: SafeId<"user">;
   workerDocumentId?: SafeId<"entity">;
 };
 
@@ -61,6 +66,7 @@ export const readDocumentReviewRunDetail = async function* ({
   workspaceId,
   organizationId,
   runId,
+  userId,
   workerDocumentId,
 }: ReadRunDetailArgs) {
   const runs = yield* Result.await(
@@ -122,7 +128,7 @@ export const readDocumentReviewRunDetail = async function* ({
           positionTitle: documentReviewFindings.positionTitle,
           outcome: documentReviewFindings.outcome,
           payload: documentReviewFindings.payload,
-          decision: documentReviewFindings.decision,
+          decision: readDecision(userId, new Date()).as("read_decision"),
           flags: documentReviewFindings.flags,
           decidedBy: documentReviewFindings.decidedBy,
           decidedAt: documentReviewFindings.decidedAt,

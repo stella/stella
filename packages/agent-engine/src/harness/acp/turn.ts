@@ -623,7 +623,6 @@ export class AcpTurnSession {
   private readonly permissions = new Map<string, PendingPermission>();
   private nextPermission = 1;
   private stellaTools: StellaTools = { all: null, reads: new Set() };
-  private message: { id: string; text: string } | null = null;
   private messageCount = 0;
   private thought = "";
   private planCount = 0;
@@ -972,17 +971,9 @@ export class AcpTurnSession {
         }
         this.reachedModel = true;
         this.flushThought();
-        if (this.message === null) {
-          this.messageCount += 1;
-          this.message = {
-            id: `${this.sessionId ?? "acp"}:message:${String(this.messageCount)}`,
-            text: "",
-          };
-        }
-        this.message.text += text;
         this.emit({
           type: "text.delta",
-          messageId: this.message.id,
+          messageId: this.lifecycle.openMessage ?? this.nextMessageId(),
           delta: text,
         });
         this.maybeSettleBackground(false);
@@ -992,8 +983,11 @@ export class AcpTurnSession {
         const text = acpBlockText(update.content);
         if (text !== null) {
           this.reachedModel = true;
-          this.flushMessage();
           this.thought += text;
+          // A thought without a word is not shown, so it ends nothing.
+          if (this.lifecycle.openMessage !== null && text.trim() !== "") {
+            this.lifecycle.endMessage();
+          }
         }
         return;
       }
@@ -1401,15 +1395,9 @@ export class AcpTurnSession {
     });
   }
 
-  private flushMessage() {
-    if (this.message !== null) {
-      this.emit({
-        type: "text.completed",
-        messageId: this.message.id,
-        text: this.message.text,
-      });
-      this.message = null;
-    }
+  private nextMessageId() {
+    this.messageCount += 1;
+    return `${this.sessionId ?? "acp"}:message:${String(this.messageCount)}`;
   }
 
   private flushThought() {
@@ -1426,7 +1414,7 @@ export class AcpTurnSession {
   }
 
   private flushText() {
-    this.flushMessage();
+    this.lifecycle.endMessage();
     this.flushThought();
   }
 

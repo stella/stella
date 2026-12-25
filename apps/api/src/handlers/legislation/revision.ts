@@ -7,6 +7,12 @@ import { legislationWordingPublicationSchema } from "@stll/api-contract/legislat
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { createStatuteSlug } from "@stll/api-contract/statute-route";
 import { compareCodeUnit } from "@stll/collation";
+import { hasDocumentBlocks } from "@stll/legal-ast/document-types";
+import {
+  blocksHoldTextGap,
+  holdsTextGap,
+  textSignsMatchBlocks,
+} from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { corpusStorageMode } from "@/api/env-base";
@@ -23,6 +29,7 @@ import {
   reclaimCorpusUpload,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { LEGISLATION_AMENDMENT_LEGACY_CHANNEL } from "@/api/lib/legal-search/legislation-amendment-observations";
 import {
   admitLegislationAmendmentTarget,
@@ -89,6 +96,13 @@ const sanitizeInput = (
     input.fulltext === null || input.fulltext === undefined
       ? null
       : stripDangerousChars(input.fulltext),
+  documentAbsence:
+    input.documentAbsence === undefined
+      ? undefined
+      : {
+          ...input.documentAbsence,
+          reason: stripDangerousChars(input.documentAbsence.reason),
+        },
   sourceRaw:
     input.sourceRaw === undefined
       ? undefined
@@ -185,6 +199,9 @@ export const legislationSourceHash = (
       ...(bindingStatusOf(input) === LEGISLATION_BINDING_NOT_STATED
         ? []
         : [{ bindingStatus: input.bindingStatus }]),
+      ...(input.documentAbsence === undefined
+        ? []
+        : [{ documentAbsence: input.documentAbsence }]),
     ]),
   );
   return hasher.digest("hex");
@@ -343,6 +360,40 @@ export class LegislationRevision {
   }
   get contentHash() {
     return this.#contentHash;
+  }
+  // One field each: a copy of `input` copies the whole text.
+  get origin() {
+    return this.#input.origin;
+  }
+  get documentAbsence() {
+    return structuredClone(this.#input.documentAbsence);
+  }
+  /** Whether the observation brought anything a reader could open. */
+  get carriesDocument() {
+    return payloadCarriesDocument({
+      text: this.#input.fulltext ?? null,
+      sections: this.#input.sections ?? null,
+      ast: this.#input.ast ?? null,
+    });
+  }
+
+  /** Whether the text marks a place where words of its source are missing. */
+  get marksMissingText() {
+    const ast = this.#input.ast ?? null;
+    return ast !== null && hasDocumentBlocks(ast) && holdsTextGap(ast);
+  }
+
+  /** Whether a supplied fulltext disagrees with the signs of the act's blocks. */
+  get hasMismatchedTextGapSigns() {
+    const ast = this.#input.ast ?? null;
+    const text = this.#input.fulltext ?? null;
+    return (
+      text !== null &&
+      ast !== null &&
+      hasDocumentBlocks(ast) &&
+      blocksHoldTextGap(ast.blocks) &&
+      !textSignsMatchBlocks(text, ast.blocks)
+    );
   }
 
   sourceHash(classification: LegislationExpressionClassification) {

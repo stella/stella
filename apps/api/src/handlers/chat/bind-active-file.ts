@@ -13,7 +13,7 @@ import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-fie
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 
 /** The active file as the turn's prompt and tools both read it. */
-type BoundActiveFile = IncomingActiveFile & {
+export type BoundActiveFile = IncomingActiveFile & {
   /** Set only on a file bound to take an automatic edit. */
   currentVersionId?: SafeId<"entityVersion">;
   automaticEditBlock?: typeof AUTOMATIC_EDIT_BINDING.sessionOpen;

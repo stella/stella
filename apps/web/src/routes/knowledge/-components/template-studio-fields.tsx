@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -104,7 +104,8 @@ import {
 import {
   type OutlineNode,
   type StudioField,
-  useTemplateStudioStore,
+  useTemplateStudio,
+  useTemplateStudioState,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { FieldConfigEditor } from "@/routes/knowledge/-components/template-wizard";
 
@@ -120,27 +121,22 @@ const effectiveSlotByLink = (
 
 export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
-  const templateId = useTemplateStudioStore((s) => s.templateId);
+  const actions = useTemplateStudioState((s) => s.actions);
+  const templateId = useTemplateStudioState((s) => s.templateId);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const [linkOpen, setLinkOpen] = useState(false);
-  const clausesOptions = templateClausesOptions(
-    activeOrganizationId,
-    templateId ?? "",
+  const { data: linksData, status: linksStatus } = useQuery(
+    templateClausesOptions(activeOrganizationId, templateId),
   );
-  const { data: linksData, status: linksStatus } = useQuery({
-    ...clausesOptions,
-    enabled: templateId !== null,
-  });
-  // Only "success" means the link set is known. While pending (including the
-  // disabled state before templateId seeds) or errored, `link` stays undefined
-  // for want of data, not because the slot is genuinely unlinked; a rename
-  // must be held back rather than silently treated as unlinked.
+  // Only "success" means the link set is known. While pending or errored,
+  // `link` stays undefined for want of data, not because the slot is genuinely
+  // unlinked; a rename must be held back rather than silently treated as
+  // unlinked.
   const linksReady = linksStatus === "success";
-  const pendingSlotRenames = useTemplateStudioStore(
+  const pendingSlotRenames = useTemplateStudioState(
     (s) => s.pendingSlotRenames,
   );
-  const setPendingSlotRename = useTemplateStudioStore(
+  const setPendingSlotRename = useTemplateStudioState(
     (s) => s.setPendingSlotRename,
   );
   const effectiveSlots = effectiveSlotByLink(pendingSlotRenames);
@@ -220,7 +216,7 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
             {t("clauses.noLinkedClauses")}
           </p>
         )}
-        {link !== undefined && templateId !== null && (
+        {link !== undefined && (
           <LinkedClauseCard link={link} templateId={templateId} />
         )}
         <Button
@@ -232,15 +228,13 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
           {t("clauses.linkClause")}
         </Button>
       </div>
-      {templateId === null ? null : (
-        <LinkClauseDialog
-          defaultSlotName={selected.expr}
-          onOpenChange={setLinkOpen}
-          open={linkOpen}
-          reservedSlotNames={reservedSlotNames}
-          templateId={templateId}
-        />
-      )}
+      <LinkClauseDialog
+        defaultSlotName={selected.expr}
+        onOpenChange={setLinkOpen}
+        open={linkOpen}
+        reservedSlotNames={reservedSlotNames}
+        templateId={templateId}
+      />
     </ScrollArea>
   );
 };
@@ -575,7 +569,7 @@ const OutlineRow = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
 
   const jump = () => {
     if (node.from >= 0) {
@@ -1099,8 +1093,9 @@ const FieldConditionSection = ({
   fields: StudioField[];
   condition: FieldConditionState;
 }) => {
+  const conditionId = useId();
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
   const rewrite = (next: string) =>
     actions?.rewriteFieldConditionExpr(field.path, next) ?? false;
 
@@ -1131,9 +1126,15 @@ const FieldConditionSection = ({
     t(key),
   );
   return (
-    <div className="flex flex-col gap-3 border-t px-4 py-4">
+    <div
+      aria-labelledby={conditionId}
+      className="flex flex-col gap-3 border-t px-4 py-4"
+      role="group"
+    >
       <div className="flex flex-col gap-1">
-        <Label className="text-sm">{t("templates.studio.showOnlyWhen")}</Label>
+        <Label className="text-sm" id={conditionId} render={<span />}>
+          {t("templates.studio.showOnlyWhen")}
+        </Label>
         <p className="text-foreground text-sm">{friendly}</p>
       </div>
       <ConditionBuilder
@@ -1180,11 +1181,14 @@ export const FieldFace = ({
   onUpdate: (patch: Partial<StudioField>) => void;
   onBack?: (() => void) | undefined;
 }) => {
+  const whoFillsId = useId();
+  const insertOutputId = useId();
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
-  const fields = useTemplateStudioStore((s) => s.fields);
+  const studio = useTemplateStudio();
+  const actions = useTemplateStudioState((s) => s.actions);
+  const fields = useTemplateStudioState((s) => s.fields);
   const fieldCount = fields.length;
-  const outline = useTemplateStudioStore((s) => s.outline);
+  const outline = useTemplateStudioState((s) => s.outline);
 
   // `@`-mention source for the AI-instruction inputs: every other field's
   // path/label, so an author can reference a sibling field. The mention node
@@ -1213,9 +1217,9 @@ export const FieldFace = ({
   // (cancelling any pending lookup preview so it cannot re-set it).
   useExternalSyncEffect(
     () => () => {
-      useTemplateStudioStore.getState().actions?.setFillPreview(null);
+      studio.getState().actions?.setFillPreview(null);
     },
-    [field.path],
+    [field.path, studio],
   );
 
   const repeat = fieldRepeatState(field, outline);
@@ -1324,8 +1328,14 @@ export const FieldFace = ({
             />
           }
         />
-        <div className="flex flex-col gap-2 border-t px-4 py-4">
-          <Label className="text-sm">{t("templates.studio.whoFills")}</Label>
+        <div
+          aria-labelledby={whoFillsId}
+          className="flex flex-col gap-2 border-t px-4 py-4"
+          role="group"
+        >
+          <Label className="text-sm" id={whoFillsId} render={<span />}>
+            {t("templates.studio.whoFills")}
+          </Label>
           <div className="grid grid-cols-2 gap-1.5">
             <Button
               className="w-full justify-start"
@@ -1473,8 +1483,12 @@ export const FieldFace = ({
           onUpdate={onUpdate}
         />
         {field.lookup !== undefined && field.lookup.formats.length > 0 ? (
-          <div className="flex flex-col gap-1.5 border-t px-4 py-4">
-            <Label className="text-sm">
+          <div
+            aria-labelledby={insertOutputId}
+            className="flex flex-col gap-1.5 border-t px-4 py-4"
+            role="group"
+          >
+            <Label className="text-sm" id={insertOutputId} render={<span />}>
               {t("templates.studio.insertOutput")}
             </Label>
             {field.lookup.formats.map((format, index) => (
@@ -1568,8 +1582,8 @@ const SaveRecipeDialog = ({
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const outline = useTemplateStudioStore((s) => s.outline);
-  const fields = useTemplateStudioStore((s) => s.fields);
+  const outline = useTemplateStudioState((s) => s.outline);
+  const fields = useTemplateStudioState((s) => s.fields);
   const [name, setName] = useState("");
   const definition = buildRecipeDefinition(fieldPath, outline, fields);
   const trimmed = name.trim();
@@ -1764,6 +1778,7 @@ const ClauseSlotEditor = ({
   return (
     <span className="text-muted-foreground -ms-1 block min-w-0 px-1 py-0.5 font-mono text-xs">
       <InlineRenameInput
+        aria-label={t("clauses.slotName")}
         onCommit={() => detached(commit(), "template-studio-fields.commit")}
         onValueChange={setValue}
         onCancel={() => {
@@ -1833,6 +1848,7 @@ const FieldPathEditor = ({
   return (
     <span className="text-muted-foreground -ms-1 block min-w-0 px-1 py-0.5 font-mono text-xs">
       <InlineRenameInput
+        aria-label={t("templates.studio.renameField")}
         onCommit={commit}
         onValueChange={setValue}
         onCancel={() => {
