@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -356,7 +357,7 @@ test.each([
 
     await act(async () => answer.reject(new TypeError("The answer was lost")));
     await waitFor(async () =>
-      expect((await form.sendButton()).hasAttribute("disabled")).toBe(false),
+      expect(isDisabledControl(await form.sendButton())).toBe(false),
     );
     await form.send();
     await waitFor(() =>

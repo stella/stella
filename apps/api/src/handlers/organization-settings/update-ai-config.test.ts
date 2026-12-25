@@ -15,6 +15,7 @@ import {
   BYOK_DEFAULT_MODELS,
   MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
+  ORGANIZATION_AI_PROVIDERS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type { ModelOverrideGroup } from "@stll/ai-catalog";
@@ -22,6 +23,7 @@ import { resolveDefaultOverrideModels } from "@stll/ai-catalog/model-defaults-le
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
+import { organizationSettings } from "@/api/db/schema";
 import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
 import type {
@@ -39,6 +41,10 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import {
+  storedDecisions,
+  storedProviders,
+} from "@/api/tests/helpers/stored-ai-config";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -118,10 +124,15 @@ const createSettingsDb = (
   };
   let written: { aiConfigEncrypted: Buffer; aiConfigIv: Buffer } | undefined;
   let operations = 0;
+  // Each read is answered by the table it asks, whichever comes first.
   const tx = transactionDouble({
-    update: () => ({
+    query: { organizationSettings: { findFirst: async () => row } },
+    update: (table: unknown) => ({
       set: (value: typeof written) => ({
         where: async () => {
+          if (table !== organizationSettings) {
+            panic("Another table was written");
+          }
           written = value;
           await Promise.resolve();
         },
@@ -131,7 +142,7 @@ const createSettingsDb = (
   const safeDb = asTestRaw<SafeDb>(
     async (operation: (tx: Transaction) => Promise<unknown>) => {
       operations += 1;
-      return operations === 1 ? Result.ok(row) : Result.ok(await operation(tx));
+      return Result.ok(await operation(tx));
     },
   );
   return { safeDb, written: () => written, operations: () => operations };
@@ -266,6 +277,41 @@ describe("organization AI settings validation", () => {
         { provider: "google", apiKey: "test-key", region: "global" },
       ]);
     });
+  }
+});
+
+test("a save that enters no key keeps the id of every provider's and the decision model's", async () => {
+  const providers = storedProviders((provider) => ({
+    apiKey: `key-of-${provider}`,
+    apiKeyId: `id-of-${provider}`,
+  }));
+  for (const decision of storedDecisions({
+    apiKey: "key-of-decision",
+    apiKeyId: "id-of-decision",
+  })) {
+    const stored = { providers, overrideModels: null, decision };
+    const db = createSettingsDb("global", stored);
+    await updateAIConfig.handler(
+      createTestHandlerContext<UpdateContext>({
+        scopedDb: NO_DB,
+        audit: auditRecorderDouble(),
+        safeDb: db.safeDb,
+        body: {
+          revision: STORED_REVISION,
+          providers: ORGANIZATION_AI_PROVIDERS.map((provider) => ({
+            provider,
+          })),
+        },
+      }),
+    );
+    const written = db.written() ?? panic("Expected saved settings");
+    expect(
+      await decryptAIConfig(
+        toSafeId<"organization">("org_test"),
+        written.aiConfigEncrypted,
+        written.aiConfigIv,
+      ),
+    ).toEqual(stored);
   }
 });
 

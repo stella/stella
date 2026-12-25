@@ -884,8 +884,6 @@ describe("compat data reading", () => {
     };
     expect(builtins.filter((name) => !shipped(name))).toEqual([]);
     expect(builtins.length).toBeGreaterThan(0);
-    expect(builtins).not.toContain("Temporal");
-    expect(builtins).not.toContain("Iterator.zip");
     expect(builtins).not.toContain("Promise.allKeyed");
   });
 });

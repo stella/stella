@@ -87,12 +87,22 @@ const createSettingsDb = (
   operationCount: () => number;
 } => {
   let operationCount = 0;
+  const readingTx = transactionDouble({
+    query: {
+      organizationSettings: {
+        findFirst: async () => ({
+          ...settingsRow,
+          lawSuggestionsEnabledAt: null,
+        }),
+      },
+    },
+  });
   const safeDb = asTestRaw<SafeDb>(
     async (operation: (tx: Transaction) => Promise<unknown>) => {
       operationCount += 1;
-      return operationCount === 1
-        ? Result.ok(settingsRow)
-        : Result.ok(await operation(writeRejectingTx));
+      return Result.ok(
+        await operation(operationCount === 1 ? readingTx : writeRejectingTx),
+      );
     },
   );
   return { safeDb, operationCount: () => operationCount };

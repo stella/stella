@@ -142,13 +142,14 @@ updates:
 
   # Every directory holding a tracked Cargo.lock, sorted; the dependabot
   # config test fails when a Cargo.lock is added or removed without this list.
+  # The test leaves out a crate whose path dependencies are not tracked:
+  # Dependabot cannot fetch them, and one failed directory aborts the update
+  # for all of them. The pdf-engine crates build on such an extracted source.
   # The groups below name desktop crates; elsewhere they match nothing.
   - package-ecosystem: "cargo"
     directories:
       - "/apps/desktop/src-tauri"
       - "/packages/heic-decoder"
-      - "/packages/pdf-engine"
-      - "/packages/pdf-engine/editor"
       - "/packages/pst-reader"
       - "/packages/recording-wasm"
       - "/packages/scan-engine"

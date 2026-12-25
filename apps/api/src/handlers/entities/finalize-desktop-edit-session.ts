@@ -61,6 +61,7 @@ import {
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -950,6 +951,12 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
             },
           },
         ]);
+        await keepDocumentName(auditTx, {
+          workspaceId: authorizedSession.value.workspaceId,
+          entityId: editSession.entityId,
+          previousVersionId: editSession.baseVersionId,
+          recordAuditEvent,
+        });
 
         return (
           nextField?.id ??
@@ -1068,24 +1075,24 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       });
 
       if (result.fileType === "docx") {
-        detached(
-          async () =>
-            computeVersionDiffStats({
-              versionId: result.versionId,
-              entityId: result.entityId,
-              scopedDb: authorizedSession.value.scopedDb,
-              workspaceId: authorizedSession.value.workspaceId,
-              organizationId: authorizedSession.value.organizationId,
-            }).catch((error: unknown) => {
-              captureError(
-                error,
-                handlerErrorContext("desktopEdit.computeVersionDiff", {
-                  versionId: result.versionId,
-                }),
-              );
-            }),
-          "finalize-desktop-edit-session.compute-version-diff-stats",
-        );
+        // loss-ok: a version without a word count only lacks that line in the list
+        detached(async () => {
+          const counted = await computeVersionDiffStats({
+            versionId: result.versionId,
+            entityId: result.entityId,
+            scopedDb: authorizedSession.value.scopedDb,
+            workspaceId: authorizedSession.value.workspaceId,
+            organizationId: authorizedSession.value.organizationId,
+          });
+          if (Result.isError(counted)) {
+            captureError(
+              counted.error,
+              handlerErrorContext("desktopEdit.computeVersionDiff", {
+                versionId: result.versionId,
+              }),
+            );
+          }
+        }, "finalize-desktop-edit-session.compute-version-diff-stats");
       }
     }
 

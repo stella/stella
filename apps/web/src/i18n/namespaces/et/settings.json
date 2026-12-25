@@ -47,15 +47,11 @@
     "calendarHijri": "Hidžra (Umm al-Qura)",
     "cool": "Jahe",
     "dark": "Tume",
-    "flexoki": "Flexoki",
     "light": "Hele",
-    "neutral": "Neutraalne",
-    "nord": "Nord",
     "numbers": "Numbrid",
     "numbersAuto": "Automaatne",
     "numbersEastern": "Ida (٠١٢٣)",
     "numbersWestern": "Lääne (0123)",
-    "palette": "Palett",
     "regionalFormat": "Piirkondlik vorming",
     "regionalFormatAuto": "Automaatne",
     "system": "Süsteem",
@@ -946,6 +942,12 @@
       "knowhowGroupNameTaken": "Selle nimega rühm on juba olemas.",
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
+      "lawSuggestions": {
+        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Selleks kasutatakse teie organisatsiooni enda AI-võtit.",
+        "title": "Soovitused seaduse muutumisel",
+        "unavailable": "Lisage kõigepealt oma organisatsiooni enda AI-võti.",
+        "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
+      },
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
         "title": "Vestluse õigused",

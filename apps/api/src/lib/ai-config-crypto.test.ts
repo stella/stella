@@ -13,6 +13,8 @@ const { normalizeOrgAIConfig } = await import("@/api/lib/ai-config");
 const captureModule = await import("@/api/lib/analytics/capture");
 const { installRecordingAnalytics, installRecordingLogger } =
   await import("@/api/tests/helpers/recording-telemetry");
+const { storedDecisions, storedProviders } =
+  await import("@/api/tests/helpers/stored-ai-config");
 const { assertSettingsFailureConfidential } =
   await import("@/api/tests/helpers/settings-failure-confidentiality");
 
@@ -294,47 +296,6 @@ describe("isOrgAIConfig", () => {
         },
       }),
     ).toBe(true);
-  });
-
-  test("a key's id is read back with every kind of provider", async () => {
-    const organizationId = toSafeId<"organization">("org_key_ids");
-    const key = { apiKey: "test-key", apiKeyId: "key-id" };
-    const config = {
-      providers: [
-        { ...key, provider: "anthropic", region: "global" },
-        { ...key, provider: "google", region: "global" },
-        {
-          ...key,
-          provider: "azure_foundry",
-          baseURL: "https://example.openai.azure.com/openai",
-          deployments: [{ name: "chat-prod", family: "openai" }],
-        },
-        {
-          ...key,
-          provider: "openai_compatible",
-          baseURL: "https://models.example.com/v1",
-          models: [
-            {
-              id: "local-chat",
-              toolCalling: "supported",
-              replyStart: "answer",
-              contextWindowTokens: 32_768,
-            },
-          ],
-        },
-      ],
-      overrideModels: null,
-      decision: {
-        ...key,
-        provider: "openai",
-        region: "eu",
-        modelId: "gpt-6-luna",
-      },
-    } satisfies OrgAIConfig;
-    const { ciphertext, iv } = await encryptAIConfig(organizationId, config);
-    expect(
-      (await decryptAIConfig(organizationId, ciphertext, iv)).unwrap(),
-    ).toEqual(config);
   });
 
   test("accepts Mistral org AI config", () => {
@@ -704,4 +665,49 @@ test("encrypted configuration schema accepts catalog defaults without custom ove
       decision: null,
     }),
   ).toBe(true);
+});
+
+describe("the id of a stored key", () => {
+  const key = { apiKey: "fixture-key", apiKeyId: "fixture-id" };
+  const providers: OrgAIConfig["providers"] = [
+    ...storedProviders(() => key),
+    {
+      ...key,
+      provider: "huggingface",
+      baseURL: "https://endpoint.example.com/v1",
+    },
+  ];
+  const decisions = storedDecisions(key);
+
+  test("is read with every provider and decision model", async () => {
+    const organizationId = toSafeId<"organization">("org_stored_key_ids");
+    for (const decision of decisions) {
+      const config = { providers, overrideModels: null, decision };
+      const { ciphertext, iv } = await encryptAIConfig(organizationId, config);
+      expect(
+        (await decryptAIConfig(organizationId, ciphertext, iv)).unwrap(),
+      ).toEqual(config);
+    }
+  });
+
+  test("opens no provider or decision model to another field", () => {
+    for (const provider of providers) {
+      expect(
+        isOrgAIConfig({
+          providers: [{ ...provider, keyId: "fixture-id" }],
+          overrideModels: null,
+          decision: null,
+        }),
+      ).toBe(false);
+    }
+    for (const decision of decisions) {
+      expect(
+        isOrgAIConfig({
+          providers,
+          overrideModels: null,
+          decision: { ...decision, keyId: "fixture-id" },
+        }),
+      ).toBe(false);
+    }
+  });
 });

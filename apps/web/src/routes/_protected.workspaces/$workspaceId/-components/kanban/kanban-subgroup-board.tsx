@@ -19,6 +19,7 @@ import type {
   KanbanGroup,
 } from "@stll/ui/kanban";
 import type { OptionColor } from "@stll/ui/option-color";
+import { colorDotStyle } from "@stll/ui/option-color";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -419,7 +420,7 @@ const SubgroupIdentity = ({ group }: { group: KanbanGroup }) => {
       <span className="flex max-w-80 items-center gap-2">
         <span
           className="size-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: group.color }}
+          style={colorDotStyle(group.color)}
         />
         <TruncatedText className="text-sm font-medium">
           {group.label}

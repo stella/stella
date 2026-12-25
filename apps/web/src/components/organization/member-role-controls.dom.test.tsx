@@ -17,6 +17,7 @@ import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { assignableRoles } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { Role } from "@/lib/auth-client";
 import {
@@ -415,7 +416,7 @@ describe("mounted membership role controls", () => {
         const confirmation = screen.getByRole("button", {
           name: messages.organization.members.changeRole,
         });
-        expect(confirmation.hasAttribute("disabled")).toBe(false);
+        expect(isDisabledControl(confirmation)).toBe(false);
         await act(async () => {
           fireEvent.click(confirmation);
         });

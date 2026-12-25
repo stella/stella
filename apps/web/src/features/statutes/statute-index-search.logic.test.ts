@@ -12,8 +12,8 @@ import {
 import {
   changeStatutesIndexQuery,
   readStatuteIntent,
-  statutesIndexSearchSchema,
 } from "@/features/statutes/statute-index-search.logic";
+import { statutesIndexSearchSchema } from "@/features/statutes/statute-index-search.schema";
 import { parseRouteSearch } from "@/route-search-params";
 
 describe("statute search mode transitions", () => {

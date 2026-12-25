@@ -22,6 +22,7 @@
       "@stll/legal-atlas": ["../../packages/legal-atlas/src/index.ts"],
       "@stll/legal-atlas/*": ["../../packages/legal-atlas/src/*.ts"],
       "@stll/money": ["../../packages/money/src/index.ts"],
+      "@stll/money/cents": ["../../packages/money/src/cents.ts"],
       "@stll/permissions": ["../../packages/permissions/src/index.ts"],
       "@stll/skills": ["../../packages/skills/src/index.ts"],
       "@stll/transactional": ["../../packages/transactional/src/index.ts"],

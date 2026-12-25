@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -11,6 +12,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * The organization's question columns and their answers.
@@ -57,11 +59,17 @@ const listQuestionColumns = async (signal: AbortSignal) =>
 
 /** Every question the organization asks, in the order the server keeps them. */
 export const questionColumnsOptions = (key: QuestionColumnsKey) =>
-  queryOptions({
-    queryKey: questionColumnKeys.list(key),
-    queryFn: async ({ signal }) => (await listQuestionColumns(signal)).items,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: questionColumnKeys.list(key),
+      queryFn: async ({ signal }) => (await listQuestionColumns(signal)).items,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CASE_LAW_DECISION],
+      scope: { type: "organization", organizationId: key.activeOrganizationId },
+    },
+  );
 
 const lookupAnswers = async (
   decisionIds: readonly string[],
@@ -83,23 +91,29 @@ const lookupAnswers = async (
  * any of them is pending, so a run's progress lands cell by cell.
  */
 export const questionAnswersOptions = (key: QuestionAnswersKey) =>
-  queryOptions({
-    queryKey: questionColumnKeys.answersFor(key),
-    queryFn: async ({ signal }) => {
-      const pages = await Promise.all(
-        chunkItems(key.decisionIds, ANSWERS_LOOKUP_CHUNK).map(
-          async (decisionIds) => await lookupAnswers(decisionIds, signal),
-        ),
-      );
-      return pages.flatMap((page) => page.items);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: questionColumnKeys.answersFor(key),
+      queryFn: async ({ signal }) => {
+        const pages = await Promise.all(
+          chunkItems(key.decisionIds, ANSWERS_LOOKUP_CHUNK).map(
+            async (decisionIds) => await lookupAnswers(decisionIds, signal),
+          ),
+        );
+        return pages.flatMap((page) => page.items);
+      },
+      enabled: key.decisionIds.length > 0,
+      refetchInterval: (query) =>
+        query.state.data?.some((answer) => answer.state === "pending")
+          ? ANSWERS_POLL_INTERVAL_MS
+          : false,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CASE_LAW_DECISION],
+      scope: { type: "organization", organizationId: key.activeOrganizationId },
     },
-    enabled: key.decisionIds.length > 0,
-    refetchInterval: (query) =>
-      query.state.data?.some((answer) => answer.state === "pending")
-        ? ANSWERS_POLL_INTERVAL_MS
-        : false,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  );
 
 /**
  * The flat body the endpoint takes. The kind and its options travel as

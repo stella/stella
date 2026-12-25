@@ -36,6 +36,7 @@ import type {
   Capability,
 } from "./action-capabilities.logic";
 
+/** Whether the deployment reads scans now: a state of its workers. */
 const documentOcrAvailabilityOptions = (organizationId: string) =>
   resourceQueryOptions(
     queryOptions({
@@ -48,7 +49,7 @@ const documentOcrAvailabilityOptions = (organizationId: string) =>
         ),
       staleTime: 30_000,
     }),
-    // Whether this deployment's workers take requests; no save changes it.
+    // Whether the deployment's OCR worker runs; no saved setting decides it.
     { type: "independent" },
   );
 

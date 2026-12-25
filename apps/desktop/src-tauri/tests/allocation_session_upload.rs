@@ -3,8 +3,8 @@ mod allocation_support;
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-#[test]
-fn checkpoints_move_one_file_buffer_and_release_the_manager() {
+/// Checkpoints move one file buffer and release the manager.
+fn main() {
   allocation_support::census();
   for size in allocation_support::SIZES {
     let fixture = stella_desktop_lib::session_allocation_harness::Fixture::new(size);

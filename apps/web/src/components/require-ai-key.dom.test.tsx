@@ -20,7 +20,10 @@ import {
   aiAvailableResponse,
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import { isProviderValue } from "@/components/ai-config-role-models.logic";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
@@ -196,6 +199,11 @@ globalThis.fetch = Object.assign(
           instanceProvisioned: false,
           decisionInstanceProvisioned: false,
           verificationDecisionModel: { enabled: false, available: false },
+          lawSuggestions: {
+            enabled: false,
+            available: false,
+            usedUpToday: null,
+          },
         } satisfies OrganizationAIConfig);
       }
       return Response.json({
@@ -204,6 +212,11 @@ globalThis.fetch = Object.assign(
         instanceProvisioned: false,
         decisionInstanceProvisioned: false,
         verificationDecisionModel: { enabled: false, available: false },
+        lawSuggestions: {
+          enabled: false,
+          available: false,
+          usedUpToday: null,
+        },
         providerDefaultModels: [],
         defaultModels: {
           chat: null,
@@ -239,19 +252,15 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIAvailabilityProvider, useAIKeyGate } =
   await import("./require-ai-key");
-const {
-  CHAT_PINNED_TO_CLOUD,
-  ChatSendGateNotice,
-  useChatKeyPrompt,
-  useChatSendGate,
-} = await import("./chat/chat-send-gate");
+const { ChatSendGateNotice, pinnedToCloud, useChatKeyPrompt, useChatSendGate } =
+  await import("./chat/chat-send-gate");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 
 /** The notice above a chat whose turns need a cloud model. */
 const CloudChatNotice = () => (
-  <ChatSendGateNotice sendGate={useChatSendGate(CHAT_PINNED_TO_CLOUD)} />
+  <ChatSendGateNotice sendGate={useChatSendGate(pinnedToCloud())} />
 );
 
 afterEach(() => {
@@ -714,11 +723,11 @@ test.each([
       messages.organization.aiConfig.apiKey,
     );
     fireEvent.change(input, { target: { value: "example-credential" } });
-    const save = dialog.getByRole("button", {
-      name: messages.organization.aiConfig.configure,
-    });
-    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
-    fireEvent.click(save);
+    const save = () =>
+      dialog.getByRole("button", {
+        name: messages.organization.aiConfig.configure,
+      });
+    await pressWhenEnabled(save);
     expect(await dialog.findByText(message)).toBeDefined();
     expect(dialog.queryByText("Internal diagnostic")).toBeNull();
     expect(suggestions.get("template")).toBeNull();
@@ -728,7 +737,7 @@ test.each([
       expect(dialog.queryByText(message) === null).toBe(true),
     );
     expect(suggestions.get("template")).toBeNull();
-    fireEvent.click(save);
+    fireEvent.click(save());
     await waitFor(() =>
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );
@@ -881,7 +890,7 @@ test.each(unavailableSurfaceCases)(
 
 test("a chat asks for a provider once when it opens, and again only after it could send", async () => {
   const OpenChat = () => {
-    const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
+    const sendGate = useChatSendGate(pinnedToCloud());
     useChatKeyPrompt(sendGate);
     return <ChatSendGateNotice sendGate={sendGate} />;
   };
@@ -1527,14 +1536,14 @@ const canaryThread = {
 
 /** Where the composer's next turn runs. */
 const TURN_TARGETS = {
-  cloud: CHAT_PINNED_TO_CLOUD,
+  cloud: pinnedToCloud(),
   computer: {
     models: { state: { type: "ready" } },
     runTarget: CODEX_TARGET,
     getRunTarget: () => CODEX_TARGET,
   },
   /** The chat's stored choice is not read yet. */
-  notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: { type: "loading" } } },
+  notRead: { ...pinnedToCloud(), models: { state: { type: "loading" } } },
 } as const;
 
 type CanaryComposerProps = {

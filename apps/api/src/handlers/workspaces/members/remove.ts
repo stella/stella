@@ -384,7 +384,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         return memberNotFound;
       }
 
-      await tx
+      const unassignedCorrespondence = await tx
         .update(correspondence)
         .set({ assigneeId: null, updatedAt: new Date() })
         .where(
@@ -392,7 +392,8 @@ export const removeWorkspaceMemberHandler = async function* ({
             eq(correspondence.workspaceId, workspaceId),
             eq(correspondence.assigneeId, userId),
           ),
-        );
+        )
+        .returning({ id: correspondence.id });
 
       const nextOwnerUserId = reassignTo ?? null;
       const nextWorkStatus = reassignTo
@@ -480,6 +481,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       return Result.ok({
         id: deleted.id,
         closedSessionIds: closedSessions.map((session) => session.id),
+        unassignedCorrespondenceCount: unassignedCorrespondence.length,
       });
     }),
   );
@@ -498,6 +500,13 @@ export const removeWorkspaceMemberHandler = async function* ({
     dependencies.broadcastWorkspaceResourceSetUpdated(
       workspaceId,
       RESOURCE_TYPE.ENTITY,
+    );
+  }
+
+  if (txResult.unassignedCorrespondenceCount > 0) {
+    dependencies.broadcastWorkspaceResourceSetUpdated(
+      workspaceId,
+      RESOURCE_TYPE.CORRESPONDENCE,
     );
   }
 

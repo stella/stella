@@ -15,6 +15,7 @@ import {
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
 
 const OFFBOARDING_ASSIGNMENT_BATCH_SIZE = 500;
 const ACTOR_ERASURE_BATCH_SIZE = 500;
@@ -149,6 +150,7 @@ export const clearCorrespondenceAssignmentsForOffboarding = async ({
       : undefined,
     eq(correspondence.assigneeId, userId),
   );
+  const changedMatters = new Set<SafeId<"workspace">>();
   const clearAssignmentBatch = async (
     clearedCount: number,
   ): Promise<number> => {
@@ -171,13 +173,19 @@ export const clearCorrespondenceAssignmentsForOffboarding = async ({
       .update(correspondence)
       .set({ assigneeId: null, updatedAt: new Date() })
       .where(and(assignedScope, inArray(correspondence.id, recordIds)))
-      .returning({ id: correspondence.id });
+      .returning({ workspaceId: correspondence.workspaceId });
     if (cleared.length !== recordIds.length) {
       panic("Locked correspondence assignments were not cleared");
+    }
+    for (const { workspaceId } of cleared) {
+      changedMatters.add(workspaceId);
     }
     return await clearAssignmentBatch(clearedCount + cleared.length);
   };
   const clearedCount = await clearAssignmentBatch(0);
+  for (const workspaceId of changedMatters) {
+    announceCorrespondenceChanged(workspaceId);
+  }
   await tx.execute(sql`SELECT
     set_config(${CORRESPONDENCE_OFFBOARDING_SETTING.userId}, '', true),
     set_config(${CORRESPONDENCE_OFFBOARDING_SETTING.organizationId}, '', true),

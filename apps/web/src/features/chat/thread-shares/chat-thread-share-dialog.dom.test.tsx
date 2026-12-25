@@ -3,6 +3,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/chat", width: 1280 });
 
 const THREAD_ID = "00000000-0000-7000-8000-00000000c0a1";
@@ -221,7 +223,10 @@ const MATTER_THREAD: ThreadRef = {
 
 const share = messages.chat.share;
 
-const renderDialog = (threadRef: ThreadRef) => {
+const renderDialog = (
+  threadRef: ThreadRef,
+  colleagues = [OWNER, ASSOCIATE, PARALEGAL],
+) => {
   const queryClient = createAppQueryClient();
   // The owner is signed in: a share write refreshes their reads of the chat.
   const ownerSession = memberSessionFor({ userId: OWNER.userId, locale: "en" });
@@ -235,7 +240,7 @@ const renderDialog = (threadRef: ThreadRef) => {
     createdAt: joinedAt,
     id: ORGANIZATION_ID,
     invitations: [],
-    members: [OWNER, ASSOCIATE, PARALEGAL].map((member) => ({
+    members: colleagues.map((member) => ({
       createdAt: joinedAt,
       billingAccess: false,
       id: `membership-${member.userId}`,
@@ -330,6 +335,23 @@ afterEach(async () => {
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
+});
+
+describe("an organization of one", () => {
+  test.each([
+    ["a chat of its own", GLOBAL_THREAD, 0],
+    ["a matter's chat, still shareable with the matter", MATTER_THREAD, 1],
+  ])("says there is no one to add in %s", async (_, threadRef, controls) => {
+    renderDialog(threadRef, [OWNER]);
+    await testing.screen.findByText(messages.workspaces.members.noOneLeftToAdd);
+    await testing.waitFor(() => expect(dialogText()).toContain(share.onlyYou));
+    expect(
+      testing.screen.queryAllByRole("button", { name: share.shareWithMatter }),
+    ).toHaveLength(controls);
+    expect(
+      testing.screen.queryAllByRole("combobox", { name: share.newShareRole }),
+    ).toHaveLength(controls);
+  });
 });
 
 describe("sharing a private chat", () => {
@@ -448,14 +470,14 @@ describe("refusals", () => {
     try {
       await testing.waitFor(() => expect(server.writes).toEqual(["POST /"]));
       await testing.waitFor(() =>
-        expect(picker().hasAttribute("disabled")).toBe(true),
+        expect(isDisabledControl(picker())).toBe(true),
       );
     } finally {
       response.resolve(undefined);
     }
     await testing.screen.findByRole("alert");
     await testing.waitFor(() =>
-      expect(picker().hasAttribute("disabled")).toBe(false),
+      expect(isDisabledControl(picker())).toBe(false),
     );
     const input = picker();
     if (!(input instanceof HTMLInputElement)) {

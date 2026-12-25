@@ -236,7 +236,7 @@ describe("createEntityVersionFromBuffer", () => {
     flushSearchRepairsMock.mockResolvedValue({ failed: 0, repaired: 0 });
     pdfDerivativeMock.mockResolvedValue(undefined);
     thumbnailDerivativeMock.mockResolvedValue(undefined);
-    diffStatsMock.mockResolvedValue(undefined);
+    diffStatsMock.mockResolvedValue(Result.ok(undefined));
     persistenceEvents = [];
     intentStatuses = [];
     putsAtIntentReservation = [];
@@ -343,6 +343,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -401,6 +402,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -439,6 +441,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -555,6 +558,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -602,6 +606,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
