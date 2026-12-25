@@ -685,16 +685,26 @@
         "saveFailed": "Couldn't save that property.",
         "tooLarge": "The file is too large to read its properties",
         "unreadable": "The file's properties could not be read",
-        "unsupportedFormat": "This file type does not carry document properties"
+        "unsupportedFormat": "This file type does not carry document properties",
+        "unusual": {
+          "comment": "The file carries a comment: “{comment}”",
+          "heading": "Worth a look",
+          "hiddenTextOnPage": "Page {page} contains text you cannot see",
+          "hiddenTextOnPages": "{count, plural, one {# page contains text you cannot see} other {# pages contain text you cannot see}}",
+          "otherTitle": "The file calls itself “{title}”",
+          "savedBeforeCreated": "The file says it was saved before it was created",
+          "savedInFuture": "The file says it was saved in the future"
+        }
       },
+      "foldNotChecked": "Could not be checked",
+      "foldNotCheckedYet": "Not checked yet",
+      "foldNotRead": "Unreadable",
       "lastUpdatedBy": "Last updated by",
       "matterColumnsHeading": "Matter information",
-      "noMatterColumns": "Nothing recorded about this document yet",
       "similarDocuments": {
         "heading": "Similar documents",
         "similarity": "{percent} similar"
       },
-      "stellaHeading": "Stored in stella",
       "versionCurrent": "v{version} (current)"
     },
     "moveToMain": "Move to main view",

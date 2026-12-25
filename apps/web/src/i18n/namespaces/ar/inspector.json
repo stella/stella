@@ -685,16 +685,26 @@
         "saveFailed": "تعذّر حفظ هذه الخاصية.",
         "tooLarge": "الملف كبير جدًا بحيث يتعذر قراءة خصائصه",
         "unreadable": "تعذّرت قراءة خصائص الملف",
-        "unsupportedFormat": "لا يحتوي هذا النوع من الملفات على خصائص المستند"
+        "unsupportedFormat": "لا يحتوي هذا النوع من الملفات على خصائص المستند",
+        "unusual": {
+          "comment": "يحتوي الملف على تعليق: «{comment}»",
+          "heading": "يستحق الانتباه",
+          "hiddenTextOnPage": "تحتوي الصفحة {page} على نص لا يمكنك رؤيته",
+          "hiddenTextOnPages": "{count, plural, zero {لا تحتوي أي صفحة على نص لا يمكنك رؤيته} one {تحتوي صفحة واحدة على نص لا يمكنك رؤيته} two {تحتوي صفحتان على نص لا يمكنك رؤيته} few {تحتوي # صفحات على نص لا يمكنك رؤيته} many {تحتوي # صفحة على نص لا يمكنك رؤيته} other {تحتوي # صفحة على نص لا يمكنك رؤيته}}",
+          "otherTitle": "يسمّي الملف نفسه «{title}»",
+          "savedBeforeCreated": "وفقًا للملف، حُفظ قبل إنشائه",
+          "savedInFuture": "وفقًا للملف، حُفظ في تاريخ مستقبلي"
+        }
       },
+      "foldNotChecked": "تعذّر الفحص",
+      "foldNotCheckedYet": "لم يُفحص بعد",
+      "foldNotRead": "لا يمكن قراءته",
       "lastUpdatedBy": "آخر تحديث بواسطة",
       "matterColumnsHeading": "بيانات الملف القانوني",
-      "noMatterColumns": "لم يُسجَّل أي شيء عن هذا المستند بعد",
       "similarDocuments": {
         "heading": "مستندات مشابهة",
         "similarity": "تشابه بنسبة {percent}"
       },
-      "stellaHeading": "مخزَّن في stella",
       "versionCurrent": "الإصدار {version} (الحالي)"
     },
     "moveToMain": "النقل إلى العرض الرئيسي",

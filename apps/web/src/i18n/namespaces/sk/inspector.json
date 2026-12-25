@@ -685,16 +685,26 @@
         "saveFailed": "Vlastnosť sa nepodarilo uložiť.",
         "tooLarge": "Súbor je príliš veľký na to, aby sa dali prečítať jeho vlastnosti",
         "unreadable": "Vlastnosti súboru sa nepodarilo prečítať",
-        "unsupportedFormat": "Tento typ súboru neobsahuje vlastnosti dokumentu"
+        "unsupportedFormat": "Tento typ súboru neobsahuje vlastnosti dokumentu",
+        "unusual": {
+          "comment": "Súbor obsahuje komentár: „{comment}“",
+          "heading": "Stojí za pozornosť",
+          "hiddenTextOnPage": "Strana {page} obsahuje text, ktorý nevidno",
+          "hiddenTextOnPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno} few {# strany obsahujú text, ktorý nevidno} many {# strany obsahuje text, ktorý nevidno} other {# strán obsahuje text, ktorý nevidno}}",
+          "otherTitle": "Súbor má v sebe názov „{title}“",
+          "savedBeforeCreated": "Podľa súboru bol uložený skôr, než vznikol",
+          "savedInFuture": "Podľa súboru bol uložený v budúcnosti"
+        }
       },
+      "foldNotChecked": "Nepodarilo sa skontrolovať",
+      "foldNotCheckedYet": "Zatiaľ neskontrolované",
+      "foldNotRead": "Nedá sa prečítať",
       "lastUpdatedBy": "Naposledy upravil(a)",
       "matterColumnsHeading": "Údaje v spise",
-      "noMatterColumns": "K tomuto dokumentu zatiaľ nie sú vyplnené žiadne údaje",
       "similarDocuments": {
         "heading": "Podobné dokumenty",
         "similarity": "zhoda {percent}"
       },
-      "stellaHeading": "Uložené v aplikácii stella",
       "versionCurrent": "v{version} (aktuálna)"
     },
     "moveToMain": "Presunúť do hlavného zobrazenia",

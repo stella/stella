@@ -685,16 +685,26 @@
         "saveFailed": "Atribuudi salvestamine ebaõnnestus.",
         "tooLarge": "Fail on liiga suur, et selle atribuute lugeda",
         "unreadable": "Faili atribuute ei õnnestunud lugeda",
-        "unsupportedFormat": "Seda tüüpi fail ei sisalda dokumendi atribuute"
+        "unsupportedFormat": "Seda tüüpi fail ei sisalda dokumendi atribuute",
+        "unusual": {
+          "comment": "Failis on kommentaar: „{comment}“",
+          "heading": "Tasub vaadata",
+          "hiddenTextOnPage": "Leheküljel {page} on teksti, mida pole näha",
+          "hiddenTextOnPages": "{count, plural, one {# leheküljel on teksti, mida pole näha} other {# leheküljel on teksti, mida pole näha}}",
+          "otherTitle": "Fail nimetab end „{title}“",
+          "savedBeforeCreated": "Faili andmetel salvestati see enne loomist",
+          "savedInFuture": "Faili andmetel salvestati see tulevikus"
+        }
       },
+      "foldNotChecked": "Kontrollimine ebaõnnestus",
+      "foldNotCheckedYet": "Veel kontrollimata",
+      "foldNotRead": "Ei saa lugeda",
       "lastUpdatedBy": "Viimati uuendas",
       "matterColumnsHeading": "Toimiku andmed",
-      "noMatterColumns": "Selle dokumendi kohta pole veel midagi märgitud",
       "similarDocuments": {
         "heading": "Sarnased dokumendid",
         "similarity": "{percent} sarnasus"
       },
-      "stellaHeading": "Salvestatud rakenduses stella",
       "versionCurrent": "v{version} (praegune)"
     },
     "moveToMain": "Vii põhivaatesse",

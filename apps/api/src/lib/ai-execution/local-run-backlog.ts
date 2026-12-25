@@ -17,8 +17,6 @@ export const NOT_YET_OWNED_KINDS = [
   "case-law.research-answers",
   "cells.translate",
   "chat.background",
-  "chat.send",
-  "contacts.extract-power-of-attorney",
   "dictation.cleanup",
   "document-reviews.background",
   "document-reviews.parties",
@@ -30,9 +28,6 @@ export const NOT_YET_OWNED_KINDS = [
   "documents.scan-deadlines",
   "documents.suggest-name",
   "editor.autocomplete",
-  "entities.suggest-placements",
-  "flow.background",
-  "flow.start",
   "list-fact-extraction.background",
   "list-fact-extraction.start",
   "list-verification.background",
@@ -45,9 +40,37 @@ export const NOT_YET_OWNED_KINDS = [
   "skill-blind-tests.background",
   "skill-blind-tests.start",
   "templates.fill",
-  "templates.prefill",
   "workflow.background",
   "workflow.start",
+] as const;
+
+/**
+ * Kinds that already run on the member's computer without going through the
+ * owner under their own name, each with the file that hands the work over and
+ * the call it does that with (`owned-kinds.test.ts` reads both there). The
+ * ratchet counts them with the backlog: a move here lowers nothing, and no
+ * other kind may join.
+ */
+export const OWN_PATH_KINDS = [
+  {
+    // The turn runs there as a chat run, with its tools and its session.
+    kind: "chat.send",
+    file: "handlers/chat/local-run-chunks.ts",
+    call: "control.startRun",
+  },
+  {
+    // A manual run's AI steps are the owner's completions; an automated run
+    // acts for no member and has only the cloud.
+    kind: "flow.background",
+    file: "lib/flows/flow-executor.ts",
+    call: "generateCustomerText",
+  },
+  {
+    // Asks no model itself: it admits the run whose steps the executor runs.
+    kind: "flow.start",
+    file: "handlers/flows/runs/start.ts",
+    call: "refusalBeforeStart",
+  },
 ] as const;
 
 /** Typed decisions asked without the owner's completion, by decision id. */

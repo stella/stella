@@ -685,16 +685,26 @@
         "saveFailed": "Nepavyko išsaugoti šios savybės.",
         "tooLarge": "Failas per didelis, kad būtų galima perskaityti jo ypatybes",
         "unreadable": "Nepavyko perskaityti failo ypatybių",
-        "unsupportedFormat": "Šio tipo faile nėra dokumento ypatybių"
+        "unsupportedFormat": "Šio tipo faile nėra dokumento ypatybių",
+        "unusual": {
+          "comment": "Faile yra komentaras: „{comment}“",
+          "heading": "Verta peržiūrėti",
+          "hiddenTextOnPage": "{page} puslapyje yra teksto, kurio nematote",
+          "hiddenTextOnPages": "{count, plural, one {Tekstas, kurio nematote, yra # puslapyje} few {Tekstas, kurio nematote, yra # puslapiuose} many {Tekstas, kurio nematote, yra # puslapio} other {Tekstas, kurio nematote, yra # puslapių}}",
+          "otherTitle": "Faile įrašytas pavadinimas „{title}“",
+          "savedBeforeCreated": "Failo duomenimis, jis įrašytas anksčiau, nei sukurtas",
+          "savedInFuture": "Failo duomenimis, jis įrašytas ateityje"
+        }
       },
+      "foldNotChecked": "Nepavyko patikrinti",
+      "foldNotCheckedYet": "Dar nepatikrinta",
+      "foldNotRead": "Neįmanoma perskaityti",
       "lastUpdatedBy": "Paskutinį kartą atnaujino",
       "matterColumnsHeading": "Bylos duomenys",
-      "noMatterColumns": "Apie šį dokumentą dar nieko neįrašyta",
       "similarDocuments": {
         "heading": "Panašūs dokumentai",
         "similarity": "{percent} panašumas"
       },
-      "stellaHeading": "Saugoma programoje stella",
       "versionCurrent": "v{version} (dabartinė)"
     },
     "moveToMain": "Perkelti į pagrindinį rodinį",
