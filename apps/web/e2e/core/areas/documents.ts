@@ -43,6 +43,7 @@ const tags = {
   templateNew: "@core-template-new",
   templateParts: "@core-template-parts",
   houseTemplates: "@core-house-templates",
+  fileNewDocuments: "@core-file-new-documents",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -74,6 +75,9 @@ export const documentsArea = {
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
     [tags.filePdfCopy]: { queues: ["file-derivatives"] },
+    [tags.fileNewDocuments]: {
+      queues: ["document-naming", "document-descriptions"],
+    },
     [tags.clauseRestore]: {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
     },
@@ -188,11 +192,14 @@ export const documentsArea = {
       "download",
       "download",
     ],
-    // The first finalize reply is lost on purpose; the repeated one counts.
+    // The first replies to the upload and to the kept comparison are lost on
+    // purpose; the repeated ones count.
     [tags.compareVersion]: [
       "upload-version",
       "versions",
       "label-version",
+      "save-comparison",
+      "versions",
       "navigation",
       "versions",
       "download",
@@ -216,6 +223,21 @@ export const documentsArea = {
       "navigation",
       "tree",
       "download",
+    ],
+    // The reply to the first suggestions is lost on purpose; the repeated one
+    // counts.
+    [tags.fileNewDocuments]: [
+      "update-org-settings",
+      "org-settings",
+      "navigation",
+      "update-matter",
+      "matter",
+      "upload",
+      "tree",
+      "suggest-placements",
+      "tree",
+      "navigation",
+      "tree",
     ],
     [tags.filePdfCopy]: [
       "upload",
@@ -575,6 +597,21 @@ export const documentsArea = {
     "read-scan": {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/ocr$/u,
+      domain: "entities",
+    },
+    // A preview goes to the same address and keeps nothing.
+    "save-comparison": {
+      pattern:
+        /^POST \/v1\/documents\/(?<workspaceId>[^/]+)\/document\/(?<entityId>[^/]+)\/compare$/u,
+      domain: "documents",
+      body: v.pipe(
+        v.object({ output: v.object({ type: v.literal("version") }) }),
+        v.transform(() => ({})),
+      ),
+    },
+    "suggest-placements": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/organize-suggestions$/u,
       domain: "entities",
     },
     "move-file": {

@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
-import { readDocumentHistory } from "../helpers/docx";
+import { readDocumentHistory, readDocumentXml } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -15,6 +15,7 @@ import { CORE_WORKFLOW } from "./workflows";
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 
 const FILE_NAME = "Supply agreement.docx";
+const REDLINE = "Supply agreement redline.docx";
 const LABEL = "Agreed payment terms";
 const PARTIES = "This agreement binds the supplier and the buyer.";
 const INTEREST = "Interest accrues on late payment.";
@@ -24,7 +25,7 @@ const SECOND = [PARTIES, "Payment is due within fourteen days.", INTEREST];
 const WORDS = { diffWordsAdded: 6, diffWordsRemoved: 1 };
 
 test(
-  "a second version is stored once after a lost reply, compared and named",
+  "a second version is stored once after a lost reply, named, compared, and its comparison is kept once",
   { tag: CORE_WORKFLOW.compareVersion },
   async ({ page, request }, testInfo) => {
     const workspace = await createTestWorkspace(request, "version-compare");
@@ -159,16 +160,74 @@ test(
       await expect(pane.getByText("Replaced text")).toBeVisible();
       await expect(pane.getByText("Inserted text")).toBeVisible();
 
+      // The comparison is kept, but the person never gets the first reply.
+      let savedReplyLost = false;
+      await page.route(
+        ({ pathname }) =>
+          pathname.replace(/\/$/u, "") ===
+          `/v1/documents/${workspace.id}/document/${entityId}/compare`,
+        async (route) => {
+          if (savedReplyLost || route.request().method() !== "POST") {
+            await route.fallback();
+            return;
+          }
+          const reply = await route.fetch(ready);
+          expect(reply.ok()).toBe(true);
+          await route.abort("connectionreset");
+          savedReplyLost = true;
+        },
+      );
+      const save = pane.getByRole("button", {
+        exact: true,
+        name: "Save comparison",
+      });
+      await save.click(ready);
+      await expect(
+        pane.getByText(
+          "Network error. Please check your internet connection and try again.",
+          { exact: true },
+        ),
+        "the person hears that the reply is missing",
+      ).toBeVisible(ready);
+      expect(savedReplyLost).toBe(true);
+      await save.click(ready);
+      await expect
+        .poll(
+          async () =>
+            (await history()).versions.map(
+              ({ file: stored, versionNumber }) => [
+                versionNumber,
+                stored?.fileName,
+              ],
+            ),
+          { ...ready, message: "the repeated save keeps one comparison" },
+        )
+        .toEqual([
+          [3, REDLINE],
+          [2, FILE_NAME],
+          [1, FILE_NAME],
+        ]);
+      await expect(save).toBeHidden(ready);
+
       await page.reload({ waitUntil: "domcontentloaded" });
       await openHistory();
       await expectNamedVersion();
 
       const saved = await history();
-      expect(saved.versions).toHaveLength(2);
-      const [v2, kept] = saved.versions;
-      if (!v2?.file) {
-        panic("The second version has no file");
+      expect(saved.versions).toHaveLength(3);
+      const [comparison, v2, kept] = saved.versions;
+      if (!comparison?.file || !v2?.file) {
+        panic("The comparison or the second version has no file");
       }
+      const redline = await readDocumentXml(
+        await apiDownloadFileField(
+          request,
+          workspace.id,
+          comparison.file.fieldId,
+        ),
+      );
+      expect(redline).toMatch(/<w:del\b.*thirty/su);
+      expect(redline).toMatch(/<w:ins\b.*fourteen/su);
       expect(v2).toMatchObject({ versionNumber: 2, label: LABEL, ...WORDS });
       expect(saved.currentVersionId).toBe(v2.id);
       expect(kept).toMatchObject({
