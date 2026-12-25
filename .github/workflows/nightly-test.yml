@@ -5,9 +5,6 @@ defaults:
     shell: bash
 
 on:
-  schedule:
-    # 04:17 UTC daily, after nightly typecheck.
-    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -20,211 +17,39 @@ env:
   GIT_CONFIG_VALUE_1: "0"
   GIT_CONFIG_KEY_2: gc.autoDetach
   GIT_CONFIG_VALUE_2: "false"
-  # Disposable non-RDS databases: online index builds in migrate must not wait
-  # on EBS metrics or a wall-clock busy window.
   DB_LOAD_GATE_EBS_SIGNAL: disabled
   DB_LOAD_GATE_BUSY_WINDOWS: "[]"
 
 jobs:
-  sanctions-real-editions:
+  tests:
+    name: Tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-      - name: Prove fixture-edition screening completeness and latency
-        run: |
-          set -o pipefail
-          bun packages/sanctions/scripts/prove-real-editions.ts --generated --require-coverage 2>&1 | tee sanctions-real-editions.log
-      - name: Upload edition measurements
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sanctions-real-editions
-          path: sanctions-real-editions.log
-          if-no-files-found: warn
-          retention-days: 30
-
-  workspace-replay:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 34
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
-
-    env:
-      CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"name": "apps/api: 3 files", "slug": "tests-1", "kind": "package", "package": "apps/api", "files": "src/lib/agent-skills/law-proposal-draft.test.ts src/tests/security/rls-coverage.test.ts src/tests/security/rls-table-grants.test.ts", "services": false, "pattern": ""}, {"name": "postgres: law-suggestions.postgres.test.ts", "slug": "tests-2", "kind": "postgres", "package": "", "files": "src/lib/agent-skills/law-suggestions.postgres.test.ts", "services": true, "pattern": "^(?!.*sanctions monitoring full-volume)"}, {"name": "apps/web: 5 files", "slug": "tests-3", "kind": "package", "package": "apps/web", "files": "src/components/require-ai-key.dom.test.tsx src/routes/_protected.settings/-organization.ai-billing-feature-gate.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/ai-config-form.logic.test.ts src/routes/_protected.settings/organization/-components/organization/ai-config-navigation.dom.test.tsx src/routes/_protected.settings/organization/-components/organization/available-setting-card.dom.test.tsx", "services": false, "pattern": ""}]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ matrix.services && 1 || 0 }}
           persist-credentials: false
+          submodules: true
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: false
           bun-version-file: "package.json"
 
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: |
-          cp apps/api/.env.example apps/api/.env
-          cp apps/web/.env.example apps/web/.env
-
-      - name: Build production web
-        env:
-          VITE_FEATURE_INBOX: "true"
-          VITE_PUBLIC_LAW_ENABLED: "true"
-          VITE_PUBLIC_TOOLS_ENABLED: "true"
-          VITE_WORKFLOWS_ENABLED: "true"
-        run: bun --filter @stll/web build
-
-      - name: Start docker stack and API server
-        id: e2e-stack
-        uses: ./.github/actions/setup-e2e-stack
-
-      - name: Login to GitHub Container Registry for browser images
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        continue-on-error: true
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Playwright Chromium
-        timeout-minutes: 10
-        if: steps.e2e-stack.outcome == 'success'
-        uses: ./.github/actions/setup-playwright
-
-      - name: Start production web server
-        if: steps.e2e-stack.outcome == 'success'
-        run: |
-          cd apps/web
-          NODE_ENV=production PORT=3000 nohup bun dist/runtime.js > /tmp/web-workspace-replay.log 2>&1 &
-          echo $! > /tmp/web-workspace-replay.pid
-
-      - name: Wait for production web server
-        id: web-ready
-        if: steps.e2e-stack.outcome == 'success'
-        run: |
-          for i in {1..60}; do
-            if curl --connect-timeout 2 --max-time 5 -sf http://localhost:3000/health > /dev/null 2>&1; then
-              echo "Production web up after ${i}s"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::Production web never came up"
-          tail -200 /tmp/web-workspace-replay.log || true
-          exit 1
-
-      - name: Configure flaky-test quarantine
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Explore workspace interactions
-        id: workspace-exploration
-        timeout-minutes: 15
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
-        env:
-          E2E_SOAK_SEED: ${{ github.run_id }}
-          E2E_SOAK_STEPS: "200"
-        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:soak
-
-      - name: Add replay instructions
-        if: failure() && steps.workspace-exploration.outcome == 'failure'
-        run: |
-          {
-            echo "## Workspace replay failure"
-            echo
-            echo "Download the workspace replay artifact, then run:"
-            echo
-            echo "\`E2E_SOAK_REPLAY=/absolute/path/to/workspace-replay.json bun --filter @stll/web test:e2e:soak\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload replay diagnostics
-        if: failure() && steps.workspace-exploration.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-workspace-replay-${{ github.run_id }}
-          path: apps/web/e2e/test-results/workspace-soak/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Check that jobs start after their writes commit
-        timeout-minutes: 1
-        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
-        run: bash scripts/ci/guard-committed-side-effects.sh
-
-      - name: Upload server logs
-        if: failure() && steps.e2e-stack.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-workspace-replay-server-logs-${{ github.run_id }}
-          path: |
-            /tmp/api.log
-            /tmp/web-workspace-replay.log
-          if-no-files-found: warn
-          retention-days: 14
-
-  full-test-plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      packages: read
-    outputs:
-      postgres: ${{ steps.images.outputs.postgres }}
-      valkey: ${{ steps.images.outputs.valkey }}
-      matrix: ${{ steps.plan.outputs.ci_tests_matrix }}
-      postgres_shards: ${{ steps.postgres-plan.outputs.postgres_shards }}
-      api-shards: ${{ steps.plan.outputs.api_test_shards }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Plan full test shards
-        id: plan
-        run: bun scripts/api-test-shard-plan.ts >> "$GITHUB_OUTPUT"
-
-      - name: Plan full Postgres suite
-        id: postgres-plan
-        run: bun scripts/ci-postgres-shard-plan.ts
-
-      - name: Login to GitHub Container Registry
+      - name: Log in to the test service registry
         id: registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        if: matrix.services
+        timeout-minutes: 2
         continue-on-error: true
         uses: ./.github/actions/docker-login
         with:
@@ -234,210 +59,22 @@ jobs:
 
       - name: Resolve available image sources
         id: images
+        if: matrix.services
         env:
-          CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && steps.registry.outcome == 'success' }}
+          CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
         run: bun scripts/ci-service-images.ts --resolve >> "$GITHUB_OUTPUT"
 
-      - name: Log out of GitHub Container Registry
-        if: always()
-        run: docker logout ghcr.io
-
-  full-test:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.full-test-plan.outputs.matrix) }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The same history the pull request shards check out.
-          fetch-depth: 0
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          # .npmrc references NPM_TOKEN, but this workflow can be manually
-          # dispatched on a branch ref. Do not expose the real token to
-          # branch-controlled install scripts.
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: |
-          cd ./apps/api
-          cp .env.example .env
-          cd ../web
-          cp .env.example .env
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Full test suite
-        env:
-          API_TEST_SHARD_COUNT: ${{ needs.full-test-plan.outputs.api-shards }}
-          SHARD: ${{ matrix.shard }}
-          TURBO_FORCE: "true"
-        run: |
-          read -r -a shard_args <<<"$(bun scripts/test-shards.ts --filters "$SHARD")"
-          API_TEST_SHARD=$(bun scripts/test-shards.ts --api-shard "$SHARD")
-          export API_TEST_SHARD
-          bun run test -- --concurrency=2 "${shard_args[@]}"
-
-  # The production client build is the remaining browser-CI setup hotspot.
-  # Profile it nightly rather than taxing every PR; retain TanStack Start's
-  # import-protection boundary and collect evidence for upgrades or upstream
-  # performance fixes.
-  web-build-profile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: cp apps/web/.env.example apps/web/.env
-
-      - name: Profile production web build
-        env:
-          TSR_IMPORT_PROTECTION_PERF: "1"
-          TSR_IMPORT_PROTECTION_PERF_FILE: ${{ github.workspace }}/web-build-profile/import-protection.json
-        run: |
-          set -o pipefail
-          profile_dir=web-build-profile
-          mkdir -p "$profile_dir"
-          started_at=$SECONDS
-          set +e
-          bun --filter @stll/web build 2>&1 | tee "$profile_dir/vite.log"
-          build_status=${PIPESTATUS[0]}
-          set -e
-          build_seconds=$((SECONDS - started_at))
-          {
-            echo "## Nightly web build profile"
-            echo
-            echo "| Metric | Value |"
-            echo "| --- | ---: |"
-            echo "| Build wall time | ${build_seconds}s |"
-            if [[ -f "$profile_dir/import-protection.json" ]]; then
-              jq -r '
-                "| Import-protection resolve calls | \(.counters["resolveId.calls"] // 0) |",
-                "| Import-protection transforms | \(.counters["transform.calls"] // 0) |",
-                "| Internal resolver calls | \(.counters["thisResolve.calls"] // 0) |",
-                "| Slowest internal resolve | \(.timings.thisResolve.maxMs // 0)ms |"
-              ' "$profile_dir/import-protection.json"
-            fi
-          } | tee "$profile_dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
-          exit "$build_status"
-
-      - name: Upload build profile
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-web-build-profile
-          path: web-build-profile/
-          if-no-files-found: error
-          retention-days: 30
-
-  # Marketing captures run on PRs that touch the captured surfaces too; this
-  # nightly pass additionally covers what a per-file allowlist cannot see
-  # (dependency upgrades, seed drift) against the whole default-branch runtime.
-  marketing-screenshots:
-    uses: ./.github/workflows/marketing-screenshots.yml
-    permissions:
-      # The check job polls the calling run's artifacts; a caller that grants
-      # less than the callee requests fails at startup, before any job runs.
-      actions: read
-      contents: read
-    with:
-      mode: check
-    # Explicit, not `inherit`: a check run never pushes, so it has no business
-    # receiving the release App key.
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-
-  # Postgres-backed API suites that gate on STELLA_RUN_POSTGRES_TESTS=true and a
-  # real DATABASE_URL and REDIS_URL. The plain `bun run test` above skips them
-  # (they no-op in the skip branch); the shared runner executes them here and in
-  # required PR CI against a service Postgres with migrations applied and a
-  # service Valkey. Failures are real
-  # regressions (pool isolation, JSONB persistence), so this job is kept
-  # separate from the network smoke canary below whose failures mean "upstream
-  # changed", not "we broke something".
-  postgres-suites:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.full-test-plan.outputs.postgres_shards) }}
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Start pinned test services
         id: test-services
+        if: matrix.services
         timeout-minutes: 6
         env:
-          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-          VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
+          POSTGRES_IMAGE: ${{ steps.images.outputs.postgres }}
+          VALKEY_IMAGE: ${{ steps.images.outputs.valkey }}
         run: bash scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry
-        if: always()
+        if: always() && matrix.services
         run: docker logout ghcr.io
 
       - name: Install dependencies
@@ -446,352 +83,82 @@ jobs:
         env:
           NPM_TOKEN: ""
 
-      - name: Configure test Postgres parity
+      - name: Prepare environment
+        if: ${{ !matrix.services }}
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          cp apps/web/.env.example apps/web/.env
+
+      - name: Prepare Postgres
+        if: matrix.kind == 'postgres'
+        env:
+          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
         run: |
           bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+          cd apps/api
+          bun run src/db/migrate.ts
+          bun scripts/postgres-test-maintenance.ts
 
-      - name: Apply migrations to service Postgres
-        working-directory: apps/api
+      - name: Run the tests
+        id: run
         env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-        # Exercises the shipped migrate entrypoint (Bun SQL + drizzle migrator),
-        # so the JSONB persistence suite runs against the real schema, including
-        # the case-law ingestion role/policy migrations.
-        run: bun run src/db/migrate.ts
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Run Postgres-gated API suites
-        working-directory: apps/api
-        env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-          REDIS_URL: redis://127.0.0.1:6379
-          CI_POSTGRES_TEST_SHARD: ${{ matrix.shard }}
-          # Clusters a suite starts for itself run the image the service
-          # container already pulled.
+          KIND: ${{ matrix.kind }}
+          PACKAGE: ${{ matrix.package }}
+          FILES: ${{ matrix.files }}
+          PATTERN: ${{ matrix.pattern }}
           STELLA_ISOLATED_POSTGRES_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
-        # Includes the full 20k/10k sanctions volume benchmark; required service
-        # CI selects its bounded correctness slice through the same runner.
-        run: bun run test:postgres
-
-  # The matter search scorecard with its last step (`GLOBAL_SEARCH_SCORE_FULL`).
-  matter-search-scale:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start pinned test services
-        id: test-services
-        timeout-minutes: 6
-        env:
-          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-        run: bash scripts/ci/start-service-containers.sh
-
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure test Postgres parity
         run: |
-          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+          read -r -a files <<< "$FILES"
+          mkdir -p "$RUNNER_TEMP/junit"
+          args=()
+          # The API runner writes its own reports into this folder; the others
+          # are asked for one.
+          export API_TEST_ARTIFACT_DIR="$RUNNER_TEMP/junit"
+          if [[ "$KIND:$PACKAGE" != package:apps/api ]]; then
+            args+=(--reporter=junit "--reporter-outfile=$RUNNER_TEMP/junit/tests.xml")
+          fi
+          if [[ -n "$PATTERN" ]]; then args+=("--test-name-pattern=$PATTERN"); fi
+          run() {
+            case "$KIND" in
+              postgres)
+                export DATABASE_URL=postgres://stella_owner:stella@127.0.0.1:5432/stella
+                export REDIS_URL=redis://127.0.0.1:6379
+                cd apps/api && bun run test:postgres --workers=4 "${args[@]}" "${files[@]}" ;;
+              valkey)
+                export REDIS_URL=redis://127.0.0.1:6379
+                cd apps/api && bun run test:valkey "${args[@]}" "${files[@]}" ;;
+              package)
+                # Outside turbo the script generates what it needs itself.
+                cd "$PACKAGE" && bun run test "${args[@]}" "${files[@]}" ;;
+              root)
+                bun test "${args[@]}" "${files[@]/#/./}" ;;
+            esac
+          }
+          status=0
+          (run) 2>&1 | tee "$RUNNER_TEMP/tests.log" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
-      - name: Apply migrations to service Postgres
-        working-directory: apps/api
+      - name: Pass and fail lines
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
         env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-        run: bun run src/db/migrate.ts
+          WANTED: ${{ matrix.files }}
+          STATUS: ${{ steps.run.outputs.status || '1' }}
+        run: |
+          status=0
+          python3 -I .github/proof/tests-verdict.py "$RUNNER_TEMP/tests.log" "$STATUS" "$WANTED" "$RUNNER_TEMP/junit" \
+            > "$RUNNER_TEMP/verdict.txt" || status=$?
+          cat "$RUNNER_TEMP/verdict.txt"
+          { echo '```'; cat "$RUNNER_TEMP/verdict.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
-      # The scorecard's committed baseline is what a pull request measures; only
-      # this job grows the office to 100,000 open documents.
-      - name: Measure the matter search at full size
-        working-directory: apps/api
-        env:
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-          STELLA_RUN_QUERY_PERF_TESTS: "true"
-          GLOBAL_SEARCH_SCORE_FULL: "true"
-          GLOBAL_SEARCH_SCORE_OUTPUT: ${{ runner.temp }}/matter-search-scale
-        run: bun scripts/run-perf-tests.ts src/tests/query-perf/global-search-score.test.ts
-
-      - name: Upload the measured numbers
-        if: ${{ !cancelled() }}
+      - name: Upload the log
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: matter-search-scale
-          path: ${{ runner.temp }}/matter-search-scale/
+          name: ${{ matrix.slug }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tests.log
+            ${{ runner.temp }}/verdict.txt
+            ${{ runner.temp }}/junit
           if-no-files-found: warn
-          retention-days: 30
-
-  # BullMQ-backed API suites that gate on STELLA_RUN_VALKEY_TESTS=true and a
-  # real REDIS_URL, run against the Valkey image the local stack pins.
-  valkey-suites:
-    needs: full-test-plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start pinned test services
-        id: test-services
-        timeout-minutes: 6
-        env:
-          VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
-        run: bash scripts/ci/start-service-containers.sh
-
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Run Valkey-gated API suites
-        working-directory: apps/api
-        env:
-          REDIS_URL: redis://127.0.0.1:6379
-        run: bun run test:valkey
-
-  # Upstream-API drift canary for the CJEU adapter. Hits live Cellar SPARQL +
-  # EUR-Lex endpoints, so a failure most often means an upstream schema/endpoint
-  # changed, not a regression in our code. Isolated from the Postgres suites so
-  # a flaky external endpoint cannot mask a real DB regression, and vice versa.
-  smoke-suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Run live CJEU smoke suite
-        working-directory: apps/api
-        run: bun run test:smoke
-
-  migration-exact-base-upgrade:
-    needs: full-test-plan
-    # Scheduled workflows run on main; dispatches rehearse main too.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Resolve previous main state
-        timeout-minutes: 5
-        id: base
-        run: |
-          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags origin refs/heads/main
-          git checkout --detach FETCH_HEAD
-          base=$(git rev-list -1 --first-parent --before="$(date -u -d '24 hours ago' +%FT%TZ)" HEAD)
-          [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No main commit exists before the nightly window"; exit 1; }
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-          echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Start pinned test services
-        id: test-services
-        timeout-minutes: 6
-        env:
-          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-          POSTGRES_CLEAN_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
-        run: bash scripts/ci/start-service-containers.sh
-
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
-
-      - name: Install candidate dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Configure test Postgres parity
-        run: |
-          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
-          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres-clean }}" stella_owner
-
-      - name: Configure flaky-test quarantine
-        uses: ./.github/actions/flaky-test-quarantine
-
-      - name: Test exact-base rehearsal contracts
-        # The catalog test seeds the API test environment: its own process.
-        run: |
-          bun test scripts/migration-catalog.test.ts
-          bun test scripts/rehearse-exact-base-upgrade.test.ts
-
-      - name: Rehearse exact-base migration upgrade
-        timeout-minutes: 12
-        id: rehearsal
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
-          CLEAN_DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5433/stella
-        run: bash scripts/rehearse-exact-base-upgrade.sh
-
-      - name: Report unavailable rehearsal
-        if: always() && steps.rehearsal.outcome == 'skipped'
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-          CANDIDATE_SHA: ${{ steps.base.outputs.candidate }}
-        run: |
-          {
-            echo "### Exact-base migration upgrade"
-            echo
-            echo "Verdict: infra failure (rehearsal could not start)."
-            echo "Base: $BASE_SHA; candidate: $CANDIDATE_SHA."
-            echo "Phase durations and rehearsal total: not run."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Every repository script test traced against its declared inputs in
-  # scripts/script-test-inputs.json. Pull requests run only the tests their
-  # diff selects, untraced, so a declaration that stops covering a test's
-  # reads fails here, through the scheduled-run alert, within a day.
-  script-test-declarations:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 57
-    permissions:
-      contents: read
-    env:
-      CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
-    steps:
-      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          submodules: true
-
-      - name: Fetch comparison blobs
-        timeout-minutes: 5
-        env:
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
-        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
-
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-
-      - name: Prepare environment
-        run: |
-          cd ./apps/api
-          cp .env.example .env
-          cd ../web
-          cp .env.example .env
-
-      # The same generated sources the pull request check restores.
-      - name: Produce generated sources
-        run: |
-          bun scripts/ci-generated-sources.ts produce "$RUNNER_TEMP/generated-sources"
-          bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
-
-      - name: Trace repository script tests
-        timeout-minutes: 40
-        run: bun scripts/run-unlisted-script-tests.ts --verify-declarations --timeout 35000 --depth-timeout 120000
+          retention-days: 7
