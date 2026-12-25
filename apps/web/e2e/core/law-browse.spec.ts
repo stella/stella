@@ -67,14 +67,20 @@ test(
     const opening = (language: keyof typeof OPENING) =>
       page.getByRole("heading", { name: OPENING[language] });
     await expect(opening("en")).toBeVisible(ready);
-    const opened = new URL(page.url()).pathname;
     await expect
       .poll(kindsRead, {
         ...ready,
         message: "opening the decision is remembered",
       })
       .toEqual(["decision", "search"]);
-    await page.goto(opened.replace("/en/", "/fr/"), { waitUntil: "commit" });
+    // Each language version has an address of its own; the reader picks one.
+    await page
+      .getByRole("combobox", { name: "Language", exact: true })
+      .click(ready);
+    await page
+      .getByRole("option", { name: "French", exact: true })
+      .click(ready);
+    await page.waitForURL("**/law/eu/cases/*/fr/*", ready);
     await expect(opening("fr")).toBeVisible(ready);
     await expect(opening("en")).toBeHidden();
 
