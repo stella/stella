@@ -39,6 +39,10 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-1",
               "sendMode": "rawOverride",
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
               "browserExtension": {
                 "protocolVersion": 9,
                 "status": "unsupported-browser"
@@ -149,6 +153,10 @@
               "runId": "run-recorded-2",
               "sendMode": "rawOverride",
               "turnIntent": "regenerate",
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
               "browserExtension": {
                 "protocolVersion": 9,
                 "status": "unsupported-browser"
@@ -391,6 +399,10 @@
               "runId": "run-recorded-3",
               "sendMode": "rawOverride",
               "turnIntent": "regenerate",
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
               "browserExtension": {
                 "protocolVersion": 9,
                 "status": "unsupported-browser"

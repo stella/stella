@@ -1,5 +1,3 @@
-import { Result } from "better-result";
-
 import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -10,7 +8,7 @@ export const createVersionDiffWork = (
 ) =>
   defineOwedWork("version_diff", async (owed) => {
     const { entityId, userId, versionId, workspaceId } = owed.payload;
-    await computeVersionDiffStats({
+    return await computeVersionDiffStats({
       entityId,
       organizationId: owed.organizationId,
       scopedDb: createScope({
@@ -21,7 +19,6 @@ export const createVersionDiffWork = (
       versionId,
       workspaceId,
     });
-    return Result.ok();
   });
 
 export const versionDiffWork = createVersionDiffWork();

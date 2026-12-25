@@ -604,13 +604,6 @@
     "reason": "Background work state transition; the request that started the work records the audit event."
   },
   {
-    "id": "apps/api/src/lib/document-translation/version-language.ts::recordEntityVersionDetectedLanguage",
-    "writes": {
-      "update:entityVersions": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
-  },
-  {
     "id": "apps/api/src/lib/email/correspondence/create.ts::linkAttachments",
     "writes": {
       "insert:correspondenceAttachments": 1
