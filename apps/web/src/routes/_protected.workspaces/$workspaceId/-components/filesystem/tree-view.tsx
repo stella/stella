@@ -63,7 +63,6 @@ import { RowActions } from "@/components/workspaces/row-actions";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { UTC_CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
@@ -559,14 +558,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
 
   const handleMoveEntitiesToRoot = useLatestCallback((entityIds: string[]) => {
     for (const entityId of entityIds) {
-      moveEntity.mutate(
-        { workspaceId, entityId, parentId: null },
-        {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
-        },
-      );
+      moveEntity.mutate({ workspaceId, entityId, parentId: null });
     }
   });
 
@@ -1157,14 +1149,7 @@ export const FilesystemRow = ({
         if (ancestorIds.has(entityId) || entityId === node.entityId) {
           continue;
         }
-        moveEntity.mutate(
-          { workspaceId, entityId, parentId: node.entityId },
-          {
-            onError: (error) => {
-              notifyUserError(error, t("errors.actionFailed"));
-            },
-          },
-        );
+        moveEntity.mutate({ workspaceId, entityId, parentId: node.entityId });
       }
     },
   });

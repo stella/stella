@@ -1,17 +1,11 @@
 /*
  * Starlight theme for /docs. Maps Starlight's `--sl-*` variables onto the
  * landing palette in src/styles/global.css so the docs read as the same site:
- * neutral stone grays, a monochrome accent, DM Sans body and Cabinet Grotesk
- * headings. Starlight is dark-first (`:root` is dark, `[data-theme='light']`
+ * neutral stone grays, a monochrome accent, DM Sans throughout,
+ * light in the page title. Starlight is dark-first (`:root` is dark, `[data-theme='light']`
  * overrides), so the blocks below follow that order.
  */
 
-@font-face {
-  font-family: "Cabinet Grotesk";
-  src: url("/fonts/CabinetGrotesk-Variable.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-display: swap;
-}
 @font-face {
   font-family: "DM Sans";
   src: url("/fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
@@ -158,13 +152,15 @@ body {
   backdrop-filter: blur(12px);
 }
 
-/* Headings in the landing's display face, weights kept light. */
+/* One light line leads the page; the headings under it only name parts. */
 .sl-markdown-content :is(h1, h2, h3, h4, h5, h6),
-h1[data-page-title] {
-  font-family: "Cabinet Grotesk", system-ui, sans-serif;
+h1#_top {
   font-weight: 500;
   letter-spacing: -0.02em;
   text-wrap: balance;
+}
+h1#_top {
+  font-weight: 300;
 }
 .sl-markdown-content p {
   text-wrap: pretty;
@@ -187,11 +183,25 @@ h1[data-page-title] {
 }
 .sidebar-content summary,
 .sidebar-content .large {
-  font-size: var(--sl-text-xs);
+  font-size: var(--sl-text-sm);
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--sl-color-white);
+}
+.sidebar-content a {
   color: var(--sl-color-gray-3);
+}
+.sidebar-content a:is(:hover, [aria-current="page"]) {
+  color: var(--sl-color-white);
+}
+.sidebar-content a[aria-current="page"] {
+  background: var(--sl-color-bg-inline-code);
+  font-weight: 500;
+}
+
+/* The page's own contents: as quiet as the menu on the other side. */
+.right-sidebar-panel h2 {
+  font-size: var(--sl-text-sm);
+  font-weight: 500;
 }
 .sidebar-content a {
   border-radius: 0.5rem;

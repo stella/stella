@@ -10,7 +10,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   fromBlueprint,
-  "a skill started from a blueprint is its author's alone and stays off until they publish it",
+  "a skill started from a blueprint, also when it is sent twice, is one skill, its author's alone and stays off until they publish it",
   async (verify, databaseUrl) => {
     await withSkillLibraryWorkflow(
       databaseUrl,
@@ -21,6 +21,9 @@ testPostgresWriteWorkflow(
           createTestHandlerContext<Parameters<typeof fromBlueprint.handler>[0]>(
             {
               ...context,
+              request: new Request("https://example.test/v1/skills", {
+                method: "POST",
+              }),
               body: v.parse(fromBlueprint.config.body, {
                 blueprintId: blueprint.id,
                 scope,
@@ -37,7 +40,9 @@ testPostgresWriteWorkflow(
               message: "Only admins and owners can install team skills",
             },
           },
-          retry: input("private"),
+          retry: () => input("private"),
+          replay: "stored-response",
+
           seededIds,
           created: (id) =>
             withSkill(id, {

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Making a member's waiting description run due is queue bookkeeping by the worker, not a change to a member's data. The member's request for the description is audited by its caller."
+}

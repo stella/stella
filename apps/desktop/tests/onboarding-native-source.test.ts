@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+// oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
 const source = readFileSync(
   new URL("../src-tauri/src/onboarding.rs", import.meta.url),
   "utf-8",
