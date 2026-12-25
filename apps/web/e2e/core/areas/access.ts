@@ -14,6 +14,7 @@ const tags = {
   twoFactor: "@core-two-factor",
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
+  dictationWords: "@core-dictation-words",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -23,6 +24,9 @@ const listedOrganizations = v.array(v.object({ id: v.string() }));
 export const accessArea = {
   tags,
   covers: {
+    [tags.dictationWords]: {
+      screens: ["/admin/dictation", "/settings/organization/dictation"],
+    },
     [tags.inviteAccept]: {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
     },
@@ -40,6 +44,14 @@ export const accessArea = {
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
   },
   required: {
+    [tags.dictationWords]: [
+      "add-dictation-word",
+      "add-dictation-word",
+      "add-dictation-word",
+      "remove-dictation-words",
+      "navigation",
+      "dictation-words",
+    ],
     [tags.organizationLogin]: ["activate", "navigation", "session"],
     [tags.professionalUse]: ["accept", "acceptance", "matter-list"],
     [tags.inviteAccept]: [
@@ -118,6 +130,14 @@ export const accessArea = {
     ],
   },
   writes: {
+    "add-dictation-word": {
+      pattern: /^POST \/v1\/organization-settings\/dictation-vocabulary$/u,
+      domain: "organization-settings",
+    },
+    "remove-dictation-words": {
+      pattern: /^DELETE \/v1\/organization-settings\/dictation-vocabulary$/u,
+      domain: "organization-settings",
+    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
@@ -188,6 +208,9 @@ export const accessArea = {
   },
   asks: {},
   reads: {
+    "dictation-words": {
+      pattern: /^GET \/v1\/organization-settings\/dictation-vocabulary$/u,
+    },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },
