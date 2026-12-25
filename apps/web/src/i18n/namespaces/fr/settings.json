@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caractères",
       "description": "Ces instructions s’appliquent à toutes les conversations avec l’IA de votre organisation et prévalent sur les préférences personnelles. Les changements prennent effet dès le prochain message. Utilisez-les pour les règles de conformité, le traitement des données et les normes de mise en forme.",
+      "summary": "S’appliquent à toutes les conversations avec l’IA et prévalent sur les préférences personnelles.",
       "title": "Instructions de l’organisation",
       "tooLong": "Les instructions doivent contenir au maximum {maxLength} caractères."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Membres actifs",
-      "ai": "Configuration de l’IA",
       "aiClientsAllMembers": "Tous les membres",
       "aiClientsAllMembersHint": "Les membres que vous autorisez dans la colonne Assistants IA du tableau ci-dessus gardent leurs connexions lorsque vous limitez l’accès.",
       "aiClientsAllowedMembers": "Seulement les membres que vous autorisez",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "Limiter qui peut connecter des assistants IA ?",
       "aiClientsPolicy": "Qui peut connecter des assistants IA",
       "aiClientsPolicyDescription": "Choisissez qui peut connecter des assistants IA aux données de cette organisation : Claude, ChatGPT, Claude Code, Codex, la CLI stella et les clés d’API. Les applications de stella ne sont pas concernées. Les propriétaires et les administrateurs le peuvent toujours.",
-      "aiDescription": "Choisissez comment l’IA fonctionne dans cette organisation.",
+      "aiPage": {
+        "addKey": "Ajouter une clé",
+        "behaviour": "Fonctionnement de l’IA",
+        "runs": "Où l’IA s’exécute",
+        "saveIncomplete": "Certaines modifications n’ont pas été enregistrées.",
+        "services": "Autres services",
+        "sharedKey": "Clé partagée utilisée"
+      },
       "anonymization": {
         "addPlaceholder": "Terme à toujours masquer (ex. nom de l’équipe)",
         "deleteAction": "Supprimer le terme",
@@ -858,10 +865,14 @@
         "warning": "Si vous faites confiance à une organisation Claude, ses membres accèdent à stella sans les vérifications SSO et d'authentification à deux facteurs de stella. Claude vérifie seulement qu'ils appartiennent à votre organisation Claude."
       },
       "billingDrafts": {
+        "consent": "Chaque personne donne aussi son consentement.",
         "description": "Rédigez les descriptions à partir des activités sélectionnées et des fichiers de connaissances du cabinet ou du client. Chaque utilisateur donne aussi son consentement. Les brouillons sont vérifiés au regard des directives dès que celles du cabinet sont jointes.",
+        "files": "Fichiers de directives",
+        "filesHint": "Celles du cabinet ou celles d’un client.",
         "firm": "Directives du cabinet",
         "ledes": "Facturation électronique (LEDES)",
-        "title": "Brouillons de facturation par IA"
+        "title": "Brouillons de facturation par IA",
+        "toggle": "Rédiger les brouillons avec l’IA"
       },
       "citationStyle": {
         "description": "Le style dans lequel les citations sont copiées.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Seul un administrateur de l’organisation peut modifier ce paramètre.",
         "description": "Les actions d'IA s'exécutent sur l'ordinateur connecté d'un membre lorsqu'il peut les prendre en charge, via l'abonnement Codex ou Claude Code qui y est connecté, et sinon dans le cloud de stella. Cela inclut les conversations qu'un membre exécute sur son ordinateur. Sur l'ordinateur, ce dont l'action a besoin est envoyé à ce fournisseur selon les conditions de l'abonnement du membre, et non celles de stella. Désactivez cette option pour qu'aucune action d'IA, conversations comprises, ne s'exécute sur les ordinateurs des membres.",
+        "summary": "Utilise l’abonnement Codex ou Claude Code du membre, selon ses conditions ; sinon, le cloud de stella.",
         "title": "Exécuter les actions d'IA sur les ordinateurs des membres",
         "updated": "Paramètre des actions d'IA mis à jour"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
       "localRuns": {
         "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
-        "title": "Autorisations de la conversation",
+        "title": "Ce que la conversation peut faire sans demander",
         "updated": "Autorisations de la conversation mises à jour"
       },
       "logoInvalid": "Choisissez une image PNG, JPEG ou WebP de 5 Mo maximum.",
@@ -956,6 +968,7 @@
       "membersDescription": "Gérez qui a accès à cette organisation et les invitations en attente",
       "memoryExtraction": {
         "description": "Lorsque cette option est activée, stella examine en arrière-plan les conversations résumées et propose des souvenirs qu'une personne doit confirmer avant qu'ils n'influencent l'assistant. Cela fonctionne avec la propre clé de fournisseur d'IA de votre équipe ; laissez-la donc désactivée, sauf si vous souhaitez que cette utilisation d'IA en arrière-plan soit facturée sur votre clé.",
+        "summary": "Propose des souvenirs tirés des conversations passées, qu’une personne confirme. Facturé sur votre propre clé de fournisseur.",
         "title": "Extraction de mémoire"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Juridictions",
       "practiceJurisdictionsDescription": "Sélectionnez les juridictions qui vous concernent.",
       "promptCaching": {
-        "description": "Lorsqu'activé, stella ajoute des marqueurs de cache afin que les requêtes IA répétées sur le même document ou fil de discussion coûtent ~10× moins et s'achèvent plus vite. Les prompts mis en cache restent chez le fournisseur d'IA jusqu'à 5 minutes, limités à votre organisation. La désactivation empêche stella d'envoyer des marqueurs de cache, mais les fournisseurs peuvent toujours mettre en cache de manière opportuniste ; seul un contrat Zero Data Retention avec le fournisseur désactive entièrement la mise en cache côté serveur.",
-        "title": "Mise en cache des prompts"
+        "description": "Le terme technique est la mise en cache des prompts. Lorsqu'activé, stella ajoute des marqueurs de cache afin que les requêtes IA répétées sur le même document ou fil de discussion coûtent ~10× moins et s'achèvent plus vite. Les prompts mis en cache restent chez le fournisseur d'IA jusqu'à 5 minutes, limités à votre organisation. La désactivation empêche stella d'envoyer des marqueurs de cache, mais les fournisseurs peuvent toujours mettre en cache de manière opportuniste ; seul un contrat Zero Data Retention avec le fournisseur désactive entièrement la mise en cache côté serveur.",
+        "summary": "Les questions répétées sur un même document coûtent moins et aboutissent plus vite. Votre fournisseur d’IA conserve le contexte jusqu’à 5 minutes.",
+        "title": "Réutiliser le contexte récent"
       },
       "renameDescription": "Les membres verront immédiatement le nouveau nom.",
       "renameTitle": "Renommer l’organisation",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Unités d’utilisation sur cette période",
       "verificationDecisionModel": {
         "description": "Lorsqu’un document est vérifié au regard des faits d’une liste, le modèle de décision choisit le verdict de chaque affirmation. Le modèle génératif continue de trouver et de citer les faits. Si le modèle de décision n’est pas assez sûr, le verdict du modèle génératif est conservé.",
-        "title": "Verdicts de la vérification des documents",
+        "section": "Vérification des documents",
+        "summary": "S’il n’est pas assez sûr, la conclusion du modèle génératif est conservée.",
+        "title": "Confier les conclusions au modèle de décision",
         "unavailable": "Aucun modèle de décision n’est disponible pour cette organisation.",
         "updated": "Paramètre de vérification mis à jour"
       }

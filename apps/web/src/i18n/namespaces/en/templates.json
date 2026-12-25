@@ -1037,13 +1037,10 @@
       "title": "Translation failed"
     },
     "settings": {
-      "apiKeyLabel": "API key",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Stored key",
-      "description": "Configure a DeepL API key to enable document translation. Free and Pro keys are both supported.",
+      "description": "Translates documents. Free and Pro keys both work.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL translation"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Saved as \"{fileName}\"",

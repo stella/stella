@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} märki",
       "description": "Need juhised kehtivad kõigile teie organisatsiooni AI-vestlustele ja on isiklikest eelistustest tähtsamad. Muudatused jõustuvad alates järgmisest sõnumist. Kasutage neid nõuetele vastavuse, andmetöötluse ja vorminduse reeglite määramiseks.",
+      "summary": "Kehtivad kõigile AI-vestlustele ja on isiklikest eelistustest tähtsamad.",
       "title": "Organisatsiooni juhised",
       "tooLong": "Juhised võivad sisaldada kuni {maxLength} märki."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Aktiivsed liikmed",
-      "ai": "AI seadistus",
       "aiClientsAllMembers": "Kõik liikmed",
       "aiClientsAllMembersHint": "Liikmed, kellele lubate ülaltoodud tabeli veerus AI-assistendid, säilitavad ühendused ka siis, kui juurdepääsu piirate.",
       "aiClientsAllowedMembers": "Ainult liikmed, kellele lubate",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "Kas piirata, kes saab AI-assistente ühendada?",
       "aiClientsPolicy": "Kes saab AI-assistente ühendada",
       "aiClientsPolicyDescription": "Valige, kes saab ühendada AI-assistente selle organisatsiooni andmetega: Claude, ChatGPT, Claude Code, Codex, stella CLI ja API-võtmed. See ei puuduta stella enda rakendusi. Omanikud ja administraatorid saavad neid alati ühendada.",
-      "aiDescription": "Vali, kuidas tehisintellekt selles organisatsioonis töötab.",
+      "aiPage": {
+        "addKey": "Lisa võti",
+        "behaviour": "Kuidas AI töötab",
+        "runs": "Kus AI töötab",
+        "saveIncomplete": "Mõnda muudatust ei salvestatud.",
+        "services": "Muud teenused",
+        "sharedKey": "Kasutusel on jagatud võti"
+      },
       "anonymization": {
         "addPlaceholder": "Termin, mida alati maskeerida (nt meeskonna nimi)",
         "deleteAction": "Kustuta termin",
@@ -858,10 +865,14 @@
         "warning": "Kui usaldate Claude'i organisatsiooni, pääsevad selle liikmed rakendusse stella ilma rakenduse stella SSO ja kaheastmelise autentimise kontrollita. Claude kontrollib ainult, et nad kuuluvad teie Claude'i organisatsiooni."
       },
       "billingDrafts": {
+        "consent": "Iga inimene annab ka oma nõusoleku.",
         "description": "Koostage töö kirjeldused valitud tegevustest ning büroo või kliendi teadmiste failidest. Iga kasutaja annab ka oma nõusoleku. Kui büroo juhised on lisatud, kontrollitakse mustandeid nende alusel.",
+        "files": "Juhiste failid",
+        "filesHint": "Büroo enda või ühe kliendi juhised.",
         "firm": "Büroo juhised",
         "ledes": "Elektrooniline arveldamine (LEDES)",
-        "title": "Tehisintellekti arveldusmustandid"
+        "title": "Tehisintellekti arveldusmustandid",
+        "toggle": "Koosta mustandid AI abil"
       },
       "citationStyle": {
         "description": "Stiil, milles viited kopeeritakse.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Seda seadet saab muuta ainult organisatsiooni administraator.",
         "description": "AI-toimingud käivituvad liikme ühendatud arvutis, kui see saab need üle võtta, sinna sisse logitud Codexi või Claude Code'i tellimuse kaudu, muul juhul stella pilves. Siia kuuluvad ka vestlused, mida liige oma arvutis käitab. Arvutis saadetakse toiminguks vajalik sellele teenusepakkujale liikme tellimuse tingimustel, mitte stella tingimustel. Lülitage see välja, et ükski AI-toiming, ka vestlus, ei käivituks liikmete arvutites.",
+        "summary": "Kasutab liikme enda Codexi või Claude Code'i tellimust selle tingimustel, muul juhul stella pilve.",
         "title": "Käivita AI-toimingud liikmete arvutites",
         "updated": "AI-toimingute seade on uuendatud"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "Rühmi veel pole.",
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
-        "title": "Vestluse õigused",
+        "title": "Mida vestlus tohib küsimata teha",
         "updated": "Vestluse õigused on uuendatud"
       },
       "logoInvalid": "Valige kuni 5 MB suurune PNG-, JPEG- või WebP-pilt.",
@@ -956,6 +968,7 @@
       "membersDescription": "Halda, kellel on juurdepääs sellele organisatsioonile, ja ootel kutseid",
       "memoryExtraction": {
         "description": "Kui see on sisse lülitatud, vaatab stella taustal kokkuvõtlikke vestlusi ja pakub mälukirjeid, mille inimene peab kinnitama, enne kui need assistenti mõjutavad. See kasutab teie meeskonna enda AI-teenusepakkuja võtit, seega jätke see välja, kui te ei soovi, et see taustal toimuv AI-kasutus arvestataks teie võtmele.",
+        "summary": "Pakub varasematest vestlustest mälukirjeid, mille kinnitab inimene. Kasutus arvestatakse teie enda teenusepakkuja võtmele.",
         "title": "Mälu ekstraktimine"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Jurisdiktsioonid",
       "practiceJurisdictionsDescription": "Valige teile asjakohased jurisdiktsioonid.",
       "promptCaching": {
-        "description": "Sisselülitamisel lisab stella vahemälu markerid, et korduvad AI-päringud sama dokumendi või lõime kohta maksaksid ~10× vähem ja lõpeksid kiiremini. Vahemällu salvestatud promptid jäävad AI teenusepakkuja juurde kuni 5 minutiks ning on piiratud teie organisatsiooniga. Väljalülitamisel ei saada stella enam vahemälu markereid, kuid teenusepakkujad võivad endiselt oportunistlikult vahemällu salvestada; ainult Zero Data Retention leping teenusepakkujaga lülitab serveripoolse vahemälu täielikult välja.",
-        "title": "Promptide vahemällu salvestamine"
+        "description": "Tehniline nimetus on promptide vahemällu salvestamine. Sisselülitamisel lisab stella vahemälu markerid, et korduvad AI-päringud sama dokumendi või lõime kohta maksaksid ~10× vähem ja lõpeksid kiiremini. Vahemällu salvestatud promptid jäävad AI teenusepakkuja juurde kuni 5 minutiks ning on piiratud teie organisatsiooniga. Väljalülitamisel ei saada stella enam vahemälu markereid, kuid teenusepakkujad võivad endiselt oportunistlikult vahemällu salvestada; ainult Zero Data Retention leping teenusepakkujaga lülitab serveripoolse vahemälu täielikult välja.",
+        "summary": "Korduvad küsimused ühe dokumendi kohta maksavad vähem ja lõpevad kiiremini. AI teenusepakkuja säilitab konteksti kuni 5 minutit.",
+        "title": "Kasuta hiljutist konteksti uuesti"
       },
       "renameDescription": "Liikmed näevad uut nime kohe.",
       "renameTitle": "Nimeta organisatsioon ümber",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Selle perioodi kasutusühikud",
       "verificationDecisionModel": {
         "description": "Kui dokumenti kontrollitakse loendi faktide põhjal, valib otsustusmudel iga väite otsuse. Generatiivne mudel leiab ja tsiteerib fakte endiselt. Kui otsustusmudel pole piisavalt kindel, jääb kehtima generatiivse mudeli otsus.",
-        "title": "Dokumentide kontrollimise otsused",
+        "section": "Dokumentide kontrollimine",
+        "summary": "Kui see pole piisavalt kindel, jääb kehtima generatiivse mudeli otsus.",
+        "title": "Otsused valib otsustusmudel",
         "unavailable": "Sellel organisatsioonil pole ühtegi otsustusmudelit saadaval.",
         "updated": "Kontrollimise seadistus on uuendatud"
       }

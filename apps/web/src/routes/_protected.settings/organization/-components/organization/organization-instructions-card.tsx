@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -8,7 +9,6 @@ import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { Button } from "@stll/ui/button";
 
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
@@ -22,11 +22,13 @@ import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { OrganizationSettings } from "@/queries/organization-settings";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
+import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
+import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
-  ORGANIZATION_INSTRUCTIONS_ACTIONS_CLASS,
   OrganizationInstructionsCardFrame,
   OrganizationInstructionsCardPending,
 } from "./organization-instructions-card.pending";
@@ -45,22 +47,27 @@ export const OrganizationInstructionsCard = () => {
     return <OrganizationInstructionsCardPending />;
   }
   if (view.type !== "items") {
-    return <QueryViewFeedback view={view} />;
+    return (
+      <SettingsSectionPending title="organization.aiInstructions.title">
+        <SettingsFeedbackRow view={view} />
+      </SettingsSectionPending>
+    );
   }
   return (
-    <>
-      <QueryViewFeedback view={view} />
-      <OrganizationInstructionsEditor
-        key={activeOrganizationId}
-        settings={view.items}
-      />
-    </>
+    <OrganizationInstructionsEditor
+      key={activeOrganizationId}
+      notice={<SettingsFeedbackRow view={view} />}
+      settings={view.items}
+    />
   );
 };
 
 const OrganizationInstructionsEditor = ({
+  notice,
   settings,
 }: {
+  /** A failed refetch's row. */
+  notice: ReactNode;
   settings: OrganizationSettings;
 }) => {
   const t = useTranslations();
@@ -121,17 +128,9 @@ const OrganizationInstructionsEditor = ({
     onError: () => setEditorRevision((revision) => revision + 1),
   });
 
-  const resolveInstructionsSaveDisabledReason = () => {
-    if (mutation.isPending) {
-      return t("common.saving");
-    }
-    if (tooLong) {
-      return t("organization.aiInstructions.tooLong", {
-        maxLength: format.number(settings.aiInstructionsMaxLength),
-      });
-    }
-    return t("common.noChangesToSave");
-  };
+  const tooLongMessage = t("organization.aiInstructions.tooLong", {
+    maxLength: format.number(settings.aiInstructionsMaxLength),
+  });
 
   return (
     <>
@@ -141,6 +140,14 @@ const OrganizationInstructionsEditor = ({
           maxLength: format.number(settings.aiInstructionsMaxLength),
         })}
         descriptionId={descriptionId}
+        details={
+          <>
+            {notice}
+            <SettingsDetails
+              details={[{ text: t("organization.aiInstructions.description") }]}
+            />
+          </>
+        }
         editor={
           <MarkdownHybridEditor
             key={editorRevision}
@@ -155,50 +162,49 @@ const OrganizationInstructionsEditor = ({
           />
         }
         headingId={headingId}
+        problem={
+          tooLong ? (
+            <p role="alert" className="text-destructive text-xs">
+              {tooLongMessage}
+            </p>
+          ) : undefined
+        }
       >
-        {tooLong && (
-          <p role="alert" className="text-destructive text-xs">
-            {t("organization.aiInstructions.tooLong", {
-              maxLength: format.number(settings.aiInstructionsMaxLength),
-            })}
-          </p>
+        {canEdit && draft.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={mutation.isPending}
+            disabledReason={t("common.saving")}
+            onClick={() => {
+              editor.current?.resetMarkdown("");
+              setDraft("");
+            }}
+          >
+            {t("common.remove")}
+          </Button>
         )}
-        {canEdit && (
-          <div className={ORGANIZATION_INSTRUCTIONS_ACTIONS_CLASS}>
-            <Button
-              size="sm"
-              loading={mutation.isPending}
-              disabled={!dirty || tooLong || mutation.isPending}
-              disabledReason={resolveInstructionsSaveDisabledReason()}
-              onClick={() => {
-                const next = editor.current?.captureForSave() ?? draft;
-                setDraft(next);
-                if (next.length > settings.aiInstructionsMaxLength) {
-                  setEditorRevision((revision) => revision + 1);
-                  return;
-                }
-                mutation.mutate(next);
-              }}
-            >
-              {t("common.save")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={draft.length === 0 || mutation.isPending}
-              disabledReason={
-                mutation.isPending
-                  ? t("common.saving")
-                  : t("common.noTextToRemove")
+        {canEdit && (dirty || mutation.isPending) && (
+          <Button
+            size="sm"
+            variant="outline"
+            loading={mutation.isPending}
+            disabled={tooLong || mutation.isPending}
+            disabledReason={
+              mutation.isPending ? t("common.saving") : tooLongMessage
+            }
+            onClick={() => {
+              const next = editor.current?.captureForSave() ?? draft;
+              setDraft(next);
+              if (next.length > settings.aiInstructionsMaxLength) {
+                setEditorRevision((revision) => revision + 1);
+                return;
               }
-              onClick={() => {
-                editor.current?.resetMarkdown("");
-                setDraft("");
-              }}
-            >
-              {t("common.remove")}
-            </Button>
-          </div>
+              mutation.mutate(next);
+            }}
+          >
+            {t("common.save")}
+          </Button>
         )}
       </OrganizationInstructionsCardFrame>
       <UnsavedWorkDialog blocker={blocker} />

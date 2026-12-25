@@ -17,7 +17,7 @@ import type {
 import { useSettingsMutation } from "./use-settings-mutation";
 
 type KeySection = "deepl" | "search" | "fetch";
-type KeyChange = Exclude<KeySettingsDraft, { action: "untouched" }>;
+type KeyChange = Extract<KeySettingsDraft, { action: "set" | "cleared" }>;
 
 const sendDeepLKey = async (change: KeyChange) => {
   switch (change.action) {
@@ -92,13 +92,19 @@ const useKeySection = (section: KeySection) => {
     draft,
     feedback,
     disabled: mutation.isPending,
-    isDirty: draft.action !== "untouched",
+    isDirty: draft.action === "set" || draft.action === "cleared",
     canSave: draft.action !== "set" || draft.apiKey.trim().length > 0,
+    onEdit: () => {
+      setDraft({ action: "editing" });
+      setFeedback({ status: "idle" });
+    },
+    onCancel: () => {
+      setDraft({ action: "untouched" });
+      setFeedback({ status: "idle" });
+    },
     onChange: (apiKey: string) => {
       setDraft(
-        apiKey.length === 0
-          ? { action: "untouched" }
-          : { action: "set", apiKey },
+        apiKey.length === 0 ? { action: "editing" } : { action: "set", apiKey },
       );
       setFeedback({ status: "idle" });
     },
@@ -107,7 +113,7 @@ const useKeySection = (section: KeySection) => {
       setFeedback({ status: "idle" });
     },
     save: async (): Promise<SectionSaveOutcome> => {
-      if (draft.action === "untouched") {
+      if (draft.action === "untouched" || draft.action === "editing") {
         return "unchanged";
       }
       setFeedback({ status: "saving" });

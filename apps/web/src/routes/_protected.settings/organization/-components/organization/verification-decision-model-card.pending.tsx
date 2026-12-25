@@ -1,60 +1,68 @@
 import type { ReactNode } from "react";
 
 import { SwitchFace } from "@stll/ui/control-face";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
+import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
+import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * The verification verdicts row (`VerificationDecisionModelControl`),
- * beside its pending phase: the switch's caption and quiet line at the
- * start, the switch at the end, and why it cannot be turned on under them.
- * The live card puts its `Label` and `Switch` in; the pending phase their
- * faces, off (the setting waits on data).
+ * Document verification (`VerificationDecisionModelControl`), beside its
+ * pending phase: the switch's caption and quiet line at the start, the
+ * switch at the end, and why it cannot be turned on under them. It saves as
+ * soon as it is flipped, so it stands apart from the rows that wait for the
+ * page's save. The live card puts its `Switch` in; the pending phase its
+ * face, off (the setting waits on data).
  */
 
+/** Names the row's caption, line and switch (`settingsRowIds`). */
+export const VERIFICATION_DECISION_MODEL_ROW_ID =
+  "ai-verification-decision-model";
+
 type VerificationDecisionModelFrameProps = {
-  /** The switch's caption. */
-  label: ReactNode;
-  description: ReactNode;
   /** The switch. */
   control: ReactNode;
   /** Why the switch cannot be turned on, when it cannot. */
   notice?: ReactNode;
+  /** The closed details, or their face. */
+  details: ReactNode;
 };
 
-/** The verification verdicts row, in both phases. */
+/** The document verification section, in both phases. */
 export const VerificationDecisionModelFrame = ({
   control,
-  description,
-  label,
+  details,
   notice,
 }: VerificationDecisionModelFrameProps) => (
-  <SettingsSection>
-    <SettingsRow description={description} footer={notice} title={label}>
-      {control}
-    </SettingsRow>
-  </SettingsSection>
-);
-
-/** The row while the AI configuration is read. */
-export const VerificationDecisionModelCardPending = () => (
-  <VerificationDecisionModelFrame
-    control={<SwitchFace />}
-    description={
-      <PendingText
-        barClassName="w-96 max-w-full"
-        id="settings.organization.verificationDecisionModel.description"
-      />
-    }
-    label={
-      // The live `Label` with its `text-sm font-medium` caption.
-      <span className="text-foreground inline-flex items-center gap-2 text-sm font-medium sm:text-sm/4">
+  <SettingsSectionPending title="settings.organization.verificationDecisionModel.section">
+    <SettingsRow
+      description={
+        <PendingText
+          barClassName="w-72 max-w-full"
+          id="settings.organization.verificationDecisionModel.summary"
+        />
+      }
+      footer={notice}
+      id={VERIFICATION_DECISION_MODEL_ROW_ID}
+      interaction="label"
+      title={
         <PendingText
           barClassName="w-48"
           id="settings.organization.verificationDecisionModel.title"
         />
-      </span>
-    }
+      }
+    >
+      {control}
+    </SettingsRow>
+    {details}
+  </SettingsSectionPending>
+);
+
+/** The section while the AI configuration is read. */
+export const VerificationDecisionModelCardPending = () => (
+  <VerificationDecisionModelFrame
+    control={<SwitchFace />}
+    details={<SettingsFoldPending />}
   />
 );

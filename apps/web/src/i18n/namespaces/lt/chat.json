@@ -1395,10 +1395,9 @@
   "webSearch": {
     "settings": {
       "description": "Naudokite savo žiniatinklio paieškos API raktus, kad pokalbis galėtų ieškoti žiniatinklyje ir skaityti puslapius naudodamas jūsų teikėjo paskyrą. Be jų pokalbis naudoja bendrus platformos raktus, kai jų yra. Puslapių skaitymas veikia ir be rakto; pridėkite raktą, kad padidintumėte užklausų ribas.",
-      "fetchTitle": "Puslapių skaitytuvo raktas (Jina)",
+      "fetchDescription": "Pokalbiui skaito tinklalapius. Veikia ir be rakto; savas raktas padidina ribas.",
       "platformFallback": "Naudojamas bendras platformos raktas. Pridėkite savo raktą, kad naudotumėte savo teikėjo paskyrą ir kvotą.",
-      "searchTitle": "Paieškos teikėjo raktas (Tavily)",
-      "title": "Žiniatinklio paieškos raktai"
+      "searchDescription": "Pokalbiui ieško žiniatinklyje."
     }
   }
 }

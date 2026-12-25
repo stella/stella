@@ -1037,13 +1037,10 @@
       "title": "فشلت الترجمة"
     },
     "settings": {
-      "apiKeyLabel": "مفتاح API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "المفتاح المخزَّن",
-      "description": "هيّئ مفتاح API الخاص بـ DeepL لتمكين ترجمة المستندات. المفاتيح المجانية ومفاتيح Pro كلاهما مدعوم.",
+      "description": "تترجم المستندات. تعمل مفاتيح Free وPro على حد سواء.",
       "tierFree": "مجاني",
-      "tierPro": "Pro",
-      "title": "ترجمة DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "تم الحفظ باسم «{fileName}»",

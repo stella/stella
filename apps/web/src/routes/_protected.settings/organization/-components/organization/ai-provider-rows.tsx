@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -48,11 +49,14 @@ import { providerModes } from "./ai-config-form.logic";
 import type { ProviderKeyNeed } from "./ai-config-form.logic";
 import { AzureFoundryFields } from "./ai-provider-azure-fields";
 import {
+  AI_PROVIDER_KEY_CLASS,
+  AI_PROVIDER_NAME_CLASS,
   AI_PROVIDER_ROW_LINE_CLASS,
   AIProviderRowsFrame,
 } from "./ai-provider-rows.pending";
 
 export const AIProviderRows = ({
+  children,
   providers,
   disabled,
   keyNeed,
@@ -133,6 +137,7 @@ export const AIProviderRows = ({
           onRemove={onRemove}
         />
       ))}
+      {children}
     </AIProviderRowsFrame>
   );
 };
@@ -167,6 +172,9 @@ const KEY_FORMATS = {
 } as const satisfies Record<ProviderValue, RegExp>;
 
 type AIProviderRowsProps = {
+  /** What belongs to every provider, as the surface's last rows: the
+   *  Advanced fold and what a save reported. */
+  children?: ReactNode;
   providers: ProviderCredentialDraft[];
   storedProviders?: readonly ProviderCredentialDraft[];
   disabled: boolean;
@@ -222,85 +230,91 @@ function AIProviderRow({
     <ListItem className="flex-col items-stretch">
       <div className={AI_PROVIDER_ROW_LINE_CLASS}>
         {editable ? (
-          <Select
-            value={draft.provider}
-            disabled={disabled || isStoredProviderDraft(draft)}
-            onValueChange={(value) => {
-              if (isProviderValue(value)) {
-                onChange(createProviderCredentialDraft(value));
-              }
-            }}
-          >
-            <SelectTrigger aria-label={t("provider")} className="w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {options.map((provider) => (
-                <SelectItem key={provider} value={provider}>
-                  {providerLabel(provider)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          <>
+            <Select
+              value={draft.provider}
+              disabled={disabled || isStoredProviderDraft(draft)}
+              onValueChange={(value) => {
+                if (isProviderValue(value)) {
+                  onChange(createProviderCredentialDraft(value));
+                }
+              }}
+            >
+              <SelectTrigger aria-label={t("provider")} className="w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {options.map((provider) => (
+                  <SelectItem key={provider} value={provider}>
+                    {providerLabel(provider)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <div className="min-w-36 flex-1">
+              <SecretInput
+                aria-label={t("apiKey")}
+                autoComplete="off"
+                disabled={disabled}
+                disabledReason={common("saving")}
+                value={draft.apiKey}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    apiKey: event.target.value,
+                    replacingKey: true,
+                  })
+                }
+              />
+            </div>
+          </>
         ) : (
-          <span className="w-36 text-sm font-medium">
-            {providerLabel(draft.provider)}
-          </span>
+          <div className={AI_PROVIDER_NAME_CLASS}>
+            <span className="text-sm font-medium">
+              {providerLabel(draft.provider)}
+            </span>
+            {modes !== null && <ProviderModes modes={modes} />}
+          </div>
         )}
-        <div className="min-w-36 flex-1">
-          {editable ? (
-            <SecretInput
-              aria-label={t("apiKey")}
-              autoComplete="off"
-              disabled={disabled}
-              disabledReason={common("saving")}
-              value={draft.apiKey}
-              onChange={(event) =>
-                onChange({
-                  ...draft,
-                  apiKey: event.target.value,
-                  replacingKey: true,
-                })
-              }
-            />
-          ) : (
-            <bdi className="text-muted-foreground font-mono text-sm">
-              {draft.apiKeyMasked}
-            </bdi>
+        <div className={AI_PROVIDER_KEY_CLASS}>
+          {!editable && (
+            <>
+              <bdi className="text-muted-foreground font-mono text-xs">
+                {draft.apiKeyMasked}
+              </bdi>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                disabledReason={common("saving")}
+                onClick={() =>
+                  onChange({ ...draft, apiKey: "", replacingKey: true })
+                }
+              >
+                {t("replaceKey")}
+              </Button>
+            </>
           )}
-        </div>
-        {!editable && (
           <Button
             type="button"
+            size="icon"
             variant="ghost"
-            size="sm"
+            aria-label={t("removeProvider")}
+            tooltip={t("removeProvider")}
             disabled={disabled}
             disabledReason={common("saving")}
-            onClick={() =>
-              onChange({ ...draft, apiKey: "", replacingKey: true })
-            }
+            onClick={() => {
+              if (isStoredProviderDraft(draft)) {
+                setRemovalState("confirming");
+                return;
+              }
+              remove();
+            }}
           >
-            {t("replaceKey")}
+            <Trash2Icon />
           </Button>
-        )}
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={t("removeProvider")}
-          tooltip={t("removeProvider")}
-          disabled={disabled}
-          disabledReason={common("saving")}
-          onClick={() => {
-            if (isStoredProviderDraft(draft)) {
-              setRemovalState("confirming");
-              return;
-            }
-            remove();
-          }}
-        >
-          <Trash2Icon />
-        </Button>
+        </div>
         {editable && workspaceNeeded && (
           <Input
             aria-label={t("anthropicWorkspaceId")}
@@ -347,7 +361,6 @@ function AIProviderRow({
             {common("unsavedChanges")}
           </p>
         )}
-      {!editable && modes !== null && <ProviderModes modes={modes} />}
       <AlertDialog
         open={removalState === "confirming"}
         onOpenChange={(open) => setRemovalState(open ? "confirming" : "idle")}

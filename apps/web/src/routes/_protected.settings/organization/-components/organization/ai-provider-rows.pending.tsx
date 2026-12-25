@@ -2,64 +2,59 @@ import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
-import {
-  List,
-  LIST_ITEM_ROW_CLASS,
-  ListGroup,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupTitle,
-} from "@stll/ui/list-shell";
+import { LIST_ITEM_ROW_CLASS } from "@stll/ui/list-shell";
+import { SettingsSection } from "@stll/ui/settings";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
+import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 
 /*
- * The AI providers group (`AIProviderRows`), beside its pending phase: the
- * group's header (title, the add action, one quiet line) over the list of
- * provider rows. The live group puts its add button and its rows in; the
- * pending phase the add button's face and one placeholder row in a stored
- * provider's shape (name, masked key, replace and remove), as most
- * configured organizations have.
+ * The AI providers section (`AIProviderRows`), beside its pending phase: the
+ * title, the add action and one quiet line over the provider rows. The live
+ * section puts its add button and its rows in; the pending phase the add
+ * button's face, one placeholder row in a stored provider's shape (name, the
+ * modes it serves, masked key, replace and remove) and the closed Advanced
+ * fold, as most configured organizations have.
  */
-
-/** A provider row's box: the list row, stacking its lines. */
-const AI_PROVIDER_ROW_CLASS = "flex-col items-stretch";
 
 /** A provider row's first line: picker or name, key, actions. */
 export const AI_PROVIDER_ROW_LINE_CLASS =
   "flex min-w-0 flex-wrap items-center gap-2";
 
-/** The providers group in both phases. */
+/** A stored provider's name over the modes it serves. */
+export const AI_PROVIDER_NAME_CLASS =
+  "flex min-w-36 flex-1 basis-36 flex-col gap-0.5";
+
+/** A stored provider's masked key and its actions, at the row's end. */
+export const AI_PROVIDER_KEY_CLASS =
+  "ms-auto flex max-w-full flex-wrap items-center justify-end gap-2";
+
+/** The providers section in both phases. */
 export const AIProviderRowsFrame = ({
   addAction,
   children,
   description,
 }: {
   /** The add provider button, or its face. */
-  addAction: ReactNode;
-  /** The provider rows. */
+  addAction?: ReactNode;
+  /** The provider rows, then what belongs to all of them. */
   children: ReactNode;
   /** Whether the organization needs a key, or the generic line. */
-  description: ReactNode;
+  description?: ReactNode;
 }) => (
-  <ListGroup>
-    <ListGroupHeader>
-      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5">
-        <ListGroupTitle>
-          <PendingText
-            barClassName="w-24"
-            id="organization.aiConfig.providersPanel"
-          />
-        </ListGroupTitle>
-        {addAction}
-        <ListGroupDescription className="col-start-1">
-          {description}
-        </ListGroupDescription>
-      </div>
-    </ListGroupHeader>
-    <List>{children}</List>
-  </ListGroup>
+  <SettingsSection
+    action={addAction}
+    description={description}
+    title={
+      <PendingText
+        barClassName="w-24"
+        id="organization.aiConfig.providersPanel"
+      />
+    }
+  >
+    {children}
+  </SettingsSection>
 );
 
 /** The providers group while the stored configuration is read. */
@@ -82,27 +77,33 @@ export const AIProviderRowsPending = () => (
     }
   >
     <li aria-hidden="true" className="flex">
-      <div className={cn(LIST_ITEM_ROW_CLASS, AI_PROVIDER_ROW_CLASS)}>
+      <div className={cn(LIST_ITEM_ROW_CLASS, "flex-col items-stretch")}>
         <div className={AI_PROVIDER_ROW_LINE_CLASS}>
-          <span className="w-36 text-sm font-medium">
-            <FaceLabelPending className="w-20" />
+          <span className={AI_PROVIDER_NAME_CLASS}>
+            <span className="text-sm font-medium">
+              <FaceLabelPending className="w-20" />
+            </span>
+            <span className="text-xs">
+              <FaceLabelPending className="w-40" />
+            </span>
           </span>
-          <div className="min-w-36 flex-1">
-            <span className="font-mono text-sm">
+          <span className={AI_PROVIDER_KEY_CLASS}>
+            <span className="font-mono text-xs">
               <FaceLabelPending className="w-28" />
             </span>
-          </div>
-          <ButtonFace size="sm" variant="ghost">
-            <PendingText
-              barClassName="w-16"
-              id="organization.aiConfig.replaceKey"
-            />
-          </ButtonFace>
-          <ButtonFace size="icon" variant="ghost">
-            <Trash2Icon />
-          </ButtonFace>
+            <ButtonFace size="sm" variant="ghost">
+              <PendingText
+                barClassName="w-16"
+                id="organization.aiConfig.replaceKey"
+              />
+            </ButtonFace>
+            <ButtonFace size="icon" variant="ghost">
+              <Trash2Icon />
+            </ButtonFace>
+          </span>
         </div>
       </div>
     </li>
+    <SettingsFoldPending label="common.advanced" />
   </AIProviderRowsFrame>
 );

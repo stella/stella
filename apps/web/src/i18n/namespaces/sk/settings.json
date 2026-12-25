@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} znakov",
       "description": "Tieto pokyny platia pre všetky konverzácie s AI vo vašej organizácii a majú prednosť pred osobnými preferenciami. Zmeny sa prejavia od ďalšej správy. Použite ich pre pravidlá dodržiavania predpisov, nakladania s údajmi a formátovania.",
+      "summary": "Platia pre všetky konverzácie s AI a majú prednosť pred osobnými preferenciami.",
       "title": "Pokyny organizácie",
       "tooLong": "Pokyny môžu obsahovať najviac {maxLength} znakov."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Aktívni členovia",
-      "ai": "Konfigurácia AI",
       "aiClientsAllMembers": "Všetci členovia",
       "aiClientsAllMembersHint": "Členovia, ktorým to povolíte v stĺpci AI asistenti v tabuľke vyššie, si pripojenia ponechajú, keď prístup obmedzíte.",
       "aiClientsAllowedMembers": "Len členovia, ktorým to povolíte",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "Obmedziť, kto môže pripájať AI asistentov?",
       "aiClientsPolicy": "Kto môže pripájať AI asistentov",
       "aiClientsPolicyDescription": "Vyberte, kto môže k údajom tejto organizácie pripojiť AI asistentov: Claude, ChatGPT, Claude Code, Codex, stella CLI a API kľúče. Vlastných aplikácií stella sa to netýka. Vlastníci a administrátori ich môžu pripojiť vždy.",
-      "aiDescription": "Nastavte, ako v tejto organizácii funguje AI.",
+      "aiPage": {
+        "addKey": "Pridať kľúč",
+        "behaviour": "Ako AI pracuje",
+        "runs": "Kde AI beží",
+        "saveIncomplete": "Niektoré zmeny sa neuložili.",
+        "services": "Ďalšie služby",
+        "sharedKey": "Používa sa zdieľaný kľúč"
+      },
       "anonymization": {
         "addPlaceholder": "Meno alebo slovo, ktoré sa má vždy anonymizovať",
         "deleteAction": "Odstrániť zo zoznamu",
@@ -858,10 +865,14 @@
         "warning": "Keď organizácii v Claude dôverujete, jej členovia sa do aplikácie stella dostanú bez kontroly SSO a dvojfaktorového overovania. Claude overuje iba to, že patria do vašej organizácie v Claude."
       },
       "billingDrafts": {
+        "consent": "Súhlas dáva aj každý používateľ sám.",
         "description": "Navrhujte opisy práce z vybranej aktivity a znalostných súborov kancelárie alebo klienta. Každý používateľ tiež udeľuje súhlas. Po pripojení pravidiel kancelárie sa návrhy kontrolujú podľa nich.",
+        "files": "Súbory s pravidlami",
+        "filesHint": "Pravidlá kancelárie, alebo jedného klienta.",
         "firm": "Pravidlá kancelárie",
         "ledes": "Elektronická fakturácia (LEDES)",
-        "title": "AI návrhy výkazov práce"
+        "title": "AI návrhy výkazov práce",
+        "toggle": "Pripravovať návrhy pomocou AI"
       },
       "citationStyle": {
         "description": "Štýl, v ktorom sa kopírujú citácie.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Toto nastavenie môže zmeniť iba správca organizácie.",
         "description": "Akcie AI bežia na pripojenom počítači člena, keď ich môže prevziať, prostredníctvom predplatného Codex alebo Claude Code, ktoré je v ňom prihlásené, inak v cloude aplikácie stella. Patria sem aj chaty, ktoré člen spúšťa na svojom počítači. Na počítači sa to, čo akcia potrebuje, posiela danému poskytovateľovi podľa podmienok predplatného člena, nie podľa podmienok aplikácie stella. Po vypnutí nepobeží na počítačoch členov žiadna akcia AI, ani chat.",
+        "summary": "Využíva vlastné predplatné Codex alebo Claude Code daného člena a jeho podmienky, inak cloud aplikácie stella.",
         "title": "Spúšťať akcie AI na počítačoch členov",
         "updated": "Nastavenie akcií AI bolo aktualizované"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "Zatiaľ tu nie sú žiadne skupiny.",
       "localRuns": {
         "description": "Najviac, čo smie chat urobiť bez pýtania: programovací agent, ktorý spúšťa chat v počítači člena, a kroky v prehliadači člena. Nižší limit platí od ďalšej správy každého člena; beh, ktorý už prebieha, si svoje oprávnenia ponechá.",
-        "title": "Oprávnenia chatu",
+        "title": "Čo smie chat bez pýtania",
         "updated": "Oprávnenia chatu boli aktualizované"
       },
       "logoInvalid": "Vyberte obrázok PNG, JPEG alebo WebP s veľkosťou do 5 MB.",
@@ -956,6 +968,7 @@
       "membersDescription": "Spravujte, kto má prístup k tejto organizácii a všetky čakajúce pozvánky",
       "memoryExtraction": {
         "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté vlákna chatov a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
+        "summary": "Z predchádzajúcich chatov navrhuje záznamy do pamäte, ktoré potvrdzuje človek. Účtuje sa na váš vlastný kľúč poskytovateľa.",
         "title": "Extrakcia pamäte"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Jurisdikcie",
       "practiceJurisdictionsDescription": "Vyberte jurisdikcie, ktoré sú pre vás relevantné.",
       "promptCaching": {
-        "description": "Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo vláknom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
-        "title": "Cachovanie promptov"
+        "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo vláknom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
+        "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",
+        "title": "Znovu používať nedávny kontext"
       },
       "renameDescription": "Členovia uvidia nový názov okamžite.",
       "renameTitle": "Premenovať organizáciu",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Jednotky využitia za toto obdobie",
       "verificationDecisionModel": {
         "description": "Pri overovaní dokumentu podľa faktov zo zoznamu zvolí záver ku každému tvrdeniu rozhodovací model. Fakty aj naďalej vyhľadá a ocituje generatívny model. Ak si rozhodovací model nie je dosť istý, platí záver generatívneho modelu.",
-        "title": "Závery pri overovaní dokumentov",
+        "section": "Overovanie dokumentov",
+        "summary": "Kde si nie je dosť istý, platí záver generatívneho modelu.",
+        "title": "Závery volí rozhodovací model",
         "unavailable": "Tejto organizácii nie je k dispozícii žiadny rozhodovací model.",
         "updated": "Nastavenie overovania bolo aktualizované"
       }

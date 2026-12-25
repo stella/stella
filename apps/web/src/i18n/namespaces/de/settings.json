@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} Zeichen",
       "description": "Diese Anweisungen gelten für alle KI-Unterhaltungen in Ihrer Organisation und haben Vorrang vor persönlichen Präferenzen. Änderungen gelten ab der nächsten Nachricht. Nutzen Sie sie für Compliance-Regeln, Datenverarbeitung und Formatierungsstandards.",
+      "summary": "Gelten für alle KI-Unterhaltungen und haben Vorrang vor persönlichen Präferenzen.",
       "title": "Organisationsanweisungen",
       "tooLong": "Die Anweisungen dürfen höchstens {maxLength} Zeichen enthalten."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Aktive Mitglieder",
-      "ai": "KI-Konfiguration",
       "aiClientsAllMembers": "Alle Mitglieder",
       "aiClientsAllMembersHint": "Mitglieder, denen Sie es in der Spalte KI-Assistenten der Tabelle oben erlauben, behalten ihre Verbindungen, wenn Sie den Zugriff beschränken.",
       "aiClientsAllowedMembers": "Nur Mitglieder, denen Sie es erlauben",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "Beschränken, wer KI-Assistenten verbinden darf?",
       "aiClientsPolicy": "Wer KI-Assistenten verbinden darf",
       "aiClientsPolicyDescription": "Legen Sie fest, wer KI-Assistenten mit den Daten dieser Organisation verbinden darf: Claude, ChatGPT, Claude Code, Codex, die stella CLI und API-Schlüssel. Die eigenen Apps von stella sind nicht betroffen. Eigentümer und Administratoren dürfen das immer.",
-      "aiDescription": "Legen Sie fest, wie KI in dieser Organisation arbeitet.",
+      "aiPage": {
+        "addKey": "Schlüssel hinzufügen",
+        "behaviour": "Wie die KI arbeitet",
+        "runs": "Wo die KI läuft",
+        "saveIncomplete": "Einige Änderungen wurden nicht gespeichert.",
+        "services": "Weitere Dienste",
+        "sharedKey": "Gemeinsamer Schlüssel in Verwendung"
+      },
       "anonymization": {
         "addPlaceholder": "Immer zu maskierender Begriff (z. B. Teamname)",
         "deleteAction": "Begriff löschen",
@@ -858,10 +865,14 @@
         "warning": "Wenn Sie einer Claude-Organisation vertrauen, gelangen ihre Mitglieder ohne die SSO- und Zwei-Faktor-Prüfung von stella in stella. Claude prüft nur, ob sie zu Ihrer Claude-Organisation gehören."
       },
       "billingDrafts": {
+        "consent": "Jede Person erteilt zusätzlich ihre Zustimmung.",
         "description": "Abrechnungstexte aus ausgewählten Aktivitäten und Wissensdateien der Kanzlei oder des Mandanten entwerfen. Jeder Nutzer erteilt zusätzlich seine Zustimmung. Entwürfe werden anhand der Richtlinien geprüft, sobald Kanzleirichtlinien hinzugefügt sind.",
+        "files": "Dateien mit Richtlinien",
+        "filesHint": "Die der Kanzlei oder die eines Mandanten.",
         "firm": "Kanzleirichtlinien",
         "ledes": "Elektronische Abrechnung (LEDES)",
-        "title": "KI-Abrechnungsentwürfe"
+        "title": "KI-Abrechnungsentwürfe",
+        "toggle": "Entwürfe mit KI erstellen"
       },
       "citationStyle": {
         "description": "Der Stil, in dem Zitate kopiert werden.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Nur eine Organisationsadministration kann diese Einstellung ändern.",
         "description": "KI-Aktionen laufen auf dem verbundenen Computer eines Mitglieds, wenn er sie übernehmen kann, über das dort angemeldete Abonnement von Codex oder Claude Code, sonst in der Cloud von stella. Dazu gehören auch Chats, die ein Mitglied auf seinem Computer ausführt. Auf dem Computer wird das, was die Aktion braucht, zu den Bedingungen des Abonnements des Mitglieds an diesen Anbieter gesendet, nicht zu denen von stella. Schalten Sie dies aus, damit keine KI-Aktion, auch kein Chat, auf den Computern der Mitglieder läuft.",
+        "summary": "Nutzt das eigene Codex- oder Claude-Code-Abonnement des Mitglieds zu dessen Bedingungen, sonst die Cloud von stella.",
         "title": "KI-Aktionen auf den Computern der Mitglieder ausführen",
         "updated": "Einstellung für KI-Aktionen aktualisiert"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
-        "title": "Chat-Berechtigungen",
+        "title": "Was der Chat ohne Nachfrage tun darf",
         "updated": "Chat-Berechtigungen aktualisiert"
       },
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
@@ -956,6 +968,7 @@
       "membersDescription": "Verwalten Sie, wer Zugriff auf diese Organisation hat, sowie ausstehende Einladungen",
       "memoryExtraction": {
         "description": "Wenn aktiviert, prüft stella zusammengefasste Chatverläufe im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
+        "summary": "Schlägt aus früheren Chats Erinnerungen vor, die eine Person bestätigt. Wird über Ihren eigenen Anbieterschlüssel abgerechnet.",
         "title": "Gedächtnis-Extraktion"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Jurisdiktionen",
       "practiceJurisdictionsDescription": "Wählen Sie die für Sie relevanten Jurisdiktionen aus.",
       "promptCaching": {
-        "description": "Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Thread ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
-        "title": "Prompt-Caching"
+        "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Thread ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
+        "summary": "Wiederholte Fragen zu einem Dokument kosten weniger und sind schneller beantwortet. Ihr KI-Anbieter behält den Kontext bis zu 5 Minuten.",
+        "title": "Kürzlichen Kontext wiederverwenden"
       },
       "renameDescription": "Mitglieder sehen den neuen Namen sofort.",
       "renameTitle": "Organisation umbenennen",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Nutzungseinheiten in diesem Zeitraum",
       "verificationDecisionModel": {
         "description": "Wird ein Dokument anhand der Fakten einer Liste geprüft, wählt das Entscheidungsmodell das Ergebnis für jede Aussage. Das generative Modell findet und zitiert weiterhin die Fakten. Ist das Entscheidungsmodell nicht sicher genug, gilt das Ergebnis des generativen Modells.",
-        "title": "Ergebnisse der Dokumentprüfung",
+        "section": "Dokumentprüfung",
+        "summary": "Ist es nicht sicher genug, gilt das Ergebnis des generativen Modells.",
+        "title": "Ergebnisse vom Entscheidungsmodell wählen lassen",
         "unavailable": "Für diese Organisation ist kein Entscheidungsmodell verfügbar.",
         "updated": "Prüfeinstellung aktualisiert"
       }

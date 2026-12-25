@@ -1037,13 +1037,10 @@
       "title": "Preklad zlyhal"
     },
     "settings": {
-      "apiKeyLabel": "API kľúč",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Uložený kľúč",
-      "description": "Nastavte API kľúč DeepL pre povolenie prekladu dokumentov. Podporované sú kľúče Free aj Pro.",
+      "description": "Prekladá dokumenty. Fungujú kľúče Free aj Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Preklad DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Uložené ako „{fileName}“",

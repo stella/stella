@@ -203,6 +203,12 @@ export const useAIConfigForm = ({
     ...Object.values(keySections),
     ...Object.values(toggleSections),
   ].filter((section) => section.isDirty);
+  // A refused save keeps its reason beside the setting until that is edited.
+  const saveRefused =
+    feedback.status === "error" ||
+    dirtyAuxiliarySections.some(
+      (section) => section.feedback.status === "error",
+    );
   const hasChangesToSave = isAIDirty || dirtyAuxiliarySections.length > 0;
   const blocker = useUnsavedWork({
     surface: "ai-provider-settings",
@@ -322,6 +328,7 @@ export const useAIConfigForm = ({
     blocker,
     saving: saveState === "saving",
     hasChangesToSave,
+    saveRefused,
     canClickSave: hasChangesToSave && canSaveSettings,
     saveSettings,
     feedback,

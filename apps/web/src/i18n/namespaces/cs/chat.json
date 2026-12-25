@@ -1395,10 +1395,9 @@
   "webSearch": {
     "settings": {
       "description": "Použijte vlastní API klíče pro webové vyhledávání, aby chat mohl vyhledávat na webu a číst stránky přes váš účet u poskytovatele. Bez nich chat používá sdílené klíče platformy, pokud jsou k dispozici. Čtení stránek funguje i bez klíče; přidáním klíče zvýšíte limity požadavků.",
-      "fetchTitle": "Klíč pro čtení stránek (Jina)",
+      "fetchDescription": "Čte pro chat webové stránky. Funguje i bez klíče; vlastní klíč zvyšuje limity.",
       "platformFallback": "Používá se sdílený klíč platformy. Přidejte vlastní klíč, chcete-li používat svůj účet a kvótu u poskytovatele.",
-      "searchTitle": "Klíč poskytovatele vyhledávání (Tavily)",
-      "title": "Klíče pro webové vyhledávání"
+      "searchDescription": "Vyhledává pro chat na webu."
     }
   }
 }

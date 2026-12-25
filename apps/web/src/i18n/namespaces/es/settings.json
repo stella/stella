@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caracteres",
       "description": "Estas instrucciones se aplican a todas las conversaciones con IA de tu organización y tienen prioridad sobre las preferencias personales. Los cambios se aplican a partir del siguiente mensaje. Úsalas para reglas de cumplimiento, tratamiento de datos y normas de formato.",
+      "summary": "Se aplican a todas las conversaciones con IA y tienen prioridad sobre las preferencias personales.",
       "title": "Instrucciones de la organización",
       "tooLong": "Las instrucciones deben tener como máximo {maxLength} caracteres."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Miembros activos",
-      "ai": "Configuración de IA",
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "¿Limitar quién puede conectar asistentes de IA?",
       "aiClientsPolicy": "Quién puede conectar asistentes de IA",
       "aiClientsPolicyDescription": "Elige quién puede conectar asistentes de IA a los datos de esta organización: Claude, ChatGPT, Claude Code, Codex, la CLI de stella y las claves de API. Las aplicaciones de stella no se ven afectadas. Los propietarios y administradores siempre pueden hacerlo.",
-      "aiDescription": "Elige cómo funciona la IA en esta organización.",
+      "aiPage": {
+        "addKey": "Añadir clave",
+        "behaviour": "Cómo funciona la IA",
+        "runs": "Dónde se ejecuta la IA",
+        "saveIncomplete": "Algunos cambios no se han guardado.",
+        "services": "Otros servicios",
+        "sharedKey": "Clave compartida en uso"
+      },
       "anonymization": {
         "addPlaceholder": "Término que siempre se enmascarará (p. ej. nombre del equipo)",
         "deleteAction": "Eliminar término",
@@ -858,10 +865,14 @@
         "warning": "Si confía en una organización de Claude, sus miembros acceden a stella sin las comprobaciones de SSO y de autenticación en dos pasos de stella. Claude solo comprueba que pertenecen a su organización de Claude."
       },
       "billingDrafts": {
+        "consent": "Cada persona también da su consentimiento.",
         "description": "Redacte descripciones a partir de las actividades seleccionadas y los archivos de conocimiento del despacho o del cliente. Cada usuario también da su consentimiento. Una vez adjuntas las directrices del despacho, los borradores se comprueban con ellas.",
+        "files": "Archivos de directrices",
+        "filesHint": "Las del despacho o las de un cliente.",
         "firm": "Directrices del despacho",
         "ledes": "Facturación electrónica (LEDES)",
-        "title": "Borradores de facturación con IA"
+        "title": "Borradores de facturación con IA",
+        "toggle": "Redactar borradores con IA"
       },
       "citationStyle": {
         "description": "El estilo en el que se copian las citas.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Solo un administrador de la organización puede cambiar esta configuración.",
         "description": "Las acciones de IA se ejecutan en el ordenador conectado de un miembro cuando puede asumirlas, mediante la suscripción de Codex o Claude Code iniciada en él, y en la nube de stella en caso contrario. Esto incluye los chats que un miembro ejecuta en su ordenador. En el ordenador, lo que la acción necesita se envía a ese proveedor según las condiciones de la suscripción del miembro, no las de stella. Desactívalo para que ninguna acción de IA, tampoco los chats, se ejecute en los ordenadores de los miembros.",
+        "summary": "Usa la suscripción propia del miembro a Codex o Claude Code, según sus condiciones; si no, la nube de stella.",
         "title": "Ejecutar acciones de IA en los ordenadores de los miembros",
         "updated": "Configuración de acciones de IA actualizada"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "localRuns": {
         "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
-        "title": "Permisos del chat",
+        "title": "Qué puede hacer el chat sin preguntar",
         "updated": "Permisos del chat actualizados"
       },
       "logoInvalid": "Elige una imagen PNG, JPEG o WebP de hasta 5 MB.",
@@ -956,6 +968,7 @@
       "membersDescription": "Gestiona quién tiene acceso a esta organización y las invitaciones pendientes",
       "memoryExtraction": {
         "description": "Cuando está activado, stella revisa en segundo plano los hilos de chat resumidos y propone memorias que una persona debe confirmar antes de que influyan en el asistente. Esto se ejecuta con la propia clave del proveedor de IA de su equipo, así que déjelo desactivado a menos que quiera que ese uso de IA en segundo plano se facture a su clave.",
+        "summary": "Propone memorias a partir de chats anteriores para que una persona las confirme. Se factura a tu propia clave del proveedor.",
         "title": "Extracción de memoria"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Jurisdicciones",
       "practiceJurisdictionsDescription": "Selecciona las jurisdicciones relevantes para ti.",
       "promptCaching": {
-        "description": "Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o hilo cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
-        "title": "Caché de prompts"
+        "description": "Esto se conoce como caché de prompts. Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o hilo cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
+        "summary": "Las preguntas repetidas sobre un mismo documento cuestan menos y terminan antes. Tu proveedor de IA conserva el contexto hasta 5 minutos.",
+        "title": "Reutilizar el contexto reciente"
       },
       "renameDescription": "Los miembros verán el nuevo nombre de inmediato.",
       "renameTitle": "Cambiar nombre de la organización",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Unidades de uso de este periodo",
       "verificationDecisionModel": {
         "description": "Al verificar un documento con los hechos de una lista, el modelo de decisión elige el resultado de cada afirmación. El modelo generativo sigue encontrando y citando los hechos. Si el modelo de decisión no está lo bastante seguro, se mantiene el resultado del modelo generativo.",
-        "title": "Resultados de la verificación de documentos",
+        "section": "Verificación de documentos",
+        "summary": "Si no está lo bastante seguro, se mantiene el resultado del modelo generativo.",
+        "title": "Usar el modelo de decisión para los resultados",
         "unavailable": "Esta organización no tiene ningún modelo de decisión disponible.",
         "updated": "Ajuste de verificación actualizado"
       }

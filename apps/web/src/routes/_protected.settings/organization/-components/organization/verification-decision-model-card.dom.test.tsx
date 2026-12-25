@@ -11,6 +11,7 @@ GlobalRegistrator.register({
 const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { VerificationDecisionModelControl } =
   await import("./verification-decision-model-card");
 
@@ -39,14 +40,16 @@ const mount = ({
   const changes: boolean[] = [];
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <VerificationDecisionModelControl
-        setting={{ enabled, available }}
-        canEdit={canEdit}
-        pending={pending}
-        onChange={(next) => {
-          changes.push(next);
-        }}
-      />
+      <PendingTextIntlScope formattingLocale="en">
+        <VerificationDecisionModelControl
+          setting={{ enabled, available }}
+          canEdit={canEdit}
+          pending={pending}
+          onChange={(next) => {
+            changes.push(next);
+          }}
+        />
+      </PendingTextIntlScope>
     </IntlProvider>,
   );
   const control = screen.getByRole("switch", { name: copy.title });

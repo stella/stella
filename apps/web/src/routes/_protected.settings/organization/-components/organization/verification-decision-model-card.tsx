@@ -1,9 +1,7 @@
-import { useId } from "react";
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { Label } from "@stll/ui/label";
+import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -15,7 +13,11 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { VerificationDecisionModelFrame } from "@/routes/_protected.settings/organization/-components/organization/verification-decision-model-card.pending";
+import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
+import {
+  VERIFICATION_DECISION_MODEL_ROW_ID,
+  VerificationDecisionModelFrame,
+} from "@/routes/_protected.settings/organization/-components/organization/verification-decision-model-card.pending";
 
 import { verificationDecisionModelSwitch } from "./verification-decision-model.logic";
 import type { VerificationDecisionModelDisabledBy } from "./verification-decision-model.logic";
@@ -103,13 +105,15 @@ export const VerificationDecisionModelControl = ({
   onChange,
 }: VerificationDecisionModelControlProps) => {
   const t = useTranslations();
-  const switchId = useId();
+  const ids = settingsRowIds(VERIFICATION_DECISION_MODEL_ROW_ID);
   const view = verificationDecisionModelSwitch({ setting, canEdit, pending });
   return (
     <VerificationDecisionModelFrame
       control={
         <Switch
-          id={switchId}
+          aria-describedby={ids.description}
+          aria-labelledby={ids.label}
+          id={ids.control}
           checked={view.checked}
           disabled={view.disabledBy !== null}
           disabledReason={
@@ -120,17 +124,20 @@ export const VerificationDecisionModelControl = ({
           onCheckedChange={onChange}
         />
       }
-      description={t(
-        "settings.organization.verificationDecisionModel.description",
-      )}
-      label={
-        <Label className="text-sm font-medium" htmlFor={switchId}>
-          {t("settings.organization.verificationDecisionModel.title")}
-        </Label>
+      details={
+        <SettingsDetails
+          details={[
+            {
+              text: t(
+                "settings.organization.verificationDecisionModel.description",
+              ),
+            },
+          ]}
+        />
       }
       notice={
         view.unavailable ? (
-          <p className="text-muted-foreground text-2xs text-pretty">
+          <p className="text-muted-foreground text-xs text-pretty">
             {t("settings.organization.verificationDecisionModel.unavailable")}
           </p>
         ) : undefined

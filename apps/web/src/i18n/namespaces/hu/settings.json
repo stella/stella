@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} karakter",
       "description": "Ezek az utasítások a szervezet minden AI-beszélgetésére vonatkoznak, és elsőbbséget élveznek a személyes beállításokkal szemben. A módosítások a következő üzenettől érvényesek. Használja őket a megfelelőségi szabályok, az adatkezelés és a formázási előírások meghatározására.",
+      "summary": "Minden AI-beszélgetésre érvényesek, és elsőbbséget élveznek a személyes beállításokkal szemben.",
       "title": "Szervezeti utasítások",
       "tooLong": "Az utasítások legfeljebb {maxLength} karaktert tartalmazhatnak."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Aktív tagok",
-      "ai": "AI-konfiguráció",
       "aiClientsAllMembers": "Minden tag",
       "aiClientsAllMembersHint": "Azok a tagok, akiknek a fenti táblázat AI-asszisztensek oszlopában engedélyt ad, a hozzáférés korlátozása után is megtartják a kapcsolataikat.",
       "aiClientsAllowedMembers": "Csak az Ön által engedélyezett tagok",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "Korlátozza, ki csatlakoztathat AI-asszisztenseket?",
       "aiClientsPolicy": "Ki csatlakoztathat AI-asszisztenseket",
       "aiClientsPolicyDescription": "Válassza ki, ki csatlakoztathat AI-asszisztenseket a szervezet adataihoz: Claude, ChatGPT, Claude Code, Codex, a stella CLI és API-kulcsok. A stella saját alkalmazásait ez nem érinti. A tulajdonosok és az adminisztrátorok mindig csatlakoztathatják őket.",
-      "aiDescription": "Adja meg, hogyan működjön az AI ebben a szervezetben.",
+      "aiPage": {
+        "addKey": "Kulcs hozzáadása",
+        "behaviour": "Hogyan működik az AI",
+        "runs": "Hol fut az AI",
+        "saveIncomplete": "Néhány módosítás nem lett mentve.",
+        "services": "További szolgáltatások",
+        "sharedKey": "Megosztott kulcs van használatban"
+      },
       "anonymization": {
         "addPlaceholder": "Mindig maszkolandó kifejezés (pl. csapat neve)",
         "deleteAction": "Kifejezés törlése",
@@ -858,10 +865,14 @@
         "warning": "Ha megbízik egy Claude-szervezetben, annak tagjai a stella alkalmazás SSO- és kétlépcsős hitelesítési ellenőrzése nélkül lépnek be a stella alkalmazásba. A Claude csak azt ellenőrzi, hogy a Claude-szervezetéhez tartoznak-e."
       },
       "billingDrafts": {
+        "consent": "Minden felhasználó külön is hozzájárulását adja.",
         "description": "Készítsen munkaleírásokat a kiválasztott tevékenységekből és az iroda vagy az ügyfél tudásfájljaiból. Minden felhasználó külön hozzájárulást ad. Az iroda irányelveinek csatolása után a vázlatokat ezek alapján ellenőrzi a rendszer.",
+        "files": "Irányelveket tartalmazó fájlok",
+        "filesHint": "Az iroda saját irányelvei vagy egy ügyféléi.",
         "firm": "Irodai irányelvek",
         "ledes": "Elektronikus számlázás (LEDES)",
-        "title": "AI számlázási vázlatok"
+        "title": "AI számlázási vázlatok",
+        "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {
         "description": "A hivatkozások másolásakor használt stílus.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Ezt a beállítást csak szervezeti rendszergazda módosíthatja.",
         "description": "Az AI-műveletek a tag csatlakoztatott számítógépén futnak, ha az át tudja venni őket, az ott bejelentkezett Codex- vagy Claude Code-előfizetéssel, egyébként a stella alkalmazás felhőjében. Ide tartoznak a tag által a saját számítógépén futtatott csevegések is. A számítógépen a művelethez szükséges adatok a tag előfizetésének feltételei szerint jutnak el az adott szolgáltatóhoz, nem a stella alkalmazás feltételei szerint. Kapcsolja ki, ha a tagok számítógépein egyetlen AI-művelet, csevegés sem futhat.",
+        "summary": "A tag saját Codex- vagy Claude Code-előfizetését használja annak feltételei szerint, egyébként a stella felhőjét.",
         "title": "AI-műveletek futtatása a tagok számítógépein",
         "updated": "Az AI-műveletek beállítása frissült"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
-        "title": "Csevegési engedélyek",
+        "title": "Mit tehet a csevegés kérdés nélkül",
         "updated": "Csevegési engedélyek frissítve"
       },
       "logoInvalid": "Válasszon legfeljebb 5 MB méretű PNG-, JPEG- vagy WebP-képet.",
@@ -956,6 +968,7 @@
       "membersDescription": "Kezelje, kik férhetnek hozzá ehhez a szervezethez, és a függőben lévő meghívókat",
       "memoryExtraction": {
         "description": "Ha be van kapcsolva, a stella a háttérben áttekinti az összefoglalt csevegéseket, és memóriabejegyzéseket javasol, amelyeket egy embernek meg kell erősítenie, mielőtt befolyásolnák az asszisztenst. Ez a csapata saját AI-szolgáltatói kulcsával fut, ezért hagyja kikapcsolva, hacsak nem szeretné, hogy ezt a háttérben zajló AI-használatot az Ön kulcsára számlázzák.",
+        "summary": "Korábbi csevegésekből javasol emlékeket, amelyeket egy személy hagy jóvá. A saját szolgáltatói kulcsára számlázva.",
         "title": "Memóriakinyerés"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Joghatóságok",
       "practiceJurisdictionsDescription": "Válassza ki az Önre vonatkozó joghatóságokat.",
       "promptCaching": {
-        "description": "Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy szálra vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
-        "title": "Prompt gyorsítótárazás"
+        "description": "Ennek szakmai neve prompt-gyorsítótárazás. Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy szálra vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
+        "summary": "Az egy dokumentumról ismételten feltett kérdések kevesebbe kerülnek és gyorsabbak. Az AI-szolgáltató legfeljebb 5 percig őrzi meg a kontextust.",
+        "title": "A közelmúltbeli kontextus újrafelhasználása"
       },
       "renameDescription": "A tagok azonnal látni fogják az új nevet.",
       "renameTitle": "Szervezet átnevezése",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Használati egységek ebben az időszakban",
       "verificationDecisionModel": {
         "description": "Amikor egy dokumentumot egy lista tényei alapján ellenőriz, a döntési modell választja ki az egyes állítások következtetését. A tényeket továbbra is a generatív modell keresi meg és idézi. Ha a döntési modell nem elég biztos, a generatív modell következtetése marad érvényben.",
-        "title": "Következtetések a dokumentumok ellenőrzésekor",
+        "section": "Dokumentumok ellenőrzése",
+        "summary": "Ahol nem elég biztos, a generatív modell eredménye marad érvényben.",
+        "title": "Az eredményt a döntési modell válassza ki",
         "unavailable": "Ennek a szervezetnek nincs elérhető döntési modellje.",
         "updated": "Az ellenőrzési beállítás frissült"
       }

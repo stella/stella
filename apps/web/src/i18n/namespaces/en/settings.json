@@ -306,6 +306,7 @@
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} characters",
       "description": "These instructions apply to every AI conversation in your organization and take priority over personal preferences. Changes apply from the next message. Use them for compliance rules, data handling, and formatting standards.",
+      "summary": "Apply to every AI conversation and take priority over personal preferences.",
       "title": "Organization instructions",
       "tooLong": "Instructions must be at most {maxLength} characters."
     },
@@ -658,7 +659,6 @@
     },
     "organization": {
       "activeMembers": "Active members",
-      "ai": "AI configuration",
       "aiClientsAllMembers": "All members",
       "aiClientsAllMembersHint": "Members you allow in the AI assistants column of the table above keep their connections when you limit access.",
       "aiClientsAllowedMembers": "Only members you allow",
@@ -670,7 +670,14 @@
       "aiClientsLimitTitle": "Limit who can connect AI assistants?",
       "aiClientsPolicy": "Who can connect AI assistants",
       "aiClientsPolicyDescription": "Choose who can connect AI assistants to this organization's data: Claude, ChatGPT, Claude Code, Codex, the stella CLI and API keys. stella's own apps are not affected. Owners and admins can always connect them.",
-      "aiDescription": "Choose how AI works in this organization.",
+      "aiPage": {
+        "addKey": "Add key",
+        "behaviour": "How AI works",
+        "runs": "Where AI runs",
+        "saveIncomplete": "Some changes were not saved.",
+        "services": "Other services",
+        "sharedKey": "Shared key in use"
+      },
       "anonymization": {
         "addPlaceholder": "Term to always mask (e.g. team name)",
         "deleteAction": "Delete term",
@@ -858,10 +865,14 @@
         "warning": "Trusting a Claude organization lets its members into stella without stella's SSO and two-factor checks. Claude checks only that they belong to your Claude organization."
       },
       "billingDrafts": {
+        "consent": "Each person also gives consent.",
         "description": "Draft billing narratives from selected activity and firm or client knowledge files. Each user also gives consent. Drafts are checked against the guidelines once firm guidelines are attached.",
+        "files": "Guideline files",
+        "filesHint": "The firm's own, or those of one client.",
         "firm": "Firm guidelines",
         "ledes": "Electronic billing (LEDES)",
-        "title": "AI billing drafts"
+        "title": "AI billing drafts",
+        "toggle": "Write drafts with AI"
       },
       "citationStyle": {
         "description": "The style citations are copied in.",
@@ -886,6 +897,7 @@
       "desktopAIActions": {
         "adminOnly": "Only an organization admin can change this setting.",
         "description": "AI actions run on a member's connected computer when it can take them, through the Codex or Claude Code subscription signed in there, and in stella's cloud otherwise. This includes chats a member runs on their computer. On the computer, what the action needs is sent to that provider under the member's subscription terms, not stella's. Turn this off to keep every AI action, chats included, off members' computers.",
+        "summary": "Uses the member's own Codex or Claude Code subscription, under its terms; otherwise stella's cloud.",
         "title": "Run AI actions on members' computers",
         "updated": "AI action setting updated"
       },
@@ -947,7 +959,7 @@
       "knowhowGroupsEmpty": "No groups yet.",
       "localRuns": {
         "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
-        "title": "Chat permissions",
+        "title": "What chat may do without asking",
         "updated": "Chat permissions updated"
       },
       "logoInvalid": "Choose a PNG, JPEG or WebP image up to 5 MB.",
@@ -956,6 +968,7 @@
       "membersDescription": "Manage who has access to this organization and any pending invitations",
       "memoryExtraction": {
         "description": "When on, stella reviews summarized chat threads in the background and proposes memories for a human to confirm before they influence the assistant. This runs on your organization's own AI provider key, so leave it off unless you want that background AI usage billed to your key.",
+        "summary": "Suggests memories from past chats for a person to confirm. Billed to your own provider key.",
         "title": "Memory extraction"
       },
       "notificationDetails": {
@@ -968,8 +981,9 @@
       "practiceJurisdictions": "Jurisdictions",
       "practiceJurisdictionsDescription": "Select the jurisdictions relevant to you.",
       "promptCaching": {
-        "description": "When on, stella adds cache markers so repeated AI requests over the same document or thread cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
-        "title": "Prompt caching"
+        "description": "This is known as prompt caching. When on, stella adds cache markers so repeated AI requests over the same document or thread cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
+        "summary": "Repeat questions about one document cost less and finish sooner. Your AI provider keeps the context for up to 5 minutes.",
+        "title": "Reuse recent context"
       },
       "renameDescription": "Members will see the new name immediately.",
       "renameTitle": "Rename organization",
@@ -1341,7 +1355,9 @@
       "usageUnitsThisPeriod": "Usage units this period",
       "verificationDecisionModel": {
         "description": "When a document is verified against a list's facts, the decision model chooses each claim's verdict. The generative model still finds and cites the facts. Where the decision model is not confident enough, the generative model's verdict stands.",
-        "title": "Verdicts in document verification",
+        "section": "Document verification",
+        "summary": "Where it is not confident enough, the generative model's verdict stands.",
+        "title": "Use the decision model for verdicts",
         "unavailable": "No decision model is available to this organization.",
         "updated": "Verification setting updated"
       }

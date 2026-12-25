@@ -1037,13 +1037,10 @@
       "title": "Échec de la traduction"
     },
     "settings": {
-      "apiKeyLabel": "Clé API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clé enregistrée",
-      "description": "Configurez une clé API DeepL pour activer la traduction de documents. Les clés Free et Pro sont toutes deux prises en charge.",
+      "description": "Traduit les documents. Les clés Free et Pro conviennent.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traduction DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Enregistré sous « {fileName} »",

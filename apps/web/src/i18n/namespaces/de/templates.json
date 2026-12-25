@@ -1037,13 +1037,10 @@
       "title": "Übersetzung fehlgeschlagen"
     },
     "settings": {
-      "apiKeyLabel": "API-Schlüssel",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Gespeicherter Schlüssel",
-      "description": "Konfigurieren Sie einen DeepL-API-Schlüssel, um die Dokumentübersetzung zu aktivieren. Free- und Pro-Schlüssel werden beide unterstützt.",
+      "description": "Übersetzt Dokumente. Free- und Pro-Schlüssel funktionieren beide.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-Übersetzung"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Gespeichert als „{fileName}“",

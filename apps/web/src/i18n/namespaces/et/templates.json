@@ -1037,13 +1037,10 @@
       "title": "Tõlkimine ebaõnnestus"
     },
     "settings": {
-      "apiKeyLabel": "API-võti",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Salvestatud võti",
-      "description": "Seadistage DeepL-i API-võti, et lubada dokumentide tõlkimine. Toetatud on nii Free- kui ka Pro-võtmed.",
+      "description": "Tõlgib dokumente. Sobivad nii Free- kui ka Pro-võtmed.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-i tõlge"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Salvestatud kui „{fileName}“",

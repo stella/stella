@@ -1037,13 +1037,10 @@
       "title": "Error de traducción"
     },
     "settings": {
-      "apiKeyLabel": "Clave de API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clave guardada",
-      "description": "Configura una clave de API de DeepL para habilitar la traducción de documentos. Se admiten claves Free y Pro.",
+      "description": "Traduce documentos. Sirven las claves Free y Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traducción de DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Guardado como «{fileName}»",

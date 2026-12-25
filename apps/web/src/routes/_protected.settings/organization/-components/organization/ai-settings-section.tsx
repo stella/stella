@@ -12,15 +12,21 @@ export type SectionFeedback =
  */
 export type SectionSaveOutcome = "saved" | "unchanged" | "failed";
 
+/** One key's draft: `editing` is its open, still empty field. */
 export type KeySettingsDraft =
   | { action: "untouched" }
+  | { action: "editing" }
   | { action: "set"; apiKey: string }
   | { action: "cleared" };
 
 export type KeySettingsSectionProps = {
   draft: KeySettingsDraft;
+  /** Opens the key's field. */
+  onEdit: () => void;
   onChange: (apiKey: string) => void;
   onRemove: () => void;
+  /** Drops the draft: the stored key stays as it is. */
+  onCancel: () => void;
   disabled: boolean;
   feedback: SectionFeedback;
 };

@@ -1037,13 +1037,10 @@
       "title": "Tłumaczenie nie powiodło się"
     },
     "settings": {
-      "apiKeyLabel": "Klucz API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Zapisany klucz",
-      "description": "Skonfiguruj klucz API DeepL, aby włączyć tłumaczenie dokumentów. Obsługiwane są klucze Free i Pro.",
+      "description": "Tłumaczy dokumenty. Działają klucze Free i Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Tłumaczenie DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Zapisano jako „{fileName}”",

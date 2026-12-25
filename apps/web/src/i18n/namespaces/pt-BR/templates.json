@@ -1037,13 +1037,10 @@
       "title": "Falha na tradução"
     },
     "settings": {
-      "apiKeyLabel": "Chave de API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Chave armazenada",
-      "description": "Configure uma chave de API do DeepL para habilitar a tradução de documentos. As chaves Free e Pro são compatíveis.",
+      "description": "Traduz documentos. As chaves Free e Pro funcionam.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Tradução DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Salvo como “{fileName}”",

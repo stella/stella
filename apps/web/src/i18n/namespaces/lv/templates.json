@@ -1037,13 +1037,10 @@
       "title": "Tulkošana neizdevās"
     },
     "settings": {
-      "apiKeyLabel": "API atslēga",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Saglabātā atslēga",
-      "description": "Konfigurējiet DeepL API atslēgu, lai iespējotu dokumentu tulkošanu. Tiek atbalstītas gan Free, gan Pro atslēgas.",
+      "description": "Tulko dokumentus. Der gan Free, gan Pro atslēgas.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL tulkošana"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Saglabāts kā „{fileName}”",

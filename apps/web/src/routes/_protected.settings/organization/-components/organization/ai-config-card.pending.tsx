@@ -1,17 +1,10 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
-import { SettingsSection } from "@stll/ui/settings";
-
 import { usePendingCache } from "@/components/pending-cache";
-import { PendingText } from "@/components/pending-text";
 import { cachedCallerFeatureEnabled } from "@/lib/organization/cached-permissions.logic";
-import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
+import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
+import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
-import {
-  DeepLKeyCardPending,
-  WebSearchKeysCardPending,
-} from "./ai-key-card.pending";
 import { AIProviderRowsPending } from "./ai-provider-rows.pending";
 import {
   AIToggleCardPending,
@@ -20,78 +13,69 @@ import {
   PROMPT_CACHING_CARD,
 } from "./ai-toggle-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
+import { OtherServicesSectionPending } from "./other-services-section.pending";
 import { VerificationDecisionModelCardPending } from "./verification-decision-model-card.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
- * heading with its save action, the providers, what follows from them (the
- * role models, the save's feedback, the verification model), the
- * organization's instructions, the on/off settings as rows of one section,
- * then the DeepL and web search keys, each set apart by a rule. The live
- * form fills the slots; the pending phase draws what every organization
- * manager sees, and leaves out what depends on the stored providers or on a
- * feature (the role models, the verification model, memory extraction),
- * which joins once read.
+ * providers, the other services' keys, the organization's instructions, how
+ * AI works, then document verification. Providers, keys and the rows of "How
+ * AI works" wait for the page's one save; the instructions have their own,
+ * and verification saves at once, so each of those is a section of its own.
+ * The live form fills the slots; the pending phase draws what every
+ * organization manager sees, and leaves out what depends on a feature, which
+ * joins once read.
  */
 
 type AIConfigFormLayoutProps = {
-  /** The heading's save button, or its face. */
-  saveAction: ReactNode;
-  /** The providers group (or the unreadable configuration's recovery). */
+  /** The providers (or the unreadable configuration's recovery). */
   providers: ReactNode;
-  /** What follows from the providers: role models, feedback, verification. */
-  details?: ReactNode;
+  services: ReactNode;
   instructions: ReactNode;
   promptCaching: ReactNode;
   documentProcessing: ReactNode;
   /** Shown where the organization has AI memory. */
   memoryExtraction?: ReactNode;
-  deepl: ReactNode;
-  webSearch: ReactNode;
-  /** What the form mounts beside its sections (the leave guard). */
+  /** The closed details of "How AI works", or their face. */
+  behaviourDetails: ReactNode;
+  /** Shown where the organization has document verification. */
+  verification?: ReactNode;
+  /** What the form mounts beside its sections (save bar, leave guard). */
   children?: ReactNode;
 };
 
 /** The AI provider settings in both phases. */
 export const AIConfigFormLayout = ({
+  behaviourDetails,
   children,
-  deepl,
-  details,
   documentProcessing,
   instructions,
   memoryExtraction,
   promptCaching,
   providers,
-  saveAction,
-  webSearch,
+  services,
+  verification,
 }: AIConfigFormLayoutProps) => (
-  <div className="flex flex-col gap-4">
-    <SettingsPageHeaderPending
-      action={saveAction}
-      description="settings.organization.aiDescription"
-      title="settings.organization.ai"
-    />
+  <>
     {providers}
-    {details}
+    {services}
     {instructions}
-    <SettingsSection>
+    <SettingsSectionPending title="settings.organization.aiPage.behaviour">
       {promptCaching}
       {documentProcessing}
       {memoryExtraction}
-    </SettingsSection>
-    <div className="my-8 border-t" />
-    {deepl}
-    <div className="my-8 border-t" />
-    {webSearch}
+      {behaviourDetails}
+    </SettingsSectionPending>
+    {verification}
     {children}
-  </div>
+  </>
 );
 
 /**
- * The AI provider settings while the configuration is read. A feature's card
- * (the verification verdicts, memory extraction) is drawn where the
+ * The AI provider settings while the configuration is read. A feature's rows
+ * (document verification, memory extraction) are drawn where the
  * organization settings the cache already holds admit it, as the loaded form
- * shows it; on a cold load, with nothing cached, it joins once read.
+ * shows it; on a cold load, with nothing cached, they join once read.
  */
 export const AIConfigCardPending = () => {
   const queryClient = usePendingCache();
@@ -99,12 +83,7 @@ export const AIConfigCardPending = () => {
     queryClient !== null && cachedCallerFeatureEnabled(queryClient, feature);
   return (
     <AIConfigFormLayout
-      deepl={<DeepLKeyCardPending />}
-      details={
-        admits("verification") ? (
-          <VerificationDecisionModelCardPending />
-        ) : undefined
-      }
+      behaviourDetails={<SettingsFoldPending />}
       documentProcessing={<AIToggleCardPending {...DOCUMENT_PROCESSING_CARD} />}
       instructions={<OrganizationInstructionsCardPending />}
       memoryExtraction={
@@ -114,12 +93,12 @@ export const AIConfigCardPending = () => {
       }
       promptCaching={<AIToggleCardPending {...PROMPT_CACHING_CARD} />}
       providers={<AIProviderRowsPending />}
-      saveAction={
-        <ButtonFace size="sm" variant="default">
-          <PendingText barClassName="w-20" id="common.saveChanges" />
-        </ButtonFace>
+      services={<OtherServicesSectionPending />}
+      verification={
+        admits("verification") ? (
+          <VerificationDecisionModelCardPending />
+        ) : undefined
       }
-      webSearch={<WebSearchKeysCardPending />}
     />
   );
 };
