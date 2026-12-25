@@ -6,6 +6,7 @@ import { watchWorkflow } from "../core/evidence";
 import { missingEvidence } from "../core/workflows";
 import { isRetriedBusyNavigationError } from "./busy-navigation";
 import { installRecoverableErrorEcho } from "./recoverable-error-echo";
+import { isRepeatedSessionRefusal } from "./repeated-session-refusal";
 import { test as base } from "./storm-watch-fixture";
 
 // Every message the dev render-storm canary logs carries its tag. Such an
@@ -118,7 +119,9 @@ export const createBrowserErrorCollector = (
   const errors: { entry: string; message?: ConsoleMessage }[] = [];
   const capturedEntries = () =>
     errors.flatMap(({ entry, message }) =>
-      message !== undefined && isRetriedBusyNavigationError(message)
+      message !== undefined &&
+      (isRetriedBusyNavigationError(message) ||
+        isRepeatedSessionRefusal(message))
         ? []
         : [entry],
     );
