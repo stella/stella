@@ -219,6 +219,7 @@ const ENDINGS: Record<string, (loads: () => void) => Promise<void>> = {
       onVisible: () => () => undefined,
       endPage: endSessionPage,
       reloadDocument: () => {
+        expect(document.documentElement.hidden).toBe(true);
         loads();
         left.resolve(undefined);
       },

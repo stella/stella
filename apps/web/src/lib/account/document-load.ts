@@ -58,7 +58,7 @@ const watchLeaving = ({ shown, onStay }: StartDocumentOptions) => {
       shown === undefined
         ? (leaving?.shown ?? href)
         : new URL(shown, href).href,
-    onStay: [...(leaving?.onStay ?? []), onStay],
+    onStay: leaving === null ? [onStay] : [...leaving.onStay, onStay],
     watch: new AbortController(),
   };
   leaving = next;
