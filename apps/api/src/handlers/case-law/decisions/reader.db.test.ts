@@ -143,9 +143,24 @@ const documentAst = ({ blockCount, citationCount }: ReaderAstOptions) =>
     }),
   }) satisfies DocumentAst;
 
+const OPEN_DESCRIPTOR = {
+  license: "public-domain",
+  attribution: null,
+  allowsRedistribution: true,
+  allowsDerivedAi: true,
+} as const;
+const REVOKED_DESCRIPTOR = {
+  license: "restricted",
+  attribution: null,
+  allowsRedistribution: false,
+  allowsDerivedAi: false,
+} as const;
+
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let caseLawDb: CaseLawPublicReadDb;
-let revokeSource: () => Promise<void>;
+let setSourceDescriptor: (
+  descriptor: typeof OPEN_DESCRIPTOR | typeof REVOKED_DESCRIPTOR,
+) => Promise<void>;
 let legislationDb: LegislationReadDb;
 let bumpProvisionGeneration: () => Promise<void>;
 
@@ -199,29 +214,17 @@ beforeAll(
         "GRANT EXECUTE ON FUNCTION case_law_provision_extraction_in_scope(varchar, varchar), case_law_provision_extraction_input_digest(text, date, text, text, boolean) TO stella_public_law_reader",
       ),
     );
-    revokeSource = async () => {
+    setSourceDescriptor = async (descriptor) => {
       await db
         .update(caseLawSources)
-        .set({
-          descriptor: {
-            license: "restricted",
-            attribution: null,
-            allowsRedistribution: false,
-            allowsDerivedAi: false,
-          },
-        })
+        .set({ descriptor })
         .where(eq(caseLawSources.id, sourceId));
     };
     await db.insert(caseLawSources).values([
       caseLawSourceRow({
         id: sourceId,
         adapterKey: ADAPTER_KEYS.CZ_NS,
-        descriptor: {
-          license: "public-domain",
-          attribution: null,
-          allowsRedistribution: true,
-          allowsDerivedAi: true,
-        },
+        descriptor: OPEN_DESCRIPTOR,
       }),
       caseLawSourceRow({
         id: withheldSourceId,
@@ -886,9 +889,13 @@ describe("public decision reader database boundary", () => {
 
   test("redistribution revocation is checked again on the next reader call", async () => {
     expect((await read(smallId, "blocks"))?.status).toBe("read");
-    await revokeSource();
-    for (const phase of ["blocks", "citations", "provisions"] as const) {
-      expect(await read(smallId, phase)).toBeNull();
+    await setSourceDescriptor(REVOKED_DESCRIPTOR);
+    try {
+      for (const phase of ["blocks", "citations", "provisions"] as const) {
+        expect(await read(smallId, phase)).toBeNull();
+      }
+    } finally {
+      await setSourceDescriptor(OPEN_DESCRIPTOR);
     }
   });
 });

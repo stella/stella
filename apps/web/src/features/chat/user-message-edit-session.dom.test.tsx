@@ -17,12 +17,21 @@ import {
 } from "@stll/api-contract";
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  chatCloudRunTarget,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import type {
+  ChatThreadAccess,
+  ChatThreadParticipantRole,
+} from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { OWN_THREAD_ACCESS } from "@/features/chat/chat-query-contract";
 import translations from "@/i18n/langs/en.json";
 
 // Editing a sent message, or the answers of a question's card, on the thread
@@ -62,12 +71,15 @@ const { getChatThreadKey, toChatThreadId } =
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { invalidateChatThread, nextChatThreadTick } =
   await import("@/features/chat/queries");
+const { chatThreadSharesOptions } =
+  await import("@/features/chat/thread-shares/thread-shares-options");
 const { CHAT_SEND_KEPT, CHAT_SEND_SENT, useChatEditor } =
   await import("@/components/chat-editor-provider");
 const { composerText } = await import("@/components/chat-editor-source");
 const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
+const { createRecordedState } = await import("@/testing/recorded-state");
 const { PASTED_TEXT_ATTACHMENTS_ATTR, readPastedTextAttachments } =
   await import("@/components/chat-pasted-text-extension");
 
@@ -89,6 +101,11 @@ afterAll(async () => {
 afterEach(() => {
   mock.restore();
   testing.cleanup();
+  // The composer's draft outlives the page, and a page that closes with an
+  // open edit adds to it; each test starts from none.
+  useChatDraftStore
+    .getState()
+    .clearDraft(getChatThreadKey(COMPOSER_THREAD_REF));
   routeRequest = undefined;
   __resetChatRequestStateForTests();
 });
@@ -224,11 +241,13 @@ const acceptedTurn = (runId: string): Response => {
  * With `answerAfter`, a send is answered only once it settles.
  */
 const createServer = ({
+  access = OWN_THREAD_ACCESS,
   answer,
   answerAfter,
   initial = STORED,
   storedAfterRefusal,
 }: {
+  access?: ChatThreadAccess | undefined;
   answer: SendAnswer;
   answerAfter?: Promise<unknown> | undefined;
   initial?: readonly StoredMessage[] | undefined;
@@ -286,7 +305,7 @@ const createServer = ({
         model: null,
         olderCursor: null,
         reasoningEffort: null,
-        access: { type: "owner" as const, sharing: "private" as const },
+        access,
         authorship: { type: "owner" as const },
         threadExists: true,
         threadRevision: `revision-${String(stored.length)}`,
@@ -590,7 +609,10 @@ describe("a new answer to a question that is not sent", () => {
         );
       });
       expect(told).toHaveBeenCalledTimes(1);
-      expect(field()).toHaveProperty("value", "Seller");
+      // The refusal is told before the card opens again.
+      await testing.waitFor(() => {
+        expect(field()).toHaveProperty("value", "Seller");
+      });
       expect(server.posted.length > 0).toBe(movesOn === "never");
 
       testing.fireEvent.click(
@@ -606,6 +628,156 @@ describe("a new answer to a question that is not sent", () => {
       expect(server.unexpected).toEqual([]);
     },
   );
+});
+
+describe("a new answer to a question, in the place the composer shows", () => {
+  const COMPUTER = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-5-codex",
+    approvals: "ask",
+    reasoningEffort: null,
+  } as const satisfies ChatRunTarget;
+  const answerSellerOn = async (
+    runTarget: ChatRunTarget,
+    {
+      access,
+      matterRole,
+    }: {
+      access?: ChatThreadAccess;
+      /** The role the owner's page read for the share with the matter. */
+      matterRole?: ChatThreadParticipantRole;
+    } = {},
+  ) => {
+    const told = spyOn(stellaToast, "add").mockReturnValue("notice");
+    // The question was asked and answered on stella's own models.
+    let shown: ChatRunTarget = chatCloudRunTarget("ask");
+    const server = createServer({
+      access,
+      answer: { type: "accepted" },
+      initial: [
+        { id: FIRST, role: "user", text: "Draft the NDA" },
+        {
+          answered: "Buyer",
+          id: SECOND,
+          role: "assistant",
+          text: "Here is the draft.",
+        },
+      ],
+    });
+    routeRequest = server.fetch;
+    const page = await openChatThreadDomPage({
+      getRunTarget: () => shown,
+      organizationId: ORGANIZATION_ID,
+      seedQueries: (queryClient) => {
+        if (matterRole === undefined) {
+          return;
+        }
+        queryClient.setQueryData(
+          chatThreadSharesOptions({
+            activeOrganizationId: ORGANIZATION_ID,
+            threadRef: {
+              scope: "global",
+              threadId: toChatThreadId(THREAD_ID),
+            },
+          }).queryKey,
+          {
+            participants: [],
+            matterShare: {
+              workspaceId: toSafeId<"workspace">("matter"),
+              role: matterRole,
+              invitedByUserId: "owner",
+              createdAt: "2026-07-08T10:00:00.000Z",
+            },
+          },
+        );
+      },
+      threadId: THREAD_ID,
+    });
+    const card = testing.within(page.view.container);
+    const copy = translations.chat.askUser;
+    testing.fireEvent.click(
+      await card.findByRole("button", { name: copy.edit }),
+    );
+    shown = runTarget;
+    const field = () => card.getByPlaceholderText(copy.placeholder);
+    testing.fireEvent.change(field(), { target: { value: "Seller" } });
+    testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));
+    return { card, field, page, server, told };
+  };
+
+  test.each([
+    {
+      chat: {},
+      reader: "the member",
+      title: translations.chat.localRun.refusalHarnessUnavailable,
+    },
+    {
+      chat: {
+        access: { type: "owner", sharing: "shared" },
+        matterRole: "view",
+      },
+      reader: "the owner of a chat shared to view",
+      title: translations.chat.localRun.refusalHarnessUnavailable,
+    },
+    {
+      chat: {
+        access: { type: "owner", sharing: "shared" },
+        matterRole: "cowork",
+      },
+      reader: "the owner of a co-worked chat",
+      title:
+        translations.errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking,
+    },
+    {
+      chat: {
+        access: {
+          type: "participant",
+          role: "cowork",
+          owner: { type: "member", id: "owner", name: "Alex Doe", image: null },
+          via: "member",
+        },
+      },
+      reader: "a co-worker",
+      title:
+        translations.errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking,
+    },
+  ] as const satisfies readonly {
+    chat: Parameters<typeof answerSellerOn>[1];
+    reader: string;
+    title: string;
+  }[])(
+    "a computer takes no turn that starts from an answer: nothing is posted and the words stay, for $reader",
+    async ({ chat, title }) => {
+      const { card, field, page, server, told } = await answerSellerOn(
+        COMPUTER,
+        chat,
+      );
+      await testing.waitFor(() => {
+        expect(told).toHaveBeenCalledWith(expect.objectContaining({ title }));
+      });
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(server.posted).toEqual([]);
+      expect(field()).toHaveProperty("value", "Seller");
+      expect(shownMessages(page).map(({ id }) => id)).toEqual([FIRST, SECOND]);
+      testing.fireEvent.click(
+        card.getByRole("button", { name: translations.common.cancel }),
+      );
+      await testing.waitFor(() => {
+        expect(card.getByText("Buyer")).toBeDefined();
+      });
+    },
+  );
+
+  test("stella runs it, at no higher level than the turn that asked", async () => {
+    const { server } = await answerSellerOn(chatCloudRunTarget("auto"));
+    await testing.waitFor(() => {
+      expect(server.posted).toHaveLength(1);
+    });
+    expect(server.posted[0]).toMatchObject({
+      forwardedProps: { runTarget: chatCloudRunTarget("ask") },
+    });
+  });
 });
 
 describe("a chat that moves on while the send gate is asked", () => {
@@ -711,7 +883,10 @@ describe("a chat that moves on while the send gate is asked", () => {
       });
       expect(server.posted).toEqual([]);
       expect(shownIds(page)).toEqual(movedOn);
-      expect(field()).toHaveProperty("value", "Seller");
+      // The refusal is told before the card opens again.
+      await testing.waitFor(() => {
+        expect(field()).toHaveProperty("value", "Seller");
+      });
       // Words left in an open card go into the composer with the page.
       testing.fireEvent.click(
         card.getByRole("button", { name: translations.common.cancel }),
@@ -729,25 +904,50 @@ describe("an edit whose message the server no longer holds", () => {
     (_, line) => `Clause ${String(line + 1)}`,
   ).join("\n");
 
-  let composerController: ChatEditorController | undefined;
-  const composer = () =>
-    composerController ?? panic("The thread's composer is not mounted");
-  const composerEditor = () =>
-    composer().editor ?? panic("The composer has no editor");
-  const composerParagraphs = () =>
-    composerEditor().state.doc.content.content.map((node) => node.textContent);
-  const composerPastedTexts = () =>
-    readPastedTextAttachments(
-      composerEditor().state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR],
-    ).map(({ text }) => text);
+  const recordComposer = () =>
+    createRecordedState<ChatEditorController>("The thread's composer");
+  let composer = recordComposer();
+  /** The composer once its editor is mounted. */
+  const mountedComposer = async () =>
+    await composer.read((controller) =>
+      controller.editor === null ? null : controller,
+    );
+  type HandedOver = {
+    paragraphs: readonly string[];
+    pastedTexts: readonly string[];
+  };
+  /** Runs `action`, and waits until the composer holds what it handed over. */
+  const expectHandedOver = async (
+    action: () => Promise<void>,
+    { paragraphs, pastedTexts }: HandedOver,
+  ) => {
+    await composer.after(action, ({ editor }) => {
+      const doc = editor?.state.doc;
+      expect(doc?.content.content.map((node) => node.textContent)).toEqual([
+        ...paragraphs,
+      ]);
+      expect(
+        readPastedTextAttachments(doc?.attrs[PASTED_TEXT_ATTACHMENTS_ATTR]).map(
+          ({ text }) => text,
+        ),
+      ).toEqual([...pastedTexts]);
+      return true;
+    });
+  };
 
   /** Opens the second question's edit, adds a word and a long paste that
    *  becomes a pasted-text chip, and sends it into a target_missing
-   *  refusal; `prepareComposer` runs on the mounted composer first. */
-  const sendOrphanedEdit = async (
-    prepareComposer: () => void,
-    initial: readonly StoredMessage[] = STORED,
-  ): Promise<unknown> => {
+   *  refusal; `prepareComposer` runs on the mounted composer first. Ends
+   *  once the composer holds `paragraphs` and the paste. */
+  const sendOrphanedEdit = async ({
+    prepareComposer = () => undefined,
+    initial = STORED,
+    paragraphs,
+  }: {
+    prepareComposer?: (controller: ChatEditorController) => void;
+    initial?: readonly StoredMessage[];
+    paragraphs: readonly string[];
+  }): Promise<unknown> => {
     const warning = spyOn(stellaToast, "warning").mockReturnValue("notice");
     const server = createServer({
       answer: {
@@ -758,53 +958,46 @@ describe("an edit whose message the server no longer holds", () => {
       initial,
       storedAfterRefusal: STORED_WITHOUT_SECOND,
     });
-    const page = await openPage(server, (controller) => {
-      composerController = controller;
-    });
-    await testing.waitFor(() => {
-      expect(
-        composerController !== undefined && composerController.editor !== null,
-      ).toBe(true);
-    });
-    prepareComposer();
-    await editSecondQuestion(page);
-    const field = editField(page) ?? panic("The edit form");
-    testing.fireEvent.paste(field, {
-      clipboardData: {
-        getData: (type: string) => (type === "text/plain" ? LONG_PASTE : ""),
-        items: [],
-        types: ["text/plain"],
+    const page = await openPage(server, composer.record);
+    prepareComposer(await mountedComposer());
+    await expectHandedOver(
+      async () => {
+        await editSecondQuestion(page);
+        const field = editField(page) ?? panic("The edit form");
+        testing.fireEvent.paste(field, {
+          clipboardData: {
+            getData: (type: string) =>
+              type === "text/plain" ? LONG_PASTE : "",
+            items: [],
+            types: ["text/plain"],
+          },
+        });
+        sendEdit(page);
+        await testing.waitFor(() => {
+          expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
+        });
+        await testing.waitFor(() => {
+          expect(warning).toHaveBeenCalledTimes(1);
+        });
       },
-    });
-    sendEdit(page);
-    await testing.waitFor(() => {
-      expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
-    });
-    await testing.waitFor(() => {
-      expect(warning).toHaveBeenCalledTimes(1);
-    });
+      { paragraphs, pastedTexts: [LONG_PASTE] },
+    );
     expect(editField(page) === null).toBe(true);
     const [notice] = warning.mock.calls[0] ?? panic("No notice");
     return notice;
   };
 
   afterEach(() => {
-    composerController = undefined;
-    // The composer's draft outlives the page; each test starts from none.
-    useChatDraftStore
-      .getState()
-      .clearDraft(getChatThreadKey(COMPOSER_THREAD_REF));
+    composer = recordComposer();
     mock.restore();
   });
 
   test("goes into the empty composer with its text and chips, and says why", async () => {
-    const notice = await sendOrphanedEdit(() => undefined);
+    const notice = await sendOrphanedEdit({
+      paragraphs: ["Second question again"],
+    });
 
     expect(notice).toBe(translations.chat.editMessageRefusedTargetMissing);
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual(["Second question again"]);
-    });
-    expect(composerPastedTexts()).toEqual([LONG_PASTE]);
   });
 
   test("names every kept document and image it could not bring back", async () => {
@@ -825,12 +1018,12 @@ describe("an edit whose message the server no longer holds", () => {
         mimeType: "image/png",
       },
     ];
-    const notice = await sendOrphanedEdit(
-      () => undefined,
-      STORED.map((message) =>
+    const notice = await sendOrphanedEdit({
+      initial: STORED.map((message) =>
         message.id === SECOND ? { ...message, files } : message,
       ),
-    );
+      paragraphs: ["Second question again"],
+    });
 
     const [before, after] =
       translations.chat.editMessageRefusedTargetMissingFiles.split("{files}");
@@ -840,25 +1033,17 @@ describe("an edit whose message the server no longer holds", () => {
     expect(text.endsWith(after ?? panic("Notice text"))).toBe(true);
     expect(text).toContain("nda.pdf");
     expect(text).toContain("scan.png");
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual(["Second question again"]);
-    });
-    expect(composerPastedTexts()).toEqual([LONG_PASTE]);
   });
 
   test("goes ahead of what the composer already holds, a paragraph between", async () => {
-    await sendOrphanedEdit(() => {
-      composer().setContent(composerText("Draft already here"));
+    const notice = await sendOrphanedEdit({
+      prepareComposer: (controller) => {
+        controller.setContent(composerText("Draft already here"));
+      },
+      paragraphs: ["Second question again", "", "Draft already here"],
     });
 
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual([
-        "Second question again",
-        "",
-        "Draft already here",
-      ]);
-    });
-    expect(composerPastedTexts()).toEqual([LONG_PASTE]);
+    expect(notice).toBe(translations.chat.editMessageRefusedTargetMissing);
   });
 
   describe("a late answer to a cancelled edit", () => {
@@ -933,57 +1118,50 @@ describe("an edit whose message the server no longer holds", () => {
         answerAfter: answered.promise,
         storedAfterRefusal: STORED_WITHOUT_SECOND,
       });
-      const page = await openPage(server, (controller) => {
-        composerController = controller;
-      });
+      const page = await openPage(server, composer.record);
       await cancelAndReopen(page, server);
-
-      answered.resolve(undefined);
 
       // The thread is reloaded from the server, without the message: the
       // open, newer edit goes into the composer. The cancelled one, whose
       // answer this is, hands nothing over.
-      await testing.waitFor(() => {
-        expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
-      });
-      await testing.waitFor(() => {
-        expect(composerParagraphs()).toEqual(["Second question again later"]);
-      });
+      await expectHandedOver(
+        async () => {
+          answered.resolve(undefined);
+          await testing.waitFor(() => {
+            expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
+          });
+        },
+        { paragraphs: ["Second question again later"], pastedTexts: [] },
+      );
       expect(warning).toHaveBeenCalledTimes(1);
       expect(warning).toHaveBeenCalledWith(
         translations.chat.editMessageRefusedTargetMissing,
       );
-      expect(composerPastedTexts()).toEqual([]);
     });
   });
 
   test("an open edit whose message a live reload removes goes into the composer", async () => {
     const warning = spyOn(stellaToast, "warning").mockReturnValue("notice");
     const server = createServer({ answer: { type: "accepted" } });
-    const page = await openPage(server, (controller) => {
-      composerController = controller;
-    });
-    await testing.waitFor(() => {
-      expect(
-        composerController !== undefined && composerController.editor !== null,
-      ).toBe(true);
-    });
+    const page = await openPage(server, composer.record);
+    await mountedComposer();
     // An unsent draft is open on the second question.
     await editSecondQuestion(page);
 
     // Another tab's edit of the first question dropped the second turn.
-    server.replaceStored(STORED_WITHOUT_SECOND);
-    await invalidateChatThread({
-      queryClient: page.queryClient,
-      threadRef: COMPOSER_THREAD_REF,
-    });
-
-    await testing.waitFor(() => {
-      expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
-    });
-    await testing.waitFor(() => {
-      expect(composerParagraphs()).toEqual(["Second question again"]);
-    });
+    await expectHandedOver(
+      async () => {
+        server.replaceStored(STORED_WITHOUT_SECOND);
+        await invalidateChatThread({
+          queryClient: page.queryClient,
+          threadRef: COMPOSER_THREAD_REF,
+        });
+        await testing.waitFor(() => {
+          expect(shownMessages(page)).toEqual([...STORED_WITHOUT_SECOND]);
+        });
+      },
+      { paragraphs: ["Second question again"], pastedTexts: [] },
+    );
     expect(warning).toHaveBeenCalledTimes(1);
     expect(warning).toHaveBeenCalledWith(
       translations.chat.editMessageRefusedTargetMissing,

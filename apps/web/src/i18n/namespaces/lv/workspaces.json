@@ -987,7 +987,6 @@
     "importOrganizer": {
       "action": "Sakārtot failus",
       "actionSelected": "Sakārtot atlasītos ({count, number})",
-      "aiUnavailable": "Neizdevās ģenerēt AI ieteikumus. Pārbaudiet AI konfigurāciju un mēģiniet vēlreiz.",
       "apply": "Lietot izmaiņas",
       "applying": "Failu sakārtošana…",
       "collapseFolder": "Sakļaut mapi",
@@ -1109,6 +1108,7 @@
       "addingMember": "Dalībnieks tiek pievienots…",
       "alreadyOnMatter": "Jau ir šajā lietā",
       "noMembersFound": "Dalībnieki nav atrasti",
+      "noOneLeftToAdd": "Jūsu organizācijā nav neviena cita, ko pievienot.",
       "removeMemberConfirm": "Vai noņemt šo dalībnieku no lietas?",
       "selectMemberToAdd": "Atlasiet pievienojamo dalībnieku."
     },

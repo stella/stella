@@ -412,6 +412,7 @@ const ImportSkillDialogBody = ({
               className="min-h-11 w-full sm:min-h-0 sm:w-auto"
               disabled={url.trim().length === 0 || busy}
               disabledReason={busy ? t("common.loading") : t("common.enterUrl")}
+              enterSends={url.trim().length > 0}
               onClick={() => discover.mutate()}
               type="button"
               variant="outline"

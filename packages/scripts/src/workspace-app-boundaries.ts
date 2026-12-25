@@ -341,6 +341,50 @@ const readTsconfig = async (
   return { aliases, diagnostics: [], includes };
 };
 
+const DECLARES_BRAND = /\bunique symbol\b/u;
+
+/** The specifiers of a package's TypeScript entries, its root included. */
+const sourceEntries = ({ name, path: packagePath }: Workspace): string[] => {
+  const packageJson = readJson(path.join(packagePath, "package.json"));
+  const exported = isRecord(packageJson) ? packageJson["exports"] : undefined;
+  return isRecord(exported)
+    ? Object.entries(exported).flatMap(([entry, target]) =>
+        /\.[cm]?tsx?"/u.test(JSON.stringify(target))
+          ? [`${name}${entry.slice(1)}`]
+          : [],
+      )
+    : [];
+};
+
+const declaresBrand = ({ path: packagePath }: Workspace): boolean =>
+  findFiles(path.join(packagePath, "src")).some(
+    (file) =>
+      /\.[cm]?tsx?$/u.test(file) &&
+      DECLARES_BRAND.test(readFileSync(file, "utf-8")),
+  );
+
+/**
+ * The entries of a branded package that a configuration leaves to
+ * `node_modules` while it maps another entry to the package's source. Symlinks
+ * are preserved, so the compiler reads the two as different files, and a
+ * `unique symbol` declared in both is two brands that do not match.
+ */
+const halfMappedEntries = (
+  aliases: readonly PathAlias[],
+  packages: readonly Workspace[],
+): string[] =>
+  packages.flatMap((workspace) => {
+    const entries = sourceEntries(workspace);
+    const unmapped = entries.filter((entry) =>
+      aliases.every(({ pattern }) => wildcardMatch(pattern, entry) === null),
+    );
+    return unmapped.length > 0 &&
+      unmapped.length < entries.length &&
+      declaresBrand(workspace)
+      ? unmapped
+      : [];
+  });
+
 const edgeKey = (edge: AppBoundaryEdge) =>
   `${edge.kind}\u0000${edge.source}\u0000${edge.specifier}\u0000${edge.target}`;
 
@@ -640,6 +684,9 @@ const collectAppBoundaryResult = async (
     const apps = workspaces.filter(({ directory }) =>
       directory.startsWith("apps/"),
     );
+    const packages = workspaces.filter(({ directory }) =>
+      directory.startsWith("packages/"),
+    );
     const repositoryFiles = listRepositoryFiles(rootDir, probe);
     const edges: AppBoundaryEdge[] = [];
     const issues: AppBoundaryIssue[] = [];
@@ -679,6 +726,12 @@ const collectAppBoundaryResult = async (
           });
         }
         pushEach(aliases, config.aliases);
+        for (const entry of halfMappedEntries(config.aliases, packages)) {
+          issues.push({
+            message: `TypeScript paths map part of a package that declares a brand; map ${entry} to its source too`,
+            path: source,
+          });
+        }
 
         for (const { pattern, targets } of config.aliases) {
           for (const targetPath of targets) {
