@@ -71,9 +71,9 @@ type RestoreTarget = {
 };
 
 /**
- * Locks what a restore changes, in the order every version writer keeps: the
- * matter, so nobody joins a room or uploads while the version under it
- * changes, then the document's rooms, then the document.
+ * Locks what a restore changes, in the order of an uploaded version: the
+ * matter's key, which keeps anyone from joining or publishing a room, then
+ * the document's rooms, then the document.
  */
 const lockRestoreTarget = async (
   tx: Transaction,
@@ -83,7 +83,7 @@ const lockRestoreTarget = async (
     tx,
     aggregate: "workspace",
     id: { id: workspaceId, organizationId },
-    mode: "update",
+    mode: "key share",
     select: (lockTx) =>
       lockTx
         .select({

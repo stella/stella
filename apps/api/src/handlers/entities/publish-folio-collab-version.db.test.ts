@@ -41,6 +41,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import * as roomOwner from "@/api/lib/folio-collab-rooms";
 import * as extractionOwner from "@/api/lib/search/process-extraction";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -476,6 +477,30 @@ describe("restoring an older version of a document edited together", () => {
       ).toMatchObject({ versionNumber: 3 });
     },
   );
+
+  test("a second restore that read the room before the first moved it goes through", async () => {
+    const room = await openRoom();
+    await publish(room, Bun.randomUUIDv7());
+    const read = roomOwner.readSavedFolioCollabRooms;
+    let first: unknown;
+    const reading = spyOn(
+      roomOwner,
+      "readSavedFolioCollabRooms",
+    ).mockImplementation(async (options) => {
+      const saved = await read(options);
+      reading.mockImplementation(read);
+      first = await restore(room, room.versionId);
+      return saved;
+    });
+
+    const second = await restore(room, room.versionId);
+
+    expect(first).toMatchObject({ versionNumber: 3 });
+    expect(second).toMatchObject({ versionNumber: 4 });
+    expect((await readRoom(room)).baseVersionId).toBe(
+      (await readDocument(room)).current,
+    );
+  });
 
   test("a save that changes nothing in the file lets the version be restored", async () => {
     const room = await openRoom();

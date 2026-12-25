@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import type { FolioCollabSnapshotLoadResponse } from "@stll/api-contract/folio-collab";
@@ -1063,9 +1063,12 @@ const selectDocumentRooms = async (
       propertyId: folioCollabRooms.propertyId,
       generation: folioCollabRooms.generation,
       baseVersionId: folioCollabRooms.baseVersionId,
+      fileName: folioCollabRooms.fileName,
       docxCheckpointFileId: folioCollabRooms.docxCheckpointFileId,
+      docxCheckpointUpdatedAt: folioCollabRooms.docxCheckpointUpdatedAt,
       yjsSnapshotFileId: folioCollabRooms.yjsSnapshotFileId,
       yjsSnapshotRevision: folioCollabRooms.yjsSnapshotRevision,
+      yjsSnapshotUpdatedAt: folioCollabRooms.yjsSnapshotUpdatedAt,
       native: sql<boolean>`${folioCollabRooms.authorityTerm} > 0`,
       // Someone who has only joined claimed the room and stored nothing yet.
       active: sql<boolean>`COALESCE(GREATEST(${folioCollabRooms.lastActivityAt}, ${folioCollabRooms.seedClaimedAt}) > now() - (${FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS} * interval '1 millisecond'), false)`,
@@ -1077,6 +1080,7 @@ const selectDocumentRooms = async (
         eq(folioCollabRooms.entityId, entityId),
       ),
     )
+    .orderBy(asc(folioCollabRooms.propertyId))
     .limit(LIMITS.propertiesCount);
 
 type DocumentRoom = Awaited<ReturnType<typeof selectDocumentRooms>>[number];
@@ -1117,8 +1121,9 @@ export const readSavedFolioCollabRooms = async ({
 
 /**
  * The document's rooms, locked so that none stores or publishes until the
- * caller's transaction ends. The caller holds the matter's row, which keeps
- * new editors out, and locks the document only after this.
+ * caller's transaction ends. The caller holds the matter's key, which keeps
+ * new editors out, and locks the document only after this. The edit locks
+ * come first, in the order a version's withdrawal takes them.
  */
 export const lockDocumentFolioCollabRooms = async (
   tx: Transaction,
@@ -1127,6 +1132,10 @@ export const lockDocumentFolioCollabRooms = async (
   const rooms = await selectDocumentRooms(tx, scope);
   if (rooms.length === 0) {
     return [];
+  }
+  for (const { propertyId } of rooms) {
+    // db-await-in-loop: ordered advisory-lock acquisition; a single statement guarantees no evaluation order
+    await lockDocxEditTarget({ ...scope, propertyId, tx });
   }
   await withAggregateFolioCollabRoomBatch({
     tx,
@@ -1167,6 +1176,11 @@ export const decideFolioCollabRoomsOnReplace = ({
     }
     // A native record log stays bound to its source version.
     if (room.native) {
+      continue;
+    }
+    // Nothing stored beyond the version the room was seeded from.
+    if (room.yjsSnapshotUpdatedAt === null) {
+      move.push(room);
       continue;
     }
     const unchanged = saved.find(
