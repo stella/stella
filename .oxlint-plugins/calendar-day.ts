@@ -31,7 +31,17 @@
 // It has no budget; its first week is the dated rollout of the same name in
 // scripts/guard-rollouts.
 //
-// Existing sites of the other two are budgeted per file, enclosing function and
+// `no-local-day-format`: a stored calendar day has no time zone, so formatting
+// it in the reader's zone names the day before to everyone west of UTC. In a
+// `<format>.dateTime(<value>, <options>)` call the value is such a day when it
+// is `plainDateEpoch(…)`, `new Date(`…T00:00:00Z`)`, or `new Date(<x>.<name>)`
+// with a name that ends in `Date` or `On` or is `dueAt`. Its options must then
+// set `timeZone`: the `UTC_*_FORMAT` constants of
+// `apps/web/src/lib/relative-time.ts` do. Options that this file does not show
+// are read by name only when they come from that module. Its first week is the
+// dated rollout of the same name.
+//
+// Existing sites of the first two are budgeted per file, enclosing function and
 // spelling in scripts/calendar-day-ledger.json (no line numbers, a reason per
 // row). A budget can only shrink: a hit beyond it fails, and so does a budget
 // the code no longer reaches, until the row is lowered or removed. Regenerate
@@ -45,6 +55,8 @@ import { createBudgetLedger, staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   filenameForContext,
+  getImportedName,
+  getPropertyName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
@@ -59,6 +71,7 @@ import {
 const USER_DAY_RULE = "no-utc-user-day";
 const SCHEDULER_RULE = "no-wall-clock-scheduler-decision";
 const VIEWER_DAY_RULE = "no-viewer-day-comparison";
+const LOCAL_DAY_FORMAT_RULE = "no-local-day-format";
 const LEDGER_PATH = "scripts/calendar-day-ledger.json";
 
 const { tracker: budgetTracker, staleMessage: STALE_MESSAGE } =
@@ -333,6 +346,88 @@ const isPlainDateCompare = (node: unknown): boolean => {
   );
 };
 
+const DATE_FORMAT_MODULE = "@/lib/relative-time";
+const PINNED_FORMAT_PREFIX = "UTC_";
+const DAY_FIELD_NAME = /(?:Date|On)$|^dueAt$/u;
+const UTC_MIDNIGHT = /T00:00(?::00(?:\.0+)?)?Z$/u;
+
+/** The spelling of a stored calendar day passed to a formatter, or null. */
+const storedDayValue = (value: unknown): string | null => {
+  const node = unwrapExpression(value);
+  const callee = unwrapExpression(node?.callee);
+  const args = Array.isArray(node?.arguments) ? node.arguments : [];
+  if (
+    node?.type === "CallExpression" &&
+    isIdentifier(callee, "plainDateEpoch")
+  ) {
+    return "plainDateEpoch(…)";
+  }
+  if (node?.type !== "NewExpression" || !isIdentifier(callee, "Date")) {
+    return null;
+  }
+  const source = unwrapExpression(args.at(0));
+  if (source?.type === "TemplateLiteral" && Array.isArray(source.quasis)) {
+    const last: unknown = source.quasis.at(-1);
+    const text =
+      isAstNode(last) &&
+      typeof last.value === "object" &&
+      last.value !== null &&
+      "raw" in last.value
+        ? last.value.raw
+        : null;
+    return typeof text === "string" && UTC_MIDNIGHT.test(text)
+      ? "new Date(`…T00:00:00Z`)"
+      : null;
+  }
+  const name =
+    source?.type === "MemberExpression" ? memberPropertyName(source) : null;
+  return name !== null && DAY_FIELD_NAME.test(name)
+    ? `new Date(….${name})`
+    : null;
+};
+
+/** Whether the options are seen to leave the time zone to the reader's. */
+const leavesZoneOpen = (context: Context, value: unknown): boolean => {
+  if (value === undefined) {
+    return true;
+  }
+  const node = unwrapExpression(value);
+  if (node === null) {
+    return false;
+  }
+  if (isIdentifierReference(node)) {
+    const variable = resolveVariable(context, node);
+    if (variable === null) {
+      return false;
+    }
+    const imported = variable.defs.find(({ type }) => type === "ImportBinding");
+    if (imported !== undefined) {
+      const name = getImportedName(imported.node);
+      return (
+        name !== null &&
+        !name.startsWith(PINNED_FORMAT_PREFIX) &&
+        isAstNode(imported.parent) &&
+        imported.parent.type === "ImportDeclaration" &&
+        staticStringValue(imported.parent.source) === DATE_FORMAT_MODULE
+      );
+    }
+    const initializer = stableInitializer(variable);
+    return initializer !== null && leavesZoneOpen(context, initializer);
+  }
+  if (node.type !== "ObjectExpression" || !Array.isArray(node.properties)) {
+    return false;
+  }
+  return node.properties.every((property: unknown) => {
+    if (!isAstNode(property)) {
+      return false;
+    }
+    return property.type === "SpreadElement"
+      ? leavesZoneOpen(context, property.argument)
+      : property.computed !== true &&
+          getPropertyName(property.key) !== "timeZone";
+  });
+};
+
 export default {
   meta: { name: "calendar-day" },
   rules: {
@@ -409,6 +504,39 @@ export default {
             if (isPlainDateCompare(node)) {
               check(node, node.arguments);
             }
+          },
+        };
+      },
+    },
+    [LOCAL_DAY_FORMAT_RULE]: {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: {
+          localDay:
+            "`{{pattern}}` is a calendar day without a time zone: format it with a `UTC_*_FORMAT` of @/lib/relative-time, or it reads as the day before west of UTC.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            const call = memberCall(node);
+            if (call?.method !== "dateTime") {
+              return;
+            }
+            const pattern = storedDayValue(call.args.at(0));
+            if (
+              pattern === null ||
+              !leavesZoneOpen(context, call.args.at(1)) ||
+              !guardEnforcesLine({
+                file: repoRelativeFilename(context),
+                guard: LOCAL_DAY_FORMAT_RULE,
+                line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+              })
+            ) {
+              return;
+            }
+            context.report({ node, messageId: "localDay", data: { pattern } });
           },
         };
       },

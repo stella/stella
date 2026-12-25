@@ -82,6 +82,53 @@ describe.serial("calendar-day/no-viewer-day-comparison", () => {
   });
 });
 
+describe.serial("calendar-day/no-local-day-format", () => {
+  const RULE = "no-local-day-format";
+  const declarations = [
+    'import { MEDIUM_DATE_FORMAT, UTC_MEDIUM_DATE_FORMAT } from "@/lib/relative-time";',
+    'import { MEDIUM_DATE } from "./dates";',
+    "declare const format: { dateTime: (...args: unknown[]) => string };",
+    "declare const plainDateEpoch: (date: string) => number;",
+    "declare const row: { dueAt: string; dueDate: string; paidOn: string; sentAt: string };",
+    'const LONG = { dateStyle: "long" } as const;',
+  ];
+
+  test("rejects a stored day formatted in the reader's zone", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          ...declarations,
+          "format.dateTime(new Date(row.dueAt), LONG);",
+          'format.dateTime(new Date(row.dueDate), { dateStyle: "long" });',
+          "format.dateTime(new Date(row.paidOn));",
+          "format.dateTime(plainDateEpoch(row.dueDate), { ...LONG });",
+          `format.dateTime(new Date(\`\${row.dueDate}T00:00:00Z\`), LONG);`,
+          "format.dateTime(new Date(row.dueDate), MEDIUM_DATE_FORMAT);",
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([7, 8, 9, 10, 11, 12]);
+  });
+
+  test("permits a day in a named zone, an instant and options it cannot read", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          ...declarations,
+          "format.dateTime(new Date(row.dueAt), UTC_MEDIUM_DATE_FORMAT);",
+          'format.dateTime(new Date(row.dueDate), { ...LONG, timeZone: "UTC" });',
+          "format.dateTime(plainDateEpoch(row.dueDate), MEDIUM_DATE);",
+          "format.dateTime(new Date(row.sentAt), LONG);",
+          `format.dateTime(new Date(\`\${row.dueDate}T09:00:00Z\`), LONG);`,
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe.serial("calendar-day/no-wall-clock-scheduler-decision", () => {
   const RULE = "no-wall-clock-scheduler-decision";
 
