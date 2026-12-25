@@ -275,6 +275,37 @@ test("every parameterized route and child-bearing layout has a not-found policy"
   ).not.toThrow();
 });
 
+test("the census holds a framed layout to the not-found page without a landmark", () => {
+  const census =
+    (scope: string, notFound = "") =>
+    () =>
+      assertRouteNotFoundCensus({
+        routes: [
+          {
+            file: "matters.tsx",
+            path: "/matters",
+            source: `staticData: { appFrame: APP_FRAME_SCOPE.${scope} },${notFound}`,
+            hasChildren: true,
+          },
+        ],
+        resourcePaths: new Set(),
+        exemptions: [],
+        layoutExemptions: [],
+        routerSource: "defaultNotFoundComponent: DefaultNotFoundComponent",
+      });
+  for (const scope of ["member", "knowledge"]) {
+    expect(census(scope)).toThrow(/must declare PageNotFound/u);
+    expect(
+      census(scope, "notFoundComponent: DefaultNotFoundComponent,"),
+    ).toThrow(/must declare PageNotFound/u);
+    expect(census(scope, "notFoundComponent: PageNotFound,")).not.toThrow();
+  }
+  expect(census("none")).not.toThrow();
+  expect(census("none", "notFoundComponent: PageNotFound,")).toThrow(
+    /must inherit/u,
+  );
+});
+
 test("the census rejects an unguarded resource route and a layout override", () => {
   const unguardedResource = [
     {

@@ -26,6 +26,10 @@ type AssertRouteNotFoundCensusOptions = {
   routerSource: string;
 };
 
+/** A layout below one of these scopes renders inside the app frame's `<main>`. */
+const FRAMED_LAYOUT = /\bappFrame:\s*APP_FRAME_SCOPE\.(?:member|knowledge)\b/u;
+const FRAMED_NOT_FOUND = "notFoundComponent: PageNotFound,";
+
 /** Enforces the route-level half of the shared not-found contract. */
 export const assertRouteNotFoundCensus = ({
   routes,
@@ -65,7 +69,12 @@ export const assertRouteNotFoundCensus = ({
   }
 
   for (const route of routes) {
+    const framed = route.hasChildren && FRAMED_LAYOUT.test(route.source);
+    if (framed && !route.source.includes(FRAMED_NOT_FOUND)) {
+      panic(`${route.file} opens the app frame and must declare PageNotFound`);
+    }
     if (
+      !framed &&
       route.hasChildren &&
       route.source.includes("notFoundComponent:") &&
       !exemptLayouts.has(route.path)
