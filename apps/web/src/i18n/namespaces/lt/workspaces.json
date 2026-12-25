@@ -252,6 +252,7 @@
     "showVersionList": "Rodyti versijų istoriją",
     "uploadDate": "Įkėlimo data",
     "uploadNewVersion": "Įkelti naują versiją",
+    "uploadedAs": "Įkelta pavadinimu {name}",
     "uploadedBy": "Įkėlė",
     "versionHistory": "Versijų istorija",
     "viewVersionHistory": "Rodyti informaciją ir istoriją",

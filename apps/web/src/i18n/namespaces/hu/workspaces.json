@@ -252,6 +252,7 @@
     "showVersionList": "Verzióelőzmények megjelenítése",
     "uploadDate": "Feltöltés dátuma",
     "uploadNewVersion": "Új verzió feltöltése",
+    "uploadedAs": "Feltöltve ezen a néven: {name}",
     "uploadedBy": "Feltöltötte",
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",

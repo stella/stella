@@ -252,6 +252,7 @@
     "showVersionList": "Versionsverlauf anzeigen",
     "uploadDate": "Hochladedatum",
     "uploadNewVersion": "Neue Version hochladen",
+    "uploadedAs": "Hochgeladen als {name}",
     "uploadedBy": "Hochgeladen von",
     "versionHistory": "Versionsverlauf",
     "viewVersionHistory": "Details und Verlauf anzeigen",

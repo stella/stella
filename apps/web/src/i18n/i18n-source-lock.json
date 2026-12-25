@@ -4095,6 +4095,7 @@
   "fileDetail.showVersionList": "Show version history",
   "fileDetail.uploadDate": "Upload date",
   "fileDetail.uploadNewVersion": "Upload new version",
+  "fileDetail.uploadedAs": "Uploaded as {name}",
   "fileDetail.uploadedBy": "Uploaded by",
   "fileDetail.versionHistory": "Version history",
   "fileDetail.viewVersionHistory": "Show details & history",
