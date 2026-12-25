@@ -297,6 +297,8 @@ export const PdfSelectionToolbar = ({
         />
         {chat === PDF_SELECTION_CHAT.fileChat && (
           <SelectionAIActions
+            askCapability="cloudChat"
+            explainCapability="cloudChat"
             onAsk={() => {
               // The passage joins the composer as a chip named by its page;
               // the chip's text names where it sits for the model.

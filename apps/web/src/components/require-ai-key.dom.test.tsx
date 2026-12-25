@@ -985,11 +985,140 @@ test("one failed read behind a press closes nothing a ready computer runs", asyn
     proceeded = (await gates.get("gate")?.ensureAIAvailable()) ?? true;
   });
   expect(proceeded).toBe(false);
-  // The failed read and the one that made up for it.
-  expect(availabilityRequests).toBe(2);
+  // The read goes on behind the press: another press makes up for the failure.
+  await act(async () => {
+    await gates.get("gate")?.ensureAIAvailable();
+  });
+  await waitFor(() => expect(availabilityRequests).toBe(2));
   expect([...seen]).toEqual(["available"]);
   queryClient.clear();
 });
+
+/** Lets a press be decided while no time passes and its read stays open. */
+const pressWhileReadHangs = async (
+  press: () => Promise<boolean | undefined>,
+) => {
+  const read = Promise.withResolvers<undefined>();
+  availabilityHold = read.promise;
+  const outcome = { decided: false };
+  jest.useFakeTimers();
+  const pressed = act(async () => {
+    const proceeded = await press();
+    expect(proceeded).toBe(false);
+    outcome.decided = true;
+  });
+  for (let tick = 0; tick < 50; tick += 1) {
+    await Promise.resolve();
+  }
+  const { decided } = outcome;
+  restoreRealTimers({ advanceMs: 3000 });
+  read.resolve(undefined);
+  await pressed;
+  return decided;
+};
+
+test.each([
+  { known: "what is missing", answers: true },
+  { known: "nothing", answers: false },
+])(
+  "a press after a failed read is decided at once, knowing $known",
+  async ({ answers }) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("toast-1");
+    if (!answers) {
+      availabilityStatus = 500;
+    }
+    const { queryClient, gates } = renderSurface(surfaceBoundaries.chat);
+    try {
+      await waitFor(() =>
+        expect(gates.get("gate")?.availability).toBe("unavailable"),
+      );
+      availabilityStatus = 500;
+      await act(async () => {
+        await queryClient.invalidateQueries();
+      });
+      const decided = await pressWhileReadHangs(
+        async () => await gates.get("gate")?.ensureAIAvailable(),
+      );
+      expect(decided).toBe(true);
+      expect(screen.queryByRole("dialog") !== null).toBe(answers);
+      expect(toast.mock.calls).toEqual(
+        answers
+          ? []
+          : [
+              [
+                {
+                  title: messages.chat.sendErrorProviderUnavailable,
+                  type: "info",
+                },
+              ],
+            ],
+      );
+    } finally {
+      toast.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
+test("the first failure of a press's own read decides it, and the page follows once a read succeeds", async () => {
+  const queryClient = clientWithAnswer();
+  const { gates } = renderSurface(
+    surfaceBoundaries.chat,
+    undefined,
+    queryClient,
+  );
+  await settle();
+  availabilityStatus = 500;
+  await act(async () => {
+    expect(await gates.get("gate")?.ensureAIAvailable()).toBe(false);
+  });
+  expect(availabilityRequests).toBe(1);
+  expect(await screen.findByRole("dialog")).toBeDefined();
+
+  availabilityStatus = 200;
+  instanceProvisioned = true;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(gates.get("gate")?.availability).toBe("available");
+  queryClient.clear();
+});
+
+test.each([{ answer: "available" }, { answer: "unreadable" }] as const)(
+  "a key being typed outlives an answer that reads $answer",
+  async ({ answer }) => {
+    configStatus = 200;
+    const { queryClient, gates } = renderSurface(surfaceBoundaries.chat);
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const key = await dialog.findByLabelText(
+      messages.organization.aiConfig.apiKey,
+    );
+    fireEvent.change(key, { target: { value: "example-cred" } });
+
+    if (answer === "available") {
+      // Someone else saved a key: the stored configuration changes as well.
+      orgConfigured = true;
+    } else {
+      unavailableReason = "unreadable";
+    }
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(gates.get("gate")?.availability).toBe(
+        answer === "available" ? "available" : "unavailable",
+      ),
+    );
+    await settle();
+    expect(screen.queryByRole("dialog") !== null).toBe(true);
+    expect(screen.queryByDisplayValue("example-cred") !== null).toBe(true);
+    queryClient.clear();
+  },
+);
 
 test("a failed read does not take back what is known to be missing", async () => {
   const { queryClient } = renderSurface(surfaceBoundaries.chat);

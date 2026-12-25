@@ -25,6 +25,7 @@ import type {
 const cases = {
   ai: { reason: "aiMissing", route: "/settings/organization/ai" },
   chat: { reason: "aiMissing", route: "/settings/organization/ai" },
+  cloudChat: { reason: "aiMissing", route: "/settings/organization/ai" },
   deepl: { reason: "deeplMissing", route: "/settings/organization/ai" },
   translation: {
     reason: "translationMissing",

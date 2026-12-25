@@ -82,7 +82,13 @@ const { SkillFileComposer } =
   await import("./ai-suggestions/skill-file-composer");
 const { useSkillBodyReview } =
   await import("./inspector/skill-history/use-skill-body-review");
+const { useSelectionCopyControl } = await import("./copy-control");
 const { PublicLawRefine } = await import("./public-law-search");
+const { SelectionChatButton } = await import("./workspaces/row-actions");
+const { CHAT_SELECTION_ACTION } =
+  await import("@/components/chat/chat-selection-branch.logic");
+const { ChatSelectionActions } =
+  await import("@/features/chat/answer-edit/chat-selection-actions");
 const { AIAvailabilityProvider, useAIKeyGate } =
   await import("./require-ai-key");
 
@@ -433,5 +439,83 @@ test.each(CONTROLS.filter(({ withoutAI }) => withoutAI === "says_why"))(
 
     await waitFor(() => expect(keyDialog()).not.toBeNull());
     expect(actionWrites(control)).toHaveLength(0);
+  },
+);
+
+const PassageActions = ({ onOpen }: { onOpen: () => void }) => (
+  <ChatSelectionActions
+    actions={[
+      CHAT_SELECTION_ACTION.askInNewChat,
+      CHAT_SELECTION_ACTION.quoteInReply,
+    ]}
+    askInNewChat={onOpen}
+    copy={useSelectionCopyControl({
+      ownsSelection: () => false,
+      rootRef: { current: null },
+    })}
+    copyText=""
+    quoteInReply={onOpen}
+  />
+);
+
+/** Controls that only open a chat; the chat says where its turns run. */
+const CHAT_OPENERS: readonly {
+  button: string;
+  render: (open: () => void) => ReactNode;
+}[] = [
+  {
+    button: messages.common.ask,
+    render: (open) => <SelectionChatButton onChatAbout={open} />,
+  },
+  ...[
+    messages.chat.selection.askInNewChat,
+    messages.chat.selection.quoteInReply,
+  ].map((button) => ({
+    button,
+    render: (open: () => void) => <PassageActions onOpen={open} />,
+  })),
+];
+
+const COMPUTERS = [
+  { status: "ready", offered: true },
+  { status: "offline", offered: true },
+  { status: "none", offered: false },
+] as const;
+
+test.each(
+  CHAT_OPENERS.flatMap((opener) =>
+    COMPUTERS.map((computer) => ({
+      ...opener,
+      ...computer,
+    })),
+  ),
+)(
+  "$button is offered as a chat is, with the member's computer $status",
+  async ({ button, offered, render: renderOpener, status }) => {
+    availability = aiUnavailableResponse({
+      computer: { status },
+      providerConfiguration: "permission_required",
+    });
+    let opened = 0;
+    await mount(
+      {
+        kind: "chat.send",
+        render: () =>
+          renderOpener(() => {
+            opened += 1;
+          }),
+        button,
+        path: "",
+        answer: null,
+        withoutAI: "hidden",
+      },
+      "member",
+    );
+    const control = screen.queryByRole("button", { name: button });
+    expect(control !== null).toBe(offered);
+    if (control !== null) {
+      fireEvent.click(control);
+    }
+    expect(opened).toBe(offered ? 1 : 0);
   },
 );

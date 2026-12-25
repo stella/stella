@@ -4573,7 +4573,7 @@ const ReviewCardActions = ({
           <FindingFlagMenu flags={item.flags} onSetFlags={onSetFlags} />
         )}
         <CapabilityAction
-          action={{ capability: "ai", actionKind: "chat.send" }}
+          action={{ capability: "cloudChat" }}
           surface="control"
         >
           {(capabilityProps) => (

@@ -142,6 +142,7 @@ const Fixture = ({
             capabilities: {
               ai: { type: "available" },
               chat: { type: "available" },
+              cloudChat: { type: "available" },
               deepl: { type: "available" },
               desktop: { type: "available" },
               legalLists: { type: "available" },

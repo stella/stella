@@ -22,6 +22,7 @@ import { CALLER_FEATURE } from "./surfaces";
 export type Capability =
   | "ai"
   | "chat"
+  | "cloudChat"
   | "deepl"
   | "translation"
   | "ocr"
@@ -55,11 +56,13 @@ type CapabilityAvailability =
 /**
  * What an action needs before it can start. An AI action names its kind: the
  * member's computer runs some kinds and not others, so no single answer says
- * whether AI is available.
+ * whether AI is available. A chat turn is no such kind, for where it runs
+ * depends on the chat: `chat` where the member can choose their computer,
+ * `cloudChat` where only a cloud model takes the turn.
  */
 export type ActionDescriptor =
   | { capability: Exclude<Capability, "ai"> | null }
-  | { capability: "ai"; actionKind: AIActionKind };
+  | { capability: "ai"; actionKind: Exclude<AIActionKind, "chat.send"> };
 export type ActionCapabilities = {
   role: "admin" | "member";
   /** `ai` answers for the action kind that was asked about. */
@@ -91,6 +94,8 @@ type ResolveActionCapabilitiesOptions = {
   ai: boolean | undefined | { status: "error" };
   /** Whether a chat can take a turn anywhere; what AI answers when unnamed. */
   chat?: boolean | undefined | { status: "error" };
+  /** Whether a cloud model takes a chat turn; what AI answers when unnamed. */
+  cloudChat?: boolean | undefined | { status: "error" };
   deepl: boolean | undefined | { status: "error" };
   ocr: DocumentOcrAvailability | undefined | { status: "error" };
   desktop: DesktopPresence["type"] | undefined | { status: "error" };
@@ -211,6 +216,7 @@ export const resolveActionCapabilities = ({
   role,
   ai,
   chat = ai,
+  cloudChat = ai,
   deepl,
   ocr,
   desktop,
@@ -233,6 +239,10 @@ export const resolveActionCapabilities = ({
         settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
       }),
       chat: availability(chat, {
+        reason: "aiMissing",
+        settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
+      }),
+      cloudChat: availability(cloudChat, {
         reason: "aiMissing",
         settingsLink: CAPABILITY_SETTINGS_ROUTES.ai,
       }),

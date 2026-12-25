@@ -245,6 +245,8 @@ const ResolvedTemplateStudioChat = (props: TemplateStudioChatProps) => {
   );
   const [pendingPresetSend, setPendingPresetSend] =
     useState<ScopedPresetSend | null>(null);
+  // Asked here, not in the keyed chat: a new chat is still the same page.
+  useChatKeyPrompt(useChatSendGate(CHAT_PINNED_TO_CLOUD));
 
   // "New chat" rotates the server-side mapping to a fresh thread and
   // swaps the cached id; the key change remounts the inner surface
@@ -835,7 +837,6 @@ const TemplateStudioChatInner = ({
     sendGate,
     threadRef,
   });
-  useChatKeyPrompt(sendGate);
 
   // Dispatch a scoped preset send queued by the rotate flow: this
   // instance mounts already bound to the fresh thread, so the send

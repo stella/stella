@@ -88,7 +88,7 @@ const useLiveActionCapabilities = (
       (capability === "translation" && (value === "ai" || value === "deepl")));
   const aiQuery = useQuery({
     ...aiAvailabilityOptions({ organizationId, userId: user?.id ?? "" }),
-    enabled: needs("ai") || needs("chat"),
+    enabled: needs("ai") || needs("chat") || needs("cloudChat"),
     retry: false,
   });
   const deeplQuery = useQuery(
@@ -132,6 +132,9 @@ const useLiveActionCapabilities = (
             canRunAIAction(items, aiActionKind),
           ),
     chat: capabilityObservation(ai, canStartChat),
+    cloudChat: capabilityObservation(ai, (items) =>
+      canRunAIAction(items, "chat.send"),
+    ),
     deepl: capabilityObservation(deepl, (items) => items.configured),
     ocr: capabilityObservation(ocr, (items) => items),
     desktop: capabilityObservation(desktop, (items) => items.type),

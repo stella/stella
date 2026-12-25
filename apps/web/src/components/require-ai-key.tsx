@@ -67,6 +67,7 @@ import {
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
+import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
@@ -117,9 +118,22 @@ export const AIAvailabilityProvider = ({
   return <AIAvailabilityRoot>{children}</AIAvailabilityRoot>;
 };
 
+/**
+ * An answer closes the dialog only while it asks for a provider. Once the
+ * member has entered something it names no action, so no answer can close it:
+ * the member does, or their save.
+ */
+type KeyDialog =
+  | { type: "closed" }
+  | { type: "asking"; actionKind: AIActionKind }
+  | { type: "editing" };
+
 const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
-  // The action the dialog was opened for, while it is open.
-  const [openFor, setOpenFor] = useState<AIActionKind | null>(null);
+  const [keyDialog, setKeyDialog] = useState<KeyDialog>({ type: "closed" });
+  const askForKey = (actionKind: AIActionKind) =>
+    setKeyDialog((current) =>
+      current.type === "editing" ? current : { type: "asking", actionKind },
+    );
   const t = useTranslations();
   const queryClient = useQueryClient();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -148,7 +162,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
 
   const openAIKeyDialog = (actionKind: AIActionKind) => {
     if (mayConnectProvider) {
-      setOpenFor(actionKind);
+      askForKey(actionKind);
     }
   };
 
@@ -170,40 +184,59 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     });
   };
 
-  // A press asks again before it refuses: the member may have just opened
-  // stella desktop or signed in there. It waits only a moment, and a read that
-  // fails or comes late leaves the decision to the answer the page has.
-  const askAgain = async (known: OrganizationAIAvailability) => {
-    const late = Promise.withResolvers<OrganizationAIAvailability>();
-    const limit = setTimeout(() => late.resolve(known), ASK_AGAIN_LIMIT_MS);
-    const newer = queryClient
-      .query({ ...availabilityOptions, staleTime: 0 })
-      .catch((error: unknown) => {
-        reportFailedRead(error);
-        return known;
-      });
-    return await Promise.race([newer, late.promise]).finally(() =>
-      clearTimeout(limit),
+  const isReadFailing = () => {
+    const state = queryClient.getQueryState(availabilityOptions.queryKey);
+    return (
+      state !== undefined &&
+      (state.fetchFailureCount > 0 ||
+        state.errorUpdatedAt > state.dataUpdatedAt)
     );
   };
 
-  const readAnswer = async () =>
-    await queryClient
+  // A press asks again before it refuses: the member may have just opened
+  // stella desktop or signed in there. The first failed read decides it, and
+  // so does one that failed before: what is known to be missing stands, and
+  // nothing else is known. The read goes on behind the answer, so the page
+  // follows once it succeeds.
+  const readForPress = async (
+    actionKind: AIActionKind,
+  ): Promise<OrganizationAIAvailability | null> => {
+    const known = queryClient.getQueryData(availabilityOptions.queryKey);
+    const missing =
+      known !== undefined && !canRunAIAction(known, actionKind) ? known : null;
+    const decided = Promise.withResolvers<OrganizationAIAvailability | null>();
+    const decideIfFailing = () => {
+      if (isReadFailing()) {
+        decided.resolve(missing);
+      }
+    };
+    decideIfFailing();
+    const unsubscribe = subscribeQueryCacheKey({
+      queryClient,
+      queryKey: availabilityOptions.queryKey,
+      onStoreChange: decideIfFailing,
+    });
+    const limit =
+      missing === null
+        ? undefined
+        : setTimeout(() => decided.resolve(missing), ASK_AGAIN_LIMIT_MS);
+    const newer = queryClient
       .query({
         ...availabilityOptions,
-        ...(dataQuery.status === "error" ? { staleTime: 0 } : {}),
+        ...(missing === null ? {} : { staleTime: 0 }),
       })
       .catch((error: unknown) => {
         reportFailedRead(error);
-        return null;
+        return missing;
       });
+    return await Promise.race([decided.promise, newer]).finally(() => {
+      clearTimeout(limit);
+      unsubscribe();
+    });
+  };
 
   const ensureAvailable = async (actionKind: AIActionKind) => {
-    const known = queryClient.getQueryData(availabilityOptions.queryKey);
-    const availability =
-      known !== undefined && !canRunAIAction(known, actionKind)
-        ? await askAgain(known)
-        : await readAnswer();
+    const availability = await readForPress(actionKind);
     if (availability !== null && canRunAIAction(availability, actionKind)) {
       return true;
     }
@@ -236,7 +269,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     }
 
     if (availability.providerConfiguration === "allowed") {
-      setOpenFor(actionKind);
+      askForKey(actionKind);
       return false;
     }
     // This member cannot connect a provider, so the action they triggered
@@ -256,7 +289,7 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
     ) {
       return false;
     }
-    setOpenFor(actionKind);
+    askForKey(actionKind);
     return true;
   };
   let aiUnavailable: AIUnavailableState | null = null;
@@ -284,12 +317,14 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
   // was decided. Adjusted during render on that change, not in an effect, and
   // not derived: a later "no" must not bring the dialog back.
   const isSolved =
-    openFor !== null && data !== undefined && canRunAIAction(data, openFor);
+    keyDialog.type === "asking" &&
+    data !== undefined &&
+    canRunAIAction(data, keyDialog.actionKind);
   const [wasSolved, setWasSolved] = useState(isSolved);
   if (isSolved !== wasSolved) {
     setWasSolved(isSolved);
     if (isSolved) {
-      setOpenFor(null);
+      setKeyDialog({ type: "closed" });
     }
   }
 
@@ -308,10 +343,15 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
         <AIKeyRequiredDialog
           onOpenChange={(next) => {
             if (!next) {
-              setOpenFor(null);
+              setKeyDialog({ type: "closed" });
             }
           }}
-          open={openFor !== null && aiUnavailable?.type !== "unavailable"}
+          onEdit={() => setKeyDialog({ type: "editing" })}
+          open={
+            keyDialog.type === "editing" ||
+            (keyDialog.type === "asking" &&
+              aiUnavailable?.type !== "unavailable")
+          }
         />
       </AIUnavailableContext>
     </AIAvailabilityContext>
@@ -392,6 +432,8 @@ const configRefusalMessageKey = (error: unknown) => {
 };
 
 type AIKeyRequiredDialogProps = {
+  /** The member entered something they would lose if the dialog closed. */
+  onEdit: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
 };
@@ -427,6 +469,7 @@ const aiConfigDisabledReason = ({
 };
 
 export const AIKeyRequiredDialog = ({
+  onEdit,
   onOpenChange,
   open,
 }: AIKeyRequiredDialogProps) => {
@@ -468,21 +511,30 @@ export const AIKeyRequiredDialog = ({
   const [initialRoleModels, setInitialRoleModels] =
     useState<RoleModelOverrides>({});
 
+  const isDirty =
+    JSON.stringify(providers) !== JSON.stringify(initialProviders) ||
+    !haveSameRoleModelSelections({
+      current: roleModels,
+      baseline: initialRoleModels,
+    });
+
   // Re-syncs the provider/role-model form drafts from `config` when the
-  // dialog opens (or when `configured` flips while it's open), deliberately
-  // ignoring later `config` refetches so user edits survive. Storing
-  // `lastOpen`/`lastConfigured` from the previous render and comparing
-  // during render (rather than an effect) mirrors the exact dependency set
-  // the effect used to react to; the inequality guard makes the render-time
+  // dialog opens (or when `configured` flips while it's open and nothing is
+  // entered), deliberately ignoring later `config` refetches so user edits
+  // survive. Storing them from the previous render and
+  // comparing during render (rather than an effect) mirrors the exact
+  // dependency set the effect used to react to; the inequality guard makes the render-time
   // setState calls loop-safe. A key-based remount cannot replace this
   // because the dialog is rendered in more than one place and remounting
   // would also reset mutation state and re-suspend the config query.
   const syncKey = `${String(open)}:${String(config?.configured)}`;
   const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  const [wasOpen, setWasOpen] = useState(open);
   if (prevSyncKey !== syncKey) {
     setPrevSyncKey(syncKey);
+    setWasOpen(open);
 
-    if (open) {
+    if (open && !(wasOpen && isDirty)) {
       if (config?.configured) {
         const nextProviders = providerDraftsFromStoredProviders(
           config.providers,
@@ -626,13 +678,7 @@ export const AIKeyRequiredDialog = ({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-3xl">
         <DialogFormState
-          dirty={
-            JSON.stringify(providers) !== JSON.stringify(initialProviders) ||
-            !haveSameRoleModelSelections({
-              current: roleModels,
-              baseline: initialRoleModels,
-            })
-          }
+          dirty={isDirty}
           onDiscard={() => {
             saveMutation.reset();
             setProviders(initialProviders);
@@ -656,6 +702,7 @@ export const AIKeyRequiredDialog = ({
               <AIConfigProvidersEditor
                 disabled={saveMutation.isPending}
                 onProvidersChange={(next) => {
+                  onEdit();
                   saveMutation.reset();
                   updateProviders(next);
                 }}
@@ -669,6 +716,7 @@ export const AIKeyRequiredDialog = ({
                   compact
                   disabled={saveMutation.isPending}
                   onModelChange={(role, model) => {
+                    onEdit();
                     saveMutation.reset();
                     setRoleModel(role, model);
                   }}

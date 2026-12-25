@@ -25,11 +25,14 @@ const ANSWER_LANGUAGE = "Answer language";
 
 const renderActions = ({
   ai,
+  chat = ai,
   explainRefusal,
   onAsk = () => undefined,
   onExplain = () => undefined,
 }: {
   ai: boolean;
+  /** Whether a chat can take a turn, on a cloud model or a computer. */
+  chat?: boolean;
   explainRefusal?: string | undefined;
   onAsk?: () => void;
   onExplain?: () => void;
@@ -42,6 +45,7 @@ const renderActions = ({
             // A member is offered nothing here; an administrator is told why.
             role: "admin",
             ai,
+            chat,
             deepl: false,
             ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
             desktop: "none",
@@ -49,6 +53,8 @@ const renderActions = ({
           })}
         >
           <SelectionAIActions
+            askCapability="chat"
+            explainCapability="cloudChat"
             explainOptions={<MenuItem>{ANSWER_LANGUAGE}</MenuItem>}
             explainRefusal={explainRefusal}
             onAsk={onAsk}
@@ -135,6 +141,27 @@ test("without the AI capability the button stays, refuses and has no menu", () =
   expect(view.getByRole("dialog").textContent).toContain(
     messages.capabilityActions.openSettings,
   );
+});
+
+test("while only a computer takes chat turns, the button asks in the chat", () => {
+  const done: string[] = [];
+  const view = renderActions({
+    ai: false,
+    chat: true,
+    onAsk: () => {
+      done.push("ask");
+    },
+    onExplain: () => {
+      done.push("explain");
+    },
+  });
+  fireEvent.click(
+    view.getByRole("button", { name: messages.common.askInChat }),
+  );
+  expect(done).toEqual(["ask"]);
+  expect(
+    view.queryByRole("button", { name: messages.readerAnswers.explain }),
+  ).toBeNull();
 });
 
 test("Escape in the open menu does not reach a page that listens on the window", async () => {
