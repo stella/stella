@@ -74,18 +74,6 @@ export const authorizeMatterReplay = async ({
     : Result.err(refusal);
 };
 
-/** A check of the handler, run before its stored answer: a refusal stands, a failed read is ours. */
-export const replayCheckError = (
-  error: HandlerError | SafeDbError,
-): HandlerError =>
-  HandlerError.is(error)
-    ? error
-    : new HandlerError({
-        status: 500,
-        message: "Internal server error",
-        cause: error,
-      });
-
 /**
  * For organization creates whose request also names matters or their documents:
  * `check` repeats the handler's own access checks. It runs before the receipt
@@ -97,11 +85,13 @@ export const authorizeOrganizationReplayWith =
       context: Context,
     ) => Promise<Result<unknown, HandlerError | SafeDbError>>,
   ) =>
-  async (context: Context): Promise<Result<void, HandlerError>> => {
+  async (
+    context: Context,
+  ): Promise<Result<void, HandlerError | SafeDbError>> => {
     const membership = await authorizeOrganizationReplay(context);
     return membership.isErr()
       ? membership
-      : (await check(context)).map(() => undefined).mapError(replayCheckError);
+      : (await check(context)).map(() => undefined);
   };
 
 type OrganizationPermissionReplayOptions =

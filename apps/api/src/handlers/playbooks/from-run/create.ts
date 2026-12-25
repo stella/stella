@@ -28,10 +28,7 @@ import {
 } from "@/api/lib/document-review/reference-visibility";
 import type { DocumentReviewRunBasis } from "@/api/lib/document-review/run-contract";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  authorizeMatterReplay,
-  replayCheckError,
-} from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeMatterReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { PlaybookScope } from "@/api/lib/workflow/playbook-positions";
@@ -298,30 +295,28 @@ const createPlaybookFromRun = createSafeRootHandler(
       safeDb,
       session: { activeOrganizationId: organizationId },
     }) =>
-      (
-        await Result.gen(async function* () {
-          yield* Result.await(
-            authorizeMatterReplay({
-              getWorkspaceAccess,
-              workspaceId,
-              refusal: reviewRunNotFound(),
-            }),
-          );
-          const { basis } = yield* readReviewRun({
-            safeDb,
-            organizationId,
+      await Result.gen(async function* () {
+        yield* Result.await(
+          authorizeMatterReplay({
+            getWorkspaceAccess,
             workspaceId,
-            runId,
-          });
-          yield* requireReadableReferences({ safeDb, basis });
-          return await assertPositionSourcesReadable({
-            safeDb,
-            accessibleWorkspaceIds: await getActiveWorkspaceIds(),
-            positions: basis.playbook.definitionSnapshot.positions,
-            storedPositions: null,
-          });
-        })
-      ).mapError(replayCheckError),
+            refusal: reviewRunNotFound(),
+          }),
+        );
+        const { basis } = yield* readReviewRun({
+          safeDb,
+          organizationId,
+          workspaceId,
+          runId,
+        });
+        yield* requireReadableReferences({ safeDb, basis });
+        return await assertPositionSourcesReadable({
+          safeDb,
+          accessibleWorkspaceIds: await getActiveWorkspaceIds(),
+          positions: basis.playbook.definitionSnapshot.positions,
+          storedPositions: null,
+        });
+      }),
   },
 );
 

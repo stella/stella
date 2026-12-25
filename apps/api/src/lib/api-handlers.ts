@@ -1102,7 +1102,7 @@ export const admitFiniteAction = async function* <
 };
 
 type HandlerAdmissionDependencies<TContext> = {
-  authorize?: (ctx: TContext) => Promise<Result<void, HandlerError>>;
+  authorize?: (ctx: TContext) => Promise<Result<void, SafeHandlerError>>;
   /** Reconcile current state after successful writes and authorized replays. Must be idempotent and capture failures without throwing. */
   reconcileWrite?: (ctx: TContext, body: unknown) => Promise<void>;
   /**
@@ -1203,10 +1203,15 @@ export const runCheckedScopedHandler = async <
     if (authorize !== undefined) {
       const authorization = await authorize(ctx);
       if (authorization.isErr()) {
-        return toSafeStatusResponse(
-          authorization.error.status,
-          safeErrorBody(authorization.error),
-        );
+        return await runSafeHandler({
+          ctx: { ...ctx, set: responseSet },
+          contentDelivery: undefined,
+          async *handler() {
+            return yield* Result.await(
+              Promise.resolve(Result.err(authorization.error)),
+            );
+          },
+        });
       }
     }
     const result = await run(ctx);
