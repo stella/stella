@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -78,6 +79,7 @@ const BOTH = [KROUPA, DVORAK];
 
 const listRequests: URL[] = [];
 const exportsRequested: unknown[] = [];
+const availabilityRequests: URL[] = [];
 const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -138,6 +140,15 @@ const serve = (
       if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });
       }
+      // Only the open dialog offers to read a power of attorney; the page
+      // itself never asks whether AI is available.
+      if (
+        url.pathname.endsWith("/organization-settings/ai-availability") &&
+        document.querySelector('[role="dialog"]') !== null
+      ) {
+        availabilityRequests.push(url);
+        return Response.json(aiAvailableResponse());
+      }
       unexpected.push(`${request.method} ${url.pathname}`);
       return Response.json(
         { message: `Unexpected contacts test request: ${url.pathname}` },
@@ -167,6 +178,7 @@ afterEach(() => {
   globalThis.fetch = previousFetch;
   listRequests.length = 0;
   exportsRequested.length = 0;
+  availabilityRequests.length = 0;
   connectorRequests.length = 0;
   unexpected.length = 0;
 });
@@ -297,6 +309,7 @@ describe("contacts page empty states", () => {
       );
     });
     await testing.waitFor(() => expect(connectorRequests.length).toBe(1));
+    await testing.waitFor(() => expect(availabilityRequests.length).toBe(1));
     expect(unexpected).toEqual([]);
   });
 
