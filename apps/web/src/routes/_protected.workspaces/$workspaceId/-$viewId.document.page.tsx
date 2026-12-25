@@ -461,6 +461,12 @@ function RouteComponentInner({
     surface: "document-docx-editor",
     guard: "decide-navigation",
     isDirty: docxUnlocked,
+    // The side panel goes with the session too, so the editor is not handed
+    // over to it. The page itself stays until the session has changed.
+    onSessionChange: {
+      type: "save",
+      save: async () => (await docxActionsRef.current?.leave()) ?? false,
+    },
     shouldBlockNavigation: leaveDocxBeforeNavigation,
   });
   const [docxLatestVersionDialogOpen, setDocxLatestVersionDialogOpen] =

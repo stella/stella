@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { mcpHandoffSessionsSchema } from "@stll/api-contract/mcp-web-handoff";
+import { PAGE_MOVE_ENDPOINTS } from "@stll/api-contract/page-member";
 import { BILLING_ACCESS_MEMBER_FIELDS } from "@stll/auth-model";
 import { fetchWithTimeout } from "@stll/fetch";
 import { ac, roles } from "@stll/permissions";
@@ -28,7 +29,11 @@ import { getCoreTranslator, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { reportUnhandledAuthClientError } from "@/lib/account/auth-code-report";
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
-import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
+import {
+  pageMoveFetch,
+  sessionChangeFetch,
+  sessionFetch,
+} from "@/lib/account/session-fetch";
 import { sessionSignInsClient } from "@/lib/account/session-sign-ins-client";
 import { ssrApiHeaders } from "@/lib/account/ssr-api-headers";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -163,6 +168,18 @@ const authClientPlugins = [
   sessionSignInsClient(),
 ];
 
+const movesPage = (input: string | URL | Request): boolean => {
+  const { pathname } = new URL(input instanceof Request ? input.url : input);
+  return PAGE_MOVE_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
+};
+
+const senderFor = (method: string, input: string | URL | Request) => {
+  if (method === "GET") {
+    return sessionFetch;
+  }
+  return movesPage(input) ? pageMoveFetch : sessionChangeFetch;
+};
+
 const customFetchImpl = async (
   input: string | URL | Request,
   init?: RequestInit,
@@ -200,8 +217,7 @@ const customFetchImpl = async (
     // the session read the document started before it.
     discardBootPrefetch();
   }
-  const send = method === "GET" ? sessionFetch : sessionChangeFetch;
-  return await send(input, {
+  return await senderFor(method, input)(input, {
     ...init,
     signal: init?.signal ?? undefined,
     timeout: { type: "headers", ms: AUTH_REQUEST_TIMEOUT_MS },
