@@ -1219,8 +1219,8 @@ const PlaybookEditorForm = ({
         ? await idempotentSubmit.run({
             operation: "api.playbooks",
             body: payload,
-            send: async (creationPayload) =>
-              api.playbooks.post(creationPayload),
+            send: async (creationPayload, replay) =>
+              api.playbooks.post(creationPayload, replay),
           })
         : await api
             .playbooks({
