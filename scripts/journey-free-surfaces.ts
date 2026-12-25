@@ -21,7 +21,6 @@ import * as v from "valibot";
 import { QUEUE_AUTHORITY } from "../apps/api/src/lib/member-run-queues";
 import { webRedirects, webScreens } from "../apps/web/e2e/core/screens";
 import {
-  type CallExpression,
   type Node,
   parseSource,
   staticPropertyName,
@@ -35,20 +34,17 @@ import {
   type WebSource,
   writtenAddresses,
 } from "./web-written-addresses";
-import { registeredWorkflow, workflowTest } from "./workflow-registration";
+import {
+  importedValues,
+  queueTest,
+  type QueueTestKind,
+  registeredQueueTest,
+  registeredWorkflow,
+  workflowTest,
+} from "./workflow-registration";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const PHONE_GATEWAY = "@/api/lib/push/apns-client";
-const PHONE_TESTS = {
-  folder: "apps/api/src/tests/phone-deliveries",
-  helper: "@/api/tests/helpers/phone-delivery",
-  register: "testPhoneDelivery",
-};
-const DELAYED_TESTS = {
-  folder: "apps/api/src/tests/delayed-jobs",
-  helper: "@/api/tests/helpers/delayed-job",
-  register: "testDelayedJob",
-};
 /** The longest limit a core journey sets itself. */
 const JOURNEY_LIMIT_MS = 300_000;
 const JOURNEYS = ".github/workflows/core-journeys.yml";
@@ -178,90 +174,19 @@ export const serverOnlyResources = ({
     .filter(([, ids]) => ids.every((id) => uncalled.has(id) && tested(id)))
     .map(([resource]) => resource);
 
-type QueueTestKind = typeof PHONE_TESTS;
-
-type QueueTest = {
-  file: string;
-  source: string;
-  queue: string;
-  /** The module of the worker that drains the queue, as the API imports it. */
-  worker: string;
-  kind: QueueTestKind;
-};
-
 /**
- * The single registration a queue test holds: its arguments and where each
- * name in it is imported from. Undefined unless it names the queue and starts
- * the queue's own worker.
+ * Whether the file registers the delivery of its queue: one gated call, on the
+ * worker the queue is drained by, whose scenario awaits what the phone was
+ * sent.
  */
-const queueRegistration = ({
-  file,
-  source,
-  queue,
-  worker,
-  kind: { helper, register },
-}: QueueTest) => {
-  const { program } = parseSource(file, source);
-  const imported = new Map<string, string>();
-  const registrations: CallExpression[] = [];
-  for (const node of program.body) {
-    if (node.type === "ImportDeclaration") {
-      for (const specifier of node.specifiers) {
-        if (node.importKind !== "type") {
-          imported.set(specifier.local.name, node.source.value);
-        }
-      }
-    } else if (
-      node.type === "ExpressionStatement" &&
-      node.expression.type === "CallExpression"
-    ) {
-      registrations.push(node.expression);
-    } else if (node.type !== "VariableDeclaration") {
-      return undefined;
-    }
-  }
-  const [call] = registrations;
-  if (
-    call === undefined ||
-    registrations.length !== 1 ||
-    call.callee.type !== "Identifier" ||
-    call.callee.name !== register ||
-    imported.get(register) !== helper
-  ) {
-    return undefined;
-  }
-  const [name, , starter, scenario, extra] = call.arguments;
-  if (
-    name?.type !== "Literal" ||
-    name.value !== queue ||
-    starter?.type !== "Identifier" ||
-    imported.get(starter.name) !== worker ||
-    scenario?.type !== "ArrowFunctionExpression"
-  ) {
-    return undefined;
-  }
-  const outcome = scenario.params.at(0);
-  const awaited: CallExpression[] = [];
-  walk(scenario.body, (node) => {
-    if (
-      node.type === "AwaitExpression" &&
-      node.argument.type === "CallExpression" &&
-      node.argument.callee.type === "Identifier" &&
-      outcome?.type === "Identifier" &&
-      node.argument.callee.name === outcome.name
-    ) {
-      awaited.push(node.argument);
-    }
-  });
-  return { awaited, extra, imported };
-};
+export const registeredPhoneDelivery = (file: string, source: string) =>
+  (registeredQueueTest(file, source)?.steps.length ?? 0) > 0;
 
-/**
- * Whether the file registers the delivery of `queue`: one call, on the worker
- * the queue is drained by, whose scenario awaits what the phone was sent.
- */
-export const registeredPhoneDelivery = (test: Omit<QueueTest, "kind">) =>
-  (queueRegistration({ ...test, kind: PHONE_TESTS })?.awaited.length ?? 0) > 0;
+/** Whether a module takes a value from the client that sends to phones. */
+export const sendsToPhones = (file: string, source: string) =>
+  importedValues(parseSource(file, source).program)
+    .values()
+    .some((module) => module === PHONE_GATEWAY);
 
 type ConstantOptions = {
   module: string;
@@ -333,61 +258,54 @@ export const exportedNumber = ({
 };
 
 /**
- * Whether the file registers the late job of `queue`: its scenario looks
+ * Whether the file registers the late job of its queue: its scenario looks
  * before and after the wait, and the wait, which the queue's own module
  * states, is longer than a journey may take.
  */
-export const registeredDelayedJob = ({
-  load,
-  ...test
-}: Omit<QueueTest, "kind"> & Pick<ConstantOptions, "load">) => {
-  const registration = queueRegistration({ ...test, kind: DELAYED_TESTS });
-  if (
-    registration?.extra?.type !== "Identifier" ||
-    registration.imported.get(registration.extra.name) !== test.worker
-  ) {
+export const registeredDelayedJob = (
+  file: string,
+  source: string,
+  load = read,
+) => {
+  const registration = registeredQueueTest(file, source);
+  if (registration?.wait?.type !== "Identifier") {
+    return false;
+  }
+  const { steps, wait, imported, worker } = registration;
+  if (imported.get(wait.name) !== worker) {
     return false;
   }
   const moments = new Set(
-    registration.awaited.map((call) => {
+    steps.map((call) => {
       const [moment] = call.arguments;
       return moment?.type === "Literal" ? moment.value : undefined;
     }),
   );
-  const wait = exportedNumber({
-    module: test.worker,
-    name: registration.extra.name,
-    ...(load === undefined ? {} : { load }),
-  });
+  const waited = exportedNumber({ module: worker, name: wait.name, load });
   return (
     moments.has("before") &&
     moments.has("after") &&
-    wait !== undefined &&
-    wait > JOURNEY_LIMIT_MS
+    waited !== undefined &&
+    waited > JOURNEY_LIMIT_MS
   );
 };
 
 /** The queues a server test follows to an outcome no journey can see. */
 const testedQueues = () =>
   Object.entries(QUEUE_AUTHORITY)
-    .filter(([queue, { worker: workerFile }]) => {
-      const worker = workerFile
-        .replace("apps/api/src/", "@/api/")
-        .replace(/\.ts$/u, "");
-      const testOf = ({ folder }: QueueTestKind) => {
-        const file = `${folder}/${queue}.postgres.test.ts`;
+    .filter(([queue, { worker }]) => {
+      const isTested = (
+        kind: QueueTestKind,
+        accepts: (file: string, source: string) => boolean,
+      ) => {
+        const file = queueTest(kind, queue);
         const source = read(file);
-        return source === undefined
-          ? undefined
-          : { file, source, queue, worker };
+        return source !== undefined && accepts(file, source);
       };
-      const phone = testOf(PHONE_TESTS);
-      const delayed = testOf(DELAYED_TESTS);
       return (
-        (phone !== undefined &&
-          read(workerFile)?.includes(`from "${PHONE_GATEWAY}"`) === true &&
-          registeredPhoneDelivery(phone)) ||
-        (delayed !== undefined && registeredDelayedJob(delayed))
+        (sendsToPhones(worker, read(worker) ?? "") &&
+          isTested("phone", registeredPhoneDelivery)) ||
+        isTested("delayed", registeredDelayedJob)
       );
     })
     .map(([queue]) => queue);
