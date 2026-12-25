@@ -1952,37 +1952,39 @@ describe("what reads a chat on the member's computer runs there, never on a usab
 
   test("spent cloud budget refuses cloud-chat skill draft, passage edit, and table chart, but does not block computer chats when the computer is ready", async () => {
     await withCloudModel();
-    testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
     const policyId = toSafeId<"usagePolicy">(Bun.randomUUIDv7());
     const entitlementId = toSafeId<"usageEntitlement">(Bun.randomUUIDv7());
     const assignmentId = toSafeId<"usageSeatAssignment">(Bun.randomUUIDv7());
-    await testDb.insert(usagePolicies).values({
-      id: policyId,
-      policyKey: `spent-budget-${policyId}`.slice(0, 64),
-      displayName: "Spent budget fixture",
-      monthlyUsageUnits: 0,
-      storageBytesPerAssignment: 1_000_000n,
-    });
-    await testDb.insert(usageEntitlements).values({
-      id: entitlementId,
-      organizationId: ids.orgA,
-      usagePolicyId: policyId,
-      status: "active",
-      seats: 1,
-      currentPeriodStart: new Date(Date.UTC(2020, 0, 1)),
-      currentPeriodEnd: new Date(Date.UTC(2099, 0, 1)),
-      source: "manual",
-    });
-    await testDb.insert(usageSeatAssignments).values({
-      id: assignmentId,
-      organizationId: ids.orgA,
-      userId: ids.userA1,
-    });
-
-    const runBell = createLocalRunBell();
-    const bell = createComputerBell();
-    const binding = await connectComputer();
+    let binding: Awaited<ReturnType<typeof connectComputer>> | null = null;
     try {
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+      await testDb.insert(usagePolicies).values({
+        id: policyId,
+        policyKey: `spent-budget-${policyId}`.slice(0, 64),
+        displayName: "Spent budget fixture",
+        monthlyUsageUnits: 0,
+        storageBytesPerAssignment: 1_000_000n,
+      });
+      await testDb.insert(usageEntitlements).values({
+        id: entitlementId,
+        organizationId: ids.orgA,
+        usagePolicyId: policyId,
+        status: "active",
+        seats: 1,
+        currentPeriodStart: new Date(Date.UTC(2020, 0, 1)),
+        currentPeriodEnd: new Date(Date.UTC(2099, 0, 1)),
+        source: "manual",
+      });
+      await testDb.insert(usageSeatAssignments).values({
+        id: assignmentId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      });
+
+      const runBell = createLocalRunBell();
+      const bell = createComputerBell();
+      binding = await connectComputer();
+
       // Prove the spent-budget policy actually bites on cloud chats (this
       // fails if USAGE_ENFORCEMENT_ENABLED is off).
       await setPolicy("off");
@@ -1996,6 +1998,13 @@ describe("what reads a chat on the member's computer runs there, never on a usab
           async () => await OWNED_KIND_DRIVERS[kind](deps),
         );
         expect(cloudResult.isErr()).toBe(true);
+        if (Result.isError(cloudResult)) {
+          const refusal = cloudResult.error.cause;
+          expect(refusal).toBeInstanceOf(KindRefusedError);
+          if (refusal instanceof KindRefusedError) {
+            expect(refusal.code).toBe("usage_limit_exceeded");
+          }
+        }
         expect(cloud.dispatches).toBe(0);
       }
 
@@ -2029,7 +2038,9 @@ describe("what reads a chat on the member's computer runs there, never on a usab
     } finally {
       testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
       await setPolicy("preferred");
-      await disconnect(binding.desktopId);
+      if (binding !== null) {
+        await disconnect(binding.desktopId);
+      }
       await testDb
         .delete(usageSeatAssignments)
         .where(eq(usageSeatAssignments.id, assignmentId));
