@@ -102,7 +102,10 @@ test(
       own: null,
     });
     await mine.button("Set as default").click(ready);
-    await expect(mine.button("Default format")).toBeVisible(ready);
+    await expect(
+      mine.button("Default format"),
+      "the text is now the organization's default",
+    ).toBeVisible(ready);
 
     const theirBrowser = await openBrowserOf({
       api: colleague.api,
@@ -158,6 +161,18 @@ test(
         "without a default of their own the organization's applies again",
       ).toBeVisible(ready);
       await expect(theirs.picker).toContainText(SHARED.name);
+
+      await mine.open();
+      await expect(
+        mine.text(SHARED),
+        "the organization's default is untouched by the colleague's choice",
+      ).toBeVisible(ready);
+      expect(await readFormats(colleague.api)).toEqual({
+        names: new Set([SHARED.name, OWN.name]),
+        count: 2,
+        shared: SHARED.format,
+        own: null,
+      });
     } finally {
       stopWatching();
       await theirBrowser.close();
