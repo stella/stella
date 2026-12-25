@@ -59,7 +59,6 @@
   "screen:/settings/organization/sso": "access",
   "screen:/settings/organization/tools": "access",
   "screen:/settings/organization/two-factor": "access",
-  "screen:/settings/organization/usage": "access",
   "screen:/sharepoint/oauth-callback": "access",
   "screen:/tools/contribute": "chat",
   "screen:/verify/$code": "legal",
