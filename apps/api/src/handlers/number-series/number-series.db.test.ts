@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
@@ -33,7 +34,10 @@ import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   getRlsFixture,
@@ -77,7 +81,9 @@ const requestSeries = async (
   body: CreateContext["body"],
   headers: Record<string, string> = {},
 ) => {
-  const scopedDb = createScopedDb(testDb, [], ids.orgA, ids.userA1);
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [], ids.orgA, ids.userA1),
+  );
   return await createNumberSeries.handler(
     createTestHandlerContext<CreateContext>({
       scopedDb,
@@ -123,14 +129,15 @@ beforeAll(async () => {
   ]);
 });
 
-afterAll(async () => {
-  if (createdSeriesIds.length > 0) {
-    await testDb
-      .delete(numberSeries)
-      .where(inArray(numberSeries.id, createdSeriesIds));
-  }
-  await releaseRlsFixture();
+// The series of one organization share its numbers, so each test starts
+// without the series and the numbers of the one before.
+afterEach(async () => {
+  await testDb
+    .delete(numberSeries)
+    .where(inArray(numberSeries.id, createdSeriesIds.splice(0)));
 });
+
+afterAll(releaseRlsFixture);
 
 describe("number series allocation", () => {
   test("serializes allocations across transactions and resets at the period boundary", async () => {
@@ -375,6 +382,9 @@ describe("number series allocation", () => {
       const first = await create(key);
       const [series, ...others] = await stored();
       expect(others).toEqual([]);
+      if (series === undefined) {
+        panic("The request made no series");
+      }
       expect(first).toEqual(series);
       const repeated = await create(key);
       if (!(repeated instanceof Response)) {
