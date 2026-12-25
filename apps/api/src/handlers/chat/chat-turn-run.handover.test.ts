@@ -1,4 +1,5 @@
 import { EventType, memoryStream } from "@tanstack/ai";
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -28,6 +29,7 @@ import {
   ChatTurnRun,
   chatTurnRunBoundOf,
   type ChatTurnStoredSettlement,
+  type ReleasedTurnPersistence,
 } from "./chat-turn-run";
 import { processServerChatStream, toChatMessage } from "./stream-chat";
 import { createChatMessageIdMapper } from "./stream-message-identity";
@@ -214,7 +216,7 @@ describe("a stopping process with hand-over on", () => {
     // reaper, today's path for a run that could not store its outcome.
     expect(turn.outcomes).toEqual([]);
     expect(turn.computer.queued.interrupts).toBe(0);
-    stuck.resolve({ type: "left-running" });
+    stuck.resolve({ type: "failed-instead" });
     expect(await withinHappyPath(turn.run.settled)).toBe("unstored");
   });
 
@@ -251,5 +253,108 @@ describe("a stopping process with hand-over off", () => {
     // The ended turn's run is cancelled from its row by the gateway's sweep
     // (`cancelRunsNoOneReads`), not by the reader.
     expect(turn.computer.queued.interrupts).toBe(0);
+  });
+});
+
+describe("ChatTurnRun.settleHandOver", () => {
+  const runHandOverSettlement = async (
+    persist: () => Promise<Result<ReleasedTurnPersistence, unknown>>,
+  ) => {
+    let failCount = 0;
+    const failCalls: { code: string; retryable: boolean }[] = [];
+    const ownership = new ChatTurnOwnership();
+    const run = new ChatTurnRun({
+      bound: chatTurnRunBoundOf(CHAT_RUN_TARGET_KIND.local),
+      connectors: undefined,
+      heartbeat: { intervalMs: HOUR_MS, renewEvery: 1000 },
+      mode: "raw",
+      ownership,
+      owner: {
+        flushSearchRepairs: async () => {},
+        execution: { id: TURN_ID, executionId: Bun.randomUUIDv7() },
+        owningAssistantMessage: undefined,
+        recordAuditEvent: async () => {},
+        safeDb: createScopedDbMock({}).safeDb,
+        threadId: THREAD_ID,
+        userId: toSafeId<"user">("user_bound"),
+        workspaceId: null,
+      },
+    });
+    run.fail = async (code, retryable) => {
+      failCount += 1;
+      failCalls.push({ code, retryable });
+      await Promise.resolve();
+    };
+    const source = (async function* (): AsyncIterable<PublicStreamChunk> {
+      await run.settleHandOver(persist);
+    })();
+    await run
+      .produce(
+        source,
+        memoryStream({ runId: Bun.randomUUIDv7() }),
+        HELD_TEST_STREAM_BINDING,
+      )
+      .text();
+    const settledResult = await run.settled;
+    return { failCalls, failCount, run, settledResult };
+  };
+
+  test("fails the turn at once when persist throws", async () => {
+    const { failCalls, failCount, settledResult } = await runHandOverSettlement(
+      async () => {
+        await Promise.resolve();
+        throw new TypeError("database connection lost");
+      },
+    );
+    expect(settledResult).toBe("unstored");
+    expect(failCount).toBe(1);
+    expect(failCalls).toEqual([{ code: "persistence", retryable: true }]);
+  });
+
+  test("leaves a turn whose incomplete ref never completes within budget running, uninterrupted", async () => {
+    const turn = startTurn({ runsOn: CHAT_RUN_TARGET_KIND.local });
+    turn.computer.events([
+      {
+        type: EventType.TEXT_MESSAGE_START,
+        messageId: "answer",
+        role: "assistant",
+        timestamp: 1,
+      },
+      {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId: "answer",
+        delta: "See [M](#stella-mat:mat_1",
+        timestamp: 2,
+      },
+    ]);
+    try {
+      await turn.shows("See [M](#stella-mat:mat_1");
+
+      expect(
+        await withinHappyPath(
+          turn.ownership.relinquish({ type: "hand-over", budgetMs: 25 }),
+        ),
+      ).toBe("unstored");
+
+      expect(turn.released).toEqual([]);
+      expect(turn.outcomes).toEqual([]);
+      expect(turn.computer.chatReadSeq()).toBe(0);
+      expect(turn.computer.queued.interrupts).toBe(0);
+    } finally {
+      // The run is left producing on purpose: end it with the test.
+      await withinHappyPath(turn.run.stop());
+      await withinHappyPath(turn.delivered);
+    }
+  });
+
+  test("returns stored without failing when persist reports not-owned", async () => {
+    const { failCount, settledResult } = await runHandOverSettlement(
+      async () =>
+        await Promise.resolve(
+          Result.ok({ type: "ended", settlement: { type: "not-owned" } }),
+        ),
+    );
+    expect(settledResult).toBe("stored");
+    expect(failCount).toBe(0);
   });
 });

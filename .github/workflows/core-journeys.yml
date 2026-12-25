@@ -200,7 +200,7 @@ jobs:
     needs: [journeys, local-runs]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 37
     permissions:
       contents: read
       actions: read
@@ -229,7 +229,7 @@ jobs:
       # The reports of every attempt, each under its own name.
       - name: Download the reports of the journeys and the local runs
         id: first-reports
-        timeout-minutes: 11
+        timeout-minutes: 17
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -276,7 +276,7 @@ jobs:
       - name: Download the second runs' reports
         id: second-reports
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 9
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-

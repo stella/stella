@@ -82,7 +82,6 @@ apps/api/src/lib/kill-switches/registry.ts
 apps/api/src/lib/lists/column-error-codes.ts
 apps/api/src/lib/lists/fact-details.ts
 apps/api/src/lib/lists/fact-tiers.ts
-apps/api/src/lib/lists/item-operations.ts
 apps/api/src/lib/lists/lock-list-capacity.ts
 apps/api/src/lib/lists/source-decision-history.ts
 apps/api/src/lib/lists/source-kind.ts

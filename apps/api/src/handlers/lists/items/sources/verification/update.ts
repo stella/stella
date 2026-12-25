@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { LEGAL_LIST_ITEM_OPERATION } from "@stll/api-contract/audit-log";
 import { REVIEW_STATUS_DECISION } from "@stll/api-contract/review-decision";
 
 import {
@@ -16,7 +17,6 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIST_VERIFICATION_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { LIST_VERIFICATION_ITEM_OPERATION } from "@/api/lib/lists/item-operations";
 import {
   previousSourceDecision,
   sourceDecisionRows,
@@ -111,8 +111,7 @@ const verifyItemSource = createSafeHandler(
           resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
           resourceId: body.itemEntityId,
           metadata: {
-            operation:
-              LIST_VERIFICATION_ITEM_OPERATION.sourceVerificationChanged,
+            operation: LEGAL_LIST_ITEM_OPERATION.sourceVerificationChanged,
             sourceId: body.id,
             status: verificationStatus,
           },

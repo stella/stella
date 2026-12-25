@@ -1325,13 +1325,13 @@ jobs:
   });
 
   test("an artifact download's worst case follows the script's attempts, pauses and listing", () => {
-    // Three attempts of 60 s, each with 10 s of kill grace, and 5 + 15 s of
-    // pauses; a pattern adds the artifact listing under the same bound.
+    // Attempts of 60, 120 and 180 s, each with 10 s of kill grace, and
+    // 5 + 15 s of pauses; a pattern adds the listing under the first bound.
     expect(artifactDownloadBudgetMs(artifactScript, "--name a")).toBe(
-      (3 * 70 + 20) * 1000,
+      (70 + 130 + 190 + 20) * 1000,
     );
     expect(artifactDownloadBudgetMs(artifactScript, "--pattern 'a-*'")).toBe(
-      (4 * 70 + 20) * 1000,
+      (70 + 70 + 130 + 190 + 20) * 1000,
     );
     expect(() => artifactDownloadBudgetMs("#!/bin/bash\n", "--name a")).toThrow(
       "changed shape",

@@ -216,7 +216,10 @@ import {
   type MentionedEntity,
   resolveMentionedEntities,
 } from "@/api/handlers/chat/mentioned-entities";
-import { loadClientMessages } from "@/api/handlers/chat/message-page";
+import {
+  loadClientMessages,
+  servedHistoryReader,
+} from "@/api/handlers/chat/message-page";
 import { holdSendWhileComputerAway } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
@@ -337,6 +340,7 @@ import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availabilit
 import {
   type AssistantTurnFailure,
   type CompletedTurnFollowUps,
+  persistReleasedTurn,
   persistStreamedTurn,
   type StreamedTurnPersistence,
   type StreamedTurnSettlementContext,
@@ -2069,9 +2073,11 @@ const loadStoredHistory = async ({
   safeDb,
   threadId,
 }: LoadStoredHistoryOptions): Promise<Result<StoredHistory, SafeDbError>> => {
-  const loadServed = async (messageIds: readonly SafeId<"chatMessage">[]) =>
-    await loadClientMessages({ messageIds, safeDb, threadId });
-  const rewritten = await loadServed(rewrittenOnAcceptance);
+  const rewritten = await loadClientMessages({
+    messageIds: rewrittenOnAcceptance,
+    safeDb,
+    threadId,
+  });
   if (Result.isError(rewritten)) {
     return Result.err(rewritten.error);
   }
@@ -2079,15 +2085,7 @@ const loadStoredHistory = async ({
     panic("A stored message the run was handed is gone");
   }
   return Result.ok({
-    loadServed: async () => {
-      const served = await loadServed(historyIds);
-      if (Result.isError(served)) {
-        return Result.err(served.error);
-      }
-      return Result.ok(
-        new Map(served.value.map((message) => [message.id, message])),
-      );
-    },
+    loadServed: servedHistoryReader({ historyIds, safeDb, threadId }),
     rewrittenOnAcceptance: rewritten.value,
   });
 };
@@ -4285,6 +4283,11 @@ export const createSendMessage = (
                       runFollowUps: async (followUps) =>
                         await runCompletedTurnFollowUps(run, followUps),
                       threadId: body.threadId,
+                    }),
+                  onRelease: async (event) =>
+                    await persistReleasedTurn({
+                      context: settlementContext,
+                      event,
                     }),
                   organizationId: session.activeOrganizationId,
                   promptCacheKey: chatContext.promptCacheKey,
