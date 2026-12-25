@@ -42,8 +42,18 @@ export type ChatAuditResourceType =
   | typeof AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_NOTE
   | typeof AUDIT_RESOURCE_TYPE.CHAT_LOCAL_FOLDER_APPROVAL;
 
-export type NonChatAuditResourceType = Exclude<
+export type ListItemAuditResourceType =
+  typeof AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM;
+
+/** Resources whose entries need no operation: all but a list item. */
+export type UnnamedOperationAuditResourceType = Exclude<
   AuditResourceType,
+  ListItemAuditResourceType
+>;
+
+/** Resources whose entries take any changes and metadata. */
+export type GeneralAuditResourceType = Exclude<
+  UnnamedOperationAuditResourceType,
   ChatAuditResourceType
 >;
 
