@@ -1,7 +1,7 @@
 /**
  * The scheduler sweep every document run queue shares: fail the runs a dead
- * worker or a lost job left behind, then hand back the queued runs no job
- * owns. Each queue's reconcile task is built here from its queue, so the
+ * worker or a lost job left behind, hand back the queued runs no job owns, then
+ * delete the ended runs past their kind's retention. Each queue's reconcile task is built here from its queue, so the
  * sweeps cannot drift apart; each task module keeps only its own feature
  * gating and which run kinds it sweeps.
  */
@@ -24,6 +24,8 @@ type RunReconciler = {
   reconcileStuck: (db: SchedulerDb) => Promise<number>;
   /** Hands `queued` runs no job owns back to their queue. */
   reconcileQueued: (db: SchedulerDb) => Promise<QueuedSweep>;
+  /** Deletes ended runs past their retention; null for a kind that keeps them. */
+  deleteEnded: ((db: SchedulerDb) => Promise<number>) | null;
 };
 
 /** A queued sweep's failure, as the scheduler records it. */
@@ -42,30 +44,37 @@ export const asQueuedSweep = <E extends Error>(
 /** A queue built by `createDocumentRunQueue`, swept with its own rules. */
 export const documentRunReconciler = <E extends Error>(
   key: string,
-  queue: {
+  {
+    deleteEnded,
+    reconcileQueued,
+    reconcileStuck,
+  }: {
     reconcileStuck: (args: { db: SchedulerDb }) => Promise<number>;
     reconcileQueued: (args: {
       db: SchedulerDb;
     }) => Promise<Result<ReconcileQueuedRunsResult, E>>;
+    deleteEnded: ((args: { db: SchedulerDb }) => Promise<number>) | null;
   },
 ): RunReconciler => ({
   key,
-  reconcileStuck: async (db) => await queue.reconcileStuck({ db }),
-  reconcileQueued: async (db) =>
-    asQueuedSweep(await queue.reconcileQueued({ db })),
+  reconcileStuck: async (db) => await reconcileStuck({ db }),
+  reconcileQueued: async (db) => asQueuedSweep(await reconcileQueued({ db })),
+  deleteEnded:
+    deleteEnded === null ? null : async (db) => await deleteEnded({ db }),
 });
 
 type RunSweep = {
   key: string;
   failedStuck: Result<number, SchedulerTaskFailure>;
   queued: QueuedSweep;
+  deletedEnded: Result<number, SchedulerTaskFailure> | null;
 };
 
 /**
  * One kind's sweep: fail its stuck runs, then re-drive the queued runs its
  * queue no longer holds a job for. The stuck sweep runs first, so a run it
  * fails is never handed back. A phase that rejects is recorded as that
- * phase's failure and the other phase still runs.
+ * phase's failure and the other phases still run.
  */
 export const sweepDocumentRuns = async (
   db: SchedulerDb,
@@ -86,7 +95,15 @@ export const sweepDocumentRuns = async (
       catch: phaseFailure("queued"),
     }),
   );
-  return { key: reconciler.key, failedStuck, queued };
+  const { deleteEnded } = reconciler;
+  const deletedEnded =
+    deleteEnded === null
+      ? null
+      : await Result.tryPromise({
+          try: async () => await deleteEnded(db),
+          catch: phaseFailure("retention"),
+        });
+  return { key: reconciler.key, failedStuck, queued, deletedEnded };
 };
 
 /**
@@ -106,7 +123,7 @@ export const documentRunReconcileTask =
     const swept = await sweep(db);
     const counts: [string, number][] = [];
     const failures: SchedulerTaskFailure[] = [];
-    for (const { key, failedStuck, queued } of swept) {
+    for (const { key, failedStuck, queued, deletedEnded } of swept) {
       if (Result.isError(failedStuck)) {
         failures.push(failedStuck.error);
       } else {
@@ -121,6 +138,14 @@ export const documentRunReconcileTask =
           [`${key}.scanned`, scanned],
           [`${key}.unattributed`, unattributed],
         );
+      }
+      if (deletedEnded === null) {
+        continue;
+      }
+      if (Result.isError(deletedEnded)) {
+        failures.push(deletedEnded.error);
+      } else {
+        counts.push([`${key}.deletedEnded`, deletedEnded.value]);
       }
     }
     logger.info(event, Object.fromEntries(counts));
