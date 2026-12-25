@@ -45,7 +45,6 @@ export type ValkeyCommandArgs = {
   EVALSHA: string[];
   INFO: string[];
   PING: string[];
-  SCAN: string[];
   TIME: string[];
 };
 
@@ -88,7 +87,6 @@ export const VALKEY_COMMANDS: readonly string[] = Object.keys({
   EVALSHA: true,
   INFO: true,
   PING: true,
-  SCAN: true,
   TIME: true,
 } satisfies Record<ValkeyCommand, true>);
 

@@ -22,9 +22,15 @@ import {
   fields,
 } from "@/api/db/schema";
 import type { RootDatabase } from "@/api/db/types";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
+import { readCloudSide } from "@/api/lib/ai-execution/action-place";
 import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { MAX_OPEN_COMPLETIONS_PER_MEMBER } from "@/api/lib/desktop-runner/store";
 import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import { DOCUMENT_DESCRIPTION_LIMITS } from "@/api/lib/document-understanding/description-layer";
 import {
@@ -41,7 +47,6 @@ import {
 } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -213,12 +218,79 @@ const admittedAs =
       }),
     );
 
+/** The real place decision, over what the cloud and the computers say. */
+const placeOf = ({
+  cloud = readCloudSide,
+  openCompletions = 0,
+}: {
+  cloud?: typeof readCloudSide;
+  openCompletions?: number;
+} = {}) => {
+  const reads = { computers: 0 };
+  const placeDeps: DescriptionRunDependencies["placeDeps"] = () => ({
+    control: {
+      readMemberRunners: async () => {
+        reads.computers += 1;
+        return await Promise.resolve(
+          Result.ok([
+            {
+              desktopId: "desk-1",
+              appVersion: "1.0.0",
+              connected: true,
+              lastSeenAt: new Date(0),
+              harnesses: [
+                {
+                  id: "claude-code" as const,
+                  state: "ready" as const,
+                  version: "1.0.0",
+                  capabilities: ["completion" as const],
+                  approvalModes: [],
+                  models: [
+                    { id: "sonnet", label: "Sonnet", reasoningEfforts: [] },
+                  ],
+                },
+              ],
+              linkedFolders: [],
+              approvedFolderIds: [],
+            },
+          ]),
+        );
+      },
+      countOpenCompletionRuns: async () =>
+        await Promise.resolve(Result.ok(openCompletions)),
+    },
+    readAccess: async () => await Promise.resolve("allowed"),
+    readCloud: cloud,
+    readSeat: async () => await Promise.resolve(Result.ok(undefined)),
+  });
+  return { placeDeps, reads };
+};
+
+/** An organization's settings without a key, at `status`. */
+const settingsAt =
+  (
+    orgAIConfigStatus: Exclude<OrgAIConfigStatus, "unreadable">,
+  ): DescriptionRunDependencies["loadAISettings"] =>
+  async () =>
+    await Promise.resolve({
+      orgAIConfig: null,
+      orgAIConfigStatus,
+      managedAIResidency: "eu",
+      desktopAIActions: "preferred",
+      promptCachingEnabled: false,
+    });
+
+const neverAdmitted: DescriptionRunDependencies["createAdmitter"] =
+  () => async () =>
+    await Promise.reject(new Error("a run nothing can take draws no action"));
+
 const dependenciesWith = (
   overrides: Partial<DescriptionRunDependencies>,
 ): DescriptionRunDependencies => ({
   createAdmitter: admittedAs(ids.orgA, ids.userA1),
   describe: desktopAnswer().describe,
-  loadAISettings: loadOrgAISettings,
+  loadAISettings: loadOrgSettingsForAuth,
+  placeDeps: placeOf({ cloud: () => ({ type: "usable" }) }).placeDeps,
   recordDescription: recordDocumentDescription,
   rlsDatabase: applicationRoleDatabase(testDb),
   ...overrides,
@@ -516,14 +588,66 @@ describe("a description run", () => {
     expect(
       await describeAs("A", {
         describe: answer.describe,
-        loadAISettings: async () =>
-          await Promise.resolve(
-            Result.err(
-              new HandlerError({ status: 403, message: "AI is turned off" }),
-            ),
-          ),
+        createAdmitter: neverAdmitted,
+        loadAISettings: settingsAt(
+          ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+        ),
+        placeDeps: placeOf().placeDeps,
       }),
     ).toEqual({ type: "ai_unavailable" });
+    expect(answer.asked).toHaveLength(0);
+  });
+
+  test("runs on the member's computer when the organization needs its own key", async () => {
+    const answer = desktopAnswer();
+    expect(
+      await describeAs("A", {
+        describe: answer.describe,
+        loadAISettings: settingsAt(ORG_AI_CONFIG_STATUS.ownKeyRequired),
+        placeDeps: placeOf().placeDeps,
+      }),
+    ).toEqual({ type: "described" });
+    // The owner decides again with the organization's real status.
+    expect(answer.asked[0]?.orgAIConfigStatus).toBe(
+      ORG_AI_CONFIG_STATUS.ownKeyRequired,
+    );
+    expect(answer.asked[0]?.admission.userId).toBe(ids.userA1);
+  });
+
+  test("a prefetched file waits for nobody's computer when the organization needs its own key", async () => {
+    const answer = desktopAnswer();
+    const { placeDeps, reads } = placeOf();
+    expect(
+      (
+        await executeDescriptionRun({
+          database: rootDb(),
+          dependencies: dependenciesWith({
+            describe: answer.describe,
+            createAdmitter: neverAdmitted,
+            loadAISettings: settingsAt(ORG_AI_CONFIG_STATUS.ownKeyRequired),
+            placeDeps,
+          }),
+          run: { ...runOf("A"), requestedBy: null },
+          source: sourceOf(runOf("A"), "lease.pdf"),
+        })
+      ).unwrap("The description run settles"),
+    ).toEqual({ type: "ai_unavailable" });
+    expect(reads.computers).toBe(0);
+    expect(answer.asked).toHaveLength(0);
+  });
+
+  test("waits for a place on a full computer before it draws an action", async () => {
+    const answer = desktopAnswer();
+    expect(
+      await describeAs("A", {
+        describe: answer.describe,
+        createAdmitter: neverAdmitted,
+        loadAISettings: settingsAt(ORG_AI_CONFIG_STATUS.ownKeyRequired),
+        placeDeps: placeOf({
+          openCompletions: MAX_OPEN_COMPLETIONS_PER_MEMBER - 1,
+        }).placeDeps,
+      }),
+    ).toEqual({ type: "computer_busy" });
     expect(answer.asked).toHaveLength(0);
   });
 

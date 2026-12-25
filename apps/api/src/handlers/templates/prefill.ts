@@ -1,10 +1,12 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { pushEach } from "@stll/collections";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   buildPrefillTargets,
   mapPrefillResults,
@@ -14,18 +16,20 @@ import type {
   PrefillSuggestion,
   PrefillTarget,
 } from "@/api/handlers/templates/prefill-fields";
-import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import {
+  type CustomerObjectDeps,
+  customerObjectDeps,
+} from "@/api/lib/ai-execution/customer-completion";
+import { openMemberAction } from "@/api/lib/ai-execution/member-action";
 import {
   ACCOUNT_ACCESS,
   admitFiniteAction,
+  authorizeHandlerUsage,
   createSafeRootHandler,
+  ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { loadCurrentExtractedContents } from "@/api/lib/document-content-provenance";
@@ -35,13 +39,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { extractFileText } from "@/api/lib/search/extract-content";
-import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 import {
   readStoredTemplateFile,
   STORED_TEMPLATE_FILE_COLUMNS,
@@ -52,7 +53,6 @@ const MAX_PASTED_TEXT_CHARS = 100_000;
 const MAX_PICKED_ENTITIES = 5;
 const MAX_CHARS_PER_SOURCE = 30_000;
 const MAX_TOTAL_SOURCE_CHARS = 90_000;
-const PREFILL_TIMEOUT_MS = 60_000;
 
 const prefillParamsSchema = v.object({
   templateId: resourceIdSchema("template"),
@@ -126,53 +126,114 @@ const boundSources = (sources: PrefillSource[]): PrefillSource[] => {
   return bounded;
 };
 
-const extractFieldValues = async ({
-  admission,
-  targets,
-  sources,
-  orgAIConfig,
-  managedAIResidency,
-  organizationId,
-  aiAnalytics,
-  timezone,
-}: {
-  admission: ModelDispatchAdmission;
-  targets: readonly PrefillTarget[];
-  sources: readonly PrefillSource[];
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
+type ReadUploadedSourceOptions = {
+  file: File;
   organizationId: SafeId<"organization">;
-  aiAnalytics: ReturnType<typeof createTanStackAIAnalyticsCallbacks>;
-  timezone: string;
-}): Promise<PrefillSuggestion[]> => {
-  const { fields } = await generateTanStackObjectForTask({
-    userId: admission.userId,
-    dataClass: "customer",
-    admission,
-    task: "short-text",
-    orgAIConfig,
-    managedAIResidency,
-    organizationId,
-    // Root-scoped handler: sources may span multiple accessible workspaces,
-    // no single workspace id to scope to.
-    tenantWorkspaceIds: [],
-    analytics: aiAnalytics,
-    caching: resolveCaching({
-      promptCachingEnabled: false,
-      task: "short-text",
-      scopeKey: organizationId,
-    }),
-    // Anchor relative dates in the sources ("as of today", deadlines) to the
-    // user's calendar day (not UTC), so "today" near midnight resolves to the
-    // date the user is actually on.
-    system: `${SYSTEM_PROMPT}\nToday is ${formatDateInTimeZone({ timezone })}.`,
-    prompt: buildPrompt(targets, sources),
-    outputSchema: prefillOutputSchema,
-    deadlineMs: PREFILL_TIMEOUT_MS,
-    serviceTier: "standard",
-  });
-  return mapPrefillResults(targets, fields);
+  safeDb: SafeDb;
 };
+
+const readUploadedSource = async ({
+  file,
+  organizationId,
+  safeDb,
+}: ReadUploadedSourceOptions) =>
+  await Result.gen(async function* () {
+    if (file.type !== DOCX_MIME_TYPE && file.type !== PDF_MIME_TYPE) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "document_format_unsupported",
+          message: "Source file must be a DOCX or PDF document.",
+        }),
+      );
+    }
+    const scanned = yield* Result.await(
+      scanUploadForHandler({
+        bytes: await file.arrayBuffer(),
+        declaredMimeType: file.type,
+        fileName: sanitizeFilename(file.name),
+      }),
+    );
+    const zipNameCodePage = yield* Result.await(
+      safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
+    );
+    const text = yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await extractFileText(
+            scanned,
+            { source: "template-prefill" },
+            { zipNameCodePage },
+          ),
+        catch: (cause) =>
+          new HandlerError({
+            status: 500,
+            message: "Failed to read the source document",
+            cause,
+          }),
+      }),
+    );
+    if (text === null || text.trim() === "") {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          code: "file_unreadable",
+          message: "No text could be extracted from the source document.",
+        }),
+      );
+    }
+    return Result.ok<PrefillSource>({ label: file.name, text });
+  });
+
+type ReadPickedDocumentsOptions = {
+  /** The picked entity ids as the form sends them: a JSON array. */
+  pickedIds: string;
+  getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+};
+
+/** The stored text of the picked documents in matters the member can open. */
+const readPickedDocuments = async ({
+  pickedIds,
+  getActiveWorkspaceIds,
+  organizationId,
+  safeDb,
+}: ReadPickedDocumentsOptions) =>
+  await Result.gen(async function* () {
+    const entityIds = parsePickedEntityIdsJson(pickedIds, MAX_PICKED_ENTITIES);
+    if (entityIds === null) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "validation_error",
+          message: `'entityIds' must be a JSON array of at most ${String(MAX_PICKED_ENTITIES)} entity ids.`,
+        }),
+      );
+    }
+
+    if (entityIds.length === 0) {
+      return Result.ok([]);
+    }
+    const workspaceIds = yield* Result.await(
+      Result.tryPromise(async () => await getActiveWorkspaceIds()),
+    );
+    return await safeDb(async (tx) => {
+      const permittedWorkspaceIds = (
+        await authorizedWorkspaceIds(tx, { organizationId, workspaceIds })
+      ).unwrap("The scoped workspace authorization read must succeed");
+      return await loadCurrentExtractedContents(tx, {
+        entityIds,
+        organizationId,
+        workspaceIds: permittedWorkspaceIds,
+      });
+    });
+  });
+
+// Suggestions that were written say where; a template without fields to fill
+// asked no model.
+type PrefillResult =
+  OwnedResult<{ fields: PrefillSuggestion[] }> | { fields: []; ranOn?: never };
 
 const config = {
   effect: "write",
@@ -220,7 +281,6 @@ const config = {
   },
   params: prefillParamsSchema,
   body: prefillBodySchema,
-  requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies HandlerConfig;
 
 /**
@@ -229,233 +289,189 @@ const config = {
  * documents already stored in matters the caller can access. Fields are
  * referenced by simple mapped ids in the model conversation; the response
  * maps them back to field paths. Nothing is filled server-side — the client
- * shows the proposals for review.
+ * shows the proposals for review. Where the completion runs is supplied, so
+ * that a proof can pass a fake computer.
  */
-const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
-  const {
-    safeDb,
-    session,
-    params,
-    body,
-    getOrgAISettings,
-    getActiveWorkspaceIds,
-    user,
-  } = ctx;
-  const { orgAIConfig, managedAIResidency, orgAIConfigStatus } =
-    await getOrgAISettings();
-  if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return Result.err(storedAIConfigUnreadableError());
-  }
-
-  const organizationId = session.activeOrganizationId;
-
-  yield* requireTanStackAIAvailableForTask({
-    dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
-    task: "short-text",
-  });
-
-  const template = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.templates.findFirst({
-        where: {
-          id: { eq: params.templateId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
+export const createPrefillTemplate = (
+  completionDeps: (safeDb: SafeDb) => CustomerObjectDeps = customerObjectDeps,
+) =>
+  createSafeRootHandler(config, async function* (ctx) {
+    const {
+      safeDb,
+      session,
+      params,
+      body,
+      getOrgAISettings,
+      getActiveWorkspaceIds,
+      user,
+    } = ctx;
+    const organizationId = session.activeOrganizationId;
+    const action = yield* Result.await(
+      openMemberAction({
+        actionKind: "templates.prefill",
+        task: "short-text",
+        organizationId,
+        userId: user.id,
+        safeDb,
+        getOrgAISettings,
+        completionDeps,
       }),
-    ),
-  );
-  if (!template) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Template not found" }),
     );
-  }
-
-  const sources: PrefillSource[] = [];
-
-  if (body.text !== undefined && body.text.trim() !== "") {
-    sources.push({ label: "Pasted text", text: body.text });
-  }
-
-  if (body.file !== undefined) {
-    const file = body.file;
-    if (file.type !== DOCX_MIME_TYPE && file.type !== PDF_MIME_TYPE) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Source file must be a DOCX or PDF document.",
+    const authorization = yield* Result.await(
+      authorizeHandlerUsage({
+        metering: ownedActionMetering({
+          metering: { actionType: "chat", modelTask: "short-text" },
+          orgAIConfig: action.settings.orgAIConfig,
+          orgAIConfigStatus: action.settings.orgAIConfigStatus,
+          storedChat: null,
         }),
-      );
-    }
-    const scanned = yield* Result.await(
-      scanUploadForHandler({
-        bytes: await file.arrayBuffer(),
-        declaredMimeType: file.type,
-        fileName: sanitizeFilename(file.name),
+        organizationId,
+        orgAIConfig: action.settings.orgAIConfig,
+        workspaceId: null,
+        userId: user.id,
+        safeDb,
       }),
     );
-    const zipNameCodePage = yield* Result.await(
-      safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
-    );
-    const text = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await extractFileText(
-            scanned,
-            { source: "template-prefill" },
-            { zipNameCodePage },
-          ),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Failed to read the source document",
-            cause,
-          }),
-      }),
-    );
-    if (text === null || text.trim() === "") {
-      return Result.err(
-        new HandlerError({
-          status: 422,
-          message: "No text could be extracted from the source document.",
-        }),
-      );
-    }
-    sources.push({ label: file.name, text });
-  }
 
-  if (body.entityIds !== undefined) {
-    const entityIds = parsePickedEntityIdsJson(
-      body.entityIds,
-      MAX_PICKED_ENTITIES,
+    const template = yield* Result.await(
+      safeDb((tx) =>
+        tx.query.templates.findFirst({
+          where: {
+            id: { eq: params.templateId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
+        }),
+      ),
     );
-    if (entityIds === null) {
+    if (!template) {
       return Result.err(
         new HandlerError({
-          status: 400,
-          message: `'entityIds' must be a JSON array of at most ${String(MAX_PICKED_ENTITIES)} entity ids.`,
+          status: 404,
+          code: "template_not_found",
+          message: "Template not found",
         }),
       );
     }
 
-    if (entityIds.length > 0) {
-      const workspaceIds = yield* Result.await(
-        Result.tryPromise(async () => await getActiveWorkspaceIds()),
+    const sources: PrefillSource[] = [];
+    /** The matters the picked documents are in. */
+    const sourceMatters = new Set<SafeId<"workspace">>();
+
+    if (body.text !== undefined && body.text.trim() !== "") {
+      sources.push({ label: "Pasted text", text: body.text });
+    }
+
+    if (body.file !== undefined) {
+      const uploaded = yield* Result.await(
+        readUploadedSource({ file: body.file, organizationId, safeDb }),
       );
+      sources.push(uploaded);
+    }
+
+    if (body.entityIds !== undefined) {
       const contentRows = yield* Result.await(
-        safeDb(async (tx) => {
-          const permittedWorkspaceIds = (
-            await authorizedWorkspaceIds(tx, {
-              organizationId,
-              workspaceIds,
-            })
-          ).unwrap("The scoped workspace authorization read must succeed");
-          return await loadCurrentExtractedContents(tx, {
-            entityIds,
-            organizationId,
-            workspaceIds: permittedWorkspaceIds,
-          });
+        readPickedDocuments({
+          pickedIds: body.entityIds,
+          getActiveWorkspaceIds,
+          organizationId,
+          safeDb,
         }),
       );
-
       pushEach(
         sources,
         contentRows.map((row) => ({ label: row.name, text: row.text })),
       );
+      for (const { workspaceId } of contentRows) {
+        sourceMatters.add(workspaceId);
+      }
     }
-  }
 
-  const boundedSources = boundSources(sources);
-  if (boundedSources.length === 0) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "Provide at least one source: text, a file, or documents.",
-      }),
-    );
-  }
-
-  // The template's fillable shape, merged from the embedded manifest and
-  // marker discovery — the same field set the fill form renders.
-  const templateFile = yield* Result.await(
-    readStoredTemplateFile({
-      safeDb,
-      organizationId,
-      row: template,
-      fileName: template.fileName,
-    }),
-  );
-  const targets = yield* Result.await(
-    Result.tryPromise({
-      try: async () => {
-        const discovered = await discoverTemplate(templateFile);
-        return buildPrefillTargets(
-          mergeManifestWithDiscovery(deriveManifest(discovered), discovered),
-        );
-      },
-      catch: (cause) =>
+    const boundedSources = boundSources(sources);
+    if (boundedSources.length === 0) {
+      return Result.err(
         new HandlerError({
-          status: 500,
-          message: "Failed to read the template",
-          cause,
-        }),
-    }),
-  );
-
-  if (targets.length === 0) {
-    return Result.ok({ fields: [] });
-  }
-
-  return yield* admitFiniteAction({
-    actionKind: "templates.prefill",
-    ctx,
-    async *handler({ modelAdmission }) {
-      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId,
-          safeDb,
-          serviceTier: "standard",
-          userId: user.id,
-          workspaceId: null,
-        },
-        feature: "templates.prefill",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: modelAdmission.modelTier,
-        properties: { organization_id: organizationId },
-        traceId: Bun.randomUUIDv7(),
-      });
-
-      const fields = yield* Result.await(
-        Result.tryPromise({
-          try: async () =>
-            await extractFieldValues({
-              admission: modelAdmission,
-              targets,
-              sources: boundedSources,
-              orgAIConfig,
-              managedAIResidency,
-              organizationId,
-              aiAnalytics,
-              timezone: body.timezone ?? "UTC",
-            }),
-          catch: (cause) => {
-            aiAnalytics.captureError(cause);
-            return new HandlerError({
-              status: 500,
-              message: "Failed to extract values from the sources",
-              cause,
-            });
-          },
+          status: 400,
+          code: "validation_error",
+          message: "Provide at least one source: text, a file, or documents.",
         }),
       );
-      return Result.ok({ fields });
-    },
-  });
-});
+    }
 
-export default prefillTemplate;
+    // The template's fillable shape, merged from the embedded manifest and
+    // marker discovery — the same field set the fill form renders.
+    const templateFile = yield* Result.await(
+      readStoredTemplateFile({
+        safeDb,
+        organizationId,
+        row: template,
+        fileName: template.fileName,
+      }),
+    );
+    const targets = yield* Result.await(
+      Result.tryPromise({
+        try: async () => {
+          const discovered = await discoverTemplate(templateFile);
+          return buildPrefillTargets(
+            mergeManifestWithDiscovery(deriveManifest(discovered), discovered),
+          );
+        },
+        catch: (cause) =>
+          new HandlerError({
+            status: 500,
+            message: "Failed to read the template",
+            cause,
+          }),
+      }),
+    );
+
+    if (targets.length === 0) {
+      return Result.ok<PrefillResult>({ fields: [] });
+    }
+
+    // Anchor relative dates in the sources ("as of today", deadlines) to the
+    // user's calendar day (not UTC), so "today" near midnight resolves to the
+    // date the user is actually on.
+    const today = formatDateInTimeZone({ timezone: body.timezone ?? "UTC" });
+    return await authorization.execute(
+      async () =>
+        await Result.gen(() =>
+          admitFiniteAction({
+            actionKind: "templates.prefill",
+            ctx,
+            async *handler({ modelAdmission }) {
+              const { object, ranOn } = yield* Result.await(
+                action.generateObject({
+                  admission: modelAdmission,
+                  feature: "templates.prefill",
+                  // The sources may span several matters.
+                  workspaceId: null,
+                  reads:
+                    sourceMatters.size === 0
+                      ? null
+                      : {
+                          workspaceIds: [...sourceMatters],
+                          permissions: config.permissions,
+                        },
+                  cacheScopeKey: null,
+                  system: `${SYSTEM_PROMPT}\nToday is ${today}.`,
+                  prompt: buildPrompt(targets, boundedSources),
+                  outputSchema: prefillOutputSchema,
+                  serviceTier: "standard",
+                  fallback: {
+                    status: 500,
+                    message: "Failed to extract values from the sources",
+                  },
+                }),
+              );
+              return Result.ok<PrefillResult>({
+                fields: mapPrefillResults(targets, object.fields),
+                ranOn,
+              });
+            },
+          }),
+        ),
+    );
+  });
+
+export default createPrefillTemplate();

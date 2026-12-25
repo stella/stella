@@ -371,14 +371,9 @@ export const documentPropertiesOptions = ({
         await readDocumentProperties({ fieldId, signal, workspaceId }),
       staleTime: Number.POSITIVE_INFINITY,
     }),
-    {
-      resources: [
-        RESOURCE_TYPE.ENTITY,
-        RESOURCE_TYPE.ENTITY_VERSION,
-        RESOURCE_TYPE.FIELD,
-      ],
-      scope: { type: "workspace", workspaceId },
-    },
+    // A save makes a new version with its own file, and every read of a file
+    // is recorded, so a live event never reads one again.
+    { type: "independent" },
   );
 
 export const textFileOptions = (props: FileOptionsProps) =>
