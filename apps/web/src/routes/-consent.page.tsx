@@ -21,6 +21,9 @@ import {
 import { useOAuthAccountSwitch } from "@/components/oauth-consent/oauth-account";
 import { OAuthClientDetails } from "@/components/oauth-consent/oauth-client-details";
 import { ScopeSummary } from "@/components/oauth-consent/scope-summary";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { authClient, submitOAuthConsent } from "@/lib/auth-client";
 import { refreshAuthQueries, roleOptions } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
@@ -165,13 +168,14 @@ export function ConsentPage() {
       (organization) => organization.id === activeOrganizationId,
     )?.name ?? null;
 
-  const handleOrganizationSwitch = async (organizationId: string) => {
-    setSubmission({ status: "pending" });
+  const switchOrganization = async (
+    left: SettledWork,
+    organizationId: string,
+  ) => {
     // The grant binds to the session's active organization when consent is
     // given, so switching here is what decides where the app will work.
     const selected = await Result.tryPromise({
-      try: async () =>
-        await authClient.organization.setActive({ organizationId }),
+      try: async () => await changeActiveOrganization(left, organizationId),
       catch: transformUnknownError,
     });
     // A failed request may still have committed. Always confirm the session.
@@ -179,14 +183,21 @@ export function ConsentPage() {
       try: async () => await refreshAuthQueries(queryClient),
       catch: transformUnknownError,
     });
-    const outcome = refreshed.andThen(() =>
+    return refreshed.andThen(() =>
       selected.andThen(({ error }) =>
         error ? Result.err(toAuthClientError(error)) : Result.ok(undefined),
       ),
     );
-    if (outcome.isErr()) {
+  };
+
+  const handleOrganizationSwitch = async (organizationId: string) => {
+    setSubmission({ status: "pending" });
+    const outcome = await settleBeforeSessionChange(
+      async (left) => await switchOrganization(left, organizationId),
+    );
+    if (outcome.type === "ran" && outcome.result.isErr()) {
       setSubmission({ status: "error" });
-      notifyUserError(outcome.error, t("consent.error"));
+      notifyUserError(outcome.result.error, t("consent.error"));
       return;
     }
     setSubmission({ status: "idle" });
@@ -195,9 +206,13 @@ export function ConsentPage() {
   const handleAccountSwitch = async () => {
     setSubmission({ status: "pending" });
     const outcome = await switchAccount();
-    if (outcome.isErr()) {
+    if (outcome.type === "stayed") {
+      setSubmission({ status: "idle" });
+      return;
+    }
+    if (outcome.result.isErr()) {
       setSubmission({ status: "error" });
-      notifyUserError(outcome.error, t("consent.error"));
+      notifyUserError(outcome.result.error, t("consent.error"));
     }
   };
 

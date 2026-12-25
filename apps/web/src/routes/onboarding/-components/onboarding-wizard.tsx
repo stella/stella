@@ -38,8 +38,11 @@ import {
   GUIDE_DRAWER_OPEN_SOURCES,
   useGuideDrawerStore,
 } from "@/features/guides/guide-drawer-store";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
 import { useBrowserRegion } from "@/hooks/use-browser-region";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -168,7 +171,7 @@ export const OnboardingWizard = () => {
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const executeSetup = useCallback(
-    async (finalData: WizardData) => {
+    async (left: SettledWork, finalData: WizardData) => {
       setIsCreating(true);
 
       const createResult = await Result.tryPromise({
@@ -204,10 +207,9 @@ export const OnboardingWizard = () => {
       }
       const orgData = createResult.value;
 
-      const { error: setActiveError } = await authClient.organization.setActive(
-        {
-          organizationId: orgData.organizationId,
-        },
+      const { error: setActiveError } = await changeActiveOrganization(
+        left,
+        orgData.organizationId,
       );
 
       if (setActiveError) {
@@ -505,7 +507,11 @@ export const OnboardingWizard = () => {
               const finalData = { ...data, practiceJurisdictions, emails };
               setData(finalData);
               detached(
-                creationFlight.run(async () => await executeSetup(finalData)),
+                creationFlight.run(async () => {
+                  await settleBeforeSessionChange(
+                    async (left) => await executeSetup(left, finalData),
+                  );
+                }),
                 "onboarding-wizard.execute-setup",
               );
             }}

@@ -9,7 +9,10 @@ import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { updateUserResource } from "@/lib/account/update-user";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -144,7 +147,10 @@ const authenticate = async ({ email }: DevQuickStartIdentity) => {
   return AUTHENTICATION_OUTCOME.authenticated;
 };
 
-const createOrganization = async (identity: DevQuickStartIdentity) => {
+const createOrganization = async (
+  left: SettledWork,
+  identity: DevQuickStartIdentity,
+) => {
   const resolved = await resolveDevQuickStartOrganization({
     identity,
     listOrganizations: async () => {
@@ -181,9 +187,7 @@ const createOrganization = async (identity: DevQuickStartIdentity) => {
   }
   const organizationId = resolved.value;
 
-  const active = await authClient.organization.setActive({
-    organizationId,
-  });
+  const active = await changeActiveOrganization(left, organizationId);
   if (active.error) {
     throw toAuthClientError(active.error);
   }
@@ -356,7 +360,7 @@ export const DevQuickStartContinuation = ({
   );
   const currentPhaseLabel = phase === null ? null : PHASE_LABELS[phase];
 
-  const runContinuation = async () => {
+  const runContinuation = async (left: SettledWork) => {
     const attempt = devQuickStartRuntime.getAttempt(
       () =>
         readDevQuickStartAttempt() ??
@@ -385,7 +389,8 @@ export const DevQuickStartContinuation = ({
           authenticate: async () => {
             await Promise.resolve();
           },
-          createOrganization,
+          createOrganization: async (identity) =>
+            await createOrganization(left, identity),
           onAttemptUpdated: (nextAttempt) => {
             devQuickStartRuntime.setAttempt(nextAttempt);
             writeDevQuickStartAttempt(nextAttempt);
@@ -428,7 +433,9 @@ export const DevQuickStartContinuation = ({
   const handleContinuation = async () =>
     devQuickStartRuntime.runSingleFlight({
       stage: DEV_QUICK_START_STAGE.continue,
-      run: runContinuation,
+      run: async () => {
+        await settleBeforeSessionChange(runContinuation);
+      },
     });
 
   useMountEffect(() => {

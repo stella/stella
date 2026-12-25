@@ -60,6 +60,7 @@ const renderEditor = async (shouldBlockNavigation: () => Promise<boolean>) => {
       surface: "document-docx-editor",
       guard: "decide-navigation",
       isDirty: true,
+      onSessionChange: { type: "covered" },
       shouldBlockNavigation,
     });
     return null;
