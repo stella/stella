@@ -235,10 +235,12 @@ test(
         .getByRole("button", { name: "Mark all as reviewed", exact: true })
         .click(ready);
     });
-    await expect(
-      page.getByRole("heading", { name: "1 cell marked as reviewed" }),
-      "only the other answer is new",
-    ).toBeVisible(ready);
+    // The notice stays while the pointer is on it.
+    const marked = page.getByRole("heading", {
+      name: "1 cell marked as reviewed",
+    });
+    await marked.hover(ready);
+    await expect(marked, "only the other answer is new").toBeVisible(ready);
     await expect(reviewed(SUPPLY)).toBeVisible(ready);
     expect((await readAnswers(law.id)).supply.flags).toEqual(["verified"]);
     await saved("PATCH", markColumn, async () => {
