@@ -756,6 +756,7 @@
       "Cancel merge group after failure in this job",
       "Check phone layouts",
       "Check route network baseline",
+      "Check that jobs start after their writes commit",
       "Checkout",
       "Configure flaky-test quarantine",
       "Configure flaky-test quarantine for phone layouts",
@@ -784,6 +785,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check route network baseline",
+      "Check that jobs start after their writes commit",
       "Checkout",
       "Configure flaky-test quarantine",
       "Install dependencies",
@@ -837,6 +839,7 @@
     "displayName": { "prefix": "e2e-vite-canary", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check that jobs start after their writes commit",
       "Checkout",
       "Configure flaky-test quarantine",
       "Guard against mid-test Vite re-optimize",
