@@ -139,13 +139,11 @@ const keepsGluedClasses = (
     return true;
   }
   const { quasis } = node.parent;
-  const opening = /^\S*/u;
-  const closing = /\S*$/u;
+  const words = value.split(/\s/u);
+  const kept = replacement.split(/\s/u);
   return (
-    (node === quasis.at(0) ||
-      opening.exec(value)?.[0] === opening.exec(replacement)?.[0]) &&
-    (node === quasis.at(-1) ||
-      closing.exec(value)?.[0] === closing.exec(replacement)?.[0])
+    (node === quasis.at(0) || words.at(0) === kept.at(0)) &&
+    (node === quasis.at(-1) || words.at(-1) === kept.at(-1))
   );
 };
 
