@@ -45,7 +45,7 @@ export const inboxCountOptions = (organizationId: string, userId: string) =>
       refetchInterval: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY],
+      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.SIGNAL],
       scope: { type: "organization", organizationId, userId },
     },
   );
@@ -67,7 +67,11 @@ export const inboxSignalOptions = (
       staleTime: INBOX_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
+      resources: [
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );
