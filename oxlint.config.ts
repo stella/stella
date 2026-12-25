@@ -2482,6 +2482,7 @@ const config = {
     "./.oxlint-plugins/no-raw-router-invalidation.ts",
     "./.oxlint-plugins/no-optional-mutation-command.ts",
     "./.oxlint-plugins/no-beforeload-redirect.ts",
+    "./.oxlint-plugins/no-document-redirect.ts",
     "./.oxlint-plugins/route-pending-component.ts",
     "./.oxlint-plugins/require-safe-route-handlers.ts",
     "./.oxlint-plugins/require-workspace-handler-config.ts",
@@ -2801,6 +2802,16 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // A redirect stays in the document; `openDocument` starts the next one.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-document-redirect.fixture.ts",
+        "apps/web/src/**/*.{ts,tsx}",
+      ],
+      rules: {
+        "no-document-redirect/no-document-redirect": "error",
       },
     },
     {
