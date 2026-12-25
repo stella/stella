@@ -162,7 +162,10 @@ const createFlowDefinition = createSafeRootHandler(
         await syncFlowScheduleTrigger({ id, organizationId });
       // A surrounding transaction can still roll back an unkeyed call.
       if (hasUncommittedWrites()) {
-        afterCommit(() => detached(reconcile, "flows.create-schedule"));
+        afterCommit(() => {
+          // recovered-by: flows.reconcileSchedules
+          detached(reconcile, "flows.create-schedule");
+        });
       } else {
         await reconcile();
       }
