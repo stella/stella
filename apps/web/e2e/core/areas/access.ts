@@ -14,6 +14,11 @@ const tags = {
   twoFactor: "@core-two-factor",
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
+  twoTabs: "@core-organization-two-tabs",
+  twoTabsPhone: "@core-organization-two-tabs-phone",
+  switchDuringUpload: "@core-organization-switch-upload",
+  switchElsewhereDuringUpload: "@core-organization-upload-elsewhere",
+  formerPage: "@core-organization-former-page",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -116,6 +121,23 @@ export const accessArea = {
       "matters",
       "matter-list",
     ],
+    [tags.twoTabs]: [
+      "activate",
+      "session",
+      "update-org-settings",
+      "org-settings",
+      "navigation",
+    ],
+    [tags.twoTabsPhone]: [
+      "activate",
+      "session",
+      "update-org-settings",
+      "org-settings",
+      "navigation",
+    ],
+    [tags.switchDuringUpload]: ["upload", "activate", "navigation", "tree"],
+    [tags.switchElsewhereDuringUpload]: ["activate", "upload", "tree"],
+    [tags.formerPage]: ["activate", "navigation", "session"],
   },
   writes: {
     activate: {

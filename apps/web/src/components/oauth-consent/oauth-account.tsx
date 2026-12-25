@@ -6,7 +6,9 @@ import { Button } from "@stll/ui/button";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { OAuthAccountRowFace } from "@/components/oauth-consent/consent-control-faces.pending";
-import { signOutAndRelease } from "@/hooks/use-sign-out";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
+import type { SettledWork } from "@/hooks/settle-open-work";
+import { signOutAndRelease } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -20,9 +22,11 @@ import { getOauthAccountSwitchHref } from "@/lib/oauth-provider";
 export const useOAuthAccountSwitch = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  return async (): Promise<Result<void, unknown>> => {
+  const leaveAccount = async (
+    left: SettledWork,
+  ): Promise<Result<void, unknown>> => {
     const outcome = await Result.tryPromise(
-      async () => await signOutAndRelease(),
+      async () => await signOutAndRelease(left),
     );
     // A failed request may still have ended the session; show what the
     // server now holds before the user retries.
@@ -46,6 +50,7 @@ export const useOAuthAccountSwitch = () => {
     );
     return Result.ok(undefined);
   };
+  return async () => await settleBeforeSessionChange(leaveAccount, "sign-out");
 };
 
 type OAuthAccountRowProps = {

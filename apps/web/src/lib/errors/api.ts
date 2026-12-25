@@ -64,6 +64,7 @@ import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import type { ModelRunCapCode } from "@stll/api-contract/model-run-caps";
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -678,6 +679,7 @@ const CODE_ERROR_KEYS = {
   ...SELLER_LOGO_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
+  [PAGE_MEMBER_CHANGED_CODE]: "admin.leaveRefusedOrganizationChanged",
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -911,6 +913,10 @@ const isAuthRefusal = ({ code, status }: AuthRefusalCandidate): boolean =>
 /** The session behind this request is gone; signing in again answers it. */
 export const isSessionRefusal = (candidate: AuthRefusalCandidate): boolean =>
   candidate.status === 401 && isAuthRefusal(candidate);
+
+/** The page shows another member than the browser's session has open. */
+export const isPageRefusal = ({ code }: Pick<APIError, "code">): boolean =>
+  code === PAGE_MEMBER_CHANGED_CODE;
 
 /**
  * Codes the auth server sets when it turns down a code the person typed. Each
