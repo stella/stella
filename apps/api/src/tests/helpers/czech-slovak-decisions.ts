@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
 import {
   caseLawCourtWeights,
   caseLawDecisions,
@@ -12,7 +14,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { COURT_WEIGHT_SEED } from "@/api/handlers/case-law/court-weight-seed";
-import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -483,7 +485,11 @@ export const openCzechSlovakDecisions = async (
       id,
       sourceId: sourceOf(entry),
       caseNumber: entry.caseNumber,
-      citationKey: citationKeyOf(entry.caseNumber, entry.country),
+      citationKey: decisionCitationKeyOf({
+        caseNumber: entry.caseNumber,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        country: entry.country,
+      }),
       ecli: entry.ecli,
       court: entry.court,
       country: entry.country,
