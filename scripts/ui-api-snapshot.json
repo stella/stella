@@ -1753,6 +1753,7 @@
     "./list-shell": [
       "LIST_ITEM_ROW_CLASS",
       "List",
+      "ListDayHeading",
       "ListGroup",
       "ListGroupAction",
       "ListGroupDescription",
