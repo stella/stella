@@ -1,7 +1,9 @@
 import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import type { AnyRouter, RouterHistory } from "@tanstack/react-router";
+import { Result } from "better-result";
 
+import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   claimPage,
   isLeavingHeldPage,
@@ -30,14 +32,18 @@ type InstallPageDocumentOptions = {
  */
 export const installPageDocument = (
   queryClient: QueryClient,
-  { authFlowStep, isTypedTextHeld, openDocument }: InstallPageDocumentOptions,
+  {
+    authFlowStep,
+    isTypedTextHeld: isHeld,
+    openDocument,
+  }: InstallPageDocumentOptions,
 ) => {
   const sessionHash = hashKey(rootKeys.session);
   const isSession = ({ queryHash }: Pick<Query, "queryHash">) =>
     queryHash === sessionHash;
   setPageHost({
     authFlowStep,
-    isTypedTextHeld,
+    isTypedTextHeld: isHeld,
     openDocument,
     readSession: async () =>
       await queryClient.query(
@@ -99,8 +105,12 @@ export const endPageHoldOnNavigation = (
         if (!isLeavingHeldPage(currentLocation, nextLocation)) {
           return false;
         }
-        const { leaveHeldPageWithWork } = await loadLeave();
-        const { type: outcome } = await leaveHeldPageWithWork();
+        const leave = await Result.tryPromise(loadLeave);
+        if (Result.isError(leave)) {
+          // Nobody can be asked: text the person typed keeps the page.
+          return isTypedTextHeld();
+        }
+        const { type: outcome } = await leave.value.leaveHeldPageWithWork();
         return outcome === "stayed";
       },
     });

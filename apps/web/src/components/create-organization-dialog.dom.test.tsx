@@ -53,7 +53,7 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { organizationListOptions } = await import("@/lib/organization/queries");
 const { claimPage, setPageHost } = await import("@/lib/account/page-document");
-const { registerOpenWork } = await import("@/hooks/settle-open-work");
+const { registerOpenWork } = await import("@/hooks/open-work");
 
 type CreatedOrganization =
   WebApiRoutes["organizations"]["post"]["response"][200];

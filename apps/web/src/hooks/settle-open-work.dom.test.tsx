@@ -23,9 +23,11 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
-const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
+const { OpenWorkQuestionHost } =
+  await import("@/routes/-open-work-question-host");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
-const { leaveOpenWork, SAVE_ANSWER_WAIT_MS, settleBeforeSessionChange } =
+const { SAVE_ANSWER_WAIT_MS } = await import("./open-work");
+const { leaveOpenWork, settleBeforeSessionChange } =
   await import("./settle-open-work");
 const { holdUnsavedWork, useUnsavedWork } = await import("./use-unsaved-work");
 const { useTimedSave } = await import("./use-timed-save");
@@ -57,7 +59,7 @@ const renderPage = async (editors: ReactElement | null) => {
     component: () => (
       <>
         <Outlet />
-        <OpenWorkQuestion />
+        <OpenWorkQuestionHost />
       </>
     ),
   });

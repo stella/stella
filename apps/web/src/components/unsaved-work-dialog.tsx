@@ -11,7 +11,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 
-import type { LeaveRisk } from "@/hooks/settle-open-work";
+import type { LeaveRisk } from "@/hooks/open-work";
 import type { useUnsavedWork } from "@/hooks/use-unsaved-work";
 
 type LeaveGuardProps = {

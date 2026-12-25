@@ -105,7 +105,7 @@ const { QueryClientProvider } = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { registerOpenWork, registerOpenWorkQuestion } =
-  await import("@/hooks/settle-open-work");
+  await import("@/hooks/open-work");
 const { leaveHeldPage } = await import("@/lib/account/page-document");
 const { claimPageForSession, installPageDocument } =
   await import("@/lib/account/page-document-install");
@@ -175,10 +175,16 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-type OpenFormOptions = { organizations?: (typeof SHOWN)[] };
+type OpenFormOptions = {
+  organizations?: (typeof SHOWN)[];
+  notice?: Parameters<typeof installPageHeldNotice>[1];
+};
 
 /** The form of the shown organization, with a name typed into it. */
-const openForm = ({ organizations = [SHOWN, OTHER] }: OpenFormOptions = {}) => {
+const openForm = ({
+  organizations = [SHOWN, OTHER],
+  notice,
+}: OpenFormOptions = {}) => {
   const queryClient = createAppQueryClient();
   queryClient.setQueryData(sessionOptions.queryKey, sessionIn(SHOWN.id));
   if (organizations.length > 0) {
@@ -208,7 +214,7 @@ const openForm = ({ organizations = [SHOWN, OTHER] }: OpenFormOptions = {}) => {
         isTypedTextHeld: () => true,
       }),
     ),
-    installPageHeldNotice(queryClient),
+    installPageHeldNotice(queryClient, notice),
   ];
   claimPageForSession(queryClient);
   render(
@@ -248,6 +254,7 @@ test("a refused save shows one notice that names the way back", async () => {
   server.open = OTHER.id;
 
   await save();
+  await screen.findByText(WAY_BACK);
   await save();
 
   expect(screen.getAllByText(texts.title)).toHaveLength(1);
@@ -355,6 +362,33 @@ test("a page that does not know its organization's name still offers the way bac
   expect(server.saved).toEqual([SHOWN.id]);
 });
 
+test("ways on that could not be loaded come when the person is back on the page", async () => {
+  let loads = 0;
+  const { save } = openForm({
+    notice: {
+      loadWaysOn: async () => {
+        loads += 1;
+        return loads === 1
+          ? await Promise.reject(new TypeError("The connection was lost"))
+          : await import("@/lib/errors/page-held-ways-on");
+      },
+    },
+  });
+  server.open = OTHER.id;
+  await save();
+  expect(screen.getByText(texts.unsaved)).toBeDefined();
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText(WAY_BACK);
+  switchBack();
+  await expectNoNotice();
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expectTypedText();
+});
+
 test("the notice goes with the page", async () => {
   const { save } = openForm();
   server.open = OTHER.id;
@@ -396,7 +430,6 @@ test("whoever stays with open work keeps the page and its notice", async () => {
     registerOpenWork({ asks: "with-the-rest", isUnsaved: () => true }),
     registerOpenWorkQuestion({
       ask: async () => await Promise.resolve("stay" as const),
-      prepare: () => undefined,
       showWait: () => () => undefined,
     }),
   );

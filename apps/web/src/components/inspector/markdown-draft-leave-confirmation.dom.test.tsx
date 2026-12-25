@@ -6,7 +6,7 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { FileTab } from "@/components/inspector/inspector-store-types";
-import type { SessionChangeKind } from "@/hooks/settle-open-work";
+import type { SessionChangeKind } from "@/hooks/open-work";
 import englishMessages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });

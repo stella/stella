@@ -17,7 +17,7 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 
-import { SAVE_ANSWER_WAIT_MS } from "@/hooks/settle-open-work";
+import { SAVE_ANSWER_WAIT_MS } from "@/hooks/open-work";
 import type { UnsavedWorkBlocker } from "@/hooks/use-unsaved-work";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";

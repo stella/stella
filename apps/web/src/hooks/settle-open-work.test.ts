@@ -6,11 +6,8 @@ import { assertProperty } from "@stll/property-testing";
 
 import { duringPageWork } from "@/lib/account/page-work";
 
-import {
-  registerOpenWork,
-  registerOpenWorkQuestion,
-  settleBeforeSessionChange,
-} from "./settle-open-work";
+import { registerOpenWork, registerOpenWorkQuestion } from "./open-work";
+import { settleBeforeSessionChange } from "./settle-open-work";
 
 const choice = fc.constantFrom("leave", "stay");
 const texts = { isUnsaved: fc.boolean(), isTypedInWait: fc.boolean() };
@@ -83,7 +80,6 @@ test("the session changes once all open work is settled, and otherwise nothing i
               log.push(`ask about ${risk}`);
               return await Promise.resolve(choiceForTheRest);
             },
-            prepare: () => undefined,
             showWait: ({ work: awaited }) => {
               if (awaited === "download") {
                 for (const [index, work] of works.entries()) {

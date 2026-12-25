@@ -3,6 +3,21 @@ import { Result } from "better-result";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import {
+  isOpenWorkLeft,
+  leavePhase,
+  openWorkNow,
+  openWorkQuestion,
+  SAVE_ANSWER_WAIT_MS,
+  setLeavePhase,
+} from "@/hooks/open-work";
+import type {
+  LeaveAnswer,
+  LeaveQuestion,
+  OpenWork,
+  SessionChangeKind,
+} from "@/hooks/open-work";
+import { fillOpenWorkQuestionSlot } from "@/hooks/open-work-question-slot";
+import {
   isPageStoring,
   pageWorkFailures,
   pageWorkSettled,
@@ -10,119 +25,21 @@ import {
 } from "@/lib/account/page-work";
 import type { PageWorkKind } from "@/lib/account/page-work";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
+import { OpenWorkQuestion } from "@/routes/-open-work-question";
 
 // A sign-out or another organization replaces the whole page, whichever route
 // it shows, so whoever changes the session asks here first. `useUnsavedWork`
 // registers every open editor.
 
-/**
- * How long a save, or a file being prepared, may take before the person decides
- * without it: well over what either needs, and short enough to be waited for.
- * An upload has a limit of its own.
- */
-export const SAVE_ANSWER_WAIT_MS = 10_000;
-
-/**
- * How long whoever leaves right after the page appeared waits for the question
- * to load. What loads the change itself loads after it.
- */
+/** How long the page may take to mount the question. */
 const QUESTION_MOUNT_WAIT_MS = 2000;
-
-/** "leave" drops nothing: the work goes with the page, once the session has
- *  changed. */
-export type LeaveAnswer = "leave" | "stay";
-
-export type OpenWork =
-  /** The editor has a dialog of its own. */
-  | {
-      asks: "itself";
-      isUnsaved: () => boolean;
-      ask: () => Promise<LeaveAnswer>;
-    }
-  /** The editor saves without asking; true once nothing is left unsaved. */
-  | {
-      asks: "when-not-saved";
-      isUnsaved: () => boolean;
-      save: () => Promise<boolean>;
-    }
-  | { asks: "with-the-rest"; isUnsaved: () => boolean }
-  /** A save that runs a moment after the last change; `flush` starts it now. */
-  | { asks: "nothing"; flush: () => void };
-
-let openWork: readonly OpenWork[] = [];
-
-/** Has the work asked about before the session changes, until the returned
- *  function is called. */
-export const registerOpenWork = (work: OpenWork): (() => void) => {
-  openWork = [...openWork, work];
-  if (isAskedForHere(work)) {
-    mounted?.prepare();
-  }
-  return () => {
-    openWork = openWork.filter((other) => other !== work);
-  };
-};
-
-/** The unfinished work of the page, which the question names. */
-export type LeaveRisk =
-  /** Changes nobody has saved yet. */
-  | "unsaved-changes"
-  /** A save or an upload that failed or takes too long. */
-  | "unfinished-work";
-
-export type LeaveQuestion = {
-  readonly risk: LeaveRisk;
-  /** Editors tell what they saved through their next render, so whoever asks
-   *  reads it again after it. */
-  readonly isAtRisk: () => boolean;
-};
-
-type OpenWorkQuestion = {
-  ask: (question: LeaveQuestion) => Promise<LeaveAnswer>;
-  /** Loads what asking needs, while the server still has this release. */
-  prepare: () => void;
-  /** Shows what the change waits for and offers to give it up, until the
-   *  returned function is called. */
-  showWait: (wait: LeaveWait) => () => void;
-};
-
-/** What the person asked for, and the wait names. */
-export type SessionChangeKind = "organization" | "sign-out";
-
-export type LeaveWait = {
-  readonly change: SessionChangeKind;
-  readonly work: PageWorkKind;
-  /** Gives the change up: nothing has changed then. */
-  readonly cancel: () => void;
-};
-
-/** The root route mounts one, which loads after the page. */
-let mounted: OpenWorkQuestion | null = null;
-let mounting = Promise.withResolvers<OpenWorkQuestion>();
 
 type AskedWork = Exclude<OpenWork, { asks: "nothing" }>;
 
-/** Whether the question mounted here may have to ask about the work. */
+/** Whether the one question may have to ask about the work. */
 const isAskedForHere = (work: OpenWork): work is AskedWork =>
   work.asks !== "nothing";
-
-/** Mounts the one question for whatever the dialogs of the editors and their
- *  saves have not settled. */
-export const registerOpenWorkQuestion = (
-  question: OpenWorkQuestion,
-): (() => void) => {
-  mounted = question;
-  mounting.resolve(question);
-  if (openWork.some(isAskedForHere)) {
-    question.prepare();
-  }
-  return () => {
-    if (mounted === question) {
-      mounted = null;
-      mounting = Promise.withResolvers();
-    }
-  };
-};
 
 const captureFailure = (error: unknown, step: "ask" | "save") => {
   getAnalytics().captureError(error, {
@@ -153,7 +70,7 @@ const askAboutTheRest = async (
 ): Promise<LeaveAnswer> => {
   const answer = await Result.tryPromise({
     try: async () => {
-      const { ask } = await withTimeout(async () => await mounting.promise, {
+      const { ask } = await withTimeout(openWorkQuestion, {
         label: "Mounting the question about open work",
         timeoutMs: QUESTION_MOUNT_WAIT_MS,
       });
@@ -185,14 +102,20 @@ const waited = async <T>({
 }: WaitedOptions<T>): Promise<{ type: "ended"; value: T } | "stay"> => {
   const cancelled = new AbortController();
   const stay = Promise.withResolvers<"stay">();
-  const hide = mounted?.showWait({
-    change,
-    work,
-    cancel: () => {
-      cancelled.abort();
-      stay.resolve("stay");
-    },
-  });
+  const cancel = () => {
+    cancelled.abort();
+    stay.resolve("stay");
+  };
+  const over = new AbortController();
+  const showWait = async () => {
+    const question = await openWorkQuestion();
+    if (over.signal.aborted) {
+      return;
+    }
+    const hide = question.showWait({ change, work, cancel });
+    over.signal.addEventListener("abort", hide, { once: true });
+  };
+  detached(showWait(), "settle-open-work.show-wait");
   try {
     return await Promise.race([
       run(cancelled.signal).then((value) => ({
@@ -202,7 +125,7 @@ const waited = async <T>({
       stay.promise,
     ]);
   } finally {
-    hide?.();
+    over.abort();
   }
 };
 
@@ -210,7 +133,7 @@ const waited = async <T>({
  *  work the person leaves. */
 const askEditors = async (): Promise<ReadonlySet<OpenWork> | "stay"> => {
   const left = new Set<OpenWork>();
-  for (const work of openWork) {
+  for (const work of openWorkNow()) {
     if (work.asks !== "itself" || !work.isUnsaved()) {
       continue;
     }
@@ -227,7 +150,7 @@ const askEditors = async (): Promise<ReadonlySet<OpenWork> | "stay"> => {
 const saveOpenWork = async (
   change: SessionChangeKind,
 ): Promise<{ isAllSaved: boolean } | "stay"> => {
-  const saves = openWork.flatMap((work) =>
+  const saves = openWorkNow().flatMap((work) =>
     work.asks === "when-not-saved" && work.isUnsaved() ? [work.save] : [],
   );
   if (saves.length === 0) {
@@ -245,7 +168,7 @@ const saveOpenWork = async (
 };
 
 const flushTimedSaves = () => {
-  for (const work of openWork) {
+  for (const work of openWorkNow()) {
     if (work.asks === "nothing") {
       work.flush();
     }
@@ -320,7 +243,7 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
   const isUnfinished = () => !saved.isAllSaved || pageWork.isUnfinished();
   const isAtRisk = () =>
     isUnfinished() ||
-    openWork.some(
+    openWorkNow().some(
       (work) => isAskedForHere(work) && !left.has(work) && work.isUnsaved(),
     );
   return isAtRisk()
@@ -342,20 +265,11 @@ export type SettledWork = {
   readonly endPage: () => void;
 };
 
-type Phase = "idle" | "asking" | "changing" | "page-ends";
-
-const current: { phase: Phase } = { phase: "idle" };
-
-/** Whether the person has left the open work: neither a navigation nor the
- *  browser asks about it a second time. */
-export const isOpenWorkLeft = (): boolean =>
-  current.phase === "changing" || current.phase === "page-ends";
-
 type SessionChange<T> = (left: SettledWork) => Promise<T>;
 
 const runChange = async <T>(change: SessionChange<T>): Promise<T> => {
   const state = { isCurrent: true, pageEnds: false };
-  current.phase = "changing";
+  setLeavePhase("changing");
   try {
     return await change({
       [SETTLED]: true,
@@ -367,7 +281,7 @@ const runChange = async <T>(change: SessionChange<T>): Promise<T> => {
   } finally {
     state.isCurrent = false;
     // After a change that failed, the page and the work are still there.
-    current.phase = state.pageEnds ? "page-ends" : "idle";
+    setLeavePhase(state.pageEnds ? "page-ends" : "idle");
   }
 };
 
@@ -385,17 +299,18 @@ export const settleBeforeSessionChange = async <T>(
   change: SessionChange<T>,
   kind: SessionChangeKind = "organization",
 ): Promise<SessionChangeOutcome<T>> => {
-  if (current.phase === "asking" || current.phase === "changing") {
+  if (leavePhase() === "asking" || leavePhase() === "changing") {
     return { type: "stayed" };
   }
-  current.phase = "asking";
+  setLeavePhase("asking");
+  fillOpenWorkQuestionSlot(OpenWorkQuestion);
   let answer: LeaveAnswer;
   try {
     answer = await askOpenWork(kind);
   } finally {
     // `leaveOpenWork` can have ended the session while the question was open.
     if (!isOpenWorkLeft()) {
-      current.phase = "idle";
+      setLeavePhase("idle");
     }
   }
   return answer === "stay" || isOpenWorkLeft()

@@ -7,7 +7,7 @@ import {
 } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
-import { SAVE_ANSWER_WAIT_MS } from "@/hooks/settle-open-work";
+import { SAVE_ANSWER_WAIT_MS } from "@/hooks/open-work";
 import type { UnsavedWorkBlocker } from "@/hooks/use-unsaved-work";
 
 registerDomEnvironment();

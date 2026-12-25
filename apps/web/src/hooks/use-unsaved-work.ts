@@ -6,8 +6,8 @@ import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { isOpenWorkLeft, registerOpenWork } from "@/hooks/settle-open-work";
-import type { LeaveAnswer, OpenWork } from "@/hooks/settle-open-work";
+import { isOpenWorkLeft, registerOpenWork } from "@/hooks/open-work";
+import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import type { ReadDirty } from "@/hooks/unsaved-work-registry";

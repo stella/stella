@@ -10,7 +10,7 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
-import type { LeaveAnswer, LeaveQuestion } from "@/hooks/settle-open-work";
+import type { LeaveAnswer, LeaveQuestion } from "@/hooks/open-work";
 import englishMessages from "@/i18n/langs/en.json";
 import { browserStorage } from "@/lib/account/browser-storage";
 import type { api } from "@/lib/api";
@@ -105,8 +105,8 @@ globalThis.fetch = Object.assign(
 
 const { hasMarkdownDraft, keepMarkdownDraft, markdownDraft } =
   await import("./markdown-drafts");
-const { registerOpenWorkQuestion, settleBeforeSessionChange } =
-  await import("@/hooks/settle-open-work");
+const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
+const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const { pageWorkUnderWay } = await import("@/lib/account/page-work");
 const { useMarkdownFileDraft } = await import("./use-markdown-file-draft");
 const { MarkdownFileViewer, MarkdownDraftActions } =
@@ -674,7 +674,6 @@ const askToLeave = (answer: LeaveAnswer) => {
   });
   const unregister = registerOpenWorkQuestion({
     ask,
-    prepare: () => undefined,
     showWait: () => () => undefined,
   });
   return { ask, unregister };

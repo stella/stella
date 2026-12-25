@@ -13,7 +13,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 
-import type { LeaveWait } from "@/hooks/settle-open-work";
+import type { LeaveWait } from "@/hooks/open-work";
 
 const useWaitTexts = ({ change, work }: LeaveWait) => {
   const common = useTranslations("common");

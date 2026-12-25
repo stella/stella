@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 
-import { registerOpenWork } from "@/hooks/settle-open-work";
+import { registerOpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { duringPageWork } from "@/lib/account/page-work";
 import { detached } from "@/lib/detached";
