@@ -332,6 +332,8 @@ const LoadedChatTabPanel = ({
   const {
     activitySession,
     error,
+    hasMessages,
+    isEmptyChat,
     messages,
     refreshAnswers,
     loadOlder,
@@ -390,6 +392,7 @@ const LoadedChatTabPanel = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
     workspaceId: tabWorkspaceId,
   });
@@ -461,7 +464,7 @@ const LoadedChatTabPanel = ({
   });
   useDockedComposerFocus({
     controller: editorController,
-    conversation: messages.length > 0 || isGenerating ? "started" : "empty",
+    conversation: hasMessages || isGenerating ? "started" : "empty",
     tabId: tab.id,
   });
   const handleContinuePausedTurn = useLatestCallback(async () => {
@@ -493,14 +496,13 @@ const LoadedChatTabPanel = ({
   const renameThread = useRenameChatThread(threadRef);
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
-  const hasThreadMessages = messages.length > 0;
   // The tab store keeps a document's chat across reloads only once its
   // conversation exists on the server.
   useExternalSyncEffect(() => {
-    if (hasThreadMessages && tab.started !== true) {
+    if (hasMessages && tab.started !== true) {
       markChatStarted(tab.id);
     }
-  }, [hasThreadMessages, markChatStarted, tab.id, tab.started]);
+  }, [hasMessages, markChatStarted, tab.id, tab.started]);
   // The optimistic label write needs its own rollback: the mutation's
   // onError restores the query caches but cannot reach this local tabs
   // store, and a failed PATCH must not leave the tab showing a title the
@@ -517,7 +519,7 @@ const LoadedChatTabPanel = ({
   const labelRename = useInlineRename({
     initial: tab.label,
     onCommit: (value) => {
-      if (hasThreadMessages) {
+      if (hasMessages) {
         renameThreadWithLabel(value);
         return;
       }
@@ -592,7 +594,7 @@ const LoadedChatTabPanel = ({
     // Same disabled-wand states re-checked for the `/rename-chat` path: an
     // anonymized thread refuses suggestions (server-enforced 403), so open
     // the plain editor instead of firing a doomed request.
-    if (data.usedAnonymization || !hasThreadMessages) {
+    if (data.usedAnonymization || !hasMessages) {
       return;
     }
     detached(
@@ -660,7 +662,7 @@ const LoadedChatTabPanel = ({
         },
         "rename-chat": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasThreadMessages) {
+          if (!hasMessages) {
             stellaToast.add({
               title: t("chat.renameUnavailableEmptyThread"),
               type: "info",
@@ -675,7 +677,7 @@ const LoadedChatTabPanel = ({
         },
         "make-skill": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasThreadMessages) {
+          if (messages.length === 0) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",
@@ -789,7 +791,7 @@ const LoadedChatTabPanel = ({
             },
             action: (
               <ChatTitleSuggestButton
-                hasMessages={hasThreadMessages}
+                hasMessages={hasMessages}
                 isPending={isSuggestingTitle}
                 onTrigger={() => {
                   detached(
@@ -809,7 +811,7 @@ const LoadedChatTabPanel = ({
               className="gap-3"
               {...DOCKED_COMPOSER_CLEARANCE}
             >
-              {messages.length === 0 && !isGenerating && !error ? (
+              {isEmptyChat && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
                   onSelectPrompt={handleSelectPrompt}
@@ -918,11 +920,11 @@ const LoadedChatTabPanel = ({
               stop();
             }}
             stopping={stopPending}
-            onNewThread={messages.length > 0 ? startNewThread : null}
+            onNewThread={hasMessages ? startNewThread : null}
             onSubmit={handleComposerSubmit}
             pendingCount={0}
             queueWhileGenerating
-            reservedCommands={{ hasPersistedThread: hasThreadMessages }}
+            reservedCommands={{ hasPersistedThread: hasMessages }}
             models={composerModels.models}
             skillChat={{
               contextMatterIds: tab.contextMatterIds,
@@ -946,7 +948,7 @@ const LoadedChatTabPanel = ({
                     onChange={(next) => setChatContext(tab.id, next)}
                   />
                 }
-                onNewThread={messages.length > 0 ? startNewThread : null}
+                onNewThread={hasMessages ? startNewThread : null}
                 status="ready"
                 threadRef={threadRef}
               />

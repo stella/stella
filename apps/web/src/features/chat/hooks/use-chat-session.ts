@@ -319,6 +319,8 @@ type UseChatSessionOptions = {
    * the page does.
    */
   sendGate: Pick<ChatSendGate, "ensureAvailable">;
+  /** Whether the server stores the thread, as its last read said. */
+  threadExists: boolean;
   threadRef: ChatThreadRef;
   /** Where the conversation is shown; every send is timed under it. */
   timingSurface: ChatTimingSurface;
@@ -534,6 +536,7 @@ export const useChatSession = ({
   onError,
   playbookPane,
   sendGate,
+  threadExists,
   threadRef,
   timingSurface,
   workspaceId,
@@ -961,8 +964,9 @@ export const useChatSession = ({
 
   // The chat's queue is the server's: it sends the first message as the
   // member once the turn has ended and nothing holds it. Read for a thread
-  // the server stores (one with messages), and again on every queue change
-  // and every turn's start or end (the user stream).
+  // the server stores, also one without messages (its first one may wait
+  // here), and again on every queue change and every turn's start or end (the
+  // user stream).
   const queueThread = useMemo(
     () => ({
       activeOrganizationId: organizationId,
@@ -974,12 +978,14 @@ export const useChatSession = ({
   const chatQueueView = queryView(
     useQuery({
       ...chatQueueOptions(queueThread),
-      enabled: messages.length > 0,
+      enabled: threadExists || messages.length > 0,
     }),
   );
   useQueryViewError(chatQueueView, "useChatSession:queue");
   const chatQueue: ChatQueue =
     chatQueueView.type === "items" ? chatQueueView.items : EMPTY_CHAT_QUEUE;
+  /** Whether the chat holds a message, sent or still waiting in the queue. */
+  const hasMessages = messages.length > 0 || chatQueue.items.length > 0;
   /** The queue as last read, for decisions made in event handlers. */
   const readQueue = useCallback(
     (): ChatQueue =>
@@ -990,6 +996,13 @@ export const useChatSession = ({
   const refreshQueue = useCallback(async () => {
     await queryClient.invalidateQueries({
       queryKey: chatQueueOptions(queueThread).queryKey,
+    });
+  }, [queryClient, queueThread]);
+  /** Read the queue now, also before the page has seen the thread stored. */
+  const readQueueAgain = useCallback(async () => {
+    await queryClient.prefetchQuery({
+      ...chatQueueOptions(queueThread),
+      staleTime: 0,
     });
   }, [queryClient, queueThread]);
   const draftManager = useOptionalChatEditorManager();
@@ -1153,7 +1166,9 @@ export const useChatSession = ({
     }
     detached(
       (async () => {
-        const settled = await settleRouteHandoff(chat, handoff);
+        const settled = await settleRouteHandoff(chat, handoff, {
+          readQueue: readQueueAgain,
+        });
         if (settled.type === "sent") {
           return;
         }
@@ -1162,7 +1177,7 @@ export const useChatSession = ({
       })(),
       "use-chat-session.settle-route-handoff",
     );
-  }, [chat, notifySendRefused, restoreIntoComposer]);
+  }, [chat, notifySendRefused, readQueueAgain, restoreIntoComposer]);
 
   /**
    * Queue `message` at the end of the chat's queue, as it would be sent now
@@ -1471,8 +1486,9 @@ export const useChatSession = ({
         return CHAT_SEND_SENT;
       }
       if (acceptance.status === "queued") {
+        // The queue first: the message is on screen throughout.
+        await readQueueAgain();
         await showStoredChatThread(sender, shownBefore);
-        await refreshQueue();
         return CHAT_SEND_SENT;
       }
       if (acceptance.status === "not_started") {
@@ -1502,8 +1518,8 @@ export const useChatSession = ({
       notifyReplyKept,
       notifySendRefused,
       notifySteerRefused,
+      readQueueAgain,
       readThreadSend,
-      refreshQueue,
       steerQueuedMessage,
       t,
       timingSurface,
@@ -2866,6 +2882,10 @@ export const useChatSession = ({
     refreshAnswers,
     error,
     messages,
+    hasMessages,
+    /** Nothing was sent here yet; false while the queue is still read. */
+    isEmptyChat:
+      !hasMessages && !(threadExists && chatQueueView.type === "pending"),
     loadOlder,
     olderPages,
     olderCursor,

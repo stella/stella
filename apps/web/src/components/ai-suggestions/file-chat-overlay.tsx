@@ -1550,6 +1550,7 @@ const FileChatOverlayInner = ({
     activitySession,
     clientStatus,
     error,
+    hasMessages,
     messages,
     refreshAnswers,
     olderCursor,
@@ -1607,6 +1608,7 @@ const FileChatOverlayInner = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
     workspaceId,
   });
@@ -2164,7 +2166,6 @@ const FileChatOverlayInner = ({
   ]);
 
   const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasMessages = messages.length > 0;
   const hasThreadContent = hasMessages || error !== undefined;
   // A draft handed over from another surface (a review finding's "Ask in
   // chat", a passage selected in the document): it lands in this file's
@@ -2581,7 +2582,7 @@ const FileChatOverlayInner = ({
         },
         "make-skill": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasMessages) {
+          if (messages.length === 0) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",

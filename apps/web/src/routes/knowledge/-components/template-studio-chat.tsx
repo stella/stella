@@ -784,6 +784,7 @@ const TemplateStudioChatInner = ({
   const {
     activitySession,
     error,
+    hasMessages,
     messages,
     refreshAnswers,
     approvalIdsAwaitedAtOpen,
@@ -833,6 +834,7 @@ const TemplateStudioChatInner = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
   });
   useChatKeyPrompt(sendGate);
@@ -1277,7 +1279,6 @@ const TemplateStudioChatInner = ({
   // ---- render -------------------------------------------------------------------
 
   const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasMessages = messages.length > 0;
   const hasThreadContent = hasMessages || error !== undefined;
   const lastMessageId = messages.at(-1)?.id ?? null;
   // Auto-open the thread panel as soon as the first message lands so users see
