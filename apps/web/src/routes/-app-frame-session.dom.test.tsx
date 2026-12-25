@@ -210,8 +210,10 @@ const mount = async () => {
       queryClient,
       testPageHost({
         openDocument: async (href) => {
-          await Promise.resolve();
           openDocument(href);
+          await new Promise<never>(() => {
+            // As in the browser, the page left behind never hears back.
+          });
         },
         isTypedTextHeld: () => isTypedTextHeld,
       }),
