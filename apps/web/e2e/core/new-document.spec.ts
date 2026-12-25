@@ -1,7 +1,14 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { apiDownloadFileField, apiGet, apiPost } from "../helpers/api";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import {
+  apiDownloadFileField,
+  apiGet,
+  apiPost,
+  apiUploadDocx,
+} from "../helpers/api";
 import {
   findFileFieldForProperty,
   plainDocumentText,
@@ -9,6 +16,7 @@ import {
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
+import { docxWithParagraphs } from "../helpers/docx-fixture";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -33,6 +41,17 @@ test(
   async ({ page, request }, testInfo) => {
     const matter = await createTestWorkspace(request, "new-document");
     try {
+      // An empty matter shows the upload prompt in place of the Add menu.
+      const neighbour = await apiUploadDocx(
+        request,
+        matter.id,
+        matter.filePropertyId,
+        {
+          name: "Background note.docx",
+          mimeType: DOCX_MIME_TYPE,
+          buffer: await docxWithParagraphs(["Background."]),
+        },
+      );
       const views = await apiGet<ViewList>(request, `/views/${matter.id}`);
       const files =
         views.find(
@@ -137,9 +156,9 @@ test(
         {},
       );
       expect(
-        items.map(({ entityId }) => entityId),
+        items.map(({ entityId }) => entityId).toSorted(),
         "the matter holds one new document",
-      ).toEqual([created.entityId]);
+      ).toEqual([neighbour.entityId, created.entityId].toSorted());
       const file =
         findFileFieldForProperty(
           await readEntity(request, matter.id, created.entityId),
