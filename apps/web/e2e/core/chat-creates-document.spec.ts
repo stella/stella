@@ -4,12 +4,8 @@ import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/node";
 
-import {
-  apiDownloadFileField,
-  apiGet,
-  apiPost,
-  E2E_API_ORIGIN,
-} from "../helpers/api";
+import { apiDownloadFileField, apiPost, E2E_API_ORIGIN } from "../helpers/api";
+import { readChatHistory } from "../helpers/chat-history";
 import {
   findFileFieldForProperty,
   plainDocumentText,
@@ -102,9 +98,7 @@ test(
     const threadId =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The chat has no address");
-    const { messages } = await apiGet<
-      ApiOk<"v1/chat/threads/:threadId/messages", "get">
-    >(request, `/chat/threads/${threadId}/messages`);
+    const { messages } = await readChatHistory(request, `/chat/${threadId}`);
     const [draft] = messages.flatMap(({ id, parts }) =>
       parts.flatMap((part) =>
         part.type === "tool-call" && part.name === "create-document"

@@ -6,6 +6,7 @@ import { UNRESOLVED_REFERENCE_HREF } from "@stll/api-contract/chat-reference-hre
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiGet, apiUploadDocx } from "../helpers/api";
+import { readChatHistory } from "../helpers/chat-history";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -138,11 +139,9 @@ test(
     await expect
       .poll(
         async () => {
-          const history = await apiGet<
-            ApiOk<"v1/chat/threads/:threadId/messages", "get">
-          >(
+          const history = await readChatHistory(
             request,
-            `/chat/threads/${threadId}/messages?workspaceId=${matter.id}`,
+            `/chat/workspaces/${matter.id}/${threadId}`,
           );
           const assistantText = history.messages
             .filter(({ role }) => role === "assistant")
