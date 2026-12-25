@@ -327,18 +327,24 @@ describe("ChatTurnRun.settleHandOver", () => {
         timestamp: 2,
       },
     ]);
-    await turn.shows("See [M](#stella-mat:mat_1");
+    try {
+      await turn.shows("See [M](#stella-mat:mat_1");
 
-    expect(
-      await withinHappyPath(
-        turn.ownership.relinquish({ type: "hand-over", budgetMs: 25 }),
-      ),
-    ).toBe("unstored");
+      expect(
+        await withinHappyPath(
+          turn.ownership.relinquish({ type: "hand-over", budgetMs: 25 }),
+        ),
+      ).toBe("unstored");
 
-    expect(turn.released).toEqual([]);
-    expect(turn.outcomes).toEqual([]);
-    expect(turn.computer.chatReadSeq()).toBe(0);
-    expect(turn.computer.queued.interrupts).toBe(0);
+      expect(turn.released).toEqual([]);
+      expect(turn.outcomes).toEqual([]);
+      expect(turn.computer.chatReadSeq()).toBe(0);
+      expect(turn.computer.queued.interrupts).toBe(0);
+    } finally {
+      // The run is left producing on purpose: end it with the test.
+      await withinHappyPath(turn.run.stop());
+      await withinHappyPath(turn.delivered);
+    }
   });
 
   test("returns stored without failing when persist reports not-owned", async () => {

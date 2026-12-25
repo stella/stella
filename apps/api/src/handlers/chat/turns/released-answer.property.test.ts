@@ -11,6 +11,7 @@ import {
   toChatSourceCitationHref,
 } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { keyReasoningSteps } from "@stll/api-contract/reasoning-steps";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -24,6 +25,7 @@ import {
   transformClientVisibleStream,
 } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
+import { releasedTurnHistory } from "@/api/handlers/chat/turns/released-history";
 import { answerToStore } from "@/api/handlers/chat/turns/settle";
 import type {
   ChatPart,
@@ -44,7 +46,10 @@ import {
   adoptedSource,
   createComputer,
   localSource,
+  THREAD_ID,
+  TURN_ID,
 } from "@/api/tests/helpers/fake-local-computer";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const WS_1 = toSafeId<"workspace">("11111111-1111-4111-8111-111111111111");
 const WS_2 = toSafeId<"workspace">("22222222-2222-4222-8222-222222222222");
@@ -216,6 +221,80 @@ const runRealSegment = async ({
   return { chunks, finished, released };
 };
 
+/** The chunks one task shows its turn's viewers of what it read. */
+const presentSegment = ({
+  chunks,
+  handedAnswer,
+  registry,
+}: {
+  chunks: readonly PublicStreamChunk[];
+  handedAnswer: PersistableChatMessage | undefined;
+  registry: ReturnType<typeof createChatRefRegistry>;
+}) =>
+  transformClientVisibleStream({
+    resolveAssistantTextRefs: registry.resolveAssistantTextRefs,
+    resolveAssistantValueRefs: registry.resolveAssistantValueRefs,
+    continuedAnswer: handedAnswer,
+    source: (async function* () {
+      yield* chunks;
+    })(),
+    storedHistory:
+      handedAnswer === undefined
+        ? {
+            rewrittenOnAcceptance: [],
+            loadServed: async () => await Promise.resolve(Result.ok(new Map())),
+          }
+        : releasedTurnHistory({
+            history: {
+              existingIds: new Set([handedAnswer.id]),
+              messages: [handedAnswer],
+            },
+            member: {
+              recordAuditEvent: async () => {},
+              safeDb: createScopedDbMock({}).safeDb,
+            },
+            turn: {
+              execution: { id: TURN_ID, executionId: "execution" },
+              owningAssistantMessage: handedAnswer,
+              sendMode: null,
+              threadId: THREAD_ID,
+              userId: toSafeId<"user">("user_bound"),
+              workspaceId: null,
+            },
+          }),
+  });
+
+/** Matches the `count`th chunk it is asked about, or none. */
+const afterChunks = (count: number | undefined) => {
+  let emitted = 0;
+  return () => {
+    emitted += 1;
+    return emitted === count;
+  };
+};
+
+/** A page that stays connected: the parts it holds, as it would store them. */
+const createViewer = () => {
+  const { processor } = createStreamMessageCapture({
+    initialMessages: [],
+    capture: toChatMessage,
+  });
+  return {
+    read: (chunk: StreamChunk) => {
+      const received = structuredClone(chunk);
+      if (received.type === EventType.MESSAGES_SNAPSHOT) {
+        // As the page does with every snapshot (`keepReasoningSteps`).
+        keyReasoningSteps(received.messages);
+      }
+      processor.processChunk(received);
+    },
+    parts: (): ChatPart[] => {
+      const answer = processor.getMessages().find(({ id }) => id === MSG_ID);
+      return answer === undefined ? [] : (toChatMessage(answer)?.parts ?? []);
+    },
+  };
+};
+
 describe("released answer ref resolution properties", () => {
   test("keeps stored canonical source and cell links in tool-call arguments when state or output changes on adoption", () => {
     const setup = setupRegistry();
@@ -364,167 +443,324 @@ describe("released answer ref resolution properties", () => {
     );
   });
 
+  test("a release at any place in a link title that names another ref stores what an unsplit read does", async () => {
+    const setup = setupRegistry();
+    const text = `See [a](${CHAT_ENTITY_REF_PREFIX}${setup.ent1} "see ${CHAT_ENTITY_REF_PREFIX}${setup.ent2} here") and more.`;
+    const read = async (deltas: readonly string[], release: boolean) => {
+      const computer = createComputer();
+      computer.events([
+        {
+          type: EventType.TEXT_MESSAGE_START,
+          messageId: "answer",
+          role: "assistant",
+        },
+        ...deltas.map((delta): StreamChunk => ({
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "answer",
+          delta,
+        })),
+        { type: EventType.TEXT_MESSAGE_END, messageId: "answer" },
+        {
+          type: EventType.RUN_FINISHED,
+          runId: "r1",
+          threadId: "desktop-thread",
+        },
+      ]);
+      computer.finish();
+      const first = await runRealSegment({
+        computer,
+        handedAnswer: undefined,
+        registry: setup.registry,
+        shouldHandOver: (chunk) =>
+          release && chunk.type === EventType.TEXT_MESSAGE_CONTENT,
+      });
+      const last =
+        first.released === undefined
+          ? first
+          : await runRealSegment({
+              computer,
+              handedAnswer: first.released.unwrap().message,
+              registry: setup.registry,
+              shouldHandOver: () => false,
+            });
+      return {
+        parts: last.finished?.unwrap().message.parts,
+        releasedText: first.released?.unwrap().message.parts,
+      };
+    };
+    const whole = await read([text], false);
+    const releasedInTitle: number[] = [];
+    for (let cut = 1; cut < text.length; cut += 1) {
+      const continued = await read([text.slice(0, cut), text.slice(cut)], true);
+      expect(continued.parts).toEqual(whole.parts);
+      const released = continued.releasedText?.at(0);
+      if (
+        released?.type === "text" &&
+        released.content.includes('"see ') &&
+        !released.content.includes('here")')
+      ) {
+        releasedInTitle.push(cut);
+      }
+    }
+    // The title was open at some of them, so the comparison is of that case.
+    expect(releasedInTitle.length).toBeGreaterThan(0);
+  });
+
   test("random splits through the real read with releaseGate at one to three releases equal the unsplit answer, refContext, live stream, and reload", async () => {
     const setup = setupRegistry();
-    const fullText = [
-      `See [M1](${CHAT_WORKSPACE_REF_PREFIX}${setup.mat1})`,
-      `and [E2](${CHAT_ENTITY_REF_PREFIX}${setup.ent2})`,
-      `and [S1](${CHAT_SOURCE_CITATION_REF_PREFIX}${setup.src1} "clause 4")`,
-      `and [C1](${CHAT_CELL_CITATION_REF_PREFIX}${setup.ent1}:${setup.prop1}).`,
-    ].join(" ");
+    // Words a harness writes, each with links the model writes as refs.
+    const texts = [
+      [
+        `See [M1](${CHAT_WORKSPACE_REF_PREFIX}${setup.mat1})`,
+        `and [E2](${CHAT_ENTITY_REF_PREFIX}${setup.ent2})`,
+        `and [S1](${CHAT_SOURCE_CITATION_REF_PREFIX}${setup.src1} "clause 4")`,
+        `and [C1](${CHAT_CELL_CITATION_REF_PREFIX}${setup.ent1}:${setup.prop1}).`,
+      ].join(" "),
+      `Next [S1](${CHAT_SOURCE_CITATION_REF_PREFIX}${setup.src1}).`,
+      "No link here.",
+      `Or [a](${CHAT_ENTITY_REF_PREFIX}${setup.ent1} "see ${CHAT_ENTITY_REF_PREFIX}${setup.ent2} here").`,
+      `Then [C1](${CHAT_CELL_CITATION_REF_PREFIX}${setup.ent1}:${setup.prop1})`,
+    ] as const;
     const fullArgs = JSON.stringify({
       matter: setup.mat2,
       source: `[S1](${CHAT_SOURCE_CITATION_REF_PREFIX}${setup.src1})`,
     });
     const fullResultContent = JSON.stringify({
       found: `[M2](${CHAT_WORKSPACE_REF_PREFIX}${setup.mat2})`,
+      quoted: `[S1](${CHAT_SOURCE_CITATION_REF_PREFIX}${setup.src1})`,
     });
 
-    const buildChunks = (
-      textSplits: readonly number[],
-      argSplit: number,
-    ): StreamChunk[] => {
-      const cuts = [0, ...textSplits, fullText.length];
-      const textChunks: StreamChunk[] = [];
-      let ts = 2;
-      for (let i = 0; i < cuts.length - 1; i += 1) {
-        const start = cuts[i] ?? 0;
-        const end = cuts[i + 1] ?? fullText.length;
-        if (end > start) {
-          textChunks.push({
-            type: EventType.TEXT_MESSAGE_CONTENT,
-            messageId: "answer",
-            delta: fullText.slice(start, end),
-            timestamp: ts,
-          });
-          ts += 1;
+    type Words = {
+      type: "text" | "reasoning";
+      content: string;
+      /** Where the harness split them, as fractions of a thousand. */
+      cuts: readonly number[];
+      /** Whether the harness says these words end, or goes on without. */
+      ends: boolean;
+    };
+    type Step =
+      | { type: "call"; call: number; cut: number }
+      | { type: "result"; call: number }
+      | { type: "words"; words: Words };
+
+    const split = (whole: string, cuts: readonly number[]): string[] => {
+      const at = cuts
+        .map((cut) => Math.floor((cut * whole.length) / 1000))
+        .toSorted((left, right) => left - right);
+      return [0, ...at]
+        .map((start, index) => whole.slice(start, at.at(index)))
+        .filter((piece) => piece.length > 0);
+    };
+
+    const chunksOf = (steps: readonly Step[]): StreamChunk[] => {
+      const chunks = steps.flatMap((step, index): StreamChunk[] => {
+        switch (step.type) {
+          case "words": {
+            const { content, cuts, ends, type } = step.words;
+            const messageId = `${type}_${String(index)}`;
+            if (type === "reasoning") {
+              return [
+                { type: EventType.REASONING_START, messageId },
+                {
+                  type: EventType.REASONING_MESSAGE_START,
+                  messageId,
+                  role: "reasoning",
+                },
+                {
+                  type: EventType.REASONING_MESSAGE_CONTENT,
+                  messageId,
+                  delta: content,
+                },
+                { type: EventType.REASONING_MESSAGE_END, messageId },
+                { type: EventType.REASONING_END, messageId },
+              ];
+            }
+            return [
+              {
+                type: EventType.TEXT_MESSAGE_START,
+                messageId,
+                role: "assistant",
+              },
+              ...split(content, cuts).map((delta): StreamChunk => ({
+                type: EventType.TEXT_MESSAGE_CONTENT,
+                messageId,
+                delta,
+              })),
+              ...(ends
+                ? [{ type: EventType.TEXT_MESSAGE_END, messageId } as const]
+                : []),
+            ];
+          }
+          case "call": {
+            const toolCallId = `call_${String(step.call)}`;
+            return [
+              {
+                type: EventType.TOOL_CALL_START,
+                toolCallId,
+                toolCallName: "list_templates",
+              },
+              ...split(fullArgs, [step.cut]).map((delta): StreamChunk => ({
+                type: EventType.TOOL_CALL_ARGS,
+                toolCallId,
+                delta,
+              })),
+              {
+                type: EventType.TOOL_CALL_END,
+                toolCallId,
+                input: JSON.parse(fullArgs),
+              },
+            ];
+          }
+          case "result":
+            return [
+              {
+                type: EventType.TOOL_CALL_RESULT,
+                messageId: `result_${String(step.call)}`,
+                toolCallId: `call_${String(step.call)}`,
+                content: fullResultContent,
+              },
+            ];
+          default:
+            step satisfies never;
+            return panic("Unhandled step");
         }
-      }
+      });
       return [
-        {
-          type: EventType.TEXT_MESSAGE_START,
-          messageId: "answer",
-          role: "assistant",
-          timestamp: 1,
-        },
-        ...textChunks,
-        {
-          type: EventType.TEXT_MESSAGE_END,
-          messageId: "answer",
-          timestamp: ts,
-        },
-        {
-          type: EventType.TOOL_CALL_START,
-          toolCallId: "call_1",
-          toolCallName: "list_templates",
-          timestamp: ts + 1,
-        },
-        {
-          type: EventType.TOOL_CALL_ARGS,
-          toolCallId: "call_1",
-          delta: fullArgs.slice(0, argSplit),
-          timestamp: ts + 2,
-        },
-        {
-          type: EventType.TOOL_CALL_ARGS,
-          toolCallId: "call_1",
-          delta: fullArgs.slice(argSplit),
-          timestamp: ts + 3,
-        },
-        {
-          type: EventType.TOOL_CALL_END,
-          toolCallId: "call_1",
-          timestamp: ts + 4,
-        },
-        {
-          type: EventType.TOOL_CALL_RESULT,
-          messageId: "result_1",
-          toolCallId: "call_1",
-          content: fullResultContent,
-          timestamp: ts + 5,
-        },
+        ...chunks,
         {
           type: EventType.RUN_FINISHED,
           runId: "r1",
           threadId: "desktop-thread",
-          timestamp: ts + 6,
         },
       ];
     };
 
-    // Unsplit baseline through the exact same real read pipeline.
-    const baselineComputer = createComputer();
-    baselineComputer.events(buildChunks([], Math.floor(fullArgs.length / 2)));
-    baselineComputer.finish();
-    const baseline = await runRealSegment({
-      computer: baselineComputer,
-      handedAnswer: undefined,
-      registry: setup.registry,
-      shouldHandOver: () => false,
+    const cutArb = fc.integer({ min: 0, max: 1000 });
+    const wordsArb: fc.Arbitrary<Words> = fc.record({
+      type: fc.constantFrom("text", "text", "text", "reasoning"),
+      content: fc.constantFrom(...texts),
+      cuts: fc.array(cutArb, { maxLength: 3 }),
+      ends: fc.boolean(),
     });
-    if (baseline.finished === undefined || baseline.finished.isErr()) {
-      panic("Expected baseline to settle");
-    }
-    const unsplit = baseline.finished.value;
-    const unsplitFirst = unsplit.message.parts.at(0);
-    if (unsplitFirst?.type !== "text") {
-      panic("Expected text part in unsplit");
-    }
-    const expectedText = unsplitFirst.content;
+    // One to three calls, their results in any order after their call, and
+    // words before, between and after all of them.
+    const stepsArb = fc
+      .integer({ min: 1, max: 3 })
+      .chain((calls) =>
+        fc.record({
+          order: fc.shuffledSubarray(
+            Array.from({ length: calls * 2 }, (_, index) => index % calls),
+            { minLength: calls * 2 },
+          ),
+          argCut: cutArb,
+          gaps: fc.array(fc.option(wordsArb, { nil: undefined, freq: 3 }), {
+            minLength: calls * 2,
+            maxLength: calls * 2,
+          }),
+          first: wordsArb,
+        }),
+      )
+      .map(({ argCut, first, gaps, order }): Step[] => {
+        const opened = new Set<number>();
+        return [
+          { type: "words", words: first },
+          ...order.flatMap((call, index): Step[] => {
+            const step: Step = opened.has(call)
+              ? { type: "result", call }
+              : { type: "call", call, cut: argCut };
+            opened.add(call);
+            const words = gaps.at(index);
+            return words === undefined
+              ? [step]
+              : [step, { type: "words", words }];
+          }),
+        ];
+      });
+
+    const computerWith = (steps: readonly Step[]) => {
+      const computer = createComputer();
+      computer.events(chunksOf(steps));
+      computer.finish();
+      return computer;
+    };
+    const textOf = (parts: readonly ChatPart[]) =>
+      parts
+        .flatMap((part) => (part.type === "text" ? [part.content] : []))
+        .join("");
+    /** What the runs met, so a generator that stops reaching it fails. */
+    const met = { releases: [0, 0, 0, 0], adoptedSnapshots: 0 };
 
     await assertProperty(
       "random splits through the real read with releaseGate at one to three releases equal the unsplit answer, refContext, live stream, and reload",
       fc.asyncProperty(
-        fc.integer({ min: 1, max: 3 }),
-        fc.integer({ min: 1, max: fullText.length - 1 }),
-        fc.integer({ min: 1, max: fullText.length - 1 }),
-        fc.integer({ min: 1, max: fullArgs.length - 1 }),
-        async (releaseCount, s1, s2, argSplit) => {
-          const textSplits = [s1, s2].toSorted((x, y) => x - y);
-          const chunks = buildChunks(textSplits, argSplit);
-          const computer = createComputer();
-          computer.events(chunks);
-          computer.finish();
+        stepsArb,
+        // After how many of its chunks each read is asked to release.
+        fc.array(fc.integer({ min: 1, max: 9 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        async (steps, releaseAfter) => {
+          // Unsplit baseline through the exact same real read pipeline.
+          const baseline = await runRealSegment({
+            computer: computerWith(steps),
+            handedAnswer: undefined,
+            registry: setup.registry,
+            shouldHandOver: () => false,
+          });
+          if (baseline.finished === undefined || baseline.finished.isErr()) {
+            panic("Expected baseline to settle");
+          }
+          const unsplit = baseline.finished.value;
 
-          // Request hand-over at 1..3 points (inside text deltas and inside
-          // tool-call args so `releaseGate` must hold until refs/args finish).
-          const allTriggers: ((chunk: PublicStreamChunk) => boolean)[] = [
-            (chunk) => chunk.type === EventType.TEXT_MESSAGE_CONTENT,
-            (chunk) => chunk.type === EventType.TOOL_CALL_ARGS,
-            (chunk) => chunk.type === EventType.TOOL_CALL_END,
-          ];
-          const triggers = allTriggers.slice(0, releaseCount);
-
+          const computer = computerWith(steps);
+          const viewer = createViewer();
           let stored: PersistableChatMessage | undefined;
           let finalResult: ReturnType<typeof answerToStore> | undefined;
-          const allEmitted: PublicStreamChunk[] = [];
-          let triggerIndex = 0;
+          const liveTextDeltas: string[] = [];
+          let releases = 0;
 
           while (finalResult === undefined) {
-            const trigger = triggers[triggerIndex];
-            triggerIndex += 1;
             const segment = await runRealSegment({
               computer,
               handedAnswer: stored,
               registry: setup.registry,
-              shouldHandOver: trigger ?? (() => false),
+              shouldHandOver: afterChunks(releaseAfter.at(releases)),
             });
-            allEmitted.push(...segment.chunks);
+            // Each task presents what it read to the viewers that stayed.
+            for await (const chunk of presentSegment({
+              chunks: segment.chunks,
+              handedAnswer: stored,
+              registry: setup.registry,
+            })) {
+              if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+                liveTextDeltas.push(chunk.delta);
+              }
+              if (
+                stored !== undefined &&
+                chunk.type === EventType.MESSAGES_SNAPSHOT
+              ) {
+                met.adoptedSnapshots += 1;
+              }
+              viewer.read(chunk);
+            }
             if (segment.released !== undefined) {
               if (segment.released.isErr()) {
                 panic(
                   `Unexpected release error: ${segment.released.error.message}`,
                 );
               }
+              releases += 1;
               stored = segment.released.value.message;
               const reloadedAtRelease = reloadRow(stored);
               expect(reloadedAtRelease.parts).toEqual(stored.parts);
+              expect(viewer.parts()).toEqual(reloadedAtRelease.parts);
             } else if (segment.finished !== undefined) {
               finalResult = segment.finished;
             } else {
               panic("Segment neither released nor finished");
             }
           }
+          met.releases[releases] = (met.releases[releases] ?? 0) + 1;
 
           if (finalResult.isErr()) {
             panic(`Unexpected final error: ${finalResult.error.message}`);
@@ -539,30 +775,15 @@ describe("released answer ref resolution properties", () => {
           );
 
           // Stayed-connected live viewer across all segments === reloaded === settled.
-          const liveTextDeltas: string[] = [];
-          const liveStream = transformClientVisibleStream({
-            resolveAssistantTextRefs: setup.registry.resolveAssistantTextRefs,
-            resolveAssistantValueRefs: setup.registry.resolveAssistantValueRefs,
-            source: (async function* () {
-              yield* allEmitted;
-            })(),
-            storedHistory: {
-              rewrittenOnAcceptance: [],
-              loadServed: async () =>
-                await Promise.resolve(Result.ok(new Map())),
-            },
-          });
-          for await (const chunk of liveStream) {
-            if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
-              liveTextDeltas.push(chunk.delta);
-            }
-          }
           const finalReload = reloadRow(final.message);
           expect(finalReload.parts).toEqual(unsplit.message.parts);
-          expect(liveTextDeltas.join("")).toBe(expectedText);
+          expect(viewer.parts()).toEqual(finalReload.parts);
+          expect(liveTextDeltas.join("")).toBe(textOf(unsplit.message.parts));
         },
       ),
-      { numRuns: 30 },
+      { numRuns: 300 },
     );
+    expect(met.releases.slice(1).every((count) => count > 0)).toBe(true);
+    expect(met.adoptedSnapshots).toBeGreaterThan(0);
   });
 });

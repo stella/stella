@@ -66,6 +66,7 @@ import {
 } from "@/api/handlers/chat/decision-passage-numbers";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { createLocalChatRun } from "@/api/handlers/chat/local-run-chunks";
+import { servedHistoryReader } from "@/api/handlers/chat/message-page";
 import {
   processServerChatStream,
   produceChatTurn,
@@ -101,7 +102,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { answerChatTurnAdopterDoorbell } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { createContextNoticeStamp } from "@/api/lib/chat/context-notice";
-import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import {
+  CHAT_CELL_CITATION_REF_PREFIX,
+  createChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
@@ -497,7 +501,11 @@ const startOwner = async ({
     stampAnswer: (message) => message,
     storedHistory: {
       rewrittenOnAcceptance: [],
-      loadServed: () => panic("A local run carries no messages snapshot"),
+      loadServed: servedHistoryReader({
+        historyIds: [seeded.userMessage.id],
+        safeDb,
+        threadId: seeded.threadId,
+      }),
     },
     visualOrigin: createVisualResourceOrigin({ persistedParts: [] }),
     passageStamper: knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
@@ -581,7 +589,7 @@ const readableMessages = async (
   const read = await safeDb(
     async (tx) =>
       await tx
-        .select({ id: chatMessages.id })
+        .select({ content: chatMessages.content, id: chatMessages.id })
         .from(chatMessages)
         .where(eq(chatMessages.threadId, threadId)),
   );
@@ -1295,6 +1303,10 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await readThreadMatters(threadId)).toEqual([]);
       // The refused release left none of the run's text in the thread.
       const messagesAfterRefusal = await readableMessages(staying, threadId);
+      expect(messagesAfterRefusal.map(({ id }) => id)).toEqual([
+        seeded.userMessage.id,
+      ]);
+      expect(JSON.stringify(messagesAfterRefusal)).toContain(QUESTION);
       expect(JSON.stringify(messagesAfterRefusal)).not.toContain(
         "Running the tests.",
       );
@@ -1473,6 +1485,122 @@ if (!databaseUrl || !runPostgresTests) {
         ).toEqual(matters);
       },
     );
+
+    test("released after words that stand between a call and its result goes on with the next ones, shown and stored", async () => {
+      const matterId = await seedMatter(staying);
+      const registry = createChatRefRegistry();
+      const cell = [
+        registry.toEntityRef({
+          entityId: toSafeId<"entity">(Bun.randomUUIDv7()),
+          workspaceId: matterId,
+        }),
+        registry.toPropertyRef(toSafeId<"property">(Bun.randomUUIDv7())),
+      ].join(":");
+      const waiting = `Tests running, see [the log](${CHAT_CELL_CITATION_REF_PREFIX}${cell}). `;
+      const chunks = await harnessChunks([
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("session-handover"),
+          continuation: { type: "fresh" },
+        },
+        { type: "tool.started", toolCall },
+        { type: "text.delta", messageId: "waiting", delta: waiting },
+        {
+          type: "tool.completed",
+          toolCall,
+          result: { content: "12 pass", status: "succeeded" },
+        },
+        { type: "text.delta", messageId: "answer", delta: "All tests " },
+        { type: "text.delta", messageId: "answer", delta: "pass." },
+        {
+          type: "text.completed",
+          messageId: "answer",
+          text: "All tests pass.",
+        },
+        { type: "turn.completed", usage: null, boundary: null },
+      ]);
+      const read =
+        chunks.findIndex(({ type }) => type === EventType.TOOL_CALL_RESULT) + 1;
+      const whole = (await uninterrupted(chunks)).answer.parts.map((part) =>
+        part.type === "text"
+          ? {
+              ...part,
+              content: registry.resolveAssistantTextRefs(part.content),
+            }
+          : part,
+      );
+      const seeded = await seedClaimedTurn(staying);
+      const { caughtUp, computer } = createReadComputer();
+      computer.events(chunks.slice(0, read));
+      const owner = await startOwner({ computer, registry, seeded });
+      await caughtUp();
+      expect(
+        await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
+      ).toBe("stored");
+      const answerId =
+        (await readTurn(seeded.execution.id)).assistantMessageId ??
+        panic("Expected the answer so far");
+      const releasedAt = (await readLog(seeded.runId)).length;
+
+      computer.events(chunks.slice(read));
+      computer.finish();
+      const adopter = createChatTurnAdopter({
+        signal: new AbortController().signal,
+        flushSearchRepairs: async () => {},
+        ownership: new ChatTurnOwnership(),
+        runtime: {
+          control: asTestRaw<DesktopRunnerControl>(computer.context.control),
+          runBell: computer.context.runBell,
+        },
+        answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
+        followUps: { generateTitle: async () => {} },
+      });
+      await adopter.adopt({
+        organizationId,
+        threadId: seeded.threadId,
+        turnId: seeded.execution.id,
+        userId: staying.userId,
+      });
+      const ended = await waitFor(
+        async () => {
+          const turn = await readTurn(seeded.execution.id);
+          return turn.status === "running" ? undefined : turn;
+        },
+        {
+          description: "the adopted turn's end",
+          timeoutMs: STEP_TIMEOUT_MS,
+        },
+      );
+
+      // Settled: the whole answer, under the id it was released with.
+      expect({
+        answerId: ended.assistantMessageId,
+        status: ended.status,
+      }).toEqual({ answerId, status: "completed" });
+      const stored = await readAnswer(answerId);
+      expect(sayings(stored.parts)).toEqual(sayings(whole));
+      expect(stored.metadata?.turnOutcome).toEqual({ type: "completed" });
+
+      // Delivered: a page that stayed through the gap holds the same answer.
+      const logged = await readLog(seeded.runId);
+      expect(sayings(pageAnswer(logged).parts)).toEqual(sayings(stored.parts));
+      expect(logged.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+      expect(logged.some(({ type }) => type === EventType.RUN_ERROR)).toBe(
+        false,
+      );
+      // The adopter restated the answer, and left the question to the page.
+      const snapshots = logged
+        .slice(releasedAt)
+        .flatMap((chunk) =>
+          chunk.type === EventType.MESSAGES_SNAPSHOT
+            ? [chunk.messages.map(({ id }) => id)]
+            : [],
+        );
+      expect(snapshots.length).toBeGreaterThan(0);
+      for (const ids of snapshots) {
+        expect(ids).toEqual([answerId]);
+      }
+    });
 
     test("releases a turn once the call being reported has its whole input, and a stop in the middle of the next call keeps what the member saw of both", async () => {
       const nextCall = {
