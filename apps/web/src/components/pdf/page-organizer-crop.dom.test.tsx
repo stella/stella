@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fakeRenderTask } from "@/lib/pdf/render-task.test-fixtures";
 import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
@@ -150,9 +151,7 @@ const mount = (pages: readonly CropPanelPage[]) => {
 
 const ready = async () =>
   waitFor(() =>
-    expect(required('[data-crop-handle="w"]').hasAttribute("disabled")).toBe(
-      false,
-    ),
+    expect(isDisabledControl(required('[data-crop-handle="w"]'))).toBe(false),
   );
 
 const expectCrop = (

@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { toSafeId } from "@/lib/safe-id";
@@ -415,7 +416,7 @@ test("creating a client from a personal matter sends a replay key and no contact
     .getAllByRole("button", { name: messages.workspaces.parties.promoteCta })
     .find(
       (button) =>
-        !button.hasAttribute("disabled") &&
+        !isDisabledControl(button) &&
         button.getAttribute("aria-disabled") !== "true",
     );
   expect(promoteButton).toBeDefined();

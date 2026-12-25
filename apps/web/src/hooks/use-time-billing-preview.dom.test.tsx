@@ -3,6 +3,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 Object.assign(import.meta.env, {
   VITE_API_URL: "http://localhost:3001",
@@ -358,10 +360,9 @@ describe("time billing access follows the caller's server decision", () => {
         view.getAllByText(messages.common.timeBilling).length,
       ).toBeGreaterThan(0),
     );
-    const billingSwitch = view.getByRole("switch", {
-      name: messages.common.timeBilling,
-    });
-    fireEvent.click(billingSwitch);
+    const billingSwitch = () =>
+      view.getByRole("switch", { name: messages.common.timeBilling });
+    fireEvent.click(billingSwitch());
     await waitFor(() =>
       expect(view.getByTestId("offer").textContent).toBe("true"),
     );
@@ -371,10 +372,7 @@ describe("time billing access follows the caller's server decision", () => {
         paths.filter((path) => path === WORKSPACES_NAVIGATION_PATH).length,
       ).toBeGreaterThan(1),
     );
-    await waitFor(() =>
-      expect(billingSwitch.hasAttribute("disabled")).toBe(false),
-    );
-    fireEvent.click(billingSwitch);
+    await pressWhenEnabled(billingSwitch);
     await waitFor(() =>
       expect(view.getByTestId("offer").textContent).toBe("false"),
     );

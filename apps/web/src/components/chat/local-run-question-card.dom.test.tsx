@@ -25,6 +25,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
@@ -214,9 +215,6 @@ const mountCard = (
 
 const button = (name: string) => screen.getByRole("button", { name });
 const submitButton = () => button(messages.chat.askUser.submit);
-const isDisabled = (element: HTMLElement) =>
-  element.hasAttribute("disabled") ||
-  element.getAttribute("aria-disabled") === "true";
 
 describe("local run question card", () => {
   test("shows each question with its options, its own-words field and a masked secret field", () => {
@@ -258,18 +256,18 @@ describe("local run question card", () => {
 
   test("offers Submit only once every question is answered as the agent accepts", () => {
     const { answers } = mountCard();
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.click(button("Czech"));
     fireEvent.click(button("Slovak"));
     expect(button("Czech").getAttribute("aria-pressed")).toBe("false");
     expect(button("Slovak").getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(button("Lessor"));
     fireEvent.click(button("Lessee"));
-    expect(isDisabled(submitButton())).toBe(true);
+    expect(isDisabledControl(submitButton())).toBe(true);
     fireEvent.change(screen.getByLabelText(passphrase.prompt), {
       target: { value: "open sesame" },
     });
-    expect(isDisabled(submitButton())).toBe(false);
+    expect(isDisabledControl(submitButton())).toBe(false);
     fireEvent.click(submitButton());
     expect(answers).toEqual([
       {
@@ -1072,7 +1070,7 @@ describe("a local run's question beside its running turn", () => {
     const submit = within(card).getByRole("button", {
       name: messages.chat.askUser.submit,
     });
-    expect(isDisabled(submit)).toBe(false);
+    expect(isDisabledControl(submit)).toBe(false);
     // The running turn was not read from the server again.
     expect(server.turnReads).toEqual([]);
     fireEvent.click(submit);

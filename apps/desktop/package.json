@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "catalog:",
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
+    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.1",
     "@stll/api-contract": "workspace:*",
     "@stll/brand": "workspace:*",
     "@stll/business-registries": "workspace:*",

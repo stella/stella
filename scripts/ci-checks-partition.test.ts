@@ -518,6 +518,7 @@ const CONTINUATION_PREFIXES = {
   checkoutInstallGenerated: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success'`,
 } as const;
 const outcomeDependencies: Record<string, string> = {
+  "Published files declare their imports": "npm_tarballs",
   "Changeset present for published package changes": "policy",
 };
 const preInstallGuards = new Map([
@@ -537,6 +538,7 @@ const stepIds: Record<string, string> = {
   "Install dependencies": "install",
   "Standalone lockfile guard": "standalone_lockfiles",
   "Lockfile release-age guard": "lockfile_ages",
+  "Rebuild every npm package to verify identical tarball bytes": "npm_tarballs",
 };
 const withoutStepId = (step: Step): Step => {
   if (stepIds[step.name] === undefined || step["id"] !== stepIds[step.name]) {
@@ -1614,6 +1616,20 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
         "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
       after:
         "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts scripts/check-web-write-coverage.test.ts",
+    },
+    // The same rebuild, keeping its tarballs for the declared-import check.
+    "Rebuild every npm package to verify identical tarball bytes": {
+      before: "bash scripts/check-publish-reproducibility.sh",
+      after: [
+        "set -euo pipefail",
+        'bash scripts/check-publish-reproducibility.sh "$RUNNER_TEMP/npm-tarballs"',
+        "{",
+        '  echo "paths<<TARBALLS"',
+        `  find "$RUNNER_TEMP/npm-tarballs" -name '*.tgz' | sort`,
+        '  echo "TARBALLS"',
+        '} >> "$GITHUB_OUTPUT"',
+        "",
+      ].join("\n"),
     },
     "Knip production dependency checks": {
       before: [
