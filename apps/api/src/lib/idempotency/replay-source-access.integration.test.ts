@@ -10,11 +10,13 @@ import { member } from "@/api/db/auth-schema";
 import {
   agentSkills,
   contacts,
+  DEFAULT_TIME_EDIT_WINDOW_DAYS,
   documentReviewReferencePassages,
   documentReviewRuns,
   playbookDefinitions,
   requestIdempotencyReceipts,
   savedSearches,
+  timeEntries,
   workspaceMembers,
 } from "@/api/db/schema";
 import createContact from "@/api/handlers/contacts/create";
@@ -25,6 +27,7 @@ import createSkill from "@/api/handlers/skills/create";
 import saveSkillDraft from "@/api/handlers/skills/drafts/save";
 import createFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import uploadSkill from "@/api/handlers/skills/upload";
+import createInternalTime from "@/api/handlers/time-entries/internal/create";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -35,7 +38,7 @@ import type {
   PositionSource,
 } from "@/api/lib/workflow/playbook-positions";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { rlsActors } from "@/api/tests/helpers/rls-actors";
+import { billingActors, rlsActors } from "@/api/tests/helpers/rls-actors";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -228,6 +231,41 @@ test("a contact with its own rate repeats its answer while the person sees billi
     stored: async () =>
       await testDb.$count(contacts, eq(contacts.organizationId, ids.orgA)),
     refusal: { code: 403, message: "Forbidden" },
+  });
+});
+
+test("internal time recorded outside the policy repeats its answer while the person approves time", async () => {
+  const { ids, request, testDb } = await billingActors(fixture);
+  let role: "admin" | "member" = "admin";
+  await expectAnswerFollowsAccess({
+    subject: createInternalTime,
+    input: () =>
+      request(createInternalTime, {
+        by: "lawyer",
+        method: "POST",
+        route: "/v1/time-entries/internal",
+        memberRole: sessionMemberRole(role),
+        body: v.parse(createInternalTime.config.body, {
+          dateWorked: "2020-01-02",
+          timezoneId: "UTC",
+          durationMinutes: 30,
+          narrative: "Archive review",
+        }),
+      }),
+    close: async () => {
+      role = "member";
+      await Promise.resolve();
+    },
+    testDb,
+    stored: async () =>
+      await testDb.$count(
+        timeEntries,
+        eq(timeEntries.organizationId, ids.orgA),
+      ),
+    refusal: {
+      code: 400,
+      message: `Date worked is outside the ${DEFAULT_TIME_EDIT_WINDOW_DAYS}-day edit window`,
+    },
   });
 });
 
