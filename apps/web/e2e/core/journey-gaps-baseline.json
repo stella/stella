@@ -2,6 +2,5 @@
   "queue:bilingual-translation-runs": "documents",
   "queue:workflow-flex": "matters",
   "screen:/knowledge": "documents",
-  "write:invoices.entries": "money",
-  "write:sharepoint.conflicts": "access"
+  "write:invoices.entries": "money"
 }

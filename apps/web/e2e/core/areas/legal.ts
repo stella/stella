@@ -114,6 +114,11 @@ export const legalArea = {
       "push-sharepoint",
       "navigation",
       "sharepoint-conflicts",
+      "resolve-sharepoint-conflict",
+      "navigation",
+      "sharepoint-conflicts",
+      "versions",
+      "download",
       "disconnect-sharepoint",
       "sharepoint-connection",
     ],
@@ -166,6 +171,11 @@ export const legalArea = {
     "push-sharepoint": {
       pattern:
         /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/push$/u,
+      domain: "sharepoint",
+    },
+    "resolve-sharepoint-conflict": {
+      pattern:
+        /^POST \/v1\/sharepoint\/conflicts\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/[^/]+\/resolve$/u,
       domain: "sharepoint",
     },
     "sync-sharepoint": {

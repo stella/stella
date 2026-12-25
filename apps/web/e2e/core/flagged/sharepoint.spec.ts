@@ -229,8 +229,8 @@ test(
       const entityPath = `/entities/${matter.id}/entity/${entityId}`;
       const linkPath = `/sharepoint/links/${matter.id}/${entityId}`;
       /** The text of every version stella keeps, the newest first. */
-      const readTexts = async () => {
-        const { versions } = await readDocumentHistory(request, entityPath);
+      const readTexts = async (path = entityPath) => {
+        const { versions } = await readDocumentHistory(request, path);
         return await Promise.all(
           versions.map(async ({ file }) =>
             plainDocumentText(
@@ -319,6 +319,58 @@ test(
             INITIAL_TEXT,
           ]),
         );
+      });
+
+      await test.step("the member keeps both texts", async () => {
+        const documents = async () => {
+          const tree = await apiPost<
+            ApiOk<"v1/entities/:workspaceId/filesystem-tree", "post">
+          >(request, `/entities/${matter.id}/filesystem-tree`, {});
+          return tree.items.map((item) => item.entityId);
+        };
+        const readConflicts = async () => {
+          const { items } = await apiGet<SharepointConflicts>(
+            request,
+            `/sharepoint/conflicts/${matter.id}/${entityId}`,
+          );
+          return items;
+        };
+        const versionsBefore = await readTexts();
+        const documentsBefore = new Set(await documents());
+        const linked = await openLinkedFile({ page, path: matterPath });
+        const choose = linked.getByRole("button", {
+          name: "Choose",
+          exact: true,
+        });
+        await choose.click(ready);
+        await page
+          .getByRole("dialog", { name: "Choose what to keep" })
+          .getByRole("button", { name: "Keep both", exact: true })
+          .click(ready);
+        await expect(
+          page.getByText("Your version was copied into a new document.", {
+            exact: true,
+          }),
+        ).toBeVisible(ready);
+        expect(await readConflicts(), "the decision is asked once").toEqual([]);
+
+        await openLinkedFile({ page, path: matterPath });
+        await expect(choose).toHaveCount(0);
+        expect(await readConflicts()).toEqual([]);
+        const added = (await documents()).filter(
+          (id) => !documentsBefore.has(id),
+        );
+        expect(added, "one new document holds the copy").toHaveLength(1);
+        expect(
+          await readTexts(
+            `/entities/${matter.id}/entity/${added.at(0) ?? panic("No copy")}`,
+          ),
+          "the copy holds the text saved here",
+        ).toEqual([LOCAL_EDITED_TEXT]);
+        expect(await readTexts(), "the document keeps every version").toEqual(
+          expect.arrayContaining(versionsBefore),
+        );
+        expect(microsoft.committedPushes()).toBe(0);
       });
 
       await test.step("a file the account may no longer open says so", async () => {
