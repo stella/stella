@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { apiGet, apiPost, apiPut } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
 import { signInToFeatureOrganization } from "../helpers/feature-organization";
+import { apiAnswer } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import {
@@ -89,7 +90,8 @@ test(
             exact: true,
           }),
         ).toBeVisible(ready);
-        // The case is stored, so the page now asks which list to use.
+        // After any answer the page reads the lists again itself. It finds the
+        // stored case and asks which list to use.
         await expect(
           page.getByText(
             "Choose the list whose facts this matter's documents are checked against.",
@@ -201,17 +203,19 @@ test(
         await recheck.click(ready);
         expect((await repeated).ok()).toBe(true);
         await expect(claim(NO_BENEFIT, "Contradicted")).toBeVisible(ready);
-        const readRechecks = async () => {
+        const readHistory = async (claimId: string) => {
           const { items } = await apiGet<
             ApiOk<"v1/lists/:workspaceId/claim-reviews", "get">
           >(
             api,
-            `/lists/${matter.id}/claim-reviews?runId=${runId}&claimId=${noBenefit.id}`,
+            `/lists/${matter.id}/claim-reviews?runId=${runId}&claimId=${claimId}`,
           );
-          return items.filter(({ kind }) => kind === "recheck");
+          return items.map(({ action }) => action);
         };
         expect(
-          await readRechecks(),
+          (await readHistory(noBenefit.id)).filter(
+            ({ kind }) => kind === "recheck",
+          ),
           "the repeated request checked the claim once",
         ).toHaveLength(1);
 
@@ -230,6 +234,15 @@ test(
         await expect(composer).toHaveCount(0, ready);
         await expect(comments).toContainText(COMMENT);
 
+        const refused = await apiAnswer(api, {
+          method: "POST",
+          path: `/lists/${matter.id}/claim-reviews/bulk`,
+          data: { runId, claimIds: [noBenefit.id] },
+        });
+        expect(
+          refused.status,
+          `a contradicted claim is no routine claim: ${refused.body}`,
+        ).toBe(409);
         await page
           .getByRole("button", { name: /^Accept \d+ routine claims?$/u })
           .click(ready);
@@ -237,6 +250,15 @@ test(
           claim(SIGNED, "Supported, reviewed"),
           "the routine claims are accepted together",
         ).toBeVisible(ready);
+        const accepted = await readRun();
+        expect(
+          accepted.signed.review?.status,
+          "the routine claim is saved as reviewed",
+        ).toBe("reviewed");
+        expect(
+          accepted.noBenefit.review?.status ?? null,
+          "the contradicted claim still waits for a decision",
+        ).toBeNull();
 
         // The evidence behind an accepted claim turns out to be in doubt.
         await page
@@ -302,6 +324,12 @@ test(
           "the claim no longer rests on the held fact",
         ).not.toContain(signedFactIds.at(0));
         expect(last.signed.staleness ?? []).toEqual([]);
+        expect(
+          (await readHistory(signed.id)).filter(
+            ({ kind }) => kind === "status",
+          ),
+          "the history keeps that the claim was accepted with the others",
+        ).toEqual([{ kind: "status", status: "reviewed", origin: "bulk" }]);
         const saved = await apiGet<
           ApiOk<"v1/lists/:workspaceId/claim-comments", "get">
         >(
