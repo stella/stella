@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_KIS",
   "key": "pl-kis",
-  "parserVersion": 49,
+  "parserVersion": 50,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "The PDF engine adds reads this parser does not use. Stored decisions wait for the enrolment wave to confirm their output."
+    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
   }
 }

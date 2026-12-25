@@ -179,13 +179,6 @@ const CreateMatterDialogBody = ({
     );
 
     if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        toActionErrorTitle({
-          error: result.error,
-          fallback: t("errors.actionFailed"),
-        }),
-      );
       return;
     }
 
@@ -223,13 +216,6 @@ const CreateMatterDialogBody = ({
     );
 
     if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        toActionErrorTitle({
-          error: result.error,
-          fallback: t("errors.actionFailed"),
-        }),
-      );
       return;
     }
 

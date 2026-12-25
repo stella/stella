@@ -260,6 +260,8 @@ export type HandlerRequestReceipt = {
     tx: Transaction,
     body: unknown,
   ) => Promise<Result<void, HandlerError>>;
+  /** The answer goes out and its key is free again: nothing was stored. */
+  skip: () => void;
 };
 
 type CompleteHandlerReceiptOptions = {
@@ -275,6 +277,11 @@ export const completeHandlerReceipt = async (
   requestReceipt === undefined
     ? Result.ok(undefined)
     : await requestReceipt.complete(tx, body);
+
+/** For a success that stored nothing: a repeat runs again. */
+export const skipHandlerReceipt = (
+  requestReceipt: HandlerRequestReceipt | undefined,
+): void => requestReceipt?.skip();
 
 /** Well inside the two minutes after which an unlocked claim counts as abandoned. */
 const CLAIM_RENEWAL_MS = 30 * 1000;
@@ -312,7 +319,11 @@ type HandlerCommittedOptions<T> = ReceiptIdentity & {
   responseStatus: () => number;
 };
 
-type HandlerCommittedOutcome<T> = { result: T; body: unknown; stored: boolean };
+type HandlerCommittedOutcome<T> = {
+  result: T;
+  body: unknown;
+  outcome: "refused" | "stored" | "skipped";
+};
 
 const runHandlerCommitted = async <T>({
   scopedDb,
@@ -329,7 +340,7 @@ const runHandlerCommitted = async <T>({
       "request-receipts.renew-claim",
     );
   }, claimRenewalMs);
-  const claim = { completed: false };
+  const claim: { state: "open" | "completed" | "skipped" } = { state: "open" };
   try {
     const result = await run(scopedDb, {
       complete: async (tx, body) => {
@@ -341,8 +352,11 @@ const runHandlerCommitted = async <T>({
         if (count !== 1) {
           return Result.err(receiptInProgress());
         }
-        claim.completed = true;
+        claim.state = "completed";
         return Result.ok(undefined);
+      },
+      skip: () => {
+        claim.state = "skipped";
       },
     });
     let body: unknown = result;
@@ -351,11 +365,20 @@ const runHandlerCommitted = async <T>({
       status = body.code;
       body = body.response;
     }
-    const stored = status >= 200 && status < 300;
-    if (stored && !claim.completed) {
-      panic("A handler that commits its own receipt must complete it");
+    if (status < 200 || status >= 300) {
+      return { result, body, outcome: "refused" };
     }
-    return { result, body, stored };
+    switch (claim.state) {
+      case "completed":
+        return { result, body, outcome: "stored" };
+      case "skipped":
+        return { result, body, outcome: "skipped" };
+      case "open":
+        return panic("A handler that commits its own receipt must complete it");
+      default:
+        claim.state satisfies never;
+        return panic("Unhandled receipt claim state");
+    }
   } finally {
     clearInterval(renewal);
     // A no-op once the completing transaction has committed.
@@ -448,21 +471,23 @@ export async function runWithRequestReceipt<T, E>({
       );
     case "claimed": {
       if (commit === "handler") {
-        const { result, body, stored } = await runHandlerCommitted({
+        const { result, body, outcome } = await runHandlerCommitted({
           scopedDb: options.scopedDb,
           id: claim.id,
           claimRenewalMs,
           run,
           responseStatus,
         });
-        if (!stored) {
+        if (outcome === "refused") {
           return Result.ok(result);
         }
         const checked = checkResponse?.(body);
         if (checked?.isErr()) {
           return checked;
         }
-        await reconcileReceipt?.(body);
+        if (outcome === "stored") {
+          await reconcileReceipt?.(body);
+        }
         return Result.ok(result);
       }
       let refusal: Result<unknown, HandlerError> | undefined;

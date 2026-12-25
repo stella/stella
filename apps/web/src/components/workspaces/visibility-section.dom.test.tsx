@@ -12,27 +12,52 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 
+const WORKSPACE_ID = "matter-share-purchase";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
+const originalFetch = globalThis.fetch;
+const originalUrl = import.meta.env["VITE_API_URL"];
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const writes: unknown[] = [];
+globalThis.fetch = Object.assign(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname === `/v1/workspaces/${WORKSPACE_ID}`
+    ) {
+      writes.push(await request.json());
+      return Response.json(
+        {
+          code: MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
+          message: "No assigned internal member",
+        },
+        { status: 409 },
+      );
+    }
+    return Response.json({ message: "No session" }, { status: 401 });
+  },
+  { preconnect: () => undefined },
+);
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient } = await import("@tanstack/react-query");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { toAPIError } = await import("@/lib/errors/api");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const messages = (await import("@/i18n/langs/en.json")).default;
+const { useUpdateWorkspace } = await import("@/lib/workspaces/mutations");
 const { MatterVisibilityField } = await import("./visibility-section");
 
 type FieldProps = Parameters<typeof MatterVisibilityField>[0];
 type Mutation = FieldProps["updateWorkspace"];
 type Call = {
   variables: Parameters<Mutation["mutate"]>[0];
-  callbacks: Parameters<Mutation["mutate"]>[1];
 };
 
-const WORKSPACE_ID = "matter-share-purchase";
 const LABELS = {
   [MATTER_VISIBILITY.allMembers]: messages.workspaces.visibility.allMembers,
   [MATTER_VISIBILITY.adminsAndAssigned]:
@@ -58,8 +83,8 @@ const mount = ({ editable, visibility }: MountOptions) => {
       editable={editable}
       updateWorkspace={{
         isPending: false,
-        mutate: (variables, callbacks) => {
-          calls.push({ variables, callbacks });
+        mutate: (variables) => {
+          calls.push({ variables });
         },
       }}
       visibility={visibility}
@@ -97,6 +122,12 @@ afterEach(async () => {
   resetUserErrorReportDedupeForTests();
 });
 afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  if (originalUrl === undefined) {
+    Reflect.deleteProperty(import.meta.env, "VITE_API_URL");
+  } else {
+    Object.assign(import.meta.env, { VITE_API_URL: originalUrl });
+  }
   await unregisterDomEnvironment();
 });
 
@@ -185,29 +216,33 @@ test("cancelling a widening sends nothing", async () => {
 });
 
 test("a narrowing that would leave nobody to open the matter explains the handover", async () => {
-  const calls = mount({
-    editable: true,
-    visibility: MATTER_VISIBILITY.adminsAndAssigned,
+  // With the matter's own write, which says why it was refused.
+  const Field = () => (
+    <MatterVisibilityField
+      editable
+      updateWorkspace={useUpdateWorkspace()}
+      visibility={MATTER_VISIBILITY.adminsAndAssigned}
+      workspaceId={WORKSPACE_ID}
+    />
+  );
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+    routeTree: router.createRootRoute({ component: Field }),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <router.RouterProvider router={appRouter} />
+    </QueryClientProvider>,
+    { wrapper },
+  );
+  await screen.findByRole("combobox", {
+    name: messages.workspaces.visibility.label,
   });
 
   await pick(MATTER_VISIBILITY.assignedOnly);
-  const call = calls.at(0);
-  if (!call) {
-    throw new Error("Expected a visibility update");
-  }
-  await act(async () => {
-    call.callbacks?.onError?.(
-      toAPIError({
-        status: 409,
-        value: {
-          code: MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
-          message: "No assigned internal member",
-        },
-      }),
-      call.variables,
-      undefined,
-      { client: new QueryClient(), meta: undefined },
-    );
+  await waitFor(() => {
+    expect(writes).toHaveLength(1);
   });
 
   await waitFor(() => {
