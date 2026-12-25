@@ -1,8 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import { panic } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
 import { ORGANIZATION_LEAVE_REFUSAL_CODE } from "@stll/api-contract/error";
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   PAGE_MEMBER_CHANGED_CODE,
   PAGE_ORGANIZATION_HEADER,
@@ -10,7 +12,15 @@ import {
 import { devices } from "@stll/playwright-tools/devices";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiGet, apiPost, apiStatus, E2E_API_ORIGIN } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiGet,
+  apiPost,
+  apiStatus,
+  apiUploadDocx,
+  E2E_API_ORIGIN,
+} from "../helpers/api";
+import { readDocumentHistory } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
@@ -313,6 +323,95 @@ test(
     await expect
       .poll(async () => await filesIn(theirs, matter), transfer)
       .toEqual([path.basename(DOCX_PATH)]);
+  },
+);
+
+test(
+  "unsaved Markdown text stays with whoever stays, and a saved one lets them switch",
+  { tag: CORE_WORKFLOW.switchWithMarkdownText },
+  async ({
+    organizations: { email, first, outside, second },
+    page,
+    request,
+  }) => {
+    const name = "Research notes.md";
+    const matter = await createTestWorkspace(request, "markdown-then-switch");
+    const { entityId } = await apiUploadDocx(
+      request,
+      matter.id,
+      matter.filePropertyId,
+      {
+        name,
+        mimeType: MARKDOWN_MIME_TYPE,
+        buffer: Buffer.from("Quoted statutes.\n", "utf-8"),
+      },
+    );
+    const openIn = async () =>
+      (await readOrganizationSession(page.request)).session
+        .activeOrganizationId;
+
+    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+      waitUntil: "commit",
+    });
+    await openSavedView(page, "Table", ready);
+    await page
+      .getByRole("button", { exact: true, name })
+      .filter({ hasText: name })
+      .click(ready);
+    const pane = page.locator('[data-slot="inspector-dock-pane"]:visible');
+    const text = pane.getByRole("region", {
+      name: messages.markdownEditor.rawLabel,
+    });
+    await text.locator(".md-editor").click(ready);
+    await page.keyboard.type(TYPED);
+    await expect(text).toContainText(TYPED);
+
+    const question = page.getByRole("alertdialog", {
+      name: messages.common.confirmAction,
+    });
+    await chooseOrganization(page, { email, name: second.name });
+    await expect(question).toContainText(
+      messages.common.unsavedLeaveConfirm,
+      ready,
+    );
+    await question
+      .getByRole("button", { name: messages.common.goBackToEditing })
+      .click(ready);
+    await expect(question).toBeHidden(ready);
+    expect(await openIn()).toBe(first.id);
+    await expect(text).toContainText(TYPED);
+
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname ===
+            `/v1/entities/${matter.id}/upload-version`,
+        ready,
+      ),
+      pane
+        .getByRole("button", { name: messages.common.save, exact: true })
+        .click(ready),
+    ]);
+    expect(saved.status()).toBe(200);
+    await expect(
+      pane.getByRole("button", { name: messages.common.save, exact: true }),
+    ).toBeHidden(ready);
+
+    // Nothing is left to ask about, so the switch goes straight through.
+    await chooseOrganization(page, { email, name: second.name });
+    await expectOrganizationHome(page);
+    expect(await openIn()).toBe(second.id);
+
+    const theirs = await outside(first);
+    const { versions } = await readDocumentHistory(
+      theirs,
+      `/entities/${matter.id}/entity/${entityId}`,
+    );
+    expect(versions).toHaveLength(2);
+    const stored = versions.at(0)?.file ?? panic("The saved version is listed");
+    const bytes = await apiDownloadFileField(theirs, matter.id, stored.fieldId);
+    expect(bytes.toString("utf-8")).toContain(TYPED);
   },
 );
 
