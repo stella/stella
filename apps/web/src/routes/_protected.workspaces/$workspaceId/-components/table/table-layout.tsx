@@ -72,7 +72,7 @@ const getWorkspaceTableKey = ({
 }: WorkspaceTableKeyInput) => `workspace-table:${workspaceId}:${viewId}`;
 
 export const TableLayout = ({ workspaceId, view }: TableLayoutProps) => {
-  const { openIfAIUnavailable } = useAIKeyGate();
+  const { openIfAIUnavailable } = useAIKeyGate("workflow.start");
   const tableKey = getWorkspaceTableKey({ workspaceId, viewId: view.id });
 
   useMountEffect(() => {

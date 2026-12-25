@@ -15,7 +15,7 @@ import {
   isApiTestShardId,
 } from "./api-test-shard-plan";
 import { selectedTestJobs } from "./ci-affected-selection";
-import { encodePlanFileList } from "./plan-output-codec";
+import { encodePlanFileList, PLAN_SELECTION_LIMITS } from "./plan-output-codec";
 
 /**
  * An empty selection stays an empty output: readers treat "" as "no explicit
@@ -93,7 +93,12 @@ export const planCiApiTests = ({
       if (!testJobs.some(isApiTestShardId)) {
         impact = { mode: "none", files: [], shards: 0 };
       } else if (event === "pull_request") {
-        impact = parseApiTestImpact(JSON.stringify(select()));
+        const selected = parseApiTestImpact(JSON.stringify(select()));
+        impact =
+          serializeApiTestFilesOutput(selected.files).length <=
+          PLAN_SELECTION_LIMITS.api
+            ? selected
+            : allApiTests();
       }
     } catch {
       impact = allApiTests();
