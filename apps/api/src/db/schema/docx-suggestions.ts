@@ -12,6 +12,7 @@ import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
+  entityFeatureWorkspaceGateColumns,
 } from "../entity-feature-gate-columns";
 import { stateFieldsCheck } from "../state-fields";
 import { chatThreads } from "./chat";
@@ -97,6 +98,7 @@ export const docxSuggestions = p.pgTable(
   "docx_suggestions",
   {
     ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
     id: pUuid<"docxSuggestion">().primaryKey(),
     // No direct workspaces FK: the composite FK below binds (entity_id,
     // workspace_id) to entities, and entities already cascade from a

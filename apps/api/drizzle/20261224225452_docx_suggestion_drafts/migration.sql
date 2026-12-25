@@ -5,6 +5,10 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- stored draft holds the text. Both are null for every existing row.
 ALTER TABLE "docx_suggestions" ADD COLUMN "edit_session_id" uuid;--> statement-breakpoint
 ALTER TABLE "docx_suggestions" ADD COLUMN "draft_held_at" timestamp with time zone;--> statement-breakpoint
+-- The matters that edit session belongs to; empty for every existing row, which
+-- the rule reads as no further matter to open.
+ALTER TABLE "docx_suggestions" ADD COLUMN "entity_feature_workspace_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL;--> statement-breakpoint
+ALTER POLICY "workspace_entity_feature" ON "public"."docx_suggestions" USING (("docx_suggestions"."entity_feature_gate" = 'open' OR ("docx_suggestions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))) AND ("docx_suggestions"."entity_feature_workspace_ids" = '{}'::uuid[] OR "docx_suggestions"."entity_feature_workspace_ids" <@ (SELECT coalesce(nullif(current_setting('app.workspace_ids', true), '')::uuid[], '{}'::uuid[]) || coalesce(array_agg(authorized_workspace_id), '{}'::uuid[]) FROM public.stella_authorized_workspaces))) WITH CHECK (("docx_suggestions"."entity_feature_gate" = 'open' OR ("docx_suggestions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))) AND ("docx_suggestions"."entity_feature_workspace_ids" = '{}'::uuid[] OR "docx_suggestions"."entity_feature_workspace_ids" <@ (SELECT coalesce(nullif(current_setting('app.workspace_ids', true), '')::uuid[], '{}'::uuid[]) || coalesce(array_agg(authorized_workspace_id), '{}'::uuid[]) FROM public.stella_authorized_workspaces)));--> statement-breakpoint
 ALTER TABLE "docx_suggestions" ADD CONSTRAINT "docx_suggestions_edit_session_fk" FOREIGN KEY ("edit_session_id") REFERENCES "desktop_edit_sessions"("id") ON DELETE SET NULL NOT VALID;--> statement-breakpoint
 
 -- A suggestion records its decision exactly when it is decided.
