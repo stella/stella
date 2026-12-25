@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   CHAT_LAST_RUN_ON_ORIGIN,
+  CHAT_RUN_TARGET_KIND,
   type ChatLastRunOn,
   chatLastRunOnSchema,
   type ChatLastRunOnUpdate,
@@ -46,6 +47,14 @@ export const readChatLastRunOn = async (
     ).at(0),
   );
 
+const isSameAgent = (
+  previous: ChatLastRunOn | null,
+  next: ChatLastRunOn,
+): boolean =>
+  previous?.kind === CHAT_RUN_TARGET_KIND.local &&
+  next.kind === CHAT_RUN_TARGET_KIND.local &&
+  previous.harness === next.harness;
+
 type WriteChatLastRunOnOptions = {
   tx: Transaction;
   owner: RunOwner;
@@ -55,7 +64,8 @@ type WriteChatLastRunOnOptions = {
 
 /**
  * Stores the member's own pick, and returns the choice that stands. Only a
- * pick is written here, never a start the server chose for them.
+ * pick is written here, never a start the server chose for them: a model
+ * changed there leaves the choice of another place as it is.
  */
 export const writeChatLastRunOn = async ({
   tx,
@@ -64,7 +74,11 @@ export const writeChatLastRunOn = async ({
   recordAuditEvent,
 }: WriteChatLastRunOnOptions): Promise<ChatLastRunOn | null> => {
   const previous = await readChatLastRunOn(tx, owner);
-  if (Bun.deepEquals(previous, lastRunOn)) {
+  if (
+    Bun.deepEquals(previous, lastRunOn) ||
+    (origin === CHAT_LAST_RUN_ON_ORIGIN.adjusted &&
+      !isSameAgent(previous, lastRunOn))
+  ) {
     return previous;
   }
   const insert = tx

@@ -118,3 +118,28 @@ test("a choice a browser remembered is taken over once, never over a stored one"
   });
   expect(await readAs(ids.userA1)).toEqual(CLOUD);
 });
+
+test("a model changed where a chat runs updates the choice of that agent, and never chooses the place", async () => {
+  const adjusted: ChatLastRunOn = {
+    ...CODEX,
+    model: "gpt-5.5-mini",
+    reasoningEffort: "high",
+  };
+  // Nothing chosen yet, and then another place: both stand.
+  expect(await choose(ids.userA1, adjusted, "adjusted")).toEqual({
+    lastRunOn: null,
+  });
+  await choose(ids.userA1, CLOUD);
+  expect(await choose(ids.userA1, adjusted, "adjusted")).toEqual({
+    lastRunOn: CLOUD,
+  });
+  await choose(ids.userA1, { ...CODEX, harness: "claude-code" });
+  await choose(ids.userA1, adjusted, "adjusted");
+  expect(await readAs(ids.userA1)).toMatchObject({ harness: "claude-code" });
+
+  await choose(ids.userA1, CODEX);
+  expect(await choose(ids.userA1, adjusted, "adjusted")).toEqual({
+    lastRunOn: adjusted,
+  });
+  expect(await readAs(ids.userA1)).toEqual(adjusted);
+});

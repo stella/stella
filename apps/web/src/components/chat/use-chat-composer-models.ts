@@ -15,6 +15,10 @@ import { useTranslations } from "use-intl";
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
+  type ChatCloudStart,
+  chatCloudStart,
+} from "@stll/api-contract/chat-local-run-state";
+import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
@@ -33,11 +37,7 @@ import {
   type ComposerModelsMenuProps,
   type StoredChoiceState,
 } from "@/components/chat/chat-model-options-menu";
-import {
-  type ChatCloudStart,
-  chatCloudStart,
-  effectiveRunTarget,
-} from "@/components/chat/chat-run-target-menu.logic";
+import { effectiveRunTarget } from "@/components/chat/chat-run-target-menu.logic";
 import {
   type ModelPersistError,
   writeChatThreadModel,
@@ -54,7 +54,10 @@ import {
   type DesktopLaunchCause,
   needsDesktopLaunch,
 } from "@/features/chat/desktop-launch.logic";
-import { rememberLastRunOn } from "@/features/chat/last-run-on";
+import {
+  lastRunOnUpdateOf,
+  rememberLastRunOn,
+} from "@/features/chat/last-run-on";
 import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import {
   applyChatModelChange,
@@ -353,12 +356,21 @@ const createThreadChoice = ({
           threadId: toSafeId<"chatThread">(threadRef.threadId),
         });
       },
-      refetch: async () => {
-        await queryClient.refetchQueries({
-          queryKey: created.queryKey,
-          exact: true,
-        });
-      },
+      refetch: async () =>
+        await Result.tryPromise({
+          try: async () => {
+            await queryClient.refetchQueries(
+              { queryKey: created.queryKey, exact: true },
+              { throwOnError: true },
+            );
+          },
+          catch: (cause) =>
+            new ClientOperationError({
+              action: "chat.readStoredChoice",
+              cause,
+              message: "The chat's stored choice could not be read",
+            }),
+        }),
       failed,
     }),
     queryKey,
@@ -508,8 +520,8 @@ const storedChoiceState = (view: StoredChatModelsView): StoredChoiceState => {
  *
  * A chat that stores no place, on every surface that offers Run on, starts
  * where the server's read says and its first send carries that target; the
- * server prefers the member's last Run on choice, which every pick, in any
- * chat, becomes. When that was a computer and the chat starts on stella
+ * server prefers the member's last Run on choice, which every change of the
+ * place, in any chat, becomes. When that was a computer and the chat starts on stella
  * instead (the computer offline, the agent signed out), the where chip says
  * why.
  */
@@ -664,13 +676,19 @@ export const useChatComposerModels = ({
               // Said only while the chat shows its start, not a pick.
               startedInCloud: desired === null ? cloudStart : null,
               select: (target) => {
-                detached(
-                  rememberLastRunOn(target),
-                  "chat-composer.remember-run-on",
-                );
-                // A draft read before this pick, and shown by no composer
-                // now, starts from it when it is opened again.
-                removeUnshownDraftStarts(queryClient, activeOrganizationId);
+                const update = lastRunOnUpdateOf({
+                  shown: getRunTarget(),
+                  picked: target,
+                });
+                if (update !== null) {
+                  detached(
+                    rememberLastRunOn(update),
+                    "chat-composer.remember-run-on",
+                  );
+                  // A draft read before this pick, and shown by no composer
+                  // now, starts from it when it is opened again.
+                  removeUnshownDraftStarts(queryClient, activeOrganizationId);
+                }
                 // Picking the member's computer while none is connected
                 // opens stella desktop now, so it is ready by the send.
                 openDesktopIfOffline({ type: "pick" }, target);

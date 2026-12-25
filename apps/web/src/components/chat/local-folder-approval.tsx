@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { chatLocalFolderOption } from "@stll/api-contract/chat-local-run-state";
 import type {
   ChatLocalRunFolder,
   ChatLocalRunTarget,
@@ -10,10 +11,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import {
-  CHAT_LOCAL_HARNESS_NAMES,
-  chatLocalFolderOption,
-} from "@/components/chat/chat-run-target-menu.logic";
+import { CHAT_LOCAL_HARNESS_NAMES } from "@/components/chat/chat-run-target-menu.logic";
 import { localRunnersOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";

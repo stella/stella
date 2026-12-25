@@ -15,6 +15,10 @@ import {
   RECOMMENDED_CHAT_MODELS,
 } from "@stll/ai-catalog";
 import {
+  type ChatCloudStart,
+  chatLocalHarnessOptionsFor,
+} from "@stll/api-contract/chat-local-run-state";
+import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunHarness,
   type ChatLocalRunTarget,
@@ -59,8 +63,6 @@ import {
   useHarnessHint,
 } from "@/components/chat/chat-run-target-menu";
 import {
-  type ChatCloudStart,
-  chatLocalHarnessOptionsFor,
   localRunMaxApprovals,
   localRunTargetFor,
   sameRunTarget,

@@ -40,7 +40,10 @@ const harness = () => {
   const arrived: PromiseWithResolvers<undefined>[] = [];
   const stored: ComposerChoice[] = [];
   const failures: WriteRefused[] = [];
-  const server = { choice: STORED };
+  const server: { choice: ComposerChoice; reads: "answered" | "failed" } = {
+    choice: STORED,
+    reads: "answered",
+  };
   let refetches = 0;
   const owner = createComposerChoice<WriteRefused>({
     write: async (choice) => {
@@ -58,8 +61,11 @@ const harness = () => {
     },
     refetch: async () => {
       refetches += 1;
+      if (server.reads === "failed") {
+        return await Promise.resolve(refused());
+      }
       stored.push(server.choice);
-      await Promise.resolve();
+      return await Promise.resolve(ok());
     },
     failed: (error) => {
       failures.push(error);
@@ -169,4 +175,38 @@ test("a pick made after a failure is written as usual", async () => {
   owner.pick(STORED, { runTarget: CODEX });
   (await write(1)).answer.resolve(ok());
   expect(await owner.settled()).toEqual(ok());
+});
+
+test("a failed write stops the sends that wait for it, and no later one", async () => {
+  const { owner, write, stored, failures } = harness();
+  owner.pick(STORED, { runTarget: CODEX });
+  owner.pick(STORED, { model: CLOUD_MODEL, reasoningEffort: null });
+  const waiting = [owner.settled(), owner.settled()];
+  (await write(0)).answer.resolve(refused());
+  for (const send of waiting) {
+    expect(Result.isError(await send)).toBe(true);
+  }
+  // Said once, and the stored choice shows again: the next send goes there.
+  expect(failures).toHaveLength(1);
+  expect(stored.at(-1)).toEqual(STORED);
+  expect(await owner.settled()).toEqual(ok());
+  expect(failures).toHaveLength(1);
+});
+
+test("while the stored choice cannot be read after a failed write, each send says so, and goes once it can", async () => {
+  const { owner, write, failures, server, stored } = harness();
+  server.reads = "failed";
+  owner.pick(STORED, { runTarget: CODEX });
+  (await write(0)).answer.resolve(refused());
+  await owner.settled();
+  expect(failures).toHaveLength(1);
+
+  expect(Result.isError(await owner.settled())).toBe(true);
+  expect(failures).toHaveLength(2);
+  expect(stored).toEqual([]);
+
+  server.reads = "answered";
+  expect(await owner.settled()).toEqual(ok());
+  expect(stored).toEqual([STORED]);
+  expect(failures).toHaveLength(2);
 });

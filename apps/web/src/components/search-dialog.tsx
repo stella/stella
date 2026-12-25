@@ -154,7 +154,7 @@ import {
 } from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
-import { settleLastRunOn } from "@/features/chat/last-run-on";
+import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
 import { invalidateGroupedChatThreads } from "@/features/chat/queries";
 import { useCommandActions } from "@/features/command-palette/hooks/use-command-actions";
@@ -1355,7 +1355,7 @@ export const SearchDialog = ({
 
   const createSummaryChatMutation = useMutation({
     mutationFn: async (vars: CreateSearchSummaryChatVars) => {
-      await settleLastRunOn(searchRecentsScope.organizationId);
+      await unsettledLastRunOn(searchRecentsScope.organizationId)?.();
       const response = await api.search.summary.chat.post({
         query: vars.query,
         title: vars.title,

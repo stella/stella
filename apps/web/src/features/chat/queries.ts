@@ -40,7 +40,7 @@ import {
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
-import { settleLastRunOn } from "@/features/chat/last-run-on";
+import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -298,22 +298,15 @@ export const fetchChatMessage = async ({
   };
 };
 
-const fetchThreadMessages = async (
+type ReadThreadMessagesOptions = {
+  allowMissingThread?: boolean | undefined;
+  signal: AbortSignal;
+};
+
+const readThreadMessages = async (
   key: ChatThreadKey,
-  {
-    activeOrganizationId,
-    allowMissingThread = false,
-    signal,
-  }: {
-    /** Whose last Run on choice a chat without one of its own starts from. */
-    activeOrganizationId: string;
-    allowMissingThread?: boolean | undefined;
-    signal: AbortSignal;
-  },
+  { allowMissingThread = false, signal }: ReadThreadMessagesOptions,
 ): Promise<ThreadFetch> => {
-  if (allowMissingThread) {
-    await settleLastRunOn(activeOrganizationId);
-  }
   const response = await api.chat
     .threads({ threadId: key.threadId })
     .messages.get({
@@ -376,6 +369,32 @@ const fetchThreadMessages = async (
     lastRunOn: data.lastRunOn,
     context: readChatContext(data.context),
   };
+};
+
+type FetchThreadMessagesOptions = ReadThreadMessagesOptions & {
+  /** Whose last Run on choice a chat without one of its own starts from. */
+  activeOrganizationId: string;
+};
+
+const fetchThreadMessages = async (
+  key: ChatThreadKey,
+  { activeOrganizationId, ...options }: FetchThreadMessagesOptions,
+): Promise<ThreadFetch> => {
+  const settleLastRunOn = options.allowMissingThread
+    ? unsettledLastRunOn(activeOrganizationId)
+    : null;
+  const thread = await readThreadMessages(key, options);
+  // Only a chat the server starts depends on the member's last choice; one
+  // with a place of its own never waits for it.
+  if (
+    settleLastRunOn === null ||
+    thread.runTargetSource === undefined ||
+    thread.runTargetSource === CHAT_RUN_TARGET_SOURCE.chat
+  ) {
+    return thread;
+  }
+  await settleLastRunOn();
+  return await readThreadMessages(key, options);
 };
 
 type OlderMessagesFetch = {
@@ -1446,7 +1465,7 @@ export const chatDraftMetaOptions = ({
     queryKey: chatKeys.draftMeta(activeOrganizationId, threadRef),
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async ({ signal }) => {
-      await settleLastRunOn(activeOrganizationId);
+      await unsettledLastRunOn(activeOrganizationId)?.();
       const response = await api.chat
         .threads({ threadId: threadRef.threadId })
         .messages.get({
@@ -1480,9 +1499,10 @@ export const removeUnshownDraftStarts = (
   activeOrganizationId: string,
 ): void => {
   queryClient.removeQueries({
-    type: "inactive",
-    predicate: ({ queryKey }) =>
-      matchesChatDraftMetaKey(queryKey, activeOrganizationId),
+    // One a composer shows, or a message still waits on, keeps its answer.
+    predicate: (query) =>
+      query.getObserversCount() === 0 &&
+      matchesChatDraftMetaKey(query.queryKey, activeOrganizationId),
   });
 };
 

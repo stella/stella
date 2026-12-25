@@ -4,6 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  type ChatCloudStart,
+  localRunTargetState,
+} from "@stll/api-contract/chat-local-run-state";
 import type {
   ChatLocalRunTarget,
   ChatRunTarget,
@@ -34,9 +38,7 @@ import {
 } from "@/components/chat/chat-run-target-menu";
 import {
   CHAT_LOCAL_HARNESS_NAMES,
-  type ChatCloudStart,
   localRunModelLabel,
-  localRunTargetState,
 } from "@/components/chat/chat-run-target-menu.logic";
 import { LocalFolderApproval } from "@/components/chat/local-folder-approval";
 import { QueryViewFeedback } from "@/components/query-view-feedback";

@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  type ChatLocalHarnessOption,
+  chatLocalHarnessOptions,
+  chatLocalHarnessOptionsFor,
+  localRunTargetState,
+} from "@stll/api-contract/chat-local-run-state";
+import {
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
   CHAT_LOCAL_RUN_HARNESSES,
@@ -13,14 +19,10 @@ import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner
 
 import {
   CHAT_LOCAL_HARNESS_NAMES,
-  type ChatLocalHarnessOption,
-  chatLocalHarnessOptions,
-  chatLocalHarnessOptionsFor,
   effectiveRunTarget,
   localRunMaxApprovals,
   localRunModelLabel,
   localRunTargetFor,
-  localRunTargetState,
   permissionView,
   runTargetNeedsCeiling,
   runTargetValue,

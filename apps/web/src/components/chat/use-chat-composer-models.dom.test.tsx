@@ -567,6 +567,68 @@ test("a Run on pick is remembered as the member's last choice", async () => {
   ]);
 });
 
+test("a permission changed on a chat the server started in the cloud is no choice of the cloud", async () => {
+  const server = serve({ computers: codexOffline });
+  const { result } = renderNewChat(
+    startsOn(IN_CLOUD, "available", LAST_ON_CODEX),
+  );
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
+  const runOn = result.current.models.runTarget;
+  if (runOn.type !== "choice") {
+    throw new Error("The composer offers no Run on choice");
+  }
+  act(() => {
+    runOn.select({ kind: "cloud", approvals: "auto" });
+  });
+  await server.releaseNext();
+  (await result.current.awaitPendingSelection()).unwrap();
+
+  expect(result.current.getRunTarget()).toEqual({
+    kind: "cloud",
+    approvals: "auto",
+  });
+  expect(server.choices).toEqual([]);
+});
+
+test("on the computer, a permission is no choice, a model adjusts the agent's, and another agent is one", async () => {
+  const server = serve({ computers: codexReady });
+  const { result } = renderNewChat(startsOn(CODEX, "available"));
+  await waitFor(() =>
+    expect(result.current.models.state).toEqual({ type: "ready" }),
+  );
+  const pick = async (target: ChatRunTarget) => {
+    const runOn = result.current.models.runTarget;
+    if (runOn.type !== "choice") {
+      throw new Error("The composer offers no Run on choice");
+    }
+    act(() => {
+      runOn.select(target);
+    });
+    await server.releaseNext();
+    (await result.current.awaitPendingSelection()).unwrap();
+  };
+  await pick(FULL_AUTO);
+  expect(server.choices).toEqual([]);
+
+  await pick(CODEX_HIGH);
+  const adjusted = {
+    lastRunOn: { ...LAST_ON_CODEX, reasoningEffort: "high" },
+    origin: "adjusted",
+  };
+  expect(server.choices).toEqual([adjusted]);
+
+  await pick({ ...CODEX, harness: "claude-code" });
+  expect(server.choices).toEqual([
+    adjusted,
+    {
+      lastRunOn: { ...LAST_ON_CODEX, harness: "claude-code" },
+      origin: "picked",
+    },
+  ]);
+});
+
 test("a new chat keeps its start until its first send, whatever a later read would decide", async () => {
   serve({ computers: codexReady });
   const { result, queryClient, queryKey } = renderNewChat(

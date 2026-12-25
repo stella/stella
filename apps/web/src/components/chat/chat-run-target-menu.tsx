@@ -5,6 +5,15 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
+  type ChatCloudStart,
+  type ChatLocalFolderOption,
+  chatLocalFolderOptions,
+  type ChatLocalHarnessOption,
+  chatLocalHarnessOptionsFor,
+  type LocalRunFolderProblem,
+  type LocalRunTargetState,
+} from "@stll/api-contract/chat-local-run-state";
+import {
   CHAT_RUN_TARGET_KIND,
   type ChatLocalRunHarness,
   type ChatRunTarget,
@@ -41,19 +50,12 @@ import { LocalHarnessIcon } from "@/components/ai-provider-icons";
 import {
   CHAT_LOCAL_HARNESS_NAMES,
   CHAT_OWN_FOLDER_VALUE,
-  type ChatCloudStart,
-  type ChatLocalFolderOption,
-  chatLocalFolderOptions,
-  type ChatLocalHarnessOption,
-  chatLocalHarnessOptionsFor,
   CLOUD_PERMISSION_KEYS,
   cloudRunTargetWithin,
   defaultHarnessModel,
   LOCAL_RUN_PERMISSION_KEYS,
-  type LocalRunFolderProblem,
   localRunMaxApprovals,
   localRunTargetFor,
-  type LocalRunTargetState,
   type PermissionAvailability,
   type PermissionView,
   permissionView,

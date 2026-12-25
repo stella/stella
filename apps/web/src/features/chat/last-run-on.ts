@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import {
   CHAT_LAST_RUN_ON_ORIGIN,
-  type ChatLastRunOn,
+  CHAT_RUN_TARGET_KIND,
   chatLastRunOnOf,
   chatLastRunOnSchema,
   type ChatLastRunOnUpdate,
@@ -12,7 +12,12 @@ import {
 
 import { getTranslator } from "@/i18n/translator";
 import { browserStorage } from "@/lib/account/browser-storage";
-import { userStorageKey } from "@/lib/account/user-scoped-storage";
+import {
+  isCurrentStorageOwner,
+  storageOwner,
+  userStorageKey,
+} from "@/lib/account/user-scoped-storage";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -28,8 +33,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 const WRITE_TIMEOUT_MS = 5000;
 
 const store = async (update: ChatLastRunOnUpdate) =>
-  await Result.tryPromise(
-    async () =>
+  await Result.tryPromise({
+    try: async () =>
       await invokeAppOnlyWrite(
         "organization-settings.my-chat-run-on.update",
         async () =>
@@ -43,22 +48,52 @@ const store = async (update: ChatLastRunOnUpdate) =>
             }),
           ),
       ),
-  );
+    // As it was thrown, so what is said and reported names the real failure.
+    catch: (error) => error,
+  });
+
+type RunOnPick = { shown: ChatRunTarget; picked: ChatRunTarget };
+
+/**
+ * What a pick tells of the member's last choice: the place, once they change
+ * it (the cloud, or an agent on their computer); the model and effort of an
+ * agent already chosen. `null` for anything else, as a permission: a chat may
+ * run where the server started it, which its member never chose.
+ */
+export const lastRunOnUpdateOf = ({
+  shown,
+  picked,
+}: RunOnPick): ChatLastRunOnUpdate | null => {
+  const lastRunOn = chatLastRunOnOf(picked);
+  if (shown.kind !== picked.kind) {
+    return { lastRunOn, origin: CHAT_LAST_RUN_ON_ORIGIN.picked };
+  }
+  if (
+    shown.kind === CHAT_RUN_TARGET_KIND.cloud ||
+    picked.kind === CHAT_RUN_TARGET_KIND.cloud
+  ) {
+    return null;
+  }
+  if (shown.harness !== picked.harness) {
+    return { lastRunOn, origin: CHAT_LAST_RUN_ON_ORIGIN.picked };
+  }
+  return shown.model === picked.model &&
+    shown.reasoningEffort === picked.reasoningEffort
+    ? null
+    : { lastRunOn, origin: CHAT_LAST_RUN_ON_ORIGIN.adjusted };
+};
 
 /** The picks being stored, one after another in the order they were made. */
-let storing: Promise<void> = Promise.resolve();
+let storing: Promise<void> | null = null;
 
 /** Stores the member's own pick. A failure is shown; the chat keeps the pick. */
 export const rememberLastRunOn = async (
-  target: ChatRunTarget,
+  update: ChatLastRunOnUpdate,
 ): Promise<void> => {
   const previous = storing;
   const write = (async () => {
     await previous;
-    const stored = await store({
-      lastRunOn: chatLastRunOnOf(target),
-      origin: CHAT_LAST_RUN_ON_ORIGIN.picked,
-    });
+    const stored = await store(update);
     if (Result.isError(stored)) {
       notifyUserError(
         stored.error,
@@ -68,6 +103,9 @@ export const rememberLastRunOn = async (
   })();
   storing = write;
   await write;
+  if (storing === write) {
+    storing = null;
+  }
 };
 
 const BROWSER_CHOICES_KEY = "stella.chat.runOnPreference";
@@ -75,55 +113,75 @@ const browserChoicesSchema = v.object({
   state: v.object({ byOrganization: v.record(v.string(), v.unknown()) }),
 });
 
-/** Typed `unknown` on purpose: it reads stored JSON. */
-const parseBrowserChoices = (raw: string): Record<string, unknown> => {
+/** Every organization's choice in this browser, of the member signed in. */
+const readBrowserChoices = (): Record<string, unknown> => {
   const parsed = v.safeParse(
     v.pipe(v.string(), v.parseJson(), browserChoicesSchema),
-    raw,
+    browserStorage("local")?.getItem(userStorageKey(BROWSER_CHOICES_KEY)),
   );
   return parsed.success ? parsed.output.state.byOrganization : {};
 };
 
-/**
- * A choice this browser remembered before the server kept them goes to the
- * server once and leaves the browser. Without it a member who chose the
- * cloud could find their next chat on their computer. Remove it, with the
- * key's storage family, once browsers that chatted before this release have
- * opened a chat since.
- */
-const handOverBrowserChoice = async (organizationId: string) => {
+/** Drops one organization's choice; another's still waits for its own chat. */
+const forgetBrowserChoice = (organizationId: string) => {
   const storage = browserStorage("local");
   const key = userStorageKey(BROWSER_CHOICES_KEY);
-  const raw = storage?.getItem(key) ?? null;
-  if (storage === null || raw === null) {
-    return;
-  }
-  const { [organizationId]: choice, ...others } = parseBrowserChoices(raw);
-  const remembered = v.safeParse(chatLastRunOnSchema, choice);
-  if (remembered.success) {
-    const lastRunOn: ChatLastRunOn = remembered.output;
-    // A new chat's start is not asked for on a choice the server lacks.
-    (
-      await store({ lastRunOn, origin: CHAT_LAST_RUN_ON_ORIGIN.browser })
-    ).unwrap();
-  }
+  const { [organizationId]: _handedOver, ...others } = readBrowserChoices();
   if (Object.keys(others).length === 0) {
-    storage.removeItem(key);
+    storage?.removeItem(key);
     return;
   }
-  storage.setItem(
+  storage?.setItem(
     key,
     JSON.stringify({ state: { byOrganization: others }, version: 1 }),
   );
 };
 
 /**
- * Resolves once the server holds the member's newest choice, as far as this
- * browser knows it. Everything that asks where a new chat starts waits here.
+ * A choice this browser remembered before the server kept them goes to the
+ * server once and leaves the browser. Without it a member who chose the
+ * cloud could find their next chat on their computer. One the server did not
+ * take stays for the next chat, and this one opens without it. Remove it,
+ * with the key's storage family, once browsers that chatted before this
+ * release have opened a chat since.
  */
-export const settleLastRunOn = async (
-  organizationId: string,
-): Promise<void> => {
-  await storing;
-  await handOverBrowserChoice(organizationId);
+const handOverBrowserChoice = async (organizationId: string) => {
+  const owner = storageOwner();
+  const remembered = v.safeParse(
+    chatLastRunOnSchema,
+    readBrowserChoices()[organizationId],
+  );
+  if (remembered.success) {
+    const stored = await store({
+      lastRunOn: remembered.output,
+      origin: CHAT_LAST_RUN_ON_ORIGIN.browser,
+    });
+    if (Result.isError(stored)) {
+      getAnalytics().captureError(stored.error, {
+        fingerprintKey: "chat:hand-over-run-on",
+        scope: { type: "handler", handlerId: "chat:hand-over-run-on" },
+      });
+      return;
+    }
+  }
+  // Another member may have signed in meanwhile; their entry is their own.
+  if (isCurrentStorageOwner(owner)) {
+    forgetBrowserChoice(organizationId);
+  }
 };
+
+/**
+ * How to bring the member's newest choice, as far as this browser knows it,
+ * to the server; `null` when the server holds it already. It never fails:
+ * everything that asks where a new chat starts waits for it, and the chat
+ * opens either way.
+ */
+export const unsettledLastRunOn = (
+  organizationId: string,
+): (() => Promise<void>) | null =>
+  storing === null && readBrowserChoices()[organizationId] === undefined
+    ? null
+    : async () => {
+        await storing;
+        await handOverBrowserChoice(organizationId);
+      };

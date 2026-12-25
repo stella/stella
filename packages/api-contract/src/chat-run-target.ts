@@ -280,6 +280,33 @@ export const chatRunTargetSchema = v.variant("kind", [
 export type ChatRunTarget = v.InferOutput<typeof chatRunTargetSchema>;
 
 /**
+ * The place a chat runs in, as a client that offers no choice of it shows it:
+ * stella's models, or one agent on the member's computer.
+ */
+export const chatRunPlaceSchema = v.variant("kind", [
+  v.strictObject({ kind: v.literal(CHAT_RUN_TARGET_KIND.cloud) }),
+  v.strictObject({
+    kind: v.literal(CHAT_RUN_TARGET_KIND.local),
+    harness: v.picklist(CHAT_LOCAL_RUN_HARNESSES),
+  }),
+]);
+export type ChatRunPlace = v.InferOutput<typeof chatRunPlaceSchema>;
+
+export const chatRunPlaceOf = (target: ChatRunTarget): ChatRunPlace =>
+  target.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? { kind: target.kind }
+    : { kind: target.kind, harness: target.harness };
+
+/** Whether a turn on `target` runs in `place`. */
+export const runsInPlace = (
+  target: ChatRunTarget,
+  place: ChatRunPlace,
+): boolean =>
+  target.kind === CHAT_RUN_TARGET_KIND.local
+    ? place.kind === target.kind && place.harness === target.harness
+    : place.kind === target.kind;
+
+/**
  * Where the member last chose to run turns in an organization: stella's
  * models, or an agent, model and reasoning effort on their computer. Never a
  * permission or a folder; those belong to one chat.
@@ -302,12 +329,15 @@ export const chatLastRunOnOf = (target: ChatRunTarget): ChatLastRunOn =>
       };
 
 /**
- * Where a stored last choice comes from. `picked`: the member picked it now,
- * and it replaces the one before. `browser`: a browser remembered it from
- * before the server did; it never replaces a stored one.
+ * Where a stored last choice comes from. `picked`: the member changed the
+ * place itself now, and it replaces the one before. `adjusted`: they changed
+ * the model or its effort where a chat runs, which updates the stored choice
+ * of that same agent and is no choice of the place. `browser`: a browser
+ * remembered it from before the server did; it never replaces a stored one.
  */
 export const CHAT_LAST_RUN_ON_ORIGIN = {
   picked: "picked",
+  adjusted: "adjusted",
   browser: "browser",
 } as const;
 export const chatLastRunOnUpdateSchema = v.strictObject({
