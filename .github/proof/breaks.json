@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-inbox-signals",
+    "file": "apps/api/src/handlers/signals/acceptances/create.ts",
+    "search": "? toDateOnly(suggestion.dueAt)",
+    "replace": "? toDateOnly(new Date().toISOString())",
+    "expect": "the deadline keeps the date the contract names"
+  },
+  {
+    "tag": "@core-file-new-documents",
+    "file": "apps/api/src/handlers/entities/placements/suggest.ts",
+    "search": "            summary: context.summary,\n",
+    "replace": "            summary: null,\n",
+    "expect": "the files are grouped by what their descriptions say"
+  },
+  {
+    "tag": "@core-docx-compare",
+    "file": "apps/web/src/lib/files/upload-entity-version.logic.ts",
+    "search": "    if (delay === null || !finalizeFailureKeepsUpload(attempt.error)) {",
+    "replace": "    if (delay === null || finalizeFailureKeepsUpload(attempt.error)) {",
+    "expect": "the page asks about the stored upload once more"
+  }
+]
