@@ -1,4 +1,5 @@
 import type { APIRequestContext } from "@playwright/test";
+import { panic } from "better-result";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiWrite } from "../helpers/api";
@@ -59,7 +60,10 @@ test(
     await save.click(ready);
     await closeNotice(
       page,
-      page.getByRole("heading", { name: /^Network error\./u }),
+      page.getByRole("heading", {
+        name: "Couldn't save the workflow.",
+        exact: true,
+      }),
       ready,
     );
     await save.click(ready);
@@ -69,7 +73,7 @@ test(
     );
     const [created, ...others] = await readWorkflows(request);
     expect(others).toEqual([]);
-    const flowId = created?.id ?? "";
+    const flowId = created?.id ?? panic("The workflow was not saved");
     const readWorkflow = async () =>
       await apiGet<ApiOk<"v1/flows/:flowId", "get">>(
         request,
