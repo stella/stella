@@ -659,7 +659,7 @@ const suite = (
           now: () => now,
           routeLocalRun: async ({ target }) => {
             routed.push(target);
-            return Result.ok({ type: "harness_unavailable", report: null });
+            return Result.ok({ type: "harness_not_reported" });
           },
           send: async (turn) => {
             await send(turn);

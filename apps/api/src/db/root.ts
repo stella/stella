@@ -55,7 +55,9 @@ import {
 import {
   holdQueueOfUnavailableMemberOnTx,
   readChatQueueAudienceOnTx,
+  readComputerAwayThreadsOfSenderOnTx,
   readDueQueueHeadOnTx,
+  sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
 import { sweepHandedOverChatTurnsOnTx } from "@/api/lib/db/chat-turn-handover-system";
@@ -344,6 +346,23 @@ export const sweepThreadsWithDueChatQueue = async (limit: number) =>
   await withAggregateTransaction(
     rootDb,
     async (tx) => await sweepThreadsWithDueQueueOnTx({ limit, tx }),
+  );
+export const readComputerAwayThreadsOfSender = async (
+  options: Omit<
+    Parameters<typeof readComputerAwayThreadsOfSenderOnTx>[0],
+    "tx"
+  >,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readComputerAwayThreadsOfSenderOnTx({ ...options, tx }),
+  );
+export const sweepComputerAwayThreads = async (
+  options: Omit<Parameters<typeof sweepComputerAwayThreadsOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await sweepComputerAwayThreadsOnTx({ ...options, tx }),
   );
 /**
  * Who reads a thread's queue (its owner and co-workers), so a change one of

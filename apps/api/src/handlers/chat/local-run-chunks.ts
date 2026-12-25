@@ -2735,6 +2735,8 @@ const startRefusalFailure = (
   switch (refusal.type) {
     case "no_computer":
       return AI_FAILURE_CODES.local_runner_no_computer;
+    case "harness_not_reported":
+      return AI_FAILURE_CODES.local_runner_harness_unavailable;
     case "harness_unavailable":
       return unavailableHarnessFailure(refusal.report?.state);
     case "model_unavailable":
@@ -2745,6 +2747,7 @@ const startRefusalFailure = (
       return AI_FAILURE_CODES.local_runner_approvals_unavailable;
     case "network_policy_unavailable":
       return AI_FAILURE_CODES.local_runner_network_policy_unavailable;
+    case "folder_computer_away":
     case "folder_unavailable":
       // The linked folder is away, offline or moved; the insert also answers
       // this for a folder whose approval was withdrawn since the pick.

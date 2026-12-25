@@ -812,6 +812,7 @@ export const createApprovalHarness = ({
     activeFile,
     answerAgain,
     consult,
+    edits = false,
     message,
     resume,
     runId,
@@ -821,6 +822,8 @@ export const createApprovalHarness = ({
     /** The question the request answers again, with its new answer. */
     answerAgain?: ChatSendRequest["answerAgain"];
     consult?: ChatSendRequest["consult"];
+    /** `message` rewrites the stored one and drops what follows it. */
+    edits?: boolean | undefined;
     message: ChatSendRequest["message"];
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
@@ -837,6 +840,12 @@ export const createApprovalHarness = ({
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
+      ...(edits
+        ? {
+            truncateAfterMessageId: message.id,
+            turnIntent: CHAT_TURN_INTENT.edit,
+          }
+        : {}),
       workspaceId: homeWorkspaceId,
       contextMatterIds: [],
       message,

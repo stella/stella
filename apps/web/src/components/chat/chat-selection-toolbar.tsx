@@ -47,6 +47,7 @@ import type { AnswerFormatAvailability } from "@/features/chat/answer-edit/markd
 import { useChatSelectionEvents } from "@/features/chat/answer-edit/use-chat-selection-events";
 import type { ChatSelectionReading } from "@/features/chat/answer-edit/use-chat-selection-events";
 import { detached } from "@/lib/detached";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 /** `ChatThreadMessages` marks every message it renders with its id. */
@@ -57,6 +58,11 @@ const EMPTY_MESSAGES: readonly ChatUIMessage[] = [];
 /** Below `sm` a full row of localized labels outgrows the screen, so the
  *  labels become the buttons' accessible names and the glyphs stay. */
 const ACTION_LABEL_CLASS = "max-sm:sr-only";
+
+const REWRITE_ACTION = {
+  capability: "ai",
+  actionKind: "chat.span-edit",
+} as const satisfies ActionDescriptor;
 
 /** Formats are offered only once known to apply; working that out parses
  * the answer, so it waits until a drag settles. */
@@ -545,10 +551,7 @@ export const ChatSelectionToolbar = ({
                 <>
                   <span aria-hidden className="bg-border mx-0.5 h-4 w-px" />
                   {answerRewriteAvailability === "available" && (
-                    <CapabilityAction
-                      action={{ capability: "ai" }}
-                      surface="control"
-                    >
+                    <CapabilityAction action={REWRITE_ACTION} surface="control">
                       {(capabilityProps) => (
                         <Button
                           onMouseDown={(event) => event.preventDefault()}

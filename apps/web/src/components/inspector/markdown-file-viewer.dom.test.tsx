@@ -125,6 +125,7 @@ const fileTab: FileTab = {
 };
 
 const Panel = ({ tab }: { tab: FileTab }) => {
+  const [hidden, setHidden] = React.useState(false);
   const t = useTranslations();
   const draft = useMarkdownFileDraft({
     tab,
@@ -134,7 +135,12 @@ const Panel = ({ tab }: { tab: FileTab }) => {
   const rename = useRenameEntity();
   return (
     <>
-      <MarkdownFileViewer draft={draft} readOnly={false} tabId={tab.id} />
+      {!hidden && (
+        <MarkdownFileViewer draft={draft} readOnly={false} tabId={tab.id} />
+      )}
+      <button type="button" onClick={() => setHidden(!hidden)}>
+        {t("common.close")}
+      </button>
       <MarkdownDraftActions draft={draft} />
       <button
         type="button"
@@ -577,4 +583,20 @@ test("editor resets are fixed points for source and pending notifications", asyn
     }),
     { numRuns: 25 },
   );
+});
+
+test("a hidden and reopened viewer shows and saves the unsaved draft", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(view.container.querySelector(".md-editor") === null).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(view.container.textContent).toContain("Draft B");
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  restoreRealTimersWithPendingRequest();
+  expect(await requests.at(0)?.file.text()).toBe("Draft B");
 });

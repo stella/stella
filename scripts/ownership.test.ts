@@ -454,6 +454,78 @@ describe("cloud model availability ownership", () => {
   });
 });
 
+describe("web AI availability ownership", () => {
+  // Every line, as once the dated rollout ends.
+  const entries = OWNERSHIP.flatMap((boundary) => {
+    if (
+      boundary.id !== "web-ai-availability" &&
+      boundary.id !== "web-ai-availability-endpoint"
+    ) {
+      return [];
+    }
+    if (
+      boundary.enforcement.kind !== "import" &&
+      boundary.enforcement.kind !== "literal-pattern"
+    ) {
+      return [];
+    }
+    const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+    return [{ ...boundary, enforcement }];
+  });
+  const lint = async (source: string, sourcePath: string) =>
+    await lintSingleRule("confine-owner", source, {
+      // An `@/` import is resolved from the app its file is in.
+      cwd: "scratch",
+      ruleOptions: { entries },
+      sourcePath,
+    });
+
+  test.each([
+    [
+      "the query",
+      'import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";',
+    ],
+    [
+      "the cached answer",
+      'import { aiConfigKeys } from "@/lib/organization/ai-config-queries";',
+    ],
+    [
+      "the endpoint",
+      'api["organization-settings"]["ai-availability"].get({ fetch: { signal } });',
+    ],
+    [
+      "the query's key",
+      'queryClient.getQueryData(["organization-ai-availability", organizationId, userId]);',
+    ],
+    [
+      "the path",
+      'fetch(apiUrl + "/v1/organization-settings/ai-availability");',
+    ],
+  ])("rejects a control that reads %s itself", async (_way, source) => {
+    expect(
+      await lint(source, "apps/web/src/components/search-dialog.tsx"),
+    ).toEqual([1]);
+  });
+
+  test("admits the owners and the listed readers", async () => {
+    for (const { enforcement, owner } of entries) {
+      const source =
+        enforcement.kind === "import"
+          ? 'import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";'
+          : 'api["organization-settings"]["ai-availability"].get();';
+      for (const sourcePath of [
+        ...owner,
+        ...enforcement.allowed.map((allowed) => allowed.path),
+      ]) {
+        expect({
+          sourcePath,
+          lines: await lint(source, sourcePath),
+        }).toEqual({ sourcePath, lines: [] });
+      }
+    }
+  });
+});
+
 describe("AI config decrypt ownership", () => {
   const boundary = OWNERSHIP.find(({ id }) => id === "ai-config-decrypt");
   const ruleOptions = { entries: [boundary] };
@@ -706,6 +778,11 @@ describe("model-run-failure-projection coverage", () => {
 
 const RENEWAL_OWNER = "apps/api/src/lib/business-registries/desktop/renewal.ts";
 const RENEWAL_SPECIFIER = "@/api/lib/business-registries/desktop/renewal";
+const RENEWAL_OPERATIONS = [
+  "probeDesktopCredential",
+  "renewDesktopCredential",
+  "verifyDesktopCredentialKey",
+] as const;
 
 const renewalDoor = () => {
   const door = ROOT_CONNECTION_DOORS.find(
@@ -751,7 +828,7 @@ const assertRenewalExports = (text: string) => {
       continue;
     }
     if (declaration.type !== "VariableDeclaration") {
-      throw new TypeError("Renewal exports only its two bounded operations");
+      throw new TypeError("Renewal exports only its bounded operations");
     }
     for (const declarator of declaration.declarations) {
       if (declarator.id.type !== "Identifier") {
@@ -762,12 +839,9 @@ const assertRenewalExports = (text: string) => {
       names.push(declarator.id.name);
     }
   }
-  if (
-    names.toSorted().join(",") !==
-    "probeDesktopCredential,renewDesktopCredential"
-  ) {
+  if (names.toSorted().join(",") !== RENEWAL_OPERATIONS.join(",")) {
     throw new TypeError(
-      "Renewal exports only probeDesktopCredential and renewDesktopCredential",
+      `Renewal exports only ${RENEWAL_OPERATIONS.join(", ")}`,
     );
   }
 };
@@ -885,7 +959,7 @@ describe("desktop renewal root connection door", () => {
     ).toEqual([1, 2, 3, 4, 5]);
   }, 60_000);
 
-  test("exposes bounded renewal and probe operations without exposing the root connection", () => {
+  test("exposes bounded check, renewal and probe operations without exposing the root connection", () => {
     const source = readFileSync(
       new URL(RENEWAL_OWNER, new URL("../", import.meta.url)),
       "utf-8",
