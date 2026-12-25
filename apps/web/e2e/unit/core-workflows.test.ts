@@ -69,7 +69,7 @@ const READ_THAT_WRITES = "analyse-decision";
 // again until it has. A refused read goes through `apiAnswer` instead.
 test("journeys read a chat's messages through the chat history helper", () => {
   const core = nodePath.join(import.meta.dirname, "../core");
-  const direct = readdirSync(core)
+  const direct = readdirSync(core, { recursive: true, encoding: "utf-8" })
     .filter((file) => file.endsWith(".spec.ts"))
     .filter((file) =>
       readFileSync(nodePath.join(core, file), "utf-8").includes(
