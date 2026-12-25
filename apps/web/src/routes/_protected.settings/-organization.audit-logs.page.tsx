@@ -32,6 +32,7 @@ import { SettingsPanel } from "@stll/ui/settings";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import { CopyControl } from "@/components/copy-control";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { MatterRef } from "@/components/matter-ref";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
@@ -767,7 +768,9 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
                 ? format.dateTimeRange(
                     new Date(earliest.createdAt),
                     new Date(latest.createdAt),
-                    { timeStyle: "short" },
+                    {
+                      timeStyle: "short",
+                    },
                   )
                 : format.dateTime(new Date(latest.createdAt), {
                     timeStyle: "short",
@@ -781,7 +784,7 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="flex flex-col gap-3 px-4 pt-2 pb-4 text-xs">
-            <DetailsGrid variant="list">
+            <DetailsGrid labelWidth="md" variant="list">
               <DetailsItem
                 label={t("settings.organization.auditLogsResourceType")}
               >
@@ -800,12 +803,29 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
               <DetailsItem label={t("settings.organization.auditLogsActorId")}>
                 <bdi className="font-mono wrap-anywhere">{latest.userId}</bdi>
               </DetailsItem>
+              {!isRepeated && (
+                <>
+                  <DetailsItem label={t("settings.organization.auditLogsTime")}>
+                    {formatFullTimestamp(latest.createdAt)}
+                  </DetailsItem>
+                  <DetailsItem
+                    label={t("settings.organization.auditLogsEntryId")}
+                  >
+                    <bdi className="font-mono wrap-anywhere">{latest.id}</bdi>
+                  </DetailsItem>
+                </>
+              )}
             </DetailsGrid>
-            <ul className="divide-y border-t">
-              {run.map((log) => (
-                <AuditLogEntryDetails key={log.id} log={log} />
-              ))}
-            </ul>
+            {isRepeated ? (
+              <AuditLogRunEntries run={run} />
+            ) : (
+              showsChanges(latest) && (
+                <AuditChangeDetails
+                  changes={latest.changes}
+                  changesStatus={latest.changesStatus}
+                />
+              )
+            )}
           </div>
         </CollapsiblePanel>
       </Collapsible>
@@ -813,26 +833,74 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
   );
 }
 
-/** What is one entry's own: its time, its id and what it changed. */
-function AuditLogEntryDetails({ log }: { log: AuditLogItem }) {
+/** How many of a repeated row's entries it lists before it is asked for all. */
+const RUN_ENTRIES_SHOWN = 5;
+
+/**
+ * The entries behind a repeated row, a line for each: its time (the day
+ * stands over the row already), its id, and what it changed. The columns are
+ * those of the facts the entries share.
+ */
+function AuditLogRunEntries({ run }: { run: AuditLogRun<AuditLogItem> }) {
   const t = useTranslations();
+  const format = useFormatter();
+  const [showsAll, setShowsAll] = useState(false);
   return (
-    <li className="flex min-w-0 flex-col gap-3 py-3 last:pb-0">
-      <DetailsGrid variant="list">
-        <DetailsItem label={t("settings.organization.auditLogsTime")}>
-          {formatFullTimestamp(log.createdAt)}
-        </DetailsItem>
-        <DetailsItem label={t("settings.organization.auditLogsEntryId")}>
-          <bdi className="font-mono wrap-anywhere">{log.id}</bdi>
-        </DetailsItem>
-      </DetailsGrid>
-      {showsChanges(log) && (
-        <AuditChangeDetails
-          changes={log.changes}
-          changesStatus={log.changesStatus}
-        />
+    <div className="flex flex-col items-start gap-2">
+      <ul className="flex w-full flex-col gap-1">
+        {(showsAll ? run : run.slice(0, RUN_ENTRIES_SHOWN)).map((log) => (
+          <li
+            className="group/run-entry grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2"
+            key={log.id}
+          >
+            <span className="text-sm tabular-nums">
+              {format.dateTime(new Date(log.createdAt), {
+                timeStyle: "medium",
+              })}
+            </span>
+            <span className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+              <span className="sr-only">
+                {t("settings.organization.auditLogsEntryId")}
+              </span>
+              <bdi className="font-mono wrap-anywhere">{log.id}</bdi>
+              <CopyControl
+                className="opacity-0 group-hover/run-entry:opacity-100 focus-visible:opacity-100 data-copied:opacity-100 pointer-coarse:opacity-100"
+                iconOnly
+                label={t("settings.organization.auditLogsCopyEntryId")}
+                size="icon-xs"
+                text={log.id}
+                tooltip={t("settings.organization.auditLogsCopyEntryId")}
+                variant="ghost"
+              />
+            </span>
+            {showsChanges(log) && (
+              <div className="col-span-full min-w-0">
+                <AuditChangeDetails
+                  changes={log.changes}
+                  changesStatus={log.changesStatus}
+                />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {run.length > RUN_ENTRIES_SHOWN && (
+        // Stays as Show less, so the focus has a place to be.
+        <Button
+          aria-expanded={showsAll}
+          className="-ms-2.5"
+          onClick={() => setShowsAll((shown) => !shown)}
+          size="sm"
+          variant="ghost"
+        >
+          {showsAll
+            ? t("common.showLess")
+            : t("settings.organization.auditLogsShowAll", {
+                count: run.length,
+              })}
+        </Button>
       )}
-    </li>
+    </div>
   );
 }
 

@@ -12,7 +12,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
-import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 import {
   FOLLOW_JURISDICTION,
   timeZonePickerValue,
@@ -65,7 +64,9 @@ export const OrganizationTimeZoneCard = () => {
     case "empty":
       return null;
     case "error":
-      return <SettingsFeedbackRow view={view} />;
+      // `OrganizationJurisdictionsCard` leads the section, reads the same
+      // query and carries its one failure line.
+      return null;
     case "items":
       break;
     default:

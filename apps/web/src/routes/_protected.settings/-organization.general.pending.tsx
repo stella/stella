@@ -110,7 +110,7 @@ const OrganizationGeneralPendingView = () => {
               </ButtonFace>
             }
             description="settings.organization.letterheadHint"
-            title="common.letterhead.title"
+            title="settings.organization.letterhead"
           />
         }
         notificationDetails={<OrganizationNotificationDetailsCardPending />}
@@ -132,7 +132,6 @@ const OrganizationGeneralPendingView = () => {
                 />
               </ButtonFace>
             }
-            description="settings.organization.slug.hint"
             title="settings.organization.slug.title"
           />
         }

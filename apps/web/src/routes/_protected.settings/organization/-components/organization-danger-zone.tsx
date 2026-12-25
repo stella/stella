@@ -318,7 +318,7 @@ export const OrganizationDangerZone = ({
                 {t("admin.deleteOrganization")}
               </Button>
             }
-            description="admin.deleteDescription"
+            description="admin.deleteConsequence"
           />
         )}
         {outcome.status === "refused" && (

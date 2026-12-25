@@ -42,8 +42,8 @@ export const OrganizationDataBoxesCardPending = () => (
   <AddDataBoxRow>
     {/* The live form's inline row. */}
     <div className="flex items-center gap-2">
-      <InputFace className="w-36">{null}</InputFace>
-      <ButtonFace size="default" variant="ghost">
+      <InputFace className="w-44 sm:w-64">{null}</InputFace>
+      <ButtonFace size="sm" variant="ghost">
         <PlusIcon />
         <PendingText barClassName="w-8" id="common.add" />
       </ButtonFace>

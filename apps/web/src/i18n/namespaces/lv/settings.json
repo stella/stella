@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Eksportēt darbību žurnālu",
     "auditArchiveRequestNew": "Eksportēt darbību žurnālu vēlreiz",
     "auditArchiveWorking": "Notiek darbību žurnāla arhīva sagatavošana…",
+    "deleteConsequence": "Tiek dzēsti arī visi tās dati. To nevar atsaukt.",
     "deleteDescription": "Neatgriezeniski dzēsiet šo organizāciju un tās datus. Šo darbību nevar atsaukt.",
     "deleteOrganization": "Dzēst organizāciju",
     "deleteRefusedSubscription": "Šai organizācijai ir abonements, kas tiek atjaunots. Vispirms atceliet to sadaļā Plāns un lietojums, pēc tam izdzēsiet organizāciju.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modeļi un pakalpojumu sniedzēji",
     "organizationChangeCompleted": "Jūsu piekļuve organizācijai jau ir mainījusies.",
     "organizationDeleted": "Organizācija ir dzēsta.",
-    "organizationId": "Organizācijas ID",
+    "organizationId": "ID",
     "organizationLeft": "Jūs pametāt organizāciju.",
     "planAndUsage": "Plāns un lietojums",
     "timeAndBilling": "Laiks un norēķini",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Visas darbības",
       "auditLogsAnyone": "Jebkurš",
       "auditLogsBefore": "Pirms",
+      "auditLogsCopyEntryId": "Kopēt ieraksta ID",
       "auditLogsDeletedResource": "dzēsts {kind}",
-      "auditLogsDescription": "Kas ko izdarīja šajā organizācijā un kad.",
       "auditLogsEmpty": "Pagaidām nav darbību.",
       "auditLogsEmptyPeople": "Pagaidām nav cilvēku darbību.",
       "auditLogsEmptyValue": "(tukšs)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bloķēts līdz divu faktoru autentifikācijas iestatīšanai",
       "auditLogsSentenceTwoFactorReset": "Dalībnieka divu faktoru autentifikācija atiestatīta",
       "auditLogsSentenceUpdate": "Mainīts: {resource}",
+      "auditLogsShowAll": "Rādīt visus ({count, number})",
       "auditLogsTime": "Laiks",
       "auditLogsUnavailableResource": "{kind} (nav pieejams)",
       "auditLogsUnknownResource": "nezināms vienums",
@@ -945,7 +947,6 @@
         "description": "Veidojiet darba aprakstus no atlasītajām darbībām un biroja vai klienta zināšanu failiem. Katrs lietotājs arī dod savu piekrišanu. Kad biroja vadlīnijas ir pievienotas, melnraksti tiek pārbaudīti atbilstoši tām.",
         "files": "Vadlīniju faili",
         "filesEmpty": "Failu pagaidām nav. Šeit redzami biroja publicēto prasmju faili.",
-        "filesHint": "Biroja vai viena klienta vadlīnijas.",
         "firm": "Biroja vadlīnijas",
         "ledes": "Elektroniskie norēķini (LEDES)",
         "openSkills": "Atvērt prasmes",
@@ -953,7 +954,6 @@
         "toggle": "Rakstīt melnrakstus ar AI"
       },
       "citationStyle": {
-        "description": "Stils, kādā tiek kopētas atsauces.",
         "example": "Piemērs:",
         "styles": {
           "cz": "Čehu stils (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Komandas vārdi"
       },
       "documentProcessing": {
-        "description": "Automātiski atpazīstiet tekstu skenētos PDF, lai to saturs būtu meklējams.",
+        "description": "Ļauj meklēt skenētos PDF.",
         "title": "Dokumentu teksta atpazīšana",
         "updated": "Dokumentu teksta atpazīšanas iestatījums atjaunināts"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "legalPractice": "Juridiskā prakse",
+      "letterhead": "Veidlapa",
       "letterheadHint": "Galvenes un kājenes no DOCX faila, tostarp pirmajai lappusei. Esošie dokumenti nemainās.",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Ko tērzēšana drīkst darīt, nejautājot",
         "updated": "Tērzēšanas atļaujas atjauninātas"
       },
-      "logo": "Organizācijas logotips",
+      "logo": "Logotips",
       "logoInvalid": "Izvēlieties PNG, JPEG vai WebP attēlu, kas nepārsniedz 5 MB.",
       "matterNumbering": "Lietu numerācija",
       "matterNumberingDescription": "Konfigurējiet, kā tiek ģenerēti jauno lietu atsauces numuri",
@@ -1056,11 +1057,11 @@
         "description": "Paziņojumu e-pasti un push paziņojumi norāda tikai to, kas notika, nevis kuru uzdevumu, lietu vai personu tas skar.",
         "title": "Bez detaļām e-pastos"
       },
-      "organizationIdHint": "Pastāvīgs ID, kas nekad nemainās. Izmantojiet to, sazinoties ar atbalsta dienestu vai iestatot integrācijas.",
+      "organizationIdHint": "Nekad nemainās. Vajadzīgs atbalstam un integrācijām.",
       "pastInvitations": "Iepriekšējie uzaicinājumi",
       "pendingInvitations": "Gaidošie uzaicinājumi",
       "practiceJurisdictions": "Jurisdikcijas",
-      "practiceJurisdictionsDescription": "Valstis, ar kuru tiesībām strādājat. Galvenā norādīta pirmā.",
+      "practiceJurisdictionsDescription": "Galvenā norādīta pirmā.",
       "promptCaching": {
         "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai sarunu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
         "summary": "Atkārtoti jautājumi par vienu dokumentu maksā mazāk un tiek atbildēti ātrāk. AI pakalpojumu sniedzējs glabā kontekstu līdz 5 minūtēm.",
@@ -1073,9 +1074,8 @@
         "change": "Mainīt īso nosaukumu",
         "conflict": "Šo īso nosaukumu jau izmanto cita organizācija.",
         "description": "Izvēlieties jaunu īso nosaukumu vai ģenerējiet nejaušu. Iepriekšējais īsais nosaukums vairs nedarbosies.",
-        "hint": "Unikāls šīs organizācijas īsais nosaukums, kas nav atkarīgs no tās attēlotā nosaukuma.",
         "opaque": "Ģenerēt nejaušu īso nosaukumu",
-        "title": "Organizācijas īsais nosaukums"
+        "title": "Īsais nosaukums"
       },
       "sso": {
         "active": {

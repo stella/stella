@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Exportar registro de actividad",
     "auditArchiveRequestNew": "Volver a exportar el registro de actividad",
     "auditArchiveWorking": "Preparando el archivo del registro de actividad…",
+    "deleteConsequence": "También se eliminan todos sus datos. No se puede deshacer.",
     "deleteDescription": "Elimina permanentemente esta organización y sus datos. Esta acción no se puede deshacer.",
     "deleteOrganization": "Eliminar organización",
     "deleteRefusedSubscription": "Esta organización tiene una suscripción que se renueva. Cancélala primero en Plan y uso y, después, elimina la organización.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modelos y proveedores",
     "organizationChangeCompleted": "Su acceso a la organización ya ha cambiado.",
     "organizationDeleted": "La organización se ha eliminado.",
-    "organizationId": "ID de la organización",
+    "organizationId": "ID",
     "organizationLeft": "Has salido de la organización.",
     "planAndUsage": "Plan y uso",
     "timeAndBilling": "Tiempo y facturación",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Todas las acciones",
       "auditLogsAnyone": "Cualquiera",
       "auditLogsBefore": "Antes",
+      "auditLogsCopyEntryId": "Copiar el ID de la entrada",
       "auditLogsDeletedResource": "{kind} eliminado",
-      "auditLogsDescription": "Quién hizo qué en esta organización y cuándo.",
       "auditLogsEmpty": "Aún no hay actividad.",
       "auditLogsEmptyPeople": "Aún no hay actividad de personas.",
       "auditLogsEmptyValue": "(vacío)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bloqueado hasta configurar la autenticación en dos pasos",
       "auditLogsSentenceTwoFactorReset": "Se restableció la autenticación en dos pasos de un miembro",
       "auditLogsSentenceUpdate": "Modificación: {resource}",
+      "auditLogsShowAll": "Mostrar todas ({count, number})",
       "auditLogsTime": "Hora",
       "auditLogsUnavailableResource": "{kind} (no disponible)",
       "auditLogsUnknownResource": "elemento desconocido",
@@ -945,7 +947,6 @@
         "description": "Redacte descripciones a partir de las actividades seleccionadas y los archivos de conocimiento del despacho o del cliente. Cada usuario también da su consentimiento. Una vez adjuntas las directrices del despacho, los borradores se comprueban con ellas.",
         "files": "Archivos de directrices",
         "filesEmpty": "Aún no hay archivos. Aquí aparecen los archivos de las habilidades publicadas del despacho.",
-        "filesHint": "Las del despacho o las de un cliente.",
         "firm": "Directrices del despacho",
         "ledes": "Facturación electrónica (LEDES)",
         "openSkills": "Abrir habilidades",
@@ -953,7 +954,6 @@
         "toggle": "Redactar borradores con IA"
       },
       "citationStyle": {
-        "description": "El estilo en el que se copian las citas.",
         "example": "Ejemplo:",
         "styles": {
           "cz": "Estilo checo (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Palabras del equipo"
       },
       "documentProcessing": {
-        "description": "Reconoce automáticamente texto en PDF escaneados para que se pueda buscar en su contenido.",
+        "description": "Permite buscar en los PDF escaneados.",
         "title": "Reconocimiento de texto de documentos",
         "updated": "Configuración de reconocimiento de texto actualizada"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "legalPractice": "Práctica jurídica",
+      "letterhead": "Membrete",
       "letterheadHint": "Encabezados y pies de página de un archivo DOCX, incluida la primera página. Los documentos existentes no se modifican.",
       "localRuns": {
         "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
         "title": "Qué puede hacer el chat sin preguntar",
         "updated": "Permisos del chat actualizados"
       },
-      "logo": "Logotipo de la organización",
+      "logo": "Logotipo",
       "logoInvalid": "Elige una imagen PNG, JPEG o WebP de hasta 5 MB.",
       "matterNumbering": "Numeración de asuntos",
       "matterNumberingDescription": "Configura cómo se generan los números de referencia de los asuntos nuevos",
@@ -1056,11 +1057,11 @@
         "description": "Los correos de notificación y las notificaciones push solo dicen qué pasó, no a qué tarea, asunto o persona se refiere.",
         "title": "Sin detalles en los correos"
       },
-      "organizationIdHint": "ID permanente que nunca cambia. Úsalo al contactar con soporte o al configurar integraciones.",
+      "organizationIdHint": "Nunca cambia. Sirve para el soporte y las integraciones.",
       "pastInvitations": "Invitaciones anteriores",
       "pendingInvitations": "Invitaciones pendientes",
       "practiceJurisdictions": "Jurisdicciones",
-      "practiceJurisdictionsDescription": "Países con cuyo derecho trabajas. El principal aparece primero.",
+      "practiceJurisdictionsDescription": "El principal aparece primero.",
       "promptCaching": {
         "description": "Esto se conoce como caché de prompts. Cuando está activado, stella añade marcadores de caché para que las solicitudes de IA repetidas sobre el mismo documento o hilo cuesten ~10× menos y terminen más rápido. Los prompts en caché permanecen con el proveedor de IA hasta 5 minutos, limitados a tu organización. Al desactivarlo, stella deja de enviar marcadores de caché, pero los proveedores pueden seguir cacheando oportunísticamente; solo un contrato de Zero Data Retention con el proveedor desactiva por completo el cacheo del lado del servidor.",
         "summary": "Las preguntas repetidas sobre un mismo documento cuestan menos y terminan antes. Tu proveedor de IA conserva el contexto hasta 5 minutos.",
@@ -1073,9 +1074,8 @@
         "change": "Cambiar nombre corto",
         "conflict": "Otra organización ya utiliza este nombre corto.",
         "description": "Elige un nuevo nombre corto o genera uno aleatorio. El nombre corto anterior dejará de funcionar.",
-        "hint": "Un nombre corto único para esta organización, distinto de su nombre visible.",
         "opaque": "Generar un nombre corto aleatorio",
-        "title": "Nombre corto de la organización"
+        "title": "Nombre corto"
       },
       "sso": {
         "active": {

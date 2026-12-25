@@ -12,6 +12,7 @@ import {
 } from "@/lib/organization/queries";
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
 import { OrganizationCitationStyleCard } from "@/routes/_protected.settings/organization/-components/organization/citation-style-card";
+import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
 import { OrganizationDataBoxesCard } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card";
 import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCard } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card";
@@ -62,7 +63,14 @@ export function OrganizationGeneralPage() {
       organizationId={
         <IdentifierRow
           action={
-            <CopyControl size="sm" text={organization.id} variant="ghost" />
+            <CopyActionSlot>
+              <CopyControl
+                labelWidth="shown"
+                size="sm"
+                text={organization.id}
+                variant="ghost"
+              />
+            </CopyActionSlot>
           }
           description={t("settings.organization.organizationIdHint")}
           title={t("admin.organizationId")}

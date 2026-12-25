@@ -111,7 +111,7 @@ const ContactChoiceTrigger = ({
     <TruncatedText className="min-w-0 flex-1">
       <BidiText>{chosen}</BidiText>
     </TruncatedText>
-    <ChevronsUpDownIcon />
+    <ChevronsUpDownIcon className="-me-1" />
   </ComboboxTrigger>
 );
 

@@ -85,12 +85,6 @@ export const AuditLogShell = ({
   <>
     <SettingsPageHeader
       action={exportAction}
-      description={
-        <PendingText
-          barClassName="w-56"
-          id="settings.organization.auditLogsDescription"
-        />
-      }
       layout="sections"
       title={<PendingText id="settings.organization.auditLogs" />}
     />

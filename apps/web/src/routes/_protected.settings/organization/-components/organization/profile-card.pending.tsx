@@ -39,9 +39,9 @@ export const OrganizationLogoRow = ({
 export const OrganizationNameRow = ({ children }: { children: ReactNode }) => (
   <SettingsRow
     id={NAME_ROW_ID}
-    title={<PendingText barClassName="w-32" id="common.organizationName" />}
+    title={<PendingText barClassName="w-12" id="common.name" />}
   >
-    <div className="w-72 max-w-full">{children}</div>
+    <div className="w-64 max-w-full">{children}</div>
   </SettingsRow>
 );
 

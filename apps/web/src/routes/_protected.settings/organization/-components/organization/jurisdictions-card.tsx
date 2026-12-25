@@ -108,7 +108,7 @@ export const OrganizationJurisdictionsCard = () => {
             <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
               {chosen === "" ? t("common.none") : chosen}
             </span>
-            <ChevronsUpDownIcon />
+            <ChevronsUpDownIcon className="-me-1" />
           </PopoverTrigger>
           <PopoverPopup align="end" className="w-80">
             <JurisdictionPicker

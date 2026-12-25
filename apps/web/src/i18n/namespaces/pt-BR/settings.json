@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Exportar registro de atividades",
     "auditArchiveRequestNew": "Exportar o registro de atividades novamente",
     "auditArchiveWorking": "Preparando o arquivo do registro de atividades…",
+    "deleteConsequence": "Todos os seus dados também são excluídos. Isso não pode ser desfeito.",
     "deleteDescription": "Exclua permanentemente esta organização e seus dados. Esta ação não pode ser desfeita.",
     "deleteOrganization": "Excluir organização",
     "deleteRefusedSubscription": "Esta organização tem uma assinatura que é renovada. Cancele-a primeiro em Plano e uso e depois exclua a organização.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modelos e provedores",
     "organizationChangeCompleted": "Seu acesso à organização já foi alterado.",
     "organizationDeleted": "A organização foi excluída.",
-    "organizationId": "ID da organização",
+    "organizationId": "ID",
     "organizationLeft": "Você saiu da organização.",
     "planAndUsage": "Plano e uso",
     "timeAndBilling": "Tempo e faturamento",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Todas as ações",
       "auditLogsAnyone": "Qualquer pessoa",
       "auditLogsBefore": "Antes",
+      "auditLogsCopyEntryId": "Copiar o ID da entrada",
       "auditLogsDeletedResource": "{kind} excluído",
-      "auditLogsDescription": "Quem fez o quê nesta organização e quando.",
       "auditLogsEmpty": "Ainda não há atividade.",
       "auditLogsEmptyPeople": "Ainda não há atividade de pessoas.",
       "auditLogsEmptyValue": "(vazio)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bloqueado até configurar a autenticação em dois fatores",
       "auditLogsSentenceTwoFactorReset": "A autenticação em dois fatores de um membro foi redefinida",
       "auditLogsSentenceUpdate": "Alteração: {resource}",
+      "auditLogsShowAll": "Mostrar todas ({count, number})",
       "auditLogsTime": "Hora",
       "auditLogsUnavailableResource": "{kind} (indisponível)",
       "auditLogsUnknownResource": "item desconhecido",
@@ -945,7 +947,6 @@
         "description": "Redija descrições com base nas atividades selecionadas e nos arquivos de conhecimento do escritório ou do cliente. Cada usuário também dá seu consentimento. Depois que as diretrizes do escritório forem anexadas, os rascunhos são verificados com base nelas.",
         "files": "Arquivos de diretrizes",
         "filesEmpty": "Ainda não há arquivos. Os arquivos das habilidades publicadas do escritório aparecem aqui.",
-        "filesHint": "As do escritório ou as de um cliente.",
         "firm": "Diretrizes do escritório",
         "ledes": "Faturamento eletrônico (LEDES)",
         "openSkills": "Abrir habilidades",
@@ -953,7 +954,6 @@
         "toggle": "Redigir rascunhos com IA"
       },
       "citationStyle": {
-        "description": "O estilo em que as citações são copiadas.",
         "example": "Exemplo:",
         "styles": {
           "cz": "Estilo tcheco (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Palavras da equipe"
       },
       "documentProcessing": {
-        "description": "Reconheça automaticamente texto em PDFs digitalizados para que seu conteúdo possa ser pesquisado.",
+        "description": "Permite pesquisar em PDFs digitalizados.",
         "title": "Reconhecimento de texto de documentos",
         "updated": "Configuração de reconhecimento de texto atualizada"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
       "legalPractice": "Prática jurídica",
+      "letterhead": "Papel timbrado",
       "letterheadHint": "Cabeçalhos e rodapés de um arquivo DOCX, incluindo a primeira página. Os documentos existentes não mudam.",
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "O que o chat pode fazer sem perguntar",
         "updated": "Permissões do chat atualizadas"
       },
-      "logo": "Logotipo da organização",
+      "logo": "Logotipo",
       "logoInvalid": "Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.",
       "matterNumbering": "Numeração de casos",
       "matterNumberingDescription": "Configure como os novos números de referência de casos são gerados",
@@ -1056,11 +1057,11 @@
         "description": "E-mails de notificação e notificações push dizem só o que aconteceu, não qual tarefa, caso ou pessoa está envolvida.",
         "title": "Sem detalhes nos e-mails"
       },
-      "organizationIdHint": "ID permanente que nunca muda. Use-o ao entrar em contato com o suporte ou ao configurar integrações.",
+      "organizationIdHint": "Nunca muda. Serve para o suporte e as integrações.",
       "pastInvitations": "Convites anteriores",
       "pendingInvitations": "Convites pendentes",
       "practiceJurisdictions": "Jurisdições",
-      "practiceJurisdictionsDescription": "Países com cujo direito você trabalha. O principal aparece primeiro.",
+      "practiceJurisdictionsDescription": "O principal aparece primeiro.",
       "promptCaching": {
         "description": "O termo técnico é cache de prompts. Quando ativado, a stella adiciona marcadores de cache para que solicitações de IA repetidas sobre o mesmo documento ou thread custem ~10× menos e terminem mais rápido. Os prompts em cache permanecem com o provedor de IA por até 5 minutos, restritos à sua organização. Ao desativar, a stella para de enviar marcadores de cache, mas os provedores ainda podem cachear oportunisticamente; apenas um contrato Zero Data Retention com o provedor desativa totalmente o cache do lado do servidor.",
         "summary": "Perguntas repetidas sobre um mesmo documento custam menos e terminam antes. Seu provedor de IA mantém o contexto por até 5 minutos.",
@@ -1073,9 +1074,8 @@
         "change": "Alterar nome curto",
         "conflict": "Este nome curto já está sendo usado por outra organização.",
         "description": "Escolha um novo nome curto ou gere um aleatório. O nome curto anterior deixará de funcionar.",
-        "hint": "Um nome curto exclusivo para esta organização, diferente do nome exibido.",
         "opaque": "Gerar um nome curto aleatório",
-        "title": "Nome curto da organização"
+        "title": "Nome curto"
       },
       "sso": {
         "active": {

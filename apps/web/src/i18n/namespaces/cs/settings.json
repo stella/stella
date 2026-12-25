@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Uložit záznam aktivit",
     "auditArchiveRequestNew": "Znovu uložit záznam aktivit",
     "auditArchiveWorking": "Připravuje se archiv záznamu aktivit…",
+    "deleteConsequence": "Smažou se i všechna její data. Nelze to vrátit zpět.",
     "deleteDescription": "Trvale smažete tuto organizaci a její data. Tuto akci nelze vrátit zpět.",
     "deleteOrganization": "Smazat organizaci",
     "deleteRefusedSubscription": "Tato organizace má předplatné, které se obnovuje. Nejprve ho zrušte v sekci Tarif a využití, poté organizaci smažte.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modely a poskytovatelé",
     "organizationChangeCompleted": "Váš přístup k organizaci se již změnil.",
     "organizationDeleted": "Organizace byla smazána.",
-    "organizationId": "ID organizace",
+    "organizationId": "ID",
     "organizationLeft": "Opustili jste organizaci.",
     "planAndUsage": "Tarif a využití",
     "timeAndBilling": "Čas a fakturace",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Všechny akce",
       "auditLogsAnyone": "Kdokoli",
       "auditLogsBefore": "Před",
+      "auditLogsCopyEntryId": "Kopírovat ID záznamu",
       "auditLogsDeletedResource": "smazaná položka: {kind}",
-      "auditLogsDescription": "Kdo co v této organizaci udělal a kdy.",
       "auditLogsEmpty": "Zatím žádná aktivita.",
       "auditLogsEmptyPeople": "Zatím žádná aktivita lidí.",
       "auditLogsEmptyValue": "(prázdné)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Zablokováno do nastavení dvoufaktorového ověřování",
       "auditLogsSentenceTwoFactorReset": "Resetováno dvoufaktorové ověřování člena",
       "auditLogsSentenceUpdate": "Změněno: {resource}",
+      "auditLogsShowAll": "Zobrazit všech {count, number}",
       "auditLogsTime": "Čas",
       "auditLogsUnavailableResource": "{kind} (není k dispozici)",
       "auditLogsUnknownResource": "neznámá položka",
@@ -945,7 +947,6 @@
         "description": "Navrhujte popisy práce z vybrané aktivity a znalostních souborů kanceláře nebo klienta. Každý uživatel také uděluje souhlas. Po připojení pravidel kanceláře se návrhy kontrolují podle nich.",
         "files": "Soubory s pravidly",
         "filesEmpty": "Zatím žádné soubory. Zobrazují se tu soubory zveřejněných dovedností kanceláře.",
-        "filesHint": "Pravidla kanceláře, nebo jednoho klienta.",
         "firm": "Pravidla kanceláře",
         "ledes": "Elektronická fakturace (LEDES)",
         "openSkills": "Otevřít dovednosti",
@@ -953,7 +954,6 @@
         "toggle": "Připravovat návrhy pomocí AI"
       },
       "citationStyle": {
-        "description": "Styl, ve kterém se kopírují citace.",
         "example": "Ukázka:",
         "styles": {
           "cz": "Český styl (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Týmová slova"
       },
       "documentProcessing": {
-        "description": "Automaticky rozpoznávejte text v naskenovaných PDF, aby v nich šlo vyhledávat.",
+        "description": "V naskenovaných PDF půjde vyhledávat.",
         "title": "Rozpoznávání textu v dokumentech",
         "updated": "Nastavení rozpoznávání textu aktualizováno"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "legalPractice": "Právní praxe",
+      "letterhead": "Hlavičkový papír",
       "letterheadHint": "Záhlaví a zápatí ze souboru DOCX včetně první stránky. Stávající dokumenty se nezmění.",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
         "title": "Co smí chat bez ptaní",
         "updated": "Oprávnění chatu byla aktualizována"
       },
-      "logo": "Logo organizace",
+      "logo": "Logo",
       "logoInvalid": "Vyberte obrázek PNG, JPEG nebo WebP o velikosti do 5 MB.",
       "matterNumbering": "Číslování spisů",
       "matterNumberingDescription": "Nastavte, jak se generují referenční čísla nových spisů",
@@ -1056,11 +1057,11 @@
         "description": "E-maily a push oznámení uvedou jen, co se stalo, ne jakého úkolu, spisu nebo člověka se to týká.",
         "title": "Bez podrobností v e-mailech"
       },
-      "organizationIdHint": "Trvalé ID, které se nikdy nemění. Použijte ho při kontaktu s podporou nebo při nastavování integrací.",
+      "organizationIdHint": "Nikdy se nemění. Slouží pro podporu a integrace.",
       "pastInvitations": "Dřívější pozvánky",
       "pendingInvitations": "Čekající pozvánky",
       "practiceJurisdictions": "Jurisdikce",
-      "practiceJurisdictionsDescription": "Země, s jejichž právem pracujete. Hlavní je uvedena první.",
+      "practiceJurisdictionsDescription": "Hlavní je uvedena první.",
       "promptCaching": {
         "description": "Technicky se tomu říká cachování promptů. Pokud je zapnuto, stella přidává cache značky tak, aby opakované AI dotazy nad stejným dokumentem nebo vláknem stály ~10× méně a byly rychlejší. Cachované prompty zůstávají u poskytovatele AI až 5 minut a jsou omezené na vaši organizaci. Vypnutí zastaví zasílání cache značek, ale poskytovatelé si mohou prompty stále cachovat oportunisticky; pouze smlouva Zero Data Retention s poskytovatelem zcela vypne cachování na straně serveru.",
         "summary": "Opakované dotazy k jednomu dokumentu stojí méně a jsou rychlejší. Poskytovatel AI kontext uchovává nejvýše 5 minut.",
@@ -1073,9 +1074,8 @@
         "change": "Změnit krátký název",
         "conflict": "Tento krátký název již používá jiná organizace.",
         "description": "Zvolte nový krátký název nebo vygenerujte náhodný. Původní krátký název přestane fungovat.",
-        "hint": "Jedinečný krátký název organizace, nezávislý na jejím zobrazovaném názvu.",
         "opaque": "Vygenerovat náhodný krátký název",
-        "title": "Krátký název organizace"
+        "title": "Krátký název"
       },
       "sso": {
         "active": {

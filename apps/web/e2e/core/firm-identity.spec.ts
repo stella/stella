@@ -78,7 +78,7 @@ test(
       .click(ready);
     const dialog = page.getByRole("dialog", { name: "Change handle" });
     const handle = dialog.getByRole("textbox", {
-      name: "Organization handle",
+      name: "Handle",
       exact: true,
     });
     const saveHandle = dialog.getByRole("button", {
@@ -169,7 +169,7 @@ test(
     const letterheadPath = "/v1/organization-settings/letterhead";
     const letterhead = page
       .getByRole("listitem")
-      .filter({ hasText: "Organization letterhead" });
+      .filter({ hasText: "Letterhead" });
     await expect(letterhead.getByRole("status")).toHaveText("None", ready);
     await saved({ method: "POST", path: letterheadPath }, async () => {
       const [chooser] = await Promise.all([

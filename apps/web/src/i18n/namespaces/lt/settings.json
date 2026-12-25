@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Eksportuoti veiklos žurnalą",
     "auditArchiveRequestNew": "Eksportuoti veiklos žurnalą iš naujo",
     "auditArchiveWorking": "Ruošiamas veiklos žurnalo archyvas…",
+    "deleteConsequence": "Kartu ištrinami visi jos duomenys. To atšaukti negalima.",
     "deleteDescription": "Visam laikui ištrinkite šią organizaciją ir jos duomenis. Šio veiksmo negalima atšaukti.",
     "deleteOrganization": "Ištrinti organizaciją",
     "deleteRefusedSubscription": "Ši organizacija turi atsinaujinančią prenumeratą. Pirmiausia ją atšaukite skiltyje Planas ir naudojimas, tada ištrinkite organizaciją.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modeliai ir teikėjai",
     "organizationChangeCompleted": "Jūsų prieiga prie organizacijos jau pasikeitė.",
     "organizationDeleted": "Organizacija ištrinta.",
-    "organizationId": "Organizacijos ID",
+    "organizationId": "ID",
     "organizationLeft": "Išėjote iš organizacijos.",
     "planAndUsage": "Planas ir naudojimas",
     "timeAndBilling": "Laikas ir atsiskaitymai",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Visi veiksmai",
       "auditLogsAnyone": "Bet kas",
       "auditLogsBefore": "Prieš",
+      "auditLogsCopyEntryId": "Kopijuoti įrašo ID",
       "auditLogsDeletedResource": "ištrintas {kind}",
-      "auditLogsDescription": "Kas ką padarė šioje organizacijoje ir kada.",
       "auditLogsEmpty": "Veiklos kol kas nėra.",
       "auditLogsEmptyPeople": "Žmonių veiklos kol kas nėra.",
       "auditLogsEmptyValue": "(tuščia)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Užblokuota, kol bus nustatytas dviejų veiksnių autentifikavimas",
       "auditLogsSentenceTwoFactorReset": "Nario dviejų veiksnių autentifikavimas nustatytas iš naujo",
       "auditLogsSentenceUpdate": "Pakeista: {resource}",
+      "auditLogsShowAll": "Rodyti visus ({count, number})",
       "auditLogsTime": "Laikas",
       "auditLogsUnavailableResource": "{kind} (nepasiekiama)",
       "auditLogsUnknownResource": "nežinomas elementas",
@@ -945,7 +947,6 @@
         "description": "Kurkite darbo aprašymus iš pasirinktų veiklų ir kontoros arba kliento žinių failų. Kiekvienas naudotojas taip pat duoda savo sutikimą. Pridėjus kontoros gaires, juodraščiai tikrinami pagal jas.",
         "files": "Gairių failai",
         "filesEmpty": "Failų dar nėra. Čia rodomi paskelbtų kontoros įgūdžių failai.",
-        "filesHint": "Kontoros arba vieno kliento gairės.",
         "firm": "Kontoros gairės",
         "ledes": "Elektroninis sąskaitų išrašymas (LEDES)",
         "openSkills": "Atverti įgūdžius",
@@ -953,7 +954,6 @@
         "toggle": "Rengti juodraščius su DI"
       },
       "citationStyle": {
-        "description": "Stilius, kuriuo kopijuojamos citatos.",
         "example": "Pavyzdys:",
         "styles": {
           "cz": "Čekiškas stilius (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Komandos žodžiai"
       },
       "documentProcessing": {
-        "description": "Automatiškai atpažinkite tekstą nuskenuotuose PDF, kad jų turinį būtų galima ieškoti.",
+        "description": "Nuskenuotuose PDF bus galima ieškoti.",
         "title": "Dokumentų teksto atpažinimas",
         "updated": "Dokumentų teksto atpažinimo nustatymas atnaujintas"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
       "legalPractice": "Teisinė praktika",
+      "letterhead": "Firminis blankas",
       "letterheadHint": "DOCX failo puslapinės antraštės ir poraštės, įskaitant pirmojo puslapio. Esami dokumentai nesikeičia.",
       "localRuns": {
         "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: programavimo agentas, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
         "title": "Ką pokalbis gali daryti neklausdamas",
         "updated": "Pokalbio leidimai atnaujinti"
       },
-      "logo": "Organizacijos logotipas",
+      "logo": "Logotipas",
       "logoInvalid": "Pasirinkite iki 5 MB dydžio PNG, JPEG arba WebP paveikslėlį.",
       "matterNumbering": "Bylų numeravimas",
       "matterNumberingDescription": "Nustatykite, kaip generuojami naujų bylų numeriai",
@@ -1056,11 +1057,11 @@
         "description": "Pranešimų el. laiškai ir push pranešimai nurodo tik tai, kas įvyko, bet ne kokios užduoties, bylos ar asmens tai liečia.",
         "title": "Be išsamios informacijos el. laiškuose"
       },
-      "organizationIdHint": "Nuolatinis ID, kuris niekada nesikeičia. Naudokite jį kreipdamiesi į pagalbos tarnybą arba nustatydami integracijas.",
+      "organizationIdHint": "Niekada nesikeičia. Reikalingas pagalbai ir integracijoms.",
       "pastInvitations": "Ankstesni kvietimai",
       "pendingInvitations": "Laukiantys kvietimai",
       "practiceJurisdictions": "Jurisdikcijos",
-      "practiceJurisdictionsDescription": "Šalys, su kurių teise dirbate. Pagrindinė nurodoma pirma.",
+      "practiceJurisdictionsDescription": "Pagrindinė nurodoma pirma.",
       "promptCaching": {
         "description": "Techninis pavadinimas – užklausų talpyklavimas. Įjungus stella prideda talpyklos žymes, kad pakartotinės DI užklausos dėl to paties dokumento ar gijos kainuotų ~10× pigiau ir baigtųsi greičiau. Talpyklavime saugomos užklausos lieka pas DI teikėją iki 5 minučių ir yra ribotos jūsų organizacijai. Išjungus stella nustoja siųsti talpyklos žymes, tačiau teikėjai vis tiek gali talpyklavti oportunistiškai; tik Zero Data Retention sutartis su teikėju visiškai išjungia talpyklavimą serverio pusėje.",
         "summary": "Pakartotiniai klausimai apie tą patį dokumentą kainuoja mažiau ir atsakomi greičiau. DI teikėjas kontekstą saugo iki 5 minučių.",
@@ -1073,9 +1074,8 @@
         "change": "Keisti trumpąjį pavadinimą",
         "conflict": "Šį trumpąjį pavadinimą jau naudoja kita organizacija.",
         "description": "Pasirinkite naują trumpąjį pavadinimą arba sugeneruokite atsitiktinį. Ankstesnis trumpasis pavadinimas nebeveiks.",
-        "hint": "Unikalus šios organizacijos trumpasis pavadinimas, nepriklausomas nuo rodomo pavadinimo.",
         "opaque": "Sugeneruoti atsitiktinį trumpąjį pavadinimą",
-        "title": "Organizacijos trumpasis pavadinimas"
+        "title": "Trumpasis pavadinimas"
       },
       "sso": {
         "active": {

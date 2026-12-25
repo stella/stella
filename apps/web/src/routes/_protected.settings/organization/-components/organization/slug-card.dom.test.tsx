@@ -186,11 +186,10 @@ test("pending changes disable editing, cancellation and duplicate submissions", 
   await waitFor(() => expect(completed()).toBe(1));
 });
 
-test("the slug row says what the handle is, apart from the organization ID", () => {
+test("the slug row names the handle", () => {
   mount();
   const row = screen.getByRole("listitem");
   expect(row.textContent).toContain(messages.settings.organization.slug.title);
-  expect(row.textContent).toContain(messages.settings.organization.slug.hint);
 });
 
 // The General page shows the handle and the ID one above the other; a locale
@@ -201,9 +200,6 @@ test.each(supportedLanguages)(
     const catalog = await loadLocaleMessages(lang);
     expect(catalog.settings.organization.slug.title).not.toBe(
       catalog.admin.organizationId,
-    );
-    expect(catalog.settings.organization.slug.hint).not.toBe(
-      catalog.settings.organization.organizationIdHint,
     );
   },
 );

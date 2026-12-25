@@ -23,7 +23,6 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
-import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
@@ -66,7 +65,9 @@ export const OrganizationCitationStyleCard = () => {
     return <OrganizationCitationStyleCardPending />;
   }
   if (view.type !== "items") {
-    return <SettingsFeedbackRow view={view} />;
+    // `OrganizationJurisdictionsCard` leads the section, reads the same query
+    // and carries its one failure line.
+    return null;
   }
   const { choices, style } = organizationStyleChoices({
     // While a change saves, the select shows the style asked for.

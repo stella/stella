@@ -28,12 +28,6 @@ export const OrganizationCitationStyleRow = ({
   example: ReactNode;
 }) => (
   <SettingsRow
-    description={
-      <PendingText
-        barClassName="w-56 max-w-full"
-        id="settings.organization.citationStyle.description"
-      />
-    }
     footer={example}
     id={ROW_ID}
     title={

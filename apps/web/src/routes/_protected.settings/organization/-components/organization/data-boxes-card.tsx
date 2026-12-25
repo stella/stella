@@ -149,6 +149,8 @@ export const OrganizationDataBoxesCard = () => {
         >
           {canEdit && (
             <Button
+              // The bin's edge under the words of the actions above it.
+              className="me-0.5"
               aria-label={t("settings.organization.dataBoxes.remove", {
                 address: boxId,
               })}
@@ -190,7 +192,7 @@ export const OrganizationDataBoxesCard = () => {
               aria-describedby={invalid ? errorId : undefined}
               aria-invalid={invalid}
               aria-label={t("contacts.communication.dataBoxPlaceholder")}
-              className="w-36 font-mono"
+              className="w-44 font-mono sm:w-64"
               dir="ltr"
               maxLength={DATA_BOX_ID_LENGTH}
               onChange={(event) => {
@@ -202,6 +204,7 @@ export const OrganizationDataBoxesCard = () => {
             <Button
               disabled={pending}
               disabledReason={t("common.saving")}
+              size="sm"
               type="submit"
               variant="ghost"
             >

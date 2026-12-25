@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Exportovať záznam aktivít",
     "auditArchiveRequestNew": "Znova exportovať záznam aktivít",
     "auditArchiveWorking": "Pripravuje sa archív záznamu aktivít…",
+    "deleteConsequence": "Zmažú sa aj všetky jej údaje. Nedá sa to vrátiť späť.",
     "deleteDescription": "Natrvalo vymažete túto organizáciu a jej údaje. Túto akciu nemožno vrátiť späť.",
     "deleteOrganization": "Vymazať organizáciu",
     "deleteRefusedSubscription": "Táto organizácia má predplatné, ktoré sa obnovuje. Najprv ho zrušte v sekcii Tarifa a využitie, potom organizáciu vymažte.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modely a poskytovatelia",
     "organizationChangeCompleted": "Váš prístup k organizácii sa už zmenil.",
     "organizationDeleted": "Organizácia bola vymazaná.",
-    "organizationId": "ID organizácie",
+    "organizationId": "ID",
     "organizationLeft": "Opustili ste organizáciu.",
     "planAndUsage": "Tarifa a využitie",
     "timeAndBilling": "Čas a fakturácia",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Všetky akcie",
       "auditLogsAnyone": "Ktokoľvek",
       "auditLogsBefore": "Pred",
+      "auditLogsCopyEntryId": "Kopírovať ID záznamu",
       "auditLogsDeletedResource": "odstránená položka: {kind}",
-      "auditLogsDescription": "Kto čo v tejto organizácii urobil a kedy.",
       "auditLogsEmpty": "Zatiaľ žiadna aktivita.",
       "auditLogsEmptyPeople": "Zatiaľ žiadna aktivita ľudí.",
       "auditLogsEmptyValue": "(prázdne)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Zablokované do nastavenia dvojfaktorového overovania",
       "auditLogsSentenceTwoFactorReset": "Resetované dvojfaktorové overovanie člena",
       "auditLogsSentenceUpdate": "Zmenené: {resource}",
+      "auditLogsShowAll": "Zobraziť všetkých {count, number}",
       "auditLogsTime": "Čas",
       "auditLogsUnavailableResource": "{kind} (nie je k dispozícii)",
       "auditLogsUnknownResource": "neznáma položka",
@@ -945,7 +947,6 @@
         "description": "Navrhujte opisy práce z vybranej aktivity a znalostných súborov kancelárie alebo klienta. Každý používateľ tiež udeľuje súhlas. Po pripojení pravidiel kancelárie sa návrhy kontrolujú podľa nich.",
         "files": "Súbory s pravidlami",
         "filesEmpty": "Zatiaľ žiadne súbory. Zobrazujú sa tu súbory zverejnených zručností kancelárie.",
-        "filesHint": "Pravidlá kancelárie, alebo jedného klienta.",
         "firm": "Pravidlá kancelárie",
         "ledes": "Elektronická fakturácia (LEDES)",
         "openSkills": "Otvoriť zručnosti",
@@ -953,7 +954,6 @@
         "toggle": "Pripravovať návrhy pomocou AI"
       },
       "citationStyle": {
-        "description": "Štýl, v ktorom sa kopírujú citácie.",
         "example": "Ukážka:",
         "styles": {
           "cz": "Český štýl (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Tímové slová"
       },
       "documentProcessing": {
-        "description": "Automaticky rozpoznávajte text v naskenovaných PDF, aby sa v ich obsahu dalo vyhľadávať.",
+        "description": "V naskenovaných PDF sa bude dať vyhľadávať.",
         "title": "Rozpoznávanie textu dokumentov",
         "updated": "Nastavenie rozpoznávania textu dokumentov aktualizované"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Skupiny na zdieľanie know-how",
       "knowhowGroupsEmpty": "Zatiaľ tu nie sú žiadne skupiny.",
       "legalPractice": "Právna prax",
+      "letterhead": "Hlavičkový papier",
       "letterheadHint": "Hlavičky a päty zo súboru DOCX vrátane prvej strany. Existujúce dokumenty sa nezmenia.",
       "localRuns": {
         "description": "Najviac, čo smie chat urobiť bez pýtania: programovací agent, ktorý spúšťa chat v počítači člena, a kroky v prehliadači člena. Nižší limit platí od ďalšej správy každého člena; beh, ktorý už prebieha, si svoje oprávnenia ponechá.",
         "title": "Čo smie chat bez pýtania",
         "updated": "Oprávnenia chatu boli aktualizované"
       },
-      "logo": "Logo organizácie",
+      "logo": "Logo",
       "logoInvalid": "Vyberte obrázok PNG, JPEG alebo WebP s veľkosťou do 5 MB.",
       "matterNumbering": "Číslovanie spisov",
       "matterNumberingDescription": "Nakonfigurujte, ako sa generujú referenčné čísla nových spisov",
@@ -1056,11 +1057,11 @@
         "description": "E-maily a push oznámenia uvedú len, čo sa stalo, nie akej úlohy, spisu alebo osoby sa to týka.",
         "title": "Bez podrobností v e-mailoch"
       },
-      "organizationIdHint": "Trvalé ID, ktoré sa nikdy nemení. Použite ho pri kontakte s podporou alebo pri nastavovaní integrácií.",
+      "organizationIdHint": "Nikdy sa nemení. Slúži na podporu a integrácie.",
       "pastInvitations": "Predchádzajúce pozvánky",
       "pendingInvitations": "Čakajúce pozvánky",
       "practiceJurisdictions": "Jurisdikcie",
-      "practiceJurisdictionsDescription": "Krajiny, s ktorých právom pracujete. Hlavná je uvedená ako prvá.",
+      "practiceJurisdictionsDescription": "Hlavná je uvedená ako prvá.",
       "promptCaching": {
         "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo vláknom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
         "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",
@@ -1073,9 +1074,8 @@
         "change": "Zmeniť krátky názov",
         "conflict": "Tento krátky názov už používa iná organizácia.",
         "description": "Zvoľte nový krátky názov alebo vygenerujte náhodný. Pôvodný krátky názov prestane fungovať.",
-        "hint": "Jedinečný krátky názov organizácie, nezávislý od jej zobrazovaného názvu.",
         "opaque": "Vygenerovať náhodný krátky názov",
-        "title": "Krátky názov organizácie"
+        "title": "Krátky názov"
       },
       "sso": {
         "active": {

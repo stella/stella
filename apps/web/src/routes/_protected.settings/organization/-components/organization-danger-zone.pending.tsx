@@ -80,7 +80,7 @@ export const OrganizationDangerZonePending = ({
             <PendingText barClassName="w-32" id="admin.deleteOrganization" />
           </ButtonFace>
         }
-        description="admin.deleteDescription"
+        description="admin.deleteConsequence"
       />
     )}
   </OrganizationDangerZoneSection>

@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Tevékenységnapló exportálása",
     "auditArchiveRequestNew": "Tevékenységnapló újbóli exportálása",
     "auditArchiveWorking": "A tevékenységnapló archívumának előkészítése…",
+    "deleteConsequence": "Minden adata is törlődik. Ez nem vonható vissza.",
     "deleteDescription": "Véglegesen törli ezt a szervezetet és az adatait. Ez a művelet nem vonható vissza.",
     "deleteOrganization": "Szervezet törlése",
     "deleteRefusedSubscription": "Ennek a szervezetnek megújuló előfizetése van. Először mondja le a Csomag és használat oldalon, majd törölje a szervezetet.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modellek és szolgáltatók",
     "organizationChangeCompleted": "A szervezethez való hozzáférése már megváltozott.",
     "organizationDeleted": "A szervezet törölve lett.",
-    "organizationId": "Szervezetazonosító",
+    "organizationId": "Azonosító",
     "organizationLeft": "Kilépett a szervezetből.",
     "planAndUsage": "Csomag és használat",
     "timeAndBilling": "Idő és számlázás",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Minden művelet",
       "auditLogsAnyone": "Bárki",
       "auditLogsBefore": "Előtte",
+      "auditLogsCopyEntryId": "Bejegyzés azonosítójának másolása",
       "auditLogsDeletedResource": "törölt {kind}",
-      "auditLogsDescription": "Ki mit csinált ebben a szervezetben, és mikor.",
       "auditLogsEmpty": "Még nincs tevékenység.",
       "auditLogsEmptyPeople": "Még nincs személyektől származó tevékenység.",
       "auditLogsEmptyValue": "(üres)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Letiltva a kétlépcsős hitelesítés beállításáig",
       "auditLogsSentenceTwoFactorReset": "Egy tag kétlépcsős hitelesítése visszaállítva",
       "auditLogsSentenceUpdate": "Módosítva: {resource}",
+      "auditLogsShowAll": "Mind a(z) {count, number} megjelenítése",
       "auditLogsTime": "Idő",
       "auditLogsUnavailableResource": "{kind} (nem érhető el)",
       "auditLogsUnknownResource": "ismeretlen elem",
@@ -945,7 +947,6 @@
         "description": "Készítsen munkaleírásokat a kiválasztott tevékenységekből és az iroda vagy az ügyfél tudásfájljaiból. Minden felhasználó külön hozzájárulást ad. Az iroda irányelveinek csatolása után a vázlatokat ezek alapján ellenőrzi a rendszer.",
         "files": "Irányelveket tartalmazó fájlok",
         "filesEmpty": "Még nincsenek fájlok. Itt jelennek meg az iroda közzétett készségeinek fájljai.",
-        "filesHint": "Az iroda saját irányelvei vagy egy ügyféléi.",
         "firm": "Irodai irányelvek",
         "ledes": "Elektronikus számlázás (LEDES)",
         "openSkills": "Készségek megnyitása",
@@ -953,7 +954,6 @@
         "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {
-        "description": "A hivatkozások másolásakor használt stílus.",
         "example": "Példa:",
         "styles": {
           "cz": "Cseh stílus (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Csapatszavak"
       },
       "documentProcessing": {
-        "description": "Automatikusan felismeri a szkennelt PDF-ek szövegét, hogy a tartalmuk kereshető legyen.",
+        "description": "Kereshetővé teszi a szkennelt PDF-eket.",
         "title": "Dokumentumszöveg-felismerés",
         "updated": "A dokumentumszöveg-felismerés beállítása frissítve"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "legalPractice": "Joggyakorlat",
+      "letterhead": "Levélpapír",
       "letterheadHint": "Egy DOCX-fájl élőfejei és élőlábai, az első oldalé is. A meglévő dokumentumok nem változnak.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Mit tehet a csevegés kérdés nélkül",
         "updated": "Csevegési engedélyek frissítve"
       },
-      "logo": "A szervezet logója",
+      "logo": "Logó",
       "logoInvalid": "Válasszon legfeljebb 5 MB méretű PNG-, JPEG- vagy WebP-képet.",
       "matterNumbering": "Ügyszámozás",
       "matterNumberingDescription": "Beállíthatja, hogyan generálódjanak az új ügyek hivatkozási számai",
@@ -1056,11 +1057,11 @@
         "description": "Az értesítő e-mailek és a push értesítések csak azt mondják el, mi történt, azt nem, hogy melyik feladatról, ügyről vagy személyről van szó.",
         "title": "Nincsenek részletek az e-mailekben"
       },
-      "organizationIdHint": "Állandó azonosító, amely soha nem változik. Használja, ha az ügyfélszolgálathoz fordul, vagy integrációt állít be.",
+      "organizationIdHint": "Soha nem változik. Az ügyfélszolgálathoz és az integrációkhoz kell.",
       "pastInvitations": "Korábbi meghívók",
       "pendingInvitations": "Függőben lévő meghívók",
       "practiceJurisdictions": "Joghatóságok",
-      "practiceJurisdictionsDescription": "Országok, amelyek jogával dolgozik. Az elsődleges áll az első helyen.",
+      "practiceJurisdictionsDescription": "Az elsődleges áll az első helyen.",
       "promptCaching": {
         "description": "Ennek szakmai neve prompt-gyorsítótárazás. Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy szálra vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
         "summary": "Az egy dokumentumról ismételten feltett kérdések kevesebbe kerülnek és gyorsabbak. Az AI-szolgáltató legfeljebb 5 percig őrzi meg a kontextust.",
@@ -1073,9 +1074,8 @@
         "change": "Rövid név módosítása",
         "conflict": "Ezt a rövid nevet már egy másik szervezet használja.",
         "description": "Válasszon új rövid nevet, vagy hozzon létre egy véletlenszerűt. A korábbi rövid név nem lesz többé használható.",
-        "hint": "A szervezet egyedi rövid neve, amely független a megjelenített nevétől.",
         "opaque": "Véletlenszerű rövid név létrehozása",
-        "title": "Szervezet rövid neve"
+        "title": "Rövid név"
       },
       "sso": {
         "active": {

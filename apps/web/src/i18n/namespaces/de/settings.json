@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Aktivitätsprotokoll exportieren",
     "auditArchiveRequestNew": "Aktivitätsprotokoll erneut exportieren",
     "auditArchiveWorking": "Archiv des Aktivitätsprotokolls wird vorbereitet…",
+    "deleteConsequence": "Auch alle ihre Daten werden gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteDescription": "Diese Organisation und ihre Daten werden dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.",
     "deleteOrganization": "Organisation löschen",
     "deleteRefusedSubscription": "Diese Organisation hat ein Abonnement, das sich verlängert. Kündigen Sie es zuerst unter Tarif und Nutzung und löschen Sie dann die Organisation.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modelle und Anbieter",
     "organizationChangeCompleted": "Ihr Zugriff auf die Organisation wurde bereits geändert.",
     "organizationDeleted": "Die Organisation wurde gelöscht.",
-    "organizationId": "Organisations-ID",
+    "organizationId": "ID",
     "organizationLeft": "Sie haben die Organisation verlassen.",
     "planAndUsage": "Tarif und Nutzung",
     "timeAndBilling": "Zeit und Abrechnung",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Alle Aktionen",
       "auditLogsAnyone": "Alle Personen",
       "auditLogsBefore": "Vorher",
+      "auditLogsCopyEntryId": "Eintrags-ID kopieren",
       "auditLogsDeletedResource": "gelöschte Ressource: {kind}",
-      "auditLogsDescription": "Wer in dieser Organisation was getan hat, und wann.",
       "auditLogsEmpty": "Noch keine Aktivität.",
       "auditLogsEmptyPeople": "Noch keine Aktivität von Personen.",
       "auditLogsEmptyValue": "(leer)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bis zur Einrichtung der Zwei-Faktor-Authentifizierung gesperrt",
       "auditLogsSentenceTwoFactorReset": "Zwei-Faktor-Authentifizierung eines Mitglieds zurückgesetzt",
       "auditLogsSentenceUpdate": "Geändert: {resource}",
+      "auditLogsShowAll": "Alle {count, number} anzeigen",
       "auditLogsTime": "Zeit",
       "auditLogsUnavailableResource": "{kind} (nicht verfügbar)",
       "auditLogsUnknownResource": "unbekanntes Element",
@@ -945,7 +947,6 @@
         "description": "Abrechnungstexte aus ausgewählten Aktivitäten und Wissensdateien der Kanzlei oder des Mandanten entwerfen. Jeder Nutzer erteilt zusätzlich seine Zustimmung. Entwürfe werden anhand der Richtlinien geprüft, sobald Kanzleirichtlinien hinzugefügt sind.",
         "files": "Dateien mit Richtlinien",
         "filesEmpty": "Noch keine Dateien. Hier erscheinen die Dateien der veröffentlichten Skills der Kanzlei.",
-        "filesHint": "Die der Kanzlei oder die eines Mandanten.",
         "firm": "Kanzleirichtlinien",
         "ledes": "Elektronische Abrechnung (LEDES)",
         "openSkills": "Skills öffnen",
@@ -953,7 +954,6 @@
         "toggle": "Entwürfe mit KI erstellen"
       },
       "citationStyle": {
-        "description": "Der Stil, in dem Zitate kopiert werden.",
         "example": "Beispiel:",
         "styles": {
           "cz": "Tschechischer Stil (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Team-Wörter"
       },
       "documentProcessing": {
-        "description": "Erkennt Text in gescannten PDFs automatisch, damit deren Inhalt durchsuchbar ist.",
+        "description": "Macht gescannte PDFs durchsuchbar.",
         "title": "Dokumenttexterkennung",
         "updated": "Einstellung für Dokumenttexterkennung aktualisiert"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "legalPractice": "Rechtspraxis",
+      "letterhead": "Briefpapier",
       "letterheadHint": "Kopf- und Fußzeilen aus einer DOCX-Datei, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
         "title": "Was der Chat ohne Nachfrage tun darf",
         "updated": "Chat-Berechtigungen aktualisiert"
       },
-      "logo": "Logo der Organisation",
+      "logo": "Logo",
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
       "matterNumbering": "Aktennummerierung",
       "matterNumberingDescription": "Konfigurieren Sie, wie neue Aktenzeichen erzeugt werden",
@@ -1056,11 +1057,11 @@
         "description": "Benachrichtigungs-E-Mails und Push-Benachrichtigungen sagen nur, was passiert ist, nicht welche Aufgabe, Akte oder Person betroffen ist.",
         "title": "Keine Details in E-Mails"
       },
-      "organizationIdHint": "Dauerhafte ID, die sich nie ändert. Verwenden Sie sie für Supportanfragen und beim Einrichten von Integrationen.",
+      "organizationIdHint": "Ändert sich nie. Für Supportanfragen und Integrationen.",
       "pastInvitations": "Frühere Einladungen",
       "pendingInvitations": "Ausstehende Einladungen",
       "practiceJurisdictions": "Jurisdiktionen",
-      "practiceJurisdictionsDescription": "Länder, mit deren Recht Sie arbeiten. Das primäre steht an erster Stelle.",
+      "practiceJurisdictionsDescription": "Das primäre steht an erster Stelle.",
       "promptCaching": {
         "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Thread ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
         "summary": "Wiederholte Fragen zu einem Dokument kosten weniger und sind schneller beantwortet. Ihr KI-Anbieter behält den Kontext bis zu 5 Minuten.",
@@ -1073,9 +1074,8 @@
         "change": "Kurznamen ändern",
         "conflict": "Dieser Kurzname wird bereits von einer anderen Organisation verwendet.",
         "description": "Wählen Sie einen neuen Kurznamen oder lassen Sie einen zufälligen erstellen. Der bisherige Kurzname funktioniert danach nicht mehr.",
-        "hint": "Ein eindeutiger Kurzname für diese Organisation, unabhängig von ihrem Anzeigenamen.",
         "opaque": "Zufälligen Kurznamen erstellen",
-        "title": "Kurzname der Organisation"
+        "title": "Kurzname"
       },
       "sso": {
         "active": {

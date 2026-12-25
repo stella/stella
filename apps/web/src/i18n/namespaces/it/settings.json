@@ -18,6 +18,7 @@
     "auditArchiveRequest": "Esporta registro attività",
     "auditArchiveRequestNew": "Esporta di nuovo il registro attività",
     "auditArchiveWorking": "Preparazione dell’archivio del registro attività…",
+    "deleteConsequence": "Vengono eliminati anche tutti i suoi dati. L’operazione non può essere annullata.",
     "deleteDescription": "Elimina definitivamente questa organizzazione e i suoi dati. Questa azione non può essere annullata.",
     "deleteOrganization": "Elimina organizzazione",
     "deleteRefusedSubscription": "Questa organizzazione ha un abbonamento con rinnovo. Annullalo prima in Piano e utilizzo, poi elimina l’organizzazione.",
@@ -35,7 +36,7 @@
     "modelsAndProviders": "Modelli e provider",
     "organizationChangeCompleted": "Il tuo accesso all’organizzazione è già cambiato.",
     "organizationDeleted": "L’organizzazione è stata eliminata.",
-    "organizationId": "ID organizzazione",
+    "organizationId": "ID",
     "organizationLeft": "Hai lasciato l’organizzazione.",
     "planAndUsage": "Piano e utilizzo",
     "timeAndBilling": "Tempi e fatturazione",
@@ -705,8 +706,8 @@
       "auditLogsAllActions": "Tutte le azioni",
       "auditLogsAnyone": "Chiunque",
       "auditLogsBefore": "Prima",
+      "auditLogsCopyEntryId": "Copia l’ID della voce",
       "auditLogsDeletedResource": "eliminato: {kind}",
-      "auditLogsDescription": "Chi ha fatto cosa in questa organizzazione, e quando.",
       "auditLogsEmpty": "Ancora nessuna attività.",
       "auditLogsEmptyPeople": "Ancora nessuna attività di persone.",
       "auditLogsEmptyValue": "(vuoto)",
@@ -754,6 +755,7 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Accesso bloccato finché non viene configurata l’autenticazione a due fattori",
       "auditLogsSentenceTwoFactorReset": "Reimpostata l’autenticazione a due fattori di un membro",
       "auditLogsSentenceUpdate": "Modificato: {resource}",
+      "auditLogsShowAll": "Mostra tutte ({count, number})",
       "auditLogsTime": "Ora",
       "auditLogsUnavailableResource": "{kind} (non disponibile)",
       "auditLogsUnknownResource": "elemento sconosciuto",
@@ -945,7 +947,6 @@
         "description": "Redigi bozze di descrizioni di fatturazione a partire dalle attività selezionate e dai file di conoscenza dello studio o del cliente. Ogni utente deve inoltre dare il proprio consenso. Le bozze vengono verificate rispetto alle linee guida dopo che sono state collegate le linee guida dello studio.",
         "files": "File delle linee guida",
         "filesEmpty": "Ancora nessun file. Qui compaiono i file delle skill pubblicate dello studio.",
-        "filesHint": "Quelle dello studio o quelle di un cliente.",
         "firm": "Linee guida dello studio",
         "ledes": "Fatturazione elettronica (LEDES)",
         "openSkills": "Apri le skill",
@@ -953,7 +954,6 @@
         "toggle": "Scrivi le bozze con l'AI"
       },
       "citationStyle": {
-        "description": "Lo stile in cui vengono copiate le citazioni.",
         "example": "Esempio:",
         "styles": {
           "cz": "Stile ceco (ISO 690)",
@@ -1018,7 +1018,7 @@
         "wordsTitle": "Parole del team"
       },
       "documentProcessing": {
-        "description": "Riconosci automaticamente il testo nei PDF scansionati così che il contenuto sia ricercabile.",
+        "description": "Rende ricercabili i PDF scansionati.",
         "title": "Riconoscimento del testo nei documenti",
         "updated": "Impostazione del riconoscimento del testo aggiornata"
       },
@@ -1036,13 +1036,14 @@
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "legalPractice": "Attività legale",
+      "letterhead": "Carta intestata",
       "letterheadHint": "Intestazioni e piè di pagina di un file DOCX, inclusa la prima pagina. I documenti esistenti non cambiano.",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
         "title": "Cosa può fare la chat senza chiedere",
         "updated": "Permessi della chat aggiornati"
       },
-      "logo": "Logo dell’organizzazione",
+      "logo": "Logo",
       "logoInvalid": "Scegli un’immagine PNG, JPEG o WebP fino a 5 MB.",
       "matterNumbering": "Numerazione pratiche",
       "matterNumberingDescription": "Configura come vengono generati i numeri di riferimento delle nuove pratiche",
@@ -1056,11 +1057,11 @@
         "description": "Le email di notifica e le notifiche push dicono solo cosa è successo, non quale attività, pratica o persona riguarda.",
         "title": "Nessun dettaglio nelle email"
       },
-      "organizationIdHint": "ID permanente che non cambia mai. Usalo quando contatti l’assistenza o configuri integrazioni.",
+      "organizationIdHint": "Non cambia mai. Serve per l’assistenza e le integrazioni.",
       "pastInvitations": "Inviti passati",
       "pendingInvitations": "Inviti in sospeso",
       "practiceJurisdictions": "Giurisdizioni di esercizio",
-      "practiceJurisdictionsDescription": "Paesi con il cui diritto lavori. Il principale compare per primo.",
+      "practiceJurisdictionsDescription": "Il principale compare per primo.",
       "promptCaching": {
         "description": "Il termine tecnico è cache dei prompt. Quando è attiva, stella aggiunge marcatori di cache così le richieste AI ripetute sullo stesso documento o thread costano circa 10 volte meno e finiscono più velocemente. I prompt in cache restano presso il provider AI per un massimo di 5 minuti, limitati alla tua organizzazione. Disattivandola, stella smette di inviare marcatori di cache, ma i provider potrebbero comunque usare la cache in modo opportunistico; solo un contratto di Zero Data Retention con il provider disabilita completamente la cache lato server.",
         "summary": "Le domande ripetute sullo stesso documento costano meno e finiscono prima. Il provider AI conserva il contesto fino a 5 minuti.",
@@ -1073,9 +1074,8 @@
         "change": "Cambia identificativo",
         "conflict": "Questo identificativo è già usato da un’altra organizzazione.",
         "description": "Scegli un nuovo identificativo o generane uno casuale. Il precedente smetterà di funzionare.",
-        "hint": "Un nome breve univoco per questa organizzazione, distinto dal nome visualizzato.",
         "opaque": "Genera un identificativo casuale",
-        "title": "Identificativo dell’organizzazione"
+        "title": "Identificativo"
       },
       "sso": {
         "active": {

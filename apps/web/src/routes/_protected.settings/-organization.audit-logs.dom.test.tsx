@@ -135,16 +135,33 @@ test("entries alike in a row are one row that lists each of them", () => {
   expect(row.textContent).toContain("9:45");
   fireEvent.click(row);
   const ids = view
-    .getAllByText(messages.settings.organization.auditLogsEntryId, {
-      selector: "dt",
-    })
-    .map((term) => term.nextElementSibling?.textContent);
+    .getAllByText(/^0198c000-/u)
+    .map(({ textContent }) => textContent);
   expect(ids).toEqual([
     "0198c000-0000-7000-8000-000000000003",
     "0198c000-0000-7000-8000-000000000002",
     "0198c000-0000-7000-8000-000000000001",
   ]);
   expect(view.getAllByRole("table")).toHaveLength(3);
+});
+
+test("a long run lists five entries until all are asked for", () => {
+  const entry = (n: number) =>
+    ({
+      ...slugChange,
+      id: toSafeId<"auditLog">(`0198c000-0000-7000-8000-00000000000${n}`),
+      changes: null,
+    }) satisfies AuditLogItem;
+  const view = renderRow(entry(7), ...[6, 5, 4, 3, 2, 1].map(entry));
+  fireEvent.click(view.getByRole("button", { expanded: false }));
+  const shownIds = () =>
+    view.getAllByText(/^0198c000-/u).map(({ textContent }) => textContent);
+
+  expect(shownIds()).toHaveLength(5);
+  fireEvent.click(view.getByRole("button", { name: "Show all 7" }));
+  expect(shownIds()).toEqual(
+    [7, 6, 5, 4, 3, 2, 1].map((n) => `0198c000-0000-7000-8000-00000000000${n}`),
+  );
 });
 
 test("runs join only neighbours alike and keep every entry in order", () => {

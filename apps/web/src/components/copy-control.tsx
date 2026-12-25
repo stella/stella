@@ -345,12 +345,9 @@ type CopyButtonElementProps = Omit<
   "aria-label" | "children" | "onClick"
 >;
 
-// The label's width is the action row's to choose (`ActionRowCopyControl`);
-// a standalone copy control always reserves the wider label.
-type CopyFeedbackOptions = Omit<
-  CopyControlFeedbackProps,
-  "control" | "labelWidth"
->;
+// A copy control reserves the wider label unless its host holds that room
+// itself (`ActionRowCopyControl`, `CopyActionSlot`).
+type CopyFeedbackOptions = Omit<CopyControlFeedbackProps, "control">;
 
 type CopyButtonProps = CopyButtonElementProps & CopyFeedbackOptions;
 
@@ -399,6 +396,7 @@ export const CopyControlButton = ({
   iconOnly,
   label,
   labelClassName,
+  labelWidth,
   ...buttonProps
 }: CopyControlButtonProps) => {
   const currentLabel = useCopyControlLabel(control, label);
@@ -407,7 +405,14 @@ export const CopyControlButton = ({
     content,
     control,
     currentLabel,
-    feedback: { icon, iconClassName, iconOnly, label, labelClassName },
+    feedback: {
+      icon,
+      iconClassName,
+      iconOnly,
+      label,
+      labelClassName,
+      labelWidth,
+    },
   });
 };
 
@@ -426,6 +431,7 @@ export const CopyControl = ({
   iconOnly,
   label,
   labelClassName,
+  labelWidth,
   text,
   ...buttonProps
 }: CopyControlProps) => {
@@ -436,7 +442,14 @@ export const CopyControl = ({
     content: text,
     control,
     currentLabel,
-    feedback: { icon, iconClassName, iconOnly, label, labelClassName },
+    feedback: {
+      icon,
+      iconClassName,
+      iconOnly,
+      label,
+      labelClassName,
+      labelWidth,
+    },
   });
 };
 
