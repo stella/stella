@@ -548,6 +548,7 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("calendar-day.fixture.ts", [
     "calendar-day/no-utc-user-day",
     "calendar-day/no-viewer-day-comparison",
+    "calendar-day/no-local-day-format",
   ]),
   ...["calendar-day.fixture.legacy.ts", "calendar-day.fixture.stale.ts"].map(
     (file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"]),
@@ -4607,6 +4608,18 @@ const config = {
       excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
       rules: {
         "calendar-day/no-viewer-day-comparison": "error",
+      },
+    },
+    {
+      // A stored day has no time zone and is never shown in the reader's.
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+      ],
+      excludeFiles: ["apps/*/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "calendar-day/no-local-day-format": "error",
       },
     },
     {

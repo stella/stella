@@ -1,0 +1,21 @@
+{
+  "id": "no-local-day-format",
+  "rules": ["calendar-day/no-local-day-format"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "calendar-day/no-local-day-format",
+    "apps/web/src",
+    "apps/mobile/src",
+    "apps/desktop/src"
+  ]
+}
