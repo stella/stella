@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-library-shelf",
+    "file": "apps/api/src/handlers/library/collections/delete.ts",
+    "search": "          .delete(libraryCollections)\n",
+    "replace": "          .update(libraryCollections)\n          .set({ organizationId })\n",
+    "expect": "a deleted collection leaves the open page"
+  }
+]
