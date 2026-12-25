@@ -16,6 +16,7 @@ const tags = {
   legalHold: "@core-legal-hold",
   agentApproval: "@core-agent-approval",
   linkedPage: "@core-linked-page",
+  signInRecovery: "@core-sign-in-recovery",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -44,6 +45,7 @@ export const accessArea = {
     [tags.linkedPage]: {
       screens: ["/auth/handoff", "/auth/reauth"],
     },
+    [tags.signInRecovery]: { screens: ["/auth/error"] },
   },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
@@ -126,6 +128,8 @@ export const accessArea = {
     // own calls prove the access, and no page lists it.
     [tags.agentApproval]: ["approve-agent"],
     [tags.linkedPage]: ["send", "share-chat", "chat-shares"],
+    // The code after the refusal, then the one after starting over.
+    [tags.signInRecovery]: ["sign-in-by-code", "matter", "sign-in-by-code"],
   },
   writes: {
     activate: {
@@ -197,6 +201,10 @@ export const accessArea = {
     },
     "approve-agent": {
       pattern: /^POST \/agent\/identity\/confirm$/u,
+      domain: null,
+    },
+    "sign-in-by-code": {
+      pattern: /^POST \/api\/auth\/sign-in\/email-otp$/u,
       domain: null,
     },
   },
