@@ -1,5 +1,6 @@
 import { hashKey, notifyManager } from "@tanstack/react-query";
 import type {
+  Mutation,
   Query,
   QueryCacheNotifyEvent,
   QueryClient,
@@ -99,6 +100,21 @@ const placeRefreshes = (
   ];
 };
 
+/** Whether the event is a value put into the cache by hand. */
+const isManualWrite = (event: QueryCacheNotifyEvent) =>
+  event.type === "updated" &&
+  event.action.type === "success" &&
+  event.action.manual === true;
+
+/**
+ * Whether the save is in its `onMutate`, where it shows its outcome before
+ * the server answers. Its context is what that step returns.
+ */
+const isShowingAhead = ({ options, state }: Mutation) =>
+  state.status === "pending" &&
+  options.onMutate !== undefined &&
+  state.context === undefined;
+
 /**
  * Refreshes each query once at a time and at most once an interval, however
  * many events name it and by whichever key.
@@ -108,8 +124,11 @@ export const createRealtimeRefreshScheduler = (
   clock: RefreshClock = browserClock,
 ): RealtimeRefreshScheduler => {
   const queryCache = queryClient.getQueryCache();
+  const mutationCache = queryClient.getMutationCache();
   const waiting = new Map<Query, WaitingRefresh>();
   const startedAt = new WeakMap<Query, number>();
+  /** The saves under way that show their outcome in a query already. */
+  const shownAhead = new WeakMap<Query, Set<Mutation>>();
 
   const drop = (query: Query) => {
     waiting.get(query)?.cancelTimer?.();
@@ -117,6 +136,11 @@ export const createRealtimeRefreshScheduler = (
   };
   const isOwned = ({ owner }: ResourceRefreshContext) =>
     owner === undefined || isObservedSessionQueryOwner(queryClient, owner);
+  /** Whether the query shows a save the server has not answered yet. */
+  const isShownAhead = (query: Query) =>
+    [...(shownAhead.get(query) ?? [])].some(
+      ({ state }) => state.status === "pending",
+    );
   /** Every query the refresh reaches, with the context it is refreshed in. */
   const matching = (queryKey: QueryKey, context: ResourceRefreshContext) =>
     isOwned(context)
@@ -155,6 +179,11 @@ export const createRealtimeRefreshScheduler = (
       return;
     }
     if (query.state.fetchStatus === "fetching") {
+      return;
+    }
+    if (isShownAhead(query)) {
+      // The server would still answer with the value from before the save.
+      query.invalidate();
       return;
     }
     const started = query.isActive() ? startedAt.get(query) : undefined;
@@ -229,12 +258,31 @@ export const createRealtimeRefreshScheduler = (
   // it; no other cache event can release it.
   const sessionHash = hashKey(sessionOptions.queryKey);
   queryCache.subscribe((event) => {
+    if (isManualWrite(event)) {
+      const saves = mutationCache.getAll().filter(isShowingAhead);
+      if (saves.length > 0) {
+        shownAhead.set(
+          event.query,
+          new Set([...(shownAhead.get(event.query) ?? []), ...saves]),
+        );
+      }
+    }
     const own = waiting.get(event.query);
     if (own !== undefined) {
       follow(own, event);
     }
     if (event.query.queryHash === sessionHash) {
       for (const [query, refresh] of waiting) {
+        advance(query, refresh);
+      }
+    }
+  });
+  mutationCache.subscribe(({ mutation }) => {
+    if (mutation === undefined || mutation.state.status === "pending") {
+      return;
+    }
+    for (const [query, refresh] of waiting) {
+      if (shownAhead.get(query)?.has(mutation) === true) {
         advance(query, refresh);
       }
     }
