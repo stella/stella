@@ -402,6 +402,25 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     );
   };
 
+  const isCurrentRequest = async ({
+    requestId,
+    workspaceId,
+  }: {
+    requestId: string;
+    workspaceId: SafeId<"workspace">;
+  }): Promise<boolean> => {
+    const [currentRequestId, runningValue] = await Promise.all([
+      getOptionalString(workspaceId, "request-id"),
+      getOptionalString(workspaceId, "running"),
+    ]);
+    return isCurrentWorkflowRequestState({
+      currentRequestId,
+      requestId,
+      runningValue,
+      transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
+    });
+  };
+
   return {
     /** Free the matter of this run; false when the run does not hold it. */
     endRun: async ({
@@ -474,17 +493,27 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
         ]),
       }),
 
-    /** The version of each document the current run has read to its end. */
-    readReadVersionIds: async (
-      workspaceId: SafeId<"workspace">,
-    ): Promise<SafeId<"entityVersion">[]> => {
+    /**
+     * The version of each document this run has read to its end; null once the
+     * matter is held for another run, whose documents these may then be.
+     */
+    readReadVersionIds: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<SafeId<"entityVersion">[] | null> => {
       const members = parseStringSetReply({
         command: "SMEMBERS",
         reply: await redis.send("SMEMBERS", [
           workflowKey(workspaceId, "read-versions"),
         ]),
       });
-      return [...members].map((id) => brandPersistedEntityVersionId(id));
+      // Asked after the read: a run that holds the matter now held it then.
+      return (await isCurrentRequest({ requestId, workspaceId }))
+        ? [...members].map((id) => brandPersistedEntityVersionId(id))
+        : null;
     },
 
     /** Whether the run this matter is held for has done this document. */
@@ -594,24 +623,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       ]);
     },
 
-    isCurrentRequest: async ({
-      requestId,
-      workspaceId,
-    }: {
-      requestId: string;
-      workspaceId: SafeId<"workspace">;
-    }): Promise<boolean> => {
-      const [currentRequestId, runningValue] = await Promise.all([
-        getOptionalString(workspaceId, "request-id"),
-        getOptionalString(workspaceId, "running"),
-      ]);
-      return isCurrentWorkflowRequestState({
-        currentRequestId,
-        requestId,
-        runningValue,
-        transitionalRunningLockValue: TRANSITIONAL_RUNNING_LOCK_VALUE,
-      });
-    },
+    isCurrentRequest,
 
     isRunning: async (workspaceId: SafeId<"workspace">): Promise<boolean> =>
       (await getOptionalString(workspaceId, "running")) !== null,

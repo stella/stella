@@ -14,6 +14,8 @@ const propertyId = toSafeId<"property">("019c3f44-a5a2-7000-8000-000000000002");
 const workspaceId = toSafeId<"workspace">(
   "019c3f44-a5a2-7000-8000-000000000003",
 );
+const versionId = "019c3f44-a5a2-7000-8000-000000000004";
+const otherRequestId = "019c3f44-a5a2-7000-8000-000000000005";
 
 const validManifest = {
   version: 1,
@@ -254,6 +256,24 @@ describe("workflow finalization state reads", () => {
         ],
       },
     ]);
+  });
+
+  test("answers the documents a run read to that run only", async () => {
+    let holder = requestId;
+    const store = createWorkflowRunStateStore({
+      send: async (command) => {
+        if (command === "GET") {
+          return holder;
+        }
+        return command === "SMEMBERS" ? [versionId] : null;
+      },
+    });
+    const read = async () =>
+      await store.readReadVersionIds({ requestId, workspaceId });
+
+    expect(await read()).toEqual([toSafeId<"entityVersion">(versionId)]);
+    holder = otherRequestId;
+    expect(await read()).toBeNull();
   });
 
   test("keeps Redis unavailability distinct from stored corruption", async () => {

@@ -628,15 +628,21 @@ const settledStart = async ({
   }
 };
 
+type EarlierWork = {
+  documents: ReadonlySet<string>;
+  /** The columns every document of the run has been queued for so far. */
+  propertyIds: ReadonlySet<SafeId<"property">>;
+};
+
 /** What a run that is continued has done; null before it queued anything. */
-const readDoneDocuments = async ({
+const readEarlierWork = async ({
   requestId,
   runStateStore,
   workspaceId,
 }: Pick<
   PlanAndEnqueueWorkflowOptions,
   "requestId" | "runStateStore" | "workspaceId"
->): Promise<ReadonlySet<string> | null> => {
+>): Promise<EarlierWork | null> => {
   // The record can be an earlier run's until this one wrote its own manifest.
   const own = await runStateStore.readFinalizationState({
     requestId,
@@ -646,7 +652,10 @@ const readDoneDocuments = async ({
     throw own.error;
   }
   return own.value.status === "available"
-    ? await runStateStore.readCompletedEntityIds(workspaceId)
+    ? {
+        documents: await runStateStore.readCompletedEntityIds(workspaceId),
+        propertyIds: new Set(own.value.manifest.propertyIds),
+      }
     : null;
 };
 
@@ -851,22 +860,30 @@ const planAndEnqueueWorkflow = async (
     const planPropertyIds = executionPlan.flatMap((level) =>
       level.flatMap((batch) => batch.properties.map((p) => p.id)),
     );
-    const done =
+    const earlier =
       claim === "held"
-        ? await readDoneDocuments({ requestId, runStateStore, workspaceId })
+        ? await readEarlierWork({ requestId, runStateStore, workspaceId })
         : null;
+    // A column added since is missing from the documents already queued, so it
+    // stays stale for the start that asks for it.
+    const coveredPropertyIds =
+      earlier === null
+        ? planPropertyIds
+        : planPropertyIds.filter((id) => earlier.propertyIds.has(id));
     const entityIdsToQueue = targetEntityIds.filter(
-      (entityId) => done?.has(entityId) !== true,
+      (entityId) => earlier?.documents.has(entityId) !== true,
     );
-    const targetCount = (done?.size ?? 0) + entityIdsToQueue.length;
+    const targetCount =
+      (earlier?.documents.size ?? 0) + entityIdsToQueue.length;
     await runStateStore.initializeCompletion({
-      continued: done !== null,
+      continued: earlier !== null,
       manifest: {
         version: 1,
         requestId,
-        freshnessScope,
-        propertyIds: planPropertyIds,
         serviceTier,
+        ...(coveredPropertyIds.length > 0
+          ? { freshnessScope, propertyIds: coveredPropertyIds }
+          : { freshnessScope: "cells", propertyIds: planPropertyIds }),
       },
       runLockTtlSec,
       targetCount,
@@ -2794,8 +2811,13 @@ const finishWorkflow = async (
     // stay stale for the start that asks for them, and so does the plan when a
     // document or a version came after the run read the matter.
     try {
-      const readVersionIds =
-        await runStateStore.readReadVersionIds(workspaceId);
+      const readVersionIds = await runStateStore.readReadVersionIds({
+        requestId,
+        workspaceId,
+      });
+      if (readVersionIds === null) {
+        return;
+      }
       await actor.writeDb(async (tx) => {
         await markPropertiesFresh({
           tx,
