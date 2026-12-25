@@ -104,6 +104,7 @@ export const readSavedTemplate = async (
     return response;
   });
   return {
+    bytes,
     fieldCount: saved.fieldCount,
     text: plainDocumentText(await readDocumentXml(bytes)),
   };
