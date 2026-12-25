@@ -423,19 +423,19 @@ type LettersOnPageOptions = {
   mostWork: number;
 };
 
-/**
- * Judge every letter of one page by the page's own drawing.
- *
- * - `tooComplex`: the page holds more letters than any page may.
- * - `overWork`: the page needs more than `mostWork`.
- */
+type PageNotRead =
+  /** The page holds more letters than any page may. */
+  | { status: "tooComplex" }
+  /** The page needs more than `mostWork`. */
+  | { status: "overWork" };
+
+/** Judge every letter of one page by the page's own drawing. */
 export const lettersOnPage = ({
   pdf,
   index,
   page,
   mostWork,
-}: LettersOnPageOptions):
-  LettersOnPage | { status: "tooComplex" | "overWork" } => {
+}: LettersOnPageOptions): LettersOnPage | PageNotRead => {
   const canvas = canvasOf(pdf, index);
   const held = letterPixels(page, canvas);
   let work = drawingWork(canvas) + held;
