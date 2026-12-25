@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
-import { identifier, type WorkflowArea } from "./area";
+import type { ApiOk } from "../../helpers/route-mock";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   organizationLogin: "@core-organization-login",
@@ -14,6 +15,7 @@ const tags = {
   twoFactor: "@core-two-factor",
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
+  billingVisibility: "@core-billing-visibility",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -116,6 +118,21 @@ export const accessArea = {
       "matters",
       "matter-list",
     ],
+    [tags.billingVisibility]: [
+      "set-billing-access",
+      "navigation",
+      "invoice",
+      "create-group",
+      "add-group-member",
+      "groups",
+      "navigation",
+      "delete-group",
+      "groups",
+      "navigation",
+      "set-billing-access",
+      "organization-members",
+      "navigation",
+    ],
   },
   writes: {
     activate: {
@@ -185,6 +202,30 @@ export const accessArea = {
         v.transform(({ sessionId }) => ({ deviceId: sessionId })),
       ),
     },
+    "set-billing-access": {
+      pattern: /^PUT \/v1\/organization-settings\/members\/[^/]+\/billing$/u,
+      domain: "organization-settings",
+    },
+    "create-group": {
+      pattern: /^POST \/v1\/organization-settings\/groups$/u,
+      domain: "organization-settings",
+      creates: {
+        target: "groupId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/organization-settings/groups", "post">,
+        ),
+      },
+    },
+    "add-group-member": {
+      pattern:
+        /^PUT \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)\/members\/[^/]+$/u,
+      domain: "organization-settings",
+    },
+    "delete-group": {
+      pattern:
+        /^DELETE \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)$/u,
+      domain: "organization-settings",
+    },
   },
   asks: {},
   reads: {
@@ -208,6 +249,7 @@ export const accessArea = {
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
     },
+    groups: { pattern: /^GET \/v1\/organization-settings\/groups$/u },
     // Counts only when the device that was signed out is no longer listed.
     devices: {
       pattern: /^GET \/api\/auth\/list-sessions$/u,
