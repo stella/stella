@@ -695,9 +695,6 @@ export const trialCommand = (target: BunTarget, { kind, seed }: Trial) => [
 const isTimed = (kind: TrialKind) =>
   kind === "repeated-in-process" || kind === "shuffled";
 
-/** The type Bun's report gives the failure of a test that ran out of time. */
-const TIME_LIMIT_FAILURE = "TimeoutError";
-
 /** Seeds any 32-bit runner takes; the same commit draws the same ones. */
 export const firstSeedOf = (commit: string): number =>
   /^[\da-f]{7,}$/u.test(commit)
@@ -810,14 +807,12 @@ const onlyRanOutOfTime = (
   cases: readonly JunitTestCase[],
   { failureDetails = [], passed }: ExecutedOutcome,
 ) => {
-  const failed = cases.filter(({ failures }) => failures.length > 0);
+  const failed = cases.filter(({ failure }) => failure !== undefined);
   return (
     !passed &&
     failed.length > 0 &&
     failed.length === failureDetails.length &&
-    failed.every(({ failures }) =>
-      failures.every((type) => type === TIME_LIMIT_FAILURE),
-    )
+    failed.every(({ failure }) => failure === "timeout")
   );
 };
 

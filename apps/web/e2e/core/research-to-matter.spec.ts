@@ -84,6 +84,7 @@ test(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
       { waitUntil: "commit" },
     );
+    await waitForHydratedPage(page);
     const targetRow = page
       .getByRole("main")
       .getByRole("link", { name: TARGET_CASE_NUMBER, exact: true });
@@ -98,6 +99,10 @@ test(
     // Select a passage in the decision body and save a comment annotation.
     const paragraph = page.getByText(PASSAGE_QUOTE).first();
     await expect(paragraph).toBeVisible(ready);
+    await paragraph.evaluate((element) =>
+      element.scrollIntoView({ behavior: "instant", block: "center" }),
+    );
+    await expect(paragraph).toBeInViewport(ready);
     const selected = await paragraph.evaluate((element, quote) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       let node = walker.nextNode();
