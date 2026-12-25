@@ -56,7 +56,11 @@ export const SidebarEntityRow = ({
     onCommit: (nextName, { setError }) => {
       renameEntity.mutate(
         { entityId, name: nextName, workspaceId },
-        { onError: () => setError(t("errors.actionFailed")) },
+        {
+          onError: () => {
+            setError(t("errors.actionFailed"));
+          },
+        },
       );
     },
   });

@@ -63,7 +63,7 @@ describe("an inline rename whose editor leaves the page", () => {
 
 describe("committing an inline rename", () => {
   test("closes the editor, and a rejected name reopens it with the error", async () => {
-    let reject: ((message: string) => void) | undefined;
+    let reject: ((message: string) => boolean) | undefined;
     const { result } = renderHook(() =>
       useInlineRename({
         initial: "Contract",

@@ -17,7 +17,7 @@ type TaskNameFieldProps = {
   /** A new task opens with its name ready to type. */
   autoEdit: boolean;
   name: string;
-  onRename: (name: string, showError: (message: string) => void) => void;
+  onRename: (name: string, showError: (message: string) => boolean) => void;
 };
 
 export const TaskNameField = ({

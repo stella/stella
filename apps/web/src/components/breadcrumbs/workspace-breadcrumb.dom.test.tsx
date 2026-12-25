@@ -109,7 +109,7 @@ const sendReference = async () => {
     workspacesKeys.byId(SECOND),
     matter(SECOND, "Merger", "M-2"),
   );
-  client.setQueryData<unknown>(
+  client.setQueryData(
     organizationSettingsOptions({
       organizationId: user.activeOrganizationId,
       userId: user.id,

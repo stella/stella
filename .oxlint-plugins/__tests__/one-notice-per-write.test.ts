@@ -144,11 +144,11 @@ const Caller = () => {
     }
   });
 
-  test("the rule reports the line of the second notice", async () => {
-    expect(
+  test("the rule reports the line of the second notice alone", async () => {
+    const lines = async (hook: string) =>
       await lintSingleRule(
         "one-notice-per-write",
-        `${REPORTING}
+        `${hook}
 const Caller = () => {
   const save = useSave();
   save.mutate(value, {
@@ -156,7 +156,8 @@ const Caller = () => {
   });
 };`,
         { sourcePath: "apps/web/src/features/caller.tsx" },
-      ),
-    ).toEqual([9]);
+      );
+    expect(await lines(REPORTING)).toEqual([9]);
+    expect(await lines(SILENT)).toEqual([]);
   });
 });
