@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] the court PDF observer writes a log line; no citation is read from it.
 // parser-output-unchanged: structured ingestion diagnostics sink is an output-independent side effect.
 // parser-output-unchanged: the court PDF observer writes a log line; a parsed text passes it unread.
 /**

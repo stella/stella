@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] a rejection tag names a replay outcome; no citation is read from it.
 // parser-output-unchanged: the unsettled-document tag names a file that was not read; parsed payloads are the same.
 // parser-output-unchanged: The rejection tag distinguishes a held CourtListener record without changing published payloads.
 // parser-output-unchanged: the replay rejection values move unchanged from ingestion-types.

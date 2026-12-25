@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] this module states the shape of a report; no citation is read from it.
 // parser-output-unchanged: this module states the shape of a report and never touches a parsed text.
 /**
  * What a court PDF's text goes without, by page and number only. The words
