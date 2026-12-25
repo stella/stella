@@ -1684,10 +1684,6 @@ const apiRoot = path.resolve(import.meta.dir, "../..");
 
 // These lifecycle boundaries cannot retain a scoped JSON replay receipt.
 const IDEMPOTENCY_EXCEPTIONS = {
-  "src/handlers/entities/create.ts":
-    "Folder reservations, file uploads and file organization require lifecycle work beyond the create response.",
-  "src/handlers/properties/create.ts":
-    "Property creation participates in upload task chains whose completion is outside this create operation.",
   "src/handlers/views/create.ts":
     "View selection and template workflows generate fresh caller IDs, so a create receipt cannot represent the complete selection intent.",
 

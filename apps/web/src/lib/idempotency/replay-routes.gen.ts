@@ -82,6 +82,10 @@ export const REPLAY_CAPABLE_ROUTES = [
     path: "/v1/time-entries/:workspaceId/suggestions/decisions",
   },
   { method: "POST", path: "/v1/time-entries/internal" },
+  {
+    method: "POST",
+    path: "/v1/uploads/:workspaceId/entity-create/tree",
+  },
   { method: "POST", path: "/v1/vat-rates" },
   { method: "POST", path: "/v1/vat-rates/apply-preset" },
   {
@@ -117,6 +121,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/client-invoices/:clientId" },
   { method: "PUT", path: "/v1/contacts" },
   { method: "PUT", path: "/v1/docx-suggestions/:workspaceId/entity/:entityId" },
+  { method: "PUT", path: "/v1/entities/:workspaceId" },
   { method: "PUT", path: "/v1/entities/:workspaceId/blank-document" },
   {
     method: "PUT",
@@ -127,6 +132,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/firm-billing-codes" },
   { method: "PUT", path: "/v1/invoices/:workspaceId" },
   { method: "PUT", path: "/v1/lists/:workspaceId" },
+  { method: "PUT", path: "/v1/properties/:workspaceId" },
   { method: "PUT", path: "/v1/properties/:workspaceId/batch" },
   { method: "PUT", path: "/v1/rate-cards" },
   { method: "PUT", path: "/v1/rate-cards/:rateTableId/entries" },
