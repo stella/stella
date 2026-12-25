@@ -273,7 +273,8 @@ const Sidebar = ({
           className={cn(
             "bg-sidebar text-sidebar-foreground w-(--sidebar-width)",
             // From either edge the page stays in sight to tap on.
-            side === "right" && "max-sm:w-(--sidebar-width) max-sm:border-s",
+            side === "right" &&
+              "max-sm:w-(--sidebar-width) max-sm:border-s max-sm:ps-0",
             className,
           )}
           data-mobile="true"
