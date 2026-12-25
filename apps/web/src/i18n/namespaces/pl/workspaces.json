@@ -438,6 +438,7 @@
       "sent": "Bieżąca wersja zapisana w SharePoint lub OneDrive.",
       "status": {
         "accessLost": "Konto Microsoft, które aktualizuje ten dokument, nie może już otworzyć pliku.",
+        "checkMissed": "Podczas ostatniego sprawdzania nie udało się odczytać pliku, więc dokument może być nieaktualny. stella spróbuje ponownie.",
         "inSync": "Zsynchronizowany",
         "nobody": "Nie jest sprawdzany",
         "notInSharepoint": "Bieżącej wersji nie ma jeszcze w SharePoint ani OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
-      "description": "Prześlij dokumenty, aby włączyć wyodrębnianie tabel, porządkowanie dokumentów, edycję w przeglądarce i wyszukiwanie w tej sprawie.",
+      "description": "Umieść tu dokumenty tej sprawy, aby je razem przeszukiwać, porównywać i sprawdzać.",
       "title": "Prześlij pierwsze dokumenty"
     },
     "emptyGroup": "Ta grupa nie ma żadnych wierszy.",
     "emptyMatters": {
-      "description": "Utwórz sprawę, aby uporządkować dokumenty, kontakty, zadania i aktywność zespołu w jednym miejscu.",
+      "description": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
       "title": "Utwórz pierwszą sprawę"
     },
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",

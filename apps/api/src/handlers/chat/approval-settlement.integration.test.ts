@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
@@ -10,6 +11,7 @@ import { env } from "@/api/env";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runChatThreadCompaction } from "@/api/lib/chat/thread-compaction";
 import {
   APPROVAL_TOOL_NAME,
   approvalToolArguments,
@@ -21,6 +23,7 @@ import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-ch
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -29,6 +32,7 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+import { API_TEST_WAIT_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -351,6 +355,153 @@ describe("an approved server tool's result", () => {
       await harness.expectSoundWebClient({ client, threadId });
       expect(occurrences(latestPrompt(), summarizedFact)).toBe(1);
       expect(await checkpointStatus()).toBe("active");
+    } finally {
+      await closeThread(thread);
+    }
+  });
+
+  test("goes on with every part when the thread was summarized up to it while it waited", async () => {
+    const thread = await openThread();
+    const { client, harness, threadId } = thread;
+    try {
+      harness.script(threadId, [
+        { finishReason: "stop", text: "Noted.", type: "text" },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "The lease is signed.");
+      await harness.expectSoundWebClient({ client, threadId });
+      harness.script(threadId, [
+        {
+          text: "The NDA is stale.",
+          toolCalls: [
+            {
+              arguments: approvalToolArguments("NDA"),
+              toolCallId: "call-NDA",
+              toolName: APPROVAL_TOOL_NAME,
+            },
+          ],
+          type: "step",
+        },
+      ]);
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Delete the NDA");
+      await harness.expectSoundWebClient({ client, threadId });
+      const pending = await harness.lastAssistant(threadId);
+      expect(pendingApprovalCallOf(pending.parts).id).toBe("call-NDA");
+
+      // The smallest budget there is: the summary takes all it may take.
+      const summarized = await runChatThreadCompaction({
+        abortSignal: AbortSignal.timeout(API_TEST_WAIT_TIMEOUT_MS),
+        admission: testModelAdmission(ids.orgA),
+        extractionFeatureEnabled: false,
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        organizationId: ids.orgA,
+        preserveTokens: 0,
+        safeDb,
+        summarize: async () =>
+          await Promise.resolve("## Goal\nDelete the stale NDA."),
+        threadId,
+        triggerTokens: 0,
+        userId: ids.userA1,
+        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+      });
+      expect(summarized.unwrap()).toEqual({
+        hasMoreDelta: false,
+        summarizedMessageCount: 3,
+        type: "advanced",
+      });
+      harness.compacted(threadId);
+
+      harness.script(threadId, [
+        { finishReason: "stop", text: "Deleted.", type: "text" },
+      ]);
+      await client.approve("call-NDA", true);
+      await harness.expectSoundWebClient({ client, threadId });
+
+      expect(harness.executions).toEqual(["NDA"]);
+      const { id, parts } = await harness.lastAssistant(threadId);
+      expect(id).toBe(pending.id);
+      expect(parts).toMatchObject([
+        { content: "The NDA is stale.", type: "text" },
+        { id: "call-NDA", state: "complete", type: "tool-call" },
+        { state: "complete", toolCallId: "call-NDA", type: "tool-result" },
+        { content: "Deleted.", type: "text" },
+      ]);
+    } finally {
+      await closeThread(thread);
+    }
+  });
+
+  test("is stored when the member stops the answer inside its next call", async () => {
+    const thread = await openThread();
+    const { harness, threadId } = thread;
+    const asksToDelete = (name: string) => ({
+      arguments: approvalToolArguments(name),
+      toolCallId: `call-${name}`,
+      toolName: APPROVAL_TOOL_NAME,
+    });
+    const stop = async () => {
+      const running = await testDb.query.chatTurns.findFirst({
+        where: { status: { eq: "running" }, threadId: { eq: threadId } },
+        columns: { id: true },
+      });
+      const stopped = await harness.stopTurn({
+        threadId,
+        turnId: running?.id ?? panic("The stopped answer must have a turn"),
+      });
+      expect(stopped.status).toBe(200);
+    };
+    try {
+      const askedRunId = `run-${Bun.randomUUIDv7()}`;
+      harness.script(threadId, [
+        { toolCalls: [asksToDelete("NDA")], type: "step" },
+      ]);
+      expect(
+        await harness.send(
+          harness.sendContext({
+            message: {
+              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+              parts: [{ content: "Delete the NDA", type: "text" }],
+              role: "user",
+            },
+            runId: askedRunId,
+            threadId,
+          }),
+        ),
+      ).toEqual({ status: "streamed" });
+      const pending = await harness.lastAssistant(threadId);
+      harness.script(threadId, [
+        {
+          pause: { at: "before-tool-end", wait: stop },
+          quietUntilAborted: "before-tool-end",
+          text: "The lease is stale too.",
+          toolCalls: [asksToDelete("Lease")],
+          type: "step",
+        },
+      ]);
+      const answered = await harness.sendUnchecked(
+        harness.approveContext({
+          call: pendingApprovalCallOf(pending.parts),
+          interruptedRunId: askedRunId,
+          messageId: pending.id,
+          parts: pending.parts,
+          threadId,
+        }),
+      );
+      expect(answered).toBeInstanceOf(Response);
+      await harness.awaitSettledTurns(threadId);
+
+      expect(harness.executions).toEqual(["NDA"]);
+      const { metadata, parts } = await harness.lastAssistant(threadId);
+      expect(metadata?.turnOutcome).toEqual({
+        reason: "user-stop",
+        type: "cancelled",
+      });
+      expect(parts).toMatchObject([
+        { id: "call-NDA", state: "complete", type: "tool-call" },
+        { state: "complete", toolCallId: "call-NDA", type: "tool-result" },
+        { content: "The lease is stale too.", type: "text" },
+        { id: "call-Lease", state: "error", type: "tool-call" },
+      ]);
     } finally {
       await closeThread(thread);
     }

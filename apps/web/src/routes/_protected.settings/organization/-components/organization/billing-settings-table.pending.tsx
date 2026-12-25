@@ -101,15 +101,3 @@ export const BillingSettingsRowCells = <ColumnId extends string>({
     ))}
   </>
 );
-
-export const BillingSettingsRow = <ColumnId extends string>({
-  columns,
-  cells,
-}: {
-  columns: readonly (BillingSettingsColumn & { id: ColumnId })[];
-  cells: Record<NoInfer<ColumnId>, ReactNode>;
-}) => (
-  <TableRow>
-    <BillingSettingsRowCells cells={cells} columns={columns} />
-  </TableRow>
-);

@@ -438,6 +438,7 @@
       "sent": "Praegune versioon salvestati SharePointi või OneDrive'i.",
       "status": {
         "accessLost": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei saa faili enam avada.",
+        "checkMissed": "Viimane kontroll ei saanud faili lugeda, seega ei pruugi dokument olla ajakohane. stella proovib uuesti.",
         "inSync": "Sünkroonis",
         "nobody": "Ei kontrollita",
         "notInSharepoint": "Praegune versioon pole veel SharePointis ega OneDrive'is.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
-      "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
+      "description": "Pange selle toimiku dokumendid siia, et neis koos otsida, neid võrrelda ja üle vaadata.",
       "title": "Laadige üles esimesed dokumendid"
     },
     "emptyGroup": "Selles rühmas pole ridu.",
     "emptyMatters": {
-      "description": "Looge toimik, et korraldada dokumendid, kontaktid, ülesanded ja tiimi tegevus ühes kohas.",
+      "description": "Kõik ühe kliendi juhtumi kohta ühes kohas: dokumendid, tähtajad, aeg ja arved.",
       "title": "Looge esimene toimik"
     },
     "entitiesCount": "{count, plural, one {# element} other {# elementi}}",

@@ -55,6 +55,8 @@ import * as v from "valibot";
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Guidance metadata is a new union branch; decision metadata keeps its fields and no parser writes the optional type.
 // parser-output-unchanged: Statute anchor resolution (`resolveDocumentAnchor`, `resolveDocumentHeadingAnchor`) now reads the publisher's scheme; no decision parser or adapter calls either.
+// parser-output-unchanged: a stored document may hold the statute text gap, an inline no decision parser writes; every other block is read as before.
+// parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 import { pushEach } from "@stll/collections";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
@@ -67,6 +69,7 @@ import {
 import type { DocumentIssuer, GuidanceKind } from "./document-kind.js";
 import {
   flattenInlineText,
+  gaplessInlineSchema,
   imagePlaceholderTextCheck,
   inlineSchema,
   isKnownInlineType,
@@ -99,6 +102,7 @@ export type {
   InlineSubscript,
   InlineSuperscript,
   InlineText,
+  InlineTextGap,
   InlineUnderline,
   InlineWithChildren,
 } from "./inline.js";
@@ -833,7 +837,7 @@ export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst =>
     }),
   );
 
-const inlineArraySchema = v.array(v.lazy(() => inlineSchema));
+const inlineArraySchema = v.array(v.lazy(() => gaplessInlineSchema));
 
 const HTTPS_PROTOCOL = "https:";
 
@@ -952,17 +956,27 @@ const tableEntries = {
   plainText: v.string(),
 };
 
-const tableCellSchema: v.GenericSchema<TableCell> = v.object({
-  ...tableCellEntries,
-  plainText: v.string(),
-});
+const blockSchemaOf = (
+  inlines: v.GenericSchema<Inline[]>,
+): v.GenericSchema<Block> => {
+  const tableCellSchema: v.GenericSchema<TableCell> = v.object({
+    ...tableCellEntries,
+    inlines,
+    plainText: v.string(),
+  });
+  return v.variant("type", [
+    v.object({ ...headingEntries, inlines, plainText: v.string() }),
+    v.object({ ...paragraphEntries, inlines, plainText: v.string() }),
+    v.object({ ...imageEntries, plainText: v.string() }),
+    v.object({ ...tableEntries, rows: v.array(v.array(tableCellSchema)) }),
+  ]);
+};
 
-export const blockSchema: v.GenericSchema<Block> = v.variant("type", [
-  v.object({ ...headingEntries, plainText: v.string() }),
-  v.object({ ...paragraphEntries, plainText: v.string() }),
-  v.object({ ...imageEntries, plainText: v.string() }),
-  v.object({ ...tableEntries, rows: v.array(v.array(tableCellSchema)) }),
-]);
+/** A block of a text that marks no missing words (`gaplessInlineSchema`). */
+export const blockSchema = blockSchemaOf(inlineArraySchema);
+
+/** A block of a stored document, whose text may mark missing words. */
+const documentBlockSchema = blockSchemaOf(v.array(v.lazy(() => inlineSchema)));
 
 const isMemberOf = <const TRoles extends readonly string[]>(
   roles: TRoles,
@@ -1582,8 +1596,8 @@ const documentAstAnyOrderSchema: v.GenericSchema<DocumentAst> = v.pipe(
     version: v.literal(1),
     source: documentAstSourceSchema,
     metadata: documentAstMetadataSchema,
-    blocks: v.array(blockSchema),
-    furtherEditions: furtherEditionsSchema(blockSchema),
+    blocks: v.array(documentBlockSchema),
+    furtherEditions: furtherEditionsSchema(documentBlockSchema),
   }),
   v.check(
     (ast) => validEditionRows(ast),

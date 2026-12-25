@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "قبول التغيير",
       "acceptFinding": "قبول النتيجة",
+      "acceptedInDraft": "مقبول في مسودة لم تكتمل بعد",
+      "acceptedInOthersDraft": "مقبول في مسودة شخص آخر لم تكتمل بعد",
       "addNote": "إضافة تعليق للطرف المقابل",
       "addNotePlaceholder": "ما ينبغي أن يراه الطرف المقابل",
       "addNoteSubmit": "إضافة تعليق",
@@ -729,6 +731,7 @@
       "checks": "ما يتم فحصه:",
       "commentFailed": "تعذرت إضافة التعليق",
       "completePositionIssues": "أدخل مسألة لكل موقف محدد.",
+      "continueDraft": "متابعة التحرير",
       "decidedCount": "{count, number} مقرَّرة",
       "decision": "القرار",
       "decisionFailed": "تعذر تسجيل قرارك",

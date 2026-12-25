@@ -102,13 +102,18 @@ export type SnapshotRecord = Pick<
   "holdsUnsavedWork" | "markStored" | "markUnsaved"
 >;
 
-type StoreEditorDocumentOptions = {
+type StoreEditorDocumentOptions<TContent> = {
   editor: SnapshotEditor;
   record: SnapshotRecord;
   /** Whether the editor has told of a change since this began. */
   wasChanged: () => boolean;
+  /** Reads what the server is told of the document beside its bytes. */
+  captureContent: () => TContent;
   /** Null once the session the document belongs to is no longer open. */
-  upload: (buffer: ArrayBuffer) => Promise<CheckpointOutcome | null>;
+  upload: (
+    buffer: ArrayBuffer,
+    content: TContent,
+  ) => Promise<CheckpointOutcome | null>;
 };
 
 /**
@@ -118,20 +123,25 @@ type StoreEditorDocumentOptions = {
  * write, because the document stays unsaved until the server answers, and after
  * the answer, because what was typed meanwhile is not part of it.
  */
-export const storeEditorDocument = async ({
+export const storeEditorDocument = async <TContent>({
   editor,
   record,
   wasChanged,
+  captureContent,
   upload,
-}: StoreEditorDocumentOptions): Promise<SnapshotResult> => {
+}: StoreEditorDocumentOptions<TContent>): Promise<SnapshotResult> => {
   if (holdsUnwrittenChanges(editor)) {
     record.markUnsaved();
   }
-  const buffer = await editor.save({ selective: true });
+  // The editor takes the document when it is asked and writes it afterwards, so
+  // what goes with the bytes is read in this same step.
+  const writing = editor.save({ selective: true });
+  const content = captureContent();
+  const buffer = await writing;
   if (!buffer) {
     return { type: "unwritten" };
   }
-  const checkpoint = await upload(buffer);
+  const checkpoint = await upload(buffer, content);
   if (checkpoint === null) {
     return { type: "outdated" };
   }

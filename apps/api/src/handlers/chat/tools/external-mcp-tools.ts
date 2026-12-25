@@ -285,14 +285,26 @@ export const createStellaMcpToolSource = ({
   },
 });
 
-// The SDK appends discovered tools to direct tools. Partition the authorized
-// turn once, keeping the complete map for validation and settlement.
+/** Connector tools a model finds by name, and the source it gets them from. */
+export type FoundConnectorTools = {
+  source: StellaMcpToolSource;
+  tools: ChatToolMap;
+};
+
+/**
+ * A turn's tools, split by how its model gets them: `direct` from the start,
+ * `connectors` once it has found them. Only a connector tool among `tools` is
+ * offered at all; without one there is nothing to find.
+ */
 export const partitionConnectorTools = async (
   tools: ChatToolMap,
   source: StellaMcpToolSource | undefined,
-) => {
+): Promise<{
+  connectors: FoundConnectorTools | undefined;
+  direct: ChatToolMap;
+}> => {
   if (!source) {
-    return { direct: tools, source };
+    return { connectors: undefined, direct: tools };
   }
   const discovered = await source.tools({ lazy: true });
   const allowed = new Map<string, AnyServerTool>();
@@ -302,14 +314,21 @@ export const partitionConnectorTools = async (
       allowed.set(tool.name, admitted);
     }
   }
+  if (allowed.size === 0) {
+    return { connectors: undefined, direct: tools };
+  }
+  const connectorTools = Object.fromEntries(allowed);
   return {
+    connectors: {
+      source: createStellaMcpToolSource({
+        sourceTools: connectorTools,
+        closeClients: source.close,
+      }),
+      tools: connectorTools,
+    },
     direct: Object.fromEntries(
       Object.entries(tools).filter(([name]) => !allowed.has(name)),
     ),
-    source: createStellaMcpToolSource({
-      sourceTools: Object.fromEntries(allowed),
-      closeClients: source.close,
-    }),
   };
 };
 

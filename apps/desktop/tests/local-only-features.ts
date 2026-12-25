@@ -31,6 +31,7 @@ export const LOCAL_ONLY_FEATURES = [
       ],
       "src-tauri/capabilities/clipboard.json": [
         "src/clipboard/ClipboardApp.tsx",
+        "src/clipboard/clipboard-startup-timing.ts",
         "src/clipboard/ClipboardPinDialog.tsx",
         "src/clipboard/ClipboardGroupFields.tsx",
         "src/clipboard/ClipboardImagePreview.tsx",

@@ -20,6 +20,8 @@ import type {
   FolioAISignatureParty,
 } from "@stll/folio-react";
 
+import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+
 import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
 
 type DocumentOperationUndoHandle = NonNullable<
@@ -30,7 +32,13 @@ export const REVIEW_UNSPECIFIED_AREA = "Unspecified";
 export type ReviewSeverityKey = FolioAIEditSeverity | "unspecified";
 
 export type ReviewSuggestionStatus =
-  "pending" | "applying" | "accepted" | "rejected" | "skipped";
+  | "pending"
+  | "applying"
+  | "accepted"
+  /** Accepted in another person's draft, which only they can finish or undo. */
+  | "accepted-by-other"
+  | "rejected"
+  | "skipped";
 
 /**
  * Redline preview captured at queue time so the review card
@@ -208,6 +216,59 @@ export type ReviewSuggestion = {
    * list with it, so one proposal batch stays one batch.
    */
   createdAt?: Date | undefined;
+  /** The accept in the open edit session's undo history, until that session ends. */
+  draftApply?: DraftApply | undefined;
+  /** Accepted because this person's unfinished draft already holds the text. */
+  resumedFromDraft?: true | undefined;
+};
+
+/** A suggestion the server has a row for, so that a save can name it. */
+export type PersistedSuggestion = ReviewSuggestion & { persisted: true };
+
+export const isPersisted = (
+  suggestion: ReviewSuggestion,
+): suggestion is PersistedSuggestion => suggestion.persisted === true;
+
+export type ReviewSuggestionAcceptance = Pick<
+  ReviewSuggestion,
+  "status" | "draftApply" | "resumedFromDraft"
+>;
+
+/** Whose draft, which no version holds yet, the suggestion was accepted in;
+ *  null when in none. */
+export const acceptedInDraftOf = ({
+  status,
+  draftApply,
+  resumedFromDraft,
+}: ReviewSuggestionAcceptance): "self" | "other" | null => {
+  if (status === "accepted-by-other") {
+    return "other";
+  }
+  return status === "accepted" &&
+    (draftApply !== undefined || resumedFromDraft === true)
+    ? "self"
+    : null;
+};
+
+/** Accepted in a draft only the server knows about, not by this list. */
+const isReadFromDraft = ({ status, resumedFromDraft }: ReviewSuggestion) =>
+  status === "accepted-by-other" || resumedFromDraft === true;
+
+/**
+ * What a newer read says about a row this list already shows. Local decisions
+ * stand; only a row in a draft read from the server moves here. Null when that
+ * draft was published: the row is decided and its text is in the document.
+ */
+const withReadDraft = (
+  row: ReviewSuggestion,
+  read: ReviewSuggestion | undefined,
+): ReviewSuggestion | null => {
+  if (isReadFromDraft(row)) {
+    return read ?? null;
+  }
+  return row.status === "pending" && read !== undefined && isReadFromDraft(read)
+    ? read
+    : row;
 };
 
 type ReviewState = {
@@ -265,6 +326,11 @@ type ReviewActions = {
     id: string,
     patch: Partial<ReviewSuggestion>,
   ) => void;
+  /** Rewrite rows in one step; a row mapped to null leaves the list. */
+  replaceSuggestions: (
+    entityId: string,
+    replace: (row: ReviewSuggestion) => ReviewSuggestion | null,
+  ) => void;
   discardOutdated: (entityId: string, ids: readonly string[]) => void;
   setStatusBatch: (
     entityId: string,
@@ -302,6 +368,25 @@ const withoutOutdatedClaims = (
         focusedId: { ...state.focusedId, [entityId]: null },
       }),
   };
+};
+
+const withReplacedRows = (
+  state: ReviewState,
+  entityId: string,
+  replace: (row: ReviewSuggestion) => ReviewSuggestion | null,
+) => {
+  const existing = state.sessions[entityId];
+  if (!existing) {
+    return state;
+  }
+  const next = existing.flatMap((row) => {
+    const replaced = replace(row);
+    return replaced === null ? [] : [replaced];
+  });
+  return next.length === existing.length &&
+    next.every((row, index) => row === existing[index])
+    ? state
+    : { sessions: { ...state.sessions, [entityId]: next } };
 };
 
 export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
@@ -410,25 +495,21 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
   },
 
   hydrateSuggestions: (entityId, items) => {
-    if (items.length === 0) {
-      return;
-    }
     set((state) => {
-      const existing = state.sessions[entityId];
-      if (!existing) {
-        return {
-          sessions: { ...state.sessions, [entityId]: items },
-        };
-      }
-      const existingIds = new Set(existing.map((s) => s.id));
+      const read = new Map(items.map((item) => [item.id, item]));
+      const known = withReplacedRows(state, entityId, (row) =>
+        withReadDraft(row, read.get(row.id)),
+      );
+      const existing = known.sessions[entityId];
+      const existingIds = new Set(existing?.map((s) => s.id));
       const fresh = items.filter((item) => !existingIds.has(item.id));
       if (fresh.length === 0) {
-        return state;
+        return known;
       }
       return {
         sessions: {
-          ...state.sessions,
-          [entityId]: [...existing, ...fresh],
+          ...known.sessions,
+          [entityId]: existing === undefined ? fresh : [...existing, ...fresh],
         },
       };
     });
@@ -457,6 +538,10 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
         sessions: { ...state.sessions, [entityId]: next },
       };
     });
+  },
+
+  replaceSuggestions: (entityId, replace) => {
+    set((state) => withReplacedRows(state, entityId, replace));
   },
 
   discardOutdated: (entityId, ids) => {

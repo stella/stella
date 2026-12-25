@@ -95,9 +95,7 @@ test(
       await editor.goto("/settings/organization/billing", {
         waitUntil: "commit",
       });
-      await editor
-        .getByRole("button", { name: "Manage rate cards", exact: true })
-        .click(ready);
+      await editor.getByRole("button", { name: /^Rate cards/u }).click(ready);
       await editor
         .getByRole("dialog", { name: "Rate cards", exact: true })
         .getByRole("button", { name: new RegExp(`^${CARD}`, "u") })

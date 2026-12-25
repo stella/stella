@@ -4,7 +4,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { panic } from "better-result";
-import { expect, onTestFinished, test } from "bun:test";
+import { expect, mock, onTestFinished, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
@@ -1360,7 +1360,7 @@ test("review evidence distinguishes pending from rejected records and requires s
   }
 });
 
-test("an earlier read finishing after a write cannot certify the saved title", async () => {
+test("a read that a write overtook is asked again and only the later answer counts", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
     startWorkflow({ tags: [CORE_WORKFLOW.chat], annotations }) ??
@@ -1406,7 +1406,7 @@ test("an earlier read finishing after a write cannot certify the saved title", a
       }),
     });
     release.resolve(undefined);
-    expect(await before).toEqual({ title: "Before" });
+    expect(await before).toEqual({ title: "After" });
     const failures = () =>
       workflowFailures(
         passing.map((run) =>
@@ -1426,16 +1426,108 @@ test("an earlier read finishing after a write cannot certify the saved title", a
             : run,
         ),
       );
-    expect(failures()).toHaveLength(1);
-    expect(annotations.at(-1)).toEqual({
-      type: OVERLAPPING_READ_ANNOTATION,
-      description: "title",
-    });
-    expect(await read()).toEqual({ title: "After" });
+    expect(
+      annotations.filter(({ description }) => description === "title"),
+    ).toEqual([
+      { type: OVERLAPPING_READ_ANNOTATION, description: "title" },
+      { type: EVIDENCE_ANNOTATION, description: "title" },
+    ]);
     expect(failures()).toEqual([]);
   } finally {
     release.resolve(undefined);
   }
+});
+
+test("only a registered read is asked again, and only a few times", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.rename], annotations }) ??
+    panic("Missing observer");
+  onTestFinished(async () => await workflow.stop());
+  const asked = async (method: "GET" | "POST", path: string) => {
+    const send = mock(async () => {
+      workflow.navigation({
+        ok: () => true,
+        url: () => "http://localhost/workspaces/m/v",
+      });
+      return {
+        response: { ok: () => true, url: () => `http://localhost${path}` },
+        value: undefined,
+      };
+    });
+    await observeRead(method, send);
+    return send.mock.calls.length;
+  };
+  expect(await asked("POST", "/v1/time-entries/approve")).toBe(1);
+  expect(await asked("GET", "/v1/unregistered")).toBe(1);
+  expect(await asked("GET", "/v1/entities/m/entity/one")).toBe(5);
+  expect(
+    annotations.some(
+      ({ type, description }) =>
+        type === EVIDENCE_ANNOTATION && description === "entity",
+    ),
+  ).toBe(false);
+  expect(
+    missingEvidence({
+      tags: [CORE_WORKFLOW.rename],
+      annotations: [
+        ...["rename-file", "navigation"].map((description) => ({
+          type: EVIDENCE_ANNOTATION,
+          description,
+        })),
+        ...annotations,
+      ],
+    }).at(0),
+  ).toBe(
+    `${CORE_WORKFLOW.rename} missing ordered evidence: entity; each entity read overlapped a write or navigation in the browser`,
+  );
+});
+
+test("a tree read after a deletion counts only without the deleted document", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.documentSearch], annotations }) ??
+    panic("Missing observer");
+  const respond = (
+    [method, path]: [string, string],
+    { sent, answer }: { sent?: unknown; answer?: unknown },
+  ) =>
+    workflow.response({
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost${path}`,
+        postDataJSON: () => sent,
+      }),
+      json: async () => answer,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const tree = async (...entityIds: string[]) =>
+    await observeRead("POST", async () => ({
+      response: {
+        ok: () => true,
+        url: () => "http://localhost/v1/entities/m/filesystem-tree",
+      },
+      value: { items: entityIds.map((entityId) => ({ entityId })) },
+    }));
+  try {
+    respond(["POST", "/v1/uploads/m/upload/finalize"], {
+      answer: { finalizedResult: { type: "entity_create", entityId: "saved" } },
+    });
+    await tree();
+    await tree("saved");
+    respond(["DELETE", "/v1/entities/m"], { sent: { entityIds: ["saved"] } });
+    await tree("saved", "other");
+    await tree("other");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload",
+    "tree",
+    "delete-file",
+    "tree",
+  ]);
 });
 
 test("a download begun before navigation or in an earlier workflow cannot certify a reopen", async () => {
@@ -1447,10 +1539,11 @@ test("a download begun before navigation or in an earlier workflow cannot certif
     let workflow = start();
     const release = Promise.withResolvers<Buffer>();
     try {
-      const download = readDownload(async () => ({
+      const send = mock(async () => ({
         ok: () => true,
         body: async () => await release.promise,
       }));
+      const download = readDownload(send);
       if (transition === "navigation") {
         workflow.navigation({
           ok: () => true,
@@ -1462,12 +1555,15 @@ test("a download begun before navigation or in an earlier workflow cannot certif
       }
       release.resolve(Buffer.from("earlier"));
       expect((await download).toString()).toBe("earlier");
+      // Only the download asked for again after the navigation counts.
+      const asked = transition === "navigation" ? 2 : 1;
+      expect(send).toHaveBeenCalledTimes(asked);
       expect(
-        annotations.some(
+        annotations.filter(
           ({ type, description }) =>
             type === EVIDENCE_ANNOTATION && description === "download",
         ),
-      ).toBe(false);
+      ).toHaveLength(asked - 1);
       await readDownload(async () => ({
         ok: () => true,
         body: async () => Buffer.from("fresh"),

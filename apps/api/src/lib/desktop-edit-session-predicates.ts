@@ -26,6 +26,11 @@ const expiredOpenDesktopEditSessionPredicates = (now: Date) => [
   lt(desktopEditSessions.tokenExpiresAt, now),
 ];
 
+/**
+ * An edit session that may still store a version of its document: a live one,
+ * or a lapsed draft that the expiry sweep publishes unless its owner resumes
+ * it first. Whatever such a draft holds is not anyone else's to decide.
+ */
 export const resumableEditSession = (now: Date) => [
   eq(desktopEditSessions.status, "open"),
   or(allOf(liveDesktopEditSessionPredicates(now)), recoverableDocxDraft()),

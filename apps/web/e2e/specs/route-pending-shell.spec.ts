@@ -182,7 +182,9 @@ for (const { path, listPath } of cases) {
         "settled",
       );
       await expect(
-        content.locator("input[placeholder]:enabled").first(),
+        content
+          .locator("input[placeholder]:enabled, [data-slot=empty-screen]")
+          .first(),
       ).toBeVisible();
       await expect(content.locator("input[placeholder]:disabled")).toHaveCount(
         0,

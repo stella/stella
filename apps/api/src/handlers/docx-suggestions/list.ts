@@ -13,6 +13,7 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
+import { draftHolder } from "@/api/lib/docx/suggestion-draft";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createCursorPage } from "@/api/lib/pagination";
 import type {
@@ -59,11 +60,14 @@ const DOCX_SUGGESTION_LIST_COLUMNS = {
 
 const UNPROJECTED_DOCX_SUGGESTION_COLUMNS = [
   "entityFeatureGate", // RLS state is internal to the entity feature gate.
+  "entityFeatureWorkspaceIds", // RLS state, as above: the matters the gate asks for.
   "workspaceId", // The authorized route already identifies the matter.
   "entityId", // The route parameter already identifies the document.
   "originThreadId", // The response exposes only the user-facing origin kind.
   "sourceDataWorkspaceIds", // RLS enforces source visibility; clients do not need its policy inputs.
   "resolvedByUserId", // The list displays resolution state, not the internal actor id.
+  "editSessionId", // The draft holder below answers for the session.
+  "draftHeldAt", // Counts only with its session, so the draft holder answers for it.
   "resolvedAt", // Resolution state is sufficient for the current list contract.
 ] as const satisfies readonly (keyof DocxSuggestionRow)[];
 
@@ -105,7 +109,8 @@ const listDocxSuggestions = createSafeHandler(
       "List the redline suggestions queued on one document, oldest first: " +
       "each suggestion's id, its document operation, comment, severity, " +
       "area, status (pending, accepted, rejected) and origin (chat or " +
-      "review). Filter by status to find what still awaits a decision; pass " +
+      "review). A pending one whose change already sits in an unfinished " +
+      "browser draft names the holder (self or other) in draftHolder. Filter by status to find what still awaits a decision; pass " +
       "a suggestion id to docx-suggestions.resolve or docx-suggestions.revert.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -132,7 +137,7 @@ const listDocxSuggestions = createSafeHandler(
       status: v.optional(v.picklist(["pending", "accepted", "rejected"])),
     }),
   },
-  async function* ({ workspaceId, params, query, safeDb }) {
+  async function* ({ workspaceId, params, query, safeDb, user }) {
     const limit = normalizeTenantPageLimit(
       query.limit ?? DOCX_SUGGESTIONS_PAGE_SIZE_DEFAULT,
     );
@@ -200,6 +205,7 @@ const listDocxSuggestions = createSafeHandler(
         tx
           .select({
             ...DOCX_SUGGESTION_LIST_COLUMNS,
+            draftHolder: draftHolder(user.id, new Date()).as("draft_holder"),
             createdAtCursor:
               docxSuggestionCursor.cursorValue.as("created_at_cursor"),
           })
@@ -230,6 +236,7 @@ const listDocxSuggestions = createSafeHandler(
         status: item.status,
         appliedMode: item.appliedMode,
         createdAt: item.createdAt,
+        draftHolder: item.draftHolder,
         origin: suggestionOrigin(item.originReviewFindingId),
       })),
     });

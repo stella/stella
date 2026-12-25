@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
 import { apiDelete, apiPut } from "../helpers/api";
+import { newMatterButton } from "../helpers/new-matter-button";
 import { seedSidebarState } from "../helpers/sidebar-state";
 import { expect, test } from "../helpers/test";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -275,9 +276,7 @@ test("closing New matter returns focus to its opener on cancel and Escape", asyn
   page,
 }) => {
   await page.goto("/workspaces", { waitUntil: "domcontentloaded" });
-  const opener = page
-    .getByRole("main")
-    .getByRole("button", { exact: true, name: "New matter" });
+  const opener = newMatterButton(page);
   await expect(opener).toBeEnabled();
   for (const close of ["cancel", "escape"] as const) {
     await opener.click();

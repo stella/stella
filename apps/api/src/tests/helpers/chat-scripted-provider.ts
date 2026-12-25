@@ -1,4 +1,4 @@
-import { EventType } from "@tanstack/ai";
+import { DISCOVERY_TOOL_NAME, EventType } from "@tanstack/ai";
 import type {
   AdapterYieldChunk,
   AnyTextAdapter,
@@ -9,6 +9,8 @@ import { stableStringify } from "@stll/stable-stringify";
 
 import { mockStructuredData } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
+import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { toJsonValue } from "@/api/lib/json-value";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import {
@@ -50,6 +52,14 @@ type ScriptedProviderFindings = {
   unscriptedCalls: string[];
   /** Scripts no request consumed. */
   unconsumedScripts: string[];
+  /** Requests whose tools were not the ones their turn may store a call of. */
+  offerMismatches: OfferMismatch[];
+};
+
+/** How a request's tools differ from what its turn may store a call of. */
+type OfferMismatch = {
+  storableButNotOffered: string[];
+  offeredButNotStorable: string[];
 };
 
 const SIDE_CALL_TEXT = "Scripted side answer";
@@ -74,10 +84,14 @@ type ThreadScripts = {
   requests: ProviderRequest[];
   /** Resolves once a request on the thread reaches a stalling turn. */
   stalled: Promise<undefined>;
+  /** What the thread's running turn offers; null before its first. */
+  offer: ChatTurnOffer | null;
   /** Per tool call id: the result the first model call that held one was
    *  handed. */
   toolResults: Map<string, string>;
   unscriptedCalls: string[];
+  /** See `ScriptedProviderFindings`. */
+  offerMismatches: OfferMismatch[];
 };
 
 const newThreadScripts = (): ThreadScripts => {
@@ -91,8 +105,10 @@ const newThreadScripts = (): ThreadScripts => {
     queue: [],
     requests: [],
     stalled: Promise.resolve(undefined),
+    offer: null,
     toolResults: new Map(),
     unscriptedCalls: [],
+    offerMismatches: [],
   };
   const arm = () => {
     const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -197,6 +213,38 @@ async function* recordingProduced(
   }
 }
 
+/** Compares both ways; no mismatch until a turn states its offer. */
+const offerMismatchesOf = (
+  requested: readonly { name: string }[],
+  offer: ChatTurnOffer | null,
+): OfferMismatch[] => {
+  if (offer === null) {
+    return [];
+  }
+  const offered = new Set(requested.map(({ name }) => name));
+  const storable = Object.keys(offer.callable());
+  // Two kinds of call are storable before or after a request offers them:
+  // a connector tool the model has still to find, and, once it has found
+  // each one, the tool it finds them with.
+  const unfound = Object.keys(offer.connectors?.tools ?? {}).filter(
+    (name) => !offered.has(name),
+  );
+  const mayBeMissing = new Set(
+    unfound.length === 0 ? [DISCOVERY_TOOL_NAME] : unfound,
+  );
+  const mismatch = {
+    offeredButNotStorable: [...offered].filter(
+      (name) => !storable.includes(name),
+    ),
+    storableButNotOffered: storable.filter(
+      (name) => !offered.has(name) && !mayBeMissing.has(name),
+    ),
+  };
+  return Object.values(mismatch).some((names) => names.length > 0)
+    ? [mismatch]
+    : [];
+};
+
 const adapter: AnyTextAdapter = {
   ...scriptedAdapterBase,
   async *chatStream({
@@ -220,6 +268,9 @@ const adapter: AnyTextAdapter = {
     if (scripts !== undefined) {
       recordToolResults(scripts, messages);
       scripts.prompts.push(promptOf(messages));
+      scripts.offerMismatches.push(
+        ...offerMismatchesOf(arrayOrEmpty(tools), scripts.offer),
+      );
     }
     if (runId === undefined || scripts === undefined) {
       yield* scriptedTurnChunks(
@@ -288,24 +339,43 @@ const adapter: AnyTextAdapter = {
 
 let registered = false;
 
-/** The calling test file's fixture, which owns the mock-model switch. */
+type Installation = {
+  status: "closed" | "open";
+  /** The open installation this one took over from. */
+  previous: Installation | undefined;
+  previousMockAI: (typeof env)["USE_MOCK_AI"];
+  textAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
+};
+
+/** The caller's fixture or scope, which undoes its writes at a test's end. */
 export type ScriptedProviderTestState = {
   setConfig: (key: "USE_MOCK_AI", value: (typeof env)["USE_MOCK_AI"]) => void;
+  forConfig: (installation: Installation) => {
+    setConfig: (key: "status", value: Installation["status"]) => void;
+  };
 };
 
 type ScriptedProviderOptions = {
   testState: ScriptedProviderTestState;
   textAdapterFactory?: ((modelId: string) => AnyTextAdapter) | undefined;
 };
-let activeTextAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
-/** The installation that serves model calls now. */
-let activeInstallation: symbol | undefined;
+let latestInstallation: Installation | undefined;
+
+/** The installation that serves model calls: the latest one still open. */
+const servingInstallation = (): Installation | undefined => {
+  let installation = latestInstallation;
+  while (installation?.status === "closed") {
+    installation = installation.previous;
+  }
+  return installation;
+};
 
 /**
  * Serves every chat model call from scripts until `restore`. The mock-model
  * flag is the switch the model seam reads, so restoring it hands resolution
- * back to the configured providers; the fixture restores it at the end of the
- * test or setup that installed the provider, should `restore` never run.
+ * back to the configured providers. At the end of the test or setup that
+ * installed the provider, `testState` restores the flag and closes the
+ * installation, whether `restore` runs before, later or never.
  */
 export const installScriptedProvider = ({
   testState,
@@ -314,16 +384,21 @@ export const installScriptedProvider = ({
   if (!registered) {
     registerTanStackMockTextAdapterFactory(
       (modelId) =>
-        activeTextAdapterFactory?.(modelId) ?? { ...adapter, model: modelId },
+        servingInstallation()?.textAdapterFactory?.(modelId) ?? {
+          ...adapter,
+          model: modelId,
+        },
     );
     registered = true;
   }
-  const installation = Symbol("scripted provider");
-  const previousInstallation = activeInstallation;
-  activeInstallation = installation;
-  const previousTextAdapterFactory = activeTextAdapterFactory;
-  activeTextAdapterFactory = textAdapterFactory;
-  const previousMockAI = env.USE_MOCK_AI;
+  const installation: Installation = {
+    status: "closed",
+    previous: servingInstallation(),
+    previousMockAI: env.USE_MOCK_AI,
+    textAdapterFactory,
+  };
+  testState.forConfig(installation).setConfig("status", "open");
+  latestInstallation = installation;
   // "force": the scripts answer even a request made with an organization key.
   testState.setConfig("USE_MOCK_AI", "force");
   const owned = new Set<string>();
@@ -340,6 +415,13 @@ export const installScriptedProvider = ({
   };
 
   return {
+    /** What `threadId`'s turn offers its model, before it asks one. */
+    startTurn: (threadId: string, offer: ChatTurnOffer) => {
+      const scripts = threads.get(threadId);
+      if (scripts !== undefined) {
+        scripts.offer = offer;
+      }
+    },
     /** Queues the runs `threadId`'s next requests answer, one per request. */
     script: (threadId: string, ...scripted: readonly ScriptedRun[]) => {
       scriptsOf(threadId).queue.push(...scripted);
@@ -374,18 +456,28 @@ export const installScriptedProvider = ({
         changedToolResults: scripts.changedToolResults.splice(0),
         unconsumedScripts,
         unscriptedCalls: scripts.unscriptedCalls.splice(0),
+        offerMismatches: scripts.offerMismatches.splice(0),
       };
     },
     restore: () => {
       for (const threadId of owned) {
         threads.delete(threadId);
       }
-      // A test that ran into its time limit still closes, during a later one.
-      if (activeInstallation !== installation) {
+      // A test that ran into its time limit restores during a later one, whose
+      // flag is not its own.
+      if (installation.status === "closed") {
         return;
       }
-      activeInstallation = previousInstallation;
-      activeTextAdapterFactory = previousTextAdapterFactory;
+      const serving = servingInstallation() === installation;
+      installation.status = "closed";
+      if (!serving) {
+        return;
+      }
+      // One below that closed first left putting its flag back to this one.
+      let { previous, previousMockAI } = installation;
+      while (previous?.status === "closed") {
+        ({ previous, previousMockAI } = previous);
+      }
       testState.setConfig("USE_MOCK_AI", previousMockAI);
     },
   };

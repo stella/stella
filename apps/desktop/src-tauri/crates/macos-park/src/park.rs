@@ -23,10 +23,12 @@ define_class!(
 
   impl ClipboardPanel {
     // Re-classing drops tao's override of these; without it a borderless
-    // window refuses key status.
+    // window refuses key status. A parked panel must refuse it: AppKit picks
+    // a new key window itself when one closes, and what the person types
+    // would go to a window they cannot see.
     #[unsafe(method(canBecomeKeyWindow))]
     fn can_become_key_window(&self) -> bool {
-      true
+      panel_presented(self)
     }
 
     #[unsafe(method(canBecomeMainWindow))]
@@ -56,6 +58,11 @@ define_class!(
     }
   }
 );
+
+/// The class conversion is restricted to the process-lifetime clipboard
+/// window, which parks instead of closing. Disposable windows retain their
+/// runtime class so AppKit/WebKit can unregister their observers safely.
+const PANEL_WINDOW_LABEL: &str = "clipboard";
 
 type PanelDeactivationObserver = Arc<dyn Fn() + Send + Sync>;
 
@@ -191,10 +198,7 @@ pub fn prepare_transient_overlay<R: Runtime>(window: &WebviewWindow<R>) {
 /// could not be applied (not on the main thread, or no window handle); the
 /// caller then falls back to an activating show.
 pub fn present_key_panel<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-  // This legacy conversion is restricted to the process-lifetime clipboard
-  // window, which parks instead of closing. Disposable windows retain their
-  // runtime class so AppKit/WebKit can unregister their observers safely.
-  if window.label() != "clipboard" {
+  if window.label() != PANEL_WINDOW_LABEL {
     return false;
   }
   let Some((main_thread, ns_window)) = ns_window(window) else {
@@ -294,6 +298,32 @@ pub fn park_window<R: Runtime>(window: &WebviewWindow<R>) -> bool {
   true
 }
 
+/// Parks a window that was never on screen, so its page is awake and drawn
+/// before it is first presented: WebKit suspends the page of a window that is
+/// not ordered in. The window becomes the non-activating panel first and is
+/// transparent before it is ordered in, so nothing shows and the app
+/// underneath keeps its focus. Returns false when the change could not be
+/// applied (not on the main thread, or no window handle); the window then
+/// stays ordered out.
+pub fn park_unshown_window<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+  if window.label() != PANEL_WINDOW_LABEL {
+    return false;
+  }
+  let Some((_, ns_window)) = ns_window(window) else {
+    return false;
+  };
+  park_unshown_panel(ns_window)
+}
+
+fn park_unshown_panel(ns_window: &NSWindow) -> bool {
+  if !make_nonactivating_panel(ns_window) {
+    return false;
+  }
+  set_panel_parked(ns_window);
+  ns_window.orderFrontRegardless();
+  true
+}
+
 fn park_panel(ns_window: &NSWindow) {
   set_panel_parked(ns_window);
   // Ordering out is the only public way to give key status back. Ordering
@@ -307,8 +337,8 @@ fn park_panel(ns_window: &NSWindow) {
 
 /// Whether the persistent clipboard panel is currently presented. Native
 /// presentation state is the source of truth because AppKit can park the panel
-/// directly when an outside click makes it resign key status. A window created
-/// hidden is neither parked nor presented.
+/// directly when an outside click makes it resign key status. A window that is
+/// not ordered in is neither parked nor presented.
 pub fn is_panel_presented<R: Runtime>(window: &WebviewWindow<R>) -> bool {
   let Some((_, ns_window)) = ns_window(window) else {
     return false;

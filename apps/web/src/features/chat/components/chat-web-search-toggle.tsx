@@ -121,7 +121,7 @@ export const ChatWebSearchToggle = ({
 
   return (
     <Button
-      aria-label={t("chat.webSearch.toggleLabel")}
+      aria-label={t("catalogue.toolNames.webSearch")}
       aria-pressed={enabled}
       // Quiet status-row control: muted at rest, borderless, only the
       // usual ghost hover surface. The enabled state speaks through

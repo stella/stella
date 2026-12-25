@@ -1274,7 +1274,6 @@
       "fetchedFrom": "von {source}",
       "sources": "Quellen",
       "toggleDescription": "Dem Modell erlauben, in dieser Unterhaltung im öffentlichen Web zu suchen und Seiten zu lesen.",
-      "toggleLabel": "Websuche",
       "toggleOff": "Websuche ausschalten",
       "toggleOn": "Websuche einschalten"
     },

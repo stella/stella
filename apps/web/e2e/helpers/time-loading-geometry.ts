@@ -244,6 +244,17 @@ export const measureLoadingGeometry = async ({
             }),
           )
         : null;
+    // The clause library shows its toolbar and categories once it holds one.
+    const clause =
+      set === "knowledge"
+        ? v.parse(
+            v.object({ id: v.string() }),
+            await apiPut(account.request, "/clauses", {
+              title: "Geometry fixture clause",
+              body: [{ text: "Fixture clause text." }],
+            }),
+          )
+        : null;
     // The fixture's own surfaces, where the set made one.
     const fixtureSurfaces = (): readonly LoadingSurface[] | null => {
       if (contact !== null) {
@@ -382,12 +393,18 @@ export const measureLoadingGeometry = async ({
       }
       return { viewport: VIEWPORT, evidence };
     } finally {
-      await setLocale(original.user.locale);
-      if (contact !== null) {
-        await apiDelete(account.request, `/contacts/${contact.id}`);
-      }
-      if (skill !== null) {
-        await apiDelete(account.request, `/skills/${skill.id}`);
+      try {
+        await setLocale(original.user.locale);
+      } finally {
+        if (contact !== null) {
+          await apiDelete(account.request, `/contacts/${contact.id}`);
+        }
+        if (skill !== null) {
+          await apiDelete(account.request, `/skills/${skill.id}`);
+        }
+        if (clause !== null) {
+          await apiDelete(account.request, `/clauses/${clause.id}`);
+        }
       }
     }
   } finally {

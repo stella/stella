@@ -212,8 +212,73 @@
     "email": "E-post",
     "empty": "Tühi",
     "emptyScreen": {
-      "letUsKnowAt": "Andke meile teada aadressil",
-      "needHelp": "Vajate abi?"
+      "example": "Näide",
+      "scenes": {
+        "clauses": {
+          "before": "Tarnija tarnib kauba 30 päeva jooksul alates tellimusest.",
+          "courts": {
+            "name": "Kohtualluvus",
+            "text": "Kõik vaidlused lahendatakse Brno kohtutes."
+          },
+          "liability": {
+            "text": "Tarnija koguvastutus on piiratud 15%-ga hinnast."
+          },
+          "secrecy": {
+            "name": "Konfidentsiaalsus",
+            "text": "Kumbki pool hoiab teise poole teavet saladuses viis aastat."
+          }
+        },
+        "contacts": {
+          "amira": "Vastaspoole advokaat toimikus Vltava",
+          "eva": "Klient toimikutes Meridian ja Harbour ning 3 arvel",
+          "lukas": "Tunnistaja toimikus Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Tarnija <hit>koguvastutus on piiratud</hit> 15%-ga hinnast.",
+            "notice": "Kumbki pool võib lepingu üles öelda, <hit>teatades sellest kolm kuud ette</hit>."
+          },
+          "cap": "Vastutuse ülempiir",
+          "nda": {
+            "cap": "Konfidentsiaalsuse rikkumise korral <hit>ei ole vastutus piiratud</hit>.",
+            "notice": "Konfidentsiaalsuslepingu võib üles öelda, <hit>teatades sellest 30 päeva ette</hit>."
+          },
+          "notice": "Etteteatamistähtaeg",
+          "search": "Otsi dokumentidest"
+        },
+        "invoices": {
+          "call": "Telefonikõne kliendiga",
+          "draft": "Apellatsiooni koostamine",
+          "number": "Arve {number}",
+          "review": "Lepingu ülevaatus"
+        },
+        "matters": {
+          "deadline": "Apellatsiooni esitamine",
+          "deadlineWhen": "Tähtaeg {date}",
+          "documentsMore": "ja veel {count, plural, one {# dokument} other {# dokumenti}}",
+          "invoicePaid": "Tasutud {date}",
+          "invoices": "Arved",
+          "time": "Aeg",
+          "timeThisMonth": "Sel kuul kirja pandud"
+        },
+        "templates": {
+          "client": "Kes on klient?",
+          "fee": "Kuidas klient maksab?",
+          "feeFixed": "Kindel tasu",
+          "feeHourly": "Tunnitasu",
+          "fixed": "Klient maksab kindla tasu summas <amount></amount>.",
+          "hourly": "Klient maksab iga töötunni eest <amount></amount>.",
+          "parties": "Käesolev leping on sõlmitud kliendiga <client></client>.",
+          "title": "Teenuste osutamise leping"
+        },
+        "workflows": {
+          "approve": "Kinnita",
+          "compare": "3 klauslit erineb teie standardist",
+          "read": "Konfidentsiaalsusleping on läbi loetud",
+          "saved": "Salvestatud toimikusse",
+          "yourTurn": "Teie kinnitus"
+        }
+      }
     },
     "enterConfirmationPhrase": "Sisestage kinnitustekst.",
     "enterContactMethod": "Sisestage kontaktandmed.",

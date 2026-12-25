@@ -17,6 +17,12 @@ import {
   appliedAnchorsOn,
 } from "@stll/legal-ast/provision-wording";
 import type { AnchorOnDay } from "@stll/legal-ast/provision-wording";
+import {
+  blockText,
+  gapFields,
+  textWithGapEllipsis,
+} from "@stll/legal-ast/text-gap";
+import type { GapInText } from "@stll/legal-ast/text-gap";
 
 import { legislationDocuments } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -49,10 +55,20 @@ export const previewVersionColumns = {
   windowDispositionBasis: legislationDocuments.windowDispositionBasis,
 };
 
+/** A block's text, and where in it words of the source are missing. */
+const previewText = (
+  block: Block,
+): { text: string; gaps?: readonly GapInText[] | undefined } => {
+  const { gaps, text } = blockText(block);
+  return gaps.length === 0
+    ? { text }
+    : { text, gaps: gaps.map((gap) => ({ ...gapFields(gap), at: gap.at })) };
+};
+
 const previewBlock = (block: Block) => ({
   id: block.id,
   anchorId: block.anchorId,
-  text: block.plainText,
+  ...previewText(block),
 });
 
 /**
@@ -130,7 +146,7 @@ export const buildProvisionPreview = ({
         : chain.map((heading) => ({
             anchorId: heading.anchorId,
             level: heading.level,
-            text: heading.plainText,
+            text: textWithGapEllipsis(blockText(heading)),
           })),
     heading:
       own === null
@@ -139,7 +155,7 @@ export const buildProvisionPreview = ({
             id: own.id,
             anchorId: own.anchorId,
             level: own.level,
-            text: own.plainText,
+            ...previewText(own),
           },
     blocks: shown.flatMap((wording) => wording.blocks.map(previewBlock)),
   };

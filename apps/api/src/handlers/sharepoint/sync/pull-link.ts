@@ -49,6 +49,11 @@ import { isPushInFlight } from "@/api/handlers/sharepoint/sync/push-link";
 import { recordPulledOver } from "@/api/handlers/sharepoint/sync/sync-conflicts";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  LINK_REVISION_COLUMNS,
+  type LinkRevision,
+  readWrittenRevision,
+} from "@/api/lib/db/sharepoint-link-revision";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import {
@@ -110,15 +115,22 @@ export const PULL_OUTCOME = {
   retry: "retry",
 } as const;
 
+/** A `revision` is the link as the pull's own transaction wrote it. */
 export type PullOutcome =
-  | { type: typeof PULL_OUTCOME.pulled; versionNumber: number }
-  | { type: typeof PULL_OUTCOME.inSync }
+  | {
+      type: typeof PULL_OUTCOME.pulled;
+      versionNumber: number;
+      revision: LinkRevision;
+    }
+  | { type: typeof PULL_OUTCOME.inSync; revision: LinkRevision }
   | { type: typeof PULL_OUTCOME.deferred; downloaded: boolean }
   | { type: typeof PULL_OUTCOME.superseded }
   | {
       type: typeof PULL_OUTCOME.refused;
       failure: SharepointFileLinkFailure;
       error: HandlerError;
+      /** Null when the refusal left the link as it was. */
+      revision: LinkRevision | null;
     }
   | { type: typeof PULL_OUTCOME.retry; error: HandlerError };
 
@@ -253,8 +265,8 @@ type SettleOptions = {
 };
 
 /**
- * Records that the document holds SharePoint's current file. Returns false
- * when the link moved on since the pull read it.
+ * Records that the document holds SharePoint's current file. Returns the link
+ * as written, or null when it moved on since the pull read it.
  */
 const settleInSync = async ({
   tx,
@@ -262,7 +274,7 @@ const settleInSync = async ({
   link,
   remote,
   version,
-}: SettleOptions): Promise<boolean> => {
+}: SettleOptions): Promise<LinkRevision | null> => {
   const record = {
     remoteEtag: remote.remoteEtag,
     remoteCtag: remote.remoteCtag,
@@ -290,8 +302,8 @@ const settleInSync = async ({
           eq(sharepointFileLinks.generation, link.generation),
         ),
       )
-      .returning({ id: sharepointFileLinks.id });
-    return updated.length > 0;
+      .returning(LINK_REVISION_COLUMNS);
+    return updated.at(0) ?? null;
   }
   const moved = await transition({
     tx,
@@ -323,7 +335,12 @@ const settleInSync = async ({
       );
     },
   });
-  return moved.type === "transitioned";
+  return moved.type === "transitioned"
+    ? await readWrittenRevision(tx, {
+        linkId: link.id,
+        workspaceId: writer.workspaceId,
+      })
+    : null;
 };
 
 type RefuseOptions = {
@@ -355,11 +372,11 @@ const refuse = async ({
     error,
   } as const;
   if (link.status !== SHAREPOINT_FILE_LINK_STATUS.remoteAhead) {
-    return Result.ok(refused);
+    return Result.ok({ ...refused, revision: null });
   }
-  const moved = await writer.safeDb(async (tx) => {
+  const written = await writer.safeDb(async (tx) => {
     await authorizeBufferWrite(writer.authority, tx);
-    return await transition({
+    const moved = await transition({
       tx,
       spec: TRANSITIONS.sharepointFileLinks,
       id: link.id,
@@ -388,11 +405,16 @@ const refuse = async ({
         );
       },
     });
+    return moved.type === "transitioned"
+      ? await readWrittenRevision(tx, {
+          linkId: link.id,
+          workspaceId: writer.workspaceId,
+        })
+      : null;
   });
-  if (Result.isError(moved)) {
-    return Result.err(moved.error);
-  }
-  return Result.ok(moved.value.type === "transitioned" ? refused : SUPERSEDED);
+  return written.map((revision) =>
+    revision === null ? SUPERSEDED : { ...refused, revision },
+  );
 };
 
 type RefuseWith = (
@@ -482,8 +504,8 @@ const settleUnchanged = async (
     await authorizeBufferWrite(writer.authority, tx);
     return await settleInSync({ tx, writer, link, remote, version: null });
   });
-  return settled.map((inSync) =>
-    inSync ? { type: PULL_OUTCOME.inSync } : SUPERSEDED,
+  return settled.map((revision) =>
+    revision === null ? SUPERSEDED : { type: PULL_OUTCOME.inSync, revision },
   );
 };
 
@@ -591,6 +613,113 @@ const knownRevisionForPull = (link: PullableLink, target: DocumentTarget) =>
   link.syncedVersionId === null || target.type === "no-file"
     ? null
     : link.remoteEtag;
+
+type StorePulledVersionOptions = Pick<
+  Parameters<typeof writeDriveItemVersion>[0],
+  "name" | "inspected"
+> & {
+  writer: PullWriter;
+  link: PullableLink;
+  remote: RemoteRecord;
+  source: SharepointSource;
+  writable: Extract<DocumentTarget, { type: "writable" }>;
+  /** Moves an idle collaboration room to the version; see `readRoomMove`. */
+  moveRoom: (
+    tx: Transaction,
+    versionId: SafeId<"entityVersion">,
+  ) => Promise<void>;
+  refuseWith: RefuseWith;
+};
+
+/** Stores the file as the next version and settles the link with it. */
+const storePulledVersion = async ({
+  writer,
+  link,
+  remote,
+  source,
+  name,
+  inspected,
+  writable,
+  moveRoom,
+  refuseWith,
+}: StorePulledVersionOptions): Promise<Result<PullOutcome, SafeDbError>> => {
+  const settlement: { superseded: boolean; revision: LinkRevision | null } = {
+    superseded: false,
+    revision: null,
+  };
+  const written = await storeOrFail(
+    DRIVE_ITEM_SURFACE.pull,
+    async () =>
+      await writeDriveItemVersion({
+        authority: writer.authority,
+        safeDb: writer.safeDb,
+        organizationId: writer.organizationId,
+        workspaceId: writer.workspaceId,
+        entityId: link.entityId,
+        userId: writer.userId,
+        recordAuditEvent: writer.recordAuditEvent,
+        name,
+        inspected,
+        source,
+        writePolicy: {
+          type: "linked-file-pull",
+          expectedCurrentVersionId: writable.expectedCurrentVersionId,
+          filePropertyId: writable.filePropertyId,
+        },
+        afterWrite: async (tx, { entityVersionId }) => {
+          settlement.revision = await settleInSync({
+            tx,
+            writer,
+            link,
+            remote,
+            version: { id: entityVersionId, contentHash: source.contentHash },
+          });
+          if (settlement.revision === null) {
+            settlement.superseded = true;
+            tx.rollback();
+          }
+          await recordPulledOver(tx, {
+            recorder: writer,
+            link,
+            localVersionId: writable.expectedCurrentVersionId,
+            remoteVersionId: entityVersionId,
+          });
+          await moveRoom(tx, entityVersionId);
+        },
+      }),
+    // The writer's safeDb reports the hook's rollback as an unhandled
+    // database failure caused by it.
+    (cause) =>
+      settlement.superseded &&
+      UnhandledException.is(cause) &&
+      cause.cause instanceof TransactionRollbackError
+        ? ROLLED_BACK_SUPERSEDED
+        : undefined,
+  );
+  if (written === STORE_THREW) {
+    // storeOrFail observed the throw with its own grade; the next check
+    // pulls again.
+    return Result.ok({
+      type: PULL_OUTCOME.retry,
+      error: new HandlerError({
+        status: 503,
+        code: "upstream_unavailable",
+        message: "The document version could not be stored",
+      }),
+    });
+  }
+  if (written === ROLLED_BACK_SUPERSEDED) {
+    return Result.ok(SUPERSEDED);
+  }
+  if (Result.isError(written)) {
+    return await storeRefusalOutcome(written.error, refuseWith);
+  }
+  return Result.ok({
+    type: PULL_OUTCOME.pulled,
+    versionNumber: written.value.versionNumber,
+    revision: settlement.revision ?? panic("A stored pull settled its link"),
+  });
+};
 
 /**
  * Pulls one link. Lost access or throttling ends the caller's batch as an
@@ -730,76 +859,15 @@ export const pullLink = async ({
   if (signal?.aborted) {
     return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
-  const rolledBack = { superseded: false };
-  const written = await storeOrFail(
-    DRIVE_ITEM_SURFACE.pull,
-    async () =>
-      await writeDriveItemVersion({
-        authority: writer.authority,
-        safeDb: writer.safeDb,
-        organizationId: writer.organizationId,
-        workspaceId: writer.workspaceId,
-        entityId: link.entityId,
-        userId: writer.userId,
-        recordAuditEvent: writer.recordAuditEvent,
-        name,
-        inspected: inspected.value,
-        source,
-        writePolicy: {
-          type: "linked-file-pull",
-          expectedCurrentVersionId: writable.expectedCurrentVersionId,
-          filePropertyId: writable.filePropertyId,
-        },
-        afterWrite: async (tx, { entityVersionId }) => {
-          const settled = await settleInSync({
-            tx,
-            writer,
-            link,
-            remote,
-            version: { id: entityVersionId, contentHash },
-          });
-          if (!settled) {
-            rolledBack.superseded = true;
-            tx.rollback();
-          }
-          await recordPulledOver(tx, {
-            recorder: writer,
-            link,
-            localVersionId: writable.expectedCurrentVersionId,
-            remoteVersionId: entityVersionId,
-          });
-          await moveRoom.value(tx, entityVersionId);
-        },
-      }),
-    // The writer's safeDb reports the hook's rollback as an unhandled
-    // database failure caused by it.
-    (cause) =>
-      rolledBack.superseded &&
-      UnhandledException.is(cause) &&
-      cause.cause instanceof TransactionRollbackError
-        ? ROLLED_BACK_SUPERSEDED
-        : undefined,
-  );
-  if (written === STORE_THREW) {
-    // storeOrFail observed the throw with its own grade; the next check
-    // pulls again.
-    return Result.ok({
-      type: PULL_OUTCOME.retry,
-      error: new HandlerError({
-        status: 503,
-        code: "upstream_unavailable",
-        message: "The document version could not be stored",
-      }),
-    });
-  }
-  if (written === ROLLED_BACK_SUPERSEDED) {
-    return Result.ok(SUPERSEDED);
-  }
-  if (Result.isError(written)) {
-    return await storeRefusalOutcome(written.error, refuseWith);
-  }
-  return Result.ok({
-    type: PULL_OUTCOME.pulled,
-    versionNumber: written.value.versionNumber,
+  return await storePulledVersion({
+    writer,
+    link,
+    remote,
+    source,
+    name,
+    inspected: inspected.value,
+    writable,
+    moveRoom: moveRoom.value,
+    refuseWith,
   });
 };

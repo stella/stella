@@ -1274,7 +1274,6 @@
       "fetchedFrom": "iš {source}",
       "sources": "Šaltiniai",
       "toggleDescription": "Leisti modeliui šiame pokalbyje ieškoti viešajame internete ir skaityti puslapius.",
-      "toggleLabel": "Paieška internete",
       "toggleOff": "Išjungti paiešką internete",
       "toggleOn": "Įjungti paiešką internete"
     },

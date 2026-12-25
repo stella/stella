@@ -20,6 +20,7 @@ import type {
 } from "@stll/legal-ast/document-ast";
 import { getParagraphNumberPieceId } from "@stll/legal-ast/document-search-pieces";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import type { InlineTextGap, TextGapKind } from "@stll/legal-ast/inline";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   statuteListMarkerEnd,
@@ -118,6 +119,8 @@ type HighlightContext = {
   anchorPresentation: AnchorPresentation;
   anchors: TextAnchor[];
   elisions: readonly DisplayElision[];
+  /** Everything rendered here is one link's words, so it opens no other. */
+  insideLink: boolean;
   pieceId: string;
   ranges: ReaderMarkRange[];
   /**
@@ -127,6 +130,13 @@ type HighlightContext = {
    */
   sourceLinks: SourceLinkPolicy;
 };
+
+const linkContext = (context: HighlightContext): HighlightContext => ({
+  ...context,
+  anchors: [],
+  insideLink: true,
+  noteTargets: null,
+});
 
 type OffsetRef = { value: number };
 type SynchronousNode =
@@ -441,6 +451,76 @@ const ImagePlaceholder = () => {
   );
 };
 
+const TEXT_GAP_MESSAGE_KEYS = {
+  picture: "statutes.textGap.picture",
+  table: "statutes.textGap.table",
+  formula: "statutes.textGap.formula",
+  characters: "statutes.textGap.characters",
+  "unclear-boundary": "statutes.textGap.unclearBoundary",
+  "separate-file": "statutes.textGap.separateFile",
+  "left-out": "statutes.textGap.leftOut",
+  "amends-other-act": "statutes.textGap.amendsOtherAct",
+  "printed-elsewhere": "statutes.textGap.printedElsewhere",
+  "note-only": "statutes.textGap.noteOnly",
+  "nothing-printed": "statutes.textGap.nothingPrinted",
+  "title-page-only": "statutes.textGap.titlePageOnly",
+  other: "statutes.textGap.other",
+} as const satisfies Record<TextGapKind, ReaderMessageKey>;
+
+/**
+ * Where words of the source are missing: a sentence that says so in the
+ * text's own line, and the way to the official wording.
+ *
+ * The sentence is not the act's, so quotations and selection offsets skip it.
+ * It stays selectable: a passage copied across the gap carries it instead of
+ * joining the words on either side. The act's own sign holds the place, for
+ * the offsets alone.
+ */
+const TextGapNote = ({
+  gap,
+  insideLink,
+}: {
+  gap: InlineTextGap;
+  insideLink: boolean;
+}) => {
+  const messages = useReaderMessages();
+  const sourceLinks = useSourceLinkPolicy();
+  const file = readerHref(gap.file, sourceLinks);
+  const href = file ?? sourceLinks.officialUrl;
+  return (
+    <span data-reader-gap="">
+      <span className="sr-only select-none" aria-hidden>
+        {plainTextOf([gap])}
+      </span>
+      <span className="text-muted-foreground" data-reader-chrome="">
+        {" ["}
+        {messages[TEXT_GAP_MESSAGE_KEYS[gap.kind]]}
+        {gap.page !== undefined && ` ${messages.textGapPage(gap.page)}`}
+        {href !== null && !insideLink && (
+          <>
+            {" "}
+            <a
+              className="decoration-border underline underline-offset-2 hover:decoration-current"
+              href={href}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {
+                messages[
+                  file === undefined
+                    ? "statutes.textGap.openOfficialText"
+                    : "statutes.textGap.openFile"
+                ]
+              }
+            </a>
+          </>
+        )}
+        {"] "}
+      </span>
+    </span>
+  );
+};
+
 const renderInline = ({
   context,
   key,
@@ -481,6 +561,11 @@ const renderInline = ({
     // one-character offset so search highlight ranges stay aligned with `plainText`.
     offset.value += 1;
     return <br key={key} />;
+  }
+
+  if (node.type === "gap") {
+    offset.value += plainTextOf([node]).length;
+    return <TextGapNote gap={node} insideLink={context.insideLink} key={key} />;
   }
 
   if (node.type === "bold") {
@@ -565,7 +650,7 @@ const renderInline = ({
           children: node.children,
           // A link inside a link sends the click to whichever the browser
           // picks; the source's own link wins.
-          context: { ...context, anchors: [], noteTargets: null },
+          context: linkContext(context),
           offset,
         })}
       </a>
@@ -612,7 +697,7 @@ const renderInline = ({
   // invalid HTML and sends the click to whichever element the browser picks.
   const children = renderInlineChildren({
     children: node.children,
-    context: { ...context, anchors: [], noteTargets: null },
+    context: linkContext(context),
     offset,
   });
 
@@ -897,6 +982,7 @@ export const InlineContent = ({
     ),
     elisions:
       elisionPolicy === "literal" ? [] : shiftedElisions(text, initialOffset),
+    insideLink: false,
     pieceId,
     ranges,
     activeMatchIndex,

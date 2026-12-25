@@ -1,4 +1,5 @@
 // parser-output-unchanged: a note's place and label are passed by name instead of spread; same mark.
+// parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
 /**
  * The structure one column of an opinion prints, as a list in reading order:
  * its opinions, notes and their calls, page numbers, headings, set-apart
@@ -106,6 +107,9 @@ export const printedStructure = ({
           break;
         case "page-anchor":
           mark("page", inline.label);
+          break;
+        case "gap":
+          mark("gap", inline.kind);
           break;
         case "link": {
           const note = notes.get(inline.href);

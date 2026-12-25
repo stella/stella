@@ -83,7 +83,7 @@ const checkpointSession = defineEndpoint.public(
     body: checkpointDesktopEditSessionBodySchema,
     params: checkpointDesktopEditSessionParamsSchema,
     realtime: noResourceSetUpdates(
-      "A checkpoint changes only the session's draft; the handler announces the document itself when it stores one.",
+      "A checkpoint changes the session's draft, the suggestions that draft holds and the audit log; the handler announces the document itself when it stores one.",
     ),
   },
   async ({ body, params, request, server }) =>

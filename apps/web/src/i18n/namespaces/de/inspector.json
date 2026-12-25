@@ -708,6 +708,8 @@
     "review": {
       "acceptChange": "Änderung annehmen",
       "acceptFinding": "Ergebnis annehmen",
+      "acceptedInDraft": "In einem Entwurf angenommen, noch nicht abgeschlossen",
+      "acceptedInOthersDraft": "Im Entwurf einer anderen Person angenommen, noch nicht abgeschlossen",
       "addNote": "Kommentar für die Gegenpartei hinzufügen",
       "addNotePlaceholder": "Was die Gegenpartei sehen soll",
       "addNoteSubmit": "Kommentar hinzufügen",
@@ -729,6 +731,7 @@
       "checks": "Geprüft wird:",
       "commentFailed": "Kommentar konnte nicht hinzugefügt werden",
       "completePositionIssues": "Geben Sie für jede ausgewählte Position eine Prüffrage ein.",
+      "continueDraft": "Weiter bearbeiten",
       "decidedCount": "{count, number} entschieden",
       "decision": "Entscheidung",
       "decisionFailed": "Entscheidung konnte nicht gespeichert werden",

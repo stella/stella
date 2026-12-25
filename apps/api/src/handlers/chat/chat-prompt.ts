@@ -269,6 +269,7 @@ import {
   readVersionText,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { describeTextGaps } from "@/api/lib/legal-search/statute-text-gaps";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
@@ -3695,13 +3696,17 @@ type StatuteTextOptions = Pick<
 const statuteText = ({
   fulltext,
   maxTextChars,
-  selection: { omittedProvisionCount, partial, provisions, text },
+  selection: { omittedProvisionCount, partial, provisions, text, textGaps },
 }: StatuteTextOptions): { coverage: string; block: string } => {
   if (provisions.length > 0) {
+    const missing = describeTextGaps(textGaps);
+    const extent = missing === "" ? "The act follows in full." : missing;
     return {
       coverage: partial
-        ? describePartialStatute(omittedProvisionCount)
-        : "The act follows in full. Each passage carries its anchor in square brackets, so quote a passage by that anchor.",
+        ? [describePartialStatute(omittedProvisionCount), missing]
+            .filter((part) => part !== "")
+            .join(" ")
+        : `${extent} Each passage carries its anchor in square brackets, so quote a passage by that anchor.`,
       // Already within the budget: the selection spends it on the rendered
       // block, so this sanitizes without ever having to cut.
       block: sanitizePromptBlock({
@@ -3722,7 +3727,10 @@ const statuteText = ({
       fulltext === ""
         ? "This consolidation's wording is not available to this chat. Answer from the act's identity above and ask the user to quote or open the provision they mean; do not reconstruct its text."
         : "This consolidation is stored as flat text without structure, so the act follows unanchored and possibly shortened. Quote it by its own wording, never by an anchor, and ask the user to open a provision when you need wording that is not here.",
-    block: sanitizePromptBlock({ maxLength: maxTextChars, text: fulltext }),
+    block: sanitizePromptBlock({
+      maxLength: maxTextChars,
+      text: fulltext,
+    }),
   };
 };
 

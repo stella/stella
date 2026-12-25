@@ -46,8 +46,8 @@ const { OrganizationGeneralPending } =
   await import("@/routes/_protected.settings/-organization.general.pending");
 const { MatterNumberingPending } =
   await import("@/routes/_protected.settings/-organization.matter-numbering.pending");
-const { TimePolicyPending } =
-  await import("@/routes/_protected.settings/-organization.time-policy.pending");
+const { BillingSettingsPending } =
+  await import("@/routes/_protected.settings/-organization.billing.pending");
 const { QueryClient } = await import("@tanstack/react-query");
 const { PendingCacheScope } = await import("@/components/pending-cache");
 const { organizationSettingsKeys } =
@@ -257,7 +257,7 @@ describe("the organization forms' pending views", () => {
     anonymization: AnonymizationPending,
     general: OrganizationGeneralPending,
     "matter numbering": MatterNumberingPending,
-    "time policy": TimePolicyPending,
+    "time and billing": BillingSettingsPending,
   } as const;
 
   for (const [name, View] of Object.entries(views)) {

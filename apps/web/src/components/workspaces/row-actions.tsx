@@ -100,7 +100,6 @@ import {
   getOcrSources,
   getRowMenuSections,
   hasOcrExport,
-  type OcrExportFormat,
   type OcrSource,
   planFolderFromSelection,
   requestDesktopEditTakeover,
@@ -148,6 +147,8 @@ import { isUnauthorizedError } from "@/lib/errors/auth";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getExtension } from "@/lib/files/file-extension";
+import { fetchOcrExport } from "@/lib/files/ocr-export";
+import type { OcrExportFormat } from "@/lib/files/ocr-export";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -2275,44 +2276,16 @@ const downloadOcrExport = async ({
   format: OcrExportFormat;
   msg: Msg;
 }) => {
-  const responseResult = await Result.tryPromise(
-    async () =>
-      await sessionFetch(
-        apiUrl(
-          `/files/${encodeURIComponent(workspaceId)}/ocr-export/${encodeURIComponent(source.fieldId)}?format=${format}`,
-        ),
-        {
-          timeoutMs: 60_000,
-        },
-      ),
-  );
-  if (Result.isError(responseResult)) {
-    notifyUserError(responseResult.error, msg.failed);
+  const file = await fetchOcrExport({
+    fieldId: source.fieldId,
+    format,
+    workspaceId,
+  });
+  if (Result.isError(file)) {
+    notifyUserError(file.error, msg.failed);
     return;
   }
-  if (!responseResult.value.ok) {
-    const body = await Result.tryPromise(async () => {
-      const payload: unknown = await responseResult.value.json();
-      return payload;
-    });
-    notifyUserError(
-      toAPIError({
-        status: responseResult.value.status,
-        value: Result.isError(body) ? undefined : body.value,
-      }),
-      msg.failed,
-    );
-    return;
-  }
-
-  const blobResult = await Result.tryPromise(
-    async () => await responseResult.value.blob(),
-  );
-  if (Result.isError(blobResult)) {
-    notifyUserError(blobResult.error, msg.failed);
-    return;
-  }
-  downloadFile(blobResult.value, getOcrExportFileName(source.fileName, format));
+  downloadFile(file.value, getOcrExportFileName(source.fileName, format));
 };
 
 /**

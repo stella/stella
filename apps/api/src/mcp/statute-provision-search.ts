@@ -1,8 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { headingPathsByAnchor } from "@stll/legal-ast";
-import type { Block } from "@stll/legal-ast/document-ast";
+import { pushEach } from "@stll/collections";
+import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import { blockText, placeGaps } from "@stll/legal-ast/text-gap";
+import type { PlacedGap } from "@stll/legal-ast/text-gap";
 import {
   corpusTokens,
   corpusTokenSpans,
@@ -10,6 +12,11 @@ import {
 } from "@stll/legal-morphology/corpus-tokens";
 import { documentTermMatcher } from "@stll/legal-morphology/term-matcher";
 import { createSha256 } from "@stll/sha256/bun";
+
+import {
+  servedBlockText,
+  windowWithGaps,
+} from "@/api/lib/legal-search/statute-text-gaps";
 
 /**
  * A `query` inside one consolidation: which provisions hold a phrase, and
@@ -24,7 +31,7 @@ import { createSha256 } from "@stll/sha256/bun";
 /** A heading and the blocks printed under it until the next heading. */
 type ProvisionUnit = {
   anchor: string;
-  heading: string | null;
+  heading: HeadingBlock | null;
   blocks: Block[];
 };
 
@@ -39,7 +46,7 @@ const provisionUnits = (blocks: readonly Block[]): ProvisionUnit[] => {
     if (block.type === "heading" || current === undefined) {
       units.push({
         anchor: block.anchorId,
-        heading: block.type === "heading" ? block.plainText : null,
+        heading: block.type === "heading" ? block : null,
         blocks: [block],
       });
     } else {
@@ -49,33 +56,62 @@ const provisionUnits = (blocks: readonly Block[]): ProvisionUnit[] => {
   return units;
 };
 
+/** Enclosing heading blocks for each block, outermost first, excluding itself. */
+const enclosingHeadingsByBlock = (
+  blocks: readonly Block[],
+): ReadonlyMap<Block, readonly HeadingBlock[]> => {
+  const paths = new Map<Block, readonly HeadingBlock[]>();
+  const stack: HeadingBlock[] = [];
+  let current: readonly HeadingBlock[] = [];
+  for (const block of blocks) {
+    if (block.type !== "heading") {
+      paths.set(block, current);
+      continue;
+    }
+    const previousDepth = stack.length;
+    while ((stack.at(-1)?.level ?? 0) >= block.level) {
+      stack.pop();
+    }
+    if (stack.length !== previousDepth) {
+      current = [...stack];
+    }
+    paths.set(block, current);
+    stack.push(block);
+    current = [...stack];
+  }
+  return paths;
+};
+
 type PhraseHits = { count: number; start: number; end: number };
 
 /**
  * Where `phrase` (terms, already compared form) occurs in `text` as
  * consecutive words: how often, and the first occurrence's offsets into the
- * NFC form of `text`. Null when it does not occur.
+ * NFC form of `text`. Words on either side of a place where others are missing
+ * are not consecutive. Null when it does not occur.
  */
 const phraseHits = (
-  text: string,
+  block: Block,
   phrase: readonly string[],
   termOf: (token: string) => string,
 ): PhraseHits | null => {
-  const spans = corpusTokenSpans(text);
+  const spans = corpusTokenSpans(block.plainText);
+  const { gaps } = placeGaps(normalizeCorpusText(block.plainText), [block]);
   const terms = spans.map(({ value }) => termOf(value));
   let first: PhraseHits | null = null;
   let count = 0;
   for (let index = 0; index + phrase.length <= terms.length; index += 1) {
-    if (phrase.every((term, offset) => terms[index + offset] === term)) {
-      count += 1;
-      if (first === null) {
-        const start = spans[index]?.start ?? panic("A hit starts on a token");
-        const end =
-          spans[index + phrase.length - 1]?.end ??
-          panic("A hit ends on a token");
-        first = { count: 0, start, end };
-      }
+    if (!phrase.every((term, offset) => terms[index + offset] === term)) {
+      continue;
     }
+    const start = spans[index]?.start ?? panic("A hit starts on a token");
+    const end =
+      spans[index + phrase.length - 1]?.end ?? panic("A hit ends on a token");
+    if (gaps.some(({ at }) => at >= start && at < end)) {
+      continue;
+    }
+    count += 1;
+    first ??= { count: 0, start, end };
   }
   return first === null ? null : { ...first, count };
 };
@@ -84,23 +120,31 @@ const MAX_BMP_CODE_POINT = 0xff_ff;
 const isLowSurrogate = (code: number): boolean =>
   code >= 0xdc_00 && code <= 0xdf_ff;
 
+/** Wording around a hit, and the block's gaps inside and outside of it. */
+type Snippet = {
+  text: string;
+  here: readonly PlacedGap[];
+  elsewhere: readonly PlacedGap[];
+};
+
 /**
- * At most `chars` characters of `text` around the hit at `start`..`end`,
- * cut on whitespace where it can be, whitespace collapsed, and an ellipsis
- * where the snippet stops short of the text.
+ * At most `chars` characters of the block's text around the hit at
+ * `start`..`end`, cut on whitespace where it can be, whitespace collapsed, and
+ * an ellipsis where the snippet stops short of the text.
  */
 const snippetAround = ({
+  block,
   chars,
   end,
   start,
-  text,
 }: {
+  block: Block;
   chars: number;
   end: number;
   start: number;
-  text: string;
-}): string => {
-  const normalized = normalizeCorpusText(text);
+}): Snippet => {
+  const marked = placeGaps(normalizeCorpusText(block.plainText), [block]);
+  const normalized = marked.text;
   let from = Math.max(0, start - Math.floor(chars / 3));
   let to = Math.min(normalized.length, from + chars);
   from = Math.max(0, Math.min(from, to - chars));
@@ -128,8 +172,16 @@ const snippetAround = ({
   ) {
     to -= 1;
   }
-  const body = normalized.slice(from, to).replaceAll(/\s+/gu, " ").trim();
-  return `${from > 0 ? "… " : ""}${body}${to < normalized.length ? " …" : ""}`;
+  const { elsewhere, here, text } = windowWithGaps(marked, {
+    start: from,
+    text: normalized.slice(from, to),
+  });
+  const body = text.replaceAll(/\s+/gu, " ").trim();
+  return {
+    text: `${from > 0 ? "… " : ""}${body}${to < normalized.length ? " …" : ""}`,
+    here,
+    elsewhere,
+  };
 };
 
 type StatuteProvisionMatch = {
@@ -151,6 +203,8 @@ type StatuteProvisionSearch = {
   provisions: StatuteProvisionMatch[];
   /** Position to resume after, while matches remain past this answer. */
   nextAfter: number | null;
+  /** Where the act lacks words: in the snippets of this answer, or elsewhere. */
+  gaps: { here: readonly PlacedGap[]; elsewhere: readonly PlacedGap[] };
 };
 
 type SearchStatuteProvisionsOptions = {
@@ -182,10 +236,10 @@ export const searchStatuteProvisions = ({
   if (phrase.length === 0) {
     return panic("A statute query must carry a word");
   }
-  const paths = headingPathsByAnchor(blocks);
+  const paths = enclosingHeadingsByBlock(blocks);
   const matches = provisionUnits(blocks).flatMap((unit, index) => {
     const hits = unit.blocks.flatMap((block) => {
-      const found = phraseHits(block.plainText, phrase, termOf);
+      const found = phraseHits(block, phrase, termOf);
       return found === null ? [] : [{ block, found }];
     });
     if (hits.length === 0) {
@@ -196,30 +250,60 @@ export const searchStatuteProvisions = ({
       hits.find(({ block }) => block.type !== "heading") ??
       hits.at(0) ??
       panic("A matched provision has a hit");
+    const snippet = snippetAround({
+      block: shown.block,
+      chars: snippetChars,
+      end: shown.found.end,
+      start: shown.found.start,
+    });
+    const first =
+      unit.blocks.at(0) ?? panic("A provision unit holds at least one block");
+    const path =
+      paths.get(first) ?? panic("enclosingHeadingsByBlock maps every block");
     return [
       {
         position: index + 1,
+        shown: { block: shown.block, snippet },
+        headingBlocks: [
+          ...path,
+          ...(unit.heading === null ? [] : [unit.heading]),
+        ],
         match: {
           anchor: unit.anchor,
-          heading: unit.heading,
-          headingPath: (
-            paths.get(unit.anchor) ??
-            panic("headingPathsByAnchor maps every block anchor")
-          ).map(({ title }) => title),
+          heading: unit.heading === null ? null : servedBlockText(unit.heading),
+          headingPath: path.map((heading) => servedBlockText(heading)),
           hitCount: hits.reduce((sum, { found }) => sum + found.count, 0),
-          snippet: snippetAround({
-            chars: snippetChars,
-            end: shown.found.end,
-            start: shown.found.start,
-            text: shown.block.plainText,
-          }),
+          snippet: snippet.text,
         },
       },
     ];
   });
   const remaining = matches.filter(({ position }) => position > after);
   const page = remaining.slice(0, limit);
+  const shownHeadings = new Set<Block>(
+    page.flatMap(({ headingBlocks }) => headingBlocks),
+  );
+  // A block is shown at most once: its unit is matched once.
+  const snippets = new Map(
+    page.map(({ shown }) => [shown.block, shown.snippet]),
+  );
+  const here: PlacedGap[] = [];
+  const elsewhere: PlacedGap[] = [];
+  for (const block of blocks) {
+    if (shownHeadings.has(block)) {
+      pushEach(here, blockText(block).gaps);
+      continue;
+    }
+    const snippet = snippets.get(block);
+    if (snippet === undefined) {
+      pushEach(elsewhere, blockText(block).gaps);
+    } else {
+      pushEach(here, snippet.here);
+      pushEach(elsewhere, snippet.elsewhere);
+    }
+  }
   return {
+    gaps: { here, elsewhere },
     hitCount: matches.length,
     provisions: page.map(({ match }) => match),
     nextAfter:

@@ -1274,7 +1274,6 @@
       "fetchedFrom": "{source} forrásból",
       "sources": "Források",
       "toggleDescription": "Engedélyezi a modellnek, hogy ebben a beszélgetésben a nyilvános weben keressen és oldalakat olvasson.",
-      "toggleLabel": "Webes keresés",
       "toggleOff": "Webes keresés kikapcsolása",
       "toggleOn": "Webes keresés bekapcsolása"
     },

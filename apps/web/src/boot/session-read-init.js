@@ -63,6 +63,7 @@
   const request = fetch(url, {
     method: "GET",
     credentials: "include",
+    redirect: "error",
     headers: { "Accept-Language": acceptLanguage },
     signal: controller.signal,
   });

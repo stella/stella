@@ -71,6 +71,21 @@ export const folioOperationComment = (operation: FolioAIEditOperation) =>
   "comment" in operation ? operation.comment : undefined;
 
 /**
+ * What the operation itself says it changes, without any text read from the
+ * document as it is now: that one may hold the change already, or have moved on.
+ */
+export const previewFromOperation = (
+  operation: FolioAIEditOperation,
+): ReviewSuggestionPreview => {
+  const text = "text" in operation ? operation.text : "";
+  return {
+    type: "unverified",
+    before: operation.type === "replaceInBlock" ? operation.find : "",
+    after: "replace" in operation ? operation.replace : text,
+  };
+};
+
+/**
  * Build a redline preview for one operation against the snapshot
  * the AI saw. Returns `null` when the operation references a block
  * we don't have: every op here is block-anchored, so a preview built

@@ -438,6 +438,7 @@
       "sent": "Versione attuale salvata su SharePoint o OneDrive.",
       "status": {
         "accessLost": "L’account Microsoft che mantiene aggiornato questo documento non può più aprire il file.",
+        "checkMissed": "L’ultimo controllo non è riuscito a leggere il file, quindi questo documento potrebbe non essere aggiornato. stella riproverà.",
         "inSync": "Sincronizzato",
         "nobody": "Non verificato",
         "notInSharepoint": "La versione attuale non è ancora su SharePoint o OneDrive.",
@@ -730,12 +731,12 @@
     "duplicatingWorkspaceDescription": "Per una pratica con molti file possono volerci alcuni minuti. Puoi continuare a lavorare.",
     "emptyArchivedMatters": "Nessuna pratica archiviata",
     "emptyDocuments": {
-      "description": "Carica documenti per abilitare l’estrazione in tabella, l’organizzazione dei documenti, la modifica nel browser e la ricerca in questa pratica.",
+      "description": "Metti qui i documenti di questa pratica per cercare al loro interno, confrontarli ed esaminarli insieme.",
       "title": "Carica i tuoi primi documenti"
     },
     "emptyGroup": "Questo gruppo non contiene righe.",
     "emptyMatters": {
-      "description": "Crea una pratica per organizzare documenti, contatti, attività e il lavoro del team in un unico posto.",
+      "description": "Tutto sul caso di un cliente in un unico posto: documenti, scadenze, tempo e fatture.",
       "title": "Crea la tua prima pratica"
     },
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",

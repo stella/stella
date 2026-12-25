@@ -30,6 +30,9 @@ import {
   INVOICE_DOCUMENT_TYPE_LABELS,
   type InvoiceDocumentType,
 } from "@/components/billing/invoice-document-type";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { EmptyScreen } from "@/components/empty-screen";
+import { InvoicesPreview } from "@/components/empty-screen-scenes";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { detached } from "@/lib/detached";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
@@ -101,27 +104,32 @@ const InvoiceListPage = ({
   const t = useTranslations();
   const prefillAccess = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
   const canCreateInvoice = prefillAccess.type === "granted";
+  const createDisabledReason = {
+    granted: undefined,
+    pending: t("common.loading"),
+    denied: t("errors.api.forbidden"),
+  }[prefillAccess.type];
   const documentType = routeApi.useSearch({
     select: (search) => search.documentType ?? null,
   });
   const navigate = useNavigate();
   const [advanceOpen, setAdvanceOpen] = useState(false);
+  const changeDocumentType = (next: InvoiceDocumentType | null) =>
+    detached(
+      navigate({
+        to: "/workspaces/$workspaceId/invoices",
+        params: { workspaceId },
+        search: next === null ? {} : { documentType: next },
+      }),
+      "invoices.filter-document-type",
+    );
 
   return (
     <InvoicesShell
       actions={
         <>
           <DocumentTypeFilter
-            onChange={(next) => {
-              detached(
-                navigate({
-                  to: "/workspaces/$workspaceId/invoices",
-                  params: { workspaceId },
-                  search: next === null ? {} : { documentType: next },
-                }),
-                "invoices.filter-document-type",
-              );
-            }}
+            onChange={changeDocumentType}
             value={documentType}
           />
           <InvoiceExportMenu grant={grant} workspaceId={workspaceId} />
@@ -155,8 +163,10 @@ const InvoiceListPage = ({
     >
       <Suspense fallback={<InvoicesTableSkeleton />}>
         <InvoicesList
+          createDisabledReason={createDisabledReason}
           documentType={documentType}
           grant={grant}
+          onClearFilter={() => changeDocumentType(null)}
           workspaceId={workspaceId}
         />
       </Suspense>
@@ -217,10 +227,14 @@ type InvoiceListItem = Awaited<
 >["items"][number];
 
 const InvoicesList = ({
+  createDisabledReason,
   grant,
+  onClearFilter,
   workspaceId,
   documentType,
 }: {
+  createDisabledReason: string | undefined;
+  onClearFilter: () => void;
   grant: BillingReadGrant;
   workspaceId: string;
   documentType: InvoiceDocumentType | null;
@@ -271,9 +285,34 @@ const InvoicesList = ({
 
   if (invoices.length === 0) {
     return (
-      <div className="text-muted-foreground py-16 text-center text-sm">
-        {t("billing.invoices.noInvoices")}
-      </div>
+      <CollectionEmpty
+        elsewhere={null}
+        filters={{
+          active: documentType !== null,
+          onClear: onClearFilter,
+          resultsAfterClear: "unknown",
+        }}
+        layout="page"
+        noRecords={
+          <EmptyScreen
+            description={t("billing.invoices.emptyDescription")}
+            disabledReason={createDisabledReason}
+            icon={PlusIcon}
+            label={t("billing.invoices.createInvoice")}
+            onClick={() =>
+              detached(
+                navigate({
+                  to: "/workspaces/$workspaceId/invoices/new",
+                  params: { workspaceId },
+                }),
+                "invoices.create-first",
+              )
+            }
+            preview={<InvoicesPreview />}
+          />
+        }
+        search={null}
+      />
     );
   }
 

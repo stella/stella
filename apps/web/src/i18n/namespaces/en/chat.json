@@ -1274,7 +1274,6 @@
       "fetchedFrom": "from {source}",
       "sources": "Sources",
       "toggleDescription": "Let the model search the public web and read pages for this conversation.",
-      "toggleLabel": "Web search",
       "toggleOff": "Turn off web search",
       "toggleOn": "Turn on web search"
     },
