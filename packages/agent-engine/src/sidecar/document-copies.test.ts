@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -20,6 +20,7 @@ import {
 } from "@stll/api-contract/local-run-documents";
 import type { Fetcher } from "@stll/fetch";
 import { sha256Hex } from "@stll/sha256/bun";
+import { useFakeTimers } from "@stll/test-kit";
 
 import { listStellaTools } from "../harness/stella-tools";
 import { mcpToolCallName } from "../harness/tool-parts";
@@ -32,6 +33,8 @@ import {
 import { startMcpProxy } from "./mcp-proxy";
 
 const MIB = 1024 * 1024;
+/** Longer than any copy a test lets run. */
+const LONG_WAIT_MS = 24 * 60 * 60_000;
 const RUN_ID = "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f";
 const API = "https://api.example";
 
@@ -200,6 +203,63 @@ describe("copying documents into a run's folder", () => {
     expect((await copy(patient, [id])).files).toMatchObject([
       { status: "already_there" },
     ]);
+  });
+
+  test("a slow file that keeps coming arrives whole, however long it takes", async () => {
+    const id = crypto.randomUUID();
+    const { chat } = await newFolder();
+    const text = "x".repeat(200);
+    let sent = 0;
+    using _timers = useFakeTimers();
+    // Pulled only while the copy waits for a piece: over an hour in all.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          jest.advanceTimersByTime(20_000);
+          if (sent === text.length) {
+            controller.close();
+            return;
+          }
+          sent += 1;
+          controller.enqueue(new TextEncoder().encode("x"));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const { answer } = stella({ [id]: { body, text } });
+
+    const copier = copierFor(answer, chat, { callWaitMs: LONG_WAIT_MS });
+    expect((await copy(copier, [id])).files).toMatchObject([
+      { status: "copied" },
+    ]);
+  });
+
+  test("a file that stops arriving ends with its own reason and leaves nothing", async () => {
+    const id = crypto.randomUUID();
+    const { chat, runs } = await newFolder();
+    let sent = false;
+    using _timers = useFakeTimers();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          if (!sent) {
+            sent = true;
+            controller.enqueue(new TextEncoder().encode("cont"));
+            return;
+          }
+          jest.advanceTimersByTime(60_000);
+          await Promise.withResolvers<null>().promise;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const { answer } = stella({ [id]: { body } });
+
+    const copier = copierFor(answer, chat, { callWaitMs: LONG_WAIT_MS });
+    expect((await copy(copier, [id])).not_copied).toMatchObject([
+      { code: "stalled" },
+    ]);
+    expect(await readdir(runs)).toEqual([path.basename(chat)]);
   });
 
   test("two calls for one document share its copy, and a later one looks again", async () => {

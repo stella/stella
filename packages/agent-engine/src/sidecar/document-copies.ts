@@ -40,8 +40,6 @@ const COPIES_AT_ONCE = 3;
 const HEADERS_TIMEOUT_MS = 60_000;
 const ERROR_IDLE_TIMEOUT_MS = 10_000;
 const MAX_ERROR_BYTES = 64 * 1024;
-/** One file's whole copy; a stalled one ends sooner. */
-const COPY_TIMEOUT_MS = 15 * 60_000;
 /**
  * A call answers before a harness gives a tool call up (60 s in Codex). A
  * file still on its way goes on, and the next call finds it.
@@ -52,6 +50,8 @@ const DISK_RESERVE_BYTES = 512 * 1024 * 1024;
 const ATTACHMENTS_FOLDER = "attachments";
 const MIB = 1024 * 1024;
 const NO_SPACE = "ENOSPC";
+/** The name of the error a body reader ends a stalled transfer with. */
+const STALLED = "TimeoutError";
 
 /**
  * Where a run's copies go: the chat's own folder, beside its attachments. A
@@ -241,6 +241,9 @@ const createSlots = (limit: number) => {
 const isOutOfSpace = (cause: unknown): boolean =>
   cause instanceof Error &&
   (("code" in cause && cause.code === NO_SPACE) || isOutOfSpace(cause.cause));
+
+const hasStalled = (cause: unknown): boolean =>
+  cause instanceof Error && (cause.name === STALLED || hasStalled(cause.cause));
 
 /** The stored files whose folders are there; the API is told not to resend. */
 const heldFileIds = async (root: string): Promise<string[]> => {
@@ -451,7 +454,7 @@ export const createDocumentCopies = ({
         arriving -= bytes;
       },
       path: document.path,
-      signal: AbortSignal.any([ended, AbortSignal.timeout(COPY_TIMEOUT_MS)]),
+      signal: ended,
       workspaceDir: root,
     });
     arriving -= toArrive;
@@ -462,8 +465,11 @@ export const createDocumentCopies = ({
     if (ended.aborted) {
       return RUN_OVER;
     }
-    return isOutOfSpace(placed.error)
-      ? Result.err(DISK_FULL)
+    if (isOutOfSpace(placed.error)) {
+      return Result.err(DISK_FULL);
+    }
+    return hasStalled(placed.error)
+      ? notCopied("stalled", "The file stopped arriving", RETRY_HINT)
       : notCopied("not_copied", "The file did not arrive whole", RETRY_HINT);
   };
 

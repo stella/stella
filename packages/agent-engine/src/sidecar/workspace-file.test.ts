@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   constants,
   existsSync,
   mkdirSync,
@@ -139,6 +140,24 @@ describe("a run's folder reached through a link above it", () => {
     expect(removed).toBe("removed");
     expect(existsSync(file)).toBe(false);
   });
+});
+
+describe("a folder that cannot be made", () => {
+  // Folder modes hold back neither Windows nor the superuser.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "answers why, not only that none is there",
+    async () => {
+      const { nested, workspaceDir } = folders();
+      chmodSync(nested, 0o500);
+
+      const made = await createWorkspaceFolder(
+        workspaceDir,
+        "outputs/drafts/later",
+      );
+      expect(made).toEqual(Result.err({ reason: "unreadable" }));
+      expect(readdirSync(nested)).toEqual([]);
+    },
+  );
 });
 
 describe("a folder below the run's folder swapped for a link", () => {

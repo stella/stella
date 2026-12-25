@@ -16,6 +16,7 @@ import { SIDECAR_STAGED_FILE_PREFIX } from "./protocol";
 import { createWorkspaceFolder, moveIntoWorkspace } from "./workspace-file";
 
 const HEADERS_TIMEOUT_MS = 30_000;
+/** The longest wait for the next piece; a whole file may take any time. */
 const BODY_IDLE_TIMEOUT_MS = 30_000;
 /** The largest file a chat accepts is well below this; a link cannot fill a disk. */
 const MAX_ATTACHMENT_BYTES = 1024 * 1024 * 1024;

@@ -323,6 +323,32 @@ type MakeFolderOptions = {
   guard: LinkGuard;
 };
 
+/** Makes a folder; `null` when it was made or something already stands there. */
+const tryMakeFolder = async (
+  target: string,
+): Promise<WorkspaceOpenRefusal | null> => {
+  const made = await Result.tryPromise({
+    try: async () => {
+      await mkdir(target, { mode: FOLDER_MODE });
+    },
+    catch: openRefusal,
+  });
+  return Result.isError(made) && made.error !== "exists" ? made.error : null;
+};
+
+type FolderRefusal = {
+  /** Why none could be made; `null` when that did not fail. */
+  notMade: WorkspaceOpenRefusal | null;
+  /** What is wrong with what stands there. */
+  found: WorkspaceOpenRefusal;
+};
+
+/** Nothing stands there because none could be made: that is the reason. */
+const folderRefused = ({ found, notMade }: FolderRefusal): Placed =>
+  Result.err({
+    reason: found === "missing" && notMade !== null ? notMade : found,
+  });
+
 /** Makes one folder where none is, then answers whether one stands there. */
 const makeFolder = async ({
   guard,
@@ -336,37 +362,35 @@ const makeFolder = async ({
     if (unsafe !== null) {
       return Result.err({ reason: unsafe });
     }
-    // Whether one was made or was there: what stands there is judged next.
-    await Result.tryPromise(
-      async () =>
-        await mkdir(path.join(root, segments.join(path.sep)), {
-          mode: FOLDER_MODE,
-        }),
+    const notMade = await tryMakeFolder(
+      path.join(root, segments.join(path.sep)),
     );
-    const refusal = parentsAreFolders(root, segments);
-    return refusal === null
+    const found = parentsAreFolders(root, segments);
+    return found === null
       ? Result.ok(undefined)
-      : Result.err({ reason: refusal });
+      : folderRefused({ found, notMade });
   }
   const parent = await openFolder(root, parents, guard);
   if (Result.isError(parent)) {
     return parent;
   }
+  let notMade: WorkspaceOpenRefusal | null;
   try {
     if (guard === "no_follow_any") {
-      darwinCalls()?.makeFolder(parent.value.fd, name);
+      // The call says only that it failed, also where a folder already stands.
+      notMade =
+        darwinCalls()?.makeFolder(parent.value.fd, name) === true
+          ? null
+          : "unreadable";
     } else {
-      await Result.tryPromise(
-        async () =>
-          await mkdir(procPath(parent.value, name), { mode: FOLDER_MODE }),
-      );
+      notMade = await tryMakeFolder(procPath(parent.value, name));
     }
   } finally {
     await parent.value.close();
   }
   const made = await openFolder(root, segments, guard);
   if (Result.isError(made)) {
-    return made;
+    return folderRefused({ found: made.error.reason, notMade });
   }
   await made.value.close();
   return Result.ok(undefined);
