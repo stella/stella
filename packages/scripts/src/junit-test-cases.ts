@@ -26,6 +26,8 @@ export type JunitTestCase = {
   /** How long it ran, in milliseconds. */
   readonly ms: number | undefined;
   readonly skipped: boolean;
+  /** The `type` of each failure the test ended with; a passed test has none. */
+  readonly failures: readonly string[];
 };
 
 // XML names are case-sensitive: `&AMP;` is no entity, and stays as written.
@@ -88,7 +90,7 @@ const numberAttribute = (
 
 // Bun escapes `<` and `>` inside attribute values and text, so every literal
 // `<` starts a tag and every literal `>` ends one.
-const TAG = /<(\/?)(testsuite|testcase|skipped)\b([^>]*)>/gu;
+const TAG = /<(\/?)(testsuite|testcase|skipped|failure|error)\b([^>]*)>/gu;
 
 export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
   const cases: JunitTestCase[] = [];
@@ -120,6 +122,7 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         line: numberAttribute(rest, "line"),
         ms: seconds === undefined ? undefined : seconds * 1000,
         skipped: false,
+        failures: [],
       };
       if (selfClosing) {
         cases.push(testCase);
@@ -127,7 +130,13 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         open = testCase;
       }
     } else if (open !== undefined && closing === "") {
-      open = { ...open, skipped: true };
+      open =
+        tag === "skipped"
+          ? { ...open, skipped: true }
+          : {
+              ...open,
+              failures: [...open.failures, attribute(rest, "type") ?? ""],
+            };
     }
   }
   return cases;

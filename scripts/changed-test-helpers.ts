@@ -51,6 +51,12 @@ type ReachedOptions = {
   changed: readonly string[];
 };
 
+/** The test helpers among the changed files that are still there. */
+export const changedHelpers = ({ root, changed }: ReachedOptions): string[] => {
+  const present = new Set(trackedPaths(root));
+  return changed.filter((file) => isHelper(file) && present.has(file));
+};
+
 /**
  * The unchanged test files that import a changed test helper, directly or
  * through other helpers, each with that helper. A file that only looks like an
@@ -60,13 +66,10 @@ export const testsReachedByHelpers = ({
   root,
   changed,
 }: ReachedOptions): ReadonlyMap<string, string> => {
-  const present = new Set(trackedPaths(root));
   const unchanged = (file: string) => !changed.includes(file);
   const reached = new Map<string, string>();
   const origins = new Map(
-    changed
-      .filter((file) => isHelper(file) && present.has(file))
-      .map((file) => [file, file]),
+    changedHelpers({ root, changed }).map((file) => [file, file]),
   );
   // A map also visits the entries added while it is walked.
   for (const [helper, origin] of origins) {

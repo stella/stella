@@ -96,8 +96,10 @@ const LATE_REACT_WORK_MS = 25;
 export const delayReactWork = (): void => {
   const scheduler = loadReactScheduler();
   const schedule = scheduler.unstable_scheduleCallback;
-  scheduler.unstable_scheduleCallback = (priority, callback) =>
-    schedule(priority, callback, { delay: LATE_REACT_WORK_MS });
+  scheduler.unstable_scheduleCallback = (priority, callback, options) =>
+    schedule(priority, callback, {
+      delay: Math.max(options?.delay ?? 0, LATE_REACT_WORK_MS),
+    });
 };
 
 /**

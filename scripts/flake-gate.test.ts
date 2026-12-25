@@ -22,12 +22,15 @@ import {
 import {
   annotationData,
   annotationProperty,
+  baseHelpers,
   BUDGET_MS,
+  enforcesLimitsUnderLoadAt,
   executeGate,
   failureAnnotation,
   firstSeedOf,
   gateBudgetMs,
   JOB_REPEAT_WINDOW_MS,
+  LIMITS_UNDER_LOAD_REPORTED_UNTIL,
   MAX_REPEATED_TEST_FILES,
   planRepeats,
   reachedTargets,
@@ -1415,7 +1418,7 @@ test("above the limit the gate repeats new files, then the most changed ones, an
     lines: fc.integer({ min: 0, max: 400 }),
   });
   assertProperty(
-    "the gate leaves no riskier file out than one it repeats",
+    "above the limit the gate repeats new files, then the most changed ones, and names the rest",
     fc.property(
       fc.array(change, { maxLength: 3 * MAX_REPEATED_TEST_FILES }),
       (changes) => {
@@ -1457,36 +1460,19 @@ test("above the limit the gate repeats new files, then the most changed ones, an
 
 test("a moved file counts by its changed lines, not as a new one", async () => {
   await withFixture(async (root) => {
-    const git = (...args: string[]) => {
-      const child = Bun.spawnSync(
-        [
-          "git",
-          "-c",
-          "user.name=Test",
-          "-c",
-          "user.email=test@example.com",
-          "-c",
-          "commit.gpgsign=false",
-          ...args,
-        ],
-        { cwd: root, stdout: "pipe", stderr: "pipe" },
-      );
-      expect(child.stderr.toString()).toBe("");
-      expect(child.exitCode).toBe(0);
-    };
     const body = Array.from({ length: 40 }, (_, line) => `line ${line};\n`);
-    git("init", "--quiet", "--initial-branch=main");
+    git(root, "init", "--quiet", "--initial-branch=main");
     write(root, "before.test.ts", body.join(""));
     write(root, "kept.test.ts", body.join(""));
-    git("add", ".");
-    git("commit", "--quiet", "--message=base");
-    git("switch", "--quiet", "--create=change");
-    git("mv", "before.test.ts", "after příklad.test.ts");
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "--message=base");
+    git(root, "switch", "--quiet", "--create=change");
+    git(root, "mv", "before.test.ts", "after příklad.test.ts");
     write(root, "after příklad.test.ts", `${body.join("")}more;\n`);
     write(root, "kept.test.ts", body.slice(5).join(""));
     write(root, "new.test.ts", "one;\ntwo;\n");
-    git("add", ".");
-    git("commit", "--quiet", "--message=change");
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "--message=change");
 
     const { added, lines } = await readChangeSizes("main", root);
     expect([...added]).toEqual(["new.test.ts"]);
@@ -1616,8 +1602,10 @@ test("a failed file annotation cannot inject workflow commands through its name"
   const annotation = failureAnnotation({
     file: "apps/web/a\n::warning::injected.test.ts",
     failedIterations: [2],
+    failedTrials: [{ iteration: 2, kind: "late-react-work", seed: 41 }],
   });
   expect(annotation.split("\n")).toHaveLength(1);
+  expect(annotation).toContain("2 (a run with React's work late, seed 41)");
   expect(annotation).not.toContain("\n::warning::");
 });
 
@@ -1748,31 +1736,33 @@ test("load runs in one trial of each file, and only where the gate may use the m
   }
 });
 
+const HELPER = "scripts/testing/clock.ts";
+
 test.each([
   {
     name: "a time limit in a file the change touches fails",
-    detail: "^ this test timed out after 5000ms.",
-    isTouched: true,
+    onlyRanOutOfTime: true,
+    reachedBy: undefined,
     exitCode: 1,
   },
   {
     name: "a time limit in a file reached through a helper is reported",
-    detail: "^ this test timed out after 5000ms.",
-    isTouched: false,
+    onlyRanOutOfTime: true,
+    reachedBy: HELPER,
     exitCode: 0,
   },
   {
     name: "a wrong value in a file reached through a helper fails",
-    detail: "Expected: 2",
-    isTouched: false,
+    onlyRanOutOfTime: false,
+    reachedBy: HELPER,
     exitCode: 1,
   },
-])("under load $name", async ({ detail, isTouched, exitCode }) => {
+])("under load $name", async ({ onlyRanOutOfTime, reachedBy, exitCode }) => {
   const report = await executeGate({
-    targets: [targetFor("/fixture", "a.test.ts")],
+    targets: [{ ...targetFor("/fixture", "a.test.ts"), reachedBy }],
     skipped: [],
     hasLoad: true,
-    enforcesLimitsUnderLoad: () => isTouched,
+    enforcesLimitsUnderLoad: enforcesLimitsUnderLoadAt(0),
     reportFailureOutput: () => undefined,
     run: async ({ trial: { kind } }) => {
       const passed = kind !== "under-load";
@@ -1782,7 +1772,7 @@ test.each([
         status: passed ? 0 : 1,
         ranTests: true,
         failedTests: passed ? [] : ["waits"],
-        failureDetails: passed ? [] : [{ name: "waits", detail }],
+        onlyRanOutOfTime: !passed && onlyRanOutOfTime,
       });
     },
   });
@@ -1792,6 +1782,120 @@ test.each([
       ? "was a run on a busy machine, seed"
       : "waits ran out of time under load (reported only",
   );
+});
+
+test("a time limit under load fails every file once its date has come", () => {
+  const until = Date.parse(LIMITS_UNDER_LOAD_REPORTED_UNTIL);
+  expect(enforcesLimitsUnderLoadAt(until - 1)({ reachedBy: HELPER })).toBe(
+    false,
+  );
+  expect(enforcesLimitsUnderLoadAt(until)({ reachedBy: HELPER })).toBe(true);
+});
+
+test("only the runner's own result makes a failure a time limit", async () => {
+  const slow =
+    'test("waits", async () => { await new Promise(() => {}); }, 50);';
+  await withFixture(async (root) => {
+    const outcomeOf = async (...tests: readonly string[]) => {
+      write(
+        root,
+        "fixture.test.ts",
+        ['import { expect, test } from "bun:test";', ...tests, ""].join("\n"),
+      );
+      return await runOnce({
+        target: targetFor(root),
+        trial: shuffledTrial(1),
+        timeoutMs: 10_000,
+      });
+    };
+    expect(await outcomeOf(slow)).toMatchObject({
+      passed: false,
+      onlyRanOutOfTime: true,
+    });
+    // The words of a time limit in another failure.
+    expect(
+      await outcomeOf(
+        'test("says so", () => { throw new TypeError("this test timed out after 50ms."); });',
+      ),
+    ).toMatchObject({ passed: false, onlyRanOutOfTime: false });
+    // Two failures under one name.
+    expect(
+      await outcomeOf(slow, 'test("waits", () => { expect(1).toBe(2); });'),
+    ).toMatchObject({
+      passed: false,
+      onlyRanOutOfTime: false,
+      failedTests: ["waits"],
+    });
+  });
+});
+
+const git = (root: string, ...args: readonly string[]) => {
+  const child = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd: root, stdout: "pipe", stderr: "pipe" },
+  );
+  expect(child.stderr.toString()).toBe("");
+  expect(child.exitCode).toBe(0);
+};
+
+test("a file a helper brought in fails only when the helper of the merge base lets it pass", async () => {
+  await withFixture(async (root) => {
+    const helper = "scripts/testing/limit.ts";
+    const uses = (assertion: string) =>
+      `import { expect, test } from "bun:test";\nimport { limit } from "./testing/limit";\ntest("holds", () => { ${assertion} });\n`;
+    git(root, "init", "--quiet", "--initial-branch=main");
+    write(root, helper, "export const limit = 1;\n");
+    write(root, "scripts/broken.test.ts", uses("expect(limit).toBe(1);"));
+    write(root, "scripts/flaky.test.ts", uses("expect(limit).toBe(9);"));
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "--message=base");
+    git(root, "switch", "--quiet", "--create=change");
+    write(root, helper, "export const limit = 2;\n");
+    git(root, "commit", "--quiet", "--all", "--message=change");
+
+    const targets = ["scripts/broken.test.ts", "scripts/flaky.test.ts"].map(
+      (file) => ({ ...targetFor(root, file), reachedBy: helper }),
+    );
+    const gate = {
+      targets,
+      skipped: [],
+      reportFailureOutput: () => undefined,
+      withBaseHelpers: baseHelpers({
+        repository: root,
+        base: "main",
+        helpers: [helper],
+      }),
+    };
+    const report = await executeGate(gate);
+    const [broken, flaky] = report.results;
+    expect(broken?.failures).toBe(REPEATS);
+    expect(flaky?.failures).toBe(0);
+    expect(flaky?.notBrought).toHaveLength(REPEATS);
+    // Still counted for the history of unreliable tests.
+    expect(flaky?.failedTests).toEqual({ holds: REPEATS });
+    expect(renderReport(report)).toContain(
+      "`scripts/flaky.test.ts` › holds failed in",
+    );
+    // The change is back in place.
+    expect(await Bun.file(path.join(root, helper)).text()).toBe(
+      "export const limit = 2;\n",
+    );
+    // A test the change touches has no such excuse.
+    const touched = await executeGate({
+      ...gate,
+      targets: [targetFor(root, "scripts/flaky.test.ts")],
+    });
+    expect(reportExitCode(touched, true)).toBe(1);
+  });
 });
 
 test("the seeds of a run follow from its commit", () => {
