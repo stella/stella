@@ -1,0 +1,4 @@
+{
+  "add-column": "One nullable text column without a default on chat_turns: catalog-only, no row is rewritten, under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "One CHECK constraint on chat_turns, added NOT VALID, so no row is scanned; catalog-only under 1s lock_timeout and 5s statement_timeout."
+}

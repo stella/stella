@@ -965,7 +965,6 @@ describe.skipIf(!runPostgresTests)(
       const turnId = createSafeId<"chatTurn">();
       await rootDb.insert(chatMessages).values({
         id: messageId,
-        organizationId: member.organizationId,
         userId: member.userId,
         threadId,
         role: "user",
