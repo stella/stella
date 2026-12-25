@@ -30,6 +30,8 @@ const NON_REPLAY_REASONS = {
     "The operation owns external effects or durable worker handoff outside a response receipt.",
   credential:
     "The operation handles credentials or expiring authorization state that is not retained in receipts.",
+  "unstored-answer":
+    "The operation stores nothing and returns what a model wrote; a repeat asks the model again.",
   lifecycle:
     "The operation owns a multi-step lifecycle whose result is not represented by its create response.",
 } as const;
@@ -1338,7 +1340,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   },
   "POST /v1/skills/generate-draft": {
     type: "non-replay",
-    reason: "external-effect",
+    reason: "unstored-answer",
   },
   "POST /v1/skills/import-url": {
     type: "non-replay",
@@ -1349,10 +1351,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "external-effect",
   },
   "POST /v1/skills/save-draft": { type: "replay" },
-  "POST /v1/skills/upload": {
-    type: "non-replay",
-    reason: "external-effect",
-  },
+  "POST /v1/skills/upload": { type: "replay" },
   "POST /v1/style-sets/:styleSetId": {
     type: "non-replay",
     reason: "lifecycle",

@@ -10,7 +10,10 @@ import {
   agentSkillRevisions,
   agentSkills,
   auditLogs,
+  workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import createComment from "@/api/handlers/skills/comments/create";
 import createSkill from "@/api/handlers/skills/create";
 import deleteSkill from "@/api/handlers/skills/delete";
@@ -19,15 +22,21 @@ import createFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import createProposal from "@/api/handlers/skills/proposals/create";
 import createFromComments from "@/api/handlers/skills/proposals/from-comments/create";
 import suggestImprovements from "@/api/handlers/skills/proposals/suggest-improvements/create";
+import uploadSkill from "@/api/handlers/skills/upload";
 import { unwrapStatus } from "@/api/http/status";
 import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import * as model from "@/api/lib/tanstack-ai-generate";
+import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { withSkillEditWorkflow } from "@/api/tests/helpers/skill-edit-workflow";
 import { verifyStoredResponse } from "@/api/tests/helpers/write-workflow";
+import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
@@ -80,9 +89,9 @@ const recordedCreates = async (
     return rows.map(({ id }) => id);
   });
 
-const keyed = (key: string) => ({
-  route: "/v1/skills",
-  request: new Request("https://example.test/v1/skills", {
+const keyed = (key: string, path = "") => ({
+  route: `/v1/skills${path}`,
+  request: new Request(`https://example.test/v1/skills${path}`, {
     method: "POST",
     headers: { "Idempotency-Key": key },
   }),
@@ -164,7 +173,7 @@ const sendNote = async (
   await createComment.handler(
     createTestHandlerContext<Parameters<typeof createComment.handler>[0]>({
       ...context,
-      ...keyed(key),
+      ...keyed(key, "/:skillId/comments"),
       body: { revisionId, rangeStart: 0, rangeEnd: 4, body: "Which ones?" },
     }),
   );
@@ -231,9 +240,38 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
               Parameters<typeof createFromBlueprint.handler>[0]
             >({
               ...fixture.context,
-              ...keyed(key),
+              ...keyed(key, "/from-blueprint"),
               body: { scope: "private", blueprintId: BLUEPRINTS[0].id },
             }),
+          ),
+        stored: storedSkills,
+        resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+      });
+    });
+  });
+
+  test("an uploaded skill, whose repeat adds no copy beside it", async () => {
+    await withPublishedSkill(async (fixture) => {
+      await expectOneRowPerKey({
+        fixture,
+        send: async (key) =>
+          await uploadSkill.handler(
+            createTestHandlerContext<Parameters<typeof uploadSkill.handler>[0]>(
+              {
+                ...fixture.context,
+                ...keyed(key, "/upload"),
+                body: {
+                  scope: "private",
+                  file: new File(
+                    [
+                      "---\nname: filing-review\ndescription: Review a filing.\n---\n\nCheck the deadline.\n",
+                    ],
+                    "SKILL.md",
+                    { type: "text/markdown" },
+                  ),
+                },
+              },
+            ),
           ),
         stored: storedSkills,
         resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
@@ -249,7 +287,7 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
           await saveDraft.handler(
             createTestHandlerContext<Parameters<typeof saveDraft.handler>[0]>({
               ...fixture.context,
-              ...keyed(key),
+              ...keyed(key, "/save-draft"),
               body: {
                 markdown:
                   "---\nname: notice-review\ndescription: Check a notice.\n---\n\nCheck the delivery address.\n",
@@ -266,6 +304,123 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
         resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
       });
     });
+  });
+
+  test("a draft back for review stores nothing, so its repeat is checked again", async () => {
+    await withPublishedSkill(async (fixture) => {
+      const before = await storedSkills(fixture);
+      const review = async (approvedNames: string[]) =>
+        unwrapStatus(
+          await saveDraft.handler(
+            createTestHandlerContext<Parameters<typeof saveDraft.handler>[0]>({
+              ...fixture.context,
+              ...keyed("reviewed-draft", "/save-draft"),
+              body: {
+                markdown:
+                  "---\nname: notice-review\ndescription: Check a notice.\n---\n\nSend the notice to Example Holding s.r.o. first.\n",
+                resources: [],
+                approvedNames,
+              },
+            }),
+          ),
+        ).value;
+      const first = await review([]);
+      expect(first).toMatchObject({ type: "review" });
+      // A stored answer would come back as a Response.
+      expect(await review([])).toEqual(first);
+      expect(await storedSkills(fixture)).toEqual(before);
+    });
+  });
+
+  test("a skill for a matter, whose repeat ends with access to the matter", async () => {
+    await withGatedTestClients(
+      process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+      async ({ openClient }) => {
+        const { db } = openClient();
+        const seed = await seedSkillExportScaling(db, 1);
+        try {
+          const { organizationId, userId } = seed;
+          const workspaceId = createSafeId<"workspace">();
+          await db.insert(workspaces).values({
+            id: workspaceId,
+            organizationId,
+            name: "Notice matter",
+            reference: `NM-${workspaceId.slice(-6)}`,
+            status: "active",
+          });
+          await db.insert(workspaceMembers).values({
+            id: createSafeId<"workspaceMember">(),
+            workspaceId,
+            userId,
+          });
+          const rlsDb = markRlsDatabase(db);
+          const contextFor = (matters: SafeId<"workspace">[]) => ({
+            audit: seed.recordAuditEvent,
+            memberRole: sessionMemberRole("member"),
+            safeDb: createSafeDb(rlsDb, matters, organizationId, userId),
+            scopedDb: createScopedDb(rlsDb, matters, organizationId, userId),
+            session: { activeOrganizationId: organizationId },
+            user: { id: userId },
+          });
+          const creates = [
+            {
+              key: "authored",
+              send: async (matters: SafeId<"workspace">[]) =>
+                await createSkill.handler(
+                  createTestHandlerContext<
+                    Parameters<typeof createSkill.handler>[0]
+                  >({
+                    ...contextFor(matters),
+                    ...keyed("authored"),
+                    body: {
+                      scope: "team",
+                      name: "Notice review",
+                      description: "Check a notice before it is served.",
+                      body: "Check the delivery address.",
+                      boundWorkspaceId: workspaceId,
+                    },
+                  }),
+                ),
+            },
+            {
+              key: "from-blueprint",
+              send: async (matters: SafeId<"workspace">[]) =>
+                await createFromBlueprint.handler(
+                  createTestHandlerContext<
+                    Parameters<typeof createFromBlueprint.handler>[0]
+                  >({
+                    ...contextFor(matters),
+                    ...keyed("from-blueprint", "/from-blueprint"),
+                    body: {
+                      scope: "team",
+                      blueprintId: BLUEPRINTS[0].id,
+                      boundWorkspaceId: workspaceId,
+                    },
+                  }),
+                ),
+            },
+          ];
+          for (const { key, send } of creates) {
+            const { code = 200, value } = unwrapStatus(
+              await send([workspaceId]),
+            );
+            expect({ key, code, value }).toMatchObject({ code: 200 });
+            await verifyStoredResponse(await send([workspaceId]), { value });
+          }
+          await db
+            .delete(workspaceMembers)
+            .where(eq(workspaceMembers.workspaceId, workspaceId));
+          for (const { key, send } of creates) {
+            expect({ key, ...unwrapStatus(await send([])) }).toMatchObject({
+              key,
+              code: 404,
+            });
+          }
+        } finally {
+          await seed.cleanup();
+        }
+      },
+    );
   });
 
   test("a note, whose repeat ends with the skill it was written on", async () => {
@@ -299,7 +454,11 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
           await createProposal.handler(
             createTestHandlerContext<
               Parameters<typeof createProposal.handler>[0]
-            >({ ...fixture.context, ...keyed(key), body: {} }),
+            >({
+              ...fixture.context,
+              ...keyed(key, "/:skillId/proposals"),
+              body: {},
+            }),
           ),
         stored: storedProposals,
         resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
@@ -320,7 +479,7 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
               Parameters<typeof createFromComments.handler>[0]
             >({
               ...askingContext(fixture, "skills.propose-from-comments"),
-              ...keyed(key),
+              ...keyed(key, "/:skillId/proposals/from-comments"),
               body: {},
             }),
           ),
@@ -343,7 +502,7 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
               Parameters<typeof suggestImprovements.handler>[0]
             >({
               ...askingContext(fixture, "skills.suggest-improvements"),
-              ...keyed(key),
+              ...keyed(key, "/:skillId/proposals/suggest-improvements"),
               body: {},
             }),
           ),

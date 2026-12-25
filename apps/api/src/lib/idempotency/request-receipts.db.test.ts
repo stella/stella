@@ -254,6 +254,26 @@ test("a handler that commits its own receipt answers repeats while it runs and a
   await request("refused", async () => undefined, "refused");
   expect(await receipt("refused")).toEqual([]);
 
+  // So does a success that stored nothing.
+  const review = async () =>
+    await runWithRequestReceipt({
+      scopedDb,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      key: "skipped",
+      route: "/long-copy",
+      fingerprint: "a".repeat(64),
+      commit: "handler",
+      responseStatus: () => 200,
+      run: async (_db, owned) => {
+        owned?.skip();
+        return { copyId: null };
+      },
+    });
+  expect((await review()).unwrap()).toEqual({ copyId: null });
+  expect(await receipt("skipped")).toEqual([]);
+  expect((await review()).unwrap()).toEqual({ copyId: null });
+
   // A claim that is gone at the end takes the write with it.
   const lost = await request("lost", async () => {
     await scopedDb(

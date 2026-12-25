@@ -14,6 +14,7 @@ import {
   authorizeSkillBinding,
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
+import { authorizeCreatedSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import { skillRequirableToolNames } from "@/api/lib/agent-skills/required-tools-validation";
 import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -160,7 +161,10 @@ const fromBlueprint = createSafeRootHandler(
 
     return Result.ok(installed);
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplay,
+    authorizeReplay: authorizeCreatedSkillReplay,
+  },
 );
 
 export default fromBlueprint;
