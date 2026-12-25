@@ -69,16 +69,16 @@ const LIST = {
   updatedAt: SAVED_AT,
 };
 
-const itemAt = (index: number) => ({
-  id: index === 0 ? ITEM_ID : `${ITEM_ID.slice(0, -4)}${1000 + index}`,
-  name: `Step ${index + 1}`,
+const ITEM = {
+  id: ITEM_ID,
+  name: "Signing",
   itemType: "fact",
   status: "open",
   priority: "none",
   description: null,
   dueDate: null,
   sectionId: null,
-  position: index,
+  position: 0,
   customFields: [
     {
       propertyId: PROPERTY_ID,
@@ -88,7 +88,7 @@ const itemAt = (index: number) => ({
   factDetails: null,
   firstSource: null,
   verified: null,
-});
+};
 
 let columnName = "Counterparty";
 let itemCount = 7;
@@ -119,10 +119,8 @@ globalThis.fetch = Object.assign(
       });
     }
     if (pathname.endsWith(`/${LIST_ID}/items`)) {
-      return Response.json({
-        items: Array.from({ length: itemCount }, (_, index) => itemAt(index)),
-        nextCursor: null,
-      });
+      // One page of several, so the heading can only count what the list says.
+      return Response.json({ items: [ITEM], nextCursor: "next-page" });
     }
     if (pathname.endsWith(`/${LIST_ID}/generations`)) {
       return Response.json({ items: [], nextCursor: null });
@@ -269,12 +267,12 @@ const mountLists = async () => {
 test("a list's column shows its new name after a colleague renames it", async () => {
   const { changedElsewhere } = await mountLists();
   await waitFor(() =>
-    expect(screen.queryAllByText("Counterparty").length).toBe(itemCount),
+    expect(screen.queryAllByText("Counterparty").length).toBe(1),
   );
   columnName = "Other party";
   await changedElsewhere(RESOURCE_TYPE.PROPERTY);
   await waitFor(() =>
-    expect(screen.queryAllByText("Other party").length).toBe(itemCount),
+    expect(screen.queryAllByText("Other party").length).toBe(1),
   );
   expect(screen.queryAllByText("Counterparty").length).toBe(0);
   expect(detailReads).toBe(2);
