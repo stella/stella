@@ -21,9 +21,12 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
 import {
+  SUGGEST_TIMEOUT_MS,
   suggestTemplateFieldsOrEmpty,
   type TemplateFieldsCompletionDeps,
 } from "@/api/lib/templates/suggest-template-fields";
@@ -48,6 +51,7 @@ const config = {
   // read; this also keeps a read-only role from spending org AI here.
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(SUGGEST_TIMEOUT_MS),
   realtime: noResourceSetUpdates(
     "The prepared document goes back to the caller and nothing is stored until it is uploaded.",
   ),
@@ -89,10 +93,15 @@ export const createPrepareTemplate = (
       modelAdmission,
       session,
       body,
+      request,
       safeDb,
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: SUGGEST_TIMEOUT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -127,6 +136,7 @@ export const createPrepareTemplate = (
       });
 
       const scanned = yield* Result.await(scanTemplateUpload(file));
+      yield* budget.remaining();
       // Where the field suggestions were written, when the model answered.
       const suggested: { ranOn: AIRanOn | null } = { ranOn: null };
 
@@ -140,8 +150,15 @@ export const createPrepareTemplate = (
               // empty-suggestions fallback — instead of failing the whole
               // prepare request — capturing it first so it isn't silent.
               suggest: async (documentText) => {
+                // What reading the document left. Without any, no model is
+                // asked, and the document comes back without suggestions.
+                const deadlineMs = budget.remaining().unwrapOr(0);
+                if (deadlineMs === 0) {
+                  return [];
+                }
                 const outcome = await suggestTemplateFieldsOrEmpty({
                   completion: completionDeps(safeDb),
+                  deadlineMs,
                   admission: configuredModelAdmission({ modelAdmission }),
                   documentText,
                   orgAIConfig,

@@ -1108,6 +1108,7 @@
       "addingMember": "Ajout du membre…",
       "alreadyOnMatter": "Déjà dans ce dossier",
       "noMembersFound": "Aucun membre trouvé",
+      "noOneLeftToAdd": "Il n’y a personne d’autre à ajouter dans votre organisation.",
       "removeMemberConfirm": "Retirer ce membre du dossier ?",
       "selectMemberToAdd": "Sélectionnez un membre à ajouter."
     },

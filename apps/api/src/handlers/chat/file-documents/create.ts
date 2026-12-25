@@ -18,7 +18,8 @@ const config = {
   contract: "patch",
   contentDelivery: {
     type: "none",
-    reason: "Copies a chat's file into a matter; it answers with ids.",
+    reason:
+      "Copies a chat's file into a matter; it answers with ids and the matter's name.",
   },
   permissions: { chat: ["create"], entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -110,7 +111,12 @@ const saveChatFileDocument = createSafeRootHandler(
         RESOURCE_TYPE.WORKSPACE,
       );
     }
-    return Result.ok({ entityId: saved.entityId, workspaceId });
+    return Result.ok({
+      fileId,
+      entityId: saved.entityId,
+      workspaceId,
+      workspaceName: saved.workspaceName,
+    });
   },
 );
 

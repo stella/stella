@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import type { OrganizationRoleName } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -21,7 +22,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
-const { cleanup, fireEvent, render, waitFor } =
+const { cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider } = await import("@stll/ui/toast");
@@ -43,6 +44,9 @@ const MATTER_ID = "019a0000-0000-7000-8000-000000000002";
 const FILE_ID = "019a0000-0000-7000-8000-000000000003";
 const ENTITY_ID = "019a0000-0000-7000-8000-000000000004";
 const MATTER_NAME = "Harbour lease";
+const OTHER_MATTER_ID = "019a0000-0000-7000-8000-000000000005";
+const OTHER_MATTER_NAME = "Quay repairs";
+const FOLDER_ID = "019a0000-0000-7000-8000-000000000006";
 /** The buttons of the card's one file, each named after it. */
 const SAVE = "Save: lease.pdf";
 const SELECT_A_MATTER = "Select a matter: lease.pdf";
@@ -71,6 +75,21 @@ const LEASE: ChatAttachmentPart = {
   metadata: { filename: "lease.pdf", sizeBytes: 2048 },
 };
 
+const saveBodySchema = v.object({
+  workspaceId: v.string(),
+  parentId: v.nullable(v.string()),
+});
+
+const matterName = (workspaceId: string) =>
+  workspaceId === MATTER_ID ? MATTER_NAME : OTHER_MATTER_NAME;
+
+const savedIn = (workspaceId: string) => ({
+  fileId: FILE_ID,
+  entityId: ENTITY_ID,
+  workspaceId,
+  workspaceName: matterName(workspaceId),
+});
+
 /** The server's side of the card: what is stored outlives a remount. */
 const createServer = () => {
   const state = {
@@ -78,7 +97,10 @@ const createServer = () => {
     listReads: 0,
     saveBodies: [] as unknown[],
     saveRefusal: null as string | null,
-    saved: false,
+    /** The matters the file was saved to, the last save first. */
+    savedTo: [] as string[],
+    folderNames: [] as unknown[],
+    releaseFolder: null as (() => void) | null,
     release: null as (() => void) | null,
   };
   const respond = async (request: Request): Promise<Response> => {
@@ -88,16 +110,7 @@ const createServer = () => {
       return state.listStatus === 200
         ? Response.json({
             type: "complete",
-            documents: state.saved
-              ? [
-                  {
-                    fileId: FILE_ID,
-                    entityId: ENTITY_ID,
-                    workspaceId: MATTER_ID,
-                    workspaceName: MATTER_NAME,
-                  },
-                ]
-              : [],
+            documents: state.savedTo.map(savedIn),
           })
         : Response.json({ message: "Unavailable" }, { status: 500 });
     }
@@ -105,7 +118,8 @@ const createServer = () => {
       expect(pathname).toBe(
         `/v1/chat/threads/${THREAD_ID}/files/${FILE_ID}/document`,
       );
-      state.saveBodies.push(await request.json());
+      const body = v.parse(saveBodySchema, await request.json());
+      state.saveBodies.push(body);
       if (state.saveRefusal !== null) {
         return Response.json(
           { code: "file_security_rejected", message: state.saveRefusal },
@@ -115,14 +129,30 @@ const createServer = () => {
       await new Promise<void>((resolve) => {
         state.release = resolve;
       });
-      state.saved = true;
-      return Response.json({ entityId: ENTITY_ID, workspaceId: MATTER_ID });
+      state.savedTo = [
+        body.workspaceId,
+        ...state.savedTo.filter((id) => id !== body.workspaceId),
+      ];
+      return Response.json(savedIn(body.workspaceId));
+    }
+    if (pathname.endsWith("/folders")) {
+      return Response.json({ items: [], nextCursor: null });
+    }
+    if (request.method === "PUT" && pathname.startsWith("/v1/entities/")) {
+      state.folderNames.push(await request.json());
+      await new Promise<void>((resolve) => {
+        state.releaseFolder = resolve;
+      });
+      return Response.json({ entityId: FOLDER_ID });
     }
     if (request.method === "GET" && pathname === "/v1/workspaces") {
       return Response.json({
-        workspaces: [
-          { id: MATTER_ID, name: MATTER_NAME, client: null, color: null },
-        ],
+        workspaces: [MATTER_ID, OTHER_MATTER_ID].map((id) => ({
+          id,
+          name: matterName(id),
+          client: null,
+          color: null,
+        })),
       });
     }
     return Response.json([]);
@@ -258,6 +288,104 @@ describe("saving a chat's file from its card", () => {
     });
     expect(server.saveBodies).toEqual([
       { workspaceId: MATTER_ID, parentId: null },
+    ]);
+  });
+
+  test("a save to another matter names that matter, also after a reload", async () => {
+    const server = createServer();
+    server.savedTo = [MATTER_ID];
+    const view = await mountCard({ chat: MATTER_CHAT });
+    await view.findByText(new RegExp(` · ${MATTER_NAME}$`, "u"));
+
+    fireEvent.click(view.getByRole("button", { name: SELECT_A_MATTER }));
+    fireEvent.click(
+      await view.findByRole("menuitem", {
+        name: messages.common.selectAMatter,
+      }),
+    );
+    const dialog = within(await view.findByRole("dialog"));
+    fireEvent.click(await dialog.findByText(OTHER_MATTER_NAME));
+    fireEvent.click(dialog.getByRole("button", { name: messages.common.save }));
+    await waitFor(() => {
+      expect(server.release).not.toBeNull();
+    });
+    server.release?.();
+
+    const named = new RegExp(` · ${OTHER_MATTER_NAME}$`, "u");
+    await view.findByText(named);
+    view.unmount();
+    const reloaded = await mountCard({ chat: MATTER_CHAT });
+    await reloaded.findByText(named);
+  });
+
+  test("a save shows its document also when the list cannot be read", async () => {
+    const server = createServer();
+    server.listStatus = 500;
+    const view = await mountCard({ chat: MATTER_CHAT });
+    await waitFor(() => {
+      expect(server.listReads).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(view.getByRole("button", { name: SAVE }));
+    await waitFor(() => {
+      expect(server.release).not.toBeNull();
+    });
+    const readsBefore = server.listReads;
+    server.release?.();
+
+    await view.findByText(messages.common.saved);
+    // The read after the save failed too.
+    expect(server.listReads).toBeGreaterThan(readsBefore);
+    expect(view.getByRole("button", { name: OPEN_DOCUMENT })).toBeTruthy();
+    expect(view.getByText(new RegExp(` · ${MATTER_NAME}$`, "u"))).toBeTruthy();
+  });
+
+  test("the picker stays open while it makes a folder and saves", async () => {
+    const server = createServer();
+    const view = await mountCard({ chat: CHAT_WITHOUT_MATTER });
+    fireEvent.click(await view.findByRole("button", { name: SELECT_A_MATTER }));
+    const popup = await view.findByRole("dialog");
+    const dialog = within(popup);
+    fireEvent.click(await dialog.findByText(MATTER_NAME));
+    fireEvent.click(await dialog.findByText(messages.workspaces.newFolder));
+    const name = dialog.getByRole("textbox", {
+      name: messages.workspaces.newFolder,
+    });
+    fireEvent.change(name, { target: { value: "Drafts" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    fireEvent.click(dialog.getByRole("button", { name: messages.common.save }));
+
+    const tryToLeave = () => {
+      for (const button of dialog.getAllByRole("button")) {
+        if (
+          button.textContent === messages.common.cancel ||
+          button.getAttribute("aria-label") === messages.common.close
+        ) {
+          fireEvent.click(button);
+        }
+      }
+      // The second Escape is the one that discards unsaved picks.
+      fireEvent.keyDown(popup, { key: "Escape" });
+      fireEvent.keyDown(popup, { key: "Escape" });
+      expect(view.getByRole("dialog")).toBe(popup);
+    };
+    await waitFor(() => {
+      expect(server.releaseFolder).not.toBeNull();
+    });
+    tryToLeave();
+    server.releaseFolder?.();
+    await waitFor(() => {
+      expect(server.release).not.toBeNull();
+    });
+    tryToLeave();
+    server.release?.();
+
+    await waitFor(() => {
+      expect(popup.isConnected).toBe(false);
+    });
+    expect(server.folderNames).toHaveLength(1);
+    expect(server.saveBodies).toEqual([
+      { workspaceId: MATTER_ID, parentId: FOLDER_ID },
     ]);
   });
 

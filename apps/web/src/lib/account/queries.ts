@@ -73,11 +73,22 @@ export const accountSsoSignInOptions = (userId: string) =>
     { resources: [RESOURCE_TYPE.USER], scope: { type: "user", userId } },
   );
 
+/** The open tasks of an account about to be deleted, and who may take them. */
 export const pendingDeletionTasksOptions = (userId: string) =>
-  queryOptions({
-    queryKey: ["me", "delete", "pending-tasks", userId] as const,
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.me.delete["pending-tasks"].get({ fetch: { signal } }),
-      ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["me", "delete", "pending-tasks", userId] as const,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.me.delete["pending-tasks"].get({ fetch: { signal } }),
+        ),
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+      ],
+      scope: { type: "user", userId },
+    },
+  );

@@ -28,7 +28,10 @@ export type SaveToMatterDestination = {
   parentId: string | null;
 };
 
-/** Picks the matter (or a new one) a file is saved to. */
+/**
+ * Picks the matter (or a new one) a file is saved to. It stays open while it
+ * works, so what it picked for one file never reaches the next one.
+ */
 export const SaveToMatterDialog = ({
   excludeWorkspaceId,
   finalFocus,
@@ -96,6 +99,7 @@ export const SaveToMatterDialog = ({
         <DialogFormState
           dirty={matterTarget !== null}
           onDiscard={() => setMatterTarget(null)}
+          submitting={busy}
         />
         <DialogHeader>
           <DialogTitle>{t("common.selectAMatter")}</DialogTitle>
@@ -108,7 +112,12 @@ export const SaveToMatterDialog = ({
           />
         </DialogPanel>
         <DialogFooter>
-          <Button onClick={close} variant="ghost">
+          <Button
+            disabled={busy}
+            disabledReason={busy ? t("common.saving") : undefined}
+            onClick={close}
+            variant="ghost"
+          >
             {t("common.cancel")}
           </Button>
           <Button

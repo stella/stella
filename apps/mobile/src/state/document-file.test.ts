@@ -1329,8 +1329,9 @@ describe("reading a document's file", () => {
       workspaceId,
       workspaceName: "Harbour lease",
     });
-    const documents = [inMatter("matter-1"), inMatter("matter-2")];
-    const file = { fileId: "file-1", matterId: "matter-2" };
+    // The server lists the last save first.
+    const documents = [inMatter("matter-2"), inMatter("matter-1")];
+    const file = { fileId: "file-1" };
 
     for (const canSave of [true, false]) {
       expect(deliveredFileAction({ ...file, canSave, documents })).toEqual({

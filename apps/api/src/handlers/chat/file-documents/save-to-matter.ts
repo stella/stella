@@ -11,12 +11,15 @@
  * A file is saved to a matter once. The link to its document is written with
  * the document, so a second click, a retry after a lost answer and two saves
  * at once all end with the first document. A matter that already holds the
- * same bytes keeps its document, and the file is linked to that one.
+ * same bytes keeps its document, and the file is linked to that one. Neither
+ * needs room for another document. Every save moves its link to the front of
+ * the chat's list, so the chat names the matter the file was last saved to.
  */
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { classifyFailure } from "@stll/errors";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeDbError } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
@@ -25,6 +28,7 @@ import {
   chatThreads,
   entities,
   userFiles,
+  workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -33,6 +37,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import {
   authorizeDocumentWriteAccess,
+  documentWriteRefusal,
   documentWriteRefusalHandlerError,
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
@@ -48,6 +53,7 @@ import {
   detectFileEncryption,
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
+import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -55,6 +61,7 @@ import { isPgError } from "@/api/lib/pg-error";
 import { readS3BytesBounded } from "@/api/lib/s3";
 import { storageFailureReason } from "@/api/lib/s3-presign";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const FILE_READ_TIMEOUT_MS = 30_000;
@@ -64,6 +71,8 @@ const PG_FOREIGN_KEY_VIOLATION = "23503";
 type SavedChatFile = {
   entityId: SafeId<"entity">;
   name: string;
+  /** The matter's name, for the chat to show at once. */
+  workspaceName: string;
   /** Whether this call made the document or found it already there. */
   outcome: "created" | "already-saved";
 };
@@ -127,6 +136,26 @@ const readSavedDocumentOnTx = async (
       .limit(1)
   ).at(0) ?? null;
 
+/** Counts as a save there now, when the file already was: see `savedAt`. */
+const saveAgainOnTx = async (tx: Transaction, link: LinkKey) => {
+  const saved = await readSavedDocumentOnTx(tx, link);
+  if (saved === null) {
+    return null;
+  }
+  // audit: skip — when a chat's file was last saved; neither the file nor the
+  // document changes.
+  await tx
+    .update(chatFileDocuments)
+    .set({ savedAt: sql`now()` })
+    .where(
+      and(
+        eq(chatFileDocuments.userFileId, link.userFileId),
+        eq(chatFileDocuments.workspaceId, link.workspaceId),
+      ),
+    );
+  return saved;
+};
+
 type LinkExistingDocumentOptions = {
   link: LinkKey & { entityId: SafeId<"entity"> };
   safeDb: SafeDb;
@@ -145,7 +174,7 @@ const linkExistingDocument = async ({
     // audit: skip — where a chat's file was saved; neither the file nor the
     // document changes.
     await tx.insert(chatFileDocuments).values(link).onConflictDoNothing();
-    return await readSavedDocumentOnTx(tx, link);
+    return await saveAgainOnTx(tx, link);
   });
   return Result.isError(linked) &&
     isPgError(linked.error, PG_FOREIGN_KEY_VIOLATION)
@@ -160,19 +189,18 @@ const fileNotFound = () =>
     message: "User file not found",
   });
 
-/** One file of a chat the member can read, with its stored bytes. */
-export const readChatFile = async ({
+/** One file of a chat the member can read, and where its bytes are stored. */
+const findChatFile = async ({
   file: { id, safeDb, threadId },
   member: { organizationId, userId },
-  signal,
-}: Pick<SaveChatFileToMatterOptions, "file" | "signal"> & {
+}: Pick<SaveChatFileToMatterOptions, "file"> & {
   member: Pick<
     SaveChatFileToMatterOptions["member"],
     "organizationId" | "userId"
   >;
 }): Promise<
   Result<
-    { bytes: Uint8Array; fileName: string; mimeType: string },
+    { fileName: string; key: string; mimeType: string },
     HandlerError | SafeDbError
   >
 > =>
@@ -211,40 +239,58 @@ export const readChatFile = async ({
     if (key === null) {
       return Result.err(fileNotFound());
     }
-    const bytes = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await withTimeout(
-            async (readSignal) =>
-              await readS3BytesBounded({
-                key,
-                maxBytes: FILE_SIZE_LIMIT_BYTES.document,
-                signal: readSignal,
-              }),
-            {
-              label: "Chat file storage read",
-              timeoutMs: FILE_READ_TIMEOUT_MS,
-              signal,
-            },
-          ),
-        catch: (cause) =>
-          classifyFailure(
-            new HandlerError({
-              status: 503,
-              code: "internal_error",
-              message: "The file could not be read from storage",
-              retryable: true,
-              cause,
-            }),
-            storageFailureReason(cause),
-          ),
-      }),
-    );
     return Result.ok({
-      bytes,
       fileName: row.fileName,
+      key,
       mimeType: row.mimeType,
     });
+  });
+
+const readStoredBytes = async (key: string, signal: AbortSignal) =>
+  await Result.tryPromise({
+    try: async () =>
+      await withTimeout(
+        async (readSignal) =>
+          await readS3BytesBounded({
+            key,
+            maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+            signal: readSignal,
+          }),
+        {
+          label: "Chat file storage read",
+          timeoutMs: FILE_READ_TIMEOUT_MS,
+          signal,
+        },
+      ),
+    catch: (cause) =>
+      classifyFailure(
+        new HandlerError({
+          status: 503,
+          code: "internal_error",
+          message: "The file could not be read from storage",
+          retryable: true,
+          cause,
+        }),
+        storageFailureReason(cause),
+      ),
+  });
+
+type ReadChatFileOptions = Parameters<typeof findChatFile>[0] & {
+  signal: AbortSignal;
+};
+
+/** One file of a chat the member can read, with its stored bytes. */
+export const readChatFile = async ({
+  file,
+  member,
+  signal,
+}: ReadChatFileOptions) =>
+  await Result.gen(async function* () {
+    const { fileName, key, mimeType } = yield* Result.await(
+      findChatFile({ file, member }),
+    );
+    const bytes = yield* Result.await(readStoredBytes(key, signal));
+    return Result.ok({ bytes, fileName, mimeType });
   });
 
 /** Saves one file of a chat to a matter: see the module's comment. */
@@ -268,21 +314,66 @@ export const saveChatFileToMatter = async ({
       return Result.err(documentWriteRefusalHandlerError(access.error));
     }
     const link: LinkKey = { userFileId: file.id, workspaceId };
-    const readSaved = async () =>
-      await destination.safeDb(
-        async (tx) => await readSavedDocumentOnTx(tx, link),
-      );
 
-    // The file is read first: whoever cannot read it learns nothing of where
-    // it was saved.
-    const { bytes, fileName, mimeType } = yield* Result.await(
-      readChatFile({ file, member, signal }),
+    // The file is looked up first: whoever cannot read it learns nothing of
+    // where it was saved. Its bytes are read only for a file not yet there.
+    const { fileName, key, mimeType } = yield* Result.await(
+      findChatFile({ file, member }),
     );
-    const saved = yield* Result.await(readSaved());
-    if (saved !== null) {
-      return Result.ok({ ...saved, outcome: "already-saved" as const });
+    const matter = yield* Result.await(
+      destination.safeDb(async (tx) => ({
+        name: (
+          await tx
+            .select({ name: workspaces.name })
+            .from(workspaces)
+            .where(eq(workspaces.id, workspaceId))
+            .limit(1)
+        ).at(0)?.name,
+        saved: await saveAgainOnTx(tx, link),
+      })),
+    );
+    const workspaceName = matter.name;
+    if (workspaceName === undefined) {
+      return Result.err(
+        documentWriteRefusalHandlerError(
+          documentWriteRefusal("workspace-not-found"),
+        ),
+      );
+    }
+    const alreadySaved = (document: {
+      entityId: SafeId<"entity">;
+      name: string;
+    }) =>
+      Result.ok({
+        ...document,
+        workspaceName,
+        outcome: "already-saved" as const,
+      });
+    /** Links the document that holds the same bytes, and answers with it. */
+    const saveAs = async (entityId: SafeId<"entity">) =>
+      (
+        await linkExistingDocument({
+          link: { ...link, entityId },
+          safeDb: destination.safeDb,
+        })
+      ).andThen((existing) =>
+        existing === null
+          ? Result.err(
+              new HandlerError({
+                status: 409,
+                code: "conflict",
+                message:
+                  "The matter's documents changed while the file was saved. Try again.",
+                retryable: true,
+              }),
+            )
+          : alreadySaved(existing),
+      );
+    if (matter.saved !== null) {
+      return alreadySaved(matter.saved);
     }
 
+    const bytes = yield* Result.await(readStoredBytes(key, signal));
     const { scanned, scanWarnings } = yield* Result.await(
       scanFilePartForSave({ bytes, fileName, mimeType }),
     );
@@ -301,6 +392,24 @@ export const saveChatFileToMatter = async ({
           message: "Failed to open PDF: file appears corrupted",
         }),
       );
+    }
+
+    // Before anything is reserved: a full matter still answers with the
+    // document it has. The creation checks again under the matter's lock, for
+    // a save of the same bytes that lands in between.
+    const stored = await storedDocumentBytes(scanned.bytes);
+    const [holder] = yield* Result.await(
+      destination.safeDb(
+        async (tx) =>
+          await findExactDuplicates({
+            tx,
+            workspaceId,
+            sha256Hexes: [sha256Hex(stored.bytes)],
+          }),
+      ),
+    );
+    if (holder !== undefined) {
+      return await saveAs(holder.entityId);
     }
 
     const written = await Result.tryPromise({
@@ -329,16 +438,17 @@ export const saveChatFileToMatter = async ({
     });
     if (Result.isError(written)) {
       // A lost commit answer, or another save of this file that won.
-      const winner = yield* Result.await(readSaved());
-      return winner === null
-        ? Result.err(written.error)
-        : Result.ok({ ...winner, outcome: "already-saved" as const });
+      const winner = yield* Result.await(
+        destination.safeDb(async (tx) => await saveAgainOnTx(tx, link)),
+      );
+      return winner === null ? Result.err(written.error) : alreadySaved(winner);
     }
     const created = written.value;
     if (Result.isOk(created)) {
       return Result.ok({
         entityId: created.value.entityId,
         name: created.value.fileName,
+        workspaceName,
         outcome: "created" as const,
       });
     }
@@ -347,22 +457,5 @@ export const saveChatFileToMatter = async ({
     }
     // The creating transaction read this document under the caller's own row
     // security, so it is one they can open.
-    const existing = yield* Result.await(
-      linkExistingDocument({
-        link: { ...link, entityId: created.error.entityId },
-        safeDb: destination.safeDb,
-      }),
-    );
-    if (existing !== null) {
-      return Result.ok({ ...existing, outcome: "already-saved" as const });
-    }
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "conflict",
-        message:
-          "The matter's documents changed while the file was saved. Try again.",
-        retryable: true,
-      }),
-    );
+    return await saveAs(created.error.entityId);
   });

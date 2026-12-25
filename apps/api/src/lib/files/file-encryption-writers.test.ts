@@ -22,6 +22,7 @@ import {
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
+import type { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-receipt";
 import type {
   createEntityFromBuffer,
   createEntityFromBufferOnce,
@@ -40,6 +41,7 @@ const WRITERS = new Set([
   "writeFileVersion",
   "createEntityFromBuffer",
   "createEntityFromBufferOnce",
+  "createEntityWithReceipt",
   "createEntityVersionFromBuffer",
 ]);
 
@@ -65,7 +67,7 @@ const EXPECTED_SITES: Record<string, string> = {
     "serverBuiltFileEncryption()",
   "src/handlers/entities/copy-utils.ts:fileContentWithMintedObject:0":
     "storedFileEncryption(field.content)",
-  "src/handlers/entities/create-blank-document-service.ts:createEntityFromBuffer:0":
+  "src/handlers/entities/create-blank-document-service.ts:createEntityWithReceipt:0":
     "serverBuiltFileEncryption()",
   "src/handlers/entities/finalize-desktop-edit-session.ts:fileContentWithMintedObject:0":
     "encryption",
@@ -89,7 +91,7 @@ const EXPECTED_SITES: Record<string, string> = {
     "serverBuiltFileEncryption()",
   "src/handlers/reports/report-export-queue.ts:createEntityFromBuffer:0":
     "serverBuiltFileEncryption()",
-  "src/handlers/templates/fills/create.ts:createEntityFromBuffer:0":
+  "src/handlers/templates/fills/create.ts:createEntityWithReceipt:0":
     "serverBuiltFileEncryption()",
   "src/handlers/uploads/entity-version.ts:writeFileVersion:0": "encryption",
   "src/lib/bilingual/run-queue.ts:createEntityVersionFromBuffer:0":
@@ -98,6 +100,8 @@ const EXPECTED_SITES: Record<string, string> = {
     "encryption",
   "src/lib/email/inbound/persistence.ts:createDocument:0": "encryption",
   "src/lib/entities/create-from-buffer.ts:fileContentWithMintedObject:0":
+    "encryption",
+  "src/lib/entities/create-entity-with-receipt.ts:createEntityFromBuffer:0":
     "encryption",
   "src/lib/entity-versions/create-entity-version-from-buffer.ts:writeFileVersion:0":
     "encryption",
@@ -130,6 +134,7 @@ const EXPECTED_SITES: Record<string, string> = {
  * other module whose site passes a name must import the detector itself.
  */
 const PASS_THROUGH_WRITERS = new Set([
+  "src/lib/entities/create-entity-with-receipt.ts",
   "src/lib/entities/create-from-buffer.ts",
   "src/lib/entity-versions/create-entity-version-from-buffer.ts",
   "src/lib/entity-versions/write-file-version.ts",
@@ -414,6 +419,9 @@ const writerInputsRequireEncryption: {
   createEntityFromBufferOnce: RequiresEncryption<
     InputOf<typeof createEntityFromBufferOnce>
   >;
+  createEntityWithReceipt: RequiresEncryption<
+    InputOf<typeof createEntityWithReceipt>
+  >;
   createEntityVersionFromBuffer: RequiresEncryption<
     InputOf<typeof createEntityVersionFromBuffer>
   >;
@@ -424,6 +432,7 @@ const writerInputsRequireEncryption: {
 } = {
   createEntityFromBuffer: true,
   createEntityFromBufferOnce: true,
+  createEntityWithReceipt: true,
   createEntityVersionFromBuffer: true,
   fileContentWithMintedObject: true,
   writeFileVersion: true,

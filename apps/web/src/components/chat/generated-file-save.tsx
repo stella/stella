@@ -16,6 +16,7 @@ import { SaveToMatterDialog } from "@/components/save-to-matter-dialog";
 import type { SaveToMatterDestination } from "@/components/save-to-matter-dialog";
 import {
   chatFileDocumentsOptions,
+  rememberSavedChatFile,
   saveChatFile,
 } from "@/features/chat/chat-file-documents-queries";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
@@ -86,6 +87,11 @@ const useGeneratedFileSaves = ({
         threadId: threadRef.threadId,
         ...destination,
       });
+      await rememberSavedChatFile({
+        chat: { activeOrganizationId, threadRef, userId },
+        queryClient,
+        saved,
+      });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: documentsOptions.queryKey }),
         invalidateChangedEntities({
@@ -115,17 +121,13 @@ const useGeneratedFileSaves = ({
   const saveToPicked = async (destination: SaveToMatterDestination) =>
     pickerFileId === null ? false : await save(pickerFileId, destination);
 
-  /** The file's document: the one in the chat's own matter, or the newest. */
+  /** The file's document, in the matter it was last saved to. */
   const documentOf = (fileId: string) => {
     if (documentsView.type !== "items") {
       return undefined;
     }
-    const documents = documentsView.items.documents.filter(
+    return documentsView.items.documents.find(
       (document) => document.fileId === fileId,
-    );
-    return (
-      documents.find(({ workspaceId }) => workspaceId === chatMatterId) ??
-      documents.at(0)
     );
   };
 

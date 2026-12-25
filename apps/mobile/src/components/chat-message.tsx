@@ -174,7 +174,8 @@ const DeliveredFile = ({ file }: { file: ShownFile }) =>
 
 const StoredDeliveredFile = ({ file }: { file: ShownFile }) => {
   const thread = use(ThreadSteps) ?? panic("A delivered file needs its thread");
-  const revision = useRevision("documents");
+  // A matter that closed or changed its name changes the list as well.
+  const revision = useRevision("documents", "matters");
   return (
     <DeliveredFileRow
       documents={use(thread.fileDocuments.read(revision).documents)}
@@ -195,7 +196,6 @@ const DeliveredFileRow = ({
     canSave: useCan({ entity: ["create"] }),
     documents,
     fileId: file.fileId,
-    matterId,
   });
   return (
     <View className="self-start">

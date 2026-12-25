@@ -124,8 +124,6 @@ type DeliveredFileActionOptions = {
   /** Null while they are read, and when they could not be. */
   readonly documents: readonly ChatFileDocument[] | null;
   readonly fileId: string | null;
-  /** The chat's own matter, whose document comes first. */
-  readonly matterId: string | undefined;
 };
 
 type DeliveredFileAction =
@@ -133,21 +131,19 @@ type DeliveredFileAction =
   | { readonly type: "save"; readonly fileId: string }
   | { readonly type: "open"; readonly document: ChatFileDocument };
 
-/** What a delivered file offers: its document once saved, else a save. */
+/**
+ * What a delivered file offers: its document in the matter it was last saved
+ * to, which the server lists first, else a save.
+ */
 export const deliveredFileAction = ({
   canSave,
   documents,
   fileId,
-  matterId,
 }: DeliveredFileActionOptions): DeliveredFileAction => {
   if (fileId === null) {
     return { type: "none" };
   }
-  const saved = (documents ?? []).filter(
-    (document) => document.fileId === fileId,
-  );
-  const document =
-    saved.find(({ workspaceId }) => workspaceId === matterId) ?? saved.at(0);
+  const document = documents?.find((saved) => saved.fileId === fileId);
   if (document !== undefined) {
     return { type: "open", document };
   }
