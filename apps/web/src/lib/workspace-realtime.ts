@@ -234,11 +234,13 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   changeChatLimitReminder: {
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
+  // Issuing the new invoice at once takes a number from its series.
   createInvoice: {
     resources: [
       RESOURCE_TYPE.INVOICE,
       RESOURCE_TYPE.TIME_ENTRY,
       RESOURCE_TYPE.EXPENSE,
+      RESOURCE_TYPE.NUMBER_SERIES,
     ],
   },
   createCreditNote: {
@@ -248,12 +250,14 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.EXPENSE,
     ],
   },
-  // Deleting an invoice returns its time entries and expenses to unbilled.
+  // Deleting an invoice returns its time entries and expenses to unbilled, and
+  // its number to the series.
   deleteInvoice: {
     resources: [
       RESOURCE_TYPE.INVOICE,
       RESOURCE_TYPE.TIME_ENTRY,
       RESOURCE_TYPE.EXPENSE,
+      RESOURCE_TYPE.NUMBER_SERIES,
     ],
   },
   // A delivered invoice corrected by a credit note and a linked replacement draft.
@@ -276,6 +280,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.INVOICE,
       RESOURCE_TYPE.TIME_ENTRY,
       RESOURCE_TYPE.EXPENSE,
+      RESOURCE_TYPE.NUMBER_SERIES,
     ],
   },
   sendInvoice: {

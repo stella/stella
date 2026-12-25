@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 
 const Issuers = () => (
-  <AutoConnectSection settingsQuery={useAutoConnectSettingsQuery()} />
+  <AutoConnectSection settingsQuery={useAutoConnectSettingsQuery("org_1")} />
 );
 
 for (const field of [

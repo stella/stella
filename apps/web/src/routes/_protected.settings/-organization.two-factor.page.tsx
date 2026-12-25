@@ -1,9 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { TWO_FACTOR_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/two-factor-policy";
@@ -17,16 +12,16 @@ import { Switch } from "@stll/ui/switch";
 import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { saveOrgTwoFactorRequirement } from "@/features/two-factor/two-factor-policy-api";
 import {
-  fetchOrgTwoFactorSettings,
-  saveOrgTwoFactorRequirement,
-  TWO_FACTOR_SETTINGS_QUERY_KEY,
-} from "@/features/two-factor/two-factor-policy-api";
+  twoFactorSettingsKeys,
+  twoFactorSettingsOptions,
+} from "@/features/two-factor/two-factor-policy-queries";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { OrganizationTwoFactorPageShell } from "./-organization.two-factor.pending";
 
@@ -43,17 +38,10 @@ export const OrganizationTwoFactorPage = () => {
   const queryClient = useQueryClient();
   const ids = settingsRowIds(REQUIRE_ROW_ID);
 
+  const { activeOrganizationId } = useAuthenticatedUser();
+
   const view = queryView(
-    useQuery(
-      resourceQueryOptions(
-        queryOptions({
-          queryKey: TWO_FACTOR_SETTINGS_QUERY_KEY,
-          queryFn: async ({ signal }) =>
-            await fetchOrgTwoFactorSettings(signal),
-        }),
-        { type: "independent" },
-      ),
-    ),
+    useQuery(twoFactorSettingsOptions(activeOrganizationId)),
   );
 
   const saveRequirement = resourceMutation({
@@ -75,7 +63,7 @@ export const OrganizationTwoFactorPage = () => {
         type: "success",
       });
       await queryClient.invalidateQueries({
-        queryKey: TWO_FACTOR_SETTINGS_QUERY_KEY,
+        queryKey: twoFactorSettingsKeys.all(),
       });
     },
     onError: (error) => {

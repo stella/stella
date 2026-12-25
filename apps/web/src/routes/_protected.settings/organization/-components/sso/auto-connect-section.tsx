@@ -1,11 +1,6 @@
 import { useState } from "react";
 
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -35,21 +30,20 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
-  fetchOrgAutoConnectSettings,
   removeOrgAutoConnectIssuer,
   trustOrgAutoConnectIssuer,
 } from "@/features/auto-connect/auto-connect-api";
+import {
+  autoConnectSettingsKeys,
+  autoConnectSettingsOptions,
+} from "@/features/auto-connect/auto-connect-queries";
 import { useTextSubmission } from "@/hooks/use-text-submission";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { CopyValueField } from "./sso-shared";
-
-/** The query the auto-connect section reads and its mutations refresh. */
-const AUTO_CONNECT_SETTINGS_QUERY_KEY = ["org-auto-connect-settings"] as const;
 
 const ISSUER_PLACEHOLDER = `${AUTO_CONNECT_ISSUER_ORIGINS[0]}/issuers/…`;
 
@@ -57,17 +51,8 @@ const ISSUER_PLACEHOLDER = `${AUTO_CONNECT_ISSUER_ORIGINS[0]}/issuers/…`;
  * The auto-connect settings read. The SSO page starts it beside its own
  * settings read, so the section does not wait a network round for it.
  */
-export const useAutoConnectSettingsQuery = () =>
-  useQuery(
-    resourceQueryOptions(
-      queryOptions({
-        queryKey: AUTO_CONNECT_SETTINGS_QUERY_KEY,
-        queryFn: async ({ signal }) =>
-          await fetchOrgAutoConnectSettings(signal),
-      }),
-      { type: "independent" },
-    ),
-  );
+export const useAutoConnectSettingsQuery = (organizationId: string) =>
+  useQuery(autoConnectSettingsOptions(organizationId));
 type AutoConnectSettingsQuery = ReturnType<typeof useAutoConnectSettingsQuery>;
 
 /**
@@ -85,7 +70,7 @@ export const AutoConnectSection = ({
   const queryClient = useQueryClient();
   const invalidate = async () => {
     await queryClient.invalidateQueries({
-      queryKey: AUTO_CONNECT_SETTINGS_QUERY_KEY,
+      queryKey: autoConnectSettingsKeys.all(),
     });
   };
 
