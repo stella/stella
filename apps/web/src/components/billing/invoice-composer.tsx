@@ -316,20 +316,21 @@ export const useWorkBeingSaved = <TWork,>(current: TWork) => {
   const [sent, setSent] = useState<{ work: TWork } | null>(null);
   return {
     work: sent === null ? current : sent.work,
+    saving: sent !== null,
     onSavingChange: (saving: boolean) =>
       setSent(saving ? { work: current } : null),
   };
 };
 
 type PrefillReadProblemProps = {
-  /** The read that failed, or that waits for a connection. */
-  query: Pick<UseQueryResult<unknown>, "error" | "refetch">;
+  /** The read that failed, was cancelled or waits for a connection. */
+  query: Pick<UseQueryResult<unknown>, "error" | "fetchStatus" | "refetch">;
 };
 
 /** Says that the unbilled work could not be read. */
 export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
   const t = useTranslations();
-  const { error, refetch } = query;
+  const { error, fetchStatus, refetch } = query;
   if (error !== null) {
     return (
       <ContactReadError
@@ -341,7 +342,11 @@ export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
   return (
     <div className="p-3">
       <QueryViewFeedback
-        message={t("common.networkError")}
+        message={
+          fetchStatus === "paused"
+            ? t("common.networkError")
+            : t("billing.clientComposer.loadFailed")
+        }
         view={{ type: "error", error, retry: refetch }}
       />
     </div>

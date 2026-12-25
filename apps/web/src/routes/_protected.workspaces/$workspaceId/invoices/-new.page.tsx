@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -55,16 +55,20 @@ const NewInvoice = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const query = useSuspenseQuery(invoicePrefillOptions(grant, { workspaceId }));
+  const options = invoicePrefillOptions(grant, { workspaceId });
+  const query = useSuspenseQuery(options);
+  const answers = useQueryClient().getQueryState(
+    options.queryKey,
+  )?.dataUpdateCount;
   // An answer from an earlier visit is not the work to open on: the read under
   // way may add to it, and that would count as work that arrived later.
-  const [earlierReadAt] = useState(() =>
-    query.isStale ? query.dataUpdatedAt : null,
-  );
-  const opening = query.dataUpdatedAt === earlierReadAt;
+  // Answers are counted: two can arrive in the same millisecond.
+  const [earlierAnswers] = useState(() => (query.isStale ? answers : null));
+  const { fetchStatus } = query;
+  const opening = answers === earlierAnswers;
   const { work, onSavingChange } = useWorkBeingSaved(query.data);
   const readProblem =
-    query.isError || (opening && query.fetchStatus === "paused") ? (
+    query.isError || (opening && fetchStatus !== "fetching") ? (
       <PrefillReadProblem query={query} />
     ) : null;
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);

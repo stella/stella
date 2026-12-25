@@ -851,3 +851,33 @@ test("an invoice being saved stays on screen when its work is refreshed away", a
     name: messages.billing.invoiceComposer.draftSavedTitle,
   });
 });
+
+test("period and currency are locked while the invoice is being saved", async () => {
+  served = mixedCurrencyData;
+  const reply = Promise.withResolvers<null>();
+  holdSave = reply.promise;
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  const period = () =>
+    screen.getByLabelText(messages.billing.clientComposer.periodStart);
+  const isLocked = (control: HTMLElement) =>
+    control.hasAttribute("disabled") ||
+    control.getAttribute("aria-disabled") === "true";
+  const currency = () =>
+    screen.getByRole("combobox", { name: messages.common.currency });
+  expect([period(), currency()].map(isLocked)).toEqual([false, false]);
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect([period(), currency()].map(isLocked)).toEqual([true, true]);
+  await act(async () => {
+    fireEvent.click(period());
+  });
+  expect(screen.queryByRole("gridcell")).toBeNull();
+  expect(prefillReads).toBe(1);
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+});

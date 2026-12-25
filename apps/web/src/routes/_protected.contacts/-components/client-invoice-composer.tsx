@@ -134,7 +134,7 @@ const ClientInvoiceSelection = ({
     }),
   );
   const period = `${periodStart ?? ""}:${periodEnd ?? ""}`;
-  const { work, onSavingChange } = useWorkBeingSaved(query.data);
+  const { work, saving, onSavingChange } = useWorkBeingSaved(query.data);
   const matters = work?.matters.filter(
     (matter) => matter.prefill.billingMode !== "flat_fee",
   );
@@ -156,7 +156,7 @@ const ClientInvoiceSelection = ({
   const validPeriod =
     periodStart === null || periodEnd === null || periodStart <= periodEnd;
   const readProblem =
-    query.isError || (query.isPending && query.fetchStatus === "paused") ? (
+    query.isError || (query.isPending && query.fetchStatus !== "fetching") ? (
       <PrefillReadProblem query={query} />
     ) : null;
   let content: ReactNode;
@@ -237,9 +237,10 @@ const ClientInvoiceSelection = ({
           </Label>
           <DatePickerPopover
             day="organization"
+            disabled={saving}
             id="client-invoice-period-start"
             value={periodStart}
-            onChange={setPeriodStart}
+            onChange={(day) => !saving && setPeriodStart(day)}
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -248,9 +249,10 @@ const ClientInvoiceSelection = ({
           </Label>
           <DatePickerPopover
             day="organization"
+            disabled={saving}
             id="client-invoice-period-end"
             value={periodEnd}
-            onChange={setPeriodEnd}
+            onChange={(day) => !saving && setPeriodEnd(day)}
           />
         </div>
         {currency !== undefined && currencies.length > 1 && (
@@ -259,9 +261,10 @@ const ClientInvoiceSelection = ({
               {t("common.currency")}
             </Label>
             <Select
+              disabled={saving}
               onValueChange={(value) => {
                 const next = currencies.find((option) => option === value);
-                if (next !== undefined) {
+                if (next !== undefined && !saving) {
                   choose(next);
                 }
               }}

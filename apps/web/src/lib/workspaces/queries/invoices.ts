@@ -177,7 +177,11 @@ export const invoiceSendsInfiniteOptions = ({
     },
   );
 
-const OPENING_READ_FRESH_MS = 30_000;
+/**
+ * Only the handoff from the preload over the loader to the page: long enough
+ * to read once, too short to show work billed elsewhere since.
+ */
+const OPENING_READ_FRESH_MS = 2000;
 
 type InvoicePrefillOptions = {
   workspaceId: string;
@@ -187,7 +191,7 @@ type InvoicePrefillOptions = {
  * What a new invoice in the matter starts from: unbilled entries and
  * expenses, the seller, buyer, VAT and payment term with their sources.
  * Billing elsewhere changes what is unbilled, so an answer serves the opening
- * it was read for (its preload, loader and page) and hardly longer.
+ * it was read for (its preload, loader and page) and no later one.
  */
 export const invoicePrefillOptions = (
   grant: InvoicePrefillGrant,

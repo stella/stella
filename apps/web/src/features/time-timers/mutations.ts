@@ -13,6 +13,7 @@ import {
 } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
@@ -182,6 +183,7 @@ export const useTimerMutation = () => {
         timers,
         readBack(myTimeEntriesKeys.all(user.activeOrganizationId)),
         queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
+        queryClient.invalidateQueries({ queryKey: invoicesKeys.root() }),
       ]);
     },
     onError: (error, command) =>

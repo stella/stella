@@ -114,6 +114,8 @@ const prefillOf = (entryCount: number) =>
 let served = 1;
 let reads = 0;
 let readFails = false;
+/** Holds the reply to a read until the test lets it go. */
+let holdRead: Promise<null> | undefined;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -121,6 +123,7 @@ globalThis.fetch = Object.assign(
     const { pathname } = new URL(request.url);
     if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/prefill`)) {
       reads += 1;
+      await holdRead;
       return readFails
         ? Response.json({ message: "Unavailable" }, { status: 500 })
         : Response.json(prefillOf(served));
@@ -148,6 +151,7 @@ afterEach(async () => {
   served = 1;
   reads = 0;
   readFails = false;
+  holdRead = undefined;
   onlineManager.setOnline(true);
 });
 afterAll(async () => {
@@ -251,7 +255,7 @@ const includeBoxes = () =>
     })
     .map((box) => box.getAttribute("aria-checked"));
 
-test("opening reads the unbilled work once, also some seconds after a preload", async () => {
+test("opening reads the unbilled work once, also after its preload", async () => {
   const { client, router, openInvoice } = await openMatter();
   await act(async () => {
     await router.preloadRoute({
@@ -260,7 +264,7 @@ test("opening reads the unbilled work once, also some seconds after a preload", 
     });
   });
   expect(reads).toBe(1);
-  ageBy(client, 5000);
+  ageBy(client, 1500);
   await openInvoice();
   await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
   await waitFor(() => expect(client.isFetching()).toBe(0));
@@ -312,4 +316,79 @@ test("a later visit offline says so and opens once back online", async () => {
   expect(includeBoxes()).toEqual([]);
   await act(async () => onlineManager.setOnline(true));
   await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+});
+
+/**
+ * Opens the page some seconds after its preload: the router does not load
+ * again, so the page mounts on the earlier answer and reads the current one.
+ */
+const openWhileReading = async () => {
+  const page = await openMatter();
+  await act(async () => {
+    await page.router.preloadRoute({
+      to: "/workspaces/$workspaceId/invoices/new",
+      params: { workspaceId: WORKSPACE_ID },
+    });
+  });
+  ageBy(page.client, 5000);
+  const reply = Promise.withResolvers<null>();
+  holdRead = reply.promise;
+  await page.openInvoice();
+  await waitFor(() => expect(reads).toBe(2));
+  expect(includeBoxes()).toEqual([]);
+  return { ...page, reply };
+};
+
+test("work billed elsewhere after the preload is not offered", async () => {
+  const { reply } = await openWhileReading();
+  served = 0;
+  await act(async () => reply.resolve(null));
+  await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
+  expect(includeBoxes()).toEqual([]);
+});
+
+test("an answer in the same millisecond as the earlier one opens the page", async () => {
+  const { client, reply } = await openWhileReading();
+  const earlier =
+    client.getQueryState(PREFILL.queryKey) ?? panic("Nothing was read before");
+  await act(async () => {
+    client.setQueryData(PREFILL.queryKey, prefillOf(2), {
+      updatedAt: earlier.dataUpdatedAt,
+    });
+  });
+  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+  await act(async () => reply.resolve(null));
+});
+
+test("a page whose own read fails says so, and Retry leads on", async () => {
+  const { reply } = await openWhileReading();
+  readFails = true;
+  await act(async () => reply.resolve(null));
+  const retry = await screen.findByRole("button", {
+    name: messages.common.retry,
+  });
+  expect(includeBoxes()).toEqual([]);
+  readFails = false;
+  served = 2;
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+});
+
+test("a page whose read is cancelled offers a retry", async () => {
+  const { client, reply } = await openWhileReading();
+  await act(async () => {
+    await client.cancelQueries({ queryKey: PREFILL.queryKey });
+    reply.resolve(null);
+  });
+  await screen.findByText(messages.billing.clientComposer.loadFailed);
+  expect(includeBoxes()).toEqual([]);
+  served = 2;
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
 });
