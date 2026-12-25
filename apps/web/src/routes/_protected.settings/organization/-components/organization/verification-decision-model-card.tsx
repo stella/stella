@@ -1,8 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { settingsRowIds } from "@stll/ui/settings";
-import { Switch } from "@stll/ui/switch";
 import { stellaToast } from "@stll/ui/toast";
 
 import { usePermissions } from "@/hooks/use-permissions";
@@ -13,13 +11,9 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import {
-  VERIFICATION_DECISION_MODEL_ROW_ID,
-  VerificationDecisionModelFrame,
-} from "@/routes/_protected.settings/organization/-components/organization/verification-decision-model-card.pending";
+import { VERIFICATION_DECISION_MODEL_COPY } from "@/routes/_protected.settings/organization/-components/organization/available-setting-card.pending";
 
-import { verificationDecisionModelSwitch } from "./verification-decision-model.logic";
-import type { VerificationDecisionModelDisabledBy } from "./verification-decision-model.logic";
+import { AvailableSettingControl } from "./available-setting-card";
 
 type VerificationDecisionModelCardProps = {
   setting: OrganizationAIConfig["verificationDecisionModel"];
@@ -75,65 +69,12 @@ export const VerificationDecisionModelCard = ({
     },
   });
   return (
-    <VerificationDecisionModelControl
+    <AvailableSettingControl
+      copy={VERIFICATION_DECISION_MODEL_COPY}
       setting={setting}
       canEdit={canEdit}
       pending={mutation.isPending}
       onChange={(enabled) => mutation.mutate(enabled)}
-    />
-  );
-};
-
-type VerificationDecisionModelControlProps =
-  VerificationDecisionModelCardProps & {
-    canEdit: boolean;
-    pending: boolean;
-    onChange: (enabled: boolean) => void;
-  };
-
-const DISABLED_REASON_KEYS = {
-  permission: "settings.organization.desktopAIActions.adminOnly",
-  saving: "common.saving",
-} as const satisfies Record<VerificationDecisionModelDisabledBy, string>;
-
-/** The switch with its title and description; nothing without a decision
- *  model to turn on. */
-export const VerificationDecisionModelControl = ({
-  setting,
-  canEdit,
-  pending,
-  onChange,
-}: VerificationDecisionModelControlProps) => {
-  const t = useTranslations();
-  const ids = settingsRowIds(VERIFICATION_DECISION_MODEL_ROW_ID);
-  const view = verificationDecisionModelSwitch({ setting, canEdit, pending });
-  if (view === null) {
-    return null;
-  }
-  return (
-    <VerificationDecisionModelFrame
-      control={
-        <Switch
-          aria-describedby={ids.description}
-          aria-labelledby={ids.label}
-          id={ids.control}
-          checked={view.checked}
-          disabled={view.disabledBy !== null}
-          disabledReason={
-            view.disabledBy === null
-              ? undefined
-              : t(DISABLED_REASON_KEYS[view.disabledBy])
-          }
-          onCheckedChange={onChange}
-        />
-      }
-      notice={
-        view.unavailable ? (
-          <p className="text-muted-foreground text-xs text-pretty">
-            {t("settings.organization.verificationDecisionModel.unavailable")}
-          </p>
-        ) : undefined
-      }
     />
   );
 };

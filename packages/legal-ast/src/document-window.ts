@@ -5,6 +5,7 @@ import {
   documentParts,
   type HeadingBlock,
 } from "./document-ast.js";
+import type { DocumentWindowBudget } from "./document-window-budget.js";
 
 /**
  * How much of a document a read carries. `whole` is the document as stored;
@@ -66,25 +67,6 @@ export const documentWindowQuerySchema = v.optional(
 export const WHOLE_DOCUMENT_WINDOW = {
   kind: DOCUMENT_WINDOW_KIND.whole,
 } as const satisfies DocumentWindow;
-
-export type DocumentWindowBudget = {
-  /** UTF-8 bytes the head's blocks and text may serialize to, together. */
-  headBytes: number;
-  /** UTF-8 bytes the later headings may serialize to, together. */
-  outlineBytes: number;
-};
-
-/**
- * The window a page rendered on a server reads. Measured on the web
- * server's render path, one render holds about a hundred times the JSON
- * bytes of the document it renders (the parsed read, the dehydrated query
- * state, the markup), so this keeps one render to tens of megabytes however
- * long the document is.
- */
-export const SERVER_RENDER_DOCUMENT_WINDOW = {
-  headBytes: 224 * 1024,
-  outlineBytes: 64 * 1024,
-} as const satisfies DocumentWindowBudget;
 
 const encoder = new TextEncoder();
 

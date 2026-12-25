@@ -1037,6 +1037,13 @@
       "knowhowGroupNameTaken": "Skupina s tímto názvem už existuje.",
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
+      "lawSuggestions": {
+        "description": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění, nejvýše pětkrát denně. Nic se nezmění, dokud návrh někdo neschválí. Využívá se k tomu vlastní AI klíč vaší organizace.",
+        "summary": "Když se změní ustanovení citované v dovednosti, stella navrhne nové znění. Nic se nezmění, dokud návrh někdo neschválí.",
+        "title": "Návrhy při změně zákona",
+        "unavailable": "Nejprve přidejte vlastní AI klíč vaší organizace.",
+        "usedUpToday": "Dnešních {limit} návrhů je vyčerpáno. Další přijdou zítra."
+      },
       "legalPractice": "Právní praxe",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",

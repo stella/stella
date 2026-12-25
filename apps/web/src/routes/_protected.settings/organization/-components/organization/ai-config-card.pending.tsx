@@ -11,19 +11,23 @@ import {
   MEMORY_EXTRACTION_CARD,
   PROMPT_CACHING_CARD,
 } from "./ai-toggle-card.pending";
+import {
+  AvailableSettingCardPending,
+  LAW_SUGGESTIONS_COPY,
+  VERIFICATION_DECISION_MODEL_COPY,
+} from "./available-setting-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
 import { OtherServicesSectionPending } from "./other-services-section.pending";
-import { VerificationDecisionModelSectionPending } from "./verification-decision-model-card.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
  * providers, the other services' keys, the organization's instructions, how
- * AI works, then document verification. Providers, keys and the rows of "How
- * AI works" wait for the page's one save; the instructions have their own,
- * and verification saves at once, so each of those is a section of its own.
- * The live form fills the slots; the pending phase draws what every
- * organization manager sees, and leaves out what depends on a feature, which
- * joins once read.
+ * AI works, document verification, then law suggestions. Providers, keys and
+ * the rows of "How AI works" wait for the page's one save; the instructions
+ * have their own, and verification and law suggestions save at once, so each
+ * of those is a section of its own. The live form fills the slots; the pending
+ * phase draws what every organization manager sees, and leaves out what
+ * depends on a feature, which joins once read.
  */
 
 type AIConfigFormLayoutProps = {
@@ -37,6 +41,7 @@ type AIConfigFormLayoutProps = {
   memoryExtraction?: ReactNode;
   /** Shown where the organization has a decision model to verify with. */
   verification?: ReactNode;
+  lawSuggestions: ReactNode;
   /** What the form mounts beside its sections (save bar, leave guard). */
   children?: ReactNode;
 };
@@ -46,6 +51,7 @@ export const AIConfigFormLayout = ({
   children,
   documentProcessing,
   instructions,
+  lawSuggestions,
   memoryExtraction,
   promptCaching,
   providers,
@@ -62,6 +68,7 @@ export const AIConfigFormLayout = ({
       {memoryExtraction}
     </SettingsSectionPending>
     {verification}
+    {lawSuggestions}
     {children}
   </>
 );
@@ -80,6 +87,7 @@ export const AIConfigCardPending = () => {
     <AIConfigFormLayout
       documentProcessing={<AIToggleCardPending {...DOCUMENT_PROCESSING_CARD} />}
       instructions={<OrganizationInstructionsCardPending />}
+      lawSuggestions={<AvailableSettingCardPending {...LAW_SUGGESTIONS_COPY} />}
       memoryExtraction={
         admits("aiMemory") ? (
           <AIToggleCardPending {...MEMORY_EXTRACTION_CARD} />
@@ -90,7 +98,7 @@ export const AIConfigCardPending = () => {
       services={<OtherServicesSectionPending />}
       verification={
         admits("verification") ? (
-          <VerificationDecisionModelSectionPending />
+          <AvailableSettingCardPending {...VERIFICATION_DECISION_MODEL_COPY} />
         ) : undefined
       }
     />

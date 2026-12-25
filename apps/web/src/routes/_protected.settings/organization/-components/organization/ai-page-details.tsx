@@ -8,8 +8,8 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 
+import { offersAvailableSetting } from "./available-setting.logic";
 import { useLocalRunApprovalCeiling } from "./local-run-approval-ceiling-card";
-import { offersVerificationDecisionModel } from "./verification-decision-model.logic";
 
 /**
  * The full wording behind the page's short lines, in the page's order. A
@@ -30,7 +30,7 @@ export const AIPageDetails = ({
   const verification =
     useCallerFeatureEnabled(CALLER_FEATURE.verification) &&
     config.type === "items" &&
-    offersVerificationDecisionModel(config.items.verificationDecisionModel);
+    offersAvailableSetting(config.items.verificationDecisionModel);
   const localRuns = useLocalRunApprovalCeiling().status === "offered";
   return (
     <SettingsDetails
@@ -67,6 +67,10 @@ export const AIPageDetails = ({
               },
             ]
           : []),
+        {
+          text: t("settings.organization.lawSuggestions.description"),
+          title: t("settings.organization.lawSuggestions.title"),
+        },
         {
           text: t("settings.organization.desktopAIActions.description"),
           title: t("settings.organization.aiPage.runs"),

@@ -14,6 +14,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
@@ -30,6 +31,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         const { db } = openClient();
         const owner = await seedSkillMonitorScaling(db, 1);
         const { organizationId, scopedDb, skillId, userId } = owner;
+        await takeLawSuggestions(db, organizationId);
         const history = await seedSkillLawHistory(db);
         try {
           const legislationDb = transactionScopedDb(db);

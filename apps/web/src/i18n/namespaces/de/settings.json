@@ -1037,6 +1037,13 @@
       "knowhowGroupNameTaken": "Eine Gruppe mit diesem Namen ist bereits vorhanden.",
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
+      "lawSuggestions": {
+        "description": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor, höchstens fünfmal am Tag. Nichts ändert sich, bis jemand den Vorschlag genehmigt. Dafür wird der eigene KI-Schlüssel Ihrer Organisation verwendet.",
+        "summary": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor. Nichts ändert sich, bis jemand den Vorschlag genehmigt.",
+        "title": "Vorschläge bei Gesetzesänderungen",
+        "unavailable": "Fügen Sie zuerst den eigenen KI-Schlüssel Ihrer Organisation hinzu.",
+        "usedUpToday": "Die heutigen {limit} Vorschläge sind aufgebraucht. Die nächsten folgen morgen."
+      },
       "legalPractice": "Rechtspraxis",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",

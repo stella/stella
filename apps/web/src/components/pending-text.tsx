@@ -606,6 +606,8 @@ type PendingTextMessageKey =
   | "settings.organization.usagePacksDescription"
   | "settings.organization.usagePacksTitle"
   | "settings.organization.usagePlanCheckout"
+  | "settings.organization.lawSuggestions.summary"
+  | "settings.organization.lawSuggestions.title"
   | "settings.organization.usagePlansDescription"
   | "settings.organization.usagePlansTitle"
   | "settings.organization.usageUnitsThisPeriod"

@@ -52,6 +52,7 @@ import type { AIConfigFeedback } from "./ai-config-form.logic";
 import { AIProviderRowsFrame } from "./ai-provider-rows.pending";
 import { AIProviderSettingsBoundary } from "./ai-provider-settings-boundary";
 import { DocumentProcessingCard } from "./document-processing-card";
+import { LawSuggestionsCard } from "./law-suggestions-card";
 import { MemoryExtractionCard } from "./memory-extraction-card";
 import { OrganizationInstructionsCard } from "./organization-instructions-card";
 import { OtherServicesSection } from "./other-services-section";
@@ -332,6 +333,11 @@ export const AIConfigForm = ({
         />
       }
       instructions={<OrganizationInstructionsCard />}
+      lawSuggestions={
+        readState.status === "ready" ? (
+          <LawSuggestionsCard setting={readState.config.lawSuggestions} />
+        ) : undefined
+      }
       memoryExtraction={
         memoryEnabled ? (
           <MemoryExtractionCard
