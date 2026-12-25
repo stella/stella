@@ -763,20 +763,6 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/sso/pending-members/:pendingId/reject",
     },
   ],
-  probeOidcSsoProvider: [
-    {
-      type: "handler-route",
-      method: "POST",
-      route: "/organization-settings/sso/providers/test",
-    },
-  ],
-  importSamlSsoMetadata: [
-    {
-      type: "handler-route",
-      method: "POST",
-      route: "/organization-settings/sso/saml/parse-metadata",
-    },
-  ],
   removeOrganizationSsoProvider: [
     {
       type: "handler-route",

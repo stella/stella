@@ -10,6 +10,16 @@ import {
 // (`realtime` on the config). Shared here because several handler families
 // announce the same sets; the wrapper in `lib/api-handlers.ts` broadcasts them.
 
+/** What only its owner reads: a set event would reach every colleague too. */
+export const personalRealtimeUpdates = noResourceSetUpdates(
+  "Personal: only the caller reads what changes, so no colleague's tab has anything to refresh.",
+);
+
+/** Looks at an identity provider for the settings form that asks. */
+export const providerProbeRealtimeUpdates = noResourceSetUpdates(
+  "Reads the provider's configuration and stores nothing.",
+);
+
 export const billingCodeRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.BILLING_CODE,
 );
@@ -140,6 +150,13 @@ export const flowRunRealtimeUpdates = workspaceResourceSetUpdates(
 export const invoiceRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.INVOICE,
 );
+
+/** Deleting an invoice returns its time entries and expenses to unbilled. */
+export const invoiceDeleteRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.INVOICE,
+  RESOURCE_TYPE.TIME_ENTRY,
+  RESOURCE_TYPE.EXPENSE,
+]);
 
 export const kanbanPlacementRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,

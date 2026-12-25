@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { testOidcSsoProviderBodySchema } from "@stll/api-contract/sso";
 
+import { providerProbeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
@@ -14,6 +15,7 @@ const config = {
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  realtime: providerProbeRealtimeUpdates,
   mcp: { type: "internal", reason: "provider_secret" },
   body: testOidcSsoProviderBodySchema,
   aggregateMutation: {

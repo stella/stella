@@ -11,6 +11,7 @@ import {
   limitReminderQuery,
   readOwnThread,
 } from "@/api/handlers/chat/limit-reminder/shared";
+import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -20,6 +21,7 @@ const config = {
   contract: "patch",
   permissions: { chat: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: personalRealtimeUpdates,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: limitReminderParams,
   query: limitReminderQuery,

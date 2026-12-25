@@ -1,0 +1,6 @@
+{
+  "id": "write-resource-map",
+  "type": "changed-lines",
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "check": ["bun", "scripts/check-web-write-coverage.ts"]
+}

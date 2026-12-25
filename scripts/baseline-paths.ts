@@ -22,6 +22,8 @@ export const BASELINE_PATHS = {
     "scripts/mutation-query-invalidation-baseline.json",
   /** scripts/check-web-write-coverage.ts */
   webWriteCoverage: "scripts/web-write-coverage-baseline.json",
+  /** scripts/check-web-write-coverage.ts */
+  writeResourceGaps: "scripts/write-resource-gaps-baseline.json",
   /** scripts/journey-coverage.ts */
   journeyGaps: "apps/web/e2e/core/journey-gaps-baseline.json",
   /** scripts/seed-test-determinism-baselines.ts */

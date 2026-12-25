@@ -367,7 +367,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // Keeping both versions adds a document to the matter, and may link it to
   // a new SharePoint file.
   resolveSharepointConflict: {
-    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    resources: [
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.ENTITY_VERSION,
+      RESOURCE_TYPE.USER_FILE,
+    ],
     changedEntity: "entityId",
   },
   installCatalogueEntry: {
@@ -426,7 +430,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // An owner or admin sets a member's additional billing visibility; the
   // member list and every member's permission reads refresh.
   updateMemberBillingAccess: {
-    resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
+    resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   manageOrganizationGroups: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
@@ -553,12 +557,6 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   rejectOrganizationSsoPendingMember: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
-  probeOidcSsoProvider: {
-    resources: [RESOURCE_TYPE.ORGANIZATION],
-  },
-  importSamlSsoMetadata: {
-    resources: [RESOURCE_TYPE.ORGANIZATION],
-  },
   removeOrganizationSsoProvider: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
@@ -583,11 +581,23 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // A skill drafted from a chat is stored as a new private, disabled skill;
   // the skills lists refresh. Drafting it is a read and stores nothing.
   saveSkillDraft: {
-    resources: [RESOURCE_TYPE.AGENT_SKILL],
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
   },
   // An uploaded skill pack, stored as a new skill in the chosen scope.
   uploadSkillPack: {
-    resources: [RESOURCE_TYPE.AGENT_SKILL],
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
   },
   // What a stored skill was made from and checked against.
   createSkillBuild: {
@@ -800,7 +810,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   updatePracticeJurisdictions: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateLocalRunApprovalCeiling: { resources: [RESOURCE_TYPE.ORGANIZATION] },
-  updateBillingDraftSettings: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateBillingDraftSettings: {
+    resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.CONTACT],
+  },
   updateOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   changeOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
@@ -832,6 +844,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateSkillResource: {
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
       RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
       RESOURCE_TYPE.AGENT_SKILL_REVISION,
     ],

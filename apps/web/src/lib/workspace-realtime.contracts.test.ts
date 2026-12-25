@@ -13,11 +13,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import {
-  REALTIME_EVENT_TYPE,
-  RESOURCE_TYPE,
-  type ResourceType,
-} from "@stll/api-contract";
+import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
 import {
   SESSION_SIGN_IN_MAP_PATH,
   SESSION_SIGN_IN_REVIEW_PATH,
@@ -26,8 +22,6 @@ import {
 import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import {
-  type ArrowFunctionExpression,
-  type Function as OxcFunction,
   type Node,
   type ParsedSource,
   parseSource,
@@ -784,16 +778,6 @@ const isKeyValue = (property: Node | undefined) =>
   !property.method &&
   !property.shorthand;
 
-/** A member's name; a private name keeps its `#`. */
-const memberName = (node: Node) => {
-  if (node.type !== "MemberExpression" || node.computed) {
-    return undefined;
-  }
-  return node.property.type === "PrivateIdentifier"
-    ? `#${node.property.name}`
-    : node.property.name;
-};
-
 const propertyValue = (source: ParsedSource, node: Node, name: string) => {
   const value = syntaxValue(node);
   if (value.type !== "ObjectExpression") {
@@ -806,40 +790,6 @@ const propertyValue = (source: ParsedSource, node: Node, name: string) => {
     throw new TypeError(`Contract metadata lacks ${name}`);
   }
   return syntaxValue(property.value);
-};
-
-/** A module-level statement, an exported one included. */
-const declarationOf = (statement: Node) =>
-  statement.type === "ExportNamedDeclaration" ||
-  statement.type === "ExportDefaultDeclaration"
-    ? statement.declaration
-    : statement;
-
-type FunctionNode = ArrowFunctionExpression | OxcFunction;
-
-const declarations = (source: ParsedSource) => {
-  const values = new Map<string, Node>();
-  const functions = new Map<string, FunctionNode>();
-  for (const statement of source.program.body) {
-    const declaration = declarationOf(statement);
-    if (
-      (declaration?.type === "FunctionDeclaration" ||
-        declaration?.type === "TSDeclareFunction") &&
-      declaration.id
-    ) {
-      functions.set(declaration.id.name, declaration);
-      continue;
-    }
-    if (declaration?.type !== "VariableDeclaration") {
-      continue;
-    }
-    for (const item of declaration.declarations) {
-      if (item.id.type === "Identifier" && item.init) {
-        values.set(item.id.name, item.init);
-      }
-    }
-  }
-  return { functions, values };
 };
 
 const imports = (source: ParsedSource) => {
@@ -918,263 +868,6 @@ const authEndpointRoutes = ({
   return routes;
 };
 
-const exportedSafeHandlerConstructors = (source: ParsedSource) => {
-  const names = new Set<string>();
-  for (const statement of source.program.body) {
-    if (
-      statement.type !== "ExportNamedDeclaration" &&
-      statement.type !== "ExportDefaultDeclaration"
-    ) {
-      continue;
-    }
-    const { declaration } = statement;
-    let exportedNames: string[] = [];
-    if (
-      declaration?.type === "FunctionDeclaration" ||
-      declaration?.type === "TSDeclareFunction"
-    ) {
-      exportedNames = declaration.id ? [declaration.id.name] : [];
-    } else if (declaration?.type === "VariableDeclaration") {
-      exportedNames = declaration.declarations.flatMap(({ id }) =>
-        id.type === "Identifier" ? [id.name] : [],
-      );
-    }
-    for (const name of exportedNames) {
-      if (name.startsWith("createSafe")) {
-        names.add(name);
-      }
-    }
-  }
-  return names;
-};
-
-const MAX_HANDLER_FACTORY_DEPTH = 12;
-
-type HandlerResolverState = {
-  seen: ReadonlySet<string>;
-  depth: number;
-  shadowed: ReadonlySet<string>;
-};
-
-type HandlerConfigurationCandidate = {
-  configuration: Node | undefined;
-};
-
-const singleReturnExpression = (functionNode: FunctionNode) => {
-  const { body } = functionNode;
-  if (!body) {
-    return undefined;
-  }
-  if (body.type !== "BlockStatement") {
-    return body;
-  }
-  const [statement] = body.body;
-  return body.body.length === 1 && statement?.type === "ReturnStatement"
-    ? (statement.argument ?? undefined)
-    : undefined;
-};
-
-const bindingNamesOf = (name: Node): string[] => {
-  if (name.type === "Identifier") {
-    return [name.name];
-  }
-  if (name.type === "TSParameterProperty") {
-    return bindingNamesOf(name.parameter);
-  }
-  if (name.type === "AssignmentPattern") {
-    return bindingNamesOf(name.left);
-  }
-  if (name.type === "RestElement") {
-    return bindingNamesOf(name.argument);
-  }
-  if (name.type === "ObjectPattern") {
-    return name.properties.flatMap((property) =>
-      bindingNamesOf(
-        property.type === "RestElement" ? property : property.value,
-      ),
-    );
-  }
-  if (name.type === "ArrayPattern") {
-    return name.elements.flatMap((element) =>
-      element === null ? [] : bindingNamesOf(element),
-    );
-  }
-  return [];
-};
-
-const nextHandlerResolverState = (
-  state: HandlerResolverState,
-  localNames: readonly string[],
-): HandlerResolverState => ({
-  seen: state.seen,
-  depth: state.depth + 1,
-  shadowed: new Set([...state.shadowed, ...localNames]),
-});
-
-/** `export default <expression>` or `export = <expression>`. */
-const exportedExpression = (source: ParsedSource) => {
-  for (const statement of source.program.body) {
-    if (statement.type === "TSExportAssignment") {
-      return statement.expression;
-    }
-    if (
-      statement.type === "ExportDefaultDeclaration" &&
-      statement.declaration.type !== "FunctionDeclaration" &&
-      statement.declaration.type !== "TSDeclareFunction" &&
-      statement.declaration.type !== "ClassDeclaration" &&
-      statement.declaration.type !== "TSInterfaceDeclaration"
-    ) {
-      return statement.declaration;
-    }
-  }
-  return undefined;
-};
-
-const realtimeConfigurationOfHandler = (
-  source: ParsedSource,
-  safeHandlerConstructors: ReadonlySet<string>,
-): Node | undefined => {
-  const { functions, values } = declarations(source);
-  const imported = imports(source);
-  const exported = exportedExpression(source);
-  if (!exported) {
-    return undefined;
-  }
-
-  const configurationFrom = (expression: Node | undefined) => {
-    if (!expression) {
-      return undefined;
-    }
-    const value = syntaxValue(expression);
-    return value.type === "Identifier" && values.has(value.name)
-      ? values.get(value.name)
-      : value;
-  };
-
-  const resolveFunction = (
-    functionNode: FunctionNode,
-    state: HandlerResolverState,
-  ): HandlerConfigurationCandidate[] => {
-    const returned = singleReturnExpression(functionNode);
-    if (!returned) {
-      return [];
-    }
-    const localNames = functionNode.params.flatMap(bindingNamesOf);
-    const branch = resolve(
-      returned,
-      nextHandlerResolverState(state, localNames),
-    );
-    return branch.length === 1 ? branch : [];
-  };
-
-  const resolveLocal = (
-    name: string,
-    state: HandlerResolverState,
-  ): HandlerConfigurationCandidate[] => {
-    if (state.seen.has(name)) {
-      return [];
-    }
-    const nextState = {
-      ...state,
-      seen: new Set(state.seen).add(name),
-      depth: state.depth + 1,
-    };
-    const functionNode = functions.get(name);
-    if (functionNode) {
-      return resolveFunction(functionNode, nextState);
-    }
-    const initializer = values.get(name);
-    return initializer ? resolve(initializer, nextState) : [];
-  };
-
-  const resolve = (
-    expression: Node,
-    state: HandlerResolverState,
-  ): HandlerConfigurationCandidate[] => {
-    if (state.depth > MAX_HANDLER_FACTORY_DEPTH) {
-      return [];
-    }
-    const value = syntaxValue(expression);
-    if (value.type === "Identifier") {
-      if (state.shadowed.has(value.name)) {
-        return [];
-      }
-      return resolveLocal(value.name, state);
-    }
-    if (
-      value.type === "ArrowFunctionExpression" ||
-      value.type === "FunctionExpression"
-    ) {
-      return resolveFunction(value, state);
-    }
-    if (value.type !== "CallExpression") {
-      return [];
-    }
-    const callee = syntaxValue(value.callee);
-    if (callee.type !== "Identifier") {
-      return [];
-    }
-    if (state.shadowed.has(callee.name)) {
-      return [];
-    }
-    const importBinding = imported.get(callee.name);
-    if (
-      importBinding?.module === "@/api/lib/api-handlers" &&
-      safeHandlerConstructors.has(importBinding.name)
-    ) {
-      const argument = value.arguments.at(0);
-      const argumentValue = argument ? syntaxValue(argument) : undefined;
-      const resolvedArgument =
-        argumentValue?.type === "Identifier" &&
-        state.shadowed.has(argumentValue.name)
-          ? undefined
-          : configurationFrom(argument);
-      return [{ configuration: resolvedArgument }];
-    }
-    return resolveLocal(callee.name, state);
-  };
-
-  const exportExpression =
-    exported.type === "Identifier"
-      ? (values.get(exported.name) ?? exported)
-      : exported;
-  const candidates = resolve(exportExpression, {
-    seen: new Set(),
-    depth: 0,
-    shadowed: new Set(),
-  });
-  if (candidates.length !== 1) {
-    return undefined;
-  }
-  const configuration = candidates.at(0)?.configuration;
-  if (!configuration) {
-    return undefined;
-  }
-  const value = syntaxValue(configuration);
-  if (
-    value.type !== "ObjectExpression" ||
-    !value.properties.some(
-      (property) => propertyKeyText(source, property) === "realtime",
-    )
-  ) {
-    return undefined;
-  }
-  return value;
-};
-
-const handlerConfigurationFixture = (configuration: string) =>
-  parseSource(
-    "handler.fixture.ts",
-    `import { createSafeHandler } from "@/api/lib/api-handlers";
-import { entityRealtimeUpdates, organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-const unrelatedConfiguration = { realtime: organizationRealtimeUpdates };
-function registeredHandlerFactory() {
-  return createSafeHandler(${configuration}, async () => undefined);
-}
-const routeHandler = () => registeredHandlerFactory();
-export default routeHandler();`,
-  );
-
 const organizationPluginIsRegistered = (source: ParsedSource) => {
   const imported = imports(source);
   if (
@@ -1234,278 +927,13 @@ const organizationPluginIsRegistered = (source: ParsedSource) => {
   return evidence.has("created") && evidence.has("registered");
 };
 
-test("registered handler configuration follows local factory wrappers and keeps its realtime owner", () => {
-  const apiRoot = path.resolve(import.meta.dir, "../../../../apps/api/src");
-  const apiHandlers = parseSource(
-    "api-handlers.ts",
-    readFileSync(path.join(apiRoot, "lib/api-handlers.ts"), "utf-8"),
-  );
-  const safeHandlerConstructors = exportedSafeHandlerConstructors(apiHandlers);
-
-  const valid = handlerConfigurationFixture(
-    "{ realtime: entityRealtimeUpdates }",
-  );
-  const validConfiguration = realtimeConfigurationOfHandler(
-    valid,
-    safeHandlerConstructors,
-  );
-  if (!validConfiguration) {
-    throw new TypeError("Factory fixture did not resolve its handler config");
-  }
-  const realtime = propertyValue(valid, validConfiguration, "realtime");
-  if (realtime.type !== "Identifier") {
-    throw new TypeError("Factory fixture lost its realtime identifier");
-  }
-  expect(realtime.name).toBe("entityRealtimeUpdates");
-  expect(imports(valid).get("entityRealtimeUpdates")).toEqual({
-    module: "@/api/handlers/realtime-resource-sets",
-    name: "entityRealtimeUpdates",
-  });
-
-  const missing = handlerConfigurationFixture("{ permissions: {} }");
-  expect(
-    realtimeConfigurationOfHandler(missing, safeHandlerConstructors),
-  ).toBeUndefined();
-
-  const shadowed = parseSource(
-    "handler-shadow.fixture.ts",
-    `import { createSafeHandler } from "@/api/lib/api-handlers";
-import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-const config = { realtime: entityRealtimeUpdates };
-function registeredHandlerFactory(config: unknown) {
-  return createSafeHandler(config, async () => undefined);
-}
-const routeHandler = () => registeredHandlerFactory({ permissions: {} });
-export default routeHandler();`,
-  );
-  expect(
-    realtimeConfigurationOfHandler(shadowed, safeHandlerConstructors),
-  ).toBeUndefined();
-
-  const shadowedImporter = parseSource(
-    "handler-import-shadow.fixture.ts",
-    `import { createSafeHandler } from "@/api/lib/api-handlers";
-import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-const routeHandler = (createSafeHandler: unknown) => createSafeHandler({ realtime: entityRealtimeUpdates }, async () => undefined);
-export default routeHandler(undefined);`,
-  );
-  expect(
-    realtimeConfigurationOfHandler(shadowedImporter, safeHandlerConstructors),
-  ).toBeUndefined();
-
-  const misdirected = handlerConfigurationFixture(
-    "{ realtime: organizationRealtimeUpdates }",
-  );
-  const misdirectedConfiguration = realtimeConfigurationOfHandler(
-    misdirected,
-    safeHandlerConstructors,
-  );
-  if (!misdirectedConfiguration) {
-    throw new TypeError("Misdirected fixture did not resolve its config");
-  }
-  const misdirectedRealtime = propertyValue(
-    misdirected,
-    misdirectedConfiguration,
-    "realtime",
-  );
-  if (misdirectedRealtime.type !== "Identifier") {
-    throw new TypeError("Misdirected fixture lost its realtime identifier");
-  }
-  expect(imports(misdirected).get(misdirectedRealtime.name)?.name).not.toBe(
-    "entityRealtimeUpdates",
-  );
-});
-
-/** Handlers named directly in a `mount([routes({ … })], { prefix })` table. */
-const mountedRouteHandlers = (source: ParsedSource) => {
-  const mounted: { key: string; handler: string }[] = [];
-  walk(source.program, (node) => {
-    if (
-      node.type !== "CallExpression" ||
-      textOf(source, node.callee) !== "mount"
-    ) {
-      return;
-    }
-    const [tables, options] = node.arguments;
-    if (!tables || options?.type !== "ObjectExpression") {
-      return;
-    }
-    const prefixProperty = options.properties.find(
-      (property) => propertyKeyText(source, property) === "prefix",
-    );
-    const prefix =
-      prefixProperty?.type === "Property"
-        ? stringValue(prefixProperty.value)
-        : undefined;
-    if (prefix === undefined) {
-      return;
-    }
-    walk(tables, (table) => {
-      const paths =
-        table.type === "CallExpression" &&
-        textOf(source, table.callee) === "routes"
-          ? table.arguments.at(0)
-          : undefined;
-      if (paths?.type !== "ObjectExpression") {
-        return;
-      }
-      for (const entry of paths.properties) {
-        if (
-          entry.type !== "Property" ||
-          entry.value.type !== "ObjectExpression"
-        ) {
-          continue;
-        }
-        const suffix = stringValue(entry.key);
-        for (const method of entry.value.properties) {
-          const verb = propertyKeyText(source, method);
-          if (
-            suffix !== undefined &&
-            verb !== undefined &&
-            method.type === "Property" &&
-            method.value.type === "Identifier"
-          ) {
-            mounted.push({
-              key: `${verb} ${`${prefix}${suffix}`.replace(/\/$/u, "")}`,
-              handler: method.value.name,
-            });
-          }
-        }
-      }
-    });
-  });
-  return mounted;
-};
-
-test("every mutation resource declaration agrees with its registered backend route and realtime metadata", () => {
+test("every auth server write is an endpoint it serves and names what it changes", () => {
   const apiSourceRoot = path.resolve(
     import.meta.dir,
     "../../../../apps/api/src",
   );
   const readSource = (file: string) =>
     parseSource(file, readFileSync(path.resolve(apiSourceRoot, file), "utf-8"));
-  const localImportFile = (specifier: string, sourceFile: string) => {
-    if (specifier.startsWith("@/api/")) {
-      return `${specifier.slice("@/api/".length)}.ts`;
-    }
-    if (specifier.startsWith(".")) {
-      return path.posix.join(path.posix.dirname(sourceFile), `${specifier}.ts`);
-    }
-    throw new TypeError(
-      `Realtime metadata import must be repository owned: ${specifier}`,
-    );
-  };
-  const registeredRoutes = new Map<string, string[]>();
-  const expectedRoutes = new Set(
-    Object.values(RESOURCE_MUTATION_WRITES).flatMap((writes) =>
-      writes.flatMap((write) =>
-        write.type === "handler-route"
-          ? [`${write.method} ${write.route}`]
-          : [],
-      ),
-    ),
-  );
-  // A contract served only by route tables is skipped below. One that also
-  // writes through the auth server is checked whole, so its tables are read.
-  const expectedTableRoutes = new Set(
-    Object.values(RESOURCE_MUTATION_WRITES).flatMap((writes) =>
-      writes.some((write) => write.type !== "handler-route")
-        ? writes.flatMap((write) =>
-            write.type === "handler-route"
-              ? [`${write.method} ${write.route}`]
-              : [],
-          )
-        : [],
-    ),
-  );
-  const routeFiles = [
-    ...new Bun.Glob("handlers/**/routes.ts").scanSync({ cwd: apiSourceRoot }),
-  ].toSorted();
-  expect(routeFiles.length).toBeGreaterThan(0);
-  for (const file of routeFiles) {
-    const source = readSource(file);
-    const bindings = imports(source);
-    for (const { key, handler } of mountedRouteHandlers(source)) {
-      const imported = bindings.get(handler);
-      if (!expectedTableRoutes.has(key) || !imported) {
-        continue;
-      }
-      if (imported.name !== "default") {
-        throw new TypeError(
-          `Registered handler must have an explicit default import: ${key}`,
-        );
-      }
-      registeredRoutes.set(key, [
-        ...(registeredRoutes.get(key) ?? []),
-        localImportFile(imported.module, file),
-      ]);
-    }
-    walk(source.program, (node) => {
-      if (node.type !== "CallExpression") {
-        return;
-      }
-      const method = memberName(node.callee)?.toUpperCase();
-      const suffix = stringValue(node.arguments.at(0));
-      const handlerArgument = node.arguments.at(1);
-      const handler = handlerArgument ? unchain(handlerArgument) : undefined;
-      if (
-        node.callee.type !== "MemberExpression" ||
-        method === undefined ||
-        suffix === undefined ||
-        handler?.type !== "MemberExpression" ||
-        memberName(handler) !== "handler" ||
-        handler.object.type !== "Identifier"
-      ) {
-        return;
-      }
-      let owner: Node = node.callee.object;
-      while (
-        owner.type === "CallExpression" &&
-        memberName(owner.callee) !== undefined &&
-        owner.callee.type === "MemberExpression"
-      ) {
-        owner = owner.callee.object;
-      }
-      if (owner.type !== "NewExpression") {
-        return;
-      }
-      const options = owner.arguments.at(0);
-      const imported = bindings.get(handler.object.name);
-      if (options?.type !== "ObjectExpression" || !imported) {
-        return;
-      }
-      const prefixProperty = options.properties.find(
-        (property) => propertyKeyText(source, property) === "prefix",
-      );
-      const prefix =
-        prefixProperty?.type === "Property" && isKeyValue(prefixProperty)
-          ? stringValue(syntaxValue(prefixProperty.value))
-          : undefined;
-      if (prefix === undefined) {
-        return;
-      }
-      const route =
-        `${prefix.replace(/\/$/u, "")}/${suffix.replace(/^\//u, "")}`.replace(
-          /\/$/u,
-          "",
-        );
-      const key = `${method} ${route}`;
-      if (!expectedRoutes.has(key)) {
-        return;
-      }
-      const handlers = registeredRoutes.get(key) ?? [];
-      if (imported.name !== "default") {
-        throw new TypeError(
-          `Registered handler must have an explicit default import: ${key}`,
-        );
-      }
-      handlers.push(localImportFile(imported.module, file));
-      registeredRoutes.set(key, handlers);
-    });
-  }
-  const safeHandlerConstructors = exportedSafeHandlerConstructors(
-    readSource("lib/api-handlers.ts"),
-  );
   const organizationEndpoints = organization().endpoints;
   expect(organizationPluginIsRegistered(readSource("lib/auth.ts"))).toBe(true);
   // The API's own account session endpoints (`sessionSignInsClient`).
@@ -1526,9 +954,12 @@ test("every mutation resource declaration agrees with its registered backend rou
     }
     const contract = RESOURCE_MUTATION_CONTRACTS[name];
     expect(writes.length).toBeGreaterThan(0);
-    const observedResources = new Set<ResourceType>();
-    let registeredWriteCount = 0;
     for (const write of writes) {
+      // What a handler announces is compared where its route is loaded:
+      // scripts/check-web-write-coverage.ts.
+      if (write.type === "handler-route") {
+        continue;
+      }
       if (
         write.type === "auth-core-endpoint" &&
         write.endpoint === "revokeOtherSessions"
@@ -1536,8 +967,6 @@ test("every mutation resource declaration agrees with its registered backend rou
         expect(write.method).toBe(revokeOtherSessions.options.method);
         expect(write.route).toBe(revokeOtherSessions.path);
         expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
-        observedResources.add(RESOURCE_TYPE.USER);
-        registeredWriteCount += 1;
         continue;
       }
       if (write.type === "auth-core-endpoint") {
@@ -1587,8 +1016,6 @@ test("every mutation resource declaration agrees with its registered backend rou
         });
         expect(registrations).toHaveLength(1);
         expect(registrations.at(0)).toBe("createUserProjectionUpdateHook");
-        observedResources.add(RESOURCE_TYPE.USER);
-        registeredWriteCount += 1;
         continue;
       }
       if (
@@ -1597,8 +1024,6 @@ test("every mutation resource declaration agrees with its registered backend rou
       ) {
         expect(sessionSignInsEndpoints.get(write.route)).toBe(write.method);
         expect(contract.resources).toEqual([RESOURCE_TYPE.USER]);
-        observedResources.add(RESOURCE_TYPE.USER);
-        registeredWriteCount += 1;
         continue;
       }
       if (write.type === "auth-plugin-endpoint") {
@@ -1607,108 +1032,9 @@ test("every mutation resource declaration agrees with its registered backend rou
         expect(write.plugin).toBe("organization");
         expect(write.method).toBe(endpoint.options.method);
         expect(write.route).toBe(endpoint.path);
-        observedResources.add(RESOURCE_TYPE.ORGANIZATION);
-        registeredWriteCount += 1;
         continue;
       }
-      const handlers = registeredRoutes.get(`${write.method} ${write.route}`);
-      if (!handlers) {
-        continue;
-      }
-      registeredWriteCount += 1;
-      expect(handlers).toHaveLength(1);
-      const handlerPath = handlers.at(0);
-      if (!handlerPath) {
-        throw new TypeError(
-          `Mutation route has no unique backend handler: ${write.route}`,
-        );
-      }
-      const handler = readSource(handlerPath);
-      const config = realtimeConfigurationOfHandler(
-        handler,
-        safeHandlerConstructors,
-      );
-      if (!config) {
-        throw new TypeError(
-          `Handler has no explicit realtime configuration for ${write.method} ${write.route}`,
-        );
-      }
-      const realtime = propertyValue(handler, config, "realtime");
-      if (realtime.type !== "Identifier") {
-        throw new TypeError(
-          "Handler must name its realtime resource-set declaration",
-        );
-      }
-      const realtimeImport = imports(handler).get(realtime.name);
-      if (!realtimeImport) {
-        throw new TypeError(
-          "Handler realtime declaration must have an explicit import",
-        );
-      }
-      const realtimeSource = readSource(
-        localImportFile(realtimeImport.module, handlerPath),
-      );
-      const declared = declarations(realtimeSource).values.get(
-        realtimeImport.name,
-      );
-      const realtimeDeclaration = declared ? unchain(declared) : undefined;
-      if (realtimeDeclaration?.type !== "CallExpression") {
-        throw new TypeError(
-          "Realtime resources must be declared by a resource-set helper",
-        );
-      }
-      const realtimeHelper = textOf(realtimeSource, realtimeDeclaration.callee);
-      expect(realtimeHelper).toMatch(
-        /^(?:workspace|organization)ResourceSetUpdates$/u,
-      );
-      expect(imports(realtimeSource).get(realtimeHelper)?.module).toBe(
-        "@/api/lib/resource-set-realtime",
-      );
-      expect(imports(realtimeSource).get("RESOURCE_TYPE")).toEqual({
-        module: "@stll/api-contract",
-        name: "RESOURCE_TYPE",
-      });
-      const argument = realtimeDeclaration.arguments.at(0);
-      if (!argument) {
-        throw new TypeError("Realtime resource set has no resources");
-      }
-      const resourceNodes =
-        argument.type === "ArrayExpression" ? argument.elements : [argument];
-      const resources = resourceNodes.map((element) => {
-        const resourceNode = element ? unchain(element) : undefined;
-        const resourceName = resourceNode && memberName(resourceNode);
-        if (
-          resourceNode?.type !== "MemberExpression" ||
-          resourceName === undefined ||
-          textOf(realtimeSource, resourceNode.object) !== "RESOURCE_TYPE"
-        ) {
-          throw new TypeError(
-            "Realtime resource must use the shared resource type owner",
-          );
-        }
-        const resource = Object.entries(RESOURCE_TYPE).find(
-          ([key]) => key === resourceName,
-        );
-        if (!resource) {
-          throw new TypeError(
-            `Unknown realtime resource type: ${resourceName}`,
-          );
-        }
-        return resource[1];
-      });
-      const declaredResources: readonly string[] = contract.resources;
-      for (const resource of resources) {
-        observedResources.add(resource);
-        expect(declaredResources).toContain(resource);
-      }
     }
-    if (registeredWriteCount === 0) {
-      continue;
-    }
-    expect(registeredWriteCount).toBe(writes.length);
-    expect([...observedResources].toSorted()).toEqual(
-      [...contract.resources].toSorted(),
-    );
   }
 });
 

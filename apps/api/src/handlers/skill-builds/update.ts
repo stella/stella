@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
 
 import { skillBuilds } from "@/api/db/schema";
+import { personalRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { ReadWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copy-read";
@@ -21,6 +22,7 @@ const config = {
   precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   permissions: { agentSkill: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: personalRealtimeUpdates,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: skillBuildParamsSchema,
   body: updateSkillBuildBodySchema,
