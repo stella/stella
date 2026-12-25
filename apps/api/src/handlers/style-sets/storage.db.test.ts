@@ -140,6 +140,85 @@ const replaceStyleSet = async (
 };
 
 describe("style set package and row", () => {
+  test("each package has a claimed cleanup before it is in storage", async () => {
+    const storedAtClaim: boolean[] = [];
+    const watchClaim = async (claim: CleanupClaim) => {
+      if (claim.delayMs === STYLE_SET_PACKAGE_ABANDON_DELAY_MS) {
+        storedAtClaim.push(isStored(claim.s3Key));
+      }
+      await enqueueCleanup(claim);
+    };
+    const created = (
+      await createStoredStyleSet({
+        safeDb: safeDbFromScoped(scopedDb),
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        name: "Kancelářské styly",
+        file: packageFile("první styl"),
+        recordAuditEvent: async () => undefined,
+        enqueueCleanup: watchClaim,
+        requestReceipt: undefined,
+      })
+    ).unwrap();
+    const claimedForCreate = (await storedRows()).map(({ s3Key }) => s3Key);
+    (
+      await replaceStoredStyleSet({
+        safeDb: safeDbFromScoped(scopedDb),
+        organizationId: ids.orgA,
+        styleSetId: created.id,
+        replacementName: { type: "preserve" },
+        file: packageFile("druhý styl"),
+        editorId: ids.userA1,
+        recordAuditEvent: async () => undefined,
+        enqueueCleanup: watchClaim,
+      })
+    ).unwrap();
+    const claimedForReplace = (await storedRows()).map(({ s3Key }) => s3Key);
+
+    expect(storedAtClaim).toEqual([false, false]);
+    expect(
+      claims.flatMap(({ delayMs, s3Key }) =>
+        delayMs === STYLE_SET_PACKAGE_ABANDON_DELAY_MS ? [s3Key] : [],
+      ),
+    ).toEqual([...claimedForCreate, ...claimedForReplace]);
+  });
+
+  test("a replacement keeps a rename made meanwhile, and the package older downloads still use", async () => {
+    const created = (await createStyleSet(null)).unwrap();
+    const before = (await storedRows()).at(0) ?? panic("No style set stored");
+    let renamed = false;
+    const replaced = await replaceStoredStyleSet({
+      safeDb: safeDbFromScoped(scopedDb),
+      organizationId: ids.orgA,
+      styleSetId: created.id,
+      replacementName: { type: "preserve" },
+      file: packageFile("druhý styl"),
+      editorId: ids.userA1,
+      recordAuditEvent: async () => undefined,
+      // The claim falls between the read of the style set and its lock.
+      enqueueCleanup: async (claim) => {
+        await enqueueCleanup(claim);
+        if (!renamed) {
+          renamed = true;
+          await testDb
+            .update(styleSets)
+            .set({ name: "Přejmenované styly" })
+            .where(eq(styleSets.id, created.id));
+        }
+      },
+    });
+
+    expect(replaced.unwrap().name).toBe("Přejmenované styly");
+    const after = (await storedRows()).at(0) ?? panic("The style set is gone");
+    expect(after.cleanupS3Key).toBe(before.s3Key);
+    expect(isStored(before.s3Key)).toBe(true);
+    // The scheduled cleanup waits out the download links by default.
+    expect(claims.at(-1)).toEqual({
+      s3Key: before.s3Key,
+      styleSetId: created.id,
+    });
+  });
+
   test("a created style set keeps its package when the commit does not answer", async () => {
     const created = await createStyleSet("commit-answer-lost");
 
