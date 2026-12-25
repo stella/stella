@@ -1,10 +1,11 @@
 import { panic } from "better-result";
-import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
 import { extractionRuns } from "@/api/db/schema";
 import type { ExtractionRunScope } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createWaitingStartStore } from "@/api/lib/extraction-runs/waiting-starts";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 const ACTIVE_EXTRACTION_RUN_STATUSES = [
@@ -74,13 +75,15 @@ export type ExtractionRunStore = ReturnType<typeof createExtractionRunStore>;
 
 /**
  * The transitions a run's starter performs before any worker holds the run:
- * create it, then start, skip or fail it. Progress, completion and
- * reconciliation belong to the workers.
+ * create it, then start, skip or fail it, or keep it waiting behind another.
+ * Progress, completion and reconciliation belong to the workers.
  */
 export type ExtractionRunStartStore = Pick<
   ExtractionRunStore,
   "create" | "fail" | "skip" | "start"
->;
+> & {
+  waitingStarts: Pick<ExtractionRunStore["waitingStarts"], "keep">;
+};
 
 /**
  * Postgres lifecycle store for extraction orchestration. Every mutation is
@@ -92,6 +95,12 @@ export type ExtractionRunStartStore = Pick<
  * one from the host's connection when they start.
  */
 export const createExtractionRunStore = (db: ExtractionRunDb) => ({
+  waitingStarts: createWaitingStartStore(db),
+
+  /**
+   * Record the run before it plans. A start tried again under the same id
+   * takes over the row of the try that never began.
+   */
   create: async ({
     id,
     organizationId,
@@ -99,13 +108,22 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => ({
     scope,
     workspaceId,
   }: CreateExtractionRunOptions): Promise<void> => {
-    await db.insert(extractionRuns).values({
-      id,
-      organizationId,
-      requestedBy,
-      scope,
-      workspaceId,
-    });
+    const created = await db
+      .insert(extractionRuns)
+      .values({ id, organizationId, requestedBy, scope, workspaceId })
+      .onConflictDoUpdate({
+        target: extractionRuns.id,
+        set: { errorCode: null, finishedAt: null, status: "planning" },
+        setWhere: and(
+          runKeyPredicate({ id, organizationId, workspaceId }),
+          isNull(extractionRuns.startedAt),
+          inArray(extractionRuns.status, ["planning", "failed"]),
+        ),
+      })
+      .returning({ id: extractionRuns.id });
+    if (created.length === 0) {
+      panic("An extraction run that began cannot be created again");
+    }
   },
 
   start: async ({

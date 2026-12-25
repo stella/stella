@@ -28,6 +28,7 @@ describe("classifying a playbook run's workflow start", () => {
       ["already-running", PLAYBOOK_RUN_START_OUTCOME.DEFERRED],
       ["skipped", PLAYBOOK_RUN_START_OUTCOME.DEFERRED],
       ["failed", PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED],
+      ["refused", PLAYBOOK_RUN_START_OUTCOME.NOT_STARTED],
     ] as const;
 
     expect([...WORKFLOW_START_STATUSES]).toEqual(
@@ -107,6 +108,9 @@ describe("classifying a playbook run's workflow start", () => {
         skip: async () => undefined,
         fail: async ({ id }) => {
           failedRuns.push(id);
+        },
+        waitingStarts: {
+          keep: async () => panic("nothing holds the matter"),
         },
       },
       kickoff: async ({ run }) =>

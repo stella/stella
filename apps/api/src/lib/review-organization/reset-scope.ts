@@ -282,6 +282,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "time_timer_confirmations",
   "time_timers",
   "vat_rates",
+  "waiting_extraction_starts",
   "workspace_contacts",
   "workspace_search_document_preview_passages",
   "workspace_search_documents",

@@ -25,6 +25,7 @@ import { createTestState } from "@stll/test-state";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { ExtractionRunStartStore } from "@/api/lib/extraction-runs/store";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { runQueuedKickoff } from "@/api/lib/rate-limit/queued-action-admission";
 import { startWorkflow } from "@/api/lib/workflow-queue";
@@ -359,5 +360,86 @@ describe("accepted extraction kickoff", () => {
       expect(releases).toBe(0);
       expect(acquisitions).toBe(1);
     }
+  });
+});
+
+describe("startWorkflow while another run holds the matter", () => {
+  type KeptStart = Parameters<
+    ExtractionRunStartStore["waitingStarts"]["keep"]
+  >[0];
+
+  const startWhileBusy = async (
+    asked: Pick<
+      Parameters<typeof startWorkflow>[0],
+      "entityIds" | "propertyIds" | "serviceTier" | "whenBusy"
+    >,
+    keep: () => Promise<"kept" | "full"> = async () =>
+      await Promise.resolve("kept"),
+  ) => {
+    const kept: KeptStart[] = [];
+    const { status } = await startWorkflow({
+      workspaceId: WORKSPACE_ID,
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      scopedDb: scopedDbDouble(async () => {
+        throw new Error("a refused start plans nothing");
+      }),
+      runStateStore: asTestRaw<
+        NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
+      >({ tryClaim: async () => await Promise.resolve(false) }),
+      extractionRunStore: asTestRaw<ExtractionRunStartStore>({
+        waitingStarts: {
+          keep: async (start: KeptStart) => {
+            kept.push(start);
+            return await keep();
+          },
+        },
+      }),
+      ...asked,
+    });
+    return { kept, status };
+  };
+  const propertyIds = [
+    toSafeId<"property">("01931f4a-0000-7000-8000-000000000104"),
+  ];
+  const entityIds = [
+    toSafeId<"entity">("01931f4a-0000-7000-8000-000000000105"),
+  ];
+
+  test("it is kept as it was asked: documents, columns and tier", async () => {
+    expect(
+      await startWhileBusy({ entityIds, propertyIds, serviceTier: "flex" }),
+    ).toEqual({
+      status: "already-running",
+      kept: [
+        {
+          organizationId: ORGANIZATION_ID,
+          workspaceId: WORKSPACE_ID,
+          userId: USER_ID,
+          serviceTier: "flex",
+          entityIds,
+          propertyIds,
+        },
+      ],
+    });
+  });
+
+  test("a caller that handles the refusal itself leaves nothing", async () => {
+    expect(
+      await startWhileBusy({ entityIds, propertyIds, whenBusy: "refuse" }),
+    ).toEqual({ status: "refused", kept: [] });
+  });
+
+  test("a start that cannot be kept is never answered as waiting", async () => {
+    const full = await startWhileBusy(
+      { entityIds },
+      async () => await Promise.resolve("full"),
+    );
+    expect(full.status).toBe("refused");
+    const unwritten = await startWhileBusy({ entityIds }, async () => {
+      await Promise.resolve();
+      throw new Error("database unreachable");
+    });
+    expect(unwritten.status).toBe("failed");
   });
 });

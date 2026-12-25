@@ -150,6 +150,8 @@ const cellRetry = createSafeHandler(
             propertyIds: [propertyId],
             serviceTier: "standard",
             extractionRunStore: requestExtractionRunStore,
+            // Answered 409 below, so it must not run later as well.
+            whenBusy: "refuse",
           }),
         catch: (cause) =>
           new HandlerError({
@@ -160,7 +162,7 @@ const cellRetry = createSafeHandler(
       }),
     );
 
-    if (result.status === "already-running") {
+    if (result.status === "already-running" || result.status === "refused") {
       return Result.err(
         new HandlerError({
           status: 409,
