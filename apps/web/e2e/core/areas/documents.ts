@@ -33,6 +33,7 @@ const tags = {
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
   newDocument: "@core-document-new",
+  markdownSave: "@core-markdown-save",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -224,6 +225,13 @@ export const documentsArea = {
       "versions",
       "download",
     ],
+    [tags.markdownSave]: [
+      "save-text",
+      "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
   },
   writes: {
     "start-playbook": {
@@ -257,6 +265,20 @@ export const documentsArea = {
       pattern:
         /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/playbooks\/auto-run$/u,
       domain: "playbooks",
+    },
+    // The form body names the document; the reply names the stored version.
+    "save-text": {
+      pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/upload-version$/u,
+      domain: "entities",
+      creates: {
+        target: "versionId",
+        id: responseId(
+          "versionId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/upload-version",
+            "post"
+          >,
+        ),
+      },
     },
     propose: {
       pattern:
