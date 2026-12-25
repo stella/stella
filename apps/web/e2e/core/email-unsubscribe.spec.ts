@@ -87,7 +87,7 @@ test(
       // The API saves the choice, and its reply gets lost.
       let replyLost = false;
       await reader.route(
-        ({ pathname }) => pathname.startsWith("/v1/public/email-unsubscribe/"),
+        ({ pathname }) => pathname.startsWith("/public/email-unsubscribe/"),
         async (route) => {
           if (replyLost || route.request().method() !== "POST") {
             await route.fallback();
@@ -101,7 +101,7 @@ test(
       );
       await turnOff.click(ready);
       await expect(
-        reader.getByRole("heading", { name: /^That didn't work\./u }),
+        reader.getByRole("heading", { name: /^Network error\./u }),
       ).toBeVisible(ready);
       await turnOff.click(ready);
       await expect(
