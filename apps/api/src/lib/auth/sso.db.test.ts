@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { decodeJwt } from "jose";
 import * as v from "valibot";
 
@@ -23,6 +23,7 @@ import { createTestState } from "@stll/test-state";
 
 import {
   account,
+  organization as organizationTable,
   session,
   SSO_PROVIDER_OIDC_CONFIG_SCOPE,
   ssoProvider,
@@ -1155,6 +1156,28 @@ describe("organization SSO", () => {
       expect(response.status).toBe(403);
       expect(await errorCodeOf(response)).toBe(SSO_SIGN_IN_REQUIRED_CODE);
     }
+
+    // A change is decided on the organization its body names, in both
+    // directions.
+    const rename = async (organizationId: string) =>
+      await organizationEndpoint(owner, "organization/update", {
+        body: { organizationId, data: { name: "Renamed" } },
+      });
+    expect((await rename(open.id)).status).toBe(200);
+    await owner.setActiveOrganization(open.id);
+    const refusedChange = await rename(required.id);
+    expect(refusedChange.status).toBe(403);
+    expect(await errorCodeOf(refusedChange)).toBe(SSO_SIGN_IN_REQUIRED_CODE);
+    const renamed = await testDb
+      .select({ id: organizationTable.id })
+      .from(organizationTable)
+      .where(
+        and(
+          inArray(organizationTable.id, [open.id, required.id]),
+          eq(organizationTable.name, "Renamed"),
+        ),
+      );
+    expect(renamed).toEqual([{ id: open.id }]);
 
     // A non-member learns nothing about the organization's requirement: the
     // endpoint's own membership check answers.

@@ -5,9 +5,13 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { pushEach } from "@stll/collections";
-import { repoRelativePath } from "@stll/portable-path";
+import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
+import {
+  SNAPSHOT_BUILDER_PATH,
+  snapshotInputPaths,
+} from "../apps/api/scripts/test-db-snapshot-inputs";
 import { partitionTestFiles } from "../apps/api/scripts/test-file-shards";
 import {
   API_TEST_DURATIONS_FILE_ENV,
@@ -125,6 +129,44 @@ export const API_INPUT_READERS: readonly {
     reader: "scripts/guard-rollout-policy.ts",
   },
 ];
+
+/**
+ * The modules that key, build and lease the prepared test schema. All they
+ * read of the repository, the builder they start included, is what
+ * `snapshotInputPaths` lists.
+ */
+export const SNAPSHOT_MODULES: ReadonlySet<string> = new Set([
+  "apps/api/scripts/test-db-snapshot-cache.ts",
+  "apps/api/scripts/test-db-snapshot-inputs.ts",
+  "apps/api/src/tests/pglite-direct-snapshot.ts",
+]);
+
+/**
+ * The repository files the prepared test schema is built from, or undefined
+ * when the list cannot be trusted and the snapshot may read any file.
+ */
+export const readSnapshotInputs = (
+  root: string,
+  list: typeof snapshotInputPaths = snapshotInputPaths,
+): ReadonlySet<string> | undefined => {
+  const listed = Result.try(() =>
+    list(root, path.join(root, SNAPSHOT_BUILDER_PATH)),
+  );
+  if (listed.isErr()) {
+    console.error("Snapshot inputs are unreadable", listed.error);
+    return undefined;
+  }
+  const inputs = new Set<string>();
+  for (const file of listed.value) {
+    if (isPathInside(root, file)) {
+      inputs.add(repoRelativePath(root, file));
+    } else if (!file.split(path.sep).includes("node_modules")) {
+      // A workspace package linked from another checkout.
+      return undefined;
+    }
+  }
+  return inputs.size === 0 ? undefined : inputs;
+};
 
 // The app a path lies under, other than the API itself.
 const appOf = (file: string): string | undefined => {
@@ -965,6 +1007,32 @@ export const buildImportGraph = (
   };
 };
 
+const holdsSnapshot = (files: Iterable<string>) =>
+  [...files].some((file) => SNAPSHOT_MODULES.has(file));
+
+type SnapshotReadsOptions = {
+  changed: readonly string[];
+  graph: ReturnType<typeof buildImportGraph>;
+  root: string;
+};
+
+/** Which modules read files, once the snapshot's own reads are known. */
+const snapshotReads = ({ changed, graph, root }: SnapshotReadsOptions) => {
+  const inputs = holdsSnapshot(graph.reaches.keys())
+    ? readSnapshotInputs(root)
+    : undefined;
+  const readsOnlySnapshotInputs = (file: string) =>
+    inputs !== undefined && SNAPSHOT_MODULES.has(file);
+  return {
+    changesSnapshot:
+      inputs !== undefined && changed.some((file) => inputs.has(file)),
+    isFileReader: (file: string) =>
+      !readsOnlySnapshotInputs(file) &&
+      (graph.readers.has(file) || graph.scanners.has(file)),
+    readsOnlySnapshotInputs,
+  };
+};
+
 type SelectApiTestImpactOptions = {
   changed: readonly string[];
   durationPath?: string;
@@ -1061,8 +1129,8 @@ export const selectApiTestImpact = ({
       }),
     );
     const changedSet = new Set(changed);
-    const isFileReader = (file: string) =>
-      graph.readers.has(file) || graph.scanners.has(file);
+    const { changesSnapshot, isFileReader, readsOnlySnapshotInputs } =
+      snapshotReads({ changed, graph, root: realRoot });
     // Readers and scanners that import each module directly, built once so
     // the per-test check is a set lookup instead of a closure scan.
     const importingReaders = new Map<string, string[]>();
@@ -1090,6 +1158,9 @@ export const selectApiTestImpact = ({
       [...closure].some((file) => graph.failed.has(file)) ||
       ([...closure].some(isFileReader) &&
         [...closure].some((file) => {
+          if (readsOnlySnapshotInputs(file)) {
+            return false;
+          }
           const reach = graph.reaches.get(file);
           // "all" is a text match (`process.cwd()` in a stack trace counts),
           // so it counts only where a path is plausibly read: in a reader or
@@ -1147,12 +1218,10 @@ export const selectApiTestImpact = ({
           // A module that failed analysis may hide an import of the reader.
           (inputReaders.size > 0 &&
             [...closure].some((file) => graph.failed.has(file))) ||
+          (changesSnapshot && holdsSnapshot(closure)) ||
           (touchesApiOrPackages &&
             [...closure].some(
-              (file) =>
-                graph.readers.has(file) ||
-                graph.scanners.has(file) ||
-                graph.failed.has(file),
+              (file) => isFileReader(file) || graph.failed.has(file),
             )) ||
           (changedApps.size > 0 && readsApps(closure, changedApps))
         );

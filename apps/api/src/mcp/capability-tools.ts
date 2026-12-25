@@ -1,7 +1,12 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  capHintParts,
+  formatRefusalMessage,
+  wordSchemaRefusal,
+} from "@stll/agent-input";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -130,11 +135,12 @@ import {
   confirmationUnavailableResult,
   DEFAULT_LIST_LIMIT,
   didYouMean,
+  extractValibotIssues,
   FEATURE_DISABLED_MESSAGE,
   featureDisabledHint,
   getWorkspaceStatus,
   invalidCursorResult,
-  mapValibotIssues,
+  issuePathKeys,
   MAX_LIST_LIMIT,
   MAX_TOOL_NAME_CHARS,
   MCP_INTERNAL_ERROR_HINT,
@@ -655,33 +661,86 @@ const isUnknownKeyIssue = (issue: v.BaseIssue<unknown>): boolean =>
  * each option's own failures, under the union's path, instead of one opaque
  * "invalid type" for the whole node.
  */
-const issuesAt = async (
-  path: string,
-  issues: readonly v.BaseIssue<unknown>[],
-  schema: unknown,
-): Promise<McpValidationIssue[]> => {
+const relativePartPath = (issuePath: string, part: InputPart): string => {
+  if (issuePath.startsWith(`${part}.`)) {
+    return issuePath.slice(part.length + 1);
+  }
+  return issuePath === part ? "" : issuePath;
+};
+
+type PartIssuesResult = {
+  issues: McpValidationIssue[];
+  hints: string[];
+};
+
+const wordPartValibotIssue = (
+  issue: v.BaseIssue<unknown>,
+  issuePath: string,
+  advertised: Record<string, unknown>,
+  part: InputPart,
+): PartIssuesResult => {
+  const [extracted] = extractValibotIssues([issue]);
+  const worded = wordSchemaRefusal(advertised, [
+    { ...extracted, path: relativePartPath(issuePath, part) },
+  ]);
+  return {
+    issues: worded.issues.map((entry) => ({
+      ...entry,
+      path: issuePath,
+    })),
+    hints: worded.hint.length > 0 ? [worded.hint] : [],
+  };
+};
+
+type IssuesAtOptions = {
+  path: string;
+  issues: readonly v.BaseIssue<unknown>[];
+  schema: unknown;
+  advertised: Record<string, unknown>;
+  part: InputPart;
+};
+
+const issuesAt = async ({
+  path,
+  issues,
+  schema,
+  advertised,
+  part,
+}: IssuesAtOptions): Promise<PartIssuesResult> => {
   const mapped = await Promise.all(
-    issues.map(async (issue): Promise<McpValidationIssue[]> => {
+    issues.map(async (issue): Promise<PartIssuesResult> => {
       const issuePath = joinDot(path, v.getDotPath(issue) ?? "");
       if (isUnknownKeyIssue(issue)) {
-        return [
+        const rel = relativePartPath(issuePath, part);
+        const rawKeys = issuePathKeys(issue);
+        const unknownKey = rawKeys.at(-1) ?? rel;
+        const parentPath = rawKeys.slice(0, -1).join(".");
+        const worded = wordSchemaRefusal(advertised, [
           {
-            path: issuePath,
-            message: `Unknown parameter: ${String(issue.input)}`,
+            path: rel,
+            unknownKey,
+            parentPath,
             reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
-        ];
+        ]);
+        return {
+          issues: worded.issues.map((entry) => ({ ...entry, path: issuePath })),
+          hints: worded.hint.length > 0 ? [worded.hint] : [],
+        };
       }
       if (issue.type !== "union" || issue.issues === undefined) {
-        return mapValibotIssues([issue]).map((entry) => ({
-          ...entry,
-          path: issuePath,
-        }));
+        return wordPartValibotIssue(issue, issuePath, advertised, part);
       }
       const union = schemaAtIssuePath(schema, issue);
       const discriminator = unionDiscriminator(union);
       if (discriminator === undefined) {
-        return await issuesAt(issuePath, issue.issues, union);
+        return await issuesAt({
+          path: issuePath,
+          issues: issue.issues,
+          schema: union,
+          advertised,
+          part,
+        });
       }
       const provided = isRecord(issue.input)
         ? issue.input[discriminator.key]
@@ -692,34 +751,52 @@ const issuesAt = async (
       if (matched === undefined) {
         const allowed = discriminator.options
           .map(({ literal }) => receivedValue(literal))
-          .join(" | ");
-        return [
-          {
-            path: joinDot(issuePath, discriminator.key),
-            message: `Invalid type: Expected one of ${allowed} but received ${receivedValue(provided)}`,
-            reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
-          },
-        ];
+          .join(", ");
+        const discriminatorPath = joinDot(issuePath, discriminator.key);
+        return {
+          issues: [
+            {
+              path: discriminatorPath,
+              message: `Unrecognised value for \`${discriminatorPath}\`; must be one of: ${allowed}.`,
+              reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+            },
+          ],
+          hints: [`\`${discriminatorPath}\`: must be one of: ${allowed}.`],
+        };
       }
       const decoded = await v.safeParseAsync(matched.schema, issue.input);
       return decoded.success
-        ? mapValibotIssues([issue]).map((entry) => ({
-            ...entry,
+        ? wordPartValibotIssue(issue, issuePath, advertised, part)
+        : await issuesAt({
             path: issuePath,
-          }))
-        : await issuesAt(issuePath, decoded.issues, matched.schema);
+            issues: decoded.issues,
+            schema: matched.schema,
+            advertised,
+            part,
+          });
     }),
   );
-  return mapped.flat();
+  return {
+    issues: mapped.flatMap((entry) => entry.issues),
+    hints: mapped.flatMap((entry) => entry.hints),
+  };
 };
 
 const partIssues = async (
   part: InputPart,
   issues: readonly v.BaseIssue<unknown>[],
   schema: v.GenericSchema,
-): Promise<McpValidationIssue[]> => {
+  advertised: Record<string, unknown>,
+): Promise<{ issues: McpValidationIssue[]; hint?: string }> => {
   const seen = new Set<string>();
-  return (await issuesAt(part, issues, schema)).filter((issue) => {
+  const collected = await issuesAt({
+    path: part,
+    issues,
+    schema,
+    advertised,
+    part,
+  });
+  const dedupedIssues = collected.issues.filter((issue) => {
     const key = JSON.stringify([issue.path, issue.message]);
     if (seen.has(key)) {
       return false;
@@ -727,6 +804,11 @@ const partIssues = async (
     seen.add(key);
     return true;
   });
+  const dedupedHints = [...new Set(collected.hints)];
+  return {
+    issues: dedupedIssues,
+    ...(dedupedHints.length > 0 ? { hint: dedupedHints.join(" ") } : {}),
+  };
 };
 
 type PartValidation =
@@ -782,9 +864,16 @@ const validatePart = async ({
     part === "body" ? normalized.value : toWireInput(normalized.value),
   );
   if (!decoded.success) {
+    const partResult = await partIssues(
+      part,
+      decoded.issues,
+      schema,
+      isRecord(advertised) ? advertised : {},
+    );
     return {
       ok: false,
-      issues: await partIssues(part, decoded.issues, schema),
+      issues: partResult.issues,
+      ...(partResult.hint === undefined ? {} : { hint: partResult.hint }),
     };
   }
   const removedIssues = findRemovedInputIssues({
@@ -793,8 +882,27 @@ const validatePart = async ({
     after: decoded.output,
     path: part,
   });
-  if (removedIssues.length > 0) {
-    return { ok: false, issues: removedIssues };
+  const [firstRemoved, ...restRemoved] = removedIssues;
+  if (firstRemoved !== undefined) {
+    const advertisedSchema = isRecord(advertised) ? advertised : {};
+    const toUnknownInput = (entry: (typeof removedIssues)[number]) => ({
+      path: relativePartPath(entry.path, part),
+      unknownKey: entry.unknownKey,
+      parentPath: relativePartPath(entry.parentPath, part),
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+    });
+    const worded = wordSchemaRefusal(advertisedSchema, [
+      toUnknownInput(firstRemoved),
+      ...restRemoved.map(toUnknownInput),
+    ]);
+    return {
+      ok: false,
+      issues: worded.issues.map((entry, index) => ({
+        ...entry,
+        path: removedIssues[index]?.path ?? joinDot(part, entry.path),
+      })),
+      hint: worded.hint,
+    };
   }
   return { ok: true, value: decoded.output };
 };
@@ -2534,9 +2642,15 @@ const validateInvokeInput = async ({
       status: "invalid" as const,
       result: structuredErrorResult({
         code: "validation_error",
-        message: "Capability input failed validation",
+        message: formatRefusalMessage(projectionIssues),
         issues: projectionIssues,
-        hint: "Fix the fields named in issues[] and retry.",
+        hint: capHintParts(
+          projectionIssues.map((issue) =>
+            issue.path.length > 0
+              ? `\`${issue.path}\`: ${issue.message}`
+              : issue.message,
+          ),
+        ),
       }),
     };
   }
@@ -2549,28 +2663,41 @@ const validateInvokeInput = async ({
   // A fileless call omits the file field; the field is optional, so the
   // route still accepts the body without it, and sending it is a typo.
   const filelessField = filelessOnlyField(entry.transport);
-  const filelessIssues =
+  const filelessValidation: PartValidation | undefined =
     filelessField !== undefined &&
     isRecord(input.body) &&
     input.body[filelessField] !== undefined
-      ? [
-          {
-            path: prefixPartPath("body", filelessField),
-            message: `Unknown parameter: ${filelessField}`,
-            reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-          },
-        ]
-      : [];
+      ? (() => {
+          const worded = wordSchemaRefusal(
+            isRecord(advertised.body) ? advertised.body : {},
+            [
+              {
+                path: filelessField,
+                unknownKey: filelessField,
+                parentPath: "",
+                reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+              },
+            ],
+          );
+          return {
+            ok: false as const,
+            issues: worded.issues.map((issue) => ({
+              ...issue,
+              path: prefixPartPath("body", issue.path),
+            })),
+            hint: worded.hint,
+          };
+        })()
+      : undefined;
   const validations: readonly [PartValidation, PartValidation, PartValidation] =
     [
-      filelessIssues.length > 0
-        ? { ok: false, issues: filelessIssues }
-        : await validatePart({
-            advertised: advertised.body,
-            part: "body",
-            schema: config.body,
-            value: input.body,
-          }),
+      filelessValidation ??
+        (await validatePart({
+          advertised: advertised.body,
+          part: "body",
+          schema: config.body,
+          value: input.body,
+        })),
       await validatePart({
         advertised: advertised.params,
         allowedRemovedPaths: isWorkspace ? ["params.workspaceId"] : [],
@@ -2597,12 +2724,9 @@ const validateInvokeInput = async ({
       status: "invalid" as const,
       result: structuredErrorResult({
         code: "validation_error",
-        message: "Capability input failed validation",
+        message: formatRefusalMessage(issues),
         issues,
-        hint:
-          clarificationHints.length > 0
-            ? clarificationHints.join(" ")
-            : "Fix the fields named in issues[] and retry.",
+        hint: capHintParts(clarificationHints),
       }),
     };
   }

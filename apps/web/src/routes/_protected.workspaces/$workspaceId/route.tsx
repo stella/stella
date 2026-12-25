@@ -30,7 +30,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { loadRouteResource } from "@/lib/errors/route-resource";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitle, pageTitleLiteral } from "@/lib/page-title";
 import { queryView } from "@/lib/query-view.logic";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
@@ -229,16 +228,7 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
           className="self-start"
           disabled={unarchive.isPending}
           disabledReason={t("common.restoring")}
-          onClick={() =>
-            unarchive.mutate(
-              { workspaceId: workspace.id },
-              {
-                onError: (error) => {
-                  notifyUserError(error, t("errors.actionFailed"));
-                },
-              },
-            )
-          }
+          onClick={() => unarchive.mutate({ workspaceId: workspace.id })}
         >
           {t("workspaces.unarchiveMatter")}
         </Button>

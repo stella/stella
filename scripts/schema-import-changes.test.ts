@@ -10,15 +10,12 @@ import { schemaEntries, schemaImportsChanged } from "./schema-import-changes";
 const root = path.resolve(import.meta.dir, "..");
 
 test("the schema entries are the files drizzle-kit reads", () => {
-  const config = readFileSync(
-    path.join(root, "apps/api/drizzle.config.ts"),
-    "utf-8",
-  );
-  const entries = schemaEntries(root);
-  expect(entries).toContain("apps/api/src/db/schema.ts");
-  for (const entry of entries) {
-    expect(config).toContain(`./${entry.replace(/^apps\/api\//u, "")}`);
-  }
+  expect(schemaEntries(root)).toEqual([
+    "apps/api/src/db/schema.ts",
+    "apps/api/src/db/auth-schema.ts",
+    "apps/api/src/db/agent-auth-schema.ts",
+    "apps/api/src/db/rls.ts",
+  ]);
 });
 
 test("a value the schema imports from outside the migration paths selects the migration jobs", () => {

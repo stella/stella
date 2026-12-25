@@ -177,9 +177,6 @@ export const AddEntityMenu = ({
           });
           onFolderCreated?.(data.entityId);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
