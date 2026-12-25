@@ -15,6 +15,7 @@ import {
   dateOfBirthToColumns,
   validatePersonDetails,
 } from "@/api/handlers/contacts/person-details";
+import { contactRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -377,6 +378,7 @@ const updateContactById = createSafeRootHandler(
       "and an unknown contact is a 404.",
     permissions: { contact: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
+    realtime: contactRealtimeUpdates,
     mcp: { type: "covered", by: "save_contact" },
     params: updateContactParamsSchema,
     body: updateContactBodySchema,

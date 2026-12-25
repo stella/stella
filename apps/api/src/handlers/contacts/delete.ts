@@ -5,6 +5,7 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { contacts, workspaceContacts, workspaces } from "@/api/db/schema";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
+import { contactRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -201,6 +202,7 @@ const deleteContactById = createSafeRootHandler(
       "irreversible.",
     permissions: { contact: ["delete"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
+    realtime: contactRealtimeUpdates,
     mcp: { type: "tool", name: "delete_contact" },
     params: deleteContactParamsSchema,
   },

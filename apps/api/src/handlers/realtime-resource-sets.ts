@@ -32,6 +32,10 @@ export const organizationRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.ORGANIZATION,
 );
 
+export const contactRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CONTACT,
+);
+
 export const sellerProfileRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.SELLER_PROFILE,
 );
