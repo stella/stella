@@ -2,14 +2,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import {
+  hasCapitalsClass,
+  hasCapitalsDeclaration,
+} from "../../../.oxlint-plugins/css-capitals";
 import { hasPhysicalProperty } from "../../../.oxlint-plugins/physical-properties";
 import { sourceLineNumber } from "../../../scripts/source-line-number.ts";
 
-// oxlint cannot parse `.astro` template class attributes, and the
-// no-physical-properties oxlint rule is scoped to apps/web / packages/ui /
-// packages/folio `.tsx`. This scans the landing's own source for the same
-// physical directional classes (so RTL stays correct), reusing the rule's
-// patterns from one shared source rather than duplicating them.
+// oxlint cannot parse `.astro` template class attributes, stylelint does not
+// read their `<style>` blocks, and the no-physical-properties oxlint rule is
+// scoped to apps/web / packages/ui / packages/folio `.tsx`. This scans the
+// landing's own source for the same physical directional classes (so RTL stays
+// correct) and for text set in capitals, reusing each rule's patterns from one
+// shared source rather than duplicating them.
 
 const QUOTES = new Set(['"', "'", "`"]);
 const CLASS_ATTRIBUTE_PATTERN = /\bclass(?:Name|:list)?\s*=\s*/gu;
@@ -61,6 +66,11 @@ const readAttributeValue = (
   return undefined;
 };
 
+const toFindings = (byLine: ReadonlyMap<number, string>): Finding[] =>
+  [...byLine]
+    .toSorted(([left], [right]) => left - right)
+    .map(([line, text]) => ({ line, text: text.trim().slice(0, 90) }));
+
 /**
  * Two passes, deduplicated by line. Whole class attributes catch the wrapped
  * form a per-line scan structurally cannot see (`class:list={[` on one line,
@@ -69,11 +79,14 @@ const readAttributeValue = (
  * reach a class attribute indirectly, such as an object property or a variable
  * holding a class string.
  */
-export const physicalPropertyFindings = (source: string): Finding[] => {
+const offendingClassLines = (
+  source: string,
+  offends: (classes: string) => boolean,
+): Map<number, string> => {
   const byLine = new Map<number, string>();
 
   for (const [index, line] of source.split("\n").entries()) {
-    if (line.includes("class") && hasPhysicalProperty(line)) {
+    if (line.includes("class") && offends(line)) {
       byLine.set(index + 1, line);
     }
   }
@@ -81,12 +94,12 @@ export const physicalPropertyFindings = (source: string): Finding[] => {
   for (const match of source.matchAll(CLASS_ATTRIBUTE_PATTERN)) {
     const start = match.index + match[0].length;
     const value = readAttributeValue(source, start);
-    if (value === undefined || !hasPhysicalProperty(value)) {
+    if (value === undefined || !offends(value)) {
       continue;
     }
     const valueLines = value.split("\n");
     const offset = Math.max(
-      valueLines.findIndex((line) => hasPhysicalProperty(line)),
+      valueLines.findIndex((line) => offends(line)),
       0,
     );
     byLine.set(
@@ -95,36 +108,70 @@ export const physicalPropertyFindings = (source: string): Finding[] => {
     );
   }
 
-  return [...byLine]
-    .toSorted(([left], [right]) => left - right)
-    .map(([line, text]) => ({ line, text: text.trim().slice(0, 90) }));
+  return byLine;
 };
+
+export const physicalPropertyFindings = (source: string): Finding[] =>
+  toFindings(offendingClassLines(source, hasPhysicalProperty));
+
+/** Capitals in a class attribute, a `<style>` block or an inline style. */
+export const capitalsFindings = (source: string): Finding[] => {
+  const byLine = offendingClassLines(source, hasCapitalsClass);
+  for (const [index, line] of source.split("\n").entries()) {
+    if (hasCapitalsDeclaration(line)) {
+      byLine.set(index + 1, line);
+    }
+  }
+  return toFindings(byLine);
+};
+
+const CHECKS = [
+  {
+    findings: physicalPropertyFindings,
+    problem: "physical-direction class(es)",
+    repair:
+      "Use logical equivalents: ml->ms, mr->me, pl->ps, pr->pe, left->start, " +
+      "right->end, text-left->text-start, text-right->text-end, " +
+      "border-l->border-s, border-r->border-e, rounded-l->rounded-s, " +
+      "rounded-r->rounded-e.",
+  },
+  {
+    findings: capitalsFindings,
+    problem: "text(s) set in capitals through CSS",
+    repair:
+      "Keep a small heading's words as written; write a code's capitals in " +
+      "its value.",
+  },
+] as const;
 
 const main = () => {
   const srcDir = fileURLToPath(new URL("../src/", import.meta.url));
-  const files = readdirSync(srcDir, { recursive: true, encoding: "utf-8" })
+  const sources = readdirSync(srcDir, { recursive: true, encoding: "utf-8" })
     .filter((file) => file.endsWith(".astro") || file.endsWith(".tsx"))
-    .toSorted();
+    .toSorted()
+    .map((file) => ({
+      file,
+      source: readFileSync(`${srcDir}${file}`, "utf-8"),
+    }));
 
   let violations = 0;
-  for (const relativePath of files) {
-    const source = readFileSync(`${srcDir}${relativePath}`, "utf-8");
-    for (const { line, text } of physicalPropertyFindings(source)) {
-      console.log(`  src/${relativePath}:${line}  ${text}`);
-      violations += 1;
-    }
-  }
-
-  if (violations > 0) {
-    console.error(
-      `\n${violations} physical-direction class(es) in apps/landing. Use logical ` +
-        "equivalents: ml->ms, mr->me, pl->ps, pr->pe, left->start, right->end, " +
-        "text-left->text-start, text-right->text-end, border-l->border-s, " +
-        "border-r->border-e, rounded-l->rounded-s, rounded-r->rounded-e.",
+  for (const { findings, problem, repair } of CHECKS) {
+    const found = sources.flatMap(({ file, source }) =>
+      findings(source).map(
+        ({ line, text }) => `  src/${file}:${line}  ${text}`,
+      ),
     );
+    if (found.length === 0) {
+      console.log(`apps/landing: no ${problem}.`);
+      continue;
+    }
+    console.log(found.join("\n"));
+    console.error(`\n${found.length} ${problem} in apps/landing. ${repair}`);
+    violations += found.length;
+  }
+  if (violations > 0) {
     process.exit(1);
   }
-  console.log("apps/landing: no physical-direction classes.");
 };
 
 if (import.meta.main) {
