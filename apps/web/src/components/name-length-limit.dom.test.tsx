@@ -8,7 +8,8 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
-const { toAPIError } = await import("@/lib/errors/api");
+const { useState } = await import("react");
+const { apiFieldIssueMessage, toAPIError } = await import("@/lib/errors/api");
 
 const TOO_LONG = toAPIError({
   status: 422,
@@ -82,21 +83,25 @@ test("an inline rename stops at the shared name limit", () => {
 test("saving a view template shows the server's length verdict under the name", async () => {
   spyOn(stellaToast, "add").mockReturnValue("toast-id");
   const createTemplateCalls: string[] = [];
-  render(
-    withIntl(
+  const Harness = () => {
+    const [nameIssue, setNameIssue] = useState<string | undefined>();
+    return (
       <SaveAsTemplateDialogView
         defaultName="Review"
+        nameIssue={nameIssue}
+        onNameIssueClear={() => setNameIssue(undefined)}
         onOpenChange={() => undefined}
         open
         pending={false}
         save={(name, handlers) => {
           createTemplateCalls.push(name);
-          handlers.onError(TOO_LONG);
+          setNameIssue(apiFieldIssueMessage(TOO_LONG, "name"));
           handlers.onSettled();
         }}
-      />,
-    ),
-  );
+      />
+    );
+  };
+  render(withIntl(<Harness />));
 
   const input = await screen.findByPlaceholderText(
     messages.workspaces.views.templates.namePlaceholder,

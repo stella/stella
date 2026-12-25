@@ -60,6 +60,17 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/signals/:signalId/assignments" },
   { method: "POST", path: "/v1/signals/:signalId/dismissals" },
   { method: "POST", path: "/v1/signals/:signalId/snoozes" },
+  { method: "POST", path: "/v1/skills" },
+  { method: "POST", path: "/v1/skills/:skillId/comments" },
+  { method: "POST", path: "/v1/skills/:skillId/proposals" },
+  { method: "POST", path: "/v1/skills/:skillId/proposals/from-comments" },
+  {
+    method: "POST",
+    path: "/v1/skills/:skillId/proposals/suggest-improvements",
+  },
+  { method: "POST", path: "/v1/skills/from-blueprint" },
+  { method: "POST", path: "/v1/skills/save-draft" },
+  { method: "POST", path: "/v1/skills/upload" },
   { method: "POST", path: "/v1/tasks/:workspaceId/links" },
   { method: "POST", path: "/v1/templates/lookup-formats" },
   {
