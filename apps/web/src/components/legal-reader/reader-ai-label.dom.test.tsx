@@ -21,7 +21,8 @@ const { loadLocaleMessages, supportedLanguages } =
   await import("@/i18n/i18n-store");
 const { AnalysisLayers } =
   await import("@/features/case-law/components/case-viewer/analysis/analysis-layers");
-const { ReaderAiLabel } = await import("@stll/decision-reader/reader-ai-label");
+const { HostAiLabel, ReaderAiLabel } =
+  await import("@stll/decision-reader/reader-ai-label");
 
 afterEach(() => {
   cleanup();
@@ -33,6 +34,7 @@ afterAll(async () => {
 const disclosure = messages.aiDisclosure.caseLaw;
 const MODEL_HOLDING = "Model holding sentence.";
 const COURT_ABSTRACT = "Court abstract.";
+const COURT = "Nejvyšší soud";
 
 const Providers = ({
   children,
@@ -71,10 +73,8 @@ describe("ReaderAiLabel", () => {
     expect(trigger.getAttribute("type")).toBe("button");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
-    // The sparkle is decoration; the words carry the meaning.
-    expect(trigger.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
+    // Plain words: no icon stands in for them.
+    expect(trigger.querySelector("svg")).toBeNull();
     expect(disclosureShown()).toBe(false);
   });
 
@@ -96,7 +96,7 @@ describe("ReaderAiLabel", () => {
     });
 
     const dialog = await screen.findByRole("dialog", {
-      name: messages.caseLaw.notesFilter.ai,
+      name: messages.aiDisclosure.title,
     });
     expect(within(dialog).getByText(disclosure)).toBeDefined();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
@@ -132,12 +132,8 @@ describe("ReaderAiLabel", () => {
     expect(document.activeElement).toBe(trigger);
     expect(trigger.tabIndex).toBe(0);
 
-    // A native button turns Enter and Space into a click; the popover opens
-    // on that click, never on hover.
-    await act(async () => {
-      fireEvent.mouseEnter(trigger);
-      fireEvent.pointerEnter(trigger);
-    });
+    // A native button turns Enter and Space into a click; focus alone leaves
+    // the card closed.
     expect(disclosureShown()).toBe(false);
 
     await act(async () => {
@@ -180,6 +176,26 @@ describe("ReaderAiLabel", () => {
     }
   });
 
+  // The desktop words its card from its own table, the reader from the web's
+  // catalogue; the bold line is one text.
+  test("the desktop's card carries the reader's title in every locale", async () => {
+    for (const locale of supportedLanguages) {
+      const catalogue = await loadLocaleMessages(locale);
+      render(
+        <HostAiLabel context="billingDrafts" label="Draft" locale={locale} />,
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Draft" }));
+      });
+      expect(
+        await screen.findByRole("dialog", {
+          name: catalogue.aiDisclosure.title,
+        }),
+      ).toBeDefined();
+      cleanup();
+    }
+  });
+
   test("the English catalogue says exactly what agents are told", () => {
     expect(messages.aiDisclosure.caseLaw).toBe(AI_DISCLOSURES.caseLaw.text);
   });
@@ -199,30 +215,27 @@ describe("the AI mark at each place the reader marks generated text", () => {
         <HeadnoteBlock
           defaultOpen={false}
           label={messages.caseLaw.viewer.abstract}
-          origin={{ type: "court", chip: null }}
+          origin={{ type: "court", chip: null, court: COURT }}
         >
           {COURT_ABSTRACT}
         </HeadnoteBlock>
       </Providers>,
     );
 
-    const marks = screen.getAllByRole("button", {
-      name: messages.caseLaw.notesFilter.ai,
-    });
+    const marks = screen.getAllByRole("button", { name: "written by AI" });
     expect(marks).toHaveLength(1);
     const [mark] = marks;
-    // On the section's row, never inside its toggle: a control within a
+    // Beside the section's name, never inside its toggle: a control within a
     // disclosure trigger would be nested interactive content.
     expect(mark?.closest('[data-slot="collapsible-trigger"]')).toBeNull();
-    const section = mark
-      ?.closest('[data-slot="headnote-block"]')
-      ?.querySelector('[data-slot="collapsible"]');
+    const section = mark?.closest('[data-slot="collapsible"]');
     expect(section?.textContent).toContain(MODEL_HOLDING);
-    // Announced before the text it describes, not after the whole section.
     expect(
-      mark !== undefined &&
-        section?.previousElementSibling?.contains(mark) === true,
-    ).toBe(true);
+      section?.querySelector('[data-slot="headnote-byline"]')?.textContent,
+    ).toBe("Legal sentence, written by AI");
+    // Announced before the text it describes, not after the whole section.
+    const byline = mark?.closest('[data-slot="headnote-byline"]');
+    expect(byline?.nextElementSibling?.textContent).toBe(MODEL_HOLDING);
 
     await act(async () => {
       if (mark !== undefined) {
@@ -237,6 +250,49 @@ describe("the AI mark at each place the reader marks generated text", () => {
         ?.getAttribute("aria-expanded"),
     ).toBe("false");
   });
+
+  for (const [type, detail] of [
+    ["court", messages.caseLaw.viewer.courtWordsInText],
+    [
+      "court-publication",
+      messages.caseLaw.viewer.courtWordsPublished.replace(
+        "{court}",
+        () => COURT,
+      ),
+    ],
+  ] as const) {
+    test(`a ${type} section names its court in words, and the card says how the words reached the reader`, async () => {
+      render(
+        <Providers>
+          <HeadnoteBlock
+            defaultOpen
+            label={messages.caseLaw.viewer.legalSentence}
+            origin={{
+              type,
+              chip: { abbreviation: "NS", tier: "supreme" },
+              court: COURT,
+            }}
+          >
+            {COURT_ABSTRACT}
+          </HeadnoteBlock>
+        </Providers>,
+      );
+      const words = screen.getByRole("button", { name: `written by ${COURT}` });
+      expect(
+        words.closest('[data-slot="headnote-byline"]')?.textContent,
+      ).toContain(`Legal sentence, written by ${COURT}`);
+
+      await act(async () => {
+        fireEvent.click(words);
+      });
+      const dialog = await screen.findByRole("dialog", {
+        name: messages.caseLaw.viewer.courtWordsTitle,
+      });
+      expect(within(dialog).getByText(detail)).toBeDefined();
+      // No AI disclosure on the court's own words.
+      expect(disclosureShown()).toBe(false);
+    });
+  }
 
   test("each layer in the margin carries the mark under its own name", async () => {
     const analysis = {

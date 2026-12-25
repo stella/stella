@@ -26,7 +26,9 @@ export const useWebReaderMessages = (): ReaderMessages => {
     "caseLaw.reader.otherEdition": t("caseLaw.reader.otherEdition"),
     "caseLaw.reader.searchAdaptation": t("caseLaw.reader.searchAdaptation"),
     "caseLaw.notesFilter.ai": t("caseLaw.notesFilter.ai"),
-    "common.court": t("common.court"),
+    "caseLaw.viewer.courtWordsTitle": t("caseLaw.viewer.courtWordsTitle"),
+    "caseLaw.viewer.courtWordsInText": t("caseLaw.viewer.courtWordsInText"),
+    "aiDisclosure.title": t("aiDisclosure.title"),
     "statutes.wordingVersionUnknown": t("statutes.wordingVersionUnknown"),
     "common.openInSidePanel": t("common.openInSidePanel"),
     "common.openInStella": t("common.openInStella"),
@@ -61,6 +63,15 @@ export const useWebReaderMessages = (): ReaderMessages => {
         bdi: (chunks) => <BidiText>{chunks}</BidiText>,
         names: format.list([...names]),
       }),
+    headnoteByAi: (parts): ReactNode =>
+      t.rich("caseLaw.viewer.headnoteByAi", parts),
+    headnoteByCourt: (parts): ReactNode =>
+      t.rich("caseLaw.viewer.headnoteByCourt", {
+        ...parts,
+        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+      }),
+    courtWordsPublished: (court) =>
+      t("caseLaw.viewer.courtWordsPublished", { court }),
     provisionPartTextUnavailable: (provisionLabel) =>
       t("statutes.provisionPartTextUnavailable", { provisionLabel }),
     provisionEffectiveFrom: (date) =>

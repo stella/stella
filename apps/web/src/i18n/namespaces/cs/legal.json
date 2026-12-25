@@ -400,8 +400,13 @@
       "citedBy": "Citováno v",
       "citedDecisionPassage": "Pasáž v rozhodnutí",
       "cites": "Cituje",
+      "courtWordsInText": "Součást textu rozhodnutí.",
+      "courtWordsPublished": "Zdroj: {court}. Zveřejněno spolu s rozhodnutím.",
+      "courtWordsTitle": "Vlastní slova soudu",
       "dissentByline": "Odlišné stanovisko: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Přejít na odstavec} few {Přejít na odstavce} other {Přejít na odstavce} many {Přejít na odstavce}}",
+      "headnoteByAi": "<section>{label}</section>, <author>vytvořila AI</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>autor: <bdi>{court}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Generální advokát",
         "dissenting": "Odlišné stanovisko",

@@ -4274,13 +4274,16 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
   ).toBeVisible();
-  // What a draft sends shows on focus, as a tooltip.
+  // What a draft sends opens from the keyboard, and Escape puts it away.
   await page
     .getByRole("button", { name: enMessages.activity.aiDraftWhatIsSent })
-    .focus();
-  await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+    .press("Enter");
+  const sent = page.locator("[data-slot=dotted-detail-card]");
+  await expect(sent).toContainText(
     enMessages.activity.aiDraftConsent.slice(0, 20),
   );
+  await page.keyboard.press("Escape");
+  await expect(sent).toBeHidden();
   await page
     .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();

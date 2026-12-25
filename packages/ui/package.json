@@ -120,6 +120,7 @@
     "./dialog": "./src/components/dialog.tsx",
     "./dialog-context": "./src/components/dialog-context.tsx",
     "./directional-icon": "./src/components/directional-icon.tsx",
+    "./dotted-detail": "./src/components/dotted-detail.tsx",
     "./field": "./src/components/field.tsx",
     "./form": "./src/components/form.tsx",
     "./frame": "./src/components/frame.tsx",

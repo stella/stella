@@ -623,11 +623,11 @@ const sectionSummary = (markup: string, text: string): string =>
     sectionOf(markup, text),
   )?.[1] ?? "";
 
-/** The origin sibling precedes the disclosure instead of nesting in its toggle. */
+/** The section's own line: its name and who wrote it, before the text. */
 const sectionMark = (markup: string, text: string): string => {
   const block = sectionOf(markup, text);
-  const start = block.indexOf('data-slot="headnote-origin"');
-  const end = block.search(/<div\b[^>]*data-slot="collapsible"[^>]*>/u);
+  const start = block.indexOf('data-slot="headnote-byline"');
+  const end = block.indexOf('data-slot="collapsible-panel"');
   return start === -1 || end === -1 ? "" : block.slice(start, end);
 };
 
@@ -687,8 +687,9 @@ describe("a headnote the court wrote and one a model wrote", () => {
 
     expect(court).toContain('data-slot="court-badge"');
     expect(court).toContain("NS");
-    expect(court).not.toContain(messages.caseLaw.notesFilter.ai);
-    expect(model).toContain(messages.caseLaw.notesFilter.ai);
+    expect(court).toContain('data-slot="court-label"');
+    expect(court).not.toContain("written by AI");
+    expect(model).toContain("written by AI");
     expect(model).not.toContain('data-slot="court-badge"');
     // The model's mark is the shared AI label, a button that opens the
     // disclosure; the court's section has none.
@@ -698,7 +699,7 @@ describe("a headnote the court wrote and one a model wrote", () => {
   });
 
   // The section's button is its toggle; another control inside it would be
-  // nested interactive content. The mark shares its row from outside.
+  // nested interactive content. Who wrote it stands beside the name.
   test("keeps every section's toggle label free of other controls", () => {
     for (const text of [
       courtHeadnote,
@@ -709,7 +710,7 @@ describe("a headnote the court wrote and one a model wrote", () => {
       const summary = sectionSummary(markup, text);
       expect(summary).not.toContain("<button");
       expect(summary).not.toContain("<a ");
-      expect(summary).not.toContain('data-slot="headnote-origin"');
+      expect(summary).not.toContain("written by");
     }
   });
 

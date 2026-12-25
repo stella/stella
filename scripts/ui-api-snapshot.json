@@ -423,7 +423,6 @@
       "Tooltip",
       "TooltipContent",
       "TooltipCreateHandle",
-      "TooltipFactTrigger",
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger",
@@ -1051,7 +1050,6 @@
       "Tooltip",
       "TooltipContent",
       "TooltipCreateHandle",
-      "TooltipFactTrigger",
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"
@@ -1207,6 +1205,7 @@
       "GRADIENT_REFERENCE",
       "isDocumentMarkKind"
     ],
+    "./dotted-detail": ["DOTTED_DETAIL_RULE_CLASS", "DottedDetail"],
     "./editable-target": ["isEditableEventTarget"],
     "./effects": [
       "useClockReading",
@@ -2135,7 +2134,6 @@
       "Tooltip",
       "TooltipContent",
       "TooltipCreateHandle",
-      "TooltipFactTrigger",
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"

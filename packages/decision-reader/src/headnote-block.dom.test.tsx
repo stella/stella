@@ -101,7 +101,7 @@ const fixture = (
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       label={LABEL}
-      origin={{ type: "court", chip: null }}
+      origin={{ type: "court", chip: null, court: "Supreme Court" }}
     >
       <p data-anchor="holding">{WORDS}</p>
     </HeadnoteBlock>

@@ -102,7 +102,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "action-row": noNative(
     "sets one density for a row of small actions; its controls are Buttons",
   ),
-  "ai-label": noNative("a badge marking AI-generated content"),
+  "ai-label": noNative(
+    "words marking AI-generated content; their card is a dotted detail",
+  ),
   "alert-dialog": native("AlertDialog from @stll/ui/alert-dialog", {
     roles: ["alertdialog"],
   }),
@@ -238,6 +240,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "dialog focus context provider; native dialogs are the dialog rule's",
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
+  "dotted-detail": noNative(
+    "words whose dotted rule opens a small card; its trigger is the popover's",
+  ),
   "document-identity-badge": noNative("a domain badge for a document"),
   "document-mark": noNative("file format artwork drawn as SVG"),
   "document-mark-artwork": notComponent("the file marks' drawing"),
@@ -737,6 +742,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
+  ),
+  "dotted-detail": webOnly(
+    "opens on a resting pointer; a phone shows the detail in the line itself",
   ),
   "document-identity-badge": webOnly(
     "a web review badge the app does not show",

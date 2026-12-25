@@ -400,8 +400,13 @@
       "citedBy": "Viidatud",
       "citedDecisionPassage": "Lõik lahendis",
       "cites": "Viitab",
+      "courtWordsInText": "Osa lahendi tekstist.",
+      "courtWordsPublished": "Allikas: {court}. Avaldatud koos lahendiga.",
+      "courtWordsTitle": "Kohtu enda sõnad",
       "dissentByline": "Eriarvamus: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Mine lõigu juurde} other {Mine lõikude juurde}}",
+      "headnoteByAi": "<section>{label}</section>, <author>AI kirjutatud</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>autor: <bdi>{court}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Kohtujurist",
         "dissenting": "Eriarvamus",

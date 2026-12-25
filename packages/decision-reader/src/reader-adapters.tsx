@@ -17,12 +17,27 @@ import type {
 
 export type { ReaderMessageKey } from "./reader-message-types";
 
+/** The two parts of a section's byline, each drawn by the section itself. */
+export type HeadnoteBylineParts = {
+  /** The section's name, handed back to `section` as it is. */
+  label: string;
+  section: (words: ReactNode) => ReactNode;
+  author: (words: ReactNode) => ReactNode;
+};
+
 export type ReaderMessages = Record<ReaderMessageKey, string> & {
   sourceAttribution: (
     source: string,
     link: (children: ReactNode) => ReactNode,
   ) => ReactNode;
   dissentByline: (names: readonly string[]) => ReactNode;
+  /** A section of top matter and who wrote it, in the order of the reader's
+   *  language: `Legal sentence, written by AI`. */
+  headnoteByAi: (parts: HeadnoteBylineParts) => ReactNode;
+  headnoteByCourt: (
+    parts: HeadnoteBylineParts & { court: string },
+  ) => ReactNode;
+  courtWordsPublished: (court: string) => string;
   provisionPartTextUnavailable: (provisionLabel: string) => string;
   provisionEffectiveFrom: (date: string) => string;
   /** The page of the official PDF on which missing words stand. */

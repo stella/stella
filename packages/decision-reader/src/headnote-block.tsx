@@ -10,6 +10,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 
 import { CourtTierBadge } from "./court-tier-badge";
 import { useReaderMessages } from "./reader-adapters";
@@ -29,38 +30,64 @@ type CourtChip = { abbreviation: string; tier: CourtTier };
  */
 export type HeadnoteOrigin =
   | { type: "ai" }
-  | { type: "court"; chip: CourtChip | null }
+  | { type: "court"; chip: CourtChip | null; court: string }
   /** The court's words about the decision, published apart from its text. */
-  | { type: "court-publication"; chip: CourtChip | null };
+  | { type: "court-publication"; chip: CourtChip | null; court: string };
 
 /**
- * The mark itself. The court's chip stands beside the court's name, which the
- * reference line above the top matter already prints; where nothing
- * abbreviates the court, the mark says "court" in words rather than inventing
- * a chip for it. The model's mark is the shared AI label, which opens what
- * the reader should know about text the court did not write.
+ * The section's name and who wrote it, in words: "Legal sentence, written by
+ * AI". The author is a fact the reader decides by, so it always stands on the
+ * page; only what it means waits in the card. A court keeps its chip where
+ * the registry abbreviates it.
  */
-const OriginMark = ({ origin }: { origin: HeadnoteOrigin }) => {
+const HeadnoteByline = ({
+  label,
+  origin,
+  section,
+}: {
+  label: string;
+  origin: HeadnoteOrigin;
+  section: (words: ReactNode) => ReactNode;
+}): ReactNode => {
   const messages = useReaderMessages();
 
   switch (origin.type) {
     case "ai":
-      return (
-        <ReaderAiLabel
-          context="caseLaw"
-          label={messages["caseLaw.notesFilter.ai"]}
-        />
-      );
+      return messages.headnoteByAi({
+        label,
+        section,
+        author: (words) => <ReaderAiLabel context="caseLaw" label={words} />,
+      });
     case "court":
     case "court-publication":
-      return origin.chip === null ? (
-        <span className="align-middle">{messages["common.court"]}</span>
-      ) : (
-        <CourtTierBadge
-          abbreviation={origin.chip.abbreviation}
-          className="align-middle"
-          tier={origin.chip.tier}
-        />
+      return (
+        <>
+          {origin.chip !== null && (
+            <CourtTierBadge
+              abbreviation={origin.chip.abbreviation}
+              className="me-1.5 align-middle"
+              tier={origin.chip.tier}
+            />
+          )}
+          {messages.headnoteByCourt({
+            court: origin.court,
+            label,
+            section,
+            author: (words) => (
+              <DottedDetail
+                data-slot="court-label"
+                detail={
+                  origin.type === "court"
+                    ? messages["caseLaw.viewer.courtWordsInText"]
+                    : messages.courtWordsPublished(origin.court)
+                }
+                title={messages["caseLaw.viewer.courtWordsTitle"]}
+              >
+                {words}
+              </DottedDetail>
+            ),
+          })}
+        </>
       );
     default:
       origin satisfies never;
@@ -81,7 +108,7 @@ type HeadnoteBlockProps = {
 
 /**
  * One named section of a decision's top matter: a headnote or an abstract,
- * under its own label and its own origin mark.
+ * under its own label and the name of who wrote it.
  *
  * The body inherits the article's serif, size and line-height, so the text
  * reads as part of the decision whoever wrote it; only the label is chrome.
@@ -101,20 +128,7 @@ export const HeadnoteBlock = ({
   const [openedByReader, setOpenedByReader] = useState(defaultOpen);
 
   return (
-    // The mark shares the label's row without being inside it: the
-    // disclosure trigger is itself a control, and a control nested in it
-    // would be interactive content inside interactive content.
-    // It comes first in the DOM so assistive technology announces the origin
-    // before the headnote it describes, not after the whole section.
-    <div className="relative mt-4 first:mt-0" data-slot="headnote-block">
-      {/* The origin and label share the same document-label scale. */}
-      <span
-        className="reader-chrome text-muted-foreground absolute end-0 top-0 text-[calc(0.75rem*var(--reader-text-scale))] font-semibold"
-        data-reader-chrome=""
-        data-slot="headnote-origin"
-      >
-        <OriginMark origin={origin} />
-      </span>
+    <div className="mt-4 first:mt-0" data-slot="headnote-block">
       <Collapsible
         data-reader-chrome={origin.type === "court" ? undefined : ""}
         onOpenChange={(nextOpen) => {
@@ -127,13 +141,26 @@ export const HeadnoteBlock = ({
         }}
         open={openedByReader || forceOpen}
       >
+        {/* Only the name folds the section. The author stands beside it: a
+          control nested in the trigger would be interactive content inside
+          interactive content. Both come before the text they describe, so
+          assistive technology announces who wrote it first. */}
         <div
-          className="reader-chrome pe-20 text-[calc(0.75rem*var(--reader-text-scale))]"
+          className="reader-chrome text-muted-foreground text-[calc(0.75rem*var(--reader-text-scale))]"
           data-reader-chrome=""
+          data-slot="headnote-byline"
         >
-          <CollapsibleTrigger render={<Button size="inline" variant="muted" />}>
-            {label}
-          </CollapsibleTrigger>
+          <HeadnoteByline
+            label={label}
+            origin={origin}
+            section={(words) => (
+              <CollapsibleTrigger
+                render={<Button size="inline" variant="muted" />}
+              >
+                {words}
+              </CollapsibleTrigger>
+            )}
+          />
         </div>
         <CollapsiblePanel>
           <div className="mt-2">{children}</div>

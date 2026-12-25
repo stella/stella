@@ -605,10 +605,10 @@ const NO_COURT_SENTENCES: readonly CourtSentenceRecord[] = [];
  * marked as chrome, so none is highlighted or quoted as the decision's text.
  */
 const CourtSentenceBlocks = ({
-  chip,
+  courtOrigin: { chip, court },
   records,
 }: {
-  chip: Extract<HeadnoteOrigin, { type: "court" }>["chip"];
+  courtOrigin: Extract<HeadnoteOrigin, { type: "court" }>;
   records: readonly CourtSentenceRecord[];
 }) => {
   const messages = useReaderMessages();
@@ -619,7 +619,7 @@ const CourtSentenceBlocks = ({
         defaultOpen
         key={`${source.name}:${source.url ?? ""}:${sentences.at(0)?.text ?? ""}`}
         label={messages["caseLaw.viewer.legalSentence"]}
-        origin={{ type: "court-publication", chip }}
+        origin={{ type: "court-publication", chip, court }}
       >
         {sentences.map(({ kind, text }) => (
           <p className="mb-2" key={`${kind}:${text}`}>
@@ -737,7 +737,7 @@ const DecisionTopMatterSections = ({
         <>
           {ownSentence}
           <CourtSentenceBlocks
-            chip={courtOrigin.chip}
+            courtOrigin={courtOrigin}
             records={courtSentences}
           />
         </>

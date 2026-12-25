@@ -599,18 +599,38 @@ describe("apparatus block ids", () => {
 describe("the mark on the court's own headnote", () => {
   test("carries the chip where the read abbreviated the court", () => {
     expect(
-      courtHeadnoteOrigin({ courtAbbreviation: "NS", courtTier: "supreme" }),
-    ).toEqual({ type: "court", chip: { abbreviation: "NS", tier: "supreme" } });
+      courtHeadnoteOrigin({
+        court: "Nejvyšší soud",
+        courtAbbreviation: "NS",
+        courtTier: "supreme",
+      }),
+    ).toEqual({
+      type: "court",
+      chip: { abbreviation: "NS", tier: "supreme" },
+      court: "Nejvyšší soud",
+    });
   });
 
   test("invents no chip for a court the read did not resolve", () => {
-    const unmarked: HeadnoteOrigin = { type: "court", chip: null };
+    const unmarked: HeadnoteOrigin = {
+      type: "court",
+      chip: null,
+      court: "Nejvyšší soud",
+    };
 
     expect(
-      courtHeadnoteOrigin({ courtAbbreviation: null, courtTier: "other" }),
+      courtHeadnoteOrigin({
+        court: "Nejvyšší soud",
+        courtAbbreviation: null,
+        courtTier: "other",
+      }),
     ).toEqual(unmarked);
     expect(
-      courtHeadnoteOrigin({ courtAbbreviation: "", courtTier: "supreme" }),
+      courtHeadnoteOrigin({
+        court: "Nejvyšší soud",
+        courtAbbreviation: "",
+        courtTier: "supreme",
+      }),
     ).toEqual(unmarked);
   });
 });

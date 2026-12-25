@@ -55,12 +55,13 @@ export const resolveDecisionLinkOverlaps = <
  * then states no abbreviation and a placeholder tier (`courtPresentation`).
  * The chip is drawn from the tier, so a guessed one would show a rank nobody
  * stated, and the alternative costs the reader nothing: the court's name
- * stands in the reference line above either way.
+ * stands beside the section either way.
  */
 export const courtHeadnoteOrigin = ({
   courtAbbreviation,
   courtTier,
-}: Pick<ReaderDecision, "courtAbbreviation" | "courtTier">): Extract<
+  court,
+}: Pick<ReaderDecision, "court" | "courtAbbreviation" | "courtTier">): Extract<
   HeadnoteOrigin,
   { type: "court" }
 > =>
@@ -68,8 +69,9 @@ export const courtHeadnoteOrigin = ({
     ? {
         type: "court",
         chip: { abbreviation: courtAbbreviation, tier: courtTier },
+        court,
       }
-    : { type: "court", chip: null };
+    : { type: "court", chip: null, court };
 
 type AnnotationOffsetSpan = {
   endOffset: number;

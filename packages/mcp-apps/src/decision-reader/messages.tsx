@@ -15,6 +15,9 @@ export const readerMessages = (hostLocale: string | undefined) => {
     messages: {
       sourceAttribution: messages["caseLaw.reader.sourceAttribution"],
       dissentByline: messages["caseLaw.viewer.dissentByline"],
+      headnoteByAi: messages["caseLaw.viewer.headnoteByAi"],
+      headnoteByCourt: messages["caseLaw.viewer.headnoteByCourt"],
+      courtWordsPublished: messages["caseLaw.viewer.courtWordsPublished"],
       provisionEffectiveFrom: messages["statutes.provisionEffectiveFrom"],
       provisionPartTextUnavailable:
         messages["statutes.provisionPartTextUnavailable"],
@@ -31,6 +34,13 @@ export const readerMessages = (hostLocale: string | undefined) => {
         names: new Intl.ListFormat(formattingLocale).format([...names]),
         bdi: (children) => <bdi>{children}</bdi>,
       }),
+    headnoteByAi: (parts): ReactNode => t.rich("headnoteByAi", parts),
+    headnoteByCourt: (parts): ReactNode =>
+      t.rich("headnoteByCourt", {
+        ...parts,
+        bdi: (children) => <bdi>{children}</bdi>,
+      }),
+    courtWordsPublished: (court) => t("courtWordsPublished", { court }),
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),
     openWithQuote: (label, quote) => t("openWithQuote", { label, quote }),
     textGapPage: (page) => t("textGapPage", { page }),

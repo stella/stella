@@ -400,8 +400,13 @@
       "citedBy": "مستشهَد به في",
       "citedDecisionPassage": "مقطع من القرار",
       "cites": "يستشهد بـ",
+      "courtWordsInText": "جزء من نص الحكم.",
+      "courtWordsPublished": "المصدر: {court}. نُشر مع الحكم.",
+      "courtWordsTitle": "كلمات المحكمة نفسها",
       "dissentByline": "رأي مخالف: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, zero {الانتقال إلى الفقرات} one {الانتقال إلى الفقرة} two {الانتقال إلى الفقرتين} few {الانتقال إلى الفقرات} many {الانتقال إلى الفقرات} other {الانتقال إلى الفقرات}}",
+      "headnoteByAi": "<section>{label}</section>، <author>من كتابة الذكاء الاصطناعي</author>",
+      "headnoteByCourt": "<section>{label}</section>، <author>من كتابة <bdi>{court}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "المحامي العام",
         "dissenting": "رأي مخالف",
