@@ -559,6 +559,7 @@ test("staying with other open work leaves the created organization for a later s
   let choice: "stay" | "leave" = "stay";
   const close = registerOpenWork({
     asks: "itself",
+    isUnsaved: () => true,
     ask: async () => await Promise.resolve(choice),
   });
   const { messages, openDialog } = await renderCreationSurface();

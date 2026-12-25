@@ -361,11 +361,11 @@ const useOpenWork = (
       ? readOwnShare(options.isOwnWork)
       : options.isDirty || isDirtyNow(),
   );
-  const askWhenUnsaved = useLatestCallback(async (): Promise<LeaveAnswer> => {
+  const isLeavingUnsaved = useLatestCallback(() => {
     const isSettled =
       options.guard === "confirm-navigation" &&
       options.shouldBlockNavigation?.() === false;
-    return isSettled || !isUnsaved() ? "leave" : await ask();
+    return !isSettled && isUnsaved();
   });
   const save = useLatestCallback(async () =>
     (options.guard === "decide-navigation" || options.guard === "unload") &&
@@ -380,7 +380,7 @@ const useOpenWork = (
       case null:
         return undefined;
       case "itself":
-        return registerOpenWork({ asks, ask: askWhenUnsaved });
+        return registerOpenWork({ asks, isUnsaved: isLeavingUnsaved, ask });
       case "when-not-saved":
         return registerOpenWork({ asks, isUnsaved, save });
       case "with-the-rest":
@@ -389,7 +389,7 @@ const useOpenWork = (
         asks satisfies never;
         return panic(`Unhandled way to ask: ${String(asks)}`);
     }
-  }, [asks, askWhenUnsaved, isUnsaved, save]);
+  }, [ask, asks, isLeavingUnsaved, isUnsaved, save]);
 
   const holdsTypedText = HOLDS_TYPED_TEXT[options.surface];
   useExternalSyncEffect(
