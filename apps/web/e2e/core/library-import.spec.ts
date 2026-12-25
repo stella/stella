@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
+import { closeNotice } from "../helpers/notice";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -96,10 +97,7 @@ test(
         "Network error. Please check your internet connection and try again.",
     });
     await expect(failure).toBeVisible(ready);
-    await page
-      .getByRole("button", { name: "Close notification", exact: true })
-      .click(ready);
-    await expect(failure).toHaveCount(0, ready);
+    await closeNotice(page, failure, ready);
     await expect(commitButton).toBeEnabled(ready);
     await expect(stagingDialog).toBeVisible(ready);
 
