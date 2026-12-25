@@ -61,7 +61,9 @@ import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
 import {
   callIdOf,
-  type StoredShare,
+  isCanonicalStored,
+  resolveAnswerPart,
+  type StoredParts,
   storedShareOf,
 } from "@/api/handlers/chat/turns/continued-answer";
 import type {
@@ -82,7 +84,6 @@ import {
   type ChatEntityRefContext,
   type ChatRefBinding,
   type ChatRefContext,
-  type ChatRefEncoding,
   type ChatUnresolvedInputRefContext,
   getChatRefBindings,
 } from "@/api/lib/chat/ref-token";
@@ -285,12 +286,9 @@ type ResolveAssistantMessageRefsProps = {
 };
 
 /** What the thread already stores of a run's answer. */
-type StoredAnswer = {
-  share: StoredShare;
+type StoredAnswer = StoredParts & {
   /** What the stored calls' refs named. */
   refContext: ChatRefContext | undefined;
-  /** How the stored row's parts were encoded when stored. */
-  refEncoding: ChatRefEncoding | undefined;
 };
 
 type ResolveAssistantMessageRefsResult = {
@@ -399,61 +397,31 @@ const resolveAssistantMessageRefs = ({
 }: ResolveAssistantMessageRefsProps): ResolveAssistantMessageRefsResult => {
   const entityContexts: ChatEntityRefContext[] = [];
   const unresolvedInputRefs: ChatUnresolvedInputRefContext[] = [];
-  const isCanonicalStored =
-    stored?.refEncoding === CHAT_REF_ENCODING.PERSISTED_RESOURCE_REFS_V2;
   const keptStoredParts: (ChatPart | undefined)[] = [];
   /** The calls that held a ref, in themselves or in their result. */
   const refCallIds = new Set<string>();
   const resolvedParts = message.parts.map((part, index) => {
-    const preparedStored = stored?.share.parts.get(part);
-    if (preparedStored !== undefined) {
-      keptStoredParts[index] = preparedStored;
-      return preparedStored;
-    }
-    const unchanged = isCanonicalStored
-      ? stored.share.unchangedParts.get(part)
-      : undefined;
-    if (unchanged !== undefined) {
-      keptStoredParts[index] = unchanged;
-      return unchanged;
-    }
-    const grownPrefix = isCanonicalStored
-      ? stored.share.grownTextPrefixes.get(part)
-      : undefined;
-    if (
-      grownPrefix !== undefined &&
-      (part.type === "text" || part.type === "thinking")
-    ) {
-      const suffix = part.content.slice(grownPrefix.length);
-      return {
-        ...part,
-        content: `${grownPrefix}${refRegistry.resolveAssistantTextRefs(suffix)}`,
-      };
-    }
-    const storedCallArgs = isCanonicalStored
-      ? stored.share.unchangedCallArguments
-      : stored?.share.callArguments;
-    const keptCallArgs =
-      part.type === "tool-call" ? storedCallArgs?.get(part.id) : undefined;
-    const partToResolve: ChatPart =
-      part.type === "tool-call" && keptCallArgs !== undefined
-        ? { ...part, arguments: "{}", input: undefined }
-        : part;
-    const resolved = resolveAssistantPartRefs({
-      part: partToResolve,
-      entityContexts,
-      unresolvedInputRefs,
-      refRegistry,
+    const resolved = resolveAnswerPart({
+      part,
+      resolvePart: (added) =>
+        resolveAssistantPartRefs({
+          part: added,
+          entityContexts,
+          unresolvedInputRefs,
+          refRegistry,
+        }),
+      resolveText: refRegistry.resolveAssistantTextRefs,
+      stored,
     });
-    const restored =
-      resolved.type === "tool-call" && keptCallArgs !== undefined
-        ? { ...resolved, ...keptCallArgs }
-        : resolved;
+    if (resolved.type === "stored") {
+      keptStoredParts[index] = resolved.part;
+      return resolved.part;
+    }
     const callId = callIdOf(part);
-    if (callId !== undefined && !deepEquals(part, restored)) {
+    if (callId !== undefined && !deepEquals(part, resolved.part)) {
       refCallIds.add(callId);
     }
-    return restored;
+    return resolved.part;
   });
   // A result whose call or own content changed with a ref is restated from
   // what the refs name; otherwise the stored result keeps all its fields.
@@ -467,7 +435,8 @@ const resolveAssistantMessageRefs = ({
   );
   const hasStoredArguments = ({ toolCallId }: { toolCallId: string }) =>
     stored?.share.callArguments.has(toolCallId) === true ||
-    (isCanonicalStored && stored.share.unchangedCallIds.has(toolCallId));
+    (isCanonicalStored(stored) &&
+      stored.share.unchangedCallIds.has(toolCallId));
   const workspaceIds = computeAssistantTurnWorkspaceIds({
     accessibleWorkspaceIds,
     opaqueReadWorkspaceIds,

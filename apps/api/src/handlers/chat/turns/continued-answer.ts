@@ -4,6 +4,10 @@ import { deepEquals } from "bun";
 import { normalizeChatPartForPersistence } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { arrayOrEmpty } from "@/api/lib/array";
+import {
+  CHAT_REF_ENCODING,
+  type ChatRefEncoding,
+} from "@/api/lib/chat/ref-token";
 
 type ChatToolCallPart = Extract<ChatPart, { type: "tool-call" }>;
 
@@ -210,5 +214,81 @@ export const storedShareOf = (
     callArguments,
     unchangedCallArguments,
     unchangedCallIds,
+  };
+};
+
+/** What the thread stores of a run's answer, and how its row words links. */
+export type StoredParts = {
+  share: StoredShare;
+  refEncoding: ChatRefEncoding | undefined;
+};
+
+/** Whether the stored row holds canonical links, so none is resolved again. */
+export const isCanonicalStored = (
+  stored: StoredParts | undefined,
+): stored is StoredParts =>
+  stored?.refEncoding === CHAT_REF_ENCODING.PERSISTED_RESOURCE_REFS_V2;
+
+type ResolvedPart =
+  /** The thread stores the part; it stands as stored. */
+  | { type: "stored"; part: ChatPart }
+  /** The run's part, with only what the run added to it resolved. */
+  | { type: "resolved"; part: ChatPart };
+
+/**
+ * Resolves the refs of one part of a run's answer, leaving what the thread
+ * already stores of it as it stands. What is stored and what a viewer is shown
+ * of a continued answer are both resolved here, so they cannot disagree.
+ */
+export const resolveAnswerPart = ({
+  part,
+  resolvePart,
+  resolveText,
+  stored,
+}: {
+  part: ChatPart;
+  resolvePart: (part: ChatPart) => ChatPart;
+  resolveText: (text: string) => string;
+  /** Absent when the run started the answer. */
+  stored: StoredParts | undefined;
+}): ResolvedPart => {
+  if (stored === undefined) {
+    return { type: "resolved", part: resolvePart(part) };
+  }
+  const { share } = stored;
+  const canonical = isCanonicalStored(stored);
+  const standing =
+    share.parts.get(part) ??
+    (canonical ? share.unchangedParts.get(part) : undefined);
+  if (standing !== undefined) {
+    return { type: "stored", part: standing };
+  }
+  const grownPrefix = canonical ? share.grownTextPrefixes.get(part) : undefined;
+  if (
+    grownPrefix !== undefined &&
+    (part.type === "text" || part.type === "thinking")
+  ) {
+    const added = part.content.slice(grownPrefix.length);
+    return {
+      type: "resolved",
+      part: { ...part, content: `${grownPrefix}${resolveText(added)}` },
+    };
+  }
+  const keptArguments =
+    part.type === "tool-call"
+      ? (canonical ? share.unchangedCallArguments : share.callArguments).get(
+          part.id,
+        )
+      : undefined;
+  if (part.type !== "tool-call" || keptArguments === undefined) {
+    return { type: "resolved", part: resolvePart(part) };
+  }
+  const resolved = resolvePart({ ...part, arguments: "{}", input: undefined });
+  return {
+    type: "resolved",
+    part:
+      resolved.type === "tool-call"
+        ? { ...resolved, ...keptArguments }
+        : resolved,
   };
 };

@@ -253,6 +253,10 @@ import type {
   ChatConsultParticipants,
   ChatStreamPlace,
 } from "@/api/handlers/chat/turn-stream-place";
+import {
+  resolveAnswerPart,
+  storedShareOf,
+} from "@/api/handlers/chat/turns/continued-answer";
 import { prepareTurnHistory } from "@/api/handlers/chat/turns/turn-history";
 import type {
   ChatAnonRestoration,
@@ -1762,8 +1766,12 @@ export const produceChatTurn = ({
     source: persistenceVisibleStream,
     turnBudget,
   });
+  const handedAnswer = preparedMessageList.find(
+    ({ id }) => id === owningAssistantMessageId,
+  );
   const visibleOutput = transformClientVisibleStream({
     deniedApprovals: findDeniedApprovals(preparedMessageList),
+    continuedAnswer: answerSoFar === "released" ? handedAnswer : undefined,
     resolveAssistantTextRefs,
     resolveAssistantToolInputRefs,
     resolveAssistantToolOutputRefs,
@@ -1788,9 +1796,7 @@ export const produceChatTurn = ({
       settlement.finished ??= run.settleHandOver(
         async () =>
           await onRelease({
-            handedAnswer: preparedMessageList.find(
-              ({ id }) => id === owningAssistantMessageId,
-            ),
+            handedAnswer,
             responseMessage: release,
           }),
       );
@@ -1819,9 +1825,7 @@ export const produceChatTurn = ({
     settlement.finished ??= run.settle(
       async () =>
         await onFinish({
-          handedAnswer: preparedMessageList.find(
-            ({ id }) => id === owningAssistantMessageId,
-          ),
+          handedAnswer,
           outcome: event.outcome,
           responseMessage,
         }),
@@ -5087,6 +5091,8 @@ const finalizeResponseProcessor = (processor: ChatStreamProcessor): void => {
 type TransformOutgoingStreamProps = {
   boundary: ChatThirdPartyBoundary;
   initialRestorationPlaceholders: ReadonlySet<string>;
+  /** The stored answer a released turn's read goes on with. */
+  continuedAnswer?: ChatMessage | undefined;
   resolveAssistantTextRefs?: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs?: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
@@ -5245,6 +5251,7 @@ const stampChunk = async (
 export const transformOutgoingStream = async function* ({
   boundary,
   initialRestorationPlaceholders,
+  continuedAnswer,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
   resolveAssistantToolOutputRefs,
@@ -5258,6 +5265,7 @@ export const transformOutgoingStream = async function* ({
     boundary,
     holdStellaHrefs: stamper !== undefined,
     initialRestorationPlaceholders,
+    continuedAnswer,
     resolveAssistantTextRefs,
     resolveAssistantToolInputRefs,
     resolveAssistantToolOutputRefs,
@@ -5328,6 +5336,7 @@ export const transformPersistenceVisibleStream = ({
 
 type TransformClientVisibleStreamProps = Pick<
   TransformOutgoingStreamProps,
+  | "continuedAnswer"
   | "resolveAssistantTextRefs"
   | "resolveAssistantToolInputRefs"
   | "resolveAssistantToolOutputRefs"
@@ -5346,6 +5355,7 @@ type TransformClientVisibleStreamProps = Pick<
  */
 export const transformClientVisibleStream = ({
   deniedApprovals = new Map(),
+  continuedAnswer,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
   resolveAssistantToolOutputRefs,
@@ -5361,6 +5371,7 @@ export const transformClientVisibleStream = ({
         source: transformOutgoingStream({
           boundary: { type: "raw" },
           initialRestorationPlaceholders: new Set(),
+          continuedAnswer,
           resolveAssistantTextRefs,
           resolveAssistantToolInputRefs,
           resolveAssistantToolOutputRefs,
@@ -5383,6 +5394,7 @@ const projectClientVisibleStream = async function* (
 type OutgoingChunkTransformerOptions = {
   boundary: ChatThirdPartyBoundary;
   initialRestorationPlaceholders: ReadonlySet<string>;
+  continuedAnswer?: ChatMessage | undefined;
   resolveAssistantTextRefs?: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs?: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
@@ -5422,6 +5434,7 @@ type TextLikeChunk = Extract<
 const createOutgoingChunkTransformer = ({
   boundary,
   initialRestorationPlaceholders,
+  continuedAnswer,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
   resolveAssistantToolOutputRefs,
@@ -5625,6 +5638,7 @@ const createOutgoingChunkTransformer = ({
           messages: restoreSnapshotMessages(chunk.messages, {
             boundary,
             lenientCollector,
+            continuedAnswer,
             resolveAssistantToolInputRefs,
             resolveAssistantToolOutputRefs,
             resolveAssistantValueRefs,
@@ -6136,6 +6150,7 @@ const restoreSnapshotToolArguments = ({
  */
 type RestoreSnapshotMessagesOptions = RestoreVisibleStringOptions & {
   lenientCollector: LenientPlaceholderCollector | null;
+  continuedAnswer?: ChatMessage | undefined;
   toolNamesByCallId: Map<string, string>;
 };
 
@@ -6203,12 +6218,67 @@ const restoreSnapshotMessages = <T extends object>(
     // takes in place of `content` and `toolCalls`.
     const parts = message["parts"];
     if (role === "assistant" && Array.isArray(parts)) {
-      for (const part of parts) {
+      const restorePart = <TPart>(part: TPart): TPart => {
         restoreSnapshotPart({ options, part, restoreString, restoreValue });
+        return part;
+      };
+      const { continuedAnswer } = options;
+      if (
+        continuedAnswer === undefined ||
+        message["id"] !== continuedAnswer.id
+      ) {
+        for (const part of parts) {
+          restorePart(part);
+        }
+        continue;
       }
+      const shown = restoreReleasedParts({
+        parts,
+        continuedAnswer,
+        restorePart,
+        restoreString,
+      });
+      message["parts"] = shown;
+      message["content"] = shown
+        .flatMap((part) =>
+          isChatPart(part) && part.type === "text" ? [part.content] : [],
+        )
+        .join("");
     }
   }
   return restored;
+};
+
+/** The parts of a released answer as its snapshot carries them: what the
+ *  thread stores of them already stands (`resolveAnswerPart`). */
+const restoreReleasedParts = ({
+  parts,
+  continuedAnswer,
+  restorePart,
+  restoreString,
+}: {
+  parts: readonly unknown[];
+  continuedAnswer: ChatMessage;
+  restorePart: <TPart>(part: TPart) => TPart;
+  restoreString: (text: string) => string;
+}): unknown[] => {
+  const stored = {
+    refEncoding: continuedAnswer.metadata?.refEncoding,
+    share: storedShareOf(
+      { handed: continuedAnswer, stored: continuedAnswer },
+      parts.filter(isChatPart),
+    ),
+  };
+  return parts.map((part) =>
+    isChatPart(part)
+      ? resolveAnswerPart({
+          part,
+          resolvePart: restorePart,
+          resolveText: restoreString,
+          stored,
+        }).part
+      : restorePart(part),
+  );
 };
 
 type SnapshotPartType = UIMessage["parts"][number]["type"];
