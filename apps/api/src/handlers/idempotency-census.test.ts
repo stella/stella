@@ -1618,10 +1618,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "replay",
   },
   "PUT /v1/templates": { type: "replay" },
-  "PUT /v1/templates/:templateId/clauses": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
+  "PUT /v1/templates/:templateId/clauses": { type: "replay" },
   "PUT /v1/templates/blank": { type: "replay" },
   "PUT /v1/templates/style-set": { type: "replay" },
   "PUT /v1/templates/styles": {
