@@ -2421,6 +2421,12 @@ describe("two admins editing the decision model", () => {
     apiKeyId: "first-id",
   } as const satisfies OpenAIDecision;
   const theirKey = { apiKeyMasked: "****", apiKeyId: "their-id" };
+  const withoutId = {
+    provider: "openai",
+    modelId: "first-model",
+    region: "eu",
+    apiKeyMasked: "****",
+  } as const satisfies OpenAIDecision;
   const editOf = (
     base: OpenAIDecision,
     changes: Partial<{
@@ -2514,14 +2520,12 @@ describe("two admins editing the decision model", () => {
   });
 
   test("a removal and a turn to the shared key spare a key without an id", () => {
-    const openai = { ...separate, apiKeyId: undefined };
     const typesafe = {
       provider: "typesafe",
       modelId: "first-model",
       apiKeyMasked: "****",
-      apiKeyId: undefined,
     } as const satisfies StoredDecisionModel;
-    for (const base of [openai, typesafe]) {
+    for (const base of [withoutId, typesafe]) {
       expect(
         rebaseDecisionModel({
           base,
@@ -2538,7 +2542,7 @@ describe("two admins editing the decision model", () => {
           stored: { ...base },
         }),
       );
-    expect(turnToShared(openai)).not.toHaveProperty("apiKey");
+    expect(turnToShared(withoutId)).not.toHaveProperty("apiKey");
     expect(turnToShared(separate)).toMatchObject({ apiKey: null });
   });
 
@@ -2556,10 +2560,7 @@ describe("two admins editing the decision model", () => {
     assertProperty(
       "a rebased decision model changes only the member's own fields",
       fc.property(
-        fc.constantFrom<OpenAIDecision>(separate, shared, {
-          ...separate,
-          apiKeyId: undefined,
-        }),
+        fc.constantFrom<OpenAIDecision>(separate, shared, withoutId),
         edit,
         edit,
         (base, mine, theirs) => {
@@ -2568,7 +2569,7 @@ describe("two admins editing the decision model", () => {
               keep: base,
               type:
                 base.apiKeyMasked !== undefined && base.apiKeyId === undefined
-                  ? { ...theirKey, apiKeyId: undefined }
+                  ? { apiKeyMasked: "****" }
                   : theirKey,
               reuse: {},
             }[theirs.key],

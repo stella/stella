@@ -2070,7 +2070,11 @@ test("removing the last provider stages a delete and keeps the leave prompt unti
 });
 
 test("a removal refused over another admin's provider keeps the removal and saves the provider", async () => {
-  await mount({ ...savedConfig, overrideModels: null });
+  const providers = savedConfig.providers.map((provider) => ({
+    ...provider,
+    apiKeyId: "first-id",
+  }));
+  await mount({ ...savedConfig, providers, overrideModels: null });
   const other = {
     provider: "anthropic",
     apiKeyMasked: "sk-ant-****5678",
@@ -2083,7 +2087,7 @@ test("a removal refused over another admin's provider keeps the removal and save
       ...savedConfig.providerDefaultModels,
       { provider: "anthropic", defaultModels: ANTHROPIC_DEFAULTS },
     ],
-    providers: [...savedConfig.providers, other],
+    providers: [...providers, other],
     overrideModels: null,
   };
   fireEvent.click(
