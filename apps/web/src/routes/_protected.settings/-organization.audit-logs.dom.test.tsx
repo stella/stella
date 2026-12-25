@@ -189,7 +189,7 @@ test("a long run lists five entries until all are asked for", () => {
   );
 });
 
-test("a log that could not be read says so outside the list", async () => {
+test("a log that could not be read says so outside the list of entries", async () => {
   globalThis.fetch = Object.assign(
     async () => Response.json({ message: "Unavailable" }, { status: 503 }),
     { preconnect: () => undefined },
@@ -212,7 +212,7 @@ test("a log that could not be read says so outside the list", async () => {
   const retry = await view.findByRole("button", {
     name: messages.common.retry,
   });
-  expect(retry.closest("ul")).toBeNull();
+  expect(retry.closest('[data-slot="audit-log-entries"]')).toBeNull();
 });
 
 test("runs join only neighbours alike and keep every entry in order", () => {
