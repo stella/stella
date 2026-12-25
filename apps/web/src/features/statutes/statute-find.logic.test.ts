@@ -6,13 +6,15 @@ import { findTableRows } from "@/components/workspaces/table/table-find-rows.log
 import type { StatuteListItem } from "@/features/statutes/queries/statutes";
 import {
   isFindableStatuteColumn,
+  statuteActLines,
   statuteFindRowText,
 } from "@/features/statutes/statute-find.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 
 const statute = (
-  overrides: Pick<StatuteListItem, "documentType" | "eli" | "title">,
+  overrides: Partial<Pick<StatuteListItem, "country">> &
+    Pick<StatuteListItem, "documentType" | "eli" | "title">,
 ): StatuteListItem => ({
   amendmentCount: 18,
   citedBy: { status: "counting" },
@@ -44,10 +46,49 @@ const DECREE = statute({
 });
 
 describe("what a statute row shows a find", () => {
-  test("the act column reads both the number and the name the cell draws", () => {
+  test("the act column reads both the name and the number the cell draws", () => {
     expect(statuteFindRowText(CIVIL_CODE).get("act")).toBe(
-      "Zákon č. 89/2012 Sb.\nobčanský zákoník",
+      "občanský zákoník\nZákon č. 89/2012 Sb.",
     );
+  });
+
+  test.each([
+    [
+      "an act of another country keeps its number",
+      {
+        country: "POL",
+        documentType: "ustawa",
+        eli: "https://eli.gov.pl/eli/DU/1964/93",
+        title: "Kodeks cywilny",
+      },
+      { title: "Kodeks cywilny", number: "93/1964" },
+    ],
+    [
+      "an act of another country without a name leads with its number",
+      {
+        country: "POL",
+        documentType: "ustawa",
+        eli: "https://eli.gov.pl/eli/DU/1964/93",
+        title: "",
+      },
+      { title: "93/1964", number: null },
+    ],
+    [
+      "an act without a name leads with its number, said once",
+      {
+        documentType: "zákon",
+        eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+        title: "",
+      },
+      { title: "Zákon č. 89/2012 Sb.", number: null },
+    ],
+    [
+      "an act without a number has no badge for its type",
+      { documentType: "vyhláška", eli: "unnumbered", title: "o evidenci" },
+      { title: "o evidenci", number: null },
+    ],
+  ])("%s", (_name, act, lines) => {
+    expect(statuteActLines(statute(act))).toEqual(lines);
   });
 
   test("every column the picker offers as searchable has text, and no other does", () => {

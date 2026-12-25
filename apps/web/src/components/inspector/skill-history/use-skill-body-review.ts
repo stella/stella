@@ -100,7 +100,8 @@ export const useSkillBodyReview = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
-  const { ensureAIAvailable } = useAIKeyGate();
+  const proposing = useAIKeyGate("skills.propose-from-comments");
+  const suggesting = useAIKeyGate("skills.suggest-improvements");
   // The full-page editor keeps the selection in the URL. Inspector tabs
   // have no skill route and keep their selection local to the tab.
   const [localMode, setLocalMode] = useState<BodyMode>(LIVE_MODE);
@@ -288,7 +289,7 @@ export const useSkillBodyReview = ({
     returnToText: () => setMode(LIVE_MODE),
     /** Turns notes into a proposal; nothing is published by it. */
     proposeFromNotes: async (chosen: readonly SkillNote[]) => {
-      if (!(await ensureAIAvailable())) {
+      if (!(await proposing.ensureAIAvailable())) {
         return;
       }
       const proposalId = await actions.proposeFromNotes(
@@ -299,7 +300,7 @@ export const useSkillBodyReview = ({
       }
     },
     suggestImprovements: async () => {
-      if (!(await ensureAIAvailable())) {
+      if (!(await suggesting.ensureAIAvailable())) {
         return;
       }
       const proposalId = await actions.suggestImprovements();
