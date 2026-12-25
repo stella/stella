@@ -2489,6 +2489,7 @@
     ],
     "LandingBoxPending.box": ["composer", "search"],
     "LandingItemText.iconTone": ["matter", "muted"],
+    "LandingLayout.scrolls": ["columns", "page"],
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
     "ListItem.layout": ["inline", "wrap"],

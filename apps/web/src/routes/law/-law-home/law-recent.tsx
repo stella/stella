@@ -23,7 +23,6 @@ import {
   LandingItemText,
   LandingSection,
 } from "@stll/ui/landing";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -265,80 +264,78 @@ const ScopedLawRecentList = ({
           <LandingEmpty>{t(emptyLabel)}</LandingEmpty>
         ) : (
           entries.length > 0 && (
-            <ScrollArea axis="vertical" className="h-74 max-h-[40dvh] shrink-0">
-              <ul className="flex flex-col gap-1 p-1">
-                {/* Another filter is another list: it starts folded. */}
-                <CappedItems
-                  items={entries}
-                  key={filter}
-                  limit={RECENT_VISIBLE_COUNT}
-                  placement="compact"
-                >
-                  {(entry) => {
-                    const title =
-                      entry.kind === "search" ? entry.query : entry.title;
-                    const text =
-                      entry.kind === "statute" ? (
-                        <span className="flex min-w-0 items-start gap-2">
-                          {recentEntryIcon(entry)}
-                          <span className="min-w-0 flex-1">
-                            <span className="text-foreground block text-sm font-medium wrap-anywhere whitespace-normal">
-                              {title}
-                            </span>
-                            <TruncatedText className="text-muted-foreground text-xs">
-                              {relativeTime(entry.lastUsedAt)}
-                            </TruncatedText>
+            <ul className="flex flex-col gap-1 p-1">
+              {/* Another filter is another list: it starts folded. */}
+              <CappedItems
+                items={entries}
+                key={filter}
+                limit={RECENT_VISIBLE_COUNT}
+                placement="compact"
+              >
+                {(entry) => {
+                  const title =
+                    entry.kind === "search" ? entry.query : entry.title;
+                  const text =
+                    entry.kind === "statute" ? (
+                      <span className="flex min-w-0 items-start gap-2">
+                        {recentEntryIcon(entry)}
+                        <span className="min-w-0 flex-1">
+                          <span className="text-foreground block text-sm font-medium wrap-anywhere whitespace-normal">
+                            {title}
                           </span>
+                          <TruncatedText className="text-muted-foreground text-xs">
+                            {relativeTime(entry.lastUsedAt)}
+                          </TruncatedText>
                         </span>
-                      ) : (
-                        <LandingItemText
-                          icon={recentEntryIcon(entry)}
-                          meta={relativeTime(entry.lastUsedAt)}
-                          title={title}
-                        />
-                      );
-                    return (
-                      <li
-                        className="group flex min-w-0 items-center gap-1"
-                        key={entry.id}
-                      >
-                        {entry.kind === "search" ? (
-                          <Button
-                            className="group/row group flex min-w-0 flex-1"
-                            onClick={() => onSearch(entry.query)}
-                            variant="plain"
-                          >
-                            {/* The landing row's inset and hover tint, so a
-                              search row lines up and lights like the page
-                              links beside it. */}
-                            <span className="group-hover/row:bg-accent/50 min-w-0 flex-1 rounded-md px-2 py-1.5">
-                              {text}
-                            </span>
-                          </Button>
-                        ) : (
-                          <a
-                            className={cn(LANDING_ROW_CLASS, "min-w-0 flex-1")}
-                            href={sanitizeHref(entry.path)}
-                          >
-                            {text}
-                          </a>
-                        )}
-                        <Button
-                          aria-label={t("common.remove")}
-                          disabled={history.remove.isPending}
-                          disabledReason={t("common.deleting")}
-                          onClick={() => history.remove.mutate(entry)}
-                          size="icon-xs"
-                          variant="ghost"
-                        >
-                          <XIcon className="size-3.5" />
-                        </Button>
-                      </li>
+                      </span>
+                    ) : (
+                      <LandingItemText
+                        icon={recentEntryIcon(entry)}
+                        meta={relativeTime(entry.lastUsedAt)}
+                        title={title}
+                      />
                     );
-                  }}
-                </CappedItems>
-              </ul>
-            </ScrollArea>
+                  return (
+                    <li
+                      className="group flex min-w-0 items-center gap-1"
+                      key={entry.id}
+                    >
+                      {entry.kind === "search" ? (
+                        <Button
+                          className="group/row group flex min-w-0 flex-1"
+                          onClick={() => onSearch(entry.query)}
+                          variant="plain"
+                        >
+                          {/* The landing row's inset and hover tint, so a
+                            search row lines up and lights like the page
+                            links beside it. */}
+                          <span className="group-hover/row:bg-accent/50 min-w-0 flex-1 rounded-md px-2 py-1.5">
+                            {text}
+                          </span>
+                        </Button>
+                      ) : (
+                        <a
+                          className={cn(LANDING_ROW_CLASS, "min-w-0 flex-1")}
+                          href={sanitizeHref(entry.path)}
+                        >
+                          {text}
+                        </a>
+                      )}
+                      <Button
+                        aria-label={t("common.remove")}
+                        disabled={history.remove.isPending}
+                        disabledReason={t("common.deleting")}
+                        onClick={() => history.remove.mutate(entry)}
+                        size="icon-xs"
+                        variant="ghost"
+                      >
+                        <XIcon className="size-3.5" />
+                      </Button>
+                    </li>
+                  );
+                }}
+              </CappedItems>
+            </ul>
           )
         )}
       </LandingSection>

@@ -11,8 +11,9 @@ import { ListItem } from "./list";
 /*
  * A list beside or above other content: its first few rows, then one quiet
  * row that shows the rest. It draws rows only, so it goes inside the list the
- * caller already has (`List`, a `<ul>`). A collection that loads in pages, and
- * a table, keep their own paging.
+ * caller already has (`List`, a `<ul>`), and the opened list grows with the
+ * page: never put it in a scroll box of its own. A collection that loads in
+ * pages, and a table, keep their own paging.
  */
 
 /** Rows to show of `total` when `limit` is the cap: a cap that would hide a
@@ -70,9 +71,7 @@ export const CappedItems = <Item,>({
   const [expanded, setExpanded] = useState(false);
   const capped = cappedCount(items.length, limit);
   const hidden = items.length - capped;
-  // Folding back earns its row once the opened list is at least twice as long.
-  const foldLabel = items.length >= capped * 2 ? labels.showLess : undefined;
-  const label = expanded ? foldLabel : labels.showMore(hidden);
+  const label = expanded ? labels.showLess : labels.showMore(hidden);
   const toggle = ({ currentTarget }: React.MouseEvent<HTMLElement>) => {
     if (expanded) {
       flushSync(() => setExpanded(false));

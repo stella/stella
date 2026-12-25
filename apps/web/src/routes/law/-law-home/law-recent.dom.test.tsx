@@ -25,6 +25,7 @@ const { act, cleanup, fireEvent, render, screen, within, waitFor } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { claimPage, setPageHost } = await import("@/lib/account/page-document");
+const { LawHomeShell } = await import("./law-home.pending");
 const { LawRecent, LawRecentList } = await import("./law-recent");
 
 const usage = {
@@ -171,13 +172,19 @@ const mount = async (
         timeZone="UTC"
       >
         <FormattingProvider locale={locale} timeZone="UTC">
-          <Fixture />
+          <LawHomeShell
+            entry={null}
+            recent={<Fixture />}
+            signals={null}
+            topCourts={{ heading: null, rows: null }}
+          />
         </FormattingProvider>
       </IntlProvider>,
     );
   });
   return calls;
 };
+const SCROLL_BOX = '[data-slot="scroll-area-viewport"]';
 const click = async (name: string | RegExp) =>
   act(async () => {
     fireEvent.click(screen.getByRole("button", { name }));
@@ -187,8 +194,8 @@ for (const [locale, catalog] of [
   ["en", messages],
   ["ar", arabicMessages],
 ] as const) {
-  for (const count of [0, 1, 5, 6, 50]) {
-    test(`recent history stays bounded and toggles all rows (${locale}, ${count})`, async () => {
+  for (const count of [0, 1, 5, 6, 9, 50]) {
+    test(`recent history shows its first rows and toggles all of them (${locale}, ${count})`, async () => {
       const entries = Array.from({ length: count }, (_, index) => ({
         ...seed[0],
         id: toSafeId<"searchHistoryEntry">(`history-${index}`),
@@ -197,16 +204,17 @@ for (const [locale, catalog] of [
       await mount(locale, entries);
       const rows = () =>
         screen.queryAllByRole("button", { name: /^Recent query/u });
-      const shown = count === 50 ? 5 : count;
+      const shown = count > 6 ? 5 : count;
       expect(rows()).toHaveLength(shown);
       const more = new RegExp(
         `^${catalog.common.showMoreCount.replace("{count}", () => String.raw`\p{N}+`)}$`,
         "u",
       );
-      const list = () => {
-        const [firstRow] = rows();
-        return firstRow?.closest(".h-74");
-      };
+      // The page scrolls, and the list grows with it: no box of its own.
+      const scrollBoxesAroundRows = () =>
+        [
+          ...(rows().at(0)?.ownerDocument.querySelectorAll(SCROLL_BOX) ?? []),
+        ].filter((box) => box.contains(rows().at(0) ?? null)).length;
       if (count === shown) {
         expect(screen.queryByRole("button", { name: more })).toBeNull();
         return;
@@ -216,15 +224,18 @@ for (const [locale, catalog] of [
           .getByRole("button", { name: more })
           .getAttribute("aria-expanded"),
       ).toBe("false");
-      expect(list()?.classList.contains("max-h-[40dvh]")).toBe(true);
+      expect(scrollBoxesAroundRows()).toBe(1);
       await click(more);
       expect(rows()).toHaveLength(count);
-      expect(list()?.classList.contains("max-h-[40dvh]")).toBe(true);
-      expect(
-        screen
-          .getByRole("button", { name: catalog.common.showLess })
-          .getAttribute("aria-expanded"),
-      ).toBe("true");
+      expect(scrollBoxesAroundRows()).toBe(1);
+      const less = screen.getByRole("button", {
+        name: catalog.common.showLess,
+      });
+      expect(less.getAttribute("aria-expanded")).toBe("true");
+      // Under the last row.
+      expect(less.closest("li")?.previousElementSibling).toBe(
+        rows().at(-1)?.closest("li") ?? null,
+      );
       await click(catalog.common.showLess);
       expect(rows()).toHaveLength(5);
       await click(more);

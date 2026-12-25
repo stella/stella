@@ -91,11 +91,17 @@ describe("CappedItems", () => {
     });
   }
 
-  test("offers no way back from a list that barely grew", () => {
+  test("folds back however few rows it opened", () => {
     const view = render(<Matters count={LIMIT * 2 - 1} />);
     fireEvent.click(view.getByRole("button", { name: "Show 2 more" }));
     expect(shownMatters(view)).toBe(LIMIT * 2 - 1);
-    expect(view.queryByRole("button")).toBeNull();
+    const less = view.getByRole("button", { name: "Show less" });
+    // Under the last row, where reading ends.
+    expect(less.closest("li")).toBe(
+      view.getByText("Matter 5").parentElement?.lastElementChild,
+    );
+    fireEvent.click(less);
+    expect(shownMatters(view)).toBe(LIMIT);
   });
 
   test("moves focus to the first new row, not to the link in it", () => {

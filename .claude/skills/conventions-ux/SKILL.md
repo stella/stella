@@ -500,8 +500,9 @@ error next to the field.
 - **A long list beside other content shows its first rows, then "Show 7
   more".** `CappedItems` (`@stll/ui/capped-items`, in the web app
   `@/components/capped-items`) owns the cap, the words and where focus goes; a
-  list that would hide a single row shows it. A page's own collection and a
-  table page instead.
+  list that would hide a single row shows it. The opened list grows with the
+  page, never in a scroll box of its own, and "Show less" stands under its
+  last row. A page's own collection and a table page instead.
   [test: packages/ui/src/components/capped-items.dom.test.tsx]
 - **Status is a dot plus a label** (`ListItemStatus` with a tone). The
   label carries the meaning; colour is never the only signal. [review]
