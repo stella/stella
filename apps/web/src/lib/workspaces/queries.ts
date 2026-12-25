@@ -126,10 +126,15 @@ export type MatterActivityActor = Awaited<
 
 const getInitialMatterActivityActorCursor = (): string | undefined => undefined;
 
-export const overviewActivityActorsOptions = (
-  workspaceId: string,
-  search: string,
-) =>
+export const overviewActivityActorsOptions = ({
+  organizationId,
+  search,
+  workspaceId,
+}: {
+  organizationId: string;
+  search: string;
+  workspaceId: string;
+}) =>
   resourceQueryOptions(
     infiniteQueryOptions({
       queryKey: [
@@ -147,16 +152,28 @@ export const overviewActivityActorsOptions = (
       initialPageParam: getInitialMatterActivityActorCursor(),
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     }),
+    // Whatever writes a row or a name it shows. Members change through the
+    // organization, and so do the names of contacts and colleagues.
     {
       resources: [
+        RESOURCE_TYPE.CONTACT,
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.RATE_TABLE,
         RESOURCE_TYPE.USER_FILE,
         RESOURCE_TYPE.WORKSPACE,
       ],
       scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId,
+        resources: [
+          RESOURCE_TYPE.CONTACT,
+          RESOURCE_TYPE.USER,
+          RESOURCE_TYPE.WORKSPACE,
+        ],
+      },
     },
   );
 
@@ -385,15 +402,27 @@ export const overviewActivityOptions = ({
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
+    // Whatever writes a row or a name it shows. Members change through the
+    // organization, and so do the names of contacts and colleagues.
     {
       resources: [
+        RESOURCE_TYPE.CONTACT,
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
         RESOURCE_TYPE.FLOW_RUN,
+        RESOURCE_TYPE.RATE_TABLE,
         RESOURCE_TYPE.USER_FILE,
         RESOURCE_TYPE.WORKSPACE,
       ],
       scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId: viewer.organizationId,
+        resources: [
+          RESOURCE_TYPE.CONTACT,
+          RESOURCE_TYPE.USER,
+          RESOURCE_TYPE.WORKSPACE,
+        ],
+      },
     },
   );

@@ -230,7 +230,7 @@ export const latestVerificationsOptions = (key: LatestVerificationsKey) =>
     {
       resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
       scope: { type: "workspace", workspaceId: key.workspaceId },
-      // Counts follow a claim checked again, never a review decision.
+      // The few decisions that move a count refresh it themselves.
       keptCurrentBy: ["recordClaimReview", "acceptRoutineClaims"],
     },
   );
@@ -332,7 +332,7 @@ export const verificationHistoryOptions = ({
     {
       resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
       scope: { type: "workspace", workspaceId },
-      // Counts follow a claim checked again, never a review decision.
+      // The few decisions that move a count refresh it themselves.
       keptCurrentBy: ["recordClaimReview", "acceptRoutineClaims"],
     },
   );
