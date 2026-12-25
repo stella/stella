@@ -32,7 +32,7 @@ const textColumn = (
   tool: { version: 1, type: "ai-model", prompt },
 });
 
-test("the stand-in fixes the answer of the marked column alone", async () => {
+test("the stand-in words the answer of the marked column alone", async () => {
   const { aiResults } = Result.unwrap(
     await generateBatchMock({
       abortSignal: new AbortController().signal,
@@ -56,12 +56,11 @@ test("the stand-in fixes the answer of the marked column alone", async () => {
   );
 
   expect(aiResults).toHaveLength(2);
-  expect(
-    aiResults.find(({ propertyId }) => propertyId === markedId)?.content,
-  ).toEqual({
+  const marked = aiResults.find(({ propertyId }) => propertyId === markedId);
+  expect(marked?.content).toEqual({
     type: "text",
     version: 1,
-    value: "Thirty days written notice required.",
+    value: `Thirty days written notice required. Reading ${marked?.fieldId}.`,
   });
   expect(
     aiResults.find(({ propertyId }) => propertyId === otherId)?.content,

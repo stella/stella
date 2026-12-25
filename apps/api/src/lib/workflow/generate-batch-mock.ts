@@ -66,13 +66,23 @@ const SCRIPTED_BATCH_ANSWERS = [
   },
 ] as const;
 
-const scriptedBatchAnswer = (
-  prompt: string | null | undefined,
-): string | null =>
-  prompt === null || prompt === undefined
+type ScriptedBatchAnswerOptions = {
+  fieldId: string;
+  prompt: string | null | undefined;
+};
+
+/** Names the answer's own field, so a rerun never repeats the earlier text. */
+const scriptedBatchAnswer = ({
+  fieldId,
+  prompt,
+}: ScriptedBatchAnswerOptions): string | null => {
+  const scripted = SCRIPTED_BATCH_ANSWERS.find(({ marker }) =>
+    prompt?.includes(marker),
+  );
+  return scripted === undefined
     ? null
-    : (SCRIPTED_BATCH_ANSWERS.find(({ marker }) => prompt.includes(marker))
-        ?.answer ?? null);
+    : `${scripted.answer} Reading ${fieldId}.`;
+};
 
 const randomSentence = (): string =>
   `${Array.from({ length: 6 }, () => randomElement(MOCK_WORDS)).join(" ")}.`;
@@ -181,9 +191,11 @@ export const generateBatchMock = async ({
       switch (content.type) {
         case "text": {
           const value =
-            scriptedBatchAnswer(
-              property.tool.type === "ai-model" ? property.tool.prompt : null,
-            ) ?? `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
+            scriptedBatchAnswer({
+              fieldId,
+              prompt:
+                property.tool.type === "ai-model" ? property.tool.prompt : null,
+            }) ?? `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
           await onPartialAnswer?.({ propertyId: property.id, answer: value });
           aiResults.push({
             fieldId,
