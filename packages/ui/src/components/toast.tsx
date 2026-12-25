@@ -5,6 +5,7 @@ import * as React from "react";
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 
+import { useLayoutSyncEffect } from "../effects/effects";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -12,6 +13,12 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "../icons";
+import {
+  NOTICE_ROOM_VAR,
+  readDialogOpen,
+  readServerDialogOpen,
+  subscribeDialogOpen,
+} from "../lib/notice-room";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
 import { SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME } from "../lib/safe-area";
@@ -198,14 +205,64 @@ const ToastProvider = ({
   </Toast.Provider>
 );
 
+const TOP_POSITION = {
+  "top-left": "top-left",
+  "top-center": "top-center",
+  "top-right": "top-right",
+  "bottom-left": "top-left",
+  "bottom-center": "top-center",
+  "bottom-right": "top-right",
+} as const satisfies Record<ToastPosition, ToastPosition>;
+
+/**
+ * The room the open stack takes at the top edge, with the inset above it and
+ * the same gap below. Counts the stack spread out, as pointing at it shows it.
+ */
+const noticeRoom = (
+  toasts: readonly Pick<
+    ToastObject<ToastData>,
+    "height" | "limited" | "transitionStatus"
+  >[],
+) => {
+  const shown = toasts.filter(
+    ({ limited, transitionStatus }) =>
+      limited !== true && transitionStatus !== "ending",
+  );
+  if (shown.length === 0) {
+    return undefined;
+  }
+  const height = shown.reduce((sum, toast) => sum + (toast.height ?? 0), 0);
+  // 0.75rem is the stack's `--toast-gap`, 1rem its `--toast-inset`.
+  return `calc(${String(height)}px + ${String(shown.length - 1)} * 0.75rem + 2rem + var(--safe-area-top))`;
+};
+
 const Toasts = ({
   closeLabel,
-  position,
+  position: restingPosition,
 }: {
   closeLabel: string;
   position: ToastPosition;
 }) => {
   const { toasts } = Toast.useToastManager<ToastData>();
+  const besideDialog = React.useSyncExternalStore(
+    subscribeDialogOpen,
+    readDialogOpen,
+    readServerDialogOpen,
+  );
+  const position = besideDialog
+    ? TOP_POSITION[restingPosition]
+    : restingPosition;
+  const room = besideDialog ? noticeRoom(toasts) : undefined;
+  useLayoutSyncEffect(() => {
+    if (room === undefined) {
+      return undefined;
+    }
+    const { style } = document.documentElement;
+    style.setProperty(NOTICE_ROOM_VAR, room);
+    return () => {
+      style.removeProperty(NOTICE_ROOM_VAR);
+    };
+  }, [room]);
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
     subscribeWindowFocus,
@@ -222,7 +279,8 @@ const Toasts = ({
           // glass, and above dialogs (z-[85]) so a toast raised by a dialog's
           // own action stays readable; still below actively-open context
           // menus (z-[100]). See @stll/ui/overlay-layer for the ladder.
-          "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
+          "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)]",
+          !besideDialog && "sm:[--toast-inset:--spacing(8)]",
           SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME,
           // Vertical positioning, clear of the status bar and home indicator
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--safe-area-top))]",
@@ -285,7 +343,13 @@ const Toasts = ({
 
                 <ScrollArea
                   axis="vertical"
-                  className="h-auto min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]"
+                  className={cn(
+                    "h-auto min-w-0 flex-1",
+                    // A long notice scrolls sooner, so the dialog keeps room.
+                    besideDialog
+                      ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
+                      : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
+                  )}
                 >
                   <div className="flex min-w-0 flex-col gap-0.5 select-text">
                     <Toast.Title
