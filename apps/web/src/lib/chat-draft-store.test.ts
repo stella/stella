@@ -354,9 +354,20 @@ describe("a draft's matters", () => {
     expect(readDraftMatters("thread")).toEqual(["matter-1"]);
   });
 
-  test("emptying the draft lets them go, and a later choice adds none", () => {
+  test("a draft emptied and written again keeps them", () => {
     waitingDraft();
     store().setDraft("thread", createChatDraftState());
+    store().setDraft(
+      "thread",
+      createChatDraftState({ doc: docWithText("Check clause 5") }),
+    );
+
+    expect(readDraftMatters("thread")).toEqual(["matter-1"]);
+  });
+
+  test("once the server has them, a later choice holds none here", () => {
+    waitingDraft();
+    store().dropDraftMatters("thread");
     store().changeDraftMatters("thread", ["matter-2"]);
 
     expect(readDraftMatters("thread")).toBeUndefined();

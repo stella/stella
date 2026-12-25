@@ -1124,6 +1124,45 @@ test("a chat the server has by the time it is opened shows and sends its own mat
   });
 });
 
+test("an open unsent chat shows and sends the matters another view of it chose since", async () => {
+  const [matter, otherMatter] = MATTERS;
+  if (matter === undefined || otherMatter === undefined) {
+    throw new Error("Expected two matter fixtures");
+  }
+  const server = serve({ refusesTurns: true });
+  const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+  await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(ui.getByRole("textbox").textContent).toBe("Run the tests"),
+  );
+  const threadKey = threadKeyAt(appRouter.state.location.pathname);
+  await testing.waitFor(() =>
+    expect(readDraftMatters(threadKey)).toEqual([matter.id]),
+  );
+  await testing.act(async () => {
+    useChatDraftStore
+      .getState()
+      .changeDraftMatters(threadKey, [otherMatter.id]);
+  });
+  expect(
+    await ui.findByRole("button", { name: otherMatter.name }),
+  ).toBeTruthy();
+
+  server.refusesTurns = false;
+  const send = await ui.findByRole("button", {
+    name: messages.chat.sendPrompt,
+  });
+  await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+  await testing.act(async () => {
+    testing.fireEvent.click(send);
+  });
+  await testing.waitFor(() => expect(server.sends).toHaveLength(2));
+  expect(server.sends.at(1)).toMatchObject({
+    forwardedProps: { contextMatterIds: [otherMatter.id] },
+  });
+});
+
 test("an accepted first message leaves no matters waiting with the draft", async () => {
   const server = serve();
   const { ui, appRouter } = await openNewChat(createClient(), {

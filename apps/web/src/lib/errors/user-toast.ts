@@ -290,6 +290,7 @@ export const notifyUserError = <Cause>(
       id: refusal.code,
       title: t(refusal.messageKey),
       type: "info",
+      ...(options.action === undefined ? {} : { action: options.action }),
       ...(refusal.contactUrl
         ? {
             description: createElement(

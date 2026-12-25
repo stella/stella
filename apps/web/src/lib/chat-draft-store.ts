@@ -27,8 +27,8 @@ type ChatDraftStore = {
   clearDraft: (threadKey: string) => void;
   draftsByThreadKey: Record<string, ChatDraftState>;
   /** The matters a new chat's first message was sent with, kept until the
-   *  server takes a message or the member empties the draft: no stored chat
-   *  has them yet. */
+   *  server takes a message: no stored chat has them yet, and the chat's
+   *  picker shows them whatever becomes of the draft's text. */
   draftMattersByThreadKey: Record<string, readonly string[]>;
   /** Keeps the matters unless the draft already has some: a choice made
    *  since stands. */
@@ -271,17 +271,13 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     }),
   insertMention: (threadKey, mention) =>
     get().insertInlineContent(threadKey, mentionContent(mention)),
-  setDraft: (threadKey, draft) => {
+  setDraft: (threadKey, draft) =>
     set((state) => ({
       draftsByThreadKey: {
         ...state.draftsByThreadKey,
         [threadKey]: draft,
       },
-    }));
-    if (isDraftEmpty(draft)) {
-      get().dropDraftMatters(threadKey);
-    }
-  },
+    })),
   draftMattersByThreadKey: {},
   holdDraftMatters: (threadKey, matterIds) =>
     set((state) =>
@@ -320,6 +316,13 @@ export const readDraftMatters = (
   threadKey: string,
 ): readonly string[] | undefined =>
   ownEntry(useChatDraftStore.getState().draftMattersByThreadKey, threadKey);
+
+export const useDraftMatters = (
+  threadKey: string,
+): readonly string[] | undefined =>
+  useChatDraftStore((state) =>
+    ownEntry(state.draftMattersByThreadKey, threadKey),
+  );
 
 export const isEmptyChatDraftDoc = (doc: JSONContent): boolean => {
   if (doc.type !== "doc") {

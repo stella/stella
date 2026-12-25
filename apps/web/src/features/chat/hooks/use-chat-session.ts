@@ -1193,8 +1193,6 @@ export const useChatSession = ({
           onContextMattersReturned !== undefined &&
           contextMatterIds !== undefined
         ) {
-          // Again: a draft emptied meanwhile let them go.
-          holdDraftMatters(threadKey, contextMatterIds);
           onContextMattersReturned(contextMatterIds);
         }
         draftManager?.returnMessageToThread(

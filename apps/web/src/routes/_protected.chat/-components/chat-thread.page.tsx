@@ -131,7 +131,11 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
-import { readDraftMatters, useChatDraftStore } from "@/lib/chat-draft-store";
+import {
+  readDraftMatters,
+  useChatDraftStore,
+  useDraftMatters,
+} from "@/lib/chat-draft-store";
 import {
   type ChatThreadRef,
   createChatThreadId,
@@ -228,6 +232,21 @@ const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
 const latestMessageId = (messages: readonly { id: string }[]): string | null =>
   messages.at(-1)?.id ?? null;
 
+/**
+ * The matters of a chat whose first message waits unsent, and the setter for
+ * those a refusal hands back. The setter is this visit's, so a late refusal
+ * never sets another thread's matters.
+ */
+const useWaitingMatters = (threadKey: string) => {
+  const [returned, setReturned] = useKeyedState<readonly string[] | null>(
+    threadKey,
+    () => readDraftMatters(threadKey) ?? null,
+  );
+  // Another view of the chat may change them while this page is open.
+  const waiting = useDraftMatters(threadKey);
+  return [waiting ?? returned, setReturned] as const;
+};
+
 export const ChatThreadPage = ({
   threadRef,
   workspaceId,
@@ -268,11 +287,7 @@ export const ChatThreadPage = ({
   const [contextMatterIds, setContextMatterIds] = useKeyedState<
     readonly string[] | null
   >(threadKey, null);
-  // The matters of a refused first message waiting as the draft. The setter is
-  // this visit's, so a late refusal never sets another thread's matters.
-  const [draftMatterIds, setDraftMatterIds] = useKeyedState<
-    readonly string[] | null
-  >(threadKey, () => readDraftMatters(threadKey) ?? null);
+  const [draftMatterIds, returnDraftMatters] = useWaitingMatters(threadKey);
   const chooseContextMatters = (matterIds: readonly string[]) => {
     const chosen = resolveChatContextMatterIds(threadRef, matterIds);
     setContextMatterIds(chosen);
@@ -437,7 +452,7 @@ export const ChatThreadPage = ({
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
     getContextMatterIds,
-    onContextMattersReturned: setDraftMatterIds,
+    onContextMattersReturned: returnDraftMatters,
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "auto-open",
