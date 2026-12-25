@@ -2466,6 +2466,7 @@ const config = {
     "./.oxlint-plugins/no-render-phase-update.ts",
     "./.oxlint-plugins/no-effect-state-write.ts",
     "./.oxlint-plugins/no-ref-callback-state-write.ts",
+    "./.oxlint-plugins/no-current-target-in-updater.ts",
     "./.oxlint-plugins/require-schema-form-options.ts",
     "./.oxlint-plugins/require-router-select.ts",
     "./.oxlint-plugins/require-loader-prefetch.ts",
@@ -2801,6 +2802,18 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-ref-callback-state-write/no-ref-callback-state-write": "error",
+      },
+    },
+    {
+      // `currentTarget` is cleared before a queued state updater runs. Every
+      // React surface.
+      files: [
+        ".oxlint-plugins/__fixtures__/no-current-target-in-updater.fixture.tsx",
+        ...PRODUCT_FRONTEND_FILES,
+        ...REACT_SURFACE_FILES_BEYOND_PRODUCT,
+      ],
+      rules: {
+        "no-current-target-in-updater/no-current-target-in-updater": "error",
       },
     },
     {

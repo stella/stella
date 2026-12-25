@@ -2068,7 +2068,7 @@ const SEEDS = {
   case_law_replay_blocked_reason_check: noRowSeed(
     "case_law_replay_blocked",
     "case_law_replay_blocked_reason_check",
-    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'unresolved-overlap', 'overlap')`,
+    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'unsettled-document', 'unsettled')`,
     {
       parents: async (client) => {
         await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
