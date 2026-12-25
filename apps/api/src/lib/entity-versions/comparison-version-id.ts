@@ -1,10 +1,10 @@
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { stableStringify } from "@stll/stable-stringify";
+import { uuidV8FromSha256Hex } from "@stll/uuid-codec";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DocumentSource } from "@/api/lib/document-source";
 import { brandPersistedEntityVersionId } from "@/api/lib/safe-id-boundaries";
-import { uuidV8FromSha256Hex } from "@/api/lib/uuid-v8";
 
 type ComparisonVersionIdentity = {
   organizationId: SafeId<"organization">;

@@ -10,6 +10,7 @@ import {
   flowRuns,
   flowRunSteps,
   schedulerJobs,
+  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -86,7 +87,7 @@ if (!runPostgres || !databaseUrl) {
               enqueueStep: async ({ runId, stepIndex }) => {
                 await Promise.resolve();
                 if (queue === "lost") {
-                  panic("The runner stopped before the queue");
+                  throw new TypeError("The runner stopped before the queue");
                 }
                 queued.push({ runId, stepIndex });
               },
@@ -123,6 +124,10 @@ if (!runPostgres || !databaseUrl) {
           name: "Scheduled matter",
           reference: "SCHEDULED",
         });
+        // The author reaches the matter, or no slot may start a run in it.
+        await db
+          .insert(workspaceMembers)
+          .values({ workspaceId, userId: authorId });
         await db.insert(flowDefinitions).values({
           id: definitionId,
           organizationId,
@@ -339,7 +344,7 @@ if (!runPostgres || !databaseUrl) {
             String(scheduledFlowRunId(definitionId, DueSlot.of({ nextRunAt }))),
           );
           const stored = await storedRuns();
-          expect(stored.map(({ id }) => id).toSorted()).toEqual(
+          expect(stored.map(({ id }) => String(id)).toSorted()).toEqual(
             expected.toSorted(),
           );
           expect(queued.map(({ runId }) => runId)).toEqual(expected);

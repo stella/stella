@@ -1,5 +1,5 @@
 import { sha256Hex } from "@stll/sha256/bun";
-import { isUuid } from "@stll/uuid-codec";
+import { isUuid, uuidV8FromSha256Hex } from "@stll/uuid-codec";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -7,7 +7,6 @@ import {
   brandPersistedFlowRunId,
 } from "@/api/lib/safe-id-boundaries";
 import type { DueSlot } from "@/api/lib/scheduler/due-slot";
-import { uuidV8FromSha256Hex } from "@/api/lib/uuid-v8";
 
 export const FLOW_RUN_TASK = "flow.run" as const;
 
