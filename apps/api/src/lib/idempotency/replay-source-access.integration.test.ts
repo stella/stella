@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -16,6 +16,8 @@ import {
   savedSearches,
   workspaceMembers,
 } from "@/api/db/schema";
+import * as catalogueSource from "@/api/handlers/catalogue/catalogue-skill-package";
+import installCatalogueSkill from "@/api/handlers/catalogue/install";
 import createPlaybook from "@/api/handlers/playbooks/create";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
 import createSavedSearch from "@/api/handlers/saved-searches/create";
@@ -502,6 +504,50 @@ describe("a new skill", () => {
         message: "Only admins and owners can install team skills",
       },
     });
+  });
+
+  test("from the catalogue repeats its answer while the author manages team skills", async () => {
+    const slug = "catalogue-review";
+    const fetched = spyOn(
+      catalogueSource,
+      "resolveCatalogueSkillPackage",
+    ).mockImplementation(
+      async () =>
+        await Promise.resolve(
+          catalogueSource
+            .parseInTreeCatalogueSkill({
+              body: `---\nname: ${slug}\ndescription: Review a filing.\n---\n\nCheck the deadline.\n`,
+              resourceFiles: [],
+              slug,
+            })
+            .map((parsed) => ({ installSlug: slug, package: parsed })),
+        ),
+    );
+    try {
+      const matters = await twoMatters();
+      const { request, testDb } = matters;
+      const { become, role } = await asManager(matters);
+      await expectAnswerFollowsAccess({
+        subject: installCatalogueSkill,
+        input: () =>
+          request(installCatalogueSkill, {
+            by: "lawyer",
+            method: "POST",
+            route: "/v1/catalogue/install-skill",
+            memberRole: sessionMemberRole(role()),
+            body: { slug },
+          }),
+        close: async () => await become("member"),
+        testDb,
+        stored: async () => await skillsOf(matters),
+        refusal: {
+          code: 403,
+          message: "Only admins and owners can install team skills",
+        },
+      });
+    } finally {
+      fetched.mockRestore();
+    }
   });
 
   test("for a client repeats its answer while the author may bind skills to clients", async () => {
