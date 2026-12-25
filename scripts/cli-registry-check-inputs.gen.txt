@@ -61,6 +61,8 @@ apps/api/src/lib/email/correspondence/offboarding.ts
 apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
+apps/api/src/lib/entities/comments/mentions.ts
+apps/api/src/lib/entities/comments/people.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
 apps/api/src/lib/extraction-runs/phase.ts
 apps/api/src/lib/extraction-runs/request-run-store.ts
@@ -158,6 +160,7 @@ apps/api/src/lib/uploads/staged-object-deletion.ts
 apps/api/src/lib/usage/model-run-caps/caps.ts
 apps/api/src/lib/usage/model-run-caps/config.ts
 apps/api/src/lib/user-files/types.ts
+apps/api/src/lib/workspaces/author-identities.ts
 apps/api/src/lib/workspaces/authorized-workspace-ids.ts
 apps/api/src/lib/workspaces/create-workspace-row.ts
 apps/api/src/lib/workspaces/creation-capacity.ts
