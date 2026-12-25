@@ -20,7 +20,7 @@ import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
@@ -143,10 +143,11 @@ const mcpContext = (
   });
 
 const toolPayload = (response: McpToolResponse) => {
-  if (isMcpEgressPlan(response)) {
+  const worded = wordToolResponse(response, {});
+  if (isMcpEgressPlan(worded)) {
     throw new Error("expected a CallToolResult");
   }
-  const serialized = serializeToolResult(response);
+  const serialized = serializeToolResult(worded);
   const first = serialized.content.at(0);
   const text = first !== undefined && "text" in first ? first.text : "";
   return {

@@ -356,6 +356,7 @@ describe("accepted extraction kickoff", () => {
             ],
           },
         },
+        $count: async () => 1,
         select: () => ({
           from: () => ({
             where: async () => [{ id: entityId, kind: "document" }],

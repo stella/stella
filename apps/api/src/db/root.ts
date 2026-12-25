@@ -248,7 +248,7 @@ const rawRlsDb: RootDatabase = createDatabase({
  *
  * Keeping this separate from `rootDb` makes root queries structurally
  * isolated from transaction-local role changes, even if a driver
- * ever mishandles connection cleanup after `set_config('role', ...)`.
+ * ever mishandles connection cleanup after a role switch.
  * The export only exposes `transaction`, so callers cannot use this
  * pool for non-scoped root-style reads by accident. It is the pool's own
  * method: a wrapper with fewer parameters would drop the transaction config,

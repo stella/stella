@@ -154,6 +154,9 @@ const ACTIONS = {
   "library.read-title-page": ACTION_OPEN,
   "versions.summarize": ACTION_OPEN,
   "templates.suggest-fields": ACTION_OPEN,
+  "templates.prefill": ACTION_OPEN,
+  "entities.suggest-placements": ACTION_OPEN,
+  "contacts.extract-power-of-attorney": ACTION_OPEN,
   "properties.suggest-prompt": ACTION_OPEN,
   "case-law.search-refine": ACTION_OPEN,
   "case-law.search-expand": ACTION_OPEN,
@@ -388,7 +391,12 @@ const CHAT = {
   },
   subagents: FEATURE_OPEN,
   "background-work": FEATURE_OPEN,
-  "output-files": FEATURE_OPEN,
+  /** A file the agent wrote for the member, downloaded from the chat. */
+  "output-files": {
+    codex: PROVEN,
+    "claude-code": NO_SCRIPT,
+    antigravity: NO_STAND_IN,
+  },
   skills: FEATURE_OPEN,
   browser: FEATURE_OPEN,
   "linked-folder": {

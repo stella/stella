@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Optionale Überschreibung; andernfalls aus dem Organisationsnamen erstellt.",
       "displayNamePersonHint": "Optionale Überschreibung; andernfalls aus Vor- und Nachname erstellt.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Geben Sie eine 8-stellige IČO ein."
+      "invalidIco": "Geben Sie eine 8-stellige IČO ein.",
+      "personNameRequired": "Geben Sie einen Vor- oder Nachnamen ein."
     },
     "createOrganization": "\"{name}\" als Organisation erstellen",
     "createPerson": "\"{name}\" als Person erstellen",

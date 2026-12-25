@@ -23,6 +23,7 @@ import {
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -38,7 +39,7 @@ import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type {
   CHAT_KEY_SCOPE,
-  ChatThreadOptionsContext,
+  ChatSurfaceContext,
 } from "@/features/chat/chat-query-contract";
 import {
   createChatRuntime,
@@ -120,13 +121,14 @@ const pauseOn = async (wait: MemberWait) => {
 describe("the runtime a surface shows now", () => {
   // A second surface on the same thread, with a context of its own.
   const otherSurface = {
+    ...CLOUD_CHAT_SURFACE,
     allowMissingThread: true,
     getContextMatterIds: () => [],
   };
   const acquireFor = (
     queryClient: QueryClient,
     data: ChatThreadFetched,
-    surface: ChatThreadOptionsContext = context,
+    surface: ChatSurfaceContext = context,
   ) =>
     acquireChatRuntime({
       activeOrganizationId,
@@ -139,7 +141,7 @@ describe("the runtime a surface shows now", () => {
   /** The chat is left long enough for its read, and its runtime, to go. */
   const leaveUntilSwept = (
     queryClient: QueryClient,
-    surface: ChatThreadOptionsContext,
+    surface: ChatSurfaceContext,
     data: ChatThreadFetched,
   ) => {
     const queryKey = chatThreadCacheKey({
@@ -476,6 +478,7 @@ describe("the runtime a surface shows now", () => {
       const confirmed = answeredThread();
       expect(acquireFor(queryClient, confirmed)).toBe(page);
       const inspector = acquireFor(queryClient, delayed, {
+        ...CLOUD_CHAT_SURFACE,
         allowMissingThread,
         getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.manual,
       });
@@ -645,8 +648,7 @@ describe("the runtime a surface shows now", () => {
 
   test.each([
     ["cloud to local", cloudComposer, localComposer],
-    ["implicit to local", context, localComposer],
-    ["local to implicit", localComposer, context],
+    ["local to cloud", localComposer, cloudComposer],
   ] as const)(
     "a reused runtime follows the submitting composer after moving from %s",
     async (_name, from, to) => {
@@ -683,21 +685,19 @@ describe("the runtime a surface shows now", () => {
       try {
         const busy = acquireFor(queryClient, data, to);
         expect(busy).toBe(original);
-        if ("getRunTarget" in to) {
-          const target = to.getRunTarget();
-          expect(
-            queuedChatSendOf(
-              busy,
-              {
-                content: "When this turn ends, explain the operative part.",
-                id: toSafeId<"chatMessage">(
-                  "22222222-2222-4222-8222-2222222222d4",
-                ),
-              },
-              { body: { runTarget: target } },
-            ),
-          ).toMatchObject({ runTarget: target });
-        }
+        const target = to.getRunTarget();
+        expect(
+          queuedChatSendOf(
+            busy,
+            {
+              content: "When this turn ends, explain the operative part.",
+              id: toSafeId<"chatMessage">(
+                "22222222-2222-4222-8222-2222222222d4",
+              ),
+            },
+            { body: { runTarget: target } },
+          ),
+        ).toMatchObject({ runTarget: target });
       } finally {
         const events = [
           { type: "RUN_STARTED", threadId, runId: RUN_ID },
@@ -734,13 +734,9 @@ describe("the runtime a surface shows now", () => {
         [posted.at(0), from],
         [posted.at(1), to],
       ] as const) {
-        if ("getRunTarget" in surface) {
-          expect(body).toMatchObject({
-            forwardedProps: { runTarget: surface.getRunTarget() },
-          });
-        } else {
-          expect(body).not.toHaveProperty("forwardedProps.runTarget");
-        }
+        expect(body).toMatchObject({
+          forwardedProps: { runTarget: surface.getRunTarget() },
+        });
       }
       queryClient.clear();
     },
@@ -1003,7 +999,7 @@ describe("a local run's question", () => {
     const reloaded = createChatRuntime({
       approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
-      context: undefined,
+      context: CLOUD_CHAT_SURFACE,
       initialMessages: stored,
       key: threadRef,
       onError: () => undefined,
