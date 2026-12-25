@@ -64,9 +64,9 @@ test(
       await page.getByRole("link", { name: step, exact: true }).click(ready);
     }
     await page.waitForURL("**/law/eu/cases/*/en/*", ready);
-    await expect(page.getByText(OPENING.en, { exact: true })).toBeVisible(
-      ready,
-    );
+    const opening = (language: keyof typeof OPENING) =>
+      page.getByRole("heading", { name: OPENING[language] });
+    await expect(opening("en")).toBeVisible(ready);
     const opened = new URL(page.url()).pathname;
     await expect
       .poll(kindsRead, {
@@ -75,10 +75,8 @@ test(
       })
       .toEqual(["decision", "search"]);
     await page.goto(opened.replace("/en/", "/fr/"), { waitUntil: "commit" });
-    await expect(page.getByText(OPENING.fr, { exact: true })).toBeVisible(
-      ready,
-    );
-    await expect(page.getByText(OPENING.en, { exact: true })).toBeHidden();
+    await expect(opening("fr")).toBeVisible(ready);
+    await expect(opening("en")).toBeHidden();
 
     // The home page brings the reader back to both.
     await page.goto(HOME, { waitUntil: "commit" });

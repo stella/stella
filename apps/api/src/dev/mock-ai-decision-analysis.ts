@@ -3,10 +3,12 @@
 // request, so what the reader shows proves which text reached the model. It
 // never repeats a sentence of the decision, which the reader already shows.
 
+import { panic } from "better-result";
+
 import type { AnalysisOutput } from "@/api/handlers/case-law/analysis/analysis-output";
 
 /** `formatDecisionForPrompt` puts each paragraph's anchor before its text. */
-const PARAGRAPH = /^\[(?<anchorId>[^\]]+)\]/gmu;
+const PARAGRAPH = /^\[([^\]]+)\]/gmu;
 
 const isAnalysisSchema = (properties: Readonly<Record<string, unknown>>) =>
   "headings" in properties &&
@@ -21,8 +23,8 @@ export const mockDecisionAnalysis = (
   if (!isAnalysisSchema(properties)) {
     return null;
   }
-  const anchorIds = [...request.matchAll(PARAGRAPH)].flatMap(
-    ({ groups }) => groups?.["anchorId"] ?? [],
+  const anchorIds = [...request.matchAll(PARAGRAPH)].map(
+    ([, anchorId]) => anchorId ?? panic("A paragraph without an anchor"),
   );
   const first = anchorIds.at(0);
   const last = anchorIds.at(-1);
