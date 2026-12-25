@@ -142,8 +142,13 @@ const forgetBrowserChoice = (organizationId: string) => {
   );
 };
 
-/** Whether a hand-over failed since the page was opened. */
-let handOverFailed = false;
+/**
+ * The hand-overs that failed since the page was opened, each by the member
+ * and organization whose choice it was: no other chat's wait depends on it.
+ */
+const failedHandOvers = new Set<string>();
+const handOverKey = (organizationId: string) =>
+  `${userStorageKey(BROWSER_CHOICES_KEY)}:${organizationId}`;
 
 /**
  * A choice this browser remembered before the server kept them goes to the
@@ -155,6 +160,7 @@ let handOverFailed = false;
  */
 const handOverBrowserChoice = async (organizationId: string) => {
   const owner = storageOwner();
+  const attempt = handOverKey(organizationId);
   const remembered = v.safeParse(
     chatLastRunOnSchema,
     readBrowserChoices()[organizationId],
@@ -165,7 +171,7 @@ const handOverBrowserChoice = async (organizationId: string) => {
       origin: CHAT_LAST_RUN_ON_ORIGIN.browser,
     });
     if (Result.isError(stored)) {
-      handOverFailed = true;
+      failedHandOvers.add(attempt);
       getAnalytics().captureError(stored.error, {
         fingerprintKey: "chat:hand-over-run-on",
         scope: { type: "handler", handlerId: "chat:hand-over-run-on" },
@@ -184,7 +190,7 @@ const handOverBrowserChoice = async (organizationId: string) => {
  * to the server; `null` when the server holds it already. It never fails:
  * everything that asks where a new chat starts waits for it, and the chat
  * opens either way. A hand-over that failed once on this page is tried again
- * beside the next chat, which no longer waits for it.
+ * beside that member's next chat in the organization, which no longer waits.
  */
 export const unsettledLastRunOn = (
   organizationId: string,
@@ -193,8 +199,9 @@ export const unsettledLastRunOn = (
     ? null
     : async () => {
         await storing;
+        const failedBefore = failedHandOvers.has(handOverKey(organizationId));
         const handedOver = handOverBrowserChoice(organizationId);
-        if (handOverFailed) {
+        if (failedBefore) {
           detached(handedOver, "last-run-on.hand-over");
           return;
         }
