@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-playbook-catalogue",
+    "file": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx",
+    "search": "search.intent === \"useStarter\" ? search.starter : undefined",
+    "replace": "search.intent === \"useStarter\" ? search.playbook : undefined",
+    "expect": "the picked playbook waits after the sign-in"
+  },
+  {
+    "tag": "@core-usage-counted",
+    "file": "apps/web/src/routes/_protected.settings/-organization.usage.page.tsx",
+    "search": "remaining: format.number(data.remainingUsageUnits),",
+    "replace": "remaining: format.number(monthlyAllowance),",
+    "expect": "the page counts what the chat used"
+  },
+  {
+    "tag": "@core-law-browse",
+    "file": "apps/web/src/features/law-search-history/law-search-history-query.ts",
+    "search": "    if (enabled) {\n      recordOpened(renderedPath);",
+    "replace": "    if (!enabled) {\n      recordOpened(renderedPath);",
+    "expect": "opening the decision is remembered"
+  },
+  {
+    "tag": "@core-decision-analysis",
+    "file": "apps/api/src/handlers/case-law/analysis/analysis-output.ts",
+    "search": "start <= end;",
+    "replace": "start > end;",
+    "expect": "the analysis names the paragraph it rests on"
+  },
+  {
+    "tag": "@core-list-dates",
+    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-lists.page.tsx",
+    "search": "purpose === \"timeline\" ? \"date\" : \"position\"",
+    "replace": "purpose === \"timeline\" ? \"position\" : \"position\"",
+    "expect": "the timeline follows the corrected day"
+  },
+  {
+    "tag": "@core-file-pdf-copy",
+    "file": "apps/api/src/lib/file-derivative-queue.ts",
+    "search": "'{pdfFileId}', to_jsonb(${pdfFileId}::text)",
+    "replace": "'{pdfCopyId}', to_jsonb(${pdfFileId}::text)",
+    "expect": "the letter gets a PDF copy"
+  }
+]
