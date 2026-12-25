@@ -56,7 +56,6 @@ import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/acces
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import type { WorkspaceView } from "@/lib/types";
-import { createUuid } from "@/lib/uuid";
 import {
   useConvertView,
   useCreateView,
@@ -217,7 +216,6 @@ export const ViewSwitcher = ({
               onSelect: () => {
                 createView.mutate(
                   {
-                    id: createUuid(),
                     name: "",
                     layout: defaultLayouts[layoutType],
                   },
@@ -518,7 +516,6 @@ const useViewActionsMenu = ({
   const handleDuplicate = (view: WorkspaceView) => {
     createView.mutate(
       {
-        id: createUuid(),
         name:
           view.name === ""
             ? ""

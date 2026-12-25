@@ -1,8 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { styleSets } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -16,6 +17,8 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -40,6 +43,7 @@ type CreateStoredStyleSetOptions = {
   /** The package, scanned (see `scanStyleSetPackage`). */
   file: ScannedFile;
   recordAuditEvent: AuditRecorder;
+  requestReceipt: HandlerRequestReceipt | undefined;
   enqueueCleanup?: typeof enqueueStyleSetPackageCleanup | undefined;
 };
 
@@ -107,6 +111,7 @@ export const createStoredStyleSet = async ({
   name,
   file,
   recordAuditEvent,
+  requestReceipt,
   enqueueCleanup,
 }: CreateStoredStyleSetOptions) =>
   await Result.gen(async function* () {
@@ -133,7 +138,7 @@ export const createStoredStyleSet = async ({
     );
 
     const inserted = yield* Result.await(
-      safeDb(async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
         );
@@ -145,7 +150,7 @@ export const createStoredStyleSet = async ({
           ),
         );
         if (count >= LIMITS.styleSetsCount) {
-          return null;
+          return Result.ok(null);
         }
 
         const [row] = await tx
@@ -163,22 +168,33 @@ export const createStoredStyleSet = async ({
           })
           .returning(styleSetColumns);
 
-        if (row) {
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
-            resourceId: row.id,
-            workspaceId: null,
-            changes: {
-              created: {
-                old: null,
-                new: { name: row.name, sizeBytes: row.sizeBytes },
-              },
-            },
-          });
+        if (!row) {
+          return panic("Style set insert returned no row");
         }
 
-        return row ?? null;
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
+          resourceId: row.id,
+          workspaceId: null,
+          changes: {
+            created: {
+              old: null,
+              new: { name: row.name, sizeBytes: row.sizeBytes },
+            },
+          },
+        });
+
+        const created = {
+          id: row.id,
+          name: row.name,
+          updatedAt: row.updatedAt,
+        };
+        const completed = await completeHandlerReceipt(tx, {
+          requestReceipt,
+          body: created,
+        });
+        return completed.map(() => created);
       }),
     );
 
