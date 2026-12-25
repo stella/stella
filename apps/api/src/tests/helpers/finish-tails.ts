@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect, spyOn } from "bun:test";
 
 import { settledWithin } from "@stll/test-kit";
@@ -31,11 +32,15 @@ export const observeFinishTails = () => {
     }
   };
   const observed =
-    <TArgs extends unknown[]>(run: (...args: TArgs) => Promise<unknown>) =>
+    <TArgs extends unknown[], TValue>(
+      run: (...args: TArgs) => Promise<TValue>,
+      outcomeOf: (value: TValue) => TailOutcome,
+    ) =>
     async (...args: TArgs) => {
       try {
-        await run(...args);
-        settle({ type: "success" });
+        const value = await run(...args);
+        settle(outcomeOf(value));
+        return value;
       } catch (error) {
         settle({ type: "failure", error });
         throw error;
@@ -48,11 +53,15 @@ export const observeFinishTails = () => {
     ).mockImplementation(
       committedEnqueue(
         "enqueuePdfDerivativeOrMarkFailed",
-        observed(derivative),
+        observed(derivative, () => ({ type: "success" })),
       ),
     ),
     spyOn(diffOwner, "computeVersionDiffStats").mockImplementation(
-      observed(diff),
+      observed(diff, (counted) =>
+        Result.isError(counted)
+          ? { type: "failure", error: counted.error }
+          : { type: "success" },
+      ),
     ),
   ];
   return {
