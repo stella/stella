@@ -14,7 +14,7 @@ import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   createSeries,
-  "the first series of a new document type becomes its default and leaves the invoice default alone, and another firm's issuer cannot be used",
+  "the first series of a new document type becomes its default once even when it is sent twice, leaves the invoice default alone, and another firm's issuer cannot be used",
   async (verify, fixture) => {
     const actors = await billingActors(fixture);
     const { people, request, testDb } = actors;
@@ -50,7 +50,8 @@ testRlsWriteWorkflow(
         code: 404,
         response: { message: "Seller profile not found" },
       },
-      retry: input("owner"),
+      retry: () => input("owner"),
+      replay: "stored-response",
       seededIds: [current.id, spare.id],
       createdResponse: {
         idKey: "id",
