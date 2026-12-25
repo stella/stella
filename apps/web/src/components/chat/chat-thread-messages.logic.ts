@@ -37,8 +37,7 @@ export const decodeBase64DataUrl = (url: string) => {
       // A plain loop: a file can hold millions of bytes.
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) {
-        // oxlint-disable-next-line unicorn/prefer-code-point -- `atob` returns one code unit per byte
-        bytes[index] = binary.charCodeAt(index);
+        bytes[index] = binary.codePointAt(index) ?? 0;
       }
       return bytes;
     })

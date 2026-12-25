@@ -1155,9 +1155,13 @@ export const useChatSession = ({
     }
     const threadKey = getChatThreadKey(threadRef);
     const { dropDraftMatters, holdDraftMatters } = useChatDraftStore.getState();
+    const { contextMatterIds } = handoff;
     // Held from the start: the member may leave before the server answers.
-    if (onContextMattersReturned !== undefined) {
-      holdDraftMatters(threadKey, handoff.contextMatterIds);
+    if (
+      onContextMattersReturned !== undefined &&
+      contextMatterIds !== undefined
+    ) {
+      holdDraftMatters(threadKey, contextMatterIds);
     }
     detached(
       (async () => {
@@ -1185,10 +1189,13 @@ export const useChatSession = ({
                 )
             : undefined,
         );
-        if (onContextMattersReturned !== undefined) {
+        if (
+          onContextMattersReturned !== undefined &&
+          contextMatterIds !== undefined
+        ) {
           // Again: a draft emptied meanwhile let them go.
-          holdDraftMatters(threadKey, handoff.contextMatterIds);
-          onContextMattersReturned(handoff.contextMatterIds);
+          holdDraftMatters(threadKey, contextMatterIds);
+          onContextMattersReturned(contextMatterIds);
         }
         draftManager?.returnMessageToThread(
           threadRef,

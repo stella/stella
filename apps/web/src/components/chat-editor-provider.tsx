@@ -134,7 +134,7 @@ export type ChatDraftFileAttachment = {
  * the composer to be written again): shown like any file and sent again by
  * reference, never uploaded twice.
  */
-export type ChatDraftStoredFileAttachment = {
+type ChatDraftStoredFileAttachment = {
   type: "stored_file";
   filename: string;
   id: string;
