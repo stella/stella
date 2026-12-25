@@ -5,24 +5,28 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
-import { CHAT_RUN_MODE } from "@stll/api-contract/chat-run-mode";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { readFailureBrand } from "@stll/errors";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
+import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
 import {
   attachedFileLine,
   localRunFilePath,
 } from "@/api/handlers/chat/local-run-prompt";
 import { historyForResponse } from "@/api/handlers/chat/send-message-compaction";
-import { RAW_THIRD_PARTY_BOUNDARY } from "@/api/handlers/chat/third-party-boundary";
+import {
+  type ChatTurnPlace,
+  computerSideModels,
+} from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { attachmentText } from "@/api/handlers/chat/upload-files";
-import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -44,6 +48,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   SKILL_SUMMARY_SECRET,
@@ -1823,61 +1828,85 @@ describe("historyWithoutSummary", () => {
       compactCalls += 1;
       return { messages: props.messages, notice: null };
     };
+    const orgId = toSafeId<"organization">("org_test");
     const input: Parameters<typeof historyForResponse>[0]["input"] = {
-      admission: testModelAdmission(),
-      boundary: RAW_THIRD_PARTY_BOUNDARY,
+      abortSignal: new AbortController().signal,
+      admission: testModelAdmission(orgId),
+      boundary: { type: "raw" },
       messages,
-      organizationId: toSafeId<"organization">("org_test"),
-      requestId: "req_test",
+      organizationId: orgId,
+      safeDb: asTestRaw<SafeDb>({}),
+      tenantWorkspaceIds: [],
       threadId: toSafeId<"chatThread">("thread_test"),
       userId: toSafeId<"user">("user_test"),
+      workspaceId: null,
     };
 
     const computer = await historyForResponse({
-      body: { consult: undefined, runMode: CHAT_RUN_MODE.chat },
+      body: {},
       compact,
       input,
-      place: { type: "computer" },
+      place: {
+        type: "computer",
+        sideModels: computerSideModels(ORG_AI_CONFIG_STATUS.ok),
+      },
     });
     expect(computer.notice).toBeNull();
     expect(computer.messages).toHaveLength(messages.length);
     expect(compactCalls).toBe(0);
 
     const localConsult = await historyForResponse({
-      body: { consult: undefined, runMode: CHAT_RUN_MODE.chat },
+      body: {},
       compact,
       input,
-      place: { type: "local_consult" },
+      place: {
+        type: "local_consult",
+        consult: {
+          workers: [
+            {
+              kind: "local",
+              harness: "claude-code",
+              modelId: "claude-sonnet-4-6",
+            },
+          ],
+        },
+        sideModels: computerSideModels(ORG_AI_CONFIG_STATUS.ok),
+      },
     });
     expect(localConsult.notice).toBe(HISTORY_TRIMMED_NOTICE);
     expect(localConsult.messages.length).toBeLessThan(messages.length);
     expect(compactCalls).toBe(0);
 
-    const cloudModels = aiWorkSettings({});
+    const cloudSide = cloudSideModelsOf({
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      managedAIResidency: "eu",
+      promptCachingEnabled: false,
+      desktopAIActions: "off",
+    });
+    const cloudPlace: ChatTurnPlace = {
+      type: "cloud",
+      modelId: undefined,
+      models: cloudSide.models,
+      reasoningEffort: undefined,
+      sandbox: null,
+      sideModels: cloudSide,
+      usageLane: "allowance",
+    };
     const cloudAgent = await historyForResponse({
-      body: { consult: undefined, runMode: CHAT_RUN_MODE.agent },
+      body: { runMode: CHAT_RUN_MODE.agent },
       compact,
       input,
-      place: {
-        type: "cloud",
-        modelId: undefined,
-        models: cloudModels,
-        usageLane: "default",
-      },
+      place: cloudPlace,
     });
     expect(cloudAgent.notice).toBeNull();
     expect(compactCalls).toBe(1);
 
     const cloudChat = await historyForResponse({
-      body: { consult: undefined, runMode: CHAT_RUN_MODE.chat },
+      body: {},
       compact,
       input,
-      place: {
-        type: "cloud",
-        modelId: undefined,
-        models: cloudModels,
-        usageLane: "default",
-      },
+      place: cloudPlace,
     });
     expect(cloudChat.notice).toBeNull();
     expect(cloudChat.messages).toHaveLength(messages.length);

@@ -1088,7 +1088,7 @@ export const estimateComputerAttachmentTokens = (
     ),
     estimateTextTokens(attachedFileLine({ copiedPath: undefined, file })),
   );
-  const mimeType = getChatAttachmentMimeType(part) ?? "";
+  const mimeType = getChatAttachmentMimeType(part);
   if (!localRunInlinesAttachmentText({ fileName, mimeType })) {
     return lineTokens;
   }
