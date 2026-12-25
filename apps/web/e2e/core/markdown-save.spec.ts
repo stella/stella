@@ -60,11 +60,16 @@ test(
       await expect(notes).toContainText(`${LAST_LINE}${ADDED}`, ready);
       await expect(save).toBeVisible(ready);
 
-      await page
+      // The sidebar's own button has the same name.
+      const rail = page.getByRole("navigation", {
+        name: "Inspector",
+        exact: true,
+      });
+      await rail
         .getByRole("button", { name: "Hide pane", exact: true })
         .click(ready);
       await expect(notes).toBeHidden(ready);
-      await page
+      await rail
         .getByRole("button", { name: "Show pane", exact: true })
         .click(ready);
       await expect(
