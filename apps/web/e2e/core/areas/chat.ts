@@ -34,6 +34,8 @@ const tags = {
   tableReview: "@core-table-review",
   workflowRun: "@core-workflow-run",
   chatHistory: "@core-chat-history",
+  skillNotes: "@core-skill-notes",
+  skillFiles: "@core-skill-files",
 } as const;
 
 /**
@@ -80,6 +82,12 @@ export const chatArea = {
     [tags.memory]: { screens: ["/settings/account/memory"] },
     [tags.aiSettings]: { screens: ["/settings/organization/anonymization"] },
     [tags.skillProposal]: { screens: ["/knowledge/tools/skills/$skillId"] },
+    [tags.skillFiles]: {
+      screens: [
+        "/knowledge/tools/skills/new",
+        "/knowledge/tools/skills/$skillId/changes",
+      ],
+    },
     [tags.clauseToTemplate]: {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
     },
@@ -190,6 +198,35 @@ export const chatArea = {
       "navigation",
       "send",
       "skill-access",
+    ],
+    [tags.skillNotes]: [
+      "note-skill",
+      "skill-notes",
+      "settle-skill-note",
+      "navigation",
+      "skill-notes",
+      "propose-from-skill-notes",
+      "suggest-skill-improvements",
+      "navigation",
+      "skill-proposals",
+    ],
+    [tags.skillFiles]: [
+      "start-skill",
+      "publish-skill",
+      "skill",
+      "add-skill-file",
+      "rename-skill-file",
+      "navigation",
+      "change-skill-files",
+      "skill",
+      "navigation",
+      "publish-skill",
+      "skill",
+      "remove-skill-file",
+      "skill",
+      "discard-skill-draft",
+      "navigation",
+      "skill",
     ],
     [tags.templateFill]: [
       "fill-template",
@@ -310,6 +347,54 @@ export const chatArea = {
         /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/[^/]+\/review$/u,
       domain: "skills",
     },
+    "start-skill": {
+      pattern: /^POST \/v1\/skills\/from-blueprint$/u,
+      domain: "skills",
+      creates: {
+        target: "skillId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/skills/from-blueprint", "post">,
+        ),
+      },
+    },
+    "add-skill-file": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/resources$/u,
+      domain: "skills",
+    },
+    "rename-skill-file": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/resources\/rename$/u,
+      domain: "skills",
+    },
+    "change-skill-files": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/resources\/changes$/u,
+      domain: "skills",
+    },
+    "remove-skill-file": {
+      pattern: /^DELETE \/v1\/skills\/(?<skillId>[^/]+)\/resources$/u,
+      domain: "skills",
+    },
+    "discard-skill-draft": {
+      pattern: /^DELETE \/v1\/skills\/(?<skillId>[^/]+)\/draft$/u,
+      domain: "skills",
+    },
+    "note-skill": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/comments$/u,
+      domain: "skills",
+    },
+    "settle-skill-note": {
+      pattern: /^PATCH \/v1\/skills\/(?<skillId>[^/]+)\/comments\/[^/]+$/u,
+      domain: "skills",
+    },
+    "propose-from-skill-notes": {
+      pattern:
+        /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/from-comments$/u,
+      domain: "skills",
+    },
+    "suggest-skill-improvements": {
+      pattern:
+        /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/suggest-improvements$/u,
+      domain: "skills",
+    },
     "fill-template": {
       pattern:
         /^POST \/v1\/templates\/(?<templateId>[^/]+)\/fill-to\/(?<workspaceId>[^/]+)$/u,
@@ -395,6 +480,12 @@ export const chatArea = {
         const skill = v.safeParse(storedTeamSkill, value);
         return skill.success && skill.output.id === targets.get("skillId");
       },
+    },
+    "skill-notes": {
+      pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)\/comments$/u,
+    },
+    "skill-proposals": {
+      pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)\/proposals$/u,
     },
     "skill-access": {
       pattern: /^GET \/v1\/audit-logs$/u,
