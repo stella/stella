@@ -14,6 +14,12 @@ import {
 } from "@/testing/dom-network-guard";
 import { currentTestIsomorphicHalf } from "@/testing/isomorphic-half";
 import {
+  markNetworkGlobalsRunEnded,
+  markNetworkGlobalsTestEnded,
+  markNetworkGlobalsTestStarted,
+  reportLeftNetworkGlobals,
+} from "@/testing/network-globals-guard";
+import {
   installTimerGuard,
   markTimerTestEnded,
   markTimerTestStarted,
@@ -153,6 +159,9 @@ const startFromReadyEnglishCatalog = async () => {
 installTimerGuard();
 
 beforeEach(async () => {
+  // First: what the file before left fails here, before a test uses it.
+  markNetworkGlobalsTestStarted(Bun.main);
+  reportLeftNetworkGlobals();
   markTestStarted();
   markTimerTestStarted();
   await configureWaitTimeout();
@@ -160,6 +169,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  markNetworkGlobalsTestEnded();
   markTestEnded();
   markTimerTestEnded();
   // After the guard has cancelled the test's own leaked timers, so the drain
@@ -170,6 +180,8 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  markNetworkGlobalsRunEnded();
+  reportLeftNetworkGlobals();
   reportRefusedRequests();
   reportLeakedTimers();
 });
