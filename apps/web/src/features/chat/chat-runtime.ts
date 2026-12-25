@@ -65,8 +65,6 @@ import {
   type ChatTurnSteering,
   chatTurnSteeringEventSchema,
 } from "@stll/api-contract/chat-send-intent";
-import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { createChatTurnTimingObserver } from "@stll/api-contract/chat-turn-duration";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
@@ -122,10 +120,7 @@ import {
   toPersistedChatMessages,
   withCurrentChatMessages,
 } from "@/features/chat/chat-persisted-messages";
-import {
-  getChatRuntimeContextKind,
-  OWN_THREAD_ACCESS,
-} from "@/features/chat/chat-query-contract";
+import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
 import {
   type ChatAnswerDelivery,
   type ChatGivenAnswer,
@@ -662,8 +657,8 @@ type CreateChatRuntimeProps = {
   /** The turns the page started on the thread in the runtimes this one
    *  replaces: replacing a runtime is not a turn, so the count goes on. */
   turnsStarted?: number | undefined;
-  /** How the reader reaches the thread; their own by default. */
-  readAccess?: (() => ChatThreadAccess) | undefined;
+  /** Whether people co-work in the thread, as far as the page has read. */
+  isCoworked?: (() => boolean) | undefined;
   /** Defaults to stella's models at the default level. */
   threadRunTarget?: ThreadRunTargetHolder | undefined;
   approvalCeiling: ApprovalCeilingSource;
@@ -924,21 +919,19 @@ const hasUserMessage = (
 
 /**
  * Why a turn that starts from an answer is held at `runTarget`, or null when
- * it may go: a computer's run starts from a message of the member's. A
- * co-worker reads that the shared chat runs on none, as for a new message.
+ * it may go: a computer's run starts from a message of the member's. Its
+ * owner and its co-workers read of a co-worked chat that it runs on none, as
+ * the server says for a new message.
  */
 const answerAgainHoldAt = (
   runTarget: ChatRunTarget | undefined,
-  access: ChatThreadAccess,
+  coworked: boolean,
 ): ChatRequestError | null => {
   if (runTarget?.kind !== CHAT_RUN_TARGET_KIND.local) {
     return null;
   }
   return new ChatRequestError({
-    kind:
-      readerAccessOf(access) === null
-        ? "computer_cannot_take"
-        : "shared_chat_on_computer",
+    kind: coworked ? "shared_chat_on_computer" : "computer_cannot_take",
     message: "A run on a computer cannot start from an answer",
   });
 };
@@ -961,7 +954,7 @@ export const createChatRuntime = ({
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
-  readAccess = () => OWN_THREAD_ACCESS,
+  isCoworked = () => false,
   threadRunTarget = heldRunTarget(CHAT_CLOUD_RUN_TARGET),
   approvalCeiling,
   turnsStarted = 0,
@@ -1651,7 +1644,7 @@ export const createChatRuntime = ({
         const hold =
           request.answerAgain === undefined
             ? null
-            : answerAgainHoldAt(request.runTarget, readAccess());
+            : answerAgainHoldAt(request.runTarget, isCoworked());
         return hold === null ? Result.ok(request) : Result.err(hold);
       });
       const requestBody = readQueryResult(prepared);
@@ -3150,7 +3143,7 @@ export const createChatRuntime = ({
       readQueryResult(await deliverToolResult(result, options));
     },
     answerAgainHold: () =>
-      answerAgainHoldAt(readContext().getRunTarget(), readAccess()),
+      answerAgainHoldAt(readContext().getRunTarget(), isCoworked()),
     answerAskUser: async ({ output, toolCallId }, options) => {
       const startsTurn = answersAgain(options);
       return await questionAnswers.send({

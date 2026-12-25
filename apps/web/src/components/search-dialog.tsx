@@ -21,7 +21,6 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { GLOBAL_SEARCH_RESULT_TYPES } from "@stll/api-contract";
-import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { GLOBAL_SEARCH_CHAT_COVERAGE } from "@stll/api-contract/search";
 import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
 import {
@@ -61,6 +60,7 @@ import { contentDir } from "@stll/ui/use-content-dir";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
+import { pinnedToCloud } from "@/components/chat/chat-send-gate";
 import { CompanyRegistryPreview } from "@/components/company-registry-preview";
 import {
   isLegalCitationSearch,
@@ -1397,7 +1397,7 @@ export const SearchDialog = ({
             getContextMatterIds: () => [],
             // No composer here offers a Run on choice; the question runs on
             // stella.
-            getRunTarget: () => CHAT_CLOUD_RUN_TARGET,
+            getRunTarget: pinnedToCloud().getRunTarget,
             getSendMode: () => getChatSendMode(threadRef),
           },
           files: [],

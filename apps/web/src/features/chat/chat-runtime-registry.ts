@@ -27,6 +27,10 @@ import {
   matchesAnyChatThreadQueryKey,
   parseChatThreadQueryKey,
 } from "@/features/chat/chat-query-contract";
+import {
+  chatThreadSharesOptions,
+  isCoworkedChat,
+} from "@/features/chat/thread-shares/thread-shares-options";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -1003,6 +1007,10 @@ export const acquireChatRuntime = ({
     const cached = queryClient.getQueryData(threadQueryKey);
     return cached !== undefined && cached.readAt >= data.readAt ? cached : data;
   };
+  const { queryKey: sharesKey } = chatThreadSharesOptions({
+    activeOrganizationId,
+    threadRef: key,
+  });
   const surface = { current: context };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
@@ -1060,7 +1068,11 @@ export const acquireChatRuntime = ({
       subscribe: (onChange) =>
         new QueryObserver(queryClient, localRunners).subscribe(onChange),
     },
-    readAccess: () => latestRead().access,
+    isCoworked: () =>
+      isCoworkedChat({
+        access: latestRead().access,
+        shares: queryClient.getQueryData(sharesKey),
+      }),
     // The cached read holds it: a pick writes it there once it is stored
     // (`applyChatModelChange`), without a read that would rebuild the runtime.
     threadRunTarget: {
