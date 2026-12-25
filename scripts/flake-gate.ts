@@ -1231,16 +1231,14 @@ const createExcuses =
       if (timeoutMs <= 0) {
         return "no-time";
       }
-      let isCut = false;
+      const deadline = new AbortController();
       const repeated = await run({
         target,
         trial,
         timeoutMs,
-        onDeadline: () => {
-          isCut = true;
-        },
+        onDeadline: () => deadline.abort(),
       });
-      return isCut ? "no-time" : repeated;
+      return deadline.signal.aborted ? "no-time" : repeated;
     };
     const compared = await Result.tryPromise(
       async (): Promise<Excuse | null> => {

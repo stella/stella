@@ -295,7 +295,8 @@ test("stopping the load ends its processes before their own limit", async () => 
   // Stopping waits until every process has exited; the limit is far past the
   // time a test may take.
   const load = await startCpuLoad({ processes: 2, limitMs: 60_000 });
-  expect(await load.stop()).toBeUndefined();
+  const stopped = await Result.tryPromise(async () => await load.stop());
+  expect(stopped.isOk()).toBe(true);
 });
 
 test("a load that cannot start whole ends the processes it had started", async () => {
