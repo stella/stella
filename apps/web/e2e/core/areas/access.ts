@@ -14,6 +14,7 @@ const tags = {
   twoFactor: "@core-two-factor",
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
+  agentApproval: "@core-agent-approval",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -38,6 +39,7 @@ export const accessArea = {
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
+    [tags.agentApproval]: { screens: ["/agent-claim"] },
   },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
@@ -116,6 +118,9 @@ export const accessArea = {
       "matters",
       "matter-list",
     ],
+    // The first press's reply is lost; the second is the one seen. The agent's
+    // own calls prove the access, and no page lists it.
+    [tags.agentApproval]: ["approve-agent"],
   },
   writes: {
     activate: {
@@ -184,6 +189,10 @@ export const accessArea = {
         v.object({ sessionId: identifier }),
         v.transform(({ sessionId }) => ({ deviceId: sessionId })),
       ),
+    },
+    "approve-agent": {
+      pattern: /^POST \/agent\/identity\/confirm$/u,
+      domain: null,
     },
   },
   asks: {},
