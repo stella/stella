@@ -1,5 +1,6 @@
-import type { Plugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   filenameForContext,
   getPropertyName,
@@ -25,6 +26,21 @@ export default {
         },
       },
       createOnce(context) {
+        // First-week rollout: only writes on lines this change touched
+        // (scripts/guard-rollouts/no-direct-ai-config-write.json).
+        const reportWrite = (
+          node: ESTree.AssignmentExpression | ESTree.Property,
+        ) => {
+          if (
+            guardEnforcesLine({
+              guard: "no-direct-ai-config-write",
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            context.report({ node, messageId: "directWrite" });
+          }
+        };
         return {
           before() {
             const filename = filenameForContext(context);
@@ -56,14 +72,14 @@ export default {
             ) {
               return;
             }
-            context.report({ node, messageId: "directWrite" });
+            reportWrite(node);
           },
           AssignmentExpression(node) {
             if (
               node.left.type === "MemberExpression" &&
               CONFIG_COLUMNS.has(memberPropertyName(node.left) ?? "")
             ) {
-              context.report({ node, messageId: "directWrite" });
+              reportWrite(node);
             }
           },
         };

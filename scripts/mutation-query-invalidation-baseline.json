@@ -73,7 +73,6 @@
     "apps/web/src/components/search-dialog-facets.tsx:SearchableFacetGroup/searchDataQuery:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/search-dialog-preview.tsx:SearchTextPreview:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/search-dialog.tsx:SearchDialog/askAIMutation/mutationFn:startNewThreadCommandHandoff:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/components/search-dialog.tsx:SearchDialog:useCommandActions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/selfhost-update-banner.tsx:SelfhostUpdateBanner/releaseQuery:useChromeQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/templates/fill-clauses-section.tsx:FillClausesSection/dataQuery:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/templates/registry-queries.ts:businessRegistryQueryOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
