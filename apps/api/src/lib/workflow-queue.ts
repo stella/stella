@@ -49,7 +49,9 @@ import type {
 } from "@/api/lib/extraction-runs/store";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { markPropertiesFresh } from "@/api/lib/properties/property-status";
 import {
   BACKGROUND_ACTION_KIND,
@@ -778,10 +780,10 @@ export const startWorkflow = async ({
       catch: (cause) => cause,
     });
     if (Result.isError(kept)) {
-      captureError(
-        kept.error,
-        handlerErrorContext("lib.startWorkflow.keepWaiting", { workspaceId }),
-      );
+      observeFailure(kept.error, {
+        sink: START_NOT_KEPT,
+        ctx: { workspaceId },
+      });
       return { status: "failed" };
     }
     return { status: kept.value === "kept" ? "already-running" : "refused" };
@@ -872,6 +874,10 @@ export const startWorkflow = async ({
 
 const RECONCILE_INTERVAL_MS = 60 * 1000;
 const PENDING_CELL_PAGE_SIZE = 100;
+const START_NOT_KEPT = failureSink({
+  event: "workflow.waiting_start.not_kept",
+  expected: [],
+});
 /** Matters whose waiting starts one pass tries; a busy one goes to the back. */
 const WAITING_MATTERS_PER_PASS = 100;
 
