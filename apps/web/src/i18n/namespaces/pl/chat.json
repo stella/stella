@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Użyj własnych kluczy API wyszukiwania w internecie, aby czat mógł przeszukiwać sieć i czytać strony przez Twoje konto u dostawcy. Bez nich czat korzysta ze współdzielonych kluczy platformy, jeśli są dostępne. Czytanie stron działa bez klucza; dodaj klucz, aby zwiększyć limity zapytań.",
       "fetchDescription": "Czyta strony internetowe na potrzeby czatu. Działa bez klucza; własny klucz zwiększa limity.",
-      "platformFallback": "Używany jest współdzielony klucz platformy. Dodaj własny klucz, aby korzystać ze swojego konta i limitu u dostawcy.",
       "searchDescription": "Wyszukuje w internecie na potrzeby czatu."
     }
   }

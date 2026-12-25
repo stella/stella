@@ -283,7 +283,6 @@
       "providerModes": "Ezekhez használja: {modes}",
       "providerModesNone": "Egyik módhoz sincs használatban. Rendelje hozzá egy módhoz a Speciális részben.",
       "providerSetupConsole": "Szolgáltatói beállítások megnyitása",
-      "providersDescription": "Adja meg azoknak a szolgáltatóknak a hitelesítő adatait, amelyeket stella használ.",
       "providersPanel": "Szolgáltatók",
       "removeLastProviderConfirm": "Eltávolítja a(z) {provider} szolgáltatót? Ezzel az egyéni AI-modellválasztás is visszaáll az alapértelmezésre.",
       "removeProvider": "Szolgáltató eltávolítása",
@@ -868,10 +867,12 @@
         "consent": "Minden felhasználó külön is hozzájárulását adja.",
         "description": "Készítsen munkaleírásokat a kiválasztott tevékenységekből és az iroda vagy az ügyfél tudásfájljaiból. Minden felhasználó külön hozzájárulást ad. Az iroda irányelveinek csatolása után a vázlatokat ezek alapján ellenőrzi a rendszer.",
         "files": "Irányelveket tartalmazó fájlok",
+        "filesEmpty": "Még nincsenek fájlok. Itt jelennek meg az iroda közzétett készségeinek fájljai.",
         "filesHint": "Az iroda saját irányelvei vagy egy ügyféléi.",
         "firm": "Irodai irányelvek",
         "ledes": "Elektronikus számlázás (LEDES)",
-        "title": "AI számlázási vázlatok",
+        "openSkills": "Készségek megnyitása",
+        "title": "Számlázási vázlatok",
         "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {

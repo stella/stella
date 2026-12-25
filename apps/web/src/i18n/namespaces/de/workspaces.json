@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# Datei} other {# Dateien}}",
       "matchingFileCount": "{count, plural, one {# passende Datei} other {# passende Dateien}}",
       "moveToRoot": "Hier ablegen, um auf die oberste Ebene zu verschieben",
-      "newSubfolder": "Neuer Unterordner",
-      "noFilesYet": "Noch keine Dateien"
+      "newSubfolder": "Neuer Unterordner"
     },
     "filters": {
       "chips": {

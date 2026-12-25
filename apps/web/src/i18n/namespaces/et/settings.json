@@ -283,7 +283,6 @@
       "providerModes": "Kasutatakse režiimides: {modes}",
       "providerModesNone": "Ei kasutata üheski režiimis. Määra see režiimile jaotises Täpsemad seaded.",
       "providerSetupConsole": "Ava teenusepakkuja seaded",
-      "providersDescription": "Lisa nende teenusepakkujate mandaadid, mida stella peaks kasutama.",
       "providersPanel": "Teenusepakkujad",
       "removeLastProviderConfirm": "Kas eemaldada {provider}? See lähtestab ka kohandatud tehisintellektimudelite valikud.",
       "removeProvider": "Eemalda teenusepakkuja",
@@ -868,10 +867,12 @@
         "consent": "Iga inimene annab ka oma nõusoleku.",
         "description": "Koostage töö kirjeldused valitud tegevustest ning büroo või kliendi teadmiste failidest. Iga kasutaja annab ka oma nõusoleku. Kui büroo juhised on lisatud, kontrollitakse mustandeid nende alusel.",
         "files": "Juhiste failid",
+        "filesEmpty": "Faile pole veel. Siin kuvatakse büroo avaldatud oskuste failid.",
         "filesHint": "Büroo enda või ühe kliendi juhised.",
         "firm": "Büroo juhised",
         "ledes": "Elektrooniline arveldamine (LEDES)",
-        "title": "Tehisintellekti arveldusmustandid",
+        "openSkills": "Ava oskused",
+        "title": "Arveldusmustandid",
         "toggle": "Koosta mustandid AI abil"
       },
       "citationStyle": {

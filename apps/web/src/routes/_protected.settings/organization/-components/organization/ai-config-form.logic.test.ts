@@ -121,6 +121,8 @@ test.each([
     availability: aiUnavailableResponse({ unavailableReason: "unreadable" }),
     expected: "unknown",
   },
+  { configured: false, availability: "reading", expected: "reading" },
+  { configured: true, availability: "reading", expected: "ownKeys" },
 ] as const)(
   "key need: configured , .unavailableReason ->",
   ({ configured, availability, expected }) => {

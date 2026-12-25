@@ -23,7 +23,6 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
-import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -32,6 +31,9 @@ import {
   OrganizationInstructionsCardFrame,
   OrganizationInstructionsCardPending,
 } from "./organization-instructions-card.pending";
+
+/** The share of the limit from which the characters used are shown. */
+const LENGTH_SHOWN_FROM = 0.8;
 
 export const OrganizationInstructionsCard = () => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -94,6 +96,9 @@ const OrganizationInstructionsEditor = ({
   }
   const characterCount = draft.length;
   const tooLong = characterCount > settings.aiInstructionsMaxLength;
+  const lengthShown =
+    dirty ||
+    characterCount >= settings.aiInstructionsMaxLength * LENGTH_SHOWN_FROM;
   const blocker = useUnsavedWork({
     surface: "ai-provider-settings",
     guard: "confirm-navigation",
@@ -135,19 +140,7 @@ const OrganizationInstructionsEditor = ({
   return (
     <>
       <OrganizationInstructionsCardFrame
-        lengthLine={t("organization.aiInstructions.characterCount", {
-          count: format.number(characterCount),
-          maxLength: format.number(settings.aiInstructionsMaxLength),
-        })}
         descriptionId={descriptionId}
-        details={
-          <>
-            {notice}
-            <SettingsDetails
-              details={[{ text: t("organization.aiInstructions.description") }]}
-            />
-          </>
-        }
         editor={
           <MarkdownHybridEditor
             key={editorRevision}
@@ -161,6 +154,56 @@ const OrganizationInstructionsEditor = ({
             readOnly={!canEdit || mutation.isPending}
           />
         }
+        footer={
+          lengthShown || (canEdit && draft.length > 0) || mutation.isPending ? (
+            <>
+              {lengthShown && (
+                <p className="text-muted-foreground me-auto text-xs tabular-nums">
+                  {t("organization.aiInstructions.characterCount", {
+                    count: format.number(characterCount),
+                    maxLength: format.number(settings.aiInstructionsMaxLength),
+                  })}
+                </p>
+              )}
+              {canEdit && draft.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={mutation.isPending}
+                  disabledReason={t("common.saving")}
+                  onClick={() => {
+                    editor.current?.resetMarkdown("");
+                    setDraft("");
+                  }}
+                >
+                  {t("common.remove")}
+                </Button>
+              )}
+              {canEdit && (dirty || mutation.isPending) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={mutation.isPending}
+                  disabled={tooLong || mutation.isPending}
+                  disabledReason={
+                    mutation.isPending ? t("common.saving") : tooLongMessage
+                  }
+                  onClick={() => {
+                    const next = editor.current?.captureForSave() ?? draft;
+                    setDraft(next);
+                    if (next.length > settings.aiInstructionsMaxLength) {
+                      setEditorRevision((revision) => revision + 1);
+                      return;
+                    }
+                    mutation.mutate(next);
+                  }}
+                >
+                  {t("common.save")}
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
         headingId={headingId}
         problem={
           tooLong ? (
@@ -170,42 +213,7 @@ const OrganizationInstructionsEditor = ({
           ) : undefined
         }
       >
-        {canEdit && draft.length > 0 && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={mutation.isPending}
-            disabledReason={t("common.saving")}
-            onClick={() => {
-              editor.current?.resetMarkdown("");
-              setDraft("");
-            }}
-          >
-            {t("common.remove")}
-          </Button>
-        )}
-        {canEdit && (dirty || mutation.isPending) && (
-          <Button
-            size="sm"
-            variant="outline"
-            loading={mutation.isPending}
-            disabled={tooLong || mutation.isPending}
-            disabledReason={
-              mutation.isPending ? t("common.saving") : tooLongMessage
-            }
-            onClick={() => {
-              const next = editor.current?.captureForSave() ?? draft;
-              setDraft(next);
-              if (next.length > settings.aiInstructionsMaxLength) {
-                setEditorRevision((revision) => revision + 1);
-                return;
-              }
-              mutation.mutate(next);
-            }}
-          >
-            {t("common.save")}
-          </Button>
-        )}
+        {notice}
       </OrganizationInstructionsCardFrame>
       <UnsavedWorkDialog blocker={blocker} />
     </>

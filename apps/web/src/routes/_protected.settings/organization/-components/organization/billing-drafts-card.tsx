@@ -42,7 +42,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
-import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
@@ -216,35 +215,42 @@ type DraftOwnerChoiceProps = {
 /** The firm's own guideline files, or those of one client. */
 const DraftOwnerChoice = ({ client, onChange }: DraftOwnerChoiceProps) => {
   const t = useTranslations();
+  const firm = t("settings.organization.billingDrafts.firm");
   return (
     <SettingsRow
       description={t("settings.organization.billingDrafts.filesHint")}
       title={t("settings.organization.billingDrafts.files")}
     >
-      {client && (
-        <span className="text-sm">
-          <BidiText>{client.displayName}</BidiText>
-        </span>
-      )}
-      <Button
-        aria-pressed={client === null}
-        size="sm"
-        type="button"
-        variant={client === null ? "secondary" : "ghost"}
-        onClick={() => onChange(null)}
-      >
-        {t("settings.organization.billingDrafts.firm")}
-      </Button>
-      <ContactPicker
-        aria-label={t("workspaces.parties.searchContacts")}
-        onSelect={(contact) =>
-          onChange({
-            id: toSafeId<"contact">(contact.id),
-            displayName: contact.displayName,
-          })
-        }
-      />
+      <div className="w-56 max-w-full">
+        <ContactPicker
+          aria-label={t("settings.organization.billingDrafts.files")}
+          choice={{
+            chosen: client?.displayName ?? firm,
+            standing: { label: firm, onSelect: () => onChange(null) },
+          }}
+          onSelect={(contact) =>
+            onChange({
+              id: toSafeId<"contact">(contact.id),
+              displayName: contact.displayName,
+            })
+          }
+        />
+      </div>
     </SettingsRow>
+  );
+};
+
+/** The way to the skills whose published files are the guideline files. */
+const OpenSkillsLink = () => {
+  const t = useTranslations("settings.organization.billingDrafts");
+  return (
+    <Button
+      render={<Link search={{ kind: "skill" }} to="/knowledge/tools" />}
+      size="sm"
+      variant="ghost"
+    >
+      {t("openSkills")}
+    </Button>
   );
 };
 
@@ -307,13 +313,14 @@ export const BillingDraftsCard = () => {
     saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
   });
+  // The search stays while it narrows the list, so it can be cleared.
+  const hasFilesToSearch =
+    (files.data?.items.length ?? 0) > 0 ||
+    search.length > 0 ||
+    cursor !== undefined;
   const card = (controls: ReactNode) => (
     <BillingDraftsCardFrame
-      action={
-        <Link className="text-sm underline" to="/knowledge/tools">
-          {t("navigation.knowledge")}
-        </Link>
-      }
+      action={hasFilesToSearch ? <OpenSkillsLink /> : undefined}
     >
       {controls}
       {editing && editor.data && (
@@ -346,11 +353,6 @@ export const BillingDraftsCard = () => {
           skillId={savedSkillId}
         />
       )}
-      <SettingsDetails
-        details={[
-          { text: t("settings.organization.billingDrafts.description") },
-        ]}
-      />
     </BillingDraftsCardFrame>
   );
   if (config.isError) {
@@ -465,19 +467,21 @@ export const BillingDraftsCard = () => {
           />
         ),
       )}
-      <SettingsPanel>
-        <SearchField
-          aria-label={t("common.search")}
-          ref={searchFieldRef}
-          value={search}
-          onValueChange={(value) => {
-            setSearch(value);
-            setCursor(undefined);
-          }}
-          clearLabel={t("common.reset")}
-          placeholder={t("common.search")}
-        />
-      </SettingsPanel>
+      {hasFilesToSearch && (
+        <SettingsPanel>
+          <SearchField
+            aria-label={t("common.search")}
+            ref={searchFieldRef}
+            value={search}
+            onValueChange={(value) => {
+              setSearch(value);
+              setCursor(undefined);
+            }}
+            clearLabel={t("common.reset")}
+            placeholder={t("common.search")}
+          />
+        </SettingsPanel>
+      )}
       {files.isPending &&
         KNOWLEDGE_FILE_ROWS_PENDING.map((index) => (
           <ListItemSkeleton index={index} key={index} />
@@ -498,7 +502,14 @@ export const BillingDraftsCard = () => {
         <CollectionEmpty
           filters={null}
           layout="list"
-          noRecords={t("workspaces.filesystem.noFilesYet")}
+          noRecords={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span>{t("settings.organization.billingDrafts.filesEmpty")}</span>
+              <span className="ms-auto">
+                <OpenSkillsLink />
+              </span>
+            </div>
+          }
           search={{
             query,
             onClear: () => {

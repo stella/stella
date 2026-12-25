@@ -1,21 +1,18 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
-import { LIST_ITEM_ROW_CLASS } from "@stll/ui/list-shell";
-import { SettingsSection } from "@stll/ui/settings";
-import { cn } from "@stll/ui/utils";
+import { PlusIcon } from "@stll/ui/icons";
+import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 
 /*
  * The AI providers section (`AIProviderRows`), beside its pending phase: the
  * title, the add action and one quiet line over the provider rows. The live
  * section puts its add button and its rows in; the pending phase the add
- * button's face, one placeholder row in a stored provider's shape (name, the
- * modes it serves, masked key, replace and remove) and the closed Advanced
- * fold, as most configured organizations have.
+ * button's face and one row in the shape of the empty list's line, so an
+ * organization without keys loads in place. It never draws a stored key: none
+ * is known yet.
  */
 
 /** A provider row's first line: picker or name, key, actions. */
@@ -40,7 +37,7 @@ export const AIProviderRowsFrame = ({
   addAction?: ReactNode;
   /** The provider rows, then what belongs to all of them. */
   children: ReactNode;
-  /** Whether the organization needs a key, or the generic line. */
+  /** Whether the organization needs a key, once that is known. */
   description?: ReactNode;
 }) => (
   <SettingsSection
@@ -57,15 +54,15 @@ export const AIProviderRowsFrame = ({
   </SettingsSection>
 );
 
+/** The section's line until it is known whether the organization needs a key. */
+export const ProviderKeyNeedPending = () => (
+  <FaceLabelPending className="w-72 max-w-full" />
+);
+
 /** The providers group while the stored configuration is read. */
 export const AIProviderRowsPending = () => (
   <AIProviderRowsFrame
-    description={
-      <PendingText
-        barClassName="w-72 max-w-full"
-        id="organization.aiConfig.providersDescription"
-      />
-    }
+    description={<ProviderKeyNeedPending />}
     addAction={
       <ButtonFace size="sm" variant="ghost">
         <PlusIcon />
@@ -76,34 +73,10 @@ export const AIProviderRowsPending = () => (
       </ButtonFace>
     }
   >
-    <li aria-hidden="true" className="flex">
-      <div className={cn(LIST_ITEM_ROW_CLASS, "flex-col items-stretch")}>
-        <div className={AI_PROVIDER_ROW_LINE_CLASS}>
-          <span className={AI_PROVIDER_NAME_CLASS}>
-            <span className="text-sm font-medium">
-              <FaceLabelPending className="w-20" />
-            </span>
-            <span className="text-xs">
-              <FaceLabelPending className="w-40" />
-            </span>
-          </span>
-          <span className={AI_PROVIDER_KEY_CLASS}>
-            <span className="font-mono text-xs">
-              <FaceLabelPending className="w-28" />
-            </span>
-            <ButtonFace size="sm" variant="ghost">
-              <PendingText
-                barClassName="w-16"
-                id="organization.aiConfig.replaceKey"
-              />
-            </ButtonFace>
-            <ButtonFace size="icon" variant="ghost">
-              <Trash2Icon />
-            </ButtonFace>
-          </span>
-        </div>
+    <SettingsPanel inset="flush">
+      <div className="flex min-h-14 items-center px-4 text-sm">
+        <FaceLabelPending className="w-40" />
       </div>
-    </li>
-    <SettingsFoldPending label="common.advanced" />
+    </SettingsPanel>
   </AIProviderRowsFrame>
 );

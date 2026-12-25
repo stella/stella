@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Használja saját webes keresési API-kulcsait, hogy a csevegés az Ön szolgáltatói fiókján keresztül kereshessen a weben és olvashasson oldalakat. Ezek nélkül a csevegés a platform megosztott kulcsait használja, ha elérhetők. Az oldalak olvasása kulcs nélkül is működik; kulcs hozzáadásával magasabb kéréskorlátot kaphat.",
       "fetchDescription": "Weboldalakat olvas a csevegéshez. Kulcs nélkül is működik; a saját kulcs növeli a korlátokat.",
-      "platformFallback": "A platform megosztott kulcsa van használatban. Saját szolgáltatói fiókja és kvótája használatához adja hozzá a saját kulcsát.",
       "searchDescription": "A weben keres a csevegéshez."
     }
   }

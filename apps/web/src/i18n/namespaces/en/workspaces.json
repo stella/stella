@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# file} other {# files}}",
       "matchingFileCount": "{count, plural, one {# matching file} other {# matching files}}",
       "moveToRoot": "Drop here to move to root level",
-      "newSubfolder": "New subfolder",
-      "noFilesYet": "No files yet"
+      "newSubfolder": "New subfolder"
     },
     "filters": {
       "chips": {

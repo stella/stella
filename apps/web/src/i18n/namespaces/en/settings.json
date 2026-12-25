@@ -283,7 +283,6 @@
       "providerModes": "Used for: {modes}",
       "providerModesNone": "Not used for any mode. Assign it to a mode under Advanced.",
       "providerSetupConsole": "Open provider settings",
-      "providersDescription": "Add the provider credentials you want stella to use.",
       "providersPanel": "Providers",
       "removeLastProviderConfirm": "Remove {provider}? This also resets the custom AI model choices.",
       "removeProvider": "Remove provider",
@@ -868,10 +867,12 @@
         "consent": "Each person also gives consent.",
         "description": "Draft billing narratives from selected activity and firm or client knowledge files. Each user also gives consent. Drafts are checked against the guidelines once firm guidelines are attached.",
         "files": "Guideline files",
+        "filesEmpty": "No files yet. Files of the firm's published skills appear here.",
         "filesHint": "The firm's own, or those of one client.",
         "firm": "Firm guidelines",
         "ledes": "Electronic billing (LEDES)",
-        "title": "AI billing drafts",
+        "openSkills": "Open skills",
+        "title": "Billing drafts",
         "toggle": "Write drafts with AI"
       },
       "citationStyle": {

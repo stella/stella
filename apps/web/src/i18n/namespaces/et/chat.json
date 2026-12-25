@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Kasutage oma veebiotsingu API-võtmeid, et vestlus saaks teie teenusepakkuja kontoga veebist otsida ja lehti lugeda. Ilma nendeta kasutab vestlus võimaluse korral platvormi jagatud võtmeid. Lehtede lugemine töötab ka ilma võtmeta; päringupiirangute tõstmiseks lisage võti.",
       "fetchDescription": "Loeb vestluse jaoks veebilehti. Töötab ka võtmeta; oma võti tõstab piirmäärasid.",
-      "platformFallback": "Kasutusel on platvormi jagatud võti. Oma teenusepakkuja konto ja kvoodi kasutamiseks lisage isiklik võti.",
       "searchDescription": "Otsib vestluse jaoks veebist."
     }
   }

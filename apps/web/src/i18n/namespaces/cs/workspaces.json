@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# soubor} few {# soubory} other {# souborů} many {# souboru}}",
       "matchingFileCount": "{count, plural, one {# odpovídající soubor} few {# odpovídající soubory} other {# odpovídajících souborů} many {# odpovídajícího souboru}}",
       "moveToRoot": "Přetáhněte sem pro přesun do kořenové úrovně",
-      "newSubfolder": "Nová podsložka",
-      "noFilesYet": "Zatím žádné soubory"
+      "newSubfolder": "Nová podsložka"
     },
     "filters": {
       "chips": {

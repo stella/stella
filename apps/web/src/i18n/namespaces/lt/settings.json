@@ -283,7 +283,6 @@
       "providerModes": "Naudojamas režimams: {modes}",
       "providerModesNone": "Nenaudojamas jokiam režimui. Priskirkite jį režimui skiltyje Išplėstiniai nustatymai.",
       "providerSetupConsole": "Atidaryti teikėjo nustatymus",
-      "providersDescription": "Pridėkite teikėjų prisijungimo duomenis, kuriuos stella turėtų naudoti.",
       "providersPanel": "Teikėjai",
       "removeLastProviderConfirm": "Pašalinti {provider}? Taip pat bus atkurti numatytieji DI modelių pasirinkimai.",
       "removeProvider": "Pašalinti teikėją",
@@ -868,10 +867,12 @@
         "consent": "Kiekvienas asmuo taip pat duoda savo sutikimą.",
         "description": "Kurkite darbo aprašymus iš pasirinktų veiklų ir kontoros arba kliento žinių failų. Kiekvienas naudotojas taip pat duoda savo sutikimą. Pridėjus kontoros gaires, juodraščiai tikrinami pagal jas.",
         "files": "Gairių failai",
+        "filesEmpty": "Failų dar nėra. Čia rodomi paskelbtų kontoros įgūdžių failai.",
         "filesHint": "Kontoros arba vieno kliento gairės.",
         "firm": "Kontoros gairės",
         "ledes": "Elektroninis sąskaitų išrašymas (LEDES)",
-        "title": "DI atsiskaitymo juodraščiai",
+        "openSkills": "Atverti įgūdžius",
+        "title": "Atsiskaitymo juodraščiai",
         "toggle": "Rengti juodraščius su DI"
       },
       "citationStyle": {

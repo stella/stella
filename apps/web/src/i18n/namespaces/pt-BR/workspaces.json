@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# arquivo} other {# arquivos} many {# arquivos}}",
       "matchingFileCount": "{count, plural, one {# arquivo correspondente} other {# arquivos correspondentes} many {# arquivos correspondentes}}",
       "moveToRoot": "Solte aqui para passar para o nível raiz",
-      "newSubfolder": "Nova subpasta",
-      "noFilesYet": "Nenhum arquivo ainda"
+      "newSubfolder": "Nova subpasta"
     },
     "filters": {
       "chips": {

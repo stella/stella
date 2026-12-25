@@ -4,7 +4,6 @@ import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
@@ -18,17 +17,9 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
 export const DESKTOP_AI_ACTIONS_ROW_ID = "ai-desktop-actions";
 
 /** The section in both phases. */
-export const WhereAIRunsFrame = ({
-  children,
-  details,
-}: {
-  children: ReactNode;
-  /** The closed details, or their face. */
-  details: ReactNode;
-}) => (
+export const WhereAIRunsFrame = ({ children }: { children: ReactNode }) => (
   <SettingsSectionPending title="settings.organization.aiPage.runs">
     {children}
-    {details}
   </SettingsSectionPending>
 );
 
@@ -72,7 +63,7 @@ export const DesktopAIActionsPending = () => (
 
 /** The section while the organization settings are read. */
 export const WhereAIRunsSectionPending = () => (
-  <WhereAIRunsFrame details={<SettingsFoldPending />}>
+  <WhereAIRunsFrame>
     <DesktopAIActionsPending />
   </WhereAIRunsFrame>
 );

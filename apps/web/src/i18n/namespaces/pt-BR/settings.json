@@ -283,7 +283,6 @@
       "providerModes": "Usada para: {modes}",
       "providerModesNone": "Não é usada em nenhum modo. Atribua-a a um modo em Avançado.",
       "providerSetupConsole": "Abrir as configurações do provedor",
-      "providersDescription": "Adicione as credenciais do provedor que você deseja que stella use.",
       "providersPanel": "Provedores",
       "removeLastProviderConfirm": "Remover {provider}? Isso também redefine a seleção personalizada de modelos de IA.",
       "removeProvider": "Remover provedor",
@@ -868,10 +867,12 @@
         "consent": "Cada pessoa também dá seu consentimento.",
         "description": "Redija descrições com base nas atividades selecionadas e nos arquivos de conhecimento do escritório ou do cliente. Cada usuário também dá seu consentimento. Depois que as diretrizes do escritório forem anexadas, os rascunhos são verificados com base nelas.",
         "files": "Arquivos de diretrizes",
+        "filesEmpty": "Ainda não há arquivos. Os arquivos das habilidades publicadas do escritório aparecem aqui.",
         "filesHint": "As do escritório ou as de um cliente.",
         "firm": "Diretrizes do escritório",
         "ledes": "Faturamento eletrônico (LEDES)",
-        "title": "Rascunhos de faturamento com IA",
+        "openSkills": "Abrir habilidades",
+        "title": "Rascunhos de faturamento",
         "toggle": "Redigir rascunhos com IA"
       },
       "citationStyle": {

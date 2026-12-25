@@ -1,19 +1,17 @@
 import type { ReactNode } from "react";
 
-import { FaceLabelPending } from "@stll/ui/control-face";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 
 /*
  * The organization's AI instructions card, beside its pending phase: the
- * title and quiet line, the editor filling the surface (`min-h-40`, so the
- * editor that loads into it never changes the card's height), then one line
- * with the character count and the actions. The live card fills the slots
- * with the editor and its controls; the pending phase leaves the editor
- * empty and draws a bar on the count.
+ * title and quiet line, then the editor filling the surface: about four
+ * lines, growing with the text. The box keeps that height while the editor
+ * loads into it. A line with the character count and the actions joins under
+ * the editor once there is something to say or do. The pending phase leaves
+ * the editor empty.
  */
 
 /** The editor's text in line with the section's rows. Under
@@ -27,23 +25,20 @@ type OrganizationInstructionsCardFrameProps = {
   descriptionId?: string | undefined;
   /** The editor, inside its box. */
   editor?: ReactNode;
-  /** The line that counts the characters, formatted. */
-  lengthLine: ReactNode;
+  /** The actions and the characters used, while either matters. */
+  footer?: ReactNode;
   /** Why the text cannot be saved, under the editor. */
   problem?: ReactNode;
-  /** The actions at the end of the count's line. */
+  /** A failed refetch's row. */
   children?: ReactNode;
-  /** The closed details, or their face. */
-  details: ReactNode;
 };
 
 /** The instructions card in both phases. */
 export const OrganizationInstructionsCardFrame = ({
-  lengthLine,
   children,
   descriptionId,
-  details,
   editor,
+  footer,
   headingId,
   problem,
 }: OrganizationInstructionsCardFrameProps) => (
@@ -71,27 +66,23 @@ export const OrganizationInstructionsCardFrame = ({
         aria-labelledby={headingId}
         // The editor loads lazily into this box and fills it, so its
         // arrival never changes the card's height.
-        className={cn("flex min-h-40 flex-col", INSTRUCTIONS_TEXT_INSET_CLASS)}
+        className={cn("flex min-h-28 flex-col", INSTRUCTIONS_TEXT_INSET_CLASS)}
         role={editor === undefined ? undefined : "group"}
       >
         {editor}
       </div>
-      <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 px-4 pb-2">
-        <p className="text-muted-foreground me-auto text-xs tabular-nums">
-          {lengthLine}
-        </p>
-        {children}
-      </div>
+      {footer !== undefined && (
+        <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 px-4 pb-2">
+          {footer}
+        </div>
+      )}
       {problem !== undefined && <div className="px-4 pb-3">{problem}</div>}
     </SettingsPanel>
-    {details}
+    {children}
   </SettingsSection>
 );
 
 /** The instructions card while the settings load. */
 export const OrganizationInstructionsCardPending = () => (
-  <OrganizationInstructionsCardFrame
-    details={<SettingsFoldPending />}
-    lengthLine={<FaceLabelPending className="w-20" />}
-  />
+  <OrganizationInstructionsCardFrame />
 );

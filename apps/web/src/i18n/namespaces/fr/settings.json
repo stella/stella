@@ -283,7 +283,6 @@
       "providerModes": "Utilisée pour : {modes}",
       "providerModesNone": "Utilisée pour aucun mode. Attribuez-la à un mode dans Avancé.",
       "providerSetupConsole": "Ouvrir les paramètres du fournisseur",
-      "providersDescription": "Ajoutez les identifiants des fournisseurs que stella doit utiliser.",
       "providersPanel": "Fournisseurs",
       "removeLastProviderConfirm": "Supprimer {provider} ? Cela réinitialise également la sélection personnalisée des modèles d’IA.",
       "removeProvider": "Supprimer le fournisseur",
@@ -868,10 +867,12 @@
         "consent": "Chaque personne donne aussi son consentement.",
         "description": "Rédigez les descriptions à partir des activités sélectionnées et des fichiers de connaissances du cabinet ou du client. Chaque utilisateur donne aussi son consentement. Les brouillons sont vérifiés au regard des directives dès que celles du cabinet sont jointes.",
         "files": "Fichiers de directives",
+        "filesEmpty": "Aucun fichier pour le moment. Les fichiers des compétences publiées du cabinet apparaissent ici.",
         "filesHint": "Celles du cabinet ou celles d’un client.",
         "firm": "Directives du cabinet",
         "ledes": "Facturation électronique (LEDES)",
-        "title": "Brouillons de facturation par IA",
+        "openSkills": "Ouvrir les compétences",
+        "title": "Brouillons de facturation",
         "toggle": "Rédiger les brouillons avec l’IA"
       },
       "citationStyle": {

@@ -21,7 +21,7 @@ export const BillingDraftsCardFrame = ({
   action,
   children,
 }: {
-  /** The way to the knowledge files. */
+  /** The way to the skills that hold the files. */
   action?: ReactNode;
   /** The section's rows. */
   children: ReactNode;

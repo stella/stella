@@ -152,14 +152,17 @@ export const hasCustomAIModels = ({
 /**
  * What the organization's own provider keys mean for it: AI already runs on
  * the models stella provides (`builtIn`), needs a key first (`keyRequired`),
- * or runs on the saved keys (`ownKeys`). `unknown` while availability is
- * unread or cannot tell (a member without an AI seat, an unreadable config).
+ * or runs on the saved keys (`ownKeys`). `reading` until availability is
+ * read; `unknown` when it cannot tell (a member without an AI seat, an
+ * unreadable config) or its read failed.
  */
-export type ProviderKeyNeed = "builtIn" | "keyRequired" | "ownKeys" | "unknown";
+export type ProviderKeyNeed =
+  "builtIn" | "keyRequired" | "ownKeys" | "reading" | "unknown";
 
 type ProviderKeyNeedOptions = {
   configured: boolean;
-  availability: OrganizationAIAvailability | undefined;
+  /** `undefined` when the read failed. */
+  availability: OrganizationAIAvailability | "reading" | undefined;
 };
 
 export const resolveProviderKeyNeed = ({
@@ -168,6 +171,9 @@ export const resolveProviderKeyNeed = ({
 }: ProviderKeyNeedOptions): ProviderKeyNeed => {
   if (configured) {
     return "ownKeys";
+  }
+  if (availability === "reading") {
+    return "reading";
   }
   if (availability === undefined) {
     return "unknown";

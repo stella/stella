@@ -283,7 +283,6 @@
       "providerModes": "Używany w trybach: {modes}",
       "providerModesNone": "Nieużywany w żadnym trybie. Przypisz go do trybu w sekcji Zaawansowane.",
       "providerSetupConsole": "Otwórz ustawienia dostawcy",
-      "providersDescription": "Dodaj dane uwierzytelniające dostawców, których stella ma używać.",
       "providersPanel": "Dostawcy",
       "removeLastProviderConfirm": "Usunąć {provider}? Spowoduje to również zresetowanie niestandardowego wyboru modeli AI.",
       "removeProvider": "Usuń dostawcę",
@@ -868,10 +867,12 @@
         "consent": "Każda osoba wyraża też własną zgodę.",
         "description": "Twórz opisy pracy na podstawie wybranych aktywności i plików wiedzy kancelarii lub klienta. Każdy użytkownik wyraża również zgodę. Po dołączeniu wytycznych kancelarii projekty są sprawdzane pod ich kątem.",
         "files": "Pliki z wytycznymi",
+        "filesEmpty": "Brak plików. Tutaj pojawiają się pliki opublikowanych umiejętności kancelarii.",
         "filesHint": "Wytyczne kancelarii albo jednego klienta.",
         "firm": "Wytyczne kancelarii",
         "ledes": "Fakturowanie elektroniczne (LEDES)",
-        "title": "Projekty rozliczeń z AI",
+        "openSkills": "Otwórz umiejętności",
+        "title": "Projekty rozliczeń",
         "toggle": "Twórz projekty z pomocą AI"
       },
       "citationStyle": {

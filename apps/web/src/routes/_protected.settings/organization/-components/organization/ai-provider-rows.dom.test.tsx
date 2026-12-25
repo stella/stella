@@ -260,16 +260,21 @@ describe("BYOK provider rows", () => {
     expect(screen.queryByLabelText(labels.provider)).toBeNull();
     expect(screen.getByText(labels.noProviders)).toBeDefined();
     expect(screen.getByText(labels.keyNeed.builtIn)).toBeDefined();
-    expect(screen.queryByText(labels.providersDescription)).toBeNull();
   });
   test("an organization that needs a key says so", () => {
     mount({ initial: [], keyNeed: "keyRequired" });
     expect(screen.getByText(labels.keyNeed.keyRequired)).toBeDefined();
   });
-  test("the generic line stays while the need is unknown", () => {
-    mount({ initial: [] });
-    expect(screen.getByText(labels.providersDescription)).toBeDefined();
-  });
+  test.each([{ keyNeed: "reading" }, { keyNeed: "unknown" }] as const)(
+    "nothing is claimed about the need for a key while it is $keyNeed",
+    ({ keyNeed }) => {
+      mount({ initial: [], keyNeed });
+      expect(screen.getByText(labels.noProviders)).toBeDefined();
+      for (const line of Object.values(labels.keyNeed)) {
+        expect(screen.queryByText(line)).toBeNull();
+      }
+    },
+  );
   test("each saved key names the modes it serves", () => {
     const saved = (provider: "openrouter" | "anthropic") => ({
       ...createProviderCredentialDraft(provider),

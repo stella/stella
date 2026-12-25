@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# failas} few {# failai} other {# failų} many {# failų}}",
       "matchingFileCount": "{count, plural, one {# atitinkantis failas} few {# atitinkantys failai} other {# atitinkančių failų} many {# atitinkančių failų}}",
       "moveToRoot": "Numeskite čia, kad perkeltumėte į šakninį lygį",
-      "newSubfolder": "Naujas poaplankis",
-      "noFilesYet": "Failų dar nėra"
+      "newSubfolder": "Naujas poaplankis"
     },
     "filters": {
       "chips": {

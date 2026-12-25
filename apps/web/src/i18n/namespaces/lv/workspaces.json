@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, zero {# failu} one {# fails} other {# faili}}",
       "matchingFileCount": "{count, plural, zero {# atbilstošu failu} one {# atbilstošs fails} other {# atbilstoši faili}}",
       "moveToRoot": "Nometiet šeit, lai pārvietotu uz saknes līmeni",
-      "newSubfolder": "Jauna apakšmape",
-      "noFilesYet": "Failu pagaidām nav"
+      "newSubfolder": "Jauna apakšmape"
     },
     "filters": {
       "chips": {

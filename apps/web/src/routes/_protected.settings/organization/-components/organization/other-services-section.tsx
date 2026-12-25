@@ -14,7 +14,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { deepLConfigOptions } from "@/lib/deepl/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { webSearchConfigOptions } from "@/lib/web-search/queries";
-import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 
 import { AISettingsSectionFeedback } from "./ai-settings-section";
 import type { KeySettingsSectionProps } from "./ai-settings-section";
@@ -37,36 +36,13 @@ export const OtherServicesSection = ({
   deepl,
   fetch,
   search,
-}: OtherServicesSectionProps) => {
-  const t = useTranslations();
-  const { activeOrganizationId } = useAuthenticatedUser();
-  const webSearch = queryView(
-    useQuery(webSearchConfigOptions({ organizationId: activeOrganizationId })),
-  );
-  const sharesPlatformKey =
-    webSearch.type === "items" &&
-    [webSearch.items.search, webSearch.items.fetch].some(
-      ({ configured, platformFallback }) => !configured && platformFallback,
-    );
-  return (
-    <OtherServicesFrame
-      details={
-        <SettingsDetails
-          details={[
-            { text: t("webSearch.settings.description") },
-            ...(sharesPlatformKey
-              ? [{ text: t("webSearch.settings.platformFallback") }]
-              : []),
-          ]}
-        />
-      }
-    >
-      <DeepLKeyRow controller={deepl} />
-      <WebSearchKeyRow controller={search} kind="search" />
-      <WebSearchKeyRow controller={fetch} kind="fetch" />
-    </OtherServicesFrame>
-  );
-};
+}: OtherServicesSectionProps) => (
+  <OtherServicesFrame>
+    <DeepLKeyRow controller={deepl} />
+    <WebSearchKeyRow controller={search} kind="search" />
+    <WebSearchKeyRow controller={fetch} kind="fetch" />
+  </OtherServicesFrame>
+);
 
 const DeepLKeyRow = ({
   controller,

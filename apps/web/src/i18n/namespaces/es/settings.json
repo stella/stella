@@ -283,7 +283,6 @@
       "providerModes": "Se usa para: {modes}",
       "providerModesNone": "No se usa en ningún modo. Asígnala a un modo en Avanzado.",
       "providerSetupConsole": "Abrir los ajustes del proveedor",
-      "providersDescription": "Añade las credenciales de los proveedores que quieres que use stella.",
       "providersPanel": "Proveedores",
       "removeLastProviderConfirm": "¿Eliminar {provider}? Esto también restablece la selección personalizada de modelos de IA.",
       "removeProvider": "Quitar proveedor",
@@ -868,10 +867,12 @@
         "consent": "Cada persona también da su consentimiento.",
         "description": "Redacte descripciones a partir de las actividades seleccionadas y los archivos de conocimiento del despacho o del cliente. Cada usuario también da su consentimiento. Una vez adjuntas las directrices del despacho, los borradores se comprueban con ellas.",
         "files": "Archivos de directrices",
+        "filesEmpty": "Aún no hay archivos. Aquí aparecen los archivos de las habilidades publicadas del despacho.",
         "filesHint": "Las del despacho o las de un cliente.",
         "firm": "Directrices del despacho",
         "ledes": "Facturación electrónica (LEDES)",
-        "title": "Borradores de facturación con IA",
+        "openSkills": "Abrir habilidades",
+        "title": "Borradores de facturación",
         "toggle": "Redactar borradores con IA"
       },
       "citationStyle": {

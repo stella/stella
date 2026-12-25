@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Use suas próprias chaves de API de pesquisa na web para que o chat possa pesquisar na web e ler páginas com sua própria conta do provedor. Sem elas, o chat usa as chaves compartilhadas da plataforma quando disponíveis. A leitura de páginas funciona sem chave; adicione uma para aumentar os limites de uso.",
       "fetchDescription": "Lê páginas da web para o chat. Funciona sem chave; a sua aumenta os limites.",
-      "platformFallback": "A chave compartilhada da plataforma está em uso. Adicione a sua para usar sua própria conta e cota do provedor.",
       "searchDescription": "Pesquisa na web para o chat."
     }
   }

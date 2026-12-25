@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# fichier} other {# fichiers} many {# fichiers}}",
       "matchingFileCount": "{count, plural, one {# fichier correspondant} other {# fichiers correspondants} many {# fichiers correspondants}}",
       "moveToRoot": "Déposez ici pour déplacer à la racine",
-      "newSubfolder": "Nouveau sous-dossier",
-      "noFilesYet": "Aucun fichier pour le moment"
+      "newSubfolder": "Nouveau sous-dossier"
     },
     "filters": {
       "chips": {

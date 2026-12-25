@@ -1,19 +1,17 @@
 import type { ReactNode } from "react";
 
-import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * Document verification (`VerificationDecisionModelControl`), beside its
- * pending phase: the switch's caption and quiet line at the start, the
- * switch at the end, and why it cannot be turned on under them. It saves as
+ * Document verification (`VerificationDecisionModelControl`): the switch's
+ * caption and quiet line at the start, the switch at the end. It saves as
  * soon as it is flipped, so it stands apart from the rows that wait for the
- * page's save. The live card puts its `Switch` in; the pending phase its
- * face, off (the setting waits on data).
+ * page's save. The page's pending phase leaves the section out: it is there
+ * only where the organization has a decision model, which nothing cached
+ * tells, and it joins once read.
  */
 
 /** Names the row's caption, line and switch (`settingsRowIds`). */
@@ -23,16 +21,13 @@ export const VERIFICATION_DECISION_MODEL_ROW_ID =
 type VerificationDecisionModelFrameProps = {
   /** The switch. */
   control: ReactNode;
-  /** Why the switch cannot be turned on, when it cannot. */
+  /** That the model behind a switch left on is gone. */
   notice?: ReactNode;
-  /** The closed details, or their face. */
-  details: ReactNode;
 };
 
-/** The document verification section, in both phases. */
+/** The document verification section. */
 export const VerificationDecisionModelFrame = ({
   control,
-  details,
   notice,
 }: VerificationDecisionModelFrameProps) => (
   <SettingsSectionPending title="settings.organization.verificationDecisionModel.section">
@@ -55,14 +50,5 @@ export const VerificationDecisionModelFrame = ({
     >
       {control}
     </SettingsRow>
-    {details}
   </SettingsSectionPending>
-);
-
-/** The section while the AI configuration is read. */
-export const VerificationDecisionModelCardPending = () => (
-  <VerificationDecisionModelFrame
-    control={<SwitchFace />}
-    details={<SettingsFoldPending />}
-  />
 );

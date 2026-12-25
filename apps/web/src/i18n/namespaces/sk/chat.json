@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Použite vlastné API kľúče na webové vyhľadávanie, aby chat mohol vyhľadávať na webe a čítať stránky cez váš účet u poskytovateľa. Bez nich chat používa zdieľané kľúče platformy, ak sú k dispozícii. Čítanie stránok funguje aj bez kľúča; pridaním kľúča zvýšite limity požiadaviek.",
       "fetchDescription": "Číta pre chat webové stránky. Funguje aj bez kľúča; vlastný kľúč zvyšuje limity.",
-      "platformFallback": "Používa sa zdieľaný kľúč platformy. Ak chcete používať vlastný účet a kvótu u poskytovateľa, pridajte svoj kľúč.",
       "searchDescription": "Vyhľadáva pre chat na webe."
     }
   }

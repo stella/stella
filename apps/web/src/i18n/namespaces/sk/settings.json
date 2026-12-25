@@ -283,7 +283,6 @@
       "providerModes": "Používa sa pre: {modes}",
       "providerModesNone": "Nepoužíva sa pre žiadny mód. Priraďte ho módu v časti Rozšírené.",
       "providerSetupConsole": "Otvoriť nastavenia poskytovateľa",
-      "providersDescription": "Pridajte prihlasovacie údaje poskytovateľov, ktoré má stella používať.",
       "providersPanel": "Poskytovatelia",
       "removeLastProviderConfirm": "Odstrániť {provider}? Tým sa tiež obnoví predvolený výber modelov AI.",
       "removeProvider": "Odstrániť poskytovateľa",
@@ -868,10 +867,12 @@
         "consent": "Súhlas dáva aj každý používateľ sám.",
         "description": "Navrhujte opisy práce z vybranej aktivity a znalostných súborov kancelárie alebo klienta. Každý používateľ tiež udeľuje súhlas. Po pripojení pravidiel kancelárie sa návrhy kontrolujú podľa nich.",
         "files": "Súbory s pravidlami",
+        "filesEmpty": "Zatiaľ žiadne súbory. Zobrazujú sa tu súbory zverejnených zručností kancelárie.",
         "filesHint": "Pravidlá kancelárie, alebo jedného klienta.",
         "firm": "Pravidlá kancelárie",
         "ledes": "Elektronická fakturácia (LEDES)",
-        "title": "AI návrhy výkazov práce",
+        "openSkills": "Otvoriť zručnosti",
+        "title": "Návrhy výkazov práce",
         "toggle": "Pripravovať návrhy pomocou AI"
       },
       "citationStyle": {

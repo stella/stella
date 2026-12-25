@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# fájl} other {# fájl}}",
       "matchingFileCount": "{count, plural, one {# egyező fájl} other {# egyező fájl}}",
       "moveToRoot": "Húzza ide a gyökérszintre helyezéshez",
-      "newSubfolder": "Új almappa",
-      "noFilesYet": "Még nincsenek fájlok"
+      "newSubfolder": "Új almappa"
     },
     "filters": {
       "chips": {

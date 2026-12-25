@@ -52,8 +52,10 @@ const mount = ({
       </PendingTextIntlScope>
     </IntlProvider>,
   );
-  const control = screen.getByRole("switch", { name: copy.title });
-  return { control, changes };
+  return {
+    changes,
+    readControl: () => screen.getByRole("switch", { name: copy.title }),
+  };
 };
 
 const isDisabled = (control: HTMLElement) =>
@@ -62,7 +64,8 @@ const isDisabled = (control: HTMLElement) =>
   Object.hasOwn(control.dataset, "disabled");
 
 test("off with a decision model available, it can be turned on", () => {
-  const { control, changes } = mount({ enabled: false, available: true });
+  const { readControl, changes } = mount({ enabled: false, available: true });
+  const control = readControl();
   expect(control.getAttribute("aria-checked")).toBe("false");
   expect(isDisabled(control)).toBe(false);
   expect(screen.queryByText(copy.unavailable)).toBeNull();
@@ -70,17 +73,15 @@ test("off with a decision model available, it can be turned on", () => {
   expect(changes).toEqual([true]);
 });
 
-test("off with no decision model, it is disabled and says why", () => {
-  const { control, changes } = mount({ enabled: false, available: false });
-  expect(control.getAttribute("aria-checked")).toBe("false");
-  expect(isDisabled(control)).toBe(true);
-  expect(screen.getByText(copy.unavailable)).toBeDefined();
-  fireEvent.click(control);
-  expect(changes).toEqual([]);
+test("off with no decision model to turn on, the section is left out", () => {
+  mount({ enabled: false, available: false });
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByText(copy.section)).toBeNull();
 });
 
 test("left on after its decision model went away, it can still be turned off", () => {
-  const { control, changes } = mount({ enabled: true, available: false });
+  const { readControl, changes } = mount({ enabled: true, available: false });
+  const control = readControl();
   expect(control.getAttribute("aria-checked")).toBe("true");
   expect(isDisabled(control)).toBe(false);
   expect(screen.getByText(copy.unavailable)).toBeDefined();
@@ -94,12 +95,12 @@ test.each([
 ])(
   "a member who cannot edit, or a save in flight, disables it ($canEdit, $pending)",
   ({ canEdit, pending }) => {
-    const { control } = mount({
+    const { readControl } = mount({
       enabled: true,
       available: true,
       canEdit,
       pending,
     });
-    expect(isDisabled(control)).toBe(true);
+    expect(isDisabled(readControl())).toBe(true);
   },
 );

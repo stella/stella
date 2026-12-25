@@ -937,8 +937,7 @@
       "fileCount": "{count, plural, one {# file} many {# file} other {# file}}",
       "matchingFileCount": "{count, plural, one {# file corrispondente} many {# file corrispondenti} other {# file corrispondenti}}",
       "moveToRoot": "Rilascia qui per spostare al livello principale",
-      "newSubfolder": "Nuova sottocartella",
-      "noFilesYet": "Ancora nessun file"
+      "newSubfolder": "Nuova sottocartella"
     },
     "filters": {
       "chips": {

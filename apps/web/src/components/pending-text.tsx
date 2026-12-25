@@ -428,7 +428,6 @@ type PendingTextMessageKey =
   | "organization.aiConfig.apiKey"
   | "organization.aiConfig.apiKeyPlaceholder"
   | "organization.aiConfig.configure"
-  | "organization.aiConfig.providersDescription"
   | "organization.aiConfig.providersPanel"
   | "organization.aiConfig.replaceKey"
   | "organization.aiInstructions.title"

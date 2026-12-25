@@ -283,7 +283,6 @@
       "providerModes": "Usato per: {modes}",
       "providerModesNone": "Non usato per nessuna modalità. Assegnalo a una modalità in Avanzato.",
       "providerSetupConsole": "Apri le impostazioni del provider",
-      "providersDescription": "Aggiungi le credenziali del provider che vuoi far usare a stella.",
       "providersPanel": "Provider",
       "removeLastProviderConfirm": "Rimuovere {provider}? Verranno reimpostate anche le scelte personalizzate dei modelli AI.",
       "removeProvider": "Rimuovi provider",
@@ -868,10 +867,12 @@
         "consent": "Ogni persona dà anche il proprio consenso.",
         "description": "Redigi bozze di descrizioni di fatturazione a partire dalle attività selezionate e dai file di conoscenza dello studio o del cliente. Ogni utente deve inoltre dare il proprio consenso. Le bozze vengono verificate rispetto alle linee guida dopo che sono state collegate le linee guida dello studio.",
         "files": "File delle linee guida",
+        "filesEmpty": "Ancora nessun file. Qui compaiono i file delle skill pubblicate dello studio.",
         "filesHint": "Quelle dello studio o quelle di un cliente.",
         "firm": "Linee guida dello studio",
         "ledes": "Fatturazione elettronica (LEDES)",
-        "title": "Bozze di fatturazione AI",
+        "openSkills": "Apri le skill",
+        "title": "Bozze di fatturazione",
         "toggle": "Scrivi le bozze con l'AI"
       },
       "citationStyle": {

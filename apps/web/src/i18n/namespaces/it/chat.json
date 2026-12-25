@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Usa le tue chiavi API di ricerca web perché la chat possa cercare sul web e leggere le pagine con il tuo account provider. Senza di esse, la chat usa le chiavi condivise della piattaforma, se disponibili. La lettura delle pagine funziona anche senza chiave; aggiungerne una alza i limiti di richieste.",
       "fetchDescription": "Legge pagine web per la chat. Funziona senza chiave; la tua aumenta i limiti.",
-      "platformFallback": "È in uso la chiave condivisa della piattaforma. Aggiungi la tua per usare il tuo account provider e la tua quota.",
       "searchDescription": "Cerca sul web per la chat."
     }
   }

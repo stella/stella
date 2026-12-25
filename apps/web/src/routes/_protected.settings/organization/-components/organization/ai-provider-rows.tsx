@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -53,6 +54,7 @@ import {
   AI_PROVIDER_NAME_CLASS,
   AI_PROVIDER_ROW_LINE_CLASS,
   AIProviderRowsFrame,
+  ProviderKeyNeedPending,
 } from "./ai-provider-rows.pending";
 
 export const AIProviderRows = ({
@@ -68,17 +70,28 @@ export const AIProviderRows = ({
 }: AIProviderRowsProps) => {
   const t = useTranslations("organization.aiConfig");
   const common = useTranslations("common");
+  const keyNeedLine = () => {
+    switch (keyNeed) {
+      case "reading":
+        return <ProviderKeyNeedPending />;
+      case "unknown":
+        return undefined;
+      case "builtIn":
+      case "keyRequired":
+      case "ownKeys":
+        return t(`keyNeed.${keyNeed}`);
+      default:
+        keyNeed satisfies never;
+        return panic("Unhandled provider key need");
+    }
+  };
   const nextProvider = getNextAvailableProvider({
     offered: ORGANIZATION_PROVIDER_KEYS,
     providers,
   });
   return (
     <AIProviderRowsFrame
-      description={
-        keyNeed === "unknown"
-          ? t("providersDescription")
-          : t(`keyNeed.${keyNeed}`)
-      }
+      description={keyNeedLine()}
       addAction={
         <Button
           variant="ghost"

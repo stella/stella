@@ -13,7 +13,6 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 import {
   VERIFICATION_DECISION_MODEL_ROW_ID,
   VerificationDecisionModelFrame,
@@ -29,8 +28,9 @@ type VerificationDecisionModelCardProps = {
 /**
  * Whether Anchor Verification asks the decision model for each claim's
  * verdict. Saved as soon as it is flipped. It can be turned on only when the
- * organization has a decision model it can reach; one that was on stays
- * switchable off after its model is gone.
+ * organization has a decision model it can reach, so the section is left out
+ * without one; a switch left on stays, and can be turned off, after its model
+ * is gone.
  */
 export const VerificationDecisionModelCard = ({
   setting,
@@ -94,10 +94,10 @@ type VerificationDecisionModelControlProps =
 const DISABLED_REASON_KEYS = {
   permission: "settings.organization.desktopAIActions.adminOnly",
   saving: "common.saving",
-  unavailable: "settings.organization.verificationDecisionModel.unavailable",
 } as const satisfies Record<VerificationDecisionModelDisabledBy, string>;
 
-/** The switch with its title, description and why it cannot be turned on. */
+/** The switch with its title and description; nothing without a decision
+ *  model to turn on. */
 export const VerificationDecisionModelControl = ({
   setting,
   canEdit,
@@ -107,6 +107,9 @@ export const VerificationDecisionModelControl = ({
   const t = useTranslations();
   const ids = settingsRowIds(VERIFICATION_DECISION_MODEL_ROW_ID);
   const view = verificationDecisionModelSwitch({ setting, canEdit, pending });
+  if (view === null) {
+    return null;
+  }
   return (
     <VerificationDecisionModelFrame
       control={
@@ -122,17 +125,6 @@ export const VerificationDecisionModelControl = ({
               : t(DISABLED_REASON_KEYS[view.disabledBy])
           }
           onCheckedChange={onChange}
-        />
-      }
-      details={
-        <SettingsDetails
-          details={[
-            {
-              text: t(
-                "settings.organization.verificationDecisionModel.description",
-              ),
-            },
-          ]}
         />
       }
       notice={

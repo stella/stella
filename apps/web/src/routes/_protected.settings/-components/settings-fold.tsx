@@ -9,6 +9,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { Heading } from "@stll/ui/heading";
 import { SettingsPanel } from "@stll/ui/settings";
 
 import { SettingsFoldLine } from "@/routes/_protected.settings/-components/settings-fold.pending";
@@ -58,11 +59,11 @@ export const SettingsFold = ({
 
 type SettingsDetail = {
   text: string;
-  /** The row the text explains; none where the section has one subject. */
-  title?: string | undefined;
+  /** What on the page the text explains. */
+  title: string;
 };
 
-/** A section's closed "Details": the full wording behind its short lines. */
+/** A page's closed "Details": the full wording behind its short lines. */
 export const SettingsDetails = ({
   details,
 }: {
@@ -74,9 +75,9 @@ export const SettingsDetails = ({
       <div className="flex max-w-prose flex-col gap-3 text-xs">
         {details.map(({ text, title }) => (
           <div className="flex flex-col gap-0.5" key={text}>
-            {title !== undefined && (
-              <p className="text-foreground font-medium">{title}</p>
-            )}
+            <Heading level={3} variant="note">
+              {title}
+            </Heading>
             <p className="text-muted-foreground text-pretty">{text}</p>
           </div>
         ))}

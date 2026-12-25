@@ -5,7 +5,6 @@ import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
@@ -49,16 +48,12 @@ export const WEB_SEARCH_KEYS = {
 /** The section in both phases. */
 export const OtherServicesFrame = ({
   children,
-  details,
 }: {
   /** One row per service. */
   children: ReactNode;
-  /** The closed details, or their face. */
-  details: ReactNode;
 }) => (
   <SettingsSectionPending title="settings.organization.aiPage.services">
     {children}
-    {details}
   </SettingsSectionPending>
 );
 
@@ -100,7 +95,7 @@ export const ServiceKeyPending = ({ copy }: { copy: ServiceKeyCopy }) => (
 
 /** The section while the stored keys are read. */
 export const OtherServicesSectionPending = () => (
-  <OtherServicesFrame details={<SettingsFoldPending />}>
+  <OtherServicesFrame>
     <ServiceKeyPending copy={DEEPL_KEY} />
     <ServiceKeyPending copy={WEB_SEARCH_KEYS.search} />
     <ServiceKeyPending copy={WEB_SEARCH_KEYS.fetch} />

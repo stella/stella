@@ -1,37 +1,49 @@
+type VerificationDecisionModelSetting = {
+  enabled: boolean;
+  available: boolean;
+};
+
 type VerificationDecisionModelSwitchInput = {
-  setting: { enabled: boolean; available: boolean };
+  setting: VerificationDecisionModelSetting;
   canEdit: boolean;
   pending: boolean;
 };
 
 /** What keeps the switch from being toggled. */
-export type VerificationDecisionModelDisabledBy =
-  "permission" | "saving" | "unavailable";
+export type VerificationDecisionModelDisabledBy = "permission" | "saving";
 
 const disabledBy = ({
-  setting,
   canEdit,
   pending,
 }: VerificationDecisionModelSwitchInput): VerificationDecisionModelDisabledBy | null => {
   if (!canEdit) {
     return "permission";
   }
-  if (pending) {
-    return "saving";
-  }
-  return setting.available || setting.enabled ? null : "unavailable";
+  return pending ? "saving" : null;
 };
 
 /**
- * How the Anchor Verification decision model switch shows. It shows the
- * stored value. Turning it on needs a reachable decision model; turning it
- * off never does, so a switch left on after the model went away can still
- * be turned off. `unavailable` says why it cannot be turned on.
+ * Whether the switch shows at all. Turning it on needs a reachable decision
+ * model; turning it off never does, so a switch left on after the model went
+ * away still shows.
+ */
+export const offersVerificationDecisionModel = ({
+  available,
+  enabled,
+}: VerificationDecisionModelSetting) => available || enabled;
+
+/**
+ * How the Anchor Verification decision model switch shows: the stored value,
+ * or nothing (`null`) where there is no model to turn on. `unavailable` says
+ * that the model behind a switch left on is gone.
  */
 export const verificationDecisionModelSwitch = (
   input: VerificationDecisionModelSwitchInput,
-) => ({
-  checked: input.setting.enabled,
-  disabledBy: disabledBy(input),
-  unavailable: !input.setting.available,
-});
+) =>
+  offersVerificationDecisionModel(input.setting)
+    ? {
+        checked: input.setting.enabled,
+        disabledBy: disabledBy(input),
+        unavailable: !input.setting.available,
+      }
+    : null;

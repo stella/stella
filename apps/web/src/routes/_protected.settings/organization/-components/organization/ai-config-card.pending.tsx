@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { cachedCallerFeatureEnabled } from "@/lib/organization/cached-permissions.logic";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 import { AIProviderRowsPending } from "./ai-provider-rows.pending";
@@ -14,7 +13,6 @@ import {
 } from "./ai-toggle-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
 import { OtherServicesSectionPending } from "./other-services-section.pending";
-import { VerificationDecisionModelCardPending } from "./verification-decision-model-card.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
@@ -36,9 +34,7 @@ type AIConfigFormLayoutProps = {
   documentProcessing: ReactNode;
   /** Shown where the organization has AI memory. */
   memoryExtraction?: ReactNode;
-  /** The closed details of "How AI works", or their face. */
-  behaviourDetails: ReactNode;
-  /** Shown where the organization has document verification. */
+  /** Shown where the organization has a decision model to verify with. */
   verification?: ReactNode;
   /** What the form mounts beside its sections (save bar, leave guard). */
   children?: ReactNode;
@@ -46,7 +42,6 @@ type AIConfigFormLayoutProps = {
 
 /** The AI provider settings in both phases. */
 export const AIConfigFormLayout = ({
-  behaviourDetails,
   children,
   documentProcessing,
   instructions,
@@ -64,7 +59,6 @@ export const AIConfigFormLayout = ({
       {promptCaching}
       {documentProcessing}
       {memoryExtraction}
-      {behaviourDetails}
     </SettingsSectionPending>
     {verification}
     {children}
@@ -72,33 +66,27 @@ export const AIConfigFormLayout = ({
 );
 
 /**
- * The AI provider settings while the configuration is read. A feature's rows
- * (document verification, memory extraction) are drawn where the
- * organization settings the cache already holds admit it, as the loaded form
- * shows it; on a cold load, with nothing cached, they join once read.
+ * The AI provider settings while the configuration is read. Memory
+ * extraction is drawn where the organization settings the cache already holds
+ * admit it, as the loaded form shows it; on a cold load, with nothing cached,
+ * it joins once read, as document verification always does.
  */
 export const AIConfigCardPending = () => {
   const queryClient = usePendingCache();
-  const admits = (feature: "verification" | "aiMemory") =>
-    queryClient !== null && cachedCallerFeatureEnabled(queryClient, feature);
+  const hasMemory =
+    queryClient !== null && cachedCallerFeatureEnabled(queryClient, "aiMemory");
   return (
     <AIConfigFormLayout
-      behaviourDetails={<SettingsFoldPending />}
       documentProcessing={<AIToggleCardPending {...DOCUMENT_PROCESSING_CARD} />}
       instructions={<OrganizationInstructionsCardPending />}
       memoryExtraction={
-        admits("aiMemory") ? (
+        hasMemory ? (
           <AIToggleCardPending {...MEMORY_EXTRACTION_CARD} />
         ) : undefined
       }
       promptCaching={<AIToggleCardPending {...PROMPT_CACHING_CARD} />}
       providers={<AIProviderRowsPending />}
       services={<OtherServicesSectionPending />}
-      verification={
-        admits("verification") ? (
-          <VerificationDecisionModelCardPending />
-        ) : undefined
-      }
     />
   );
 };

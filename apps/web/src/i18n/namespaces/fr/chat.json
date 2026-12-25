@@ -1396,7 +1396,6 @@
     "settings": {
       "description": "Utilisez vos propres clés d’API de recherche web pour que l’IA puisse, dans les conversations, chercher sur le web et lire des pages avec votre propre compte fournisseur. Sans elles, elle utilise les clés partagées de la plateforme lorsqu’elles sont disponibles. La lecture de pages fonctionne sans clé ; ajoutez-en une pour relever les limites de débit.",
       "fetchDescription": "Lit des pages web pour les conversations. Fonctionne sans clé ; la vôtre relève les limites.",
-      "platformFallback": "La clé partagée de la plateforme est utilisée. Ajoutez la vôtre pour utiliser votre propre compte et quota auprès du fournisseur.",
       "searchDescription": "Recherche sur le web pour les conversations."
     }
   }

@@ -283,7 +283,6 @@
       "providerModes": "Verwendet für: {modes}",
       "providerModesNone": "Für keinen Modus verwendet. Weisen Sie ihn unter Erweitert einem Modus zu.",
       "providerSetupConsole": "Anbietereinstellungen öffnen",
-      "providersDescription": "Fügen Sie die Provider-Zugangsdaten hinzu, die stella verwenden soll.",
       "providersPanel": "Provider",
       "removeLastProviderConfirm": "{provider} entfernen? Dadurch wird auch die benutzerdefinierte Auswahl der KI-Modelle zurückgesetzt.",
       "removeProvider": "Provider entfernen",
@@ -868,10 +867,12 @@
         "consent": "Jede Person erteilt zusätzlich ihre Zustimmung.",
         "description": "Abrechnungstexte aus ausgewählten Aktivitäten und Wissensdateien der Kanzlei oder des Mandanten entwerfen. Jeder Nutzer erteilt zusätzlich seine Zustimmung. Entwürfe werden anhand der Richtlinien geprüft, sobald Kanzleirichtlinien hinzugefügt sind.",
         "files": "Dateien mit Richtlinien",
+        "filesEmpty": "Noch keine Dateien. Hier erscheinen die Dateien der veröffentlichten Skills der Kanzlei.",
         "filesHint": "Die der Kanzlei oder die eines Mandanten.",
         "firm": "Kanzleirichtlinien",
         "ledes": "Elektronische Abrechnung (LEDES)",
-        "title": "KI-Abrechnungsentwürfe",
+        "openSkills": "Skills öffnen",
+        "title": "Abrechnungsentwürfe",
         "toggle": "Entwürfe mit KI erstellen"
       },
       "citationStyle": {

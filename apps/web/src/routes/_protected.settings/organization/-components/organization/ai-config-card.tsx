@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -34,7 +35,6 @@ import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/acces
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { SettingsDetails } from "@/routes/_protected.settings/-components/settings-fold";
 import { SettingsSaveBar } from "@/routes/_protected.settings/-components/settings-save-bar";
 import { AIProviderRows } from "@/routes/_protected.settings/organization/-components/organization/ai-provider-rows";
 
@@ -234,29 +234,6 @@ const VerificationDecisionModelSection = ({
     <VerificationDecisionModelCard setting={setting} />
   ) : null;
 
-/** The full wording behind the rows of "How AI works". */
-const BehaviourDetails = ({ memory }: { memory: boolean }) => {
-  const t = useTranslations("settings.organization");
-  return (
-    <SettingsDetails
-      details={[
-        {
-          text: t("promptCaching.description"),
-          title: t("promptCaching.title"),
-        },
-        ...(memory
-          ? [
-              {
-                text: t("memoryExtraction.description"),
-                title: t("memoryExtraction.title"),
-              },
-            ]
-          : []),
-      ]}
-    />
-  );
-};
-
 export const AIConfigForm = ({
   readState,
   organizationId,
@@ -266,7 +243,7 @@ export const AIConfigForm = ({
   const form = useAIConfigForm({ readState, organizationId, userId });
   const t = useTranslations("organization.aiConfig");
   const pageT = useTranslations("settings.organization.aiPage");
-  // A failed read keeps the providers' generic line; nothing else needs it.
+  // A failed read leaves the providers without their line.
   const availabilityView = queryView(
     useQuery(aiAvailabilityOptions({ organizationId, userId })),
   );
@@ -277,8 +254,20 @@ export const AIConfigForm = ({
   const memoryEnabled = useCallerFeatureEnabled(CALLER_FEATURE.aiMemory);
   const keyNeed = resolveProviderKeyNeed({
     configured: form.storedProviders.length > 0,
-    availability:
-      availabilityView.type === "items" ? availabilityView.items : undefined,
+    availability: (() => {
+      switch (availabilityView.type) {
+        case "items":
+          return availabilityView.items;
+        case "pending":
+          return "reading";
+        case "empty":
+        case "error":
+          return undefined;
+        default:
+          availabilityView satisfies never;
+          return panic("Unhandled AI availability view");
+      }
+    })(),
   });
   // The effective model per mode, read only while the rows match what is
   // saved: the defaults of an unsaved provider set describe a future state.
@@ -336,7 +325,6 @@ export const AIConfigForm = ({
 
   return (
     <AIConfigFormLayout
-      behaviourDetails={<BehaviourDetails memory={memoryEnabled} />}
       documentProcessing={
         <DocumentProcessingCard
           {...toggleSections.documentProcessing}

@@ -283,7 +283,6 @@
       "providerModes": "Izmanto režīmos: {modes}",
       "providerModesNone": "Netiek izmantota nevienā režīmā. Piešķiriet to režīmam sadaļā Papildu iestatījumi.",
       "providerSetupConsole": "Atvērt pakalpojuma sniedzēja iestatījumus",
-      "providersDescription": "Pievienojiet to pakalpojumu sniedzēju akreditācijas datus, kurus stella izmantos.",
       "providersPanel": "Pakalpojumu sniedzēji",
       "removeLastProviderConfirm": "Noņemt {provider}? Tiks atiestatīta arī pielāgotā AI modeļu izvēle.",
       "removeProvider": "Noņemt pakalpojumu sniedzēju",
@@ -868,10 +867,12 @@
         "consent": "Katrs cilvēks arī dod savu piekrišanu.",
         "description": "Veidojiet darba aprakstus no atlasītajām darbībām un biroja vai klienta zināšanu failiem. Katrs lietotājs arī dod savu piekrišanu. Kad biroja vadlīnijas ir pievienotas, melnraksti tiek pārbaudīti atbilstoši tām.",
         "files": "Vadlīniju faili",
+        "filesEmpty": "Failu pagaidām nav. Šeit redzami biroja publicēto prasmju faili.",
         "filesHint": "Biroja vai viena klienta vadlīnijas.",
         "firm": "Biroja vadlīnijas",
         "ledes": "Elektroniskie norēķini (LEDES)",
-        "title": "AI norēķinu melnraksti",
+        "openSkills": "Atvērt prasmes",
+        "title": "Norēķinu melnraksti",
         "toggle": "Rakstīt melnrakstus ar AI"
       },
       "citationStyle": {
