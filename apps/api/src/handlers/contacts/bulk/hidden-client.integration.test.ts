@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -20,6 +21,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import bulkDeleteContacts from "@/api/handlers/contacts/bulk/delete";
+import deleteContact from "@/api/handlers/contacts/delete";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -34,6 +36,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -148,19 +151,31 @@ const CLIENT_OF = {
 } as const;
 
 /** The deleting member's own request scope, with access to no matter. */
+const deletingScope = () => ({
+  audit: auditRecorderDouble(() => {}),
+  safeDb: asTestRaw<SafeDb>(
+    createSafeDb(testDb, [], organizationId, deletingId),
+  ),
+  scopedDb: NO_DB,
+  session: { activeOrganizationId: organizationId },
+  user: { id: deletingId },
+  memberRole: sessionMemberRole("member"),
+  query: {},
+});
+
 const bulkDelete = async (contactIds: SafeId<"contact">[]) =>
   await bulkDeleteContacts.handler(
     createTestHandlerContext<Parameters<typeof bulkDeleteContacts.handler>[0]>({
-      audit: auditRecorderDouble(() => {}),
-      safeDb: asTestRaw<SafeDb>(
-        createSafeDb(testDb, [], organizationId, deletingId),
-      ),
-      scopedDb: NO_DB,
-      session: { activeOrganizationId: organizationId },
-      user: { id: deletingId },
-      memberRole: sessionMemberRole("member"),
+      ...deletingScope(),
       body: { contactIds },
-      query: {},
+    }),
+  );
+
+const deleteOne = async (contactId: SafeId<"contact">) =>
+  await deleteContact.handler(
+    createTestHandlerContext<Parameters<typeof deleteContact.handler>[0]>({
+      ...deletingScope(),
+      params: { contactId },
     }),
   );
 
@@ -193,6 +208,39 @@ describe("bulk deletion of contacts with one that another record keeps", () => {
       expect(await contactExists(freeIds[1])).toBe(false);
     },
   );
+});
+
+// A skill bound to a contact goes with it, and the skill's signals too.
+describe("the open Inbox of a colleague", () => {
+  test.each([
+    { name: "alone", remove: deleteOne },
+    {
+      name: "in bulk",
+      remove: async (id: SafeId<"contact">) => await bulkDelete([id]),
+    },
+  ])("hears once of a contact deleted $name", async ({ remove }) => {
+    const contactId = await seedContact("Eva Malá");
+    using colleague = openOrganizationTab({
+      organizationId,
+      userId: colleagueId,
+    });
+    await remove(contactId);
+    expect(await contactExists(contactId)).toBe(false);
+    expect(await colleague.announcementsOf(RESOURCE_TYPE.SIGNAL)).toBe(1);
+  });
+
+  test("hears nothing of a deletion that was refused", async () => {
+    const clientId = await seedContact("Tomáš Horák");
+    await seedClosedMatter(clientId);
+    using colleague = openOrganizationTab({
+      organizationId,
+      userId: colleagueId,
+    });
+    await bulkDelete([clientId]);
+    await deleteOne(clientId);
+    expect(await contactExists(clientId)).toBe(true);
+    expect(await colleague.announcementsOf(RESOURCE_TYPE.SIGNAL)).toBe(0);
+  });
 });
 
 describe("stella_client_contacts", () => {

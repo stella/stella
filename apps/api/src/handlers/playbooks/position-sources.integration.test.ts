@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { entities, playbookDefinitions } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import approvePlaybookDefinition from "@/api/handlers/playbooks/approve";
 import createPlaybookDefinition from "@/api/handlers/playbooks/create";
 import getPlaybookDefinition from "@/api/handlers/playbooks/get";
@@ -64,6 +64,10 @@ const contextFor = (actor: Actor) => ({
     actor === "a1"
       ? createSafeDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1)
       : createSafeDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
+  scopedDb:
+    actor === "a1"
+      ? createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1)
+      : createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
   session: { activeOrganizationId: ids.orgA },
   user: { id: actor === "a1" ? ids.userA1 : ids.userA2 },
 });

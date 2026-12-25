@@ -38,7 +38,9 @@ test("refresh locks restrict permissions and serialize contenders until release"
   }
 });
 
-// timeout: the abandoned-owner path deliberately exercises the production fifteen-second lock deadline.
+/** The production deadline is fifteen seconds; an abandoned lock never opens. */
+const ABANDONED_LOCK_WAIT_MS = 200;
+
 test("abandoned refresh locks fail within a bound and permit explicit recovery", async () => {
   const configDir = await mkdtemp(
     path.join(os.tmpdir(), "stella-refresh-lock-"),
@@ -46,7 +48,11 @@ test("abandoned refresh locks fail within a bound and permit explicit recovery",
   const lockPath = path.join(configDir, "credentials.store.lock");
   try {
     await writeFile(lockPath, "abandoned-owner\n", { mode: 0o600 });
-    const result = await acquireRefreshLock(configDir);
+    const result = await acquireRefreshLock(
+      configDir,
+      undefined,
+      ABANDONED_LOCK_WAIT_MS,
+    );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
       expect(result.error.message).toContain("Timed out waiting");
@@ -62,4 +68,4 @@ test("abandoned refresh locks fail within a bound and permit explicit recovery",
   } finally {
     await rm(configDir, { recursive: true, force: true });
   }
-}, 20_000);
+});

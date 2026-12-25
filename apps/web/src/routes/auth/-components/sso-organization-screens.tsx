@@ -21,6 +21,7 @@ import { Avatar } from "@stll/ui/avatar";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useMountEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { Separator } from "@stll/ui/separator";
 
 import { SignInOptionButton } from "@/components/auth/sign-in-option-button";
@@ -109,9 +110,13 @@ const SsoScreenLayout = ({
       >
         <div className="flex items-center gap-3">
           {logo}
-          <h2 className="text-foreground min-w-0 flex-1 text-3xl leading-tight font-light tracking-tight text-balance wrap-break-word">
+          <Heading
+            className="min-w-0 flex-1 wrap-break-word"
+            level={2}
+            variant="display"
+          >
             {title}
-          </h2>
+          </Heading>
         </div>
       </SsoScreenHeading>
       {alert}

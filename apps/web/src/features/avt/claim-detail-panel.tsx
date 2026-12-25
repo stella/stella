@@ -15,6 +15,7 @@ import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -300,9 +301,9 @@ export const ClaimDetailPanel = ({
 
           <section className="space-y-2.5 border-t pt-3.5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-muted-foreground text-xs font-bold tracking-wide uppercase">
+              <Heading level={3} tone="muted" variant="note">
                 {t("avt.claimDetail.humanReview")}
-              </h3>
+              </Heading>
               {!settled && !isEscalated && guidance.guideKey !== null && (
                 <ReviewStatusBadge
                   tone={DISPOSITION_TONE_STYLE[guidance.tone].tone}
@@ -1106,9 +1107,9 @@ const VerdictFacts = ({
   const linked = new Set(claim.review?.linkedFactIds);
   return (
     <section className="space-y-2">
-      <h3 className="text-muted-foreground text-xs font-bold tracking-wide uppercase">
+      <Heading level={3} tone="muted" variant="note">
         {t("avt.claimDetail.whyVerdict")}
-      </h3>
+      </Heading>
       {refs.map((ref) => {
         const fact = cited.get(ref.factEntityId);
         return fact === undefined ? null : (
@@ -1364,10 +1365,12 @@ const RecordConflictBlock = ({
           borderColor: RECORD_CONFLICT_VAR,
         }}
       >
-        <h3 className="flex items-center gap-1.5 text-sm font-bold">
+        <div className="flex items-center gap-1.5">
           <HistoryIcon aria-hidden="true" className="size-3.5" />
-          {t("avt.claimDetail.recordConflict.title")}
-        </h3>
+          <Heading level={3} variant="label">
+            {t("avt.claimDetail.recordConflict.title")}
+          </Heading>
+        </div>
         <p className="text-foreground mt-1 text-xs leading-relaxed">
           {t.rich("avt.claimDetail.recordConflict.description", {
             strong: (chunks) => <b>{chunks}</b>,
@@ -1398,9 +1401,9 @@ const RecordConflictBlock = ({
             {/* Wraps rather than squeeze the value when the badges and
                 the value do not fit on one line. */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="min-w-0 text-sm font-semibold" dir="auto">
+              <Heading className="min-w-0" level={4} variant="label" dir="auto">
                 {record.value}
-              </h4>
+              </Heading>
               <div className="flex items-center gap-1.5">
                 {preselectedId === record.factEntityId && (
                   <ReviewStatusBadge size="sm" tone="neutral">
@@ -1446,9 +1449,9 @@ const RecordConflictBlock = ({
       </div>
 
       <div className="space-y-2">
-        <h4 className="text-sm font-semibold">
+        <Heading level={4} variant="label">
           {t("avt.claimDetail.recordConflict.reconcile")}
-        </h4>
+        </Heading>
         <Button
           disabled={disabled}
           disabledReason={t("avt.review.permissionRequired")}

@@ -147,6 +147,7 @@ export const OrganizationDangerZone = ({
     auditArchive.coversCurrentTrail &&
     auditArchive.downloaded;
   const requestAuditArchive = useMutation({
+    meta: { showsAhead: [] },
     onMutate: async () => {
       await queryClient.cancelQueries({
         queryKey: auditExportOptions.queryKey,

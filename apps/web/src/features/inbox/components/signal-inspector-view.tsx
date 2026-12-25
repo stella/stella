@@ -9,6 +9,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { Heading } from "@stll/ui/heading";
 import { AlertCircleIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -36,9 +37,13 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { parseDeterministicDate } from "@/lib/deterministic-date";
 import type { InboxSignal } from "@/lib/inbox/queries";
 import { inboxSignalOptions } from "@/lib/inbox/queries";
-import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
+import {
+  MEDIUM_DATE_SHORT_TIME_FORMAT,
+  UTC_LONG_DATE_FORMAT,
+} from "@/lib/relative-time";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 /** One inbox signal's evidence: the facts the card's claim rests on. */
@@ -84,9 +89,9 @@ export const SignalInspectorView = ({
           {signal && <SignalHeader signal={signal} />}
           {signal && (
             <section className="flex flex-col gap-2">
-              <h3 className="text-muted-foreground text-xs font-medium">
+              <Heading level={3} tone="muted" variant="note">
                 {t("inbox.evidence.title")}
-              </h3>
+              </Heading>
               <EvidenceBody evidence={signal.evidence} signal={signal} />
             </section>
           )}
@@ -163,13 +168,12 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
   const format = useFormatter();
   const formatDateTime = (iso: string) =>
     format.dateTime(new Date(iso), MEDIUM_DATE_SHORT_TIME_FORMAT);
-  // A civil date carries no time zone; pinning the format to UTC keeps it on
-  // the day the server recorded instead of shifting west of Greenwich.
-  const formatDate = (date: string) =>
-    format.dateTime(new Date(`${date}T00:00:00Z`), {
-      dateStyle: "long",
-      timeZone: "UTC",
-    });
+  // A deadline is a calendar day, whether stored as one or as its midnight in
+  // UTC.
+  const formatDay = (day: string) => {
+    const date = parseDeterministicDate(day);
+    return date === null ? day : format.dateTime(date, UTC_LONG_DATE_FORMAT);
+  };
 
   switch (evidence.kind) {
     case SIGNAL_KIND.REQUEST_SUBMITTED:
@@ -234,7 +238,7 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
       return (
         <DetailsGrid>
           <DetailsItem label={t("inbox.evidence.dueAt")}>
-            {format.dateTime(new Date(evidence.dueAt), { dateStyle: "long" })}
+            {formatDay(evidence.dueAt)}
           </DetailsItem>
           <DetailsItem label={t("common.name")}>
             <UserText>{evidence.label}</UserText>
@@ -319,12 +323,12 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
           </DetailsItem>
           {evidence.workingTargetDate !== null && (
             <DetailsItem label={t("tasks.workingTarget")}>
-              {formatDate(evidence.workingTargetDate)}
+              {formatDay(evidence.workingTargetDate)}
             </DetailsItem>
           )}
           {evidence.hardDeadlineDate !== null && (
             <DetailsItem label={t("tasks.hardDeadline")}>
-              {formatDate(evidence.hardDeadlineDate)}
+              {formatDay(evidence.hardDeadlineDate)}
             </DetailsItem>
           )}
         </DetailsGrid>
@@ -333,7 +337,7 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
       return (
         <DetailsGrid>
           <DetailsItem label={t("tasks.hardDeadline")}>
-            {formatDate(evidence.hardDeadlineDate)}
+            {formatDay(evidence.hardDeadlineDate)}
           </DetailsItem>
           <DetailsItem
             label={t(
@@ -346,7 +350,7 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
           </DetailsItem>
           {evidence.workingTargetDate !== null && (
             <DetailsItem label={t("tasks.workingTarget")}>
-              {formatDate(evidence.workingTargetDate)}
+              {formatDay(evidence.workingTargetDate)}
             </DetailsItem>
           )}
           <DetailsItem label={t("tasks.status")}>

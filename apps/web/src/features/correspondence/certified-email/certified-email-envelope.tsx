@@ -4,6 +4,7 @@ import type {
   CertifiedEmailKind,
   CertifiedEmailReceiptType,
 } from "@stll/api-contract/certified-email";
+import { Heading } from "@stll/ui/heading";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
@@ -91,9 +92,9 @@ const EnvelopeSection = ({ envelope }: { envelope: Envelope }) => {
   return (
     <EnvelopeCard>
       <div className="col-span-full space-y-1">
-        <h2 className="text-sm font-medium">
+        <Heading level={2} variant="label">
           {t(KIND_TITLE_KEYS[envelope.kind])}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-xs">
           {t("certifiedEmail.statedInFile")}
         </p>

@@ -57,7 +57,7 @@ const invitationSchema = v.object({ id: v.string() });
 
 type CreateTemporaryOrganizationOptions = { label: string; webUrl: string };
 
-type InvitedRole = "admin" | "member";
+type InvitedRole = "admin" | "intern" | "member";
 
 export type TemporaryOrganization = {
   /** The owner's session, with the organization active. */

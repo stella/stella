@@ -72,6 +72,18 @@ export const announceContactSetChanged = (
   );
 };
 
+/**
+ * Tell every open Inbox of the organization that its signals changed. It names
+ * no signal: each Inbox reads again what its own reader may see. Delivered once
+ * the caller's transaction commits. `signal-and-contact-announcements.census.test.ts`
+ * holds every signal writer to it and lists what it cannot see.
+ */
+export const announceSignalSetChanged = (
+  organizationId: SafeId<"organization">,
+): void => {
+  broadcastOrganizationResourceSetUpdated(organizationId, RESOURCE_TYPE.SIGNAL);
+};
+
 /** Organization fan-out carries a public resource type, never a resource ID. */
 export const broadcastOrganizationResourceSetUpdated = (
   organizationId: SafeId<"organization">,

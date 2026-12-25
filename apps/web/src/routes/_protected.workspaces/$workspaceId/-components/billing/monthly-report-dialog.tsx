@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -370,9 +371,9 @@ const ReportGroup = ({ group }: { group: InvoiceReportGroup }) => {
   ] as const;
   return (
     <section className="flex flex-col gap-3 border-t pt-3 text-sm">
-      <h3 className="font-medium">
+      <Heading level={3} variant="label">
         <bdi>{group.sellerName}</bdi> · {group.currency}
-      </h3>
+      </Heading>
       <DetailsGrid orientation="vertical">
         {totals.map(([label, amount]) => (
           <DetailsItem key={label} label={label}>

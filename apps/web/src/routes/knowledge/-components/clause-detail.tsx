@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -1529,13 +1530,17 @@ const VariantFormDialogBody = ({
               await idempotentSubmit.run({
                 operation: `clauses.${clauseId}.variants.create`,
                 body: payload,
-                send: async (creationPayload) =>
+                send: async (creationPayload, replay) =>
                   await invokeCapability(
                     "clauses.variants.create",
                     async (request) =>
-                      api
-                        .clauses({ clauseId })
-                        .variants.put(creationPayload, request),
+                      api.clauses({ clauseId }).variants.put(creationPayload, {
+                        ...request,
+                        headers: {
+                          "Idempotency-Key": replay.headers["Idempotency-Key"],
+                          ...request.headers,
+                        },
+                      }),
                   ),
               }),
             )
@@ -1739,9 +1744,9 @@ const HistoryTab = ({
 
       {diffResult && (
         <div className="rounded-lg border p-4">
-          <h4 className="mb-3 text-sm font-medium">
+          <Heading className="mb-3" level={4} variant="label">
             {t("clauses.compareWithCurrent")}
-          </h4>
+          </Heading>
           {diffResult.every((d) => d.status === "equal") ? (
             <p className="text-muted-foreground text-sm">
               {t("clauses.noChanges")}

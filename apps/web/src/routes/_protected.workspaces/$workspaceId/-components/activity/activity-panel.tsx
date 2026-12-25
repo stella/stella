@@ -28,6 +28,7 @@ import {
 } from "@stll/ui/combobox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   ChevronDownIcon,
@@ -202,12 +203,14 @@ const advancedFilterCount = (filters: MatterActivityFilters) =>
 const ActivityHeading = () => {
   const t = useTranslations();
   return (
-    <h2
-      className="text-muted-foreground text-sm font-medium"
+    <Heading
+      level={2}
+      tone="muted"
+      variant="label"
       id="matter-activity-heading"
     >
       {t("workspaces.overview.activity.title")}
-    </h2>
+    </Heading>
   );
 };
 
@@ -353,13 +356,18 @@ const ActivityAdvancedFilters = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
+  const organizationId = useAuthenticatedUser().activeOrganizationId;
   const [open, setOpen] = useState(false);
   const [actorSearch, setActorSearch] = useState("");
   const [selectedActorDetails, setSelectedActorDetails] =
     useState<MatterActivityActor | null>(null);
   const debouncedSetActorSearch = useDebouncedCallback(setActorSearch, 300);
   const actorsQuery = useInfiniteQuery({
-    ...overviewActivityActorsOptions(workspaceId, actorSearch),
+    ...overviewActivityActorsOptions({
+      organizationId,
+      search: actorSearch,
+      workspaceId,
+    }),
     enabled: open,
   });
   const actors = actorsQuery.data

@@ -1289,6 +1289,30 @@
       },
       "backToPeek": "Torna all’anteprima",
       "evidence": "Motivazione",
+      "hiddenText": {
+        "heading": "Testo nascosto",
+        "hide": "Nascondi testo",
+        "noneFound": "Nessun testo nascosto trovato. Questo controllo non indica se il documento è autentico.",
+        "notChecked": {
+          "encrypted": "Non è stato possibile cercare testo nascosto in questo file perché è protetto da password. Carica una copia senza password.",
+          "tooComplex": "Non è stato possibile cercare testo nascosto in questo file perché è troppo complesso. Confronta le risposte dell’AI con le pagine stesse.",
+          "unfinished": "Non è stato possibile cercare testo nascosto in questo file perché il controllo ha richiesto troppo tempo. Confronta le risposte dell’AI con le pagine stesse.",
+          "unreadable": "Non è stato possibile cercare testo nascosto in questo file perché il contenuto non è leggibile. Carica di nuovo il file o chiedi un’altra copia."
+        },
+        "notYetChecked": "Il controllo del testo nascosto non è ancora stato eseguito.",
+        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "reasons": {
+          "clipped": "Tagliato dal bordo di un riquadro",
+          "covered": "Coperto da un altro elemento",
+          "layerOff": "Su un livello disattivato",
+          "noContrast": "Dello stesso colore dello sfondo",
+          "notDrawn": "Salvato nel file, ma non disegnato sulla pagina",
+          "outsidePage": "Fuori dal bordo della pagina",
+          "tooSmall": "Troppo piccolo per essere letto"
+        },
+        "unlisted": "{count, plural, one {# altro passaggio non è in elenco.} many {# di altri passaggi non sono in elenco.} other {# altri passaggi non sono in elenco.}}"
+      },
       "incorrectPassword": "Password errata. Riprova.",
       "nextPage": "Pagina successiva",
       "pageEditor": {

@@ -12,7 +12,7 @@ import fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
-import { organization } from "@/api/db/auth-schema";
+import { member, organization } from "@/api/db/auth-schema";
 import {
   auditLogs,
   documentTypes,
@@ -43,11 +43,11 @@ import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 import type { PlaybookScope } from "@/api/lib/workflow/playbook-positions";
 import { STARTER_PLAYBOOKS } from "@/api/lib/workflow/starter-playbooks";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -78,8 +78,11 @@ const orgContext = (organizationId = ids.orgA) => {
     request: new Request("https://example.test/playbooks"),
     server: null,
   };
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [], organizationId, ids.userA1),
+  );
   return createTestHandlerContext({
-    scopedDb: NO_DB,
+    scopedDb,
     getActiveWorkspaceIds: async () => [],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
@@ -87,9 +90,7 @@ const orgContext = (organizationId = ids.orgA) => {
     audit: createAuditRecorder(bindings),
     request: bindings.request,
     route: "/v1/playbooks" satisfies ApiRoutePath,
-    safeDb: toSafeDbMock(
-      driverScopedDb(createScopedDb(testDb, [], organizationId, ids.userA1)),
-    ),
+    safeDb: toSafeDbMock(scopedDb),
     session: { activeOrganizationId: organizationId },
     user: { id: ids.userA1 },
   });
@@ -156,6 +157,13 @@ const createOrganization = async () => {
     name: "Document type reference test",
     slug: `doc-type-${organizationId}`,
     createdAt: new Date(),
+  });
+  await testDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId,
+    userId: ids.userA1,
+    role: "owner",
+    createdAt: new Date("2026-01-02T10:00:00Z"),
   });
   return organizationId;
 };

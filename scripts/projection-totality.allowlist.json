@@ -426,5 +426,9 @@
   {
     "file": "apps/api/src/handlers/workspaces/workspace-contacts-read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/hidden-text/get.ts",
+    "reason": "not a row projection: the field row only decides access, and the answer is a typed union built by an exhaustive switch over the stored check's outcome; no row is returned"
   }
 ]

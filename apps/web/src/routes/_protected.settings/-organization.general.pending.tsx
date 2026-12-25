@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
@@ -37,9 +38,9 @@ const GeneralSection = ({
   children: ReactNode;
 }) => (
   <section className="flex flex-col gap-3">
-    <h2 className="text-base font-semibold">
+    <Heading level={2} variant="section">
       <PendingText barClassName="w-32" id={title} />
-    </h2>
+    </Heading>
     {children}
   </section>
 );

@@ -6,6 +6,8 @@ import type {
   GenerateBBoxesProps,
   GenerateBBoxesResult,
 } from "@/api/lib/bbox/generate-b-boxes-shared";
+import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 
 export const generateBBoxes = async ({
   abortSignal,
@@ -19,10 +21,20 @@ export const generateBBoxes = async ({
   workspaceId,
   data: { prompt, fieldContent, justificationText, pdf, pageNumber },
 }: GenerateBBoxesProps): Promise<GenerateBBoxesResult> => {
-  const { pdfData, width, height } = pdf.extractPage(pageNumber);
+  const page = pdf.extractPage(pageNumber);
+  const { width, height } = page;
+  const modelPdf = await ModelPdf.read(page.pdfData, { signal: abortSignal });
+  if (modelPdf.isErr()) {
+    return Result.err(
+      new WorkflowIntegrationError({
+        message: "Failed to prepare a PDF page for locating a quote",
+        cause: modelPdf.error,
+      }),
+    );
+  }
 
   const dataResult = await generateBBoxData({
-    pdfData,
+    pdfData: modelPdf.value,
     prompt,
     fieldContent,
     justificationText,

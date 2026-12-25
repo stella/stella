@@ -56,6 +56,7 @@ export * from "./schema/model-run-caps";
 export * from "./schema/lists-graph";
 export * from "./schema/office-evidence";
 export * from "./schema/near-duplicates";
+export * from "./schema/pdf-hidden-text-checks";
 export * from "./schema/document-understanding";
 export * from "./schema/ai-execution-records";
 export * from "./schema/pdf-signing";

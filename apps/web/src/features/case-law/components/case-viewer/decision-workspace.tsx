@@ -1639,7 +1639,7 @@ const GatedAnalysisInvitation = ({ onRequest }: { onRequest: () => void }) => {
     <div
       aria-label={t("caseLaw.notesFilter.ai")}
       // Pinned while the example notes scroll past beneath it.
-      className="bg-background/75 supports-[backdrop-filter]:bg-background/55 sticky top-4 z-20 mx-2 mt-8 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center shadow-sm backdrop-blur-xl"
+      className="bg-background sticky top-4 z-20 mx-2 mt-8 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center shadow-sm"
       data-slot="gated-analysis-invitation"
       role="region"
     >
