@@ -765,6 +765,12 @@ describe("a message sent while something holds the queue", () => {
       });
       await queueing.endTurn();
       expect(await queueing.sentByItself()).toEqual([later]);
+
+      // Queued on a free chat, it ends the hold the expired one left.
+      const free = await expiredHead();
+      const queued = await free.queueAsMember();
+      expect((await free.shown()).hold?.refusalCode ?? null).toBeNull();
+      expect(await free.sentByItself()).toEqual([queued]);
     },
   );
 
@@ -1053,7 +1059,7 @@ const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
     // takes would decide.
     arbitrary: fc.record({
       type: fc.constant("time"),
-      tenths: fc.constantFrom(7, 12, 17),
+      tenths: fc.constantFrom(7, 12, 31, 31),
     }),
   },
   {
@@ -1062,7 +1068,7 @@ const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
       type: fc.constantFrom(
         "connect",
         "leave",
-        "leave",
+        "turn-ends",
         "turn-ends",
         "turn-ends",
         "pause",
@@ -1086,6 +1092,23 @@ const queueOperation: fc.Arbitrary<QueueOperation> = fc.oneof(
       slot,
     }),
   },
+);
+
+/** Where a run starts: anywhere, or with one message or two expired or
+ *  about to, so most runs act on a queue that has some. */
+const queueStart = fc.constantFrom<QueueOperation[]>(
+  [],
+  [
+    { type: "send", on: "local" },
+    { type: "time", tenths: 31 },
+  ],
+  [
+    { type: "send", on: "local" },
+    { type: "time", tenths: 12 },
+    { type: "send", on: "local" },
+    { type: "time", tenths: 12 },
+    { type: "time", tenths: 7 },
+  ],
 );
 
 type ModelMessage = {
@@ -1342,13 +1365,14 @@ const expectShownAsModel = async (
   }
 };
 
-// timeout: generated runs of up to 24 steps, each several database round trips.
+// timeout: generated runs of up to 25 steps, each several database round trips.
 test("an expired message blocks nobody, whatever happens to its queue", async () => {
   await assertProperty(
     "chat-queue-expired-blocks-nobody",
     fc.asyncProperty(
-      fc.array(queueOperation, { minLength: 8, maxLength: 24 }),
-      async (operations) => {
+      queueStart,
+      fc.array(queueOperation, { minLength: 8, maxLength: 20 }),
+      async (start, operations) => {
         const chat = await newChat();
         const model: QueueModel = {
           computer: "away",
@@ -1358,7 +1382,7 @@ test("an expired message blocks nobody, whatever happens to its queue", async ()
           turn: "none",
         };
         const sent: SafeId<"chatMessage">[] = [];
-        for (const operation of operations) {
+        for (const operation of [...start, ...operations]) {
           // db-await-in-loop: each step is checked against the model before the next
           await applyToBoth(chat, model, operation);
           const expected = settleModel(model);
