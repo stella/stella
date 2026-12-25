@@ -9,7 +9,7 @@
  */
 
 import { Result, TaggedError } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
 import { reportExports, workspaces } from "@/api/db/schema";
@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/bullmq-requeue";
 import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import { defineTransitions, transitionBatch } from "@/api/lib/db/transitions";
 import { logger } from "@/api/lib/observability/logger";
 import {
   RECONCILE_SCAN_PAGE_SIZE,
@@ -89,47 +90,74 @@ type ReportExportRef = Pick<
   "exportId" | "workspaceId"
 >;
 
-const isExport = ({ exportId, workspaceId }: ReportExportRef) =>
-  and(
-    eq(reportExports.id, exportId),
-    eq(reportExports.workspaceId, workspaceId),
-  );
+/** An export is claimed once and then ends, either way. */
+const REPORT_EXPORT_TRANSITIONS = defineTransitions(
+  reportExports,
+  {
+    queued: ["running", "failed"],
+    running: ["completed", "failed"],
+    completed: [],
+    failed: [],
+  },
+  { terminal: ["completed", "failed"] },
+);
 
 /** `queued -> running`; false when the export is no longer queued. */
 export const claimReportExport = async (
   tx: Transaction,
   ref: ReportExportRef,
 ): Promise<boolean> => {
-  // audit: skip — status bookkeeping on the already-audited export row.
-  const claimed = await tx
-    .update(reportExports)
-    .set({ status: "running" })
-    .where(and(isExport(ref), eq(reportExports.status, "queued")))
-    .returning({ id: reportExports.id });
+  const claimed = await transitionBatch({
+    tx,
+    spec: REPORT_EXPORT_TRANSITIONS,
+    ids: [ref.exportId],
+    options: {
+      from: ["queued"],
+      to: "running",
+      guard: eq(reportExports.workspaceId, ref.workspaceId),
+    },
+    // audit: skip — status bookkeeping on the already-audited export row.
+    recordTransitionAuditEvent: () => undefined,
+  });
   return claimed.length > 0;
 };
 
-/** Fails an export whose queue gave no answer. False when a worker has taken it
- *  all the same: the export is then its worker's. */
+/** Fails an export whose queue gave no answer. False only when a worker has
+ *  taken it all the same and works on it or has finished it. */
 export const failUnqueuedReportExport = async (
   tx: Transaction,
   ref: ReportExportRef,
 ): Promise<boolean> => {
-  // audit: skip — status bookkeeping on the already-audited export row.
-  const failed = await tx
-    .update(reportExports)
-    .set({
-      status: "failed",
-      error: "Failed to enqueue the export.",
-      // The request returns this failure directly; do not send a redundant
-      // background notification for work that never queued.
-      notificationStatus: "suppressed",
-    })
-    .where(and(isExport(ref), eq(reportExports.status, "queued")))
-    .returning({ id: reportExports.id });
-  return (
-    failed.length > 0 || (await tx.$count(reportExports, isExport(ref))) === 0
+  const failed = await transitionBatch({
+    tx,
+    spec: REPORT_EXPORT_TRANSITIONS,
+    ids: [ref.exportId],
+    options: {
+      from: ["queued"],
+      to: "failed",
+      guard: eq(reportExports.workspaceId, ref.workspaceId),
+      set: {
+        error: "Failed to enqueue the export.",
+        // The request returns this failure directly; do not send a redundant
+        // background notification for work that never queued.
+        notificationStatus: "suppressed",
+      },
+    },
+    // audit: skip — status bookkeeping on the already-audited export row.
+    recordTransitionAuditEvent: () => undefined,
+  });
+  if (failed.length > 0) {
+    return true;
+  }
+  const taken = await tx.$count(
+    reportExports,
+    and(
+      eq(reportExports.id, ref.exportId),
+      eq(reportExports.workspaceId, ref.workspaceId),
+      inArray(reportExports.status, ["running", "completed"]),
+    ),
   );
+  return taken === 0;
 };
 
 /** The (timestamp, id) keyset this sweep's walk pages on. */

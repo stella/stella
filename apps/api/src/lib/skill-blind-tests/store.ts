@@ -1,5 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, isNotNull, isNull, lte, not, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  not,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -579,14 +589,28 @@ export const failBlindTest = async (
   return changed.type === "transitioned";
 };
 
-/** Fails a test whose queue gave no answer. False when a worker has taken it
- *  all the same: the test is then its worker's. */
+/** Fails a test whose queue gave no answer. False only when a worker has taken
+ *  it all the same and works on it or has got through its part. */
 export const failUnqueuedBlindTest = async (
   tx: Transaction,
   key: WorkerKey,
-): Promise<boolean> =>
-  (await failBlindTest(tx, key, "enqueue_failed", ["queued"])) ||
-  (await readBlindTestState(tx, key)) === null;
+): Promise<boolean> => {
+  if (await failBlindTest(tx, key, "enqueue_failed", ["queued"])) {
+    return true;
+  }
+  const taken = await tx.$count(
+    skillBlindTests,
+    and(
+      ownBlindTest(key),
+      inArray(skillBlindTests.status, [
+        "running",
+        "awaiting_points",
+        "completed",
+      ]),
+    ),
+  );
+  return taken === 0;
+};
 
 const requestAudit =
   (
