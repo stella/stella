@@ -23,11 +23,9 @@ export const COMPOSER_BOX_CLASS = "bg-background rounded-2xl border";
 /**
  * Background for chrome floating over a document page (the docked composer,
  * the suggestion stepper, preset chips). In light mode the rendered page
- * reads as white paper in every accent palette, while `--popover` follows
- * the palette (Flexoki `#fffcf0`, Nord `#eceff4`): solid but visibly
- * hue-tinted against the document. These surfaces are anchored to the
- * document instead: white in light; in dark the page follows the theme, so
- * the popover token stays correct.
+ * reads as white paper, so these surfaces are anchored to the document: white
+ * in light; in dark the page follows the theme, so the popover token stays
+ * correct.
  */
 export const DOC_FLOAT_SURFACE_CLASS =
   "[--doc-float-surface:var(--color-white)] dark:[--doc-float-surface:var(--popover)] bg-(--doc-float-surface)";

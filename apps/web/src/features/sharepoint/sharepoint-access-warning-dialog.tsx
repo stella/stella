@@ -191,7 +191,7 @@ const SharepointMatterReaders = ({ workspaceId }: { workspaceId: string }) => {
           </ul>
           {more > 0 && (
             <p className="text-muted-foreground">
-              {t("sharepoint.accessWarning.more", { count: more })}
+              {t("common.otherPeople", { count: more })}
             </p>
           )}
         </>

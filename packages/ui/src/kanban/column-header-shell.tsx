@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { TRUNCATED_TEXT_LINES_CLASS } from "../components/truncated-text-face";
+import { colorDotStyle } from "../lib/option-color";
 import { cn } from "../lib/utils";
 import { KANBAN_CHROME_ROW_HEIGHT } from "./layout-tokens";
 
@@ -13,7 +14,7 @@ export const KanbanColumnColorSwatch = ({ color }: { color: string }) => (
   <span
     aria-hidden="true"
     className="block size-2.5 shrink-0 rounded-full"
-    style={{ backgroundColor: color }}
+    style={colorDotStyle(color)}
   />
 );
 
