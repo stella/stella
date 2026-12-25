@@ -261,7 +261,9 @@ test("creating an expense refreshes an observed filtered list without a live eve
   };
   render(
     <QueryClientProvider client={client}>
-      <Reader />
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Reader />
+      </IntlProvider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByText(SUBMIT_LABEL));
