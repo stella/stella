@@ -14,11 +14,11 @@ export const DecisionReaderFrame = ({
   panelRef,
 }: {
   children: ReactNode;
-  panelRef?: Ref<HTMLElement> | undefined;
+  panelRef?: Ref<HTMLDivElement> | undefined;
 }) => (
-  <main className="flex min-h-0 flex-1 flex-col overflow-hidden" ref={panelRef}>
+  <div className="flex min-h-0 flex-1 flex-col overflow-hidden" ref={panelRef}>
     {children}
-  </main>
+  </div>
 );
 
 /** The row the reader, or the notice that there is no text, fills. */

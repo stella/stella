@@ -399,7 +399,7 @@ for (const view of views) {
                 const content =
                   introduction.closest(
                     '[data-slot="reader-document-column"]',
-                  ) ?? introduction.closest("main.reader-paper");
+                  ) ?? introduction.closest(".reader-paper");
                 const first = Array.from(
                   content?.querySelectorAll("h1, h2, h3, p") ?? [],
                 ).find((element) => {

@@ -43,11 +43,11 @@ async function renderServerDocument(browser: Browser, html: string) {
     const page = await isolated.newPage();
     await page.setContent(html, { waitUntil: "domcontentloaded" });
     await expect(page.locator('[id^="S:"], template[id^="B:"]')).toHaveCount(0);
-    const main = page.locator("main:not(:has(main))");
-    await expect(main).toHaveCount(1);
+    await expect(page.getByRole("main")).toHaveCount(1);
+    const pageContent = page.locator('[data-slot="workspace-shell-content"]');
     const [content] = v.parse(
       v.tuple([identityValue]),
-      await main.allInnerTexts(),
+      await pageContent.allInnerTexts(),
     );
     return content;
   } finally {

@@ -74,7 +74,7 @@ export function PublicToolsIndexShell({
   toolbar,
 }: PublicToolsIndexShellProps) {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
         <section className="pb-4">
           <div className="max-w-3xl">
@@ -139,7 +139,7 @@ export function PublicToolsIndexShell({
           {children}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

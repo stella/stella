@@ -9,11 +9,20 @@ const { cleanup, render, within } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { WorkspaceShell } = await import("@stll/ui/workspace-shell");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { DefaultNotFoundComponent } =
+const { DefaultNotFoundComponent, PageNotFound } =
   await import("@/components/route-components");
 const { Route: knowledgeRoute } = await import("@/routes/knowledge/route");
 const { Route: protectedRoute } = await import("@/routes/_protected");
+const { Route: lawRoute } = await import("@/routes/law/route");
+const { Route: toolsRoute } = await import("@/routes/tools/route");
 const { Route: toolRoute } = await import("@/routes/tools/$slug");
+const { Route: entryRoute } = await import("@/routes/knowledge/tools_.$entry");
+const { Route: skillRoute } =
+  await import("@/routes/knowledge/tools_.skills.$skillId");
+const { Route: skillChangesRoute } =
+  await import("@/routes/knowledge/tools_.skills.$skillId_.changes");
+const { Route: newSkillRoute } =
+  await import("@/routes/knowledge/tools_.skills.new");
 
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);
@@ -70,6 +79,8 @@ const open = async (
 for (const [name, { options }] of [
   ["Knowledge", knowledgeRoute],
   ["the signed-in pages", protectedRoute],
+  ["the law pages", lawRoute],
+  ["the tools pages", toolsRoute],
 ] as const) {
   test.each([
     "/layout/missing",
@@ -86,11 +97,45 @@ for (const [name, { options }] of [
   );
 }
 
-test("an unknown public tool stands in the one main landmark", async () => {
-  const view = await open(
-    "/layout/section/page",
-    toolRoute.options.notFoundComponent,
+for (const [name, { options }] of [
+  ["public tool", toolRoute],
+  ["Knowledge tool", entryRoute],
+  ["Knowledge skill", skillRoute],
+  ["skill under review", skillChangesRoute],
+  ["new skill", newSkillRoute],
+] as const) {
+  test(`an unknown ${name} stands in the one main landmark`, async () => {
+    const view = await open("/layout/section/page", options.notFoundComponent);
+    const message = await view.findByText(messages.publicTools.notFound);
+    expect(view.getByRole("main").contains(message)).toBe(true);
+  });
+}
+
+// A layout that is switched off refuses before its shell draws. Its own page
+// has no landmark, so it names the root, whose page brings one.
+test("a refused layout still has one main landmark", async () => {
+  const root = router.createRootRoute({
+    notFoundComponent: DefaultNotFoundComponent,
+  });
+  const layout = router.createRoute({
+    beforeLoad: () => {
+      router.notFound({ routeId: router.rootRouteId, throw: true });
+    },
+    getParentRoute: () => root,
+    notFoundComponent: PageNotFound,
+    path: "/layout",
+  });
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({ initialEntries: ["/layout"] }),
+    isServer: false,
+    routeTree: root.addChildren([layout]),
+  });
+  await appRouter.load();
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <router.RouterProvider router={appRouter} />
+    </IntlProvider>,
   );
-  await view.findByText(messages.publicTools.notFound);
+  await view.findByText(NOT_FOUND);
   expect(view.getAllByRole("main")).toHaveLength(1);
 });

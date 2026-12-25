@@ -309,6 +309,35 @@ describe("no-native-ui production scope", () => {
     ).toEqual([]);
   });
 
+  test("a rule with owners is off only for them, and each renders its markup", () => {
+    const owned = new Set(
+      nativeEntries().flatMap(({ module, ownerFiles }) =>
+        ownerFiles.length > 0 ? [nativeRuleId(module)] : [],
+      ),
+    );
+    expect([...owned]).not.toEqual([]);
+    const ownerScopes = scopes.flatMap(({ files, rules }) =>
+      Object.entries(rules).flatMap(([rule, value]) =>
+        owned.has(rule) && ruleIsOff(value)
+          ? files.map((file) => `${rule} ${file}`)
+          : [],
+      ),
+    );
+    const named = nativeEntries().flatMap(({ module, ownerFiles }) =>
+      ownerFiles.map((file) => `${nativeRuleId(module)} ${file}`),
+    );
+    expect(ownerScopes.toSorted()).toEqual(named.toSorted());
+    const stale = nativeEntries().flatMap(({ ownerFiles, patterns }) =>
+      ownerFiles.filter((file) => {
+        const source = readFileSync(path.join(ROOT, file), "utf-8");
+        return !patterns.elements?.some((element) =>
+          new RegExp(`<${element}[\\s>]`, "u").test(source),
+        );
+      }),
+    );
+    expect(stale).toEqual([]);
+  });
+
   test("the passive fixture suppresses every generated rule", () => {
     const fixture = readFileSync(path.join(ROOT, FIXTURE), "utf-8");
     const unsuppressed = generatedRuleIds.filter(

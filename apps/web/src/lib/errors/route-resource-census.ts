@@ -5,6 +5,8 @@ export type RouteNotFoundCensusEntry = {
   path: string;
   source: string;
   hasChildren: boolean;
+  /** Its component draws a page shell, which owns the main landmark. */
+  rendersShell: boolean;
 };
 
 export type RouteParamExemption = {
@@ -28,7 +30,43 @@ type AssertRouteNotFoundCensusOptions = {
 
 /** A layout below one of these scopes renders inside the app frame's `<main>`. */
 const FRAMED_LAYOUT = /\bappFrame:\s*APP_FRAME_SCOPE\.(?:member|knowledge)\b/u;
-const FRAMED_NOT_FOUND = "notFoundComponent: PageNotFound,";
+const FRAMED_NOT_FOUND = /\bnotFoundComponent:\s*PageNotFound\b/u;
+
+/** Thrown by a layout itself, this shows the layout's page without its shell. */
+const UNPLACED_NOT_FOUND = /\bnotFound\(\s*\)/u;
+
+const PAGE_SHELL = "WorkspaceShell";
+const EXPORTED_COMPONENT = /^export (?:const|function) ([A-Z]\w*)/gmu;
+
+const rendersOneOf = (source: string, components: ReadonlySet<string>) =>
+  [...source.matchAll(/<([A-Z]\w*)/gu)].some(([, name]) =>
+    components.has(name ?? ""),
+  );
+
+/**
+ * Which of `sources` (by file) draw the page shell, themselves or through a
+ * component another of them exports.
+ */
+export const filesRenderingShell = (
+  sources: ReadonlyMap<string, string>,
+): ReadonlySet<string> => {
+  const shells = new Set([PAGE_SHELL]);
+  const files = new Set<string>();
+  let before = -1;
+  while (files.size !== before) {
+    before = files.size;
+    for (const [file, source] of sources) {
+      if (files.has(file) || !rendersOneOf(source, shells)) {
+        continue;
+      }
+      files.add(file);
+      for (const [, name] of source.matchAll(EXPORTED_COMPONENT)) {
+        shells.add(name ?? PAGE_SHELL);
+      }
+    }
+  }
+  return files;
+};
 
 /** Enforces the route-level half of the shared not-found contract. */
 export const assertRouteNotFoundCensus = ({
@@ -69,9 +107,16 @@ export const assertRouteNotFoundCensus = ({
   }
 
   for (const route of routes) {
-    const framed = route.hasChildren && FRAMED_LAYOUT.test(route.source);
-    if (framed && !route.source.includes(FRAMED_NOT_FOUND)) {
-      panic(`${route.file} opens the app frame and must declare PageNotFound`);
+    const framed =
+      route.hasChildren &&
+      (route.rendersShell || FRAMED_LAYOUT.test(route.source));
+    if (framed && !FRAMED_NOT_FOUND.test(route.source)) {
+      panic(`${route.file} opens a page shell and must declare PageNotFound`);
+    }
+    if (route.rendersShell && UNPLACED_NOT_FOUND.test(route.source)) {
+      panic(
+        `${route.file} refuses before its shell draws and must name the root: notFound({ routeId: rootRouteId })`,
+      );
     }
     if (
       !framed &&

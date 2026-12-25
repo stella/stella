@@ -274,7 +274,7 @@ const ENTRIES = new Map(nativeEntries().map((entry) => [entry.module, entry]));
 const nativeRule = (module: string): CreateOnceRule => {
   const { use, patterns, reactNative }: NativeRuleEntry = ENTRIES.get(
     module,
-  ) ?? { module, use: "", patterns: {}, reactNative: [] };
+  ) ?? { module, use: "", patterns: {}, reactNative: [], ownerFiles: [] };
   return {
     meta: {
       type: "problem",
@@ -386,5 +386,6 @@ export default {
     "no-native-text": nativeRule("text"),
     "no-native-textarea": nativeRule("textarea"),
     "no-native-tooltip": nativeRule("tooltip"),
+    "no-native-workspace-shell": nativeRule("workspace-shell"),
   },
 } satisfies Plugin;
