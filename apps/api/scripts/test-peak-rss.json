@@ -37389,14 +37389,6 @@
         "job": "measure-2"
       }
     },
-    "src/tests/security/machine-api-key-lifecycle.test.ts": {
-      "peakMb": 339,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
     "src/tests/security/machine-api-key-member-removal.test.ts": {
       "peakMb": 697,
       "baselineMb": 223,
