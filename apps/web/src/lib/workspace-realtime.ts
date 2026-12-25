@@ -1732,6 +1732,8 @@ const getResourceTypeInvalidationActions = (
       actions.push({
         type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
         queryKey,
+        ...(resourceType === RESOURCE_TYPE.FIELD &&
+          scope === RESOURCE_QUERY_SCOPE.ENTITIES && { changed: resourceType }),
       });
     }
   }
@@ -1830,7 +1832,11 @@ export const coalesceWorkspaceQueryActions = (
           other !== action &&
           other.type === WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE &&
           other.match !== "exact" &&
-          resourceRefreshIdentity(action) === resourceRefreshIdentity(other) &&
+          (resourceRefreshIdentity(action) === resourceRefreshIdentity(other) ||
+            // A refresh for any change covers the one for a single resource.
+            (action.changed !== undefined &&
+              resourceRefreshIdentity({ ...action, changed: undefined }) ===
+                resourceRefreshIdentity(other))) &&
           partialMatchKey(action.queryKey, other.queryKey),
       ),
   );

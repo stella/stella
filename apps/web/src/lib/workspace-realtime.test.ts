@@ -7,7 +7,11 @@ import {
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
+import {
+  REALTIME_EVENT_TYPE,
+  RESOURCE_TYPE,
+  type ResourceType,
+} from "@stll/api-contract";
 
 import { fileContentByFieldQueryRoot } from "@/lib/files/file-metadata-query.logic";
 import {
@@ -19,6 +23,12 @@ import {
   createWorkspaceQueryActionBatch,
 } from "@/lib/workspace-sse";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import {
+  entitySummariesCountOptions,
+  entitySummariesOptions,
+  workspaceFilesOptions,
+  workspaceFoldersOptions,
+} from "@/lib/workspaces/queries/entities";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
 import {
@@ -175,6 +185,7 @@ describe("workspace realtime policy", () => {
       {
         type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
         queryKey: ["entities", WORKSPACE_ID],
+        changed: RESOURCE_TYPE.FIELD,
       },
       {
         type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
@@ -198,6 +209,7 @@ describe("workspace realtime policy", () => {
       {
         type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
         queryKey: ["entities", WORKSPACE_ID],
+        changed: RESOURCE_TYPE.FIELD,
       },
       {
         type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
@@ -211,6 +223,43 @@ describe("workspace realtime policy", () => {
         type: WORKSPACE_REALTIME_QUERY_ACTION.REMOVE_PREFIX,
         queryKey: ["files", "metadata", WORKSPACE_ID, "field-1"],
       },
+    ]);
+  });
+
+  test("a field change refreshes the reads that show field values, an entity change all of them", () => {
+    const staleAfter = (resourceType: ResourceType) => {
+      const client = new QueryClient();
+      const cache = client.getQueryCache();
+      const reads = {
+        files: cache.build(client, workspaceFilesOptions(WORKSPACE_ID)),
+        folders: cache.build(client, workspaceFoldersOptions(WORKSPACE_ID)),
+        names: cache.build(client, entitySummariesOptions(WORKSPACE_ID)),
+        count: cache.build(client, entitySummariesCountOptions(WORKSPACE_ID)),
+        undeclared: cache.build(client, {
+          queryKey: ["entities", WORKSPACE_ID, "undeclared"],
+        }),
+      };
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        getWorkspaceRealtimeQueryActions(
+          { type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED, resourceType },
+          { workspaceId: WORKSPACE_ID, queryClient: client },
+        ),
+      );
+      const stale = Object.entries(reads).flatMap(([name, { state }]) =>
+        state.isInvalidated ? [name] : [],
+      );
+      client.clear();
+      return stale;
+    };
+
+    expect(staleAfter(RESOURCE_TYPE.FIELD)).toEqual(["files", "undeclared"]);
+    expect(staleAfter(RESOURCE_TYPE.ENTITY)).toEqual([
+      "files",
+      "folders",
+      "names",
+      "count",
+      "undeclared",
     ]);
   });
 
