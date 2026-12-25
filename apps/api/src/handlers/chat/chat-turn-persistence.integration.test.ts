@@ -348,6 +348,45 @@ describe("durable chat turn persistence", () => {
     }
   });
 
+  test.each([
+    { placed: "ask", sent: "full_auto", runs: "ask" },
+    { placed: "full_auto", sent: "ask", runs: "ask" },
+    { placed: "auto", sent: "auto", runs: "auto" },
+    { placed: null, sent: "ask", runs: "ask" },
+    { placed: "ask", sent: undefined, runs: "ask" },
+  ] as const)(
+    "a turn placed at $placed goes on at $runs under an answer sent at $sent",
+    async ({ placed, runs, sent }) => {
+      const { acceptance, assistantMessageId, threadId } =
+        await seedAwaitingTurn();
+      await testDb
+        .update(chatTurns)
+        .set({ placedApprovals: placed })
+        .where(eq(chatTurns.id, acceptance.id));
+      const execution = unwrap(
+        await claimChatTurnForExecution({
+          acceptedTurnId: null,
+          continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
+          incomingMessageId: assistantMessageId,
+          incomingMessageRole: "assistant",
+          organizationId: ids.orgA,
+          placedApprovals: sent,
+          safeDb,
+          threadId,
+          userId: ids.userA1,
+          workspaceId: ids.wsA1,
+        }),
+      );
+      expect(execution?.id).toBe(acceptance.id);
+      expect(
+        await testDb.query.chatTurns.findFirst({
+          where: { id: { eq: acceptance.id } },
+          columns: { placedApprovals: true },
+        }),
+      ).toEqual({ placedApprovals: runs });
+    },
+  );
+
   test("terminalizes a failed continuation on its owning assistant", async () => {
     const { acceptance, assistantMessageId, threadId } =
       await seedAwaitingTurn();

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -235,6 +236,7 @@ describe("loadChatMessagePage active turn", () => {
     threadId: SafeId<"chatThread">,
     userMessageId: SafeId<"chatMessage">,
     acceptedAt: Date,
+    placedApprovals: DesktopRunnerApprovalMode | null = null,
   ) => {
     const turnId = toSafeId<"chatTurn">(Bun.randomUUIDv7());
     await testDb.insert(chatTurns).values({
@@ -244,6 +246,7 @@ describe("loadChatMessagePage active turn", () => {
       id: turnId,
       leaseExpiresAt: new Date(acceptedAt.getTime() + 60_000),
       organizationId: ids.orgA,
+      placedApprovals,
       status: "accepted",
       threadId,
       userId: ids.userA1,
@@ -277,6 +280,21 @@ describe("loadChatMessagePage active turn", () => {
     expect(older.activeTurnId).toBe(turnId);
     expect((await loadPage(idleThreadId)).activeTurnId).toBeNull();
   });
+
+  test.each(["plan", "ask", "auto", "full_auto", null] as const)(
+    "says the level that turn was placed at: %p",
+    async (placed) => {
+      const base = Date.parse("2026-05-02T00:00:00.000Z");
+      const { threadId, messages } = await seedThread([new Date(base)]);
+      const newest = expectedAscendingIds(messages).at(-1);
+      if (newest === undefined) {
+        throw new Error("seeded thread has no messages");
+      }
+      expect((await loadPage(threadId)).activeTurnApprovals).toBeNull();
+      await acceptTurn(threadId, newest, new Date(base + 1), placed);
+      expect((await loadPage(threadId)).activeTurnApprovals).toBe(placed);
+    },
+  );
 });
 
 describe("loadChatMessagePage anonymization", () => {

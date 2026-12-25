@@ -50,13 +50,15 @@ export const placeQueuedSend = async ({
 }: PlaceQueuedSendOptions): Promise<Result<QueuedSendPlace, unknown>> => {
   const placed = await queuedTurnRunTarget<unknown>({
     ...queued,
-    readAgentOnComputer: async (harness) =>
+    readAgentOnComputer: async ({ desktopId, harness }) =>
       await Result.gen(async function* () {
         const runners = yield* Result.await(readMemberRunners(owner));
         const lastChoice = yield* Result.await(
           caller.safeDb(async (tx) => await readChatLastRunOn(tx, owner)),
         );
-        return Result.ok(agentOnComputer({ harness, lastChoice, runners }));
+        return Result.ok(
+          agentOnComputer({ desktopId, harness, lastChoice, runners }),
+        );
       }),
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),

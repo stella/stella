@@ -3,15 +3,26 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
+  CHAT_LOCAL_RUN_HARNESSES,
+  chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
+  type ChatLocalRunTarget,
+  type ChatRunPlace,
   chatRunPlaceOf,
   type ChatRunTarget,
   runsInPlace,
 } from "@stll/api-contract/chat-run-target";
 import {
+  CHAT_RUN_MODE,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
+import {
   DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_REASONING_EFFORTS,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
@@ -24,29 +35,80 @@ const LEVELS = DESKTOP_RUNNER_APPROVAL_MODES;
 const rank = (level: DesktopRunnerApprovalMode) => LEVELS.indexOf(level);
 
 const levelArb = fc.constantFrom(...LEVELS);
-const targetArb: fc.Arbitrary<ChatRunTarget> = fc.oneof(
-  fc.record({ kind: fc.constant("cloud" as const), approvals: levelArb }),
-  fc.record({
-    kind: fc.constant("local" as const),
-    harness: fc.constantFrom("codex" as const, "claude-code" as const),
+
+const FOLDER_DESKTOP = "018f0000-0000-7000-8000-0000000000d1";
+const FOLDER = {
+  desktopId: FOLDER_DESKTOP,
+  linkId: "018f0000-0000-7000-8000-0000000000d2",
+  name: "Lease",
+} as const;
+const DEFAULT_MODEL = "model-default";
+
+const cloudArb = levelArb.map((level) => chatCloudRunTarget(level));
+const localArb: fc.Arbitrary<ChatLocalRunTarget> = fc
+  .record({
+    harness: fc.constantFrom(...CHAT_LOCAL_RUN_HARNESSES),
     model: fc.constantFrom("model-a", "model-b"),
     approvals: levelArb,
-    reasoningEffort: fc.constant(null),
-  }),
-);
+    reasoningEffort: fc.constantFrom(null, ...DESKTOP_RUNNER_REASONING_EFFORTS),
+    inFolder: fc.boolean(),
+  })
+  .map(({ inFolder, ...target }) => ({
+    kind: "local",
+    ...target,
+    ...(inFolder ? { folder: FOLDER } : {}),
+  }));
+const targetArb: fc.Arbitrary<ChatRunTarget> = fc.oneof(cloudArb, localArb);
 
-/** What a queued message meets: its thread, the limit, the agent's levels. */
+/** What the client queued: the web names a target, the phone shows a place. */
+type Queued = {
+  runTarget?: ChatRunTarget;
+  shownPlace?: ChatRunPlace;
+  consult?: ChatConsultRequest;
+  runMode?: ChatRunMode;
+};
+const CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: "gpt-5-codex" },
+  ],
+};
+const queuedArb: fc.Arbitrary<Queued> = fc
+  .tuple(
+    fc.oneof(
+      targetArb.map((runTarget): Queued => ({ runTarget })),
+      targetArb.map((shown): Queued => ({ shownPlace: chatRunPlaceOf(shown) })),
+      targetArb.map((runTarget): Queued => ({
+        runTarget,
+        shownPlace: chatRunPlaceOf(runTarget),
+      })),
+      fc.constant<Queued>({}),
+    ),
+    fc.constantFrom<Queued>(
+      {},
+      {},
+      { consult: CONSULT },
+      { runMode: CHAT_RUN_MODE.agent },
+    ),
+  )
+  .map(([where, what]) => ({ ...where, ...what }));
+
+/** The levels an agent offers; null while its computer does not report it. */
+type Offered = DesktopRunnerApprovalMode[] | null;
+
+/** What a queued message meets: its thread, the limit, the agents' levels. */
 type Settings = {
   thread: ChatRunTarget;
   limit: ChatLocalRunApprovalCeiling;
-  /** Null while no computer reports the agent ready. */
-  offered: DesktopRunnerApprovalMode[] | null;
+  /** On the computer the linked folder is on, and on the one used without. */
+  offered: { folder: Offered; other: Offered };
 };
 
 const limitArb = fc.constantFrom(...CHAT_LOCAL_RUN_APPROVAL_CEILINGS);
-const offeredArb = fc.option(fc.uniqueArray(levelArb, { minLength: 1 }), {
+const levelsArb = fc.option(fc.uniqueArray(levelArb, { minLength: 1 }), {
   nil: null,
 });
+const offeredArb = fc.record({ folder: levelsArb, other: levelsArb });
 const settingsArb: fc.Arbitrary<Settings> = fc.record({
   thread: targetArb,
   limit: limitArb,
@@ -64,42 +126,89 @@ const changeArb: fc.Arbitrary<(now: Settings) => Settings> = fc.oneof(
 );
 const changesArb = fc.array(changeArb, { maxLength: 4 });
 
-const place = async (
-  named: ChatRunTarget,
-  { limit, offered, thread }: Settings,
-) =>
-  (
-    await queuedTurnRunTarget({
-      readAgentOnComputer: async (harness) =>
-        await Promise.resolve(
-          Result.ok({
-            type: "found",
-            // Another model than any message names: it keeps its own.
-            agent: {
-              kind: "local",
-              harness,
-              model: "model-default",
-              reasoningEffort: null,
-            },
-            approvalModes: offered,
-          }),
-        ),
-      readApprovalCeiling: async () => await Promise.resolve(Result.ok(limit)),
-      send: { runTarget: named },
-      shownPlace: undefined,
-      thread,
-    })
-  ).unwrap();
+const offeredOn = (
+  { offered }: Settings,
+  desktopId: string | undefined,
+): Offered => (desktopId === FOLDER_DESKTOP ? offered.folder : offered.other);
 
-test("a queued message runs in the place it names, at the lowest of its level, its chat's and the limit", async () => {
+const place = async ({ shownPlace, ...send }: Queued, settings: Settings) =>
+  await queuedTurnRunTarget({
+    readAgentOnComputer: async ({ desktopId, harness }) =>
+      await Promise.resolve(
+        Result.ok({
+          type: "found",
+          // Another model than any message names: it keeps its own.
+          agent: {
+            kind: "local",
+            harness,
+            model: DEFAULT_MODEL,
+            reasoningEffort: null,
+          },
+          approvalModes: offeredOn(settings, desktopId),
+        }),
+      ),
+    readApprovalCeiling: async () =>
+      await Promise.resolve(Result.ok(settings.limit)),
+    send,
+    shownPlace,
+    thread: settings.thread,
+  });
+
+/** Where the message goes, and the levels none of which it may exceed. */
+const expectedOf = (
+  { consult, runMode, runTarget, shownPlace }: Queued,
+  { limit, thread }: Settings,
+): { target: ChatRunTarget; within: DesktopRunnerApprovalMode[] } => {
+  if (runTarget !== undefined) {
+    return {
+      target: runTarget,
+      within: [
+        runTarget.approvals,
+        thread.approvals,
+        limit,
+        ...(runsInPlace(thread, chatRunPlaceOf(runTarget))
+          ? []
+          : ["ask" as const]),
+      ],
+    };
+  }
+  if (consult !== undefined || runMode === CHAT_RUN_MODE.agent) {
+    return {
+      target: CHAT_CLOUD_RUN_TARGET,
+      within: [
+        thread.approvals,
+        limit,
+        ...(thread.kind === "cloud" ? [] : ["ask" as const]),
+      ],
+    };
+  }
+  if (shownPlace === undefined || runsInPlace(thread, shownPlace)) {
+    return { target: thread, within: [thread.approvals, limit] };
+  }
+  return {
+    target:
+      shownPlace.kind === "cloud"
+        ? CHAT_CLOUD_RUN_TARGET
+        : {
+            kind: "local",
+            harness: shownPlace.harness,
+            model: DEFAULT_MODEL,
+            approvals: "ask",
+            reasoningEffort: null,
+          },
+    within: [thread.approvals, "ask"],
+  };
+};
+
+test("a queued message runs in its place, at the highest level offered there within its own, its chat's and the limit", async () => {
   await assertProperty(
-    "queued-send-level: lowest of named, chat and limit",
+    "queued-send-level: highest offered within named, chat and limit",
     fc.asyncProperty(
-      targetArb,
+      queuedArb,
       settingsArb,
       changesArb,
       changesArb,
-      async (named, queuedAt, whileQueued, whilePlacing) => {
+      async (queued, queuedAt, whileQueued, whilePlacing) => {
         const apply = (from: Settings, changes: typeof whileQueued) => {
           let now = from;
           for (const change of changes) {
@@ -108,38 +217,41 @@ test("a queued message runs in the place it names, at the lowest of its level, i
           return now;
         };
         const placedAt = apply(queuedAt, whileQueued);
-        const lockedAt = apply(placedAt, whilePlacing);
-        const first = await place(named, placedAt);
-        // Under the thread's lock a placement that no longer holds is made
-        // again, with the settings of then.
+        const acceptedAt = apply(placedAt, whilePlacing);
+        const first = (await place(queued, placedAt)).unwrap();
+        // The send holds its placement to the limit, then to the thread under
+        // its lock. One that no longer holds is made again, with the settings
+        // of then.
         const isKept =
           first.type === "placed" &&
-          first.placement.matchesThread(lockedAt.thread);
-        const at = isKept ? placedAt : lockedAt;
-        const placed = isKept ? first : await place(named, lockedAt);
+          rank(first.placement.runTarget.approvals) <= rank(acceptedAt.limit) &&
+          first.placement.matchesThread(acceptedAt.thread);
+        const at = isKept ? placedAt : acceptedAt;
+        const placed = isKept
+          ? first
+          : (await place(queued, acceptedAt)).unwrap();
 
-        const isInPlace = runsInPlace(at.thread, chatRunPlaceOf(named));
-        const most = Math.min(
-          rank(named.approvals),
-          rank(at.thread.approvals),
-          rank(at.limit),
-          ...(isInPlace ? [] : [rank("ask")]),
+        const { target, within } = expectedOf(queued, at);
+        const most = Math.min(...within.map(rank));
+        const offered =
+          target.kind === "local"
+            ? offeredOn(at, target.folder?.desktopId)
+            : null;
+        const level = LEVELS.findLast(
+          (mode) =>
+            rank(mode) <= most && (offered === null || offered.includes(mode)),
         );
-        if (placed.type !== "placed") {
+        if (level === undefined) {
           expect(placed).toEqual({ type: "no-level" });
-          expect(at.offered?.some((level) => rank(level) <= most)).toBe(false);
           return;
         }
-        const { runTarget } = placed.placement;
-        expect(placed.placement.matchesThread(lockedAt.thread)).toBe(true);
-        expect(rank(runTarget.approvals)).toBeLessThanOrEqual(
-          Math.min(most, rank(lockedAt.thread.approvals)),
+        const { placement } =
+          placed.type === "placed" ? placed : panic("A level is offered");
+        expect(placement.runTarget).toEqual({ ...target, approvals: level });
+        expect(placement.matchesThread(acceptedAt.thread)).toBe(true);
+        expect(rank(level)).toBeLessThanOrEqual(
+          Math.min(rank(acceptedAt.thread.approvals), rank(acceptedAt.limit)),
         );
-        expect({ ...runTarget, approvals: named.approvals }).toEqual(named);
-        // Nothing lower than the rule asks for, unless the agent offers less.
-        if (named.kind === "cloud" || at.offered === null) {
-          expect(rank(runTarget.approvals)).toBe(most);
-        }
       },
     ),
   );

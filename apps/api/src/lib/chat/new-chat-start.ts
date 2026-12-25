@@ -125,6 +125,8 @@ const offeredLastChoice = (
 };
 
 type AgentOnComputerOptions = {
+  /** The only computer it may run on; any of theirs when left out. */
+  desktopId?: string | undefined;
   harness: ChatLocalRunHarness;
   lastChoice: ChatLastRunOn | null;
   /** Most recently seen first. */
@@ -138,6 +140,7 @@ type AgentOnComputerOptions = {
  * routing says what keeps the turn; without one, the answer here does.
  */
 export const agentOnComputer = ({
+  desktopId,
   harness,
   lastChoice,
   runners,
@@ -149,7 +152,11 @@ export const agentOnComputer = ({
       : null;
   const reportsWhere = (isConnected: boolean) =>
     runners
-      .filter(({ connected }) => connected === isConnected)
+      .filter(
+        (runner) =>
+          runner.connected === isConnected &&
+          (desktopId === undefined || runner.desktopId === desktopId),
+      )
       .flatMap(({ harnesses }) => harnesses)
       .filter(({ id }) => id === harness);
   const connected = reportsWhere(true);

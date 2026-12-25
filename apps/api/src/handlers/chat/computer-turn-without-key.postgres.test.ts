@@ -948,8 +948,54 @@ describe.skipIf(!runPostgresTests)(
           stopSender();
         }
         expect(await storedTargetOf(threadId)).toEqual(picked);
+        expect(
+          await rootDb
+            .select({ placed: chatTurns.placedApprovals })
+            .from(chatTurns)
+            .where(eq(chatTurns.threadId, threadId)),
+        ).toEqual([{ placed: "ask" }]);
       },
     );
+
+    test("says the level a running turn was placed at, whatever its chat stores since", async () => {
+      const member = await signInMember();
+      const raised = chatCloudRunTarget("full_auto");
+      const threadId = await seedThread(member, raised);
+      const messageId = createSafeId<"chatMessage">();
+      const turnId = createSafeId<"chatTurn">();
+      await rootDb.insert(chatMessages).values({
+        id: messageId,
+        organizationId: member.organizationId,
+        userId: member.userId,
+        threadId,
+        role: "user",
+        content: toPersistedChatMessageContentV3({
+          data: [{ type: "text", content: "When does the lease end?" }],
+        }),
+      });
+      await rootDb.insert(chatTurns).values({
+        id: turnId,
+        organizationId: member.organizationId,
+        userId: member.userId,
+        threadId,
+        userMessageId: messageId,
+        placedApprovals: "ask",
+        status: "accepted",
+        leaseExpiresAt: sql`now() + interval '1 minute'`,
+      });
+
+      const response = await server.fetch(
+        new Request(`http://localhost/chat/threads/${threadId}/messages`, {
+          headers: { cookie: member.cookie },
+        }),
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect(await response.json()).toMatchObject({
+        activeTurnApprovals: "ask",
+        activeTurnId: turnId,
+        runTarget: raised,
+      });
+    });
 
     test.each<{ runsOn: ChatRunTarget; says: "place" | "target" }>([
       { runsOn: CODEX, says: "place" },

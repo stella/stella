@@ -635,6 +635,8 @@ type CreateChatRuntimeProps = {
   /** Whether that turn takes a message mid-turn; absent where the thread's
    *  turns run on stella and take none. */
   activeTurnSteering?: ChatTurnSteering | undefined;
+  /** The level that turn runs at, as the server placed it. */
+  activeTurnApprovals?: DesktopRunnerApprovalMode | null | undefined;
   /** What the member said on this page; one over all runtimes of the page. */
   commands?: ChatCommandClient;
   /** A registry-owned runtime reads the attached surface at send time. */
@@ -941,9 +943,46 @@ const answerAgainHoldAt = (
 const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
   options?.body?.answerAgain !== undefined;
 
+/**
+ * The level of a turn no one told this page: its thread's, and Ask at most. A
+ * queued message can run below the level its thread has by then.
+ */
+const unknownTurnLevel = (thread: ChatRunTarget): DesktopRunnerApprovalMode =>
+  approvalModeWithin({
+    mode: cloudRunTargetWithinThread(thread).approvals,
+    ceiling: CHAT_LOWEST_APPROVAL_CEILING,
+  });
+
+/**
+ * The target a loaded page's answers go by. For a turn that runs, it is the
+ * level the server placed it at, else the one this tab sent it with.
+ */
+const loadedTurnTargetOf = ({
+  activeTurnApprovals,
+  activeTurnId,
+  messageId,
+  thread,
+  threadId,
+}: {
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
+  activeTurnId: SafeId<"chatTurn"> | null;
+  messageId: string | null;
+  thread: ChatRunTarget;
+  threadId: string;
+}): ChatRunTarget => {
+  if (activeTurnId === null) {
+    return thread;
+  }
+  const known =
+    activeTurnApprovals ??
+    (messageId === null ? null : browserTurnLevel(threadId, messageId));
+  return chatCloudRunTarget(known ?? unknownTurnLevel(thread));
+};
+
 export const createChatRuntime = ({
   activeTurnId,
   activeTurnSteering = CHAT_TURN_STEERING.notSteerable,
+  activeTurnApprovals = null,
   commands = getChatCommandClient(),
   context,
   initialMessages,
@@ -998,18 +1037,36 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
-  // What a turn not sent from this page ran at, which a later pick leaves.
+  // Where the thread ran as the page loaded, which a later pick leaves.
   const loadedRunTarget = threadRunTarget.read();
+  const loadedTurnTarget = loadedTurnTargetOf({
+    activeTurnId,
+    activeTurnApprovals,
+    messageId: browserTurnId(shownInitialMessages),
+    thread: loadedRunTarget,
+    threadId: key.threadId,
+  });
+  /** The turn that ran as the page loaded, until a message of the member's
+   *  own starts the next one. */
+  let loadedTurn =
+    activeTurnId === null
+      ? null
+      : {
+          messageId: browserTurnId(shownInitialMessages),
+          approvals: loadedTurnTarget.approvals,
+        };
   const browserGate: ChatBrowserGate = {
     threadId: key.threadId,
     levelFor: (toolCallId) => {
       const turn = browserTurnId(snapshot.messages, toolCallId);
-      const mode =
-        (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
-        // Not sent from this tab.
-        cloudRunTargetWithinThread(loadedRunTarget).approvals;
+      const sent = turn === null ? null : browserTurnLevel(key.threadId, turn);
+      const placed =
+        loadedTurn !== null && loadedTurn.messageId === turn
+          ? loadedTurn.approvals
+          : null;
+      const level = sent ?? placed ?? unknownTurnLevel(loadedRunTarget);
       return approvalModeWithin({
-        mode,
+        mode: approvalModeWithin({ mode: level, ceiling: placed ?? level }),
         ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
       });
     },
@@ -1020,7 +1077,7 @@ export const createChatRuntime = ({
   let turnId = activeTurnId;
   /** Where the turn the page last sent, or loaded, was sent to, which its
    *  answers go by (`answerRunTarget`). */
-  let turnRunTarget = loadedRunTarget;
+  let turnRunTarget = loadedTurnTarget;
   /** The latest request's target: the one it names, and where its turn runs. */
   let postedRun: {
     requested: ChatRunTarget | undefined;
@@ -1340,6 +1397,7 @@ export const createChatRuntime = ({
           if (failure === null) {
             // The member's own message starts a turn where it was sent to.
             turnRunTarget = postedRun.runTarget;
+            loadedTurn = null;
             const kept = threadRunTargetToStore({
               requested: postedRun.requested,
               resumed: false,

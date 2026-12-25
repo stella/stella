@@ -893,6 +893,14 @@ export const chatTurns = p.pgTable(
      * through `lib/chat/turn-order.ts`.
      */
     ordinal: p.integer("ordinal"),
+    /**
+     * The permission level the turn was placed at, or a lower one an answer
+     * resumed it at: what a page holds its steps to, whatever its thread
+     * stores since. Null on a turn stored before the column.
+     */
+    placedApprovals: p.text("placed_approvals", {
+      enum: DESKTOP_RUNNER_APPROVAL_MODES,
+    }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -952,6 +960,13 @@ export const chatTurns = p.pgTable(
     p.check(
       "chat_turns_interruption_reason_values_check",
       sql`${table.interruptionReason} IS NULL OR ${table.interruptionReason} IN (${sql.join(CHAT_TURN_INTERRUPTION_REASON_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "chat_turns_placed_approvals_check",
+      sql`${table.placedApprovals} IS NULL OR ${table.placedApprovals} IN (${sql.join(
+        DESKTOP_RUNNER_APPROVAL_MODES.map((mode) => sql`${mode}`),
+        sql`, `,
+      )})`,
     ),
     p.check("chat_turns_state_payload_check", chatTurnStatePayload(table)),
     p.check(

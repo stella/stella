@@ -19,6 +19,10 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner-stored";
 
 import { CHAT_TURNS_ORG_RUN_ID_UIDX } from "@/api/db/online-unique-indexes";
 import { resultTx } from "@/api/db/safe-db";
@@ -214,6 +218,8 @@ export type ChatTurnAcceptance = {
   userId: SafeId<"user">;
   userMessageId: SafeId<"chatMessage">;
   workspaceId: SafeId<"workspace"> | null;
+  /** The level the turn was placed at; left out, no page takes it as known. */
+  placedApprovals?: DesktopRunnerApprovalMode | undefined;
 };
 
 export type ChatTurnExecution = {
@@ -305,6 +311,7 @@ const nextChatTurnRunLeaseExpiry = () =>
 
 export const createChatTurnAcceptance = ({
   organizationId,
+  placedApprovals,
   source,
   threadId,
   userId,
@@ -312,6 +319,7 @@ export const createChatTurnAcceptance = ({
   workspaceId,
 }: Omit<ChatTurnAcceptance, "id">): ChatTurnAcceptance => ({
   id: createSafeId<"chatTurn">(),
+  placedApprovals,
   source,
   organizationId,
   threadId,
@@ -902,6 +910,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
       id: acceptance.id,
       leaseExpiresAt: nextChatTurnLeaseExpiry(),
       organizationId: acceptance.organizationId,
+      placedApprovals: acceptance.placedApprovals,
       status: "accepted",
       threadId: acceptance.threadId,
       userId: acceptance.userId,
@@ -1319,6 +1328,8 @@ export type ChatTurnExecutionClaim = {
   incomingMessageId: SafeId<"chatMessage">;
   incomingMessageRole: ChatMessageRole;
   organizationId: SafeId<"organization">;
+  /** The level the claiming send was placed at. */
+  placedApprovals?: DesktopRunnerApprovalMode | undefined;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
@@ -1378,6 +1389,7 @@ export const claimChatTurnForExecutionOnTx = async ({
   incomingMessageRole,
   organizationId,
   pings,
+  placedApprovals,
   threadId,
   tx,
   userId,
@@ -1552,6 +1564,7 @@ export const claimChatTurnForExecutionOnTx = async ({
       id: legacyTurnId,
       leaseExpiresAt,
       organizationId,
+      placedApprovals,
       status: "running",
       threadId,
       userId,
@@ -1567,10 +1580,26 @@ export const claimChatTurnForExecutionOnTx = async ({
     incomingMessageId,
     leaseExpiresAt,
     pings,
+    placedApprovals,
     source,
     tx,
   });
 };
+
+/**
+ * The level a turn goes on at under a new claim: the send that claims it only
+ * ever lowers the level it was placed at.
+ */
+const claimedApprovals = (sent: DesktopRunnerApprovalMode | undefined) =>
+  sent === undefined
+    ? chatTurns.placedApprovals
+    : sql<DesktopRunnerApprovalMode>`CASE WHEN ${chatTurns.placedApprovals} IN (${sql.join(
+        DESKTOP_RUNNER_APPROVAL_MODES.slice(
+          0,
+          DESKTOP_RUNNER_APPROVAL_MODES.indexOf(sent) + 1,
+        ).map((mode) => sql`${mode}`),
+        sql`, `,
+      )}) THEN ${chatTurns.placedApprovals} ELSE ${sent} END`;
 
 /**
  * Give `source` to a new execution: one compare-and-set on its status and
@@ -1582,6 +1611,7 @@ const takeChatTurnOnTx = async ({
   incomingMessageId,
   leaseExpiresAt,
   pings,
+  placedApprovals,
   source,
   tx,
 }: {
@@ -1589,6 +1619,7 @@ const takeChatTurnOnTx = async ({
   incomingMessageId: SafeId<"chatMessage">;
   leaseExpiresAt: SQL<Date>;
   pings: ChatRunPings;
+  placedApprovals?: DesktopRunnerApprovalMode | undefined;
   source: ClaimSource;
   tx: Transaction;
 }): Promise<ChatTurnExecution | null> => {
@@ -1606,6 +1637,7 @@ const takeChatTurnOnTx = async ({
       interactionToolCallId: null,
       interactionType: null,
       leaseExpiresAt,
+      placedApprovals: claimedApprovals(placedApprovals),
       status: "running",
     })
     .where(

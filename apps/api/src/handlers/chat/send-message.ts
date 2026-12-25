@@ -1841,11 +1841,13 @@ const acceptIncomingTurn = async ({
       latestMessagePlan.persistencePlan.type !== "none"
         ? parsedMessage.message.id
         : answerAgain?.userMessageId;
+    const placedApprovals = body.runTarget?.approvals;
     const turnAcceptance =
       newTurnUserMessageId === undefined
         ? undefined
         : createChatTurnAcceptance({
             organizationId,
+            placedApprovals,
             source,
             threadId: body.threadId,
             userId,
@@ -1932,6 +1934,7 @@ const acceptIncomingTurn = async ({
           incomingMessageId: parsedMessage.message.id,
           incomingMessageRole: parsedMessage.message.role,
           organizationId,
+          placedApprovals,
           threadId: body.threadId,
           userId,
           workspaceId,
@@ -1959,6 +1962,7 @@ const acceptIncomingTurn = async ({
               incomingMessageId: parsedMessage.message.id,
               incomingMessageRole: parsedMessage.message.role,
               organizationId,
+              placedApprovals,
               threadId: body.threadId,
               userId,
               workspaceId,

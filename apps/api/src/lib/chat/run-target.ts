@@ -142,6 +142,11 @@ class TurnPlacement {
     return this.#target;
   }
 
+  /** The same placement at another level. */
+  at(approvals: DesktopRunnerApprovalMode): TurnPlacement {
+    return new TurnPlacement({ ...this.#target, approvals }, this.#basis);
+  }
+
   /**
    * Whether a turn prepared for this placement still matches a thread now
    * running at `thread`. A turn that named its own target is unaffected; one
@@ -276,11 +281,47 @@ const levelOffered = (
         (mode) => offered.includes(mode) && isApprovalModeWithin(mode, most),
       );
 
+/** An agent, and the computer it must run on once a linked folder sets one. */
+export type AgentSought = {
+  harness: ChatLocalRunHarness;
+  desktopId?: string | undefined;
+};
+
+type ReadAgentOnComputer<E> = (
+  sought: AgentSought,
+) => Promise<Result<AgentOnComputer, E>>;
+
+/**
+ * A placement at the highest level its agent offers within its own. An agent
+ * no computer reports ready keeps the level: routing says what keeps it.
+ */
+const atOfferedLevel = async <E>(
+  placement: TurnPlacement,
+  readAgentOnComputer: ReadAgentOnComputer<E>,
+): Promise<Result<QueuedTurnPlace, E>> => {
+  const { runTarget } = placement;
+  if (runTarget.kind === "cloud") {
+    return Result.ok({ type: "placed", placement });
+  }
+  const { approvals: most, folder, harness } = runTarget;
+  const read = await readAgentOnComputer({
+    harness,
+    desktopId: folder?.desktopId,
+  });
+  return read.map((found) => {
+    const approvals = levelOffered(
+      found.type === "found" ? found.approvalModes : null,
+      most,
+    );
+    return approvals === undefined
+      ? { type: "no-level" }
+      : { type: "placed", placement: placement.at(approvals) };
+  });
+};
+
 type NamedQueuedTurnOptions<E> = {
   named: ChatRunTarget;
-  readAgentOnComputer: (
-    harness: ChatLocalRunHarness,
-  ) => Promise<Result<AgentOnComputer, E>>;
+  readAgentOnComputer: ReadAgentOnComputer<E>;
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
   thread: ChatRunTarget;
 };
@@ -308,26 +349,9 @@ const namedQueuedTurnRunTarget = async <E>({
           mode: withinThread,
           ceiling: yield* Result.await(readApprovalCeiling()),
         });
-    // The level it names was offered when it was picked.
-    if (named.kind === "cloud" || most === named.approvals) {
-      return Result.ok<QueuedTurnPlace>({
-        type: "placed",
-        placement: new TurnPlacement({ ...named, approvals: most }, basis),
-      });
-    }
-    const found = yield* Result.await(readAgentOnComputer(named.harness));
-    // It names its model, so routing says what keeps an agent not found.
-    const approvals = levelOffered(
-      found.type === "found" ? found.approvalModes : null,
-      most,
-    );
-    return Result.ok<QueuedTurnPlace>(
-      approvals === undefined
-        ? { type: "no-level" }
-        : {
-            type: "placed",
-            placement: new TurnPlacement({ ...named, approvals }, basis),
-          },
+    return await atOfferedLevel(
+      new TurnPlacement({ ...named, approvals: most }, basis),
+      readAgentOnComputer,
     );
   });
 
@@ -337,8 +361,9 @@ const namedQueuedTurnRunTarget = async <E>({
  * lowest of the level it names, its thread's and the organization's. One shown
  * the place its thread still runs in is placed as a send now
  * (`turnRunTarget`). A thread that moved since leaves the message where it was
- * shown or named, at a level the agent there runs at: Ask at most, and never
- * above the thread's. Otherwise it says why that place takes no turn.
+ * shown or named: at Ask at most, and never above the thread's level. Each
+ * runs at the highest level within these that its agent offers. Otherwise it
+ * says why that place takes no turn.
  */
 export const queuedTurnRunTarget = async <E>({
   readAgentOnComputer,
@@ -347,9 +372,7 @@ export const queuedTurnRunTarget = async <E>({
   shownPlace,
   thread,
 }: {
-  readAgentOnComputer: (
-    harness: ChatLocalRunHarness,
-  ) => Promise<Result<AgentOnComputer, E>>;
+  readAgentOnComputer: ReadAgentOnComputer<E>;
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
   send: SendPlacement;
   /** Where the client showed that the message goes, if it said so. */
@@ -370,9 +393,10 @@ export const queuedTurnRunTarget = async <E>({
     threadPlacementBasis(send) !== "thread" ||
     runsInPlace(thread, shownPlace)
   ) {
-    return (await turnRunTarget({ readApprovalCeiling, send, thread })).map(
-      (placement) => ({ type: "placed", placement }),
-    );
+    const placed = await turnRunTarget({ readApprovalCeiling, send, thread });
+    return placed.isErr()
+      ? Result.err(placed.error)
+      : await atOfferedLevel(placed.value, readAgentOnComputer);
   }
   const most = offPlaceLevel(thread);
   if (shownPlace.kind === "cloud") {
@@ -384,7 +408,8 @@ export const queuedTurnRunTarget = async <E>({
       ),
     });
   }
-  return (await readAgentOnComputer(shownPlace.harness)).map((found) => {
+  const sought = { harness: shownPlace.harness };
+  return (await readAgentOnComputer(sought)).map((found) => {
     if (found.type !== "found") {
       return found;
     }
