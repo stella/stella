@@ -63,7 +63,8 @@ import {
   filterDeadlines,
 } from "@/api/lib/scouts/document-deadlines.logic";
 import type { NewSignal } from "@/api/lib/signals/emit";
-import { runScout } from "@/api/lib/signals/scout";
+import { runScout, SCOUT_REFUSAL } from "@/api/lib/signals/scout";
+import type { ScoutRefusal } from "@/api/lib/signals/scout";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 
@@ -75,11 +76,9 @@ const DEADLINE_SCOUT_PERMISSIONS = {
   workspace: ["read"],
 } as const satisfies PermissionInput;
 const DEADLINE_SCOUT_ERROR_CODE = {
-  CLAIM_LOST: "claim_lost",
+  ...SCOUT_REFUSAL,
   NO_ACTOR: "no_actor",
-  NOT_PERMITTED: "not_permitted",
   OBSERVATION_FAILED: "observation_failed",
-  SOURCE_SUPERSEDED: "source_superseded",
 } as const;
 
 class DocumentDeadlineScoutError extends TaggedError(
@@ -199,8 +198,7 @@ const requireDeadlineScoutAuthority = async (
   });
 };
 
-type StoreVerdict =
-  "accepted" | "claim_lost" | "not_permitted" | "source_superseded";
+type StoreVerdict = "accepted" | ScoutRefusal;
 
 type ClaimedStoreOptions = {
   actor: DeadlineScoutActor;
@@ -778,7 +776,10 @@ export const runDocumentDeadlineScout = async ({
               };
             });
           },
-          validate: async () => await Promise.resolve(verdict() === "accepted"),
+          refusal: async () => {
+            const stored = await Promise.resolve(verdict());
+            return stored === "accepted" ? null : stored;
+          },
         }),
       );
     }),

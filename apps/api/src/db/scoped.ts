@@ -25,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   holdOrganizationReference,
   organizationReferenceTransaction,
+  recordApplicationRole,
   withAggregateSavepoint,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -208,6 +209,7 @@ export const setScopedTransactionSettings = async ({
     }
   }
 
+  recordApplicationRole(tx);
   await tx.execute(
     sql`SELECT
       set_config('role', '${sql.raw(stella.name)}', true),
@@ -669,6 +671,7 @@ export const createTenantlessDb =
   ) =>
   async <T>(fn: (tx: TTransaction) => Promise<T>): Promise<T> =>
     await withAggregateTransaction(database, async (tx: TTransaction) => {
+      recordApplicationRole(tx);
       await tx.execute(
         // A pooled connection may carry session defaults. Shadow them for
         // this transaction without opening an explicit workspace scope.

@@ -156,6 +156,7 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
+import type { AggregateLockHolder } from "./aggregate-lock-definition";
 import type { AggregateIdentities } from "./aggregate-lock-entries/identities.gen";
 import aggregateLocks from "./aggregate-lock-entries/registry.gen";
 
@@ -829,6 +830,8 @@ type HeldLock = {
   key: string;
   orderKey: string;
   mode: RowLockMode | `advisory ${AdvisoryLockMode}`;
+  /** Who can take the row; advisory keys are open to every role. */
+  holder?: AggregateLockHolder;
 };
 type OrderingReservation = Pick<HeldLock, "rank" | "key" | "orderKey">;
 /** Stands for matter keys a query chose, whose matters the caller never names. */
@@ -841,6 +844,8 @@ type LockHistory = {
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
   /** Chats whose row a statement of their own locked. */
   chatRows: Set<SafeId<"chatThread">>;
+  /** Set where the level took the application role; the parent's otherwise. */
+  role: "application" | undefined;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -860,11 +865,30 @@ const lockHistory = (tx: object): LockHistory => {
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    role: undefined,
     parent: undefined,
     children: new Set(),
   };
   histories.set(tx, history);
   return history;
+};
+
+/** Record that `tx` runs on the application role until its level ends. */
+export const recordApplicationRole = (tx: object): void => {
+  lockHistory(tx).role = "application";
+};
+
+const runsOnApplicationRole = (history: LockHistory): boolean => {
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level.role === "application") {
+      return true;
+    }
+  }
+  return false;
 };
 const assertIdleHistory = (history: LockHistory): void => {
   switch (history.status) {
@@ -952,6 +976,11 @@ const assertLockOrder = (
   lock: HeldLock,
   wait: "block" | "nowait",
 ): void => {
+  // PostgreSQL refuses the lock, or its policies leave the row out, which
+  // reads as "no such row".
+  if (lock.holder === "owner" && runsOnApplicationRole(history)) {
+    panic("Take a row only the owner can lock in an owner transaction");
+  }
   if (wait === "nowait") {
     return;
   }
@@ -1370,6 +1399,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    role: undefined,
     parent,
     children: new Set(),
   };
@@ -1832,6 +1862,7 @@ const physicalRowLock = ({
     key,
     orderKey: JSON.stringify([aggregate, table, ...values]),
     mode,
+    holder: AGGREGATE_LOCKS[aggregate].holder,
   };
 };
 const rowLock = (options: RowIdentityOptions, mode: RowLockMode): HeldLock => {

@@ -23,6 +23,7 @@ import type { AccountAuditEventType } from "@/api/lib/audit-log.constants";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockActiveAccountRow } from "@/api/lib/db/account-row";
 import {
+  recordApplicationRole,
   withAggregateRowQuery,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -127,6 +128,7 @@ const resolveDatabase = async (db: AccountExportDb | undefined) => {
 };
 
 const scopeAccount = async (tx: Transaction, userId: SafeId<"user">) => {
+  recordApplicationRole(tx);
   await tx.execute(sql`SET LOCAL ROLE stella`);
   await tx.execute(sql`SELECT set_config('app.user_id', ${userId}, true)`);
 };
