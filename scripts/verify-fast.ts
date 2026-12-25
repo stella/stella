@@ -87,6 +87,7 @@ const isWorkflowEvidenceInput = (file: string): boolean =>
   file.startsWith("apps/api/src/lib/") ||
   file.startsWith("apps/api/src/tests/workflows/") ||
   file.startsWith("apps/api/src/tests/phone-deliveries/") ||
+  file.startsWith("apps/api/src/tests/delayed-jobs/") ||
   file === ".github/workflows/core-journeys.yml" ||
   file === "apps/api/src/tests/helpers/write-workflow.ts" ||
   file.startsWith("scripts/workflow-evidence") ||

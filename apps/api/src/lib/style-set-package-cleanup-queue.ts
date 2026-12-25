@@ -47,6 +47,10 @@ const DEFAULT_JOB_ATTEMPTS = 3;
  */
 export const STYLE_SET_PACKAGE_ABANDON_DELAY_MS = 15 * 60 * 1000;
 
+/** How long a replaced package stays: a download link to it may still be open. */
+export const STYLE_SET_PACKAGE_CLEANUP_DELAY_MS =
+  STYLE_SET_DOWNLOAD_TTL_SECONDS * 1000;
+
 type StyleSetPackageCleanupJobData = {
   s3Key: string;
   styleSetId: string;
@@ -72,7 +76,7 @@ const getQueue = createLazyBullMqQueue<StyleSetPackageCleanupJobData>({
 export const enqueueStyleSetPackageCleanup = async ({
   s3Key,
   styleSetId,
-  delayMs = STYLE_SET_DOWNLOAD_TTL_SECONDS * 1000,
+  delayMs = STYLE_SET_PACKAGE_CLEANUP_DELAY_MS,
 }: EnqueueStyleSetPackageCleanupOptions): Promise<void> => {
   // The request path only needs the claim to exist; which of the two ways it
   // came to exist changes nothing it does next.
@@ -269,7 +273,7 @@ export const reconcilePendingStyleSetPackageCleanups = async ({
               // live until this deadline; deleting sooner would break it.
               delayMs:
                 updatedAt.getTime() +
-                STYLE_SET_DOWNLOAD_TTL_SECONDS * 1000 -
+                STYLE_SET_PACKAGE_CLEANUP_DELAY_MS -
                 Temporal.Now.instant().epochMilliseconds,
               s3Key: cleanupS3Key,
               styleSetId: id,

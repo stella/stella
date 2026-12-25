@@ -14,7 +14,6 @@
   "queue:notification-emails": "access",
   "queue:recording-transcriptions": "chat",
   "queue:skill-blind-tests": "chat",
-  "queue:style-set-package-cleanup": "documents",
   "queue:workflow": "matters",
   "queue:workflow-flex": "matters",
   "screen:/agent-claim": "access",

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 
 import {
+  exportedNumber,
   isGuardedBy,
   journeysBuiltWith,
   mayReach,
+  registeredDelayedJob,
   registeredPhoneDelivery,
   serverOnlyResources,
   uncalledWrites,
@@ -96,6 +98,63 @@ test.each([
   const changed = delivery.replaceAll(from, () => to);
   expect(changed).not.toBe(delivery);
   expect(registered(changed)).toBe(false);
+});
+
+const cleanupQueue = "style-set-package-cleanup";
+const cleanupWorker = "@/api/lib/style-set-package-cleanup-queue";
+const delayedJob = `
+  import { initCleanupWorker, CLEANUP_DELAY_MS } from "${cleanupWorker}";
+  import { testDelayedJob } from "@/api/tests/helpers/delayed-job";
+  const POLL_MS = 50;
+  testDelayedJob("${cleanupQueue}", "the file goes later", initCleanupWorker,
+    async (workerAt, databaseUrl) => {
+      await run(databaseUrl, async () => {
+        await workerAt("before", stays);
+        await workerAt("after", goes);
+      });
+    }, CLEANUP_DELAY_MS, "STELLA_RUN_POSTGRES_TESTS");
+`;
+const modules = (seconds: string) => (file: string) =>
+  file.endsWith("cleanup-queue.ts")
+    ? `import { LINK_SECONDS } from "@/api/lib/links";
+       export const CLEANUP_DELAY_MS = LINK_SECONDS * 1000;`
+    : `export const LINK_SECONDS = ${seconds};`;
+const delayed = (source: string, seconds = "15 * 60") =>
+  registeredDelayedJob({
+    file: "delayed.test.ts",
+    source,
+    queue: cleanupQueue,
+    worker: cleanupWorker,
+    load: modules(seconds),
+  });
+
+test("a late job is covered by a look before and after a wait no journey can take", () => {
+  expect(delayed(delayedJob)).toBe(true);
+  expect(delayed(delayedJob, "60")).toBe(false);
+  expect(delayed(delayedJob, "readSeconds()")).toBe(false);
+});
+
+test.each([
+  ["no look before the wait ends", '"before"', '"after"'],
+  ["no look after it", '"after"', '"before"'],
+  ["another queue", `"${cleanupQueue}"`, '"document-naming"'],
+  ["another worker", cleanupWorker, "@/api/lib/other-queue"],
+  ["a wait of its own", 'CLEANUP_DELAY_MS, "STELLA', '900_000, "STELLA'],
+])("a late job with %s closes no queue", (_, from, to) => {
+  const changed = delayedJob.replaceAll(from, () => to);
+  expect(changed).not.toBe(delayedJob);
+  expect(delayed(changed)).toBe(false);
+});
+
+test("a number is read through products and imports, and nothing else", () => {
+  const numberOf = (seconds: string) =>
+    exportedNumber({
+      module: cleanupWorker,
+      name: "CLEANUP_DELAY_MS",
+      load: modules(seconds),
+    });
+  expect(numberOf("15 * 60")).toBe(900_000);
+  expect(numberOf("read()")).toBeUndefined();
 });
 
 const SWITCH = "VITE_NEW_PAGES";
