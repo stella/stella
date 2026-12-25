@@ -7,7 +7,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 
 import {
-  countRepeatedCalls,
+  countRequests,
   draftSkillLawProposal,
   type GenerateLawRevision,
 } from "./law-proposal-draft";
@@ -86,7 +86,6 @@ describe("proposals prompted by a change in the law", () => {
         .with(5, revised)
         .join("\r\n"),
       summary,
-      execution: null,
     });
   });
 
@@ -159,33 +158,56 @@ describe("proposals prompted by a change in the law", () => {
     expect(overflow).toMatchObject({ error: { reason: "invalid_output" } });
   });
 
-  test("a draft that may not start a call never reaches generation", async () => {
-    let calls = 0;
+  test("a draft that may not start a call sends nothing and keeps its try", async () => {
+    let sent = 0;
     const held = await draftSkillLawProposal(
       { ...input, startCall: async () => await Promise.resolve(false) },
-      async () => {
-        calls += 1;
-        return await Promise.resolve({ replacements: [revised], summary });
+      async ({ beforeEachDispatch }) => {
+        await runDispatchCheck(beforeEachDispatch);
+        sent += 1;
+        return { replacements: [revised], summary };
       },
     );
     expect(held).toMatchObject({ error: { reason: "held" } });
-    expect(calls).toBe(0);
+    expect(sent).toBe(0);
   });
 
-  test("a model request after the first counts as a call and stops at the limit", async () => {
+  test("a repair the switch, the key or the day no longer allows is not sent", async () => {
+    let left = 1;
+    let sent = 0;
+    const stopped = await draftSkillLawProposal(
+      {
+        ...input,
+        startCall: async () => {
+          left -= 1;
+          return await Promise.resolve(left >= 0);
+        },
+      },
+      async ({ beforeEachDispatch }) => {
+        for (;;) {
+          // db-await-in-loop: a request and its repairs leave one by one
+          await runDispatchCheck(beforeEachDispatch);
+          sent += 1;
+        }
+      },
+    );
+    // One request left, so the try is spent.
+    expect(stopped).toMatchObject({ error: { reason: "generation_failed" } });
+    expect(sent).toBe(1);
+  });
+
+  test("every model request counts, the first one included", async () => {
     let left = 2;
-    const check = countRepeatedCalls(async () => {
+    const { check, sent } = countRequests(async () => {
       left -= 1;
       return await Promise.resolve(left >= 0);
     });
     await runDispatchCheck(check);
-    expect(left).toBe(2);
     await runDispatchCheck(check);
-    await runDispatchCheck(check);
-    expect(left).toBe(0);
     expect(await rejectionOf(runDispatchCheck(check))).toMatchObject({
       message: "The caller refused a model request before it was sent",
     });
+    expect(sent()).toBe(2);
   });
 
   test("unchanged, failed and cancelled runs produce separate outcomes", async () => {

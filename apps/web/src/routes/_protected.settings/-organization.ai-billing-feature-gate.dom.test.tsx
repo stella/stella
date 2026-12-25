@@ -89,7 +89,11 @@ afterEach(async () => {
           instanceProvisioned: false,
           decisionInstanceProvisioned: false,
           verificationDecisionModel: { enabled: false, available: false },
-          lawSuggestions: { enabled: false, available: false },
+          lawSuggestions: {
+            enabled: false,
+            available: false,
+            usedUpToday: null,
+          },
         } satisfies OrganizationAIConfig),
       );
     }

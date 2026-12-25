@@ -948,7 +948,8 @@
       "lawSuggestions": {
         "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Używany jest do tego własny klucz AI Twojej organizacji.",
         "title": "Sugestie przy zmianie prawa",
-        "unavailable": "Najpierw dodaj własny klucz AI swojej organizacji."
+        "unavailable": "Najpierw dodaj własny klucz AI swojej organizacji.",
+        "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
       },
       "localRuns": {
         "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",

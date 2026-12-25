@@ -45,6 +45,7 @@ test(
     expect(aiConfig.lawSuggestions).toEqual({
       enabled: false,
       available: false,
+      usedUpToday: null,
     });
 
     await page.goto("/settings/organization/anonymization", {

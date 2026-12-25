@@ -19,6 +19,8 @@ type AvailableSettingControlProps = {
   setting: { enabled: boolean; available: boolean };
   canEdit: boolean;
   pending: boolean;
+  /** A line of the setting's own, shown while it has what it needs. */
+  notice?: string | undefined;
   onChange: (enabled: boolean) => void;
 };
 
@@ -28,11 +30,13 @@ export const AvailableSettingControl = ({
   setting,
   canEdit,
   pending,
+  notice,
   onChange,
 }: AvailableSettingControlProps) => {
   const t = useTranslations();
   const switchId = useId();
   const view = availableSettingSwitch({ setting, canEdit, pending });
+  const line = view.unavailable ? t(copy.unavailable) : notice;
   const disabledReasonKeys = {
     permission: "settings.organization.desktopAIActions.adminOnly",
     saving: "common.saving",
@@ -60,11 +64,9 @@ export const AvailableSettingControl = ({
         </Label>
       }
       notice={
-        view.unavailable ? (
-          <p className="text-muted-foreground text-2xs text-pretty">
-            {t(copy.unavailable)}
-          </p>
-        ) : undefined
+        line === undefined ? undefined : (
+          <p className="text-muted-foreground text-2xs text-pretty">{line}</p>
+        )
       }
     />
   );

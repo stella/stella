@@ -64,12 +64,39 @@ export const LawSuggestionsCard = ({ setting }: LawSuggestionsCardProps) => {
     },
   });
   return (
-    <AvailableSettingControl
-      copy={LAW_SUGGESTIONS_COPY}
+    <LawSuggestionsControl
       setting={setting}
       canEdit={canEdit}
       pending={mutation.isPending}
       onChange={(enabled) => mutation.mutate(enabled)}
+    />
+  );
+};
+
+type LawSuggestionsControlProps = LawSuggestionsCardProps & {
+  canEdit: boolean;
+  pending: boolean;
+  onChange: (enabled: boolean) => void;
+};
+
+/** The switch, and that the day's suggestions are used up while it is on. */
+export const LawSuggestionsControl = ({
+  setting,
+  ...control
+}: LawSuggestionsControlProps) => {
+  const t = useTranslations();
+  return (
+    <AvailableSettingControl
+      {...control}
+      copy={LAW_SUGGESTIONS_COPY}
+      setting={setting}
+      notice={
+        setting.enabled && setting.usedUpToday !== null
+          ? t("settings.organization.lawSuggestions.usedUpToday", {
+              limit: setting.usedUpToday,
+            })
+          : undefined
+      }
     />
   );
 };

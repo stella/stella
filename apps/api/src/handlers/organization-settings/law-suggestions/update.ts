@@ -16,7 +16,7 @@ const config = {
     "Turn on or off suggested new wording for skills when a provision they " +
     "cite changes. Suggestions cover changes recorded from the moment it is " +
     "turned on, run on the organization's own AI key and wait for approval. " +
-    "Turning it on without that key is refused with own_key_required; " +
+    "Turning it on without that key is refused with ai_own_key_required; " +
     "turning it off never is, and leaves accepted suggestions to be " +
     "published on their day. A save that raced another administrator's is " +
     "refused with version_conflict. Changes are audited.",

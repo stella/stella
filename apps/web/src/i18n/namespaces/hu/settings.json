@@ -948,7 +948,8 @@
       "lawSuggestions": {
         "description": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol, naponta legfeljebb öt alkalommal. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot. Ehhez a szervezet saját AI-kulcsát használja.",
         "title": "Javaslatok jogszabályváltozáskor",
-        "unavailable": "Először adja hozzá a szervezet saját AI-kulcsát."
+        "unavailable": "Először adja hozzá a szervezet saját AI-kulcsát.",
+        "usedUpToday": "A mai {limit} javaslat elfogyott. A következők holnap érkeznek."
       },
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",

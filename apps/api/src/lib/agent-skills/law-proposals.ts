@@ -30,7 +30,6 @@ import {
 import { memberSkillEditAccess } from "@/api/lib/agent-skills/member-edit-access";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
-import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -470,13 +469,6 @@ const draft = async (
         citationId: citation.id,
         proposalId: proposal.id,
         runAt: at,
-      });
-    }
-    if (result.value.execution !== null) {
-      await recordAIExecution(tx, {
-        organizationId,
-        subject: { type: "skill_proposal", id: proposal.id, workspaceId: null },
-        record: result.value.execution,
       });
     }
     await recordAuditEvent(tx, {

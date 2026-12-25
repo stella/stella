@@ -12,6 +12,7 @@ const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { AvailableSettingControl } = await import("./available-setting-card");
+const { LawSuggestionsControl } = await import("./law-suggestions-card");
 const { LAW_SUGGESTIONS_COPY, VERIFICATION_DECISION_MODEL_COPY } =
   await import("./available-setting-card.pending");
 
@@ -112,4 +113,31 @@ describe.each([
       expect(isDisabled(control)).toBe(true);
     },
   );
+});
+
+test.each([
+  { name: "on and used up", enabled: true, usedUpToday: 5, shown: true },
+  {
+    name: "on with calls left",
+    enabled: true,
+    usedUpToday: null,
+    shown: false,
+  },
+  { name: "off", enabled: false, usedUpToday: 5, shown: false },
+])("law suggestions $name", ({ enabled, usedUpToday, shown }) => {
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <LawSuggestionsControl
+        setting={{ enabled, available: true, usedUpToday }}
+        canEdit
+        pending={false}
+        onChange={() => {}}
+      />
+    </IntlProvider>,
+  );
+  expect(
+    screen.queryAllByText(
+      "Today's 5 suggestions have been used. The next ones will follow tomorrow.",
+    ),
+  ).toHaveLength(shown ? 1 : 0);
 });

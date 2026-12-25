@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { lawSuggestionsUsedToday } from "@/api/lib/agent-skills/law-suggestions";
 import type { DataRegion, OrgAIConfig } from "@/api/lib/ai-config";
 import { decryptAIConfig } from "@/api/lib/ai-config-crypto";
 import {
@@ -45,9 +46,13 @@ type AIConfigResult = {
   /**
    * Whether skills get suggested wording when a cited provision changes
    * (`enabled`), and whether they can: only with the organization's own AI
-   * key (`available`).
+   * key (`available`). `usedUpToday` is the day's limit once it is reached.
    */
-  lawSuggestions: { enabled: boolean; available: boolean };
+  lawSuggestions: {
+    enabled: boolean;
+    available: boolean;
+    usedUpToday: number | null;
+  };
 } & ReturnType<typeof resolveAIConfigDefaults> &
   (
     | { configured: false }
@@ -82,9 +87,9 @@ const config = {
 const readAIConfig = createSafeRootHandler(
   config,
   async function* ({ safeDb, session }) {
-    const row = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.organizationSettings.findFirst({
+    const { row, usedUpToday } = yield* Result.await(
+      safeDb(async (tx) => {
+        const stored = await tx.query.organizationSettings.findFirst({
           where: {
             organizationId: {
               eq: session.activeOrganizationId,
@@ -96,8 +101,17 @@ const readAIConfig = createSafeRootHandler(
             verificationDecisionModelEnabled: true,
             lawSuggestionsEnabledAt: true,
           },
-        }),
-      ),
+        });
+        return {
+          row: stored,
+          usedUpToday: stored?.lawSuggestionsEnabledAt
+            ? await lawSuggestionsUsedToday(tx, {
+                organizationId: session.activeOrganizationId,
+                now: new Date(),
+              })
+            : null,
+        };
+      }),
     );
 
     const ciphertext = row?.aiConfigEncrypted;
@@ -117,7 +131,11 @@ const readAIConfig = createSafeRootHandler(
         enabled: verificationEnabled,
         available: hasCustomerDecisionModel(null),
       },
-      lawSuggestions: { enabled: lawSuggestionsEnabled, available: false },
+      lawSuggestions: {
+        enabled: lawSuggestionsEnabled,
+        available: false,
+        usedUpToday,
+      },
     };
 
     if (ciphertext || iv) {
@@ -153,7 +171,11 @@ const readAIConfig = createSafeRootHandler(
           enabled: verificationEnabled,
           available: hasCustomerDecisionModel(aiConfig),
         },
-        lawSuggestions: { enabled: lawSuggestionsEnabled, available: true },
+        lawSuggestions: {
+          enabled: lawSuggestionsEnabled,
+          available: true,
+          usedUpToday,
+        },
       };
     }
 

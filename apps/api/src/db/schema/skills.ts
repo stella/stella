@@ -3,6 +3,8 @@ import * as p from "drizzle-orm/pg-core";
 import {
   agentSkillCitationPolicies,
   denyStellaAccessPolicies,
+  organizationCheck,
+  stella,
 } from "@/api/db/rls";
 
 import {
@@ -614,6 +616,12 @@ export const agentSkillLawCallDays = p.pgTable(
       to: "public",
       using: skillLawCallDayOwner,
       withCheck: skillLawCallDayOwner,
+    }),
+    // The settings say when the day is used up; only the worker counts.
+    p.pgPolicy("agent_skill_law_call_days_select", {
+      for: "select",
+      to: stella,
+      using: organizationCheck,
     }),
   ],
 );

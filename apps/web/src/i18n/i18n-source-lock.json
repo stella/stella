@@ -6918,6 +6918,7 @@
   "settings.organization.lawSuggestions.description": "When a provision cited in a skill changes, stella suggests new wording, at most 5 times a day. Nothing changes until someone approves it. This uses your organization's own AI key.",
   "settings.organization.lawSuggestions.title": "Suggestions when the law changes",
   "settings.organization.lawSuggestions.unavailable": "Add your organization's own AI key first.",
+  "settings.organization.lawSuggestions.usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow.",
   "settings.organization.localRuns.description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
   "settings.organization.localRuns.title": "Chat permissions",
   "settings.organization.localRuns.updated": "Chat permissions updated",

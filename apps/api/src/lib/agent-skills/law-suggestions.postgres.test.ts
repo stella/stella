@@ -1,6 +1,8 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
+
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 
 import {
   agentSkillLawJobs,
@@ -10,22 +12,30 @@ import {
 } from "@/api/db/schema";
 import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
+import * as completion from "@/api/lib/ai-execution/customer-completion";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as admission from "@/api/lib/rate-limit/model-action-admission";
+import * as provider from "@/api/lib/tanstack-ai-generate";
 import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   LAW_REVISION,
   seedCitingSkill,
   takeLawSuggestions,
 } from "@/api/tests/helpers/law-suggestions";
+import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 
 import { runSkillLawProposal } from "./law-proposals";
-import { MAX_LAW_SUGGESTION_CALLS_PER_DAY } from "./law-suggestions";
+import {
+  lawSuggestionsUsedToday,
+  MAX_LAW_SUGGESTION_CALLS_PER_DAY,
+} from "./law-suggestions";
 
 const FIRST_DAY = "2098-02-01T06:00:00Z";
 const NEXT_DAY = "2098-02-02T06:00:00Z";
@@ -56,7 +66,8 @@ const worker = (fixture: Fixture, failing = false) => {
         legislationDb: fixture.legislationDb,
         signalId,
         now: new Date(at),
-        generate: async () => {
+        generate: async ({ beforeEachDispatch }) => {
+          await runDispatchCheck(beforeEachDispatch);
           calls.push(signalId);
           if (failing) {
             throw new TypeError("Completion unavailable");
@@ -153,6 +164,60 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
+    test("a draft goes to the provider with the organization's own key, never to a member's computer", async () => {
+      await withCitingSkill(async ({ db, fixture }) => {
+        const { organizationId } = fixture;
+        await takeLawSuggestions(db, organizationId);
+        await fixture.history.publish();
+        await fixture.watch();
+        const [signalId = panic("Missing signal")] = await fixture.signalIds();
+        const keys: unknown[] = [];
+        const spies = [
+          spyOn(admission, "createModelActionAdmitter").mockReturnValue(
+            testModelActionAdmitter(
+              organizationId,
+              "skills.suggest-improvements",
+            ),
+          ),
+          spyOn(provider, "generateTanStackObjectForTask").mockImplementation(
+            async ({ beforeEachDispatch, orgAIConfig }) => {
+              await runDispatchCheck(beforeEachDispatch);
+              keys.push(orgAIConfig?.providers);
+              return LAW_REVISION;
+            },
+          ),
+        ];
+        // The owner that may hand an action to the member's computer.
+        const computer = spyOn(
+          completion,
+          "generateCustomerObject",
+        ).mockRejectedValue(new TypeError("Asked a member's computer"));
+        try {
+          expect(
+            await runSkillLawProposal({
+              db,
+              legislationDb: fixture.legislationDb,
+              signalId,
+              now: new Date(FIRST_DAY),
+            }),
+          ).toBe("drafted");
+          expect(computer).not.toHaveBeenCalled();
+          expect(keys).toEqual([
+            [
+              expect.objectContaining({
+                provider: "google",
+                apiKey: "own-key",
+              }),
+            ],
+          ]);
+        } finally {
+          for (const spy of [...spies, computer]) {
+            spy.mockRestore();
+          }
+        }
+      });
+    });
+
     test("two workers start five calls a day; the rest wait with their tries", async () => {
       const waiting = 2;
       await withCitingSkill(async ({ db, secondDb, fixture }) => {
@@ -195,6 +260,52 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           expect(await run(db, signalId, NEXT_DAY)).toBe("drafted");
         }
         expect(calls).toHaveLength(signalIds.length);
+      });
+    });
+
+    test("the settings say the day is used up at the fifth call, until the next day or the switch goes off", async () => {
+      await withCitingSkill(async ({ db, fixture }) => {
+        const { organizationId, scopedDb } = fixture;
+        await takeLawSuggestions(db, organizationId);
+        await fixture.history.publish();
+        await fixture.watch();
+        const [signalId = panic("Missing signal")] = await fixture.signalIds();
+        const { run } = worker(fixture, true);
+        // Read as a member, whose role sees only its own organization's day.
+        const usedUp = async (at: string) =>
+          await scopedDb(
+            async (tx) =>
+              await lawSuggestionsUsedToday(tx, {
+                organizationId,
+                now: new Date(at),
+              }),
+          );
+        const seen = [];
+        for (const at of [
+          "2098-02-01T00:00:00Z",
+          "2098-02-01T03:00:00Z",
+          "2098-02-01T06:00:00Z",
+          "2098-02-01T09:00:00Z",
+          "2098-02-01T12:00:00Z",
+        ]) {
+          // db-await-in-loop: each try follows the delay of the one before
+          expect(await run(db, signalId, at)).toBe("generation_failed");
+          // db-await-in-loop: the count after this try
+          seen.push(await usedUp(at));
+        }
+        expect(seen).toEqual([
+          null,
+          null,
+          null,
+          null,
+          MAX_LAW_SUGGESTION_CALLS_PER_DAY,
+        ]);
+        expect(await usedUp("2098-02-01T23:59:59Z")).toBe(
+          MAX_LAW_SUGGESTION_CALLS_PER_DAY,
+        );
+        expect(await usedUp("2098-02-02T00:00:00Z")).toBeNull();
+        expect(await flip(fixture, false)).toEqual({ enabled: false });
+        expect(await usedUp("2098-02-01T23:59:59Z")).toBeNull();
       });
     });
 
@@ -321,7 +432,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(await flip(fixture, false)).toEqual({ enabled: false });
         expect(await flip(fixture, true)).toMatchObject({
           code: 403,
-          response: { code: "own_key_required" },
+          response: { code: AI_FAILURE_CODES.own_key_required },
         });
         const [settings] = await db
           .select({ since: organizationSettings.lawSuggestionsEnabledAt })

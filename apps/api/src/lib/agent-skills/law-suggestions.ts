@@ -2,6 +2,7 @@ import {
   and,
   eq,
   exists,
+  gt,
   gte,
   isNotNull,
   isNull,
@@ -43,6 +44,42 @@ export const lawSuggestionsRun = () =>
   );
 
 type Reader = Pick<SchedulerDb | Transaction, "select">;
+
+/** The stored day takes no more calls at `now`; a later day never does. */
+const dayUsedUp = (now: Date) =>
+  or(
+    gt(callDays.day, utcDay(now)),
+    and(
+      eq(callDays.day, utcDay(now)),
+      gte(callDays.startedCalls, MAX_LAW_SUGGESTION_CALLS_PER_DAY),
+    ),
+  );
+
+/**
+ * The day's limit once an organization with suggestions turned on has used
+ * it up, for its settings; null while calls are left or the switch is off.
+ */
+export const lawSuggestionsUsedToday = async (
+  db: Reader,
+  {
+    organizationId,
+    now,
+  }: { organizationId: SafeId<"organization">; now: Date },
+): Promise<number | null> => {
+  const [used] = await db
+    .select({ day: callDays.day })
+    .from(callDays)
+    .innerJoin(settings, eq(settings.organizationId, callDays.organizationId))
+    .where(
+      and(
+        eq(callDays.organizationId, organizationId),
+        isNotNull(settings.lawSuggestionsEnabledAt),
+        dayUsedUp(now),
+      ),
+    )
+    .limit(1);
+  return used === undefined ? null : MAX_LAW_SUGGESTION_CALLS_PER_DAY;
+};
 
 /**
  * Drafts still waiting for a switch that is off now, or for an earlier
@@ -97,11 +134,7 @@ export const startableJob = (db: Reader, now: Date) =>
                 .where(
                   and(
                     eq(callDays.organizationId, jobs.organizationId),
-                    gte(callDays.day, utcDay(now)),
-                    gte(
-                      callDays.startedCalls,
-                      MAX_LAW_SUGGESTION_CALLS_PER_DAY,
-                    ),
+                    dayUsedUp(now),
                   ),
                 ),
             ),

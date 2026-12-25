@@ -143,7 +143,11 @@ globalThis.fetch = Object.assign(
           instanceProvisioned: false,
           decisionInstanceProvisioned: false,
           verificationDecisionModel: { enabled: false, available: false },
-          lawSuggestions: { enabled: false, available: false },
+          lawSuggestions: {
+            enabled: false,
+            available: false,
+            usedUpToday: null,
+          },
         } satisfies OrganizationAIConfig);
       }
       return configStatus === 200
@@ -152,7 +156,11 @@ globalThis.fetch = Object.assign(
             instanceProvisioned: false,
             decisionInstanceProvisioned: false,
             verificationDecisionModel: { enabled: false, available: false },
-            lawSuggestions: { enabled: false, available: false },
+            lawSuggestions: {
+              enabled: false,
+              available: false,
+              usedUpToday: null,
+            },
             providerDefaultModels: [],
             defaultModels: {
               chat: null,
