@@ -39,6 +39,21 @@ const FILES = {
     test("settles", () => settle(true));
   `,
   "unused.ts": "export const limit = 5;",
+  "branches.ts": [
+    "export const fee = (hours: number) => {",
+    "  if (hours > 0) {",
+    "    return hours * 100;",
+    "  }",
+    "  const none = [];",
+    "  none.push(hours);",
+    "  return none.length * 7;",
+    "};",
+  ].join("\n"),
+  "branches.test.ts": `
+    import { expect, test } from "bun:test";
+    import { fee } from "./branches";
+    test("charges hours", () => expect(fee(2)).toBe(200));
+  `,
   "leaves.ts": "if (false) process.exit(0);",
   "leaves.test.ts": `
     import { expect, test } from "bun:test";
@@ -132,6 +147,22 @@ test.each([
   ['[test]\npreload = ["./a"]', '[test]\npreload = ["/l.ts", "./a"]'],
 ])("the fault loader comes first in %j", (config, expected) => {
   expect(withFaultLoaderFirst(config, "/l.ts")).toBe(expected);
+});
+
+test("counting coverage plants nothing on a line no test runs", async () => {
+  const file = path.join(cwd, "branches.ts");
+  const { hits, notRun, results } = await runMutants({
+    concurrency: 2,
+    coverage: true,
+    cwd,
+    mutants: mutantsOf(file, readFileSync(file, "utf-8")),
+    tests: ["./branches.test.ts"],
+  });
+  expect(hits.get(file)?.get(7)).toBe(0);
+  expect([...new Set(notRun.map(({ line }) => line))]).toEqual([6, 7]);
+  expect([...new Set(results.map(({ mutant }) => mutant.line))]).toEqual([
+    2, 3,
+  ]);
 });
 
 test("nothing is planted while the tests fail unchanged", async () => {

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { type JunitTestCase, parseJunitTestCases } from "../junit-test-cases";
+import { parseLcov } from "./line-map";
 import type { Mutant } from "./mutants";
 import { MUTANT_ENV, type MutantRequest } from "./request";
 
@@ -79,9 +80,17 @@ type RunTestsOptions = {
   readonly mutant: Mutant | undefined;
   readonly tests: readonly string[];
   readonly timeoutMs: number;
+  /** Also counts how often each line runs. */
+  readonly coverage?: boolean;
 };
 
-const runTests = async ({ cwd, mutant, tests, timeoutMs }: RunTestsOptions) => {
+const runTests = async ({
+  coverage = false,
+  cwd,
+  mutant,
+  tests,
+  timeoutMs,
+}: RunTestsOptions) => {
   const directory = mkdtempSync(path.join(tmpdir(), "mutant-"));
   const report = path.join(directory, "report.xml");
   const loadedMarker = path.join(directory, "loaded");
@@ -115,6 +124,13 @@ const runTests = async ({ cwd, mutant, tests, timeoutMs }: RunTestsOptions) => {
         `--timeout=${String(timeoutMs * 2)}`,
         "--reporter=junit",
         `--reporter-outfile=${report}`,
+        ...(coverage
+          ? [
+              "--coverage",
+              "--coverage-reporter=lcov",
+              `--coverage-dir=${directory}`,
+            ]
+          : []),
         ...tests,
       ],
       {
@@ -140,7 +156,18 @@ const runTests = async ({ cwd, mutant, tests, timeoutMs }: RunTestsOptions) => {
       output: readFileSync(stderr, "utf-8"),
       timedOut: child.signalCode === "SIGKILL",
     };
-    return { loaded: existsSync(loadedMarker), run };
+    const lcov = path.join(directory, "lcov.info");
+    return {
+      hits: new Map(
+        existsSync(lcov)
+          ? [...parseLcov(readFileSync(lcov, "utf-8"))].map(
+              ([file, lines]) => [path.resolve(cwd, file), lines] as const,
+            )
+          : [],
+      ),
+      loaded: existsSync(loadedMarker),
+      run,
+    };
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
@@ -174,17 +201,21 @@ type RunMutantsOptions = {
   readonly concurrency: number;
   /** The least time a run gets, however fast the unchanged tests are. */
   readonly minTimeoutMs?: number;
+  /** Plants only on lines the tests run, and says how often each one ran. */
+  readonly coverage?: boolean;
 };
 
 export const runMutants = async ({
+  coverage = false,
   cwd,
-  mutants,
+  mutants: found,
   tests,
   concurrency,
   minTimeoutMs = MIN_TIMEOUT_MS,
 }: RunMutantsOptions) => {
   const startedAt = Bun.nanoseconds();
-  const { run: baseline } = await runTests({
+  const { hits, run: baseline } = await runTests({
+    coverage,
     cwd,
     mutant: undefined,
     tests,
@@ -199,6 +230,14 @@ export const runMutants = async ({
   const timeoutMs = Math.ceil(
     Math.max(minTimeoutMs, baselineMs * TIMEOUT_FACTOR),
   );
+
+  if (coverage && hits.size === 0) {
+    panic("the coverage run counted no lines");
+  }
+  const runs = ({ file, line }: Mutant) =>
+    !coverage || (hits.has(file) && hits.get(file)?.get(line) !== 0);
+  const mutants = found.filter(runs);
+  const notRun = found.filter((mutant) => !runs(mutant));
 
   const results: MutantResult[] = [];
   const queue = mutants.entries();
@@ -222,5 +261,5 @@ export const runMutants = async ({
       results[index] = { mutant, outcome: outcomeOf(tried, baseline) };
     }
   }
-  return { baseline, baselineMs, results };
+  return { baseline, baselineMs, hits, notRun, results };
 };
