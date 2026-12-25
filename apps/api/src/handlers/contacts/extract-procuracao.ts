@@ -222,10 +222,13 @@ const finalizeUpload = async ({
   });
 
 type ReadUploadTextOptions = {
-  upload: Pick<
-    typeof contactExtractionUploads.$inferSelect,
-    "declaredMime" | "declaredName" | "declaredSha256" | "declaredSize"
-  >;
+  /** What the member's client declared, which the stored bytes must match. */
+  upload: {
+    declaredMime: string;
+    declaredName: string;
+    declaredSha256: string;
+    declaredSize: number;
+  };
   key: string;
   organizationId: SafeId<"organization">;
   zipNameCodePage: ZipNameCodePage;
