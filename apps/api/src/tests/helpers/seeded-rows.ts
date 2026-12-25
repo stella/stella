@@ -5,6 +5,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 // Within a table only rows that differ are written: the embedded database keeps
 // every dead copy in memory. A table without a primary key can hold equal rows,
 // which that comparison cannot count, so it is emptied and written whole.
+// Rows are compared as text, so the settings that shape text are fixed.
 // `replica` keeps triggers and foreign keys out of the restore itself.
 const CAPTURE_SEEDED_ROWS = `
   CREATE SCHEMA seeded_rows;
@@ -24,6 +25,8 @@ const CAPTURE_SEEDED_ROWS = `
 
   CREATE FUNCTION seeded_rows.restore() RETURNS void
     LANGUAGE plpgsql SET session_replication_role = replica
+    SET search_path = pg_catalog
+    SET extra_float_digits = 3 SET DateStyle = 'ISO, YMD' SET TimeZone = 'UTC'
     AS $$
     DECLARE
       target regclass;
