@@ -78,6 +78,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
 } else {
   describe("periodic action admission (valkey)", () => {
     test("an action nothing took goes back to the period, once, and leaves the others", async () => {
+      const busy = new Error("no place");
       await withStore(async ({ client, organizationId }) => {
         const attempt = async (phase: string, outcome: "ran" | "refused") =>
           await withActionAdmission({
@@ -93,18 +94,16 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               logicalPhaseId: phase,
             },
             redis: client,
-            notStarted: (error) => error === "refused",
+            notStarted: (error) => error === busy,
             run: async () =>
               outcome === "ran"
                 ? await Promise.resolve(outcome)
-                : await Promise.reject(outcome),
+                : await Promise.reject(busy),
           });
         expect(await attempt("first", "ran")).toEqual(Result.ok("ran"));
         // More refusals than the period has places left.
         for (const phase of ["a", "b", "c"]) {
-          expect(await attempt(phase, "refused")).toEqual(
-            Result.err("refused"),
-          );
+          expect(await attempt(phase, "refused")).toEqual(Result.err(busy));
         }
         expect(await attempt("second", "ran")).toEqual(Result.ok("ran"));
         const refused = await attempt("third", "ran");
