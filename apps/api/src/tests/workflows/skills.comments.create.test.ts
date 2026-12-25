@@ -12,7 +12,7 @@ import { teamSkill } from "@/api/tests/helpers/skill-review-workflow";
 
 testRlsWriteWorkflow(
   commentOnSkill,
-  "a comment on a proposal quotes the words it was written on and is there for the skill's owner, and one past the end of the text is refused",
+  "a comment on a proposal quotes the words it was written on, once even when it is sent twice, and is there for the skill's owner, and one past the end of the text is refused",
   async (verify, fixture) => {
     const actors = await rlsActors(fixture);
     const { people, request } = actors;
@@ -56,7 +56,9 @@ testRlsWriteWorkflow(
         code: 400,
         response: { message: "Comment range is outside the commented text" },
       },
-      retry: input("lawyer"),
+      retry: () => input("lawyer"),
+      replay: "stored-response",
+
       seededIds: [skill.skillId, skill.revisionId, proposalId],
       created: (id) => ({
         ...before,
