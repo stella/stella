@@ -152,6 +152,8 @@ globalThis.fetch = Object.assign(
         }
         orgConfigured = true;
         storedProviders = providers.map(({ provider }) => provider);
+      } else if (configStatus !== 200) {
+        return Response.json({ error: "Forbidden" }, { status: configStatus });
       }
       if (orgConfigured) {
         return Response.json({
@@ -173,23 +175,21 @@ globalThis.fetch = Object.assign(
           verificationDecisionModel: { enabled: false, available: false },
         } satisfies OrganizationAIConfig);
       }
-      return configStatus === 200
-        ? Response.json({
-            revision: storedRevision(),
-            configured: false,
-            instanceProvisioned: false,
-            decisionInstanceProvisioned: false,
-            verificationDecisionModel: { enabled: false, available: false },
-            providerDefaultModels: [],
-            defaultModels: {
-              chat: null,
-              fast: null,
-              reasoning: null,
-              pdf: null,
-              browse: null,
-            },
-          })
-        : Response.json({ error: "Forbidden" }, { status: configStatus });
+      return Response.json({
+        revision: storedRevision(),
+        configured: false,
+        instanceProvisioned: false,
+        decisionInstanceProvisioned: false,
+        verificationDecisionModel: { enabled: false, available: false },
+        providerDefaultModels: [],
+        defaultModels: {
+          chat: null,
+          fast: null,
+          reasoning: null,
+          pdf: null,
+          browse: null,
+        },
+      });
     }
     return Response.json({});
   },
@@ -233,6 +233,7 @@ const CloudChatNotice = () => (
 
 afterEach(() => {
   cleanup();
+  configStatus = 200;
   providerConfiguration = "allowed";
   availabilityStatus = 200;
   availabilityHold = null;
@@ -1044,6 +1045,43 @@ test("a save refused over another admin's key keeps the typed one and stores bot
     }),
   ]);
   expect(storedProviders).toEqual(["openai", "mistral", "google"]);
+  queryClient.clear();
+});
+
+test("a refused save whose stored settings cannot be read again claims no merge", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(
+    await dialog.findByLabelText(messages.organization.aiConfig.apiKey),
+    { target: { value: "example-credential" } },
+  );
+  const save = dialog.getByRole("button", {
+    name: messages.organization.aiConfig.configure,
+  });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+
+  orgConfigured = true;
+  storedProviders = ["openai"];
+  // A status the read does not retry.
+  configStatus = 400;
+  fireEvent.click(save);
+
+  expect(
+    await dialog.findByText(messages.common.somethingWentWrong),
+  ).toBeDefined();
+  expect(submissions).toHaveLength(1);
+  expect(
+    dialog.queryByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeNull();
+  expect(
+    dialog.getByLabelText<HTMLInputElement>(
+      messages.organization.aiConfig.apiKey,
+    ).value,
+  ).toBe("example-credential");
   queryClient.clear();
 });
 

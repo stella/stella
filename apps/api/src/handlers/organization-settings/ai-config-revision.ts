@@ -23,6 +23,9 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
  * The digest keeps the vector on the server; neither a provider key nor the
  * ciphertext is part of it. The row's `updatedAt` would not do: every other
  * organization setting moves it.
+ *
+ * Without `CONTENT_ENCRYPTION_KEY`, which only a local stack may run without,
+ * the vector is a constant: every stored state then has the same revision.
  */
 export const aiConfigRevision = (
   aiConfigIv: Buffer | null | undefined,

@@ -43,12 +43,28 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "AI configuration changes under contention",
   () => {
     test.each([
-      { change: "save", before: "one stored key", stored: [GOOGLE] },
-      { change: "save", before: "nothing stored", stored: null },
-      { change: "removal", before: "one stored key", stored: [GOOGLE] },
+      {
+        change: "save",
+        first: "save",
+        before: "one stored key",
+        stored: [GOOGLE],
+      },
+      { change: "save", first: "save", before: "nothing stored", stored: null },
+      {
+        change: "save",
+        first: "removal",
+        before: "one stored key",
+        stored: [GOOGLE],
+      },
+      {
+        change: "removal",
+        first: "save",
+        before: "one stored key",
+        stored: [GOOGLE],
+      },
     ] as const)(
-      "a $change that waited for a save is refused and overwrites nothing ($before)",
-      async ({ change, stored }) => {
+      "a $change that waited for a $first is refused and overwrites nothing ($before)",
+      async ({ change, first, stored }) => {
         const databaseUrl =
           process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
         const probe = spyOn(
@@ -83,10 +99,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     ...base,
                   });
                 }
-                const winning = await encrypted(organizationId, [
-                  ...(stored ?? []),
-                  OPENAI,
-                ]);
+                const winners = [...(stored ?? []), OPENAI];
+                const winning =
+                  first === "save"
+                    ? await encrypted(organizationId, winners)
+                    : { aiConfigEncrypted: null, aiConfigIv: null };
                 const revision = aiConfigRevision(base?.aiConfigIv);
                 const context = {
                   audit: auditRecorderDouble(),
@@ -150,6 +167,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   .where(
                     eq(organizationSettings.organizationId, organizationId),
                   );
+                if (first === "removal") {
+                  expect(row).toEqual({ ciphertext: null, iv: null });
+                  return;
+                }
                 const kept = await decryptAIConfig(
                   organizationId,
                   row?.ciphertext,
@@ -157,9 +178,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 );
                 expect(
                   kept.unwrap().providers.map(({ provider }) => provider),
-                ).toEqual(
-                  [...(stored ?? []), OPENAI].map(({ provider }) => provider),
-                );
+                ).toEqual(winners.map(({ provider }) => provider));
               } finally {
                 await fixture.cleanup();
               }

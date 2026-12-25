@@ -13,6 +13,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import {
   createProviderCredentialDraft,
   isProviderValue,
+  needsKeyRetyped,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
@@ -90,7 +91,7 @@ export const AIProviderKeyFields = ({
       <div className="min-w-0">
         {draft.replacingKey || !hasSavedKey ? (
           <SecretInput
-            aria-invalid={isRefused}
+            aria-invalid={isRefused || needsKeyRetyped(draft)}
             aria-label={
               hasSavedKey ? t("aiConfig.newApiKey") : t("aiConfig.apiKey")
             }
@@ -102,6 +103,7 @@ export const AIProviderKeyFields = ({
                 ...draft,
                 apiKey: event.target.value,
                 replacingKey: true,
+                keyEntry: undefined,
               })
             }
             placeholder={

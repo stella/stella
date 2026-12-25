@@ -157,6 +157,11 @@ type ProviderCredentialFields = {
   apiKeyMasked?: string | undefined;
   region: RegionValue;
   replacingKey: boolean;
+  /**
+   * `retype`: the stored key was replaced for another address than the one
+   * edited here, so this address needs its key typed before a save.
+   */
+  keyEntry?: "retype" | undefined;
 };
 
 export type CatalogProviderDraft = ProviderCredentialFields & {
@@ -327,6 +332,7 @@ export const contextWindowIssue = (
 export const isOpenAICompatibleDraftComplete = (
   draft: OpenAICompatibleProviderDraft,
 ): boolean =>
+  !needsKeyRetyped(draft) &&
   draft.endpoint.trim().length > 0 &&
   draft.models.length > 0 &&
   draft.models.length <= OPENAI_COMPATIBLE_MAX_MODELS &&
@@ -353,9 +359,14 @@ const openAICompatibleModelKey = ({
 export const removesStoredKey = (
   draft: OpenAICompatibleProviderDraft,
 ): boolean =>
+  draft.keyEntry !== "retype" &&
   draft.replacingKey &&
   draft.apiKeyMasked !== undefined &&
   draft.apiKey.trim().length === 0;
+
+/** Whether a row waits for the key of the address edited on it. */
+export const needsKeyRetyped = (draft: ProviderCredentialDraft): boolean =>
+  draft.keyEntry === "retype" && draft.apiKey.trim().length === 0;
 
 /**
  * Whether a row holds what its check needs: a key, typed or saved, or for an
@@ -1101,9 +1112,150 @@ type RebaseAIConfigDraftsOptions = {
   stored: AIConfigDrafts;
 };
 
+type ProviderRowVersions<Edit extends ProviderCredentialDraft> = {
+  /** The row the edit started from. */
+  base: ProviderCredentialDraft;
+  edit: Edit;
+  stored: ProviderCredentialDraft;
+};
+
+const addressOf = (draft: ProviderCredentialDraft): string =>
+  "endpoint" in draft ? draft.endpoint.trim() : "";
+
+/**
+ * The row's key over the one stored now: a typed key stands, and a stored one
+ * is given up only where the member asked for that on a row that had one. A
+ * key another admin stored is never paired with an address edited here: it
+ * was entered for theirs.
+ */
+const mergeKey = ({
+  base,
+  edit,
+  stored,
+}: ProviderRowVersions<ProviderCredentialDraft>): Pick<
+  ProviderCredentialFields,
+  "apiKey" | "apiKeyMasked" | "replacingKey" | "keyEntry"
+> => {
+  const { apiKeyMasked } = stored;
+  if (edit.apiKey.trim().length > 0) {
+    return {
+      apiKey: edit.apiKey,
+      apiKeyMasked,
+      replacingKey: true,
+      keyEntry: undefined,
+    };
+  }
+  const retyping = edit.keyEntry === "retype";
+  const needsOwnKey =
+    apiKeyMasked !== undefined &&
+    addressOf(edit) !== addressOf(base) &&
+    (retyping || apiKeyMasked !== base.apiKeyMasked);
+  const givesUpKey =
+    apiKeyMasked !== undefined &&
+    base.apiKeyMasked !== undefined &&
+    edit.replacingKey &&
+    !retyping;
+  return {
+    apiKey: "",
+    apiKeyMasked,
+    replacingKey: givesUpKey || needsOwnKey,
+    keyEntry: needsOwnKey && !givesUpKey ? "retype" : undefined,
+  };
+};
+
+/** One provider edited here and changed in store: field by field, the
+ *  member's change where they made one, what is stored now elsewhere. */
+const mergeProviderRow = ({
+  base,
+  edit,
+  stored,
+}: ProviderRowVersions<ProviderCredentialDraft>): ProviderCredentialDraft => {
+  const key = mergeKey({ base, edit, stored });
+  const endpoint = <Row extends { endpoint: string }>(
+    before: Row,
+    after: Row,
+    now: Row,
+  ) =>
+    after.endpoint.trim() === before.endpoint.trim()
+      ? now.endpoint
+      : after.endpoint;
+  switch (edit.provider) {
+    case "azure_foundry": {
+      if (
+        base.provider !== edit.provider ||
+        stored.provider !== edit.provider
+      ) {
+        return panic("Provider rows of different providers cannot be merged");
+      }
+      return {
+        ...stored,
+        ...key,
+        endpoint: endpoint(base, edit, stored),
+        deployments:
+          edit.deployments.map(deploymentKey).join("\n") ===
+          base.deployments.map(deploymentKey).join("\n")
+            ? stored.deployments
+            : edit.deployments,
+      };
+    }
+    case "openai_compatible": {
+      if (
+        base.provider !== edit.provider ||
+        stored.provider !== edit.provider
+      ) {
+        return panic("Provider rows of different providers cannot be merged");
+      }
+      return {
+        ...stored,
+        ...key,
+        endpoint: endpoint(base, edit, stored),
+        models:
+          edit.models.map(openAICompatibleModelKey).join("\n") ===
+          base.models.map(openAICompatibleModelKey).join("\n")
+            ? stored.models
+            : edit.models,
+      };
+    }
+    default: {
+      if ("endpoint" in base || "endpoint" in stored) {
+        return panic("Provider rows of different providers cannot be merged");
+      }
+      return {
+        ...stored,
+        ...key,
+        region: edit.region === base.region ? stored.region : edit.region,
+        anthropicWorkspaceId:
+          normalizeWorkspaceId(edit.anthropicWorkspaceId) ===
+          normalizeWorkspaceId(base.anthropicWorkspaceId)
+            ? stored.anthropicWorkspaceId
+            : edit.anthropicWorkspaceId,
+      };
+    }
+  }
+};
+
+/** An edited row whose provider someone else removed: added anew on a save. */
+const asUnsavedRow = (
+  edit: ProviderCredentialDraft,
+): ProviderCredentialDraft => {
+  const key = {
+    apiKeyMasked: undefined,
+    replacingKey: true,
+    keyEntry: undefined,
+  };
+  switch (edit.provider) {
+    case "azure_foundry":
+      return { ...edit, ...key, savedDeployments: "unsaved" };
+    case "openai_compatible":
+      return { ...edit, ...key, savedModels: "unsaved" };
+    default:
+      return { ...edit, ...key };
+  }
+};
+
 /**
  * The member's edits over a configuration that changed since they began:
- * everything stored now, with the rows, removals and models they changed
+ * everything stored now, with the fields, removals and models they changed
  * themselves in place of it. A provider they removed comes back when someone
  * else changed it meanwhile.
  */
@@ -1119,33 +1271,36 @@ export const rebaseAIConfigDrafts = ({
     { providers: rows }: AIConfigDrafts,
     provider: ProviderValue,
   ) => rows.find((row) => row.provider === provider);
-  const edited = current.providers.filter((draft) =>
-    hasProviderCredentialChanges({
-      draft,
-      stored:
-        rowOf(base, draft.provider) ??
-        createProviderCredentialDraft(draft.provider),
-    }),
-  );
+  const baseRowOf = (provider: ProviderValue) =>
+    rowOf(base, provider) ?? createProviderCredentialDraft(provider);
   const providers: ProviderCredentialDraft[] = [];
   for (const row of stored.providers) {
-    const edit = edited.find(({ provider }) => provider === row.provider);
+    const edit = rowOf(current, row.provider);
     if (edit !== undefined) {
-      providers.push({ ...edit, apiKeyMasked: row.apiKeyMasked });
+      providers.push(
+        mergeProviderRow({
+          base: baseRowOf(row.provider),
+          edit,
+          stored: row,
+        }),
+      );
       continue;
     }
     const before = rowOf(base, row.provider);
     const removed =
-      before !== undefined &&
-      rowOf(current, row.provider) === undefined &&
-      JSON.stringify(before) === JSON.stringify(row);
+      before !== undefined && JSON.stringify(before) === JSON.stringify(row);
     if (!removed) {
       providers.push(row);
     }
   }
-  for (const edit of edited) {
-    if (rowOf(stored, edit.provider) === undefined) {
-      providers.push({ ...edit, apiKeyMasked: undefined });
+  for (const edit of current.providers) {
+    const before = baseRowOf(edit.provider);
+    if (
+      rowOf(stored, edit.provider) === undefined &&
+      (edit.region !== before.region ||
+        hasProviderCredentialChanges({ draft: edit, stored: before }))
+    ) {
+      providers.push(asUnsavedRow(edit));
     }
   }
   const selections: [RoleValue, ModelSelection | null][] = [];

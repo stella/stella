@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   AZURE_MAX_DEPLOYMENTS,
@@ -50,6 +52,7 @@ import type {
   ProviderCredentialDraft,
   RoleModelSelections,
   StoredDecisionModel,
+  StoredProviderConfig,
 } from "@/components/ai-config-role-models.logic";
 
 const sources = (...providers: CatalogProviderValue[]) =>
@@ -1538,5 +1541,352 @@ describe("rebaseAIConfigDrafts", () => {
     expect(rebased({ chat: selection(second) })).toEqual({
       chat: selection(second),
     });
+  });
+});
+
+/** A provider as the server stores it, with the key it never sends out. */
+type ServerRow = {
+  provider: "google" | "anthropic" | "azure_foundry" | "openai_compatible";
+  key: string | undefined;
+  endpoint: string | undefined;
+  region: "global" | "eu" | "ch" | undefined;
+  workspace: string | undefined;
+};
+
+const withoutKey = (row: ServerRow): StoredProviderConfig => ({
+  provider: row.provider,
+  apiKeyMasked: row.key === undefined ? undefined : `****${row.key}`,
+  endpoint: row.endpoint,
+  region: row.region,
+  anthropicWorkspaceId: row.workspace,
+  ...(row.provider === "azure_foundry"
+    ? {
+        deployments: {
+          status: "validated" as const,
+          deployments: [{ name: "main", family: "openai" as const }],
+        },
+      }
+    : {}),
+  ...(row.provider === "openai_compatible"
+    ? {
+        openAICompatibleModels: {
+          status: "validated" as const,
+          models: [
+            {
+              id: "local",
+              toolCalling: "supported" as const,
+              replyStart: "answer" as const,
+              contextWindowTokens: 32_000,
+            },
+          ],
+        },
+      }
+    : {}),
+});
+
+const draftsOf = (rows: readonly ServerRow[]) => ({
+  providers:
+    rows.length === 0
+      ? []
+      : providerDraftsFromStoredProviders(rows.map(withoutKey)),
+  roleModels: {},
+});
+
+/** What the server stores for a save: submitted fields over stored ones. */
+const savedOver = (
+  rows: readonly ServerRow[],
+  drafts: readonly ProviderCredentialDraft[],
+) =>
+  serializeProviderDrafts(drafts).map((sent) => {
+    const row = rows.find(({ provider }) => provider === sent.provider);
+    return {
+      provider: sent.provider,
+      key: sent.apiKey === null ? undefined : (sent.apiKey ?? row?.key),
+      endpoint: "endpoint" in sent ? sent.endpoint : row?.endpoint,
+      region: "region" in sent ? sent.region : row?.region,
+      workspace:
+        "anthropicWorkspaceId" in sent
+          ? sent.anthropicWorkspaceId || undefined
+          : row?.workspace,
+    };
+  });
+
+type RowEdit = {
+  removed: boolean;
+  key: "keep" | "type" | "remove" | "type-and-clear";
+  endpoint: boolean;
+  region: boolean;
+  workspace: boolean;
+};
+
+const rowEdit = fc.record({
+  removed: fc.boolean(),
+  key: fc.constantFrom("keep", "type", "remove", "type-and-clear"),
+  endpoint: fc.boolean(),
+  region: fc.boolean(),
+  workspace: fc.boolean(),
+}) satisfies fc.Arbitrary<RowEdit>;
+
+/** Another admin's edit, already stored. */
+const storeEdit = (row: ServerRow, edit: RowEdit): ServerRow[] => {
+  if (edit.removed) {
+    return [];
+  }
+  let { key } = row;
+  if (edit.key === "type") {
+    key = "their-key";
+  }
+  if (edit.key === "remove" && row.provider === "openai_compatible") {
+    key = undefined;
+  }
+  return [
+    {
+      ...row,
+      key,
+      endpoint:
+        edit.endpoint && row.endpoint !== undefined
+          ? "https://theirs.example.com/v1"
+          : row.endpoint,
+      region: edit.region && row.region !== undefined ? "eu" : row.region,
+      workspace:
+        edit.workspace && row.provider === "anthropic"
+          ? "wrk_theirs"
+          : row.workspace,
+    },
+  ];
+};
+
+/** This admin's edit, as the row's controls make it. */
+const editDraft = (
+  draft: ProviderCredentialDraft,
+  edit: RowEdit,
+): ProviderCredentialDraft[] => {
+  if (edit.removed) {
+    return [];
+  }
+  let next = draft;
+  if (edit.key === "type") {
+    next = { ...next, apiKey: "my-key", replacingKey: true };
+  }
+  if (edit.key === "type-and-clear" && draft.apiKeyMasked === undefined) {
+    next = { ...next, apiKey: "", replacingKey: true };
+  }
+  if (edit.key === "remove" && asksKeyRemoval(draft, edit)) {
+    next = { ...next, apiKey: "", replacingKey: true };
+  }
+  if (edit.endpoint && "endpoint" in next) {
+    next = { ...next, endpoint: "https://mine.example.com/v1" };
+  }
+  if (edit.region && !("endpoint" in next)) {
+    next = { ...next, region: "ch" };
+  }
+  if (edit.workspace && next.provider === "anthropic") {
+    next = { ...next, anthropicWorkspaceId: "wrk_mine" };
+  }
+  return [next];
+};
+
+const asksKeyRemoval = (draft: ProviderCredentialDraft, edit: RowEdit) =>
+  draft.provider === "openai_compatible" &&
+  draft.apiKeyMasked !== undefined &&
+  edit.key === "remove";
+
+const OWN_SERVER = {
+  key: "first-key",
+  endpoint: "https://first.example.com/v1",
+  region: undefined,
+  workspace: undefined,
+};
+const HOSTED = {
+  key: "first-key",
+  endpoint: undefined,
+  region: "global",
+  workspace: undefined,
+} as const;
+
+const serverRow = fc.constantFrom<ServerRow>(
+  { ...HOSTED, provider: "google" },
+  { ...HOSTED, provider: "anthropic", workspace: "wrk_first" },
+  { ...OWN_SERVER, provider: "azure_foundry" },
+  { ...OWN_SERVER, provider: "openai_compatible" },
+  { ...OWN_SERVER, provider: "openai_compatible", key: undefined },
+);
+
+describe("two admins editing one provider", () => {
+  const compatible = {
+    provider: "openai_compatible",
+    key: undefined,
+    endpoint: "https://first.example.com/v1",
+    region: undefined,
+    workspace: undefined,
+  } as const satisfies ServerRow;
+
+  test("a server opened without a key keeps the key stored for it meanwhile", () => {
+    const base = draftsOf([compatible]);
+    const now = [{ ...compatible, key: "their-key" }];
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      // The key field was typed into and emptied again; the models changed.
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          replacingKey: true,
+          ...("models" in draft
+            ? {
+                models: draft.models.map((model) => ({
+                  ...model,
+                  contextWindowTokens: 64_000,
+                })),
+              }
+            : {}),
+        })),
+      },
+      stored: draftsOf(now),
+    });
+    expect(savedOver(now, providers)).toEqual([
+      expect.objectContaining({ key: "their-key" }),
+    ]);
+    expect(providers).toMatchObject([
+      { models: [{ contextWindowTokens: 64_000 }] },
+    ]);
+  });
+
+  test("another admin's address and key stay together under an edited model list", () => {
+    const azure = {
+      ...compatible,
+      provider: "azure_foundry",
+      key: "first-key",
+    } as const satisfies ServerRow;
+    const base = draftsOf([azure]);
+    const now = [
+      {
+        ...azure,
+        key: "their-key",
+        endpoint: "https://theirs.example.com/v1",
+      },
+    ];
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) =>
+          "deployments" in draft
+            ? {
+                ...draft,
+                deployments: [
+                  ...draft.deployments,
+                  { name: "second", family: "openai" as const },
+                ],
+              }
+            : draft,
+        ),
+      },
+      stored: draftsOf(now),
+    });
+    expect(savedOver(now, providers)).toEqual([
+      expect.objectContaining({
+        key: "their-key",
+        endpoint: "https://theirs.example.com/v1",
+      }),
+    ]);
+    expect(providers).toMatchObject([
+      { deployments: [{ name: "main" }, { name: "second" }] },
+    ]);
+  });
+
+  test("an address edited here waits for its own key when the stored one was replaced", () => {
+    const row = { ...compatible, key: "first-key" };
+    const base = draftsOf([row]);
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          endpoint: "https://mine.example.com/v1",
+        })),
+      },
+      stored: draftsOf([{ ...row, key: "their-key" }]),
+    });
+    expect(hasUsableProviderDrafts(providers)).toBe(false);
+    expect(
+      hasUsableProviderDrafts(
+        providers.map((draft) => ({ ...draft, apiKey: "my-key" })),
+      ),
+    ).toBe(true);
+  });
+
+  test("a save changes only the fields this admin changed", () => {
+    assertProperty(
+      "a rebased AI configuration save changes only the member's own fields",
+      fc.property(serverRow, rowEdit, rowEdit, (first, mine, theirs) => {
+        const now = storeEdit(first, theirs);
+        const base = draftsOf([first]);
+        const current = base.providers.flatMap((draft) =>
+          editDraft(draft, mine),
+        );
+        const { providers } = rebaseAIConfigDrafts({
+          base,
+          current: { ...base, providers: current },
+          stored: draftsOf(now),
+        });
+        const [stored] = now;
+        const endpointEdited = mine.endpoint && first.endpoint !== undefined;
+        const regionEdited = mine.region && first.region !== undefined;
+        const workspaceEdited =
+          mine.workspace && first.provider === "anthropic";
+        if (stored === undefined) {
+          const edited =
+            mine.key === "type" ||
+            endpointEdited ||
+            regionEdited ||
+            workspaceEdited ||
+            base.providers.some((draft) => asksKeyRemoval(draft, mine));
+          // Removed by them: back only with an edit of this admin's own.
+          if (mine.removed || edited) {
+            expect(providers).toHaveLength(mine.removed ? 0 : 1);
+          }
+          return;
+        }
+        const theirsChanged = JSON.stringify(stored) !== JSON.stringify(first);
+        if (mine.removed) {
+          expect(providers).toHaveLength(theirsChanged ? 1 : 0);
+          return;
+        }
+        expect(providers).toHaveLength(1);
+        const [saved] = savedOver(now, providers);
+        expect(saved).toMatchObject({
+          provider: first.provider,
+          endpoint: endpointEdited
+            ? "https://mine.example.com/v1"
+            : stored.endpoint,
+          workspace:
+            mine.workspace && first.provider === "anthropic"
+              ? "wrk_mine"
+              : stored.workspace,
+        });
+        if (stored.region !== undefined) {
+          expect(saved?.region).toBe(regionEdited ? "ch" : stored.region);
+        }
+        if (mine.key === "type") {
+          expect(saved?.key).toBe("my-key");
+          return;
+        }
+        if (base.providers.some((draft) => asksKeyRemoval(draft, mine))) {
+          expect(saved?.key).toBeUndefined();
+          return;
+        }
+        expect(saved?.key).toBe(stored.key);
+        // Their new key is never saved for an address edited here.
+        expect(hasUsableProviderDrafts(providers)).toBe(
+          !(
+            endpointEdited &&
+            stored.key !== undefined &&
+            stored.key !== first.key
+          ),
+        );
+      }),
+    );
   });
 });

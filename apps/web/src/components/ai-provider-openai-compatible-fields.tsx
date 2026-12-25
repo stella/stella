@@ -141,7 +141,10 @@ const KeyNote = ({ draft }: { draft: OpenAICompatibleProviderDraft }) => {
       </p>
     );
   }
-  if (draft.replacingKey || draft.apiKeyMasked === undefined) {
+  if (
+    draft.keyEntry !== "retype" &&
+    (draft.replacingKey || draft.apiKeyMasked === undefined)
+  ) {
     return (
       <p className="text-muted-foreground text-xs">
         {t("openAICompatible.keyOptional")}

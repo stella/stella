@@ -633,6 +633,11 @@ export const AIKeyRequiredDialog = ({
       return unwrapApiResponse(response);
     },
   });
+  // Whether a refused save's edits now sit on the configuration stored since.
+  // Unread, the configuration query above reports why.
+  const [afterRefusal, setAfterRefusal] = useState<"merged" | "unread">(
+    "merged",
+  );
   const saveMutation = useMutation({
     mutationFn: saveAIConfig,
     onSuccess: async (data) => {
@@ -658,7 +663,6 @@ export const AIKeyRequiredDialog = ({
       onOpenChange(false);
     },
     onError: async (error) => {
-      let failure: unknown = error;
       if (isAIConfigConflict(error)) {
         const latest = await readAIConfigAgain(
           queryClient,
@@ -666,15 +670,15 @@ export const AIKeyRequiredDialog = ({
         );
         if (latest.isOk()) {
           rebaseOnto(latest.value);
-          return;
         }
-        failure = latest.error;
+        setAfterRefusal(latest.isOk() ? "merged" : "unread");
+        return;
       }
-      analytics.captureError(failure, {
+      analytics.captureError(error, {
         fingerprintKey: "AIKeyRequiredDialog:failure",
         scope: { type: "handler", handlerId: "AIKeyRequiredDialog:failure" },
       });
-      notifyUserError(failure, tErrors("actionFailed"));
+      notifyUserError(error, tErrors("actionFailed"));
     },
   });
 
@@ -771,16 +775,23 @@ export const AIKeyRequiredDialog = ({
                 />
               )}
 
-              {saveMutation.isError && (
-                <p className="text-destructive-foreground text-sm" role="alert">
-                  {isAIConfigConflict(saveMutation.error)
-                    ? tOrganization("aiConfig.changedMeanwhile")
-                    : userErrorFromThrown(
-                        saveMutation.error,
-                        tErrors("actionFailed"),
-                      )}
-                </p>
-              )}
+              {saveMutation.isError &&
+                !(
+                  isAIConfigConflict(saveMutation.error) &&
+                  afterRefusal === "unread"
+                ) && (
+                  <p
+                    className="text-destructive-foreground text-sm"
+                    role="alert"
+                  >
+                    {isAIConfigConflict(saveMutation.error)
+                      ? tOrganization("aiConfig.changedMeanwhile")
+                      : userErrorFromThrown(
+                          saveMutation.error,
+                          tErrors("actionFailed"),
+                        )}
+                  </p>
+                )}
               {!canSave && (
                 <p className="text-destructive-foreground text-xs">
                   {tOrganization("aiConfig.selectModelForEachRole")}

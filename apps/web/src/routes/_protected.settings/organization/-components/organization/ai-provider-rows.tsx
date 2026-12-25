@@ -30,6 +30,7 @@ import {
   hasProviderCredentialChanges,
   isProviderValue,
   isStoredProviderDraft,
+  needsKeyRetyped,
   ORGANIZATION_PROVIDER_KEYS,
 } from "@/components/ai-config-role-models.logic";
 import type {
@@ -250,6 +251,7 @@ function AIProviderRow({
         <div className="min-w-36 flex-1">
           {editable ? (
             <SecretInput
+              aria-invalid={needsKeyRetyped(draft)}
               aria-label={t("apiKey")}
               autoComplete="off"
               disabled={disabled}
@@ -260,6 +262,7 @@ function AIProviderRow({
                   ...draft,
                   apiKey: event.target.value,
                   replacingKey: true,
+                  keyEntry: undefined,
                 })
               }
             />
