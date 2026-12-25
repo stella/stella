@@ -2145,13 +2145,13 @@ test("the create census rejects replay of generated credentials", () => {
   }
 });
 
-const exceptionKeys = (source: string) => {
-  let keys: string[] | undefined;
+const inventoryEntries = (source: string, inventory: string) => {
+  let entries: { key: string; value: Expression }[] | undefined;
   walk(parse(source), (node) => {
     if (
       node.type !== "VariableDeclarator" ||
       node.id.type !== "Identifier" ||
-      node.id.name !== "IDEMPOTENCY_EXCEPTIONS" ||
+      node.id.name !== inventory ||
       !node.init
     ) {
       return;
@@ -2166,26 +2166,56 @@ const exceptionKeys = (source: string) => {
     if (object.type !== "ObjectExpression") {
       return;
     }
-    keys = object.properties.flatMap((entry) => {
-      const key =
-        entry.type === "Property" &&
-        entry.kind === "init" &&
-        !entry.method &&
-        !entry.computed
-          ? stringLiteralValue(entry.key)
-          : undefined;
-      return key === undefined ? [] : [key];
+    entries = object.properties.flatMap((entry) => {
+      if (
+        entry.type !== "Property" ||
+        entry.kind !== "init" ||
+        entry.method ||
+        entry.computed
+      ) {
+        return [];
+      }
+      const key = stringLiteralValue(entry.key);
+      return key === undefined ? [] : [{ key, value: entry.value }];
     });
   });
-  return keys;
+  if (entries === undefined) {
+    throw new TypeError("Base idempotency exception inventory is missing");
+  }
+  return entries;
 };
 
 const addedExceptions = (base: string, current: readonly string[]) => {
-  const previous = exceptionKeys(base);
-  if (previous === undefined) {
-    throw new TypeError("Base idempotency exception inventory is missing");
-  }
-  return current.filter((key) => !previous.includes(key));
+  const previous = new Set(
+    inventoryEntries(base, "IDEMPOTENCY_EXCEPTIONS").map(({ key }) => key),
+  );
+  return current.filter((key) => !previous.has(key));
+};
+
+/** The reason that names work still to do rather than another safeguard. */
+const PENDING_CONVERSION = "authorization-in-handler";
+
+const pendingConversions = (
+  dispositions: Readonly<Record<string, RootMutationDisposition>>,
+) =>
+  Object.entries(dispositions).flatMap(([route, disposition]) =>
+    disposition.type === "non-replay" &&
+    disposition.reason === PENDING_CONVERSION
+      ? [route]
+      : [],
+  );
+
+const addedPendingConversions = (base: string, current: readonly string[]) => {
+  const previous = new Set(
+    inventoryEntries(base, "ROOT_MUTATION_DISPOSITIONS").flatMap(
+      ({ key, value }) =>
+        value.type === "ObjectExpression" &&
+        stringLiteralValue(property(value, "reason")) === PENDING_CONVERSION
+          ? [key]
+          : [],
+    ),
+  );
+  return current.filter((route) => !previous.has(route));
 };
 
 // Compare one pinned tree rather than walking commit history. The first guard
@@ -2212,6 +2242,13 @@ test("the create replay exception inventory only shrinks", () => {
       Object.keys(IDEMPOTENCY_EXCEPTIONS),
     ),
   ).toEqual([]);
+  expect(
+    addedPendingConversions(
+      previous.stdout.toString(),
+      pendingConversions(ROOT_MUTATION_DISPOSITIONS),
+    ),
+    "a new root write declares replay or the safeguard it has instead",
+  ).toEqual([]);
 });
 
 test("the exception shrink guard detects new and substituted handlers", () => {
@@ -2222,6 +2259,23 @@ test("the exception shrink guard detects new and substituted handlers", () => {
   expect(addedExceptions(base, ["one", "two"])).toEqual(["two"]);
   expect(addedExceptions(base, ["two"])).toEqual(["two"]);
   expect(() => addedExceptions("export {};", [])).toThrow(
+    "Base idempotency exception inventory is missing",
+  );
+});
+
+test("the pending conversion guard detects new and downgraded routes", () => {
+  const base = `const ROOT_MUTATION_DISPOSITIONS = {
+    "PUT /v1/one": { type: "non-replay", reason: "authorization-in-handler" },
+    "PUT /v1/two": { type: "non-replay", reason: "lifecycle" },
+    "PUT /v1/three": { type: "replay" },
+  } as const satisfies Record<string, RootMutationDisposition>;`;
+  expect(addedPendingConversions(base, [])).toEqual([]);
+  expect(addedPendingConversions(base, ["PUT /v1/one"])).toEqual([]);
+  const added = ["PUT /v1/two", "PUT /v1/three", "PUT /v1/four"];
+  expect(addedPendingConversions(base, ["PUT /v1/one", ...added])).toEqual(
+    added,
+  );
+  expect(() => addedPendingConversions("export {};", [])).toThrow(
     "Base idempotency exception inventory is missing",
   );
 });
