@@ -12,6 +12,7 @@ import {
   paletteColorOf,
   statusColors,
 } from "../packages/ui/src/lib/option-color";
+import { PREVIEW_MATTERS } from "../packages/workspace-ui/src/feature-previews/mock-data";
 import { declarationsOf } from "./generate-mobile-ui-theme";
 import { THEME_SCHEMES, themeColorOf, uiThemeCss } from "./theme-contrast";
 
@@ -105,17 +106,9 @@ describe("the sky palette", () => {
       path.join(ROOT, "apps/landing/src/styles/global.css"),
       { encoding: "utf-8" },
     );
-    const previewColors = [
-      ...(
-        await readFile(
-          path.join(
-            ROOT,
-            "packages/workspace-ui/src/feature-previews/mock-data.ts",
-          ),
-          { encoding: "utf-8" },
-        )
-      ).matchAll(/"(--option-[a-z]+)"/gu),
-    ].flatMap(([, name]) => (name === undefined ? [] : [name]));
+    const previewColors = Object.values(PREVIEW_MATTERS).map(
+      ({ color }) => color,
+    );
     expect(previewColors.length).toBeGreaterThan(0);
     // A matter's tile picks its letter with light-dark().
     expect(css).toMatch(/:root \{[^}]*color-scheme: light;/u);

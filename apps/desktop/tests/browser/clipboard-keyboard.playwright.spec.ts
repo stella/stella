@@ -1,7 +1,10 @@
 import { errors, expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { DEFAULT_CLIPBOARD_GROUP_COLOR } from "../../src/clipboard/clipboard-style";
+import {
+  CLIPBOARD_GROUP_COLOR_PRESETS,
+  DEFAULT_CLIPBOARD_GROUP_COLOR,
+} from "../../src/clipboard/clipboard-style";
 import {
   CLIPBOARD_WINDOW_SESSION_EVENT,
   isClipboardSnapshot,
@@ -893,8 +896,10 @@ for (const {
       });
       await expect(dialog).toBeVisible();
       const picker = dialog.locator('[data-slot="color-picker"]');
-      await expect(picker.getByRole("button")).toHaveCount(7);
-      await picker.getByRole("button", { name: "#FB7185" }).click();
+      await expect(picker.getByRole("button")).toHaveCount(
+        CLIPBOARD_GROUP_COLOR_PRESETS.length,
+      );
+      await picker.getByRole("button", { name: "#D87495" }).click();
       await expect
         .poll(async () => readPickerOverflow(picker))
         .toEqual({ clipped: [], horizontal: false, vertical: false });
