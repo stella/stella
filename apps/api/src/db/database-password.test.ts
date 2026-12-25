@@ -160,7 +160,7 @@ describe("database password source", () => {
   });
 
   test("keeps looking when the database stops answering after a refusal", async () => {
-    const { source, logins } = setUp({
+    const { source, logins, now } = setUp({
       accepts: "second",
       stored: { AWSCURRENT: "second", AWSPENDING: undefined },
       isSilentAtLogin: 2,
@@ -168,6 +168,8 @@ describe("database password source", () => {
 
     expect(await source()).toBe("second");
     expect(logins).toEqual(["first", "second", "second"]);
+    // A pause came before the repeat.
+    expect(now()).toBeGreaterThan(logins.length * LOGIN_MS);
   });
 
   test("ends the wait at its limit, and the next connection searches again", async () => {
@@ -247,10 +249,8 @@ describe("database passwords by client URL", () => {
       env,
       logIn: async ({ password }) => {
         tried.add(password);
-        // Undecided ends the search once the secret was read.
-        return await Promise.resolve(
-          sent < 2 ? refuse : ({ type: "undecided" } as const),
-        );
+        // The change is taken back once the secret was read.
+        return sent < 2 ? refuse : await accept();
       },
       send: async () => {
         sent += 1;
