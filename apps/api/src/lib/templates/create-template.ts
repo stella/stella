@@ -94,6 +94,8 @@ export type CreateStoredTemplateOptions = {
    *  when the document came from elsewhere (an upload, a pack, a report). */
   style?: LibraryStyleItem | undefined;
   requestReceipt?: HandlerRequestReceipt | undefined;
+  /** What the caller answers with, kept for a repeat; the template by default. */
+  responseOf?: ((template: CreatedTemplate) => unknown) | undefined;
 };
 
 type PrepareTemplateWriteOptions = Pick<
@@ -210,6 +212,7 @@ export const createStoredTemplate = async function* ({
   recordAuditEvent,
   style,
   requestReceipt,
+  responseOf = (template) => template,
 }: CreateStoredTemplateOptions): SafeHandlerGenerator<CreatedTemplate> {
   const {
     detectedLanguages,
@@ -373,7 +376,7 @@ export const createStoredTemplate = async function* ({
         // Last: from here on a repeat of this request answers with this template.
         const completed = await completeHandlerReceipt(tx, {
           requestReceipt,
-          body: row,
+          body: responseOf(row),
         });
         return completed.map(() => row);
       }),

@@ -30,6 +30,7 @@ import {
 } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import type { TranslationKey } from "@/i18n/types";
 import {
   isCurrentStorageOwner,
@@ -42,6 +43,7 @@ import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceView } from "@/lib/types";
@@ -85,13 +87,6 @@ const ERROR_CAPTURE = {
     scope: {
       type: "handler",
       handlerId: "ExportReportDialogBody.handleCustomize:failure",
-    },
-  },
-  customizeResponse: {
-    fingerprintKey: "ExportReportDialogBody.handleCustomize:failure-2",
-    scope: {
-      type: "handler",
-      handlerId: "ExportReportDialogBody.handleCustomize:failure-2",
     },
   },
   navigate: {
@@ -261,7 +256,10 @@ const ExportReportDialogBody = ({
     type: "ready",
   });
   const submitting = submission.type === "submitting";
-  const [customizing, setCustomizing] = useState(false);
+  // Closing the dialog does not call the copy off; opened again, it repeats it.
+  const customizeKey = [...reportTemplatesKeys.all(workspaceId), "customize"];
+  const customizeSubmit = useIdempotentSubmit(customizeKey);
+  const customize = useSharedFlight(customizeKey);
 
   const { data, isLoading, isError } = useResourceQuery({
     queryKey: reportTemplatesKeys.all(workspaceId),
@@ -399,32 +397,23 @@ const ExportReportDialogBody = ({
     if (selectedBuiltinKey === null) {
       return;
     }
-    setCustomizing(true);
-    const result = await Result.tryPromise(async () => {
-      const response = await api
-        .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .reports.templates["clone-builtin"].post({ key: selectedBuiltinKey });
-      if (response.error) {
-        return { status: "error" as const, error: response.error };
-      }
-      return { status: "success" as const };
-    });
-    setCustomizing(false);
+    const result = await Result.tryPromise(
+      async () =>
+        await customizeSubmit.run({
+          operation: `reports.builtins.clone:${workspaceId}`,
+          body: { key: selectedBuiltinKey },
+          send: async (body, request) =>
+            unwrapApiResponse(
+              await api
+                .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+                .reports.templates["clone-builtin"].post(body, request),
+            ),
+        }),
+    );
 
     if (Result.isError(result)) {
       analytics.captureError(result.error, ERROR_CAPTURE.customize);
       notifyUserError(result.error, t("common.unexpectedError"));
-      return;
-    }
-    if (result.value.status === "error") {
-      analytics.captureError(
-        toAPIError(result.value.error),
-        ERROR_CAPTURE.customizeResponse,
-      );
-      notifyUserError(
-        toAPIError(result.value.error),
-        t("common.unexpectedError"),
-      );
       return;
     }
 
@@ -499,9 +488,12 @@ const ExportReportDialogBody = ({
           />
           {selectedBuiltinKey !== null && (
             <CustomizeReportTemplateButton
-              disabled={customizing || submitting}
+              disabled={customize.pending || submitting}
               onCustomize={() => {
-                detached(handleCustomize(), "export-report-dialog.customize");
+                detached(
+                  customize.run(handleCustomize),
+                  "export-report-dialog.customize",
+                );
               }}
             />
           )}
