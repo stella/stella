@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type DocumentAnnotationsKey = {
   entityId: string;
@@ -140,25 +141,29 @@ export const documentMarkPagesOptions = ({
   pageNumbers,
   pdfOffsetVersion,
 }: DocumentMarkPagesArgs) =>
-  queryOptions({
-    queryKey: documentAnnotationKeys.markPages(
-      file?.fileId ?? null,
-      pageNumbers,
-      pdfOffsetVersion,
-    ),
-    queryFn:
-      file === undefined || pageNumbers.length === 0
-        ? skipToken
-        : async ({ signal }) =>
-            await readMarkPages({
-              // The worker takes the bytes it is sent; the viewer keeps its own.
-              bytes: file.buffer.slice(0),
-              pageNumbers,
-              pdfOffsetVersion,
-              signal,
-            }),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentAnnotationKeys.markPages(
+        file?.fileId ?? null,
+        pageNumbers,
+        pdfOffsetVersion,
+      ),
+      queryFn:
+        file === undefined || pageNumbers.length === 0
+          ? skipToken
+          : async ({ signal }) =>
+              await readMarkPages({
+                // The worker takes the bytes it is sent; the viewer keeps its own.
+                bytes: file.buffer.slice(0),
+                pageNumbers,
+                pdfOffsetVersion,
+                signal,
+              }),
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    // Read from the file's own bytes, which never change under its id.
+    { type: "independent" },
+  );
 
 /** The same read for pages a selection covers, which always runs. */
 export const selectedMarkPagesOptions = ({
@@ -168,19 +173,23 @@ export const selectedMarkPagesOptions = ({
   file: MarkedFile;
   pageNumbers: readonly number[];
 }) =>
-  queryOptions({
-    queryKey: documentAnnotationKeys.markPages(
-      file.fileId,
-      pageNumbers,
-      DARKLINE_OFFSET_VERSION,
-    ),
-    queryFn: async ({ signal }) =>
-      await readMarkPages({
-        // The worker takes the bytes it is sent; the viewer keeps its own.
-        bytes: file.buffer.slice(0),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentAnnotationKeys.markPages(
+        file.fileId,
         pageNumbers,
-        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
-        signal,
-      }),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+        DARKLINE_OFFSET_VERSION,
+      ),
+      queryFn: async ({ signal }) =>
+        await readMarkPages({
+          // The worker takes the bytes it is sent; the viewer keeps its own.
+          bytes: file.buffer.slice(0),
+          pageNumbers,
+          pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+          signal,
+        }),
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    // Read from the file's own bytes, which never change under its id.
+    { type: "independent" },
+  );

@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { queryOptions } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -20,6 +21,7 @@ import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { queryView } from "@/lib/query-view.logic";
 import { compareSemver } from "@/lib/semver-compare";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const RELEASES_API_URL =
   "https://api.github.com/repos/stella/stella/releases/latest";
@@ -42,45 +44,50 @@ export const SelfhostUpdateBanner = () => {
   const enabled = env.VITE_SELFHOST;
   const installedVersion = __APP_VERSION__;
 
-  const releaseQuery = useChromeQuery({
-    queryKey: ["selfhost-update-check"],
-    enabled,
-    staleTime: DAY_IN_MS,
-    refetchInterval: DAY_IN_MS,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const response = await fetchWithTimeout(RELEASES_API_URL, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal,
-        timeoutMs: 8000,
-      });
-      if (!response.ok) {
-        return readQueryResult(
-          Result.err(
-            new FetchBoundaryError({
-              url: RELEASES_API_URL,
-              status: response.status,
-              statusText: response.statusText,
-              message: "Release update check failed",
-            }),
-          ),
-        );
-      }
-      const json: unknown = await response.json();
-      const parsed = v.safeParse(releaseSchema, json);
-      if (!parsed.success) {
-        return readQueryResult(
-          Result.err(
-            new ClientTelemetryError({
-              area: "selfhost-update-check",
-              message: "Release update response failed validation",
-            }),
-          ),
-        );
-      }
-      return parsed.output;
-    },
-  });
+  const releaseQuery = useChromeQuery(
+    resourceQueryOptions(
+      queryOptions({
+        queryKey: ["selfhost-update-check"],
+        enabled,
+        staleTime: DAY_IN_MS,
+        refetchInterval: DAY_IN_MS,
+        retry: false,
+        queryFn: async ({ signal }) => {
+          const response = await fetchWithTimeout(RELEASES_API_URL, {
+            headers: { Accept: "application/vnd.github+json" },
+            signal,
+            timeoutMs: 8000,
+          });
+          if (!response.ok) {
+            return readQueryResult(
+              Result.err(
+                new FetchBoundaryError({
+                  url: RELEASES_API_URL,
+                  status: response.status,
+                  statusText: response.statusText,
+                  message: "Release update check failed",
+                }),
+              ),
+            );
+          }
+          const json: unknown = await response.json();
+          const parsed = v.safeParse(releaseSchema, json);
+          if (!parsed.success) {
+            return readQueryResult(
+              Result.err(
+                new ClientTelemetryError({
+                  area: "selfhost-update-check",
+                  message: "Release update response failed validation",
+                }),
+              ),
+            );
+          }
+          return parsed.output;
+        },
+      }),
+      { type: "independent" },
+    ),
+  );
   const releaseView = queryView(releaseQuery);
   useQueryViewError(releaseView, "SelfhostUpdateBanner:query");
   const release = releaseView.type === "items" ? releaseView.items : undefined;
