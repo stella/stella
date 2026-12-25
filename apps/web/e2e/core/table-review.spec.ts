@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
@@ -20,6 +21,9 @@ const GENERATED_ANSWER =
   /^Thirty days written notice required\. Reading \S+\.$/u;
 const CORRECTED_ANSWER = "Sixty days written notice by registered mail.";
 const AGENT_ANSWER = "Ninety days written notice to the registered office.";
+/** Leaves one document of the matter out of its page. */
+const AGREEMENTS_VIEW = "Agreements";
+const LEFT_OUT = "Side Letter.docx";
 
 type EntityResponse = {
   fields: {
@@ -70,6 +74,41 @@ test(
       },
     );
 
+    const outside = await apiUploadDocx(
+      request,
+      matter.id,
+      matter.filePropertyId,
+      { name: LEFT_OUT, mimeType: DOCX_MIME_TYPE, buffer },
+    );
+    await apiWrite(request, {
+      method: "put",
+      path: "v1/views/:workspaceId",
+      params: { workspaceId: matter.id },
+      body: {
+        id: randomUUID(),
+        name: AGREEMENTS_VIEW,
+        layout: {
+          type: "table",
+          version: 1,
+          columnOrder: [],
+          columnPinning: [matter.filePropertyId],
+          filters: [
+            {
+              type: "predicate",
+              operand: {
+                type: "property",
+                propertyId: matter.filePropertyId,
+              },
+              op: "not_contains",
+              value: "Side Letter",
+            },
+          ],
+          sorts: [],
+          hiddenProperties: [],
+        },
+      },
+    });
+
     const property = await apiWrite(request, {
       method: "put",
       path: "v1/properties/:workspaceId",
@@ -98,7 +137,7 @@ test(
 
     const tableUrl = `/workspaces/${matter.id}/${matter.viewId}`;
     await page.goto(tableUrl, { waitUntil: "commit" });
-    await openSavedView(page, "Table", ready);
+    await openSavedView(page, AGREEMENTS_VIEW, ready);
 
     const startWorkflowPath = `/v1/workspaces/${matter.id}/workflow/start`;
     const waitForWorkflowStart = async (trigger: () => Promise<void>) => {
@@ -147,27 +186,41 @@ test(
     // Interruption: leave the table while the background table job runs.
     await page.goto("/workspaces", { waitUntil: "commit" });
     await page.goto(tableUrl, { waitUntil: "commit" });
-    await openSavedView(page, "Table", ready);
+    await openSavedView(page, AGREEMENTS_VIEW, ready);
 
-    // The first run of a new column is followed by one over the whole matter,
-    // which answers again; only then is the column up to date.
+    const columnStatus = async () => {
+      const columns = await apiGet<ApiOk<"v1/properties/:workspaceId", "get">>(
+        request,
+        `/properties/${matter.id}`,
+      );
+      return columns.find(({ id }) => id === property.id)?.status;
+    };
     await expect
       .poll(
         async () => {
-          const columns = await apiGet<
-            ApiOk<"v1/properties/:workspaceId", "get">
-          >(request, `/properties/${matter.id}`);
-          return {
-            column: columns.find(({ id }) => id === property.id)?.status,
-            running: (await readWorkflow()).running,
-          };
+          const { run, running } = await readWorkflow();
+          return { running, status: run?.status };
         },
-        { ...ready, message: "the new column is up to date" },
+        { ...ready, message: "the page's run ends" },
       )
-      .toEqual({ column: "fresh", running: false });
+      .toEqual({ running: false, status: "completed" });
     for (const { entityId } of [first, second, third]) {
       expect(await readCellValue(entityId)).toMatch(GENERATED_ANSWER);
     }
+    expect(
+      await readCellValue(outside.entityId),
+      "a run of the page leaves the document outside it alone",
+    ).toBeUndefined();
+    expect(
+      await columnStatus(),
+      "the column stays open for the document outside the page",
+    ).toBe("stale");
+    await expect(
+      page.getByRole("row").filter({ hasText: "Addendum One.docx" }),
+    ).toBeVisible(ready);
+    await expect(
+      page.getByRole("row").filter({ hasText: LEFT_OUT }),
+    ).toHaveCount(0);
     const firstReading = await readCellValue(second.entityId);
     if (firstReading === undefined) {
       panic("The second row has no answer");
@@ -217,7 +270,7 @@ test(
       .toBe(false);
     // The reloaded table shows the stored locks, not what the page assumed.
     await page.reload({ waitUntil: "commit" });
-    await openSavedView(page, "Table", ready);
+    await openSavedView(page, AGREEMENTS_VIEW, ready);
     const unlock = { name: "Unlock cell", exact: true };
     await expect(
       firstRow.getByRole("button", unlock),
@@ -271,6 +324,11 @@ test(
     expect(thirdReading).toMatch(GENERATED_ANSWER);
     expect(thirdReading).not.toBe(secondReading);
     expect(
+      await readCellValue(outside.entityId),
+      "a run of the whole matter answers the document outside the page",
+    ).toMatch(GENERATED_ANSWER);
+    expect(await columnStatus()).toBe("fresh");
+    expect(
       [
         await readCellValue(first.entityId),
         await readCellValue(third.entityId),
@@ -284,5 +342,15 @@ test(
       firstRow.getByText(CORRECTED_ANSWER, { exact: true }),
       "manually corrected cell must survive a column rerun",
     ).toBeVisible(ready);
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: LEFT_OUT })
+        .getByText(GENERATED_ANSWER),
+    ).toBeVisible(ready);
+    expect(
+      await readCellValue(first.entityId),
+      "the corrected answer is stored after the last reload",
+    ).toBe(CORRECTED_ANSWER);
   },
 );
