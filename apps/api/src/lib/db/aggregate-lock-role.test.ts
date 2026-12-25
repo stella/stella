@@ -81,10 +81,29 @@ describe("row locks and the role of their transaction", () => {
   );
 
   test.each(heldBy("owner"))(
-    "$aggregate is taken after a nested scope ended",
+    "$aggregate is refused after a released savepoint entered a scope",
     async (fence) => {
       const tx = recorder().open();
       await withAggregateSavepoint(tx, enterScope);
+      expect(
+        await rejectionOf(withAggregateLock({ ...fence, tx })),
+      ).toMatchObject({ message: REFUSAL });
+    },
+  );
+
+  test.each(heldBy("owner"))(
+    "$aggregate is taken after the savepoint that entered a scope rolled back",
+    async (fence) => {
+      const tx = recorder().open();
+      const stopped = new TypeError("stop the savepoint");
+      expect(
+        await rejectionOf(
+          withAggregateSavepoint(tx, async (nested: Transaction) => {
+            await enterScope(nested);
+            throw stopped;
+          }),
+        ),
+      ).toBe(stopped);
       expect(await withAggregateLock({ ...fence, tx })).toMatchObject({
         status: "locked",
       });

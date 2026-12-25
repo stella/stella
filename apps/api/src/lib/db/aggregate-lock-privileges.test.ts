@@ -274,6 +274,8 @@ describe("aggregate row locks and the application role's grants", () => {
       }
     }
     expect(problems).toEqual([]);
-    expect([...outsideCensus]).toEqual(OWNER_LOCKED_TABLES_OUTSIDE_CENSUS);
+    expect([...outsideCensus].toSorted()).toEqual(
+      OWNER_LOCKED_TABLES_OUTSIDE_CENSUS.toSorted(),
+    );
   });
 });

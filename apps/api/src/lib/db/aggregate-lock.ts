@@ -53,6 +53,7 @@ import type {
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
 import { allOf, anyOf } from "@/api/db/predicates";
+import { stella } from "@/api/db/rls";
 import type {
   AgentSkillScope,
   caseLawCorpusUploadIntents,
@@ -844,8 +845,8 @@ type LockHistory = {
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
   /** Chats whose row a statement of their own locked. */
   chatRows: Set<SafeId<"chatThread">>;
-  /** Set where the level took the application role; the parent's otherwise. */
-  role: "application" | undefined;
+  /** The role the level switched to; the parent's while it switched to none. */
+  role: string | undefined;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -873,9 +874,17 @@ const lockHistory = (tx: object): LockHistory => {
   return history;
 };
 
-/** Record that `tx` runs on the application role until its level ends. */
-export const recordApplicationRole = (tx: object): void => {
-  lockHistory(tx).role = "application";
+/**
+ * The setting that moves `tx` to `role`, for the statement that installs it
+ * with the settings of its scope. It records the role, so a row only the owner
+ * can lock is refused before PostgreSQL is asked. Like `SET LOCAL`, a switch
+ * outlives a released savepoint and ends with one rolled back.
+ */
+export const transactionRole = (tx: object, role: string): SQL => {
+  lockHistory(tx).role = role;
+  return role === stella.name
+    ? sql`set_config('role', '${sql.raw(stella.name)}', true)`
+    : sql`set_config('role', ${role}, true)`;
 };
 
 const runsOnApplicationRole = (history: LockHistory): boolean => {
@@ -884,8 +893,8 @@ const runsOnApplicationRole = (history: LockHistory): boolean => {
     level !== undefined;
     level = level.parent
   ) {
-    if (level.role === "application") {
-      return true;
+    if (level.role !== undefined) {
+      return level.role === stella.name;
     }
   }
   return false;
@@ -1419,6 +1428,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           aliases: history.aliases,
           matterKeys: history.matterKeys,
           chatRows: history.chatRows,
+          role: history.role,
         };
       } finally {
         history.status = "closed";
@@ -1438,6 +1448,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const threadId of committed.chatRows) {
       parent.chatRows.add(threadId);
+    }
+    if (committed.role !== undefined) {
+      parent.role = committed.role;
     }
     return committed.value;
   } finally {
