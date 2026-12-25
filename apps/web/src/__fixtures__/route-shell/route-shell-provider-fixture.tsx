@@ -1190,6 +1190,10 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
       await import("@/components/inspector/inspector-tabs-store");
     const { INSPECTOR_PANE_INTENT } =
       await import("@/components/inspector/inspector-store-types");
+    const { installUserScopedStorage } =
+      await import("@/lib/account/install-user-scoped-storage");
+    const { releaseUserStorage } =
+      await import("@/lib/account/user-scoped-storage");
     const { use } = await import("react");
     /**
      * A member's chrome on the law page reads AI availability from two lazy
@@ -1267,6 +1271,7 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
     };
     registerInspectorView({
       type: viewType,
+      audience: "public",
       render: InspectorProbe,
       railIcon: () => null,
       validate: (payload: unknown): payload is { type: "provider-probe" } =>
@@ -1287,6 +1292,8 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
         unexpectedRequests.length = 0;
         const { router, queryClient, caughtErrors } =
           createFixtureRouter("/law?country=cze");
+        // As `router.tsx` does: a member's tabs live in their own storage.
+        const uninstallStorage = installUserScopedStorage(queryClient);
         const originalLeafOptions = { ...lawLeaf.options };
         const originalLayoutOptions = { ...lawLayout.options };
         const originalTabs = useInspectorTabsStore.getState();
@@ -1391,6 +1398,8 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
           lawLeaf.update(originalLeafOptions);
           lawLayout.update(originalLayoutOptions);
           memberChromeHold.until = null;
+          uninstallStorage();
+          act(() => releaseUserStorage());
           useInspectorTabsStore.setState(originalTabs, true);
           await act(async () => {
             await queryClient.cancelQueries();

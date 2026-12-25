@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { plugin } from "bun";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -42,7 +42,7 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, fireEvent, render } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -75,6 +75,7 @@ const { resolveActionCapabilities } =
   await import("@/lib/organization/feature-access/action-capabilities.logic");
 const { assignUserStorage, releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
+const { toSafeId } = await import("@/lib/safe-id");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
@@ -85,6 +86,8 @@ const { PLAYBOOK_DRAFT_VIEW } =
   await import("@/lib/knowledge/playbook-draft-view");
 const { inspectorMinimizedEntry, inspectorStateEntry } =
   await import("@/components/inspector/inspector-storage-keys");
+const { createCaseDecisionDetailsTab } =
+  await import("@/components/inspector/case-decision-details-view");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { PublicWorkspaceShell } =
@@ -137,7 +140,7 @@ const renderShell = async (
     captureError: () => undefined,
     captureRouteErrorLifecycle: async () => undefined,
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -171,6 +174,7 @@ const renderShell = async (
       </IntlProvider>
     </QueryClientProvider>,
   );
+  return { ...view, router };
 };
 
 const answerMember = () => {
@@ -192,6 +196,30 @@ const only = (elements: NodeListOf<Element>) => {
   expect(elements).toHaveLength(1);
   return elements.item(0);
 };
+
+const field = <input aria-label={messages.common.search} dir="ltr" />;
+
+// First, while the member's inspector is still a chunk nobody has loaded.
+test("a member is neither asked to sign in nor taken off the page while their inspector loads", async () => {
+  const { getByRole, queryByRole, router } = await renderShell(
+    <KnowledgePublicFrame>{field}</KnowledgePublicFrame>,
+  );
+  const pressRail = () => {
+    fireEvent.click(getByRole("button", { name: /^(?:Open|New) chat/u }));
+    fireEvent.click(getByRole("button", { name: messages.inspector.showPane }));
+  };
+  // The session is still being read.
+  pressRail();
+  // It has answered; the storage it opens has not, so no tab is back yet.
+  answerMember();
+  pressRail();
+  await act(async () => await import("@/components/public-member-inspector"));
+  pressRail();
+
+  expect(router.state.location.pathname).toBe("/law/cases");
+  expect(queryByRole("dialog")).toBeNull();
+  expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+});
 
 // A Suspense boundary that suspends again keeps what it showed in the page,
 // hidden, beside its fallback: two sidebars, one of them out of reach.
@@ -222,60 +250,73 @@ test("a member's page holds one sidebar while the session answers and the sideba
   only(container.querySelectorAll('[data-slot="sidebar-header"]'));
 });
 
-const field = <input aria-label={messages.common.search} dir="ltr" />;
+const SCOPE = {
+  organizationId: MEMBER_SESSION.session.activeOrganizationId,
+  userId: MEMBER_SESSION.session.userId,
+};
+const THREAD_ID = toChatThreadId("0b1c2d3e-4f50-4a6b-8c7d-000000000001");
+const CHAT = "Lease questions";
+const PLAYBOOK = "Lease playbook";
 
-test.each([
+/** A chat and a playbook, the chat in front, in the member's storage. */
+const saveTabs = () => {
+  writePersistedState(inspectorStateEntry, SCOPE, {
+    activeId: THREAD_ID,
+    collapsedGroupIds: [],
+    groupAssignments: {},
+    groups: [],
+    tabs: [
+      {
+        contextMatterIds: [],
+        id: THREAD_ID,
+        label: CHAT,
+        started: true,
+        type: "chat",
+      },
+      {
+        id: "playbook-tab",
+        label: PLAYBOOK,
+        payload: { type: "pending" },
+        type: "view",
+        viewType: PLAYBOOK_DRAFT_VIEW,
+      },
+    ],
+  }).unwrap();
+  writePersistedState(inspectorMinimizedEntry, SCOPE, false).unwrap();
+};
+
+const forgetMember = async () => {
+  await act(async () => cleanup());
+  useInspectorTabsStore.setState({ tabs: [], activeId: null });
+  releaseUserStorage();
+};
+
+const PAGES = [
   { page: "a law page", shell: <PublicLawShell content={field} /> },
   {
     page: "a published Knowledge page",
     shell: <KnowledgePublicFrame>{field}</KnowledgePublicFrame>,
   },
-])(
+];
+
+test.each(PAGES)(
   "a member's open tabs are docked beside $page, which stays mounted",
   async ({ shell }) => {
-    const scope = {
-      organizationId: MEMBER_SESSION.session.activeOrganizationId,
-      userId: MEMBER_SESSION.session.userId,
-    };
-    const threadId = toChatThreadId("0b1c2d3e-4f50-4a6b-8c7d-000000000001");
-    const chat = "Lease questions";
-    act(() => assignUserStorage(scope.userId));
+    act(() => assignUserStorage(SCOPE.userId));
     try {
-      writePersistedState(inspectorStateEntry, scope, {
-        activeId: threadId,
-        collapsedGroupIds: [],
-        groupAssignments: {},
-        groups: [],
-        tabs: [
-          {
-            contextMatterIds: [],
-            id: threadId,
-            label: chat,
-            started: true,
-            type: "chat",
-          },
-          {
-            id: "playbook-tab",
-            label: "Lease playbook",
-            payload: { type: "pending" },
-            type: "view",
-            viewType: PLAYBOOK_DRAFT_VIEW,
-          },
-        ],
-      }).unwrap();
-      writePersistedState(inspectorMinimizedEntry, scope, false).unwrap();
+      saveTabs();
       const { container, findByRole, getByRole } = await renderShell(shell);
       const search = getByRole("textbox", { name: messages.common.search });
       fireEvent.change(search, { target: { value: "lease" } });
       answerMember();
 
-      expect(await findByRole("button", { name: chat })).toBeTruthy();
+      expect(await findByRole("button", { name: CHAT })).toBeTruthy();
       const { activeId, tabs } = useInspectorTabsStore.getState();
-      expect(activeId).toBe(threadId);
-      expect(tabs.map(({ id }) => id)).toEqual([threadId, "playbook-tab"]);
+      expect(activeId).toBe(THREAD_ID);
+      expect(tabs.map(({ id }) => id)).toEqual([THREAD_ID, "playbook-tab"]);
       // Neither page opens a playbook itself; its tab still has its own icon,
       // not the initials of a tab no view is registered for.
-      const playbook = getByRole("button", { name: "Lease playbook" });
+      const playbook = getByRole("button", { name: PLAYBOOK });
       expect(playbook.querySelector("svg")).not.toBeNull();
       only(container.querySelectorAll('[data-slot="inspector-rail"]'));
       // The same field, not a new one that happens to look like it.
@@ -284,9 +325,94 @@ test.each([
       );
       expect(search).toHaveProperty("value", "lease");
     } finally {
-      await act(async () => cleanup());
-      useInspectorTabsStore.setState({ tabs: [], activeId: null });
-      releaseUserStorage();
+      await forgetMember();
+    }
+  },
+);
+
+test("a visitor's dock draws a decision, never what only a member opens, once the session cannot be read", async () => {
+  act(() => assignUserStorage(SCOPE.userId));
+  try {
+    saveTabs();
+    const { findByRole, getByRole, queryByRole } = await renderShell(
+      <PublicLawShell content={field} />,
+    );
+    answerMember();
+    await findByRole("button", { name: PLAYBOOK });
+    const decision = createCaseDecisionDetailsTab({
+      caseNumber: "27 Cdo 59/2022",
+      country: "CZE",
+      court: "Nejvyšší soud",
+      decisionId: toSafeId<"caseLawDecision">(
+        "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+      ),
+      language: "cs",
+      languageAlternates: [],
+      slug: "27-cdo-59-2022",
+    });
+    act(() => {
+      useInspectorTabsStore.getState().openView(decision);
+      useInspectorTabsStore.getState().setActive("playbook-tab");
+    });
+
+    act(() => {
+      client
+        .getQueryCache()
+        .find({ queryKey: sessionOptions.queryKey })
+        ?.setState({
+          error: new TypeError("Failed to fetch"),
+          fetchStatus: "idle",
+          status: "error",
+        });
+    });
+
+    expect(getByRole("button", { name: decision.label })).toBeTruthy();
+    expect(queryByRole("button", { name: PLAYBOOK })).toBeNull();
+    expect(document.body.textContent).not.toContain(PLAYBOOK);
+  } finally {
+    await forgetMember();
+  }
+});
+
+test.each(PAGES)(
+  "on a phone $page opens a member's pane, once their tabs are back",
+  async ({ shell }) => {
+    const matchMedia = window.matchMedia.bind(window);
+    const phone = spyOn(window, "matchMedia").mockImplementation(() =>
+      matchMedia("(max-width: 1px)"),
+    );
+    try {
+      const { container, getByRole } = await renderShell(shell);
+      const triggers = () =>
+        container.querySelectorAll('header [data-slot="panel-trigger"]');
+      const trigger = () => only(triggers());
+      const isDisabled = () =>
+        trigger().getAttribute("aria-disabled") === "true";
+      expect(triggers()).toHaveLength(0);
+      answerMember();
+      await act(
+        async () => await import("@/components/public-member-inspector"),
+      );
+      // Their storage has not opened: pressing must not start a chat beside
+      // the one they left.
+      expect(isDisabled()).toBe(true);
+      fireEvent.click(trigger());
+      expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+
+      act(() => {
+        assignUserStorage(SCOPE.userId);
+        saveTabs();
+        writePersistedState(inspectorMinimizedEntry, SCOPE, true).unwrap();
+      });
+      await waitFor(() => expect(isDisabled()).toBe(false));
+      fireEvent.click(trigger());
+      const { minimized, tabs } = useInspectorTabsStore.getState();
+      expect(tabs.map(({ id }) => id)).toEqual([THREAD_ID, "playbook-tab"]);
+      expect(minimized).toBe(false);
+      expect(getByRole("dialog")).toBeTruthy();
+    } finally {
+      phone.mockRestore();
+      await forgetMember();
     }
   },
 );

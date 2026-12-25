@@ -1,6 +1,9 @@
 import { lazy, Suspense } from "react";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -79,6 +82,7 @@ function ToolDetailRailIconRenderer(
 
 registerInspectorView<ToolDetailPayload>({
   type: "tool-detail",
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   render: ToolDetailViewRenderer,
   railIcon: ToolDetailRailIconRenderer,
   validate: isToolDetailPayload,

@@ -41,7 +41,6 @@ import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatMentionProviders } from "@/components/chat-mention-providers";
 import { DocxEditorHost } from "@/components/docx/docx-editor-host";
 import { DragAndDropLiveRegion } from "@/components/drag-and-drop-live-region";
-import { inspectorScopeKey } from "@/components/inspector/inspector-broadcast";
 import { resolveInspectorDockVisibility } from "@/components/inspector/inspector-dock-visibility";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
@@ -57,6 +56,7 @@ import {
   useRouteInspectorReservation,
 } from "@/components/inspector/route-inspector-entry";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
+import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -250,16 +250,12 @@ const ProtectedAppFrameInner = ({
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
-  const inspectorScope = inspectorScopeKey({
+  const inspectorTabsRestored = useInspectorScopeAttached({
     organizationId: inspectorBroadcastOrganizationId,
     userId: inspectorBroadcastUserId,
   });
-  // Until the member's own tabs are restored, the store may hold another
-  // scope's; those are not this page's.
-  const hasInspectorTabs = useInspectorTabsStore(
-    (state) =>
-      state.tabs.length > 0 && state.attachedScopeKey === inspectorScope,
-  );
+  const holdsTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
+  const hasInspectorTabs = inspectorTabsRestored && holdsTabs;
   const { decline: declineInspectorPane, reserved: reservedForPage } =
     useRouteInspectorReservation({ hasTabs: hasInspectorTabs });
   const reserveInspectorPane = reserveRestoredPane || reservedForPage;

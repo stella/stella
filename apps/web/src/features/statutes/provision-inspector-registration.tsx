@@ -2,7 +2,10 @@ import { lazy } from "react";
 
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -43,6 +46,7 @@ const ProvisionView = (
 // follows a citing decision and comes back finds the tab where it was.
 registerInspectorView<ProvisionViewPayload>({
   type: PROVISION_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.public,
   render: ProvisionView,
   railIcon: ProvisionRailIcon,
   railIconInactive: "legible",

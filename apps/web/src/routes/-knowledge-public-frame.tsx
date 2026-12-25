@@ -6,13 +6,10 @@ import { useTranslations } from "use-intl";
 import { Separator } from "@stll/ui/separator";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
-import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { PublicMemberPaneTrigger } from "@/components/public-member-pane-trigger";
 import { PublicWorkspaceShell } from "@/components/public-workspace-shell";
-import { PanelTrigger, SidebarTrigger, useSidebar } from "@/components/sidebar";
+import { SidebarTrigger, useSidebar } from "@/components/sidebar";
 import { publicKnowledgeSource } from "@/features/knowledge/public/public-knowledge";
-import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   knowledgeSections,
   publicSectionPath,
@@ -41,35 +38,8 @@ const routeDisplayName = (loaderData: unknown): string | null =>
     ? loaderData.displayName
     : null;
 
-/** A phone has no rail beside the page, so the bar opens a member's pane. */
-const MemberPaneTrigger = () => {
-  const t = useTranslations();
-  const hasTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
-  const minimized = useInspectorTabsStore((state) => state.minimized);
-  const openChat = useInspectorTabsStore((state) => state.openChat);
-  const paneLabel = minimized
-    ? t("inspector.showPane")
-    : t("inspector.hidePane");
-
-  return (
-    <PanelTrigger
-      className="ms-auto -me-1"
-      label={hasTabs ? paneLabel : t("inspector.openChat")}
-      onClick={() => {
-        if (hasTabs) {
-          toggleInspectorPane();
-          return;
-        }
-        openChat({ focus: INSPECTOR_FOCUS_INTENT.claim });
-      }}
-      side="right"
-    />
-  );
-};
-
 const KnowledgePublicTopBar = () => {
   const t = useTranslations();
-  const member = useMaybeAuthenticatedUser();
   const { isMobile } = useSidebar();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -125,7 +95,7 @@ const KnowledgePublicTopBar = () => {
           </>
         )}
       </nav>
-      {isMobile && member !== null && <MemberPaneTrigger />}
+      <PublicMemberPaneTrigger />
     </header>
   );
 };

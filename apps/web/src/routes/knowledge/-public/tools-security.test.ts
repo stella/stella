@@ -121,7 +121,10 @@ type WalkResult = {
   violations: readonly Violation[];
 };
 
-const walkSsrGraph = (entries: readonly string[]): WalkResult => {
+const walkSsrGraph = (
+  entries: readonly string[],
+  forbidden: readonly RegExp[] = FORBIDDEN_IMPORT_PATTERNS,
+): WalkResult => {
   const visited = new Set<string>();
   const violations: Violation[] = [];
   const stack = [...entries];
@@ -135,9 +138,7 @@ const walkSsrGraph = (entries: readonly string[]): WalkResult => {
 
     const source = readFileSync(file, "utf-8");
     for (const specifier of collectStaticImportSpecifiers({ source, file })) {
-      if (
-        FORBIDDEN_IMPORT_PATTERNS.some((pattern) => pattern.test(specifier))
-      ) {
+      if (forbidden.some((pattern) => pattern.test(specifier))) {
         violations.push({
           module: repoRelativePath(repoRoot, file),
           specifier,
@@ -231,6 +232,30 @@ describe("public tools security invariants", () => {
     ).toEqual([]);
   });
 
+  // A visitor downloads the shells with the page, so what only a member's
+  // inspector uses stays behind their dynamic imports.
+  test("no public shell statically imports the member's inspector", () => {
+    const memberDock = nodePath.resolve(
+      webSrc,
+      "components/public-member-dock.tsx",
+    );
+    for (const shell of [
+      "routes/law/-components/public-law-shell.tsx",
+      "routes/-knowledge-public-frame.tsx",
+    ]) {
+      const { visited, violations } = walkSsrGraph(
+        [nodePath.resolve(webSrc, shell)],
+        [
+          /\/public-member-inspector$/u,
+          /\/public-session-inspector$/u,
+          /-leave-confirmation$/u,
+        ],
+      );
+      expect(visited).toContain(memberDock);
+      expect(violations).toEqual([]);
+    }
+  });
+
   // The pages above load the install button lazily. This is what the walk
   // would report if one of them imported it statically.
   test("the install button is a module the walk reports", () => {
@@ -247,9 +272,8 @@ describe("public tools security invariants", () => {
     });
   });
 
-  // Read as text: the catalogue has no in-tree skill, so the route answers 404
-  // with or without its gate until the catalogue can be passed in.
   test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the catalogue has no in-tree skill, so the route answers 404 with or without its gate until the catalogue can be passed in
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,

@@ -5,18 +5,16 @@ import { useTranslations } from "use-intl";
 import { InspectorRailTab } from "@stll/ui/inspector";
 
 import { useRequireAccount } from "@/components/auth/use-require-account";
-import {
-  isGenericInspectorTab,
-  useInspectorTabsStore,
-} from "@/components/inspector/inspector-tabs-store";
-import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import type { GenericTab } from "@/components/inspector/inspector-store-types";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
-import { getInspectorView } from "@/components/inspector/view-registry";
-import { PublicInspectorDock } from "@/components/public-inspector-rail";
 import {
-  PublicMemberInspector,
-  PublicTabRail,
-} from "@/components/public-member-inspector";
+  getPublicInspectorView,
+  isPublicInspectorTab,
+} from "@/components/inspector/view-registry";
+import { PublicInspectorDock } from "@/components/public-inspector-rail";
+import { PublicMemberDock } from "@/components/public-member-dock";
+import { PublicTabRail } from "@/components/public-tab-rail";
 import Tooltip from "@/components/tooltip";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -43,21 +41,18 @@ export const PublicLawInspector = ({
   const tabs = useInspectorTabsStore((state) => state.tabs);
 
   if (user === null) {
-    return <AnonymousViewDock tabs={tabs.filter(isGenericInspectorTab)} />;
+    return <AnonymousViewDock tabs={tabs.filter(isPublicInspectorTab)} />;
   }
 
-  return (
-    <PublicMemberInspector sessionInspector={sessionInspector} user={user} />
-  );
+  return <PublicMemberDock sessionInspector={sessionInspector} user={user} />;
 };
-
-type GenericTab = Extract<InspectorTab, { type: "view" }>;
 
 /**
  * What a reader without a session gets: the registry views themselves, on the
  * same geometry as the workspace inspector, and the same chat affordance on
- * the rail. The chat opens the account gate rather than a thread; the tab
- * kinds an account owns are still never drawn from here.
+ * the rail. The chat opens the account gate rather than a thread. Only kinds
+ * registered for the public are drawn: a session that could not be read leaves
+ * the member's own tabs in the store.
  */
 const AnonymousViewDock = ({ tabs }: { tabs: readonly GenericTab[] }) => {
   const t = useTranslations();
@@ -123,7 +118,7 @@ type RailTabButtonProps = {
 };
 
 const RailTabButton = ({ active, onActivate, tab }: RailTabButtonProps) => {
-  const registration = getInspectorView(tab.viewType);
+  const registration = getPublicInspectorView(tab.viewType);
 
   if (registration === undefined) {
     return null;

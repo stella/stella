@@ -26,7 +26,11 @@ import {
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { FeedbackSidebarItem } from "@/components/feedback-sidebar-item";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
-import { PublicInspectorRail } from "@/components/public-inspector-rail";
+import {
+  PUBLIC_RAIL_STATUS,
+  PublicInspectorRail,
+} from "@/components/public-inspector-rail";
+import { PublicMemberDock } from "@/components/public-member-dock";
 import { PublicSignInRequestContext } from "@/components/public-sign-in-request";
 import {
   Sidebar,
@@ -90,12 +94,6 @@ const SidebarUserMenu = lazy(async () => {
   return { default: module.SidebarUserMenu };
 });
 
-// Holds what only a member reads, so a visitor's page never loads it.
-const PublicMemberInspector = lazy(async () => {
-  const module = await import("@/components/public-member-inspector");
-  return { default: module.PublicMemberInspector };
-});
-
 type PublicWorkspaceShellProps = {
   /**
    * What the chrome frames: the routed page, unless the caller is standing in
@@ -132,34 +130,6 @@ export const PublicWorkspaceShell = ({
   const requestAuth = (redirectTo: string) => {
     setAuthRedirectTo(redirectTo);
   };
-  const navigate = useNavigate();
-  const openChat = () => {
-    if (!authStatus.isAuthenticated) {
-      requestAuth("/chat/new");
-      return;
-    }
-
-    navigate({ to: "/chat/new" }).catch((error: unknown) => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "PublicWorkspaceShell.openChat:failure",
-        scope: {
-          type: "handler",
-          handlerId: "PublicWorkspaceShell.openChat:failure",
-        },
-      });
-    });
-  };
-
-  const visitorInspector = <PublicInspectorRail onActivate={openChat} />;
-  const defaultInspector =
-    audience.type === "member" ? (
-      <Suspense fallback={visitorInspector}>
-        <PublicMemberInspector user={audience.user} />
-      </Suspense>
-    ) : (
-      visitorInspector
-    );
-
   // Always mounted, for every audience: the session answers while the page is
   // on screen, and a provider added then would replace all of it.
   return (
@@ -172,7 +142,15 @@ export const PublicWorkspaceShell = ({
             <SidebarProvider>
               <SidebarToggleHotkey />
               <WorkspaceShell
-                endDock={inspector ?? defaultInspector}
+                endDock={
+                  inspector ?? (
+                    <DefaultInspector
+                      audience={audience}
+                      authStatus={authStatus}
+                      requestAuth={requestAuth}
+                    />
+                  )
+                }
                 navigation={{
                   content: (
                     <PublicShellSidebar
@@ -213,17 +191,37 @@ export const PublicWorkspaceShell = ({
   );
 };
 
-type PublicShellSidebarProps = {
+type PublicShellPanelProps = {
   audience: PublicAudience;
   authStatus: ReturnType<typeof useClientAuthStatus>;
   requestAuth: (redirectTo: string) => void;
+};
+
+/** The inspector of a surface that brings none of its own. */
+const DefaultInspector = ({
+  audience,
+  authStatus,
+  requestAuth,
+}: PublicShellPanelProps) => {
+  if (audience.type === "member") {
+    return <PublicMemberDock user={audience.user} />;
+  }
+  if (authStatus.status === "checking") {
+    return <PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />;
+  }
+  return (
+    <PublicInspectorRail
+      onActivate={() => requestAuth("/chat/new")}
+      status={PUBLIC_RAIL_STATUS.ready}
+    />
+  );
 };
 
 const PublicShellSidebar = ({
   audience,
   authStatus,
   requestAuth,
-}: PublicShellSidebarProps) => {
+}: PublicShellPanelProps) => {
   switch (audience.type) {
     case "visitor":
       return (
