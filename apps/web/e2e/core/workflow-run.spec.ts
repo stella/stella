@@ -88,6 +88,21 @@ test(
     await expect
       .poll(async () => (await readRun()).status, ready)
       .toBe("awaiting_review");
+    const savedOutputs = async () => {
+      const { items } = await apiPost<FilesystemTree>(
+        request,
+        `/entities/${matter.id}/filesystem-tree`,
+        {},
+      );
+      return items.filter(({ name }) => name?.includes(OUTPUT_TITLE));
+    };
+    expect(
+      (await readRun()).stepRuns.find(({ index }) => index === 2)?.status,
+      "nothing is saved before the review",
+    ).toBe("pending");
+    expect(await savedOutputs(), "nothing is saved before the review").toEqual(
+      [],
+    );
 
     // Second person approves the paused review gate.
     const theirs = await openBrowserOf({
@@ -119,16 +134,7 @@ test(
         })
         .toBe("completed");
 
-      const tree = await apiPost<FilesystemTree>(
-        request,
-        `/entities/${matter.id}/filesystem-tree`,
-        {},
-      );
-      expect(
-        tree.items.some(
-          ({ name }) => name !== null && name.includes(OUTPUT_TITLE),
-        ),
-      ).toBe(true);
+      expect(await savedOutputs()).toHaveLength(1);
 
       await page.reload({ waitUntil: "commit" });
       await page.getByText(FLOW_NAME, { exact: true }).first().click(ready);
