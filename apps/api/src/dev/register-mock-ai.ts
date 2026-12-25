@@ -29,6 +29,7 @@ import {
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
 import { mockDeadlines } from "@/api/dev/mock-ai-deadlines";
+import { answerDocumentFiling } from "@/api/dev/mock-ai-document-filing";
 import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
@@ -1539,6 +1540,16 @@ export const mockStructuredData = (
   );
   if (templateAnswer !== null) {
     return templateAnswer;
+  }
+
+  // A new file's name and description, and the folders of a matter's files —
+  // answered from the request (apps/api/src/dev/mock-ai-document-filing.ts).
+  const filingAnswer = answerDocumentFiling(
+    properties,
+    getLatestUserText([...messages]),
+  );
+  if (filingAnswer !== null) {
+    return filingAnswer;
   }
 
   // inbox.deadline-scout — answered from the request
