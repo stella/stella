@@ -1,5 +1,5 @@
 import { spyOn } from "bun:test";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -158,7 +158,9 @@ testPostgresWriteWorkflow(
                     userId: auditLogs.userId,
                   })
                   .from(auditLogs)
-                  .where(eq(auditLogs.organizationId, organizationId));
+                  .where(eq(auditLogs.organizationId, organizationId))
+                  // One transaction writes them all, so no time orders them.
+                  .orderBy(desc(auditLogs.action));
                 const waiting = await tx
                   .select({
                     id: waitingExtractionStarts.id,
