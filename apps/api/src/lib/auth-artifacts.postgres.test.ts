@@ -459,24 +459,19 @@ if (!databaseUrl || !enabled) {
             ),
           );
           expect(before.revocations).toEqual([]);
-          expect(after.revocations).toEqual(
+          expect(after.revocations).toMatchObject(
             before.mcpConnections
               .filter(
                 (row) =>
                   row.organizationId === organizationId &&
                   row.userId === userId,
               )
-              .map((row): unknown =>
-                expect.objectContaining({
-                  kind: "mcp_token_revocation",
-                  sourceId: row.id,
-                  organizationId,
-                  payload: expect.objectContaining({
-                    userId,
-                    keepUntil: expect.any(String),
-                  }),
-                }),
-              ),
+              .map((row) => ({
+                kind: "mcp_token_revocation",
+                sourceId: row.id,
+                organizationId,
+                payload: { userId, keepUntil: expect.any(String) },
+              })),
           );
           expect(after.revocations).toHaveLength(1);
           expect(after.mcpStates).toEqual(
