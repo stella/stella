@@ -86,7 +86,7 @@ test(
       exact: false,
     });
     await expect(answer).toBeVisible();
-    const beforeTyping = await answer.textContent();
+    const beforeTyping = await answer.innerText();
 
     // The provider keeps emitting while keystrokes exercise chunk-driven renders.
     const draftText = "Which deadlines apply to the buyer?";
@@ -94,7 +94,7 @@ test(
     await threadComposer.pressSequentially(draftText, { delay: 30 });
     await expect(threadComposer).toContainText(draftText);
     await expect(stopButton).toBeVisible();
-    expect(await answer.textContent()).not.toBe(beforeTyping);
+    await expect(answer).not.toHaveText(beforeTyping, { useInnerText: true });
 
     await stopButton.click();
     await expect(stopButton).toBeHidden({
