@@ -155,6 +155,9 @@ const generateRevision = async ({
         sources: { decisionIds: [], inputs: [] },
         generate: async () =>
           await generateTanStackObjectForTask({
+            organizationId,
+            // Nobody asked for the draft: the watch starts it.
+            userId: null,
             admission,
             dataClass: "customer",
             task: "short-text",

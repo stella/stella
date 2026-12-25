@@ -18,6 +18,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import * as admission from "@/api/lib/rate-limit/model-action-admission";
+import { assertModelDispatchScope } from "@/api/lib/rate-limit/model-dispatch-admission";
 import * as provider from "@/api/lib/tanstack-ai-generate";
 import {
   type GatedTestDb,
@@ -202,9 +203,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             ),
           ),
           spyOn(provider, "generateTanStackObjectForTask").mockImplementation(
-            async ({ beforeEachDispatch, orgAIConfig }) => {
-              await runDispatchCheck(beforeEachDispatch);
-              keys.push(orgAIConfig?.providers);
+            async (options) => {
+              // As the generation layer does before it resolves a model.
+              assertModelDispatchScope(options);
+              expect(options.userId).toBeNull();
+              await runDispatchCheck(options.beforeEachDispatch);
+              keys.push(options.orgAIConfig?.providers);
               return LAW_REVISION;
             },
           ),

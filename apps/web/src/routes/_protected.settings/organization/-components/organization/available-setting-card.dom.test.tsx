@@ -11,6 +11,7 @@ GlobalRegistrator.register({
 const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AvailableSettingControl } = await import("./available-setting-card");
 const { LawSuggestionsControl } = await import("./law-suggestions-card");
 const { LAW_SUGGESTIONS_COPY, VERIFICATION_DECISION_MODEL_COPY } =
@@ -127,12 +128,14 @@ test.each([
 ])("law suggestions $name", ({ enabled, usedUpToday, shown }) => {
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <LawSuggestionsControl
-        setting={{ enabled, available: true, usedUpToday }}
-        canEdit
-        pending={false}
-        onChange={() => {}}
-      />
+      <FormattingProvider locale="en" timeZone="UTC">
+        <LawSuggestionsControl
+          setting={{ enabled, available: true, usedUpToday }}
+          canEdit
+          pending={false}
+          onChange={() => {}}
+        />
+      </FormattingProvider>
     </IntlProvider>,
   );
   expect(

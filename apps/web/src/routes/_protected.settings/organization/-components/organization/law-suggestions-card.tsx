@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { stellaToast } from "@stll/ui/toast";
 
 import { usePermissions } from "@/hooks/use-permissions";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -85,6 +86,7 @@ export const LawSuggestionsControl = ({
   ...control
 }: LawSuggestionsControlProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   return (
     <AvailableSettingControl
       {...control}
@@ -93,7 +95,7 @@ export const LawSuggestionsControl = ({
       notice={
         setting.enabled && setting.usedUpToday !== null
           ? t("settings.organization.lawSuggestions.usedUpToday", {
-              limit: setting.usedUpToday,
+              limit: format.number(setting.usedUpToday),
             })
           : undefined
       }
