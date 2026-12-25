@@ -114,14 +114,19 @@ export const AnswerLinkForm = ({
           )}
         </form.Field>
         <div className="flex gap-2">
-          <Button
-            type="submit"
-            size="sm"
-            disabled={disabled}
-            disabledReason={t("chat.answerEdit.waitForAnswer")}
-          >
-            {t("common.confirm")}
-          </Button>
+          <form.Subscribe selector={(state) => state.values.url.trim() !== ""}>
+            {(hasUrl) => (
+              <Button
+                type="submit"
+                size="sm"
+                disabled={disabled}
+                disabledReason={t("chat.answerEdit.waitForAnswer")}
+                enterSends={hasUrl}
+              >
+                {t("common.confirm")}
+              </Button>
+            )}
+          </form.Subscribe>
           {existingUrl !== undefined && (
             <Button
               type="button"

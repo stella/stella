@@ -38,6 +38,7 @@ import {
   type ButtonSize,
   type ButtonVariant,
 } from "./button.shared";
+import { DirectionalIcon } from "./directional-icon";
 import { Loader } from "./loader";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 import { TruncatedTextFace } from "./truncated-text-face";
@@ -297,8 +298,8 @@ type ButtonProps = Omit<ButtonContract, "children" | "disabled"> & {
   /**
    * Whether Enter in the field beside the button sends what is written there
    * now: pass whether the field holds something to send. The button then ends
-   * in the Enter arrow and says so to assistive technology, except while it
-   * cannot act.
+   * in the Enter arrow (an icon button shows it as its icon) and says so to
+   * assistive technology, except while it cannot act.
    */
   enterSends?: boolean | undefined;
   /**
@@ -443,15 +444,14 @@ const Button = (buttonProps: ButtonProps) => {
   };
   const defaultProps = {
     children: buttonContent({
-      icon,
-      label: (
-        <>
-          {cutsLabel({ layout, size, variant })
-            ? containedLabel(children)
-            : children}
-          {enterKey.arrow}
-        </>
-      ),
+      ...withEnterArrow({
+        icon,
+        label: cutsLabel({ layout, size, variant })
+          ? containedLabel(children)
+          : children,
+        shown: enterKey.arrow,
+        size,
+      }),
       loading,
     }),
     className: cn(
@@ -517,14 +517,71 @@ const Button = (buttonProps: ButtonProps) => {
   );
 };
 
-/** Hidden where there is no keyboard to press it on. */
-const ENTER_ARROW = (
-  <CornerDownLeftIcon
-    aria-hidden
-    className="opacity-70 pointer-coarse:hidden"
-    data-slot="button-enter-arrow"
-  />
-);
+/**
+ * The button's icon and label with the Enter arrow, which is hidden where
+ * there is no keyboard to press it on. An icon button has room for one icon,
+ * so the arrow stands in for its own, which stays for assistive technology
+ * (it may hold the button's name); words keep their place before the arrow.
+ */
+function withEnterArrow({
+  icon,
+  label,
+  shown,
+  size,
+}: {
+  icon: ReactNode;
+  label: ReactNode;
+  shown: boolean;
+  size: ButtonSize | null | undefined;
+}): { icon: ReactNode; label: ReactNode } {
+  if (!shown) {
+    return { icon, label };
+  }
+  const isIcon =
+    BUTTON_SIZE_CONTENT[size ?? BUTTON_DEFAULT_SIZE] === BUTTON_CONTENT.icon;
+  const arrow = (
+    <span
+      aria-hidden
+      className="contents pointer-coarse:hidden"
+      data-slot="button-enter-arrow"
+    >
+      <DirectionalIcon
+        className={cn(
+          !isIcon && "opacity-70",
+          // The round send button's icons are drawn at this size.
+          size === "icon-round" && "size-3.5",
+        )}
+        icon={CornerDownLeftIcon}
+      />
+    </span>
+  );
+  if (!isIcon) {
+    return {
+      icon,
+      label: (
+        <>
+          {label}
+          {arrow}
+        </>
+      ),
+    };
+  }
+  return {
+    icon: undefined,
+    label: (
+      <>
+        <span
+          className="sr-only pointer-coarse:not-sr-only pointer-coarse:contents"
+          data-slot="button-replaced-icon"
+        >
+          {icon}
+          {label}
+        </span>
+        {arrow}
+      </>
+    ),
+  };
+}
 
 /**
  * How a button says that Enter presses it. The arrow stays while loading, so
@@ -542,10 +599,10 @@ function enterKeyParts({
   loading: boolean | undefined;
 }) {
   if (enterSends !== true || (disabled === true && loading !== true)) {
-    return { arrow: null, shortcut: undefined };
+    return { arrow: false, shortcut: undefined };
   }
   return {
-    arrow: ENTER_ARROW,
+    arrow: true,
     shortcut: disposition === BUTTON_DISPOSITION.enabled ? "Enter" : undefined,
   };
 }

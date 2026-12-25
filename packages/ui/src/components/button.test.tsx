@@ -321,6 +321,48 @@ describe("Button Enter arrow", () => {
   });
 });
 
+describe("Button Enter arrow in an icon button", () => {
+  const SendIcon = () => <svg data-slot="send" />;
+
+  test.each(SIZES)("%s: replaces the icon, never a label", (size) => {
+    const isIconSize = BUTTON_SIZE_CONTENT[size] === BUTTON_CONTENT.icon;
+    for (const button of [
+      <Button aria-label="Send" enterSends key="child" size={size}>
+        <SendIcon />
+      </Button>,
+      <Button
+        aria-label="Send"
+        enterSends
+        icon={<SendIcon />}
+        key="prop"
+        size={size}
+      />,
+    ]) {
+      const markup = renderToStaticMarkup(button);
+      expect(markup).toContain('data-slot="button-enter-arrow"');
+      expect(
+        /data-slot="button-replaced-icon"><svg data-slot="send"/u.test(markup),
+      ).toBe(isIconSize);
+    }
+  });
+
+  test("the loader stands in for the arrow while loading", () => {
+    const markup = renderToStaticMarkup(
+      <Button
+        aria-label="Send"
+        enterSends
+        icon={<SendIcon />}
+        loading
+        size="icon-round"
+      />,
+    );
+    // The hidden label holds both icons; only the loader shows.
+    expect(markup).toMatch(
+      /opacity-0"[^>]*data-slot="button-loading-label".*button-replaced-icon.*button-enter-arrow.*data-slot="button-loader"/u,
+    );
+  });
+});
+
 describe("Button loading icon", () => {
   const RetryIcon = () => <svg data-testid="retry-icon" />;
 
