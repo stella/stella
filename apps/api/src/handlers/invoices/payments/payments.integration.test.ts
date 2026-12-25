@@ -560,15 +560,54 @@ describe("invoice payments", () => {
     expect((await readStored(invoiceId))?.status).toBe(status);
   });
 
-  test("a payment dated after today is refused", async () => {
+  test("a payment dated after today is refused, one dated today is taken", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     const tomorrow = Temporal.Now.plainDateISO("Pacific/Kiritimati")
       .add({ days: 1 })
       .toString();
-    expect(
-      await record(invoiceId, { amount: 100, paidOn: tomorrow }),
-    ).toMatchObject({ code: 422 });
+    const refused = await record(invoiceId, { amount: 100, paidOn: tomorrow });
+    expect(refused).toMatchObject({ code: 422 });
     expect(await storedPayments(invoiceId)).toEqual([]);
+    // The refusal names the organization's own today as the last allowed day.
+    const today =
+      /\d{4}-\d{2}-\d{2}/u.exec(JSON.stringify(refused))?.at(0) ??
+      panic("Expected the last allowed day", { refused });
+    paymentIdOf(await record(invoiceId, { amount: 100, paidOn: today }));
+  });
+
+  test("a paid invoice stays paid while its payments cover what a credit note leaves of it", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    await record(invoiceId, { amount: 7000 });
+    const last = paymentIdOf(await record(invoiceId, { amount: 3000 }));
+    await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      documentType: "credit_note",
+      originalInvoiceId: invoiceId,
+      totalAmount: -3000,
+    });
+    // 100.00 less 30.00 credited is the 70.00 the first payment brought.
+    expect(await voidPayment(invoiceId, last)).toMatchObject({ id: last });
+    expect((await readStored(invoiceId))?.status).toBe(INVOICE_STATUS.PAID);
+  });
+
+  test("a refund may leave on the day of its credit note, but not for a void original", async () => {
+    const day = "2026-06-23";
+    const refundOf = async (original: SafeId<"invoice">) =>
+      await record(
+        await seedInvoice({
+          status: INVOICE_STATUS.SENT,
+          documentType: "credit_note",
+          originalInvoiceId: original,
+          totalAmount: -2500,
+        }),
+        { amount: 2500, paidOn: day },
+      );
+    const paid = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    await record(paid, { amount: 10_000, paidOn: day });
+    paymentIdOf(await refundOf(paid));
+
+    const voided = await seedInvoice({ status: INVOICE_STATUS.VOID });
+    expect(await refundOf(voided)).toMatchObject({ code: 404 });
   });
 
   test("voiding a payment keeps its record and returns a paid invoice to sent", async () => {

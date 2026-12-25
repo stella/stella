@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   evaluateBillingArrangementCaps,
   evaluateBillingCap,
+  exceedsBillingCaps,
   newBillingCapCrossings,
 } from "./arrangements.logic";
 
@@ -24,6 +25,25 @@ test.each([
         alertThresholdBps: 8000,
       }),
     ).toEqual({ thresholdState, capState });
+  },
+);
+
+test.each([
+  { amount: 10_000n, minutes: 600n, exceeds: false },
+  { amount: 10_001n, minutes: 600n, exceeds: true },
+  { amount: 10_000n, minutes: 601n, exceeds: true },
+  { amount: 10_001n, minutes: 601n, exceeds: true },
+])(
+  "an invoice may reach a matter's caps, not pass either: $amount and $minutes minutes",
+  ({ amount, minutes, exceeds }) => {
+    expect(
+      exceedsBillingCaps({
+        totalAmount: amount,
+        totalMinutes: minutes,
+        capAmount: 10_000,
+        capMinutes: 600,
+      }),
+    ).toBe(exceeds);
   },
 );
 
