@@ -4,6 +4,7 @@ import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
   type SharepointFileLinkMode,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
@@ -178,6 +179,7 @@ const seedSharepointDocument = async (
       seenAt: null,
       observedAt: null,
       failureCode: null,
+      lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
       syncedVersionId: linked.syncedVersionId,
     };
   };

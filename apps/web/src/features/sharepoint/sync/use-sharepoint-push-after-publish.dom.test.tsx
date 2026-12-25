@@ -5,6 +5,7 @@ import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
@@ -67,6 +68,7 @@ const linkedFile = {
   seenAt: "2026-12-01T09:00:00Z",
   observedAt: "2026-12-07T09:00:00Z",
   failureCode: null,
+  lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
 };
 
 /**

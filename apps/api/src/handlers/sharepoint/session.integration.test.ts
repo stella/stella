@@ -14,10 +14,11 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
 } from "@stll/api-contract/sharepoint";
 import { readFailureBrand } from "@stll/errors";
@@ -25,6 +26,7 @@ import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
 import {
+  auditLogs,
   entities,
   organizationSettings,
   sharepointConnections,
@@ -38,6 +40,7 @@ import {
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import importSharepointFiles from "@/api/handlers/sharepoint/imports/create";
+import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
   uploadDriveItemContent,
@@ -46,12 +49,20 @@ import {
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { encryptSharepointSecret } from "@/api/lib/auth/microsoft365/crypto";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { logger } from "@/api/lib/observability/logger";
 import {
   outboundRequests,
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  createSharepointSyncPollTask,
+  SHAREPOINT_SYNC_POLL,
+} from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -69,6 +80,8 @@ import {
   connectSharepointMember,
   SHAREPOINT_TEST_ACCESS_TOKEN,
 } from "@/api/tests/helpers/sharepoint-documents";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -744,6 +757,186 @@ describe("a write that loses its access", () => {
     });
     expect(await connectionRow()).toEqual({ status: "connected" });
   });
+});
+
+describe("a check that loses its connection", () => {
+  const FIRST_DUE = new Date("2026-12-07T09:00:00Z");
+  const EDITED_TAGS = { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' } as const;
+
+  /** The documents of `itemIds`, kept up to date by member A1. */
+  const keepUpToDate = async (...itemIds: string[]) => {
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
+    await connect(3600);
+    expect((await importFiles(...itemIds)).documents).toBe(itemIds.length);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        syncUserId: ids.userA1,
+        nextCheckAt: FIRST_DUE,
+      })
+      .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+    events = [];
+    graph.requests.length = 0;
+    microsoft.sent.length = 0;
+    microsoft.setEndpoint("refuses");
+  };
+
+  const linkRows = async () =>
+    await testDb
+      .select({
+        status: sharepointFileLinks.status,
+        checkFailures: sharepointFileLinks.checkFailures,
+      })
+      .from(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+
+  /** The check that runs on its own, `intervals` after the first one. */
+  const runPoll = async (intervals: number) => {
+    const due = new Date(
+      FIRST_DUE.getTime() + intervals * SHAREPOINT_SYNC_POLL.intervalMs,
+    );
+    const poll = createSharepointSyncPollTask({
+      database: applicationRoleDatabase(testDb),
+      clock: () => 0,
+    });
+    const reported: unknown[] = [];
+    await atMicrosoft(async () => {
+      await poll(
+        asTestRaw<SchedulerTaskContext>({
+          db: testDb,
+          dueAt: DueSlot.of({ nextRunAt: due, lockedAt: due }),
+          logger: {
+            ...logger,
+            info: (
+              ...[message, attributes]: Parameters<typeof logger.info>
+            ) => {
+              if (message === "scheduler.sharepoint_sync_poll") {
+                reported.push(attributes);
+              }
+            },
+          },
+          runId: createSafeId<"schedulerJobRun">(),
+          signal: new AbortController().signal,
+        }),
+      );
+    });
+    return reported.at(0);
+  };
+
+  const reconnectRequests = async () =>
+    await testDb.$count(
+      auditLogs,
+      and(
+        eq(auditLogs.organizationId, ids.orgA),
+        sql`${auditLogs.metadata}->>'operation' = 'sharepoint_reconnect_required'`,
+      ),
+    );
+
+  /** The check member A1 asks for. */
+  const checkNow = async () =>
+    await atMicrosoft(
+      async () =>
+        await syncSharepointLink.handler(
+          createTestHandlerContext<
+            Parameters<typeof syncSharepointLink.handler>[0]
+          >({
+            workspaceId: ids.wsA1,
+            session: { activeOrganizationId: ids.orgA },
+            user: { id: ids.userA1 },
+            safeDb: safeDbOf(),
+            scopedDb: executeRowsScopedDb(
+              createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+            ),
+            audit: recordAuditEvent,
+            getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
+              await Promise.resolve({
+                id: workspaceId,
+                status: "active" as const,
+              }),
+            params: {
+              workspaceId: ids.wsA1,
+              entityId: documents.at(0) ?? panic("Nothing was imported"),
+            },
+          }),
+        ),
+    );
+
+  test("asks for a reconnect once and holds every link off when it runs on its own", async () => {
+    await keepUpToDate(LETTER_ID, ANNEX_ID);
+    microsoft.afterRequest(() => {
+      microsoft.revoke(SHAREPOINT_TEST_ACCESS_TOKEN);
+    });
+    const askedBefore = await reconnectRequests();
+
+    expect(await runPoll(0)).toMatchObject({
+      claimed: 2,
+      paused: 2,
+      failed: 0,
+      written: 0,
+    });
+    expect(graph.requests).toHaveLength(1);
+    expect(microsoft.sent).toHaveLength(2);
+
+    // The next check finds the connection waiting for the member.
+    await runPoll(10);
+    expect(microsoft.sent).toHaveLength(2);
+    expect(microsoft.renewals()).toBe(1);
+    expect(await connectionRow()).toEqual({ status: "reconnect_required" });
+    expect((await reconnectRequests()) - askedBefore).toBe(1);
+    expect(await linkRows()).toEqual([
+      { status: SHAREPOINT_FILE_LINK_STATUS.inSync, checkFailures: 2 },
+      { status: SHAREPOINT_FILE_LINK_STATUS.inSync, checkFailures: 2 },
+    ]);
+  });
+
+  test.each([
+    {
+      moment: "before the file is read",
+      arrange: () => {
+        microsoft.revoke(SHAREPOINT_TEST_ACCESS_TOKEN);
+      },
+      served: 0,
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+    },
+    {
+      moment: "before a newer file is downloaded",
+      arrange: () => {
+        graph.put(DRIVE_ID, LETTER_ID, EDITED_TAGS);
+        microsoft.afterRequest(() => {
+          microsoft.revoke(SHAREPOINT_TEST_ACCESS_TOKEN);
+        });
+      },
+      served: 1,
+      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+    },
+  ])(
+    "asks for a reconnect once when the member asked for it and it is lost $moment",
+    async ({ arrange, served, status }) => {
+      await keepUpToDate(LETTER_ID);
+      arrange();
+
+      for (let time = 0; time < 2; time += 1) {
+        // db-await-in-loop: the second check follows the first.
+        const answer = await checkNow();
+        expect(answer).toBeInstanceOf(HttpStatusResponse);
+        expect(answer).toMatchObject({
+          code: 409,
+          response: { code: SHAREPOINT_REFUSAL_CODE.reconnectRequired },
+        });
+      }
+
+      expect(graph.requests).toHaveLength(served);
+      expect(microsoft.renewals()).toBe(1);
+      expect(await connectionRow()).toEqual({ status: "reconnect_required" });
+      expect(
+        events
+          .map(({ metadata }) => metadata?.["operation"])
+          .filter((name) => name === "sharepoint_reconnect_required"),
+      ).toHaveLength(1);
+      expect(await linkRows()).toEqual([{ status, checkFailures: 1 }]);
+    },
+  );
 });
 
 describe("a token Graph refuses before it ends", () => {
