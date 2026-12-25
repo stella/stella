@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-client-invoice",
+    "file": "apps/web/src/components/billing/invoice-composer.tsx",
+    "search": "client-invoices.${client.clientId}.create",
+    "replace": "client-invoices.${client.clientId}.create.${String(Date.now())}",
+    "expect": "the repeated invoice is sent as the same request"
+  },
+  {
+    "tag": "@core-billing-settings",
+    "file": "apps/api/src/lib/billing/time-entry-insert.ts",
+    "search": "policy.timeMinimumUnitMinutes,",
+    "replace": "1,",
+    "expect": "the policy's unit, the hourly rate and the VAT rate make the total"
+  },
+  {
+    "tag": "@core-billing-settings",
+    "file": "apps/web/src/lib/organization/number-series.ts",
+    "search": "post(command.values, request)",
+    "replace": "post(command.values)",
+    "expect": "a create carries its request key"
+  },
+  {
+    "tag": "@core-document-new",
+    "file": "apps/web/src/features/style-sets/document-composer.tsx",
+    "search": "{ stationery, ...(starter === undefined ? {} : { starter }) },",
+    "replace": "{ stationery },",
+    "expect": "the document opens with its starting text"
+  },
+  {
+    "tag": "@core-markdown-save",
+    "file": "apps/web/src/components/inspector/use-markdown-file-draft.ts",
+    "search": "currentText: draft,",
+    "replace": "currentText: text,",
+    "expect": "the reopened panel continues the unsaved text"
+  }
+]
