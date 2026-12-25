@@ -6,6 +6,7 @@ import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import {
   CHAT_QUEUE_HOLD_REASONS,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
 import {
@@ -19,6 +20,7 @@ import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import type { ChatQueue, ChatQueueItem } from "@/features/chat/chat-queue";
 import {
   CHAT_QUEUE_HOLD_NOTICE_KEYS,
+  chatQueueHoldNoticeKey,
   composerDraftOfParts,
   isQueueInsteadRefusal,
   queuedSendNow,
@@ -349,5 +351,34 @@ describe("the options a message is queued with", () => {
         sendMode: undefined,
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("chat queue hold notice key", () => {
+  test("shows the 3-day expiry copy for computer_away_expired and falls back to send-refused for other codes", () => {
+    expect(
+      chatQueueHoldNoticeKey({
+        reason: "send-refused",
+        turnId: null,
+        queuedMessageId: null,
+        refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+      }),
+    ).toBe("chat.queue.heldComputerAwayExpired");
+    expect(
+      chatQueueHoldNoticeKey({
+        reason: "send-refused",
+        turnId: null,
+        queuedMessageId: null,
+        refusalCode: "unknown_future_code",
+      }),
+    ).toBe("chat.queue.heldSendRefused");
+    expect(
+      chatQueueHoldNoticeKey({
+        reason: "computer-away",
+        turnId: null,
+        queuedMessageId: null,
+        refusalCode: null,
+      }),
+    ).toBe("chat.queue.heldComputerAway");
   });
 });

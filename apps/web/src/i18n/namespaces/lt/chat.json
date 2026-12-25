@@ -785,6 +785,7 @@
       "editNeedsComposer": "Atidarykite šį pokalbį, kad redaguotumėte eilėje esančią žinutę.",
       "heldByMember": "Eilė pristabdyta.",
       "heldComputerAway": "Laukiama jūsų kompiuterio: eilėje esančios žinutės bus išsiųstos, kai jis prisijungs.",
+      "heldComputerAwayExpired": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Tęskite eilę ir bandykite dar kartą.",
       "heldSendRefused": "Eilė pristabdyta: pirmosios žinutės išsiųsti nepavyko. Pakeiskite ją arba pašalinkite, tada tęskite.",
       "heldTurnFailed": "Eilė pristabdyta: paskutinis atsakymas nepavyko. Tęskite, kad išsiųstumėte kitą žinutę.",
       "heldTurnInterrupted": "Eilė pristabdyta: paskutinis atsakymas buvo nutrauktas. Tęskite, kad išsiųstumėte kitą žinutę.",

@@ -844,7 +844,10 @@ export type StreamFetch = (
 }>;
 
 /** A stream ended: its last event id, so a dropped connection can pick up after it. */
-export type StreamEnd = { readonly lastEventId: string | undefined };
+export type StreamEnd = {
+  readonly lastEventId: string | undefined;
+  readonly queued?: boolean;
+};
 
 /**
  * A stream broke: why, and the last event id read before it did. The
@@ -1052,6 +1055,12 @@ const undeliveredOf = (
  * frame whenever a turn has nothing to say, so one that stays silent past
  * `SSE_SILENCE_BOUND_MS` has lost its connection and breaks, to be rejoined.
  */
+const streamEndOf = (
+  lastEventId: string | undefined,
+  status: number,
+): StreamEnd =>
+  status === 202 ? { lastEventId, queued: true } : { lastEventId };
+
 const readChatStream = async ({
   body,
   command,
@@ -1193,7 +1202,7 @@ const readChatStream = async ({
           onTurn?.(turnId);
         }
         clearTimeout(attempt.deadline);
-        if (!response.ok || response.body === null) {
+        if (!response.ok || response.status === 202 || response.body === null) {
           return { status: response.status, code, refusal };
         }
         const reader = response.body.getReader();
@@ -1252,7 +1261,7 @@ const readChatStream = async ({
         }),
       );
     }
-    return Result.ok({ lastEventId: lastId });
+    return Result.ok(streamEndOf(lastId, status));
   });
   const undelivered = undeliveredOf(answer, command);
   return ended.mapError((error) => ({
@@ -1306,6 +1315,7 @@ export const sendChatMessage = async ({
   newMessageId,
   onEvent,
   onMessageId,
+  onQueued,
   onTurn,
   runId,
   signal,
@@ -1320,6 +1330,7 @@ export const sendChatMessage = async ({
   readonly onEvent: (event: ChatEvent) => void;
   /** The id the message goes out under, before it does. */
   readonly onMessageId: (messageId: string) => void;
+  readonly onQueued?: () => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
   readonly signal: AbortSignal;
@@ -1332,7 +1343,7 @@ export const sendChatMessage = async ({
   }
   const { id: messageId } = command.value;
   onMessageId(messageId);
-  return await readChatStream({
+  const ended = await readChatStream({
     body: JSON.stringify(chatSendBody({ ...said, messageId, runId })),
     command: command.value,
     fetch,
@@ -1344,6 +1355,10 @@ export const sendChatMessage = async ({
     source,
     wait,
   });
+  if (Result.isOk(ended) && ended.value.queued) {
+    onQueued?.();
+  }
+  return ended;
 };
 
 /**

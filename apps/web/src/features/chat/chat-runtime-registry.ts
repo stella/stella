@@ -608,6 +608,10 @@ export const settleRouteHandoff = async (
   if (acceptance.status === "accepted") {
     return { type: "sent" };
   }
+  if (acceptance.status === "queued") {
+    await showStoredChatThread(runtime, []);
+    return { type: "sent" };
+  }
   await showStoredChatThread(runtime, []);
   return runtime.getSnapshot().messages.some((shown) => shown.id === message.id)
     ? { type: "sent" }

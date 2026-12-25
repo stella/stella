@@ -307,6 +307,7 @@
       "edit": "Redaguoti",
       "held": {
         "computer-away": "Laukiama jūsų kompiuterio: eilėje esančios žinutės bus išsiųstos, kai jis prisijungs.",
+        "computer_away_expired": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Tęskite eilę ir bandykite dar kartą.",
         "member": "Eilė pristabdyta.",
         "send-refused": "Eilė pristabdyta: pirmosios žinutės išsiųsti nepavyko. Pakeiskite ją arba pašalinkite, tada tęskite.",
         "turn-failed": "Eilė pristabdyta: paskutinis atsakymas nepavyko. Tęskite, kad išsiųstumėte kitą žinutę.",

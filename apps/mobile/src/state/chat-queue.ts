@@ -40,6 +40,7 @@ const queueSchema = v.object({
     v.object({
       reason: v.picklist(CHAT_QUEUE_HOLD_REASONS),
       queuedMessageId: v.nullable(v.string()),
+      refusalCode: v.optional(v.nullable(v.string())),
     }),
   ),
 });

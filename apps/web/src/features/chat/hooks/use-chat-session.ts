@@ -1470,6 +1470,11 @@ export const useChatSession = ({
       if (acceptance.status === "accepted") {
         return CHAT_SEND_SENT;
       }
+      if (acceptance.status === "queued") {
+        await showStoredChatThread(sender, shownBefore);
+        await refreshQueue();
+        return CHAT_SEND_SENT;
+      }
       if (acceptance.status === "not_started") {
         // Nothing of it was shown or posted: the request the page was still
         // busy with goes first, and the queue sends this one after it.
@@ -1498,6 +1503,7 @@ export const useChatSession = ({
       notifySendRefused,
       notifySteerRefused,
       readThreadSend,
+      refreshQueue,
       steerQueuedMessage,
       t,
       timingSurface,
@@ -2178,7 +2184,10 @@ export const useChatSession = ({
             buildEditedUserMessage({ edit, messageId }),
             { ...options, timingSurface },
           );
-          if (acceptance.status === "accepted") {
+          if (
+            acceptance.status === "accepted" ||
+            acceptance.status === "queued"
+          ) {
             // The edit's acceptance released the queue: nothing to resume.
             editPauseRef.current.paused = false;
             return { type: "accepted" };

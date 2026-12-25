@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { CHAT_SEND_MODE, type ChatSendMode } from "@stll/anonymize-chat";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import {
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
@@ -261,6 +263,15 @@ export const CHAT_QUEUE_HOLD_NOTICE_KEYS = {
   "usage-limit": "chat.queue.heldUsageLimit",
   "computer-away": "chat.queue.heldComputerAway",
 } as const satisfies Record<ChatQueueHoldReason, TranslationKey>;
+
+/** What the queue banner says for a hold, accounting for known refusal codes. */
+export const chatQueueHoldNoticeKey = (
+  hold: NonNullable<ChatQueue["hold"]>,
+): TranslationKey =>
+  hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+  hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+    ? "chat.queue.heldComputerAwayExpired"
+    : CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason];
 
 /**
  * Whether the server refused a sent message so that it is queued instead: a

@@ -383,3 +383,32 @@ describe("removing a queued message", () => {
     );
   });
 });
+
+describe("reading a held queue", () => {
+  test("reads optional refusalCode including computer_away_expired and omitted values", async () => {
+    for (const hold of [
+      {
+        reason: "send-refused",
+        queuedMessageId: "m-1",
+        refusalCode: "computer_away_expired",
+      },
+      { reason: "send-refused", queuedMessageId: "m-1", refusalCode: null },
+      { reason: "send-refused", queuedMessageId: "m-1" },
+    ]) {
+      const fetch: Fetch = async () => Response.json({ items: [], hold });
+      const read = await readChatQueue({
+        commands: createChatCommandLedger({
+          digest: async (content) => content,
+        }),
+        fetch,
+        source: sourceFor(fetch),
+        threadId: "t-1",
+      });
+      expect(read.isOk()).toBe(true);
+      if (read.isOk()) {
+        expect(read.value.hold?.reason).toBe("send-refused");
+        expect(read.value.hold?.refusalCode).toBe(hold.refusalCode);
+      }
+    }
+  });
+});

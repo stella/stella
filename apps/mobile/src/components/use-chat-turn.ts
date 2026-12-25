@@ -193,6 +193,15 @@ const signsOutOn =
  * answer is over, to load the stored thread in its place; when it did, the
  * live turn gives way to it.
  */
+const notifyQueuedSend = (
+  onDraftAccepted: () => void,
+  changed: ReturnType<typeof useChanged>,
+) => {
+  onDraftAccepted();
+  changed("chatQueues");
+  changed("chats");
+};
+
 export const useChatTurn = ({
   activeTurnId,
   activeTurnSteering,
@@ -273,6 +282,9 @@ export const useChatTurn = ({
           onEvent: turn.applyEvent,
           onMessageId: (named) => {
             turn.nameQuestion(opened, named);
+          },
+          onQueued: () => {
+            notifyQueuedSend(onDraftAccepted, changed);
           },
           onTurn: (accepted) => {
             accept(opened, accepted);

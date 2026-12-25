@@ -307,6 +307,7 @@
       "edit": "Upraviť",
       "held": {
         "computer-away": "Čaká sa na váš počítač: správy vo fronte sa odošlú, keď sa pripojí.",
+        "computer_away_expired": "Neodoslané: váš počítač sa do 3 dní nepripojil. Obnovte front a skúste to znova.",
         "member": "Front je pozastavený.",
         "send-refused": "Front je pozastavený: prvú správu sa nepodarilo odoslať. Upravte ju alebo ju odstráňte a potom pokračujte.",
         "turn-failed": "Front je pozastavený: posledná odpoveď zlyhala. Pokračovaním odošlete ďalšiu správu.",

@@ -1218,5 +1218,6 @@
   "updates.ready": "An update is ready",
   "updates.restart": "Restart",
   "writes.consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",
-  "writes.signInAgain": "Sign in again"
+  "writes.signInAgain": "Sign in again",
+  "chat.queue.held.computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again."
 }

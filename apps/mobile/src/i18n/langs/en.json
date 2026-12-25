@@ -307,6 +307,7 @@
       "edit": "Edit",
       "held": {
         "computer-away": "Waiting for your computer: queued messages are sent once it connects.",
+        "computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again.",
         "member": "Queue paused.",
         "send-refused": "Queue paused: the first message could not be sent. Edit or remove it, then resume.",
         "turn-failed": "Queue paused: the last response failed. Resume to send the next message.",

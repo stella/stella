@@ -785,6 +785,7 @@
       "editNeedsComposer": "Abre este chat para editar un mensaje en cola.",
       "heldByMember": "Cola en pausa.",
       "heldComputerAway": "Esperando a tu ordenador: los mensajes en cola se envían en cuanto se conecte.",
+      "heldComputerAwayExpired": "No enviado: tu ordenador no se conectó en 3 días. Reanuda la cola para intentarlo de nuevo.",
       "heldSendRefused": "Cola en pausa: no se pudo enviar el primer mensaje. Edítalo o quítalo y luego reanuda.",
       "heldTurnFailed": "Cola en pausa: la última respuesta falló. Reanúdala para enviar el siguiente mensaje.",
       "heldTurnInterrupted": "Cola en pausa: la última respuesta se interrumpió. Reanúdala para enviar el siguiente mensaje.",

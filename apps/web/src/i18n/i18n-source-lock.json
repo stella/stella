@@ -2223,6 +2223,7 @@
   "chat.queue.editNeedsComposer": "Open this chat to edit a queued message.",
   "chat.queue.heldByMember": "Queue paused.",
   "chat.queue.heldComputerAway": "Waiting for your computer: queued messages are sent once it connects.",
+  "chat.queue.heldComputerAwayExpired": "Not sent: your computer did not connect within 3 days. Resume to try again.",
   "chat.queue.heldSendRefused": "Queue paused: the first message could not be sent. Edit or remove it, then resume.",
   "chat.queue.heldTurnFailed": "Queue paused: the last response failed. Resume to send the next message.",
   "chat.queue.heldTurnInterrupted": "Queue paused: the last response was cut off. Resume to send the next message.",

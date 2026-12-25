@@ -5,7 +5,11 @@ import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
-import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
+} from "@stll/api-contract/chat-queue";
 import type { QueuedMessageRights } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
@@ -127,6 +131,12 @@ const steerableRead = async (
   });
   return text === null ? null : { revision: whole.value.revision, text };
 };
+
+const holdNoticeKeyOf = (hold: NonNullable<ChatQueue["hold"]>) =>
+  hold.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+  hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+    ? ("held.computer_away_expired" as const)
+    : (`held.${hold.reason}` as const);
 
 const LoadedQueue = ({
   commands,
@@ -361,7 +371,7 @@ const LoadedQueue = ({
           className="flex-1"
           variant="caption"
         >
-          {hold === null ? t("notice") : t(`held.${hold.reason}`)}
+          {hold === null ? t("notice") : t(holdNoticeKeyOf(hold))}
         </Text>
         <Button
           onPress={() => {

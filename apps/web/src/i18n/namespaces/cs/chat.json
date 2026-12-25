@@ -785,6 +785,7 @@
       "editNeedsComposer": "Zprávu ve frontě upravíte, když otevřete tento chat.",
       "heldByMember": "Fronta je pozastavená.",
       "heldComputerAway": "Čeká se na váš počítač: zprávy ve frontě se odešlou, jakmile se připojí.",
+      "heldComputerAwayExpired": "Neodesláno: váš počítač se do 3 dnů nepřipojil. Obnovte frontu a zkuste to znovu.",
       "heldSendRefused": "Fronta je pozastavená: první zprávu se nepodařilo odeslat. Upravte ji nebo odeberte a pak pokračujte.",
       "heldTurnFailed": "Fronta je pozastavená: poslední odpověď selhala. Pokračováním odešlete další zprávu.",
       "heldTurnInterrupted": "Fronta je pozastavená: poslední odpověď byla přerušena. Pokračováním odešlete další zprávu.",

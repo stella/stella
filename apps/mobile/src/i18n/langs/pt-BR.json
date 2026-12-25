@@ -307,6 +307,7 @@
       "edit": "Editar",
       "held": {
         "computer-away": "Aguardando seu computador: as mensagens na fila são enviadas assim que ele se conectar.",
+        "computer_away_expired": "Não enviado: seu computador não se conectou em 3 dias. Retome a fila para tentar novamente.",
         "member": "Fila pausada.",
         "send-refused": "Fila pausada: não foi possível enviar a primeira mensagem. Edite ou remova-a e depois retome.",
         "turn-failed": "Fila pausada: a última resposta falhou. Retome para enviar a próxima mensagem.",

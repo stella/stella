@@ -307,6 +307,7 @@
       "edit": "Muuda",
       "held": {
         "computer-away": "Ootame teie arvutit: järjekorras olevad sõnumid saadetakse, kui see ühendub.",
+        "computer_away_expired": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Proovimiseks jätkake järjekorda.",
         "member": "Järjekord on peatatud.",
         "send-refused": "Järjekord on peatatud: esimest sõnumit ei õnnestunud saata. Muutke või eemaldage see ja seejärel jätkake.",
         "turn-failed": "Järjekord on peatatud: viimane vastus ebaõnnestus. Järgmise sõnumi saatmiseks jätkake.",

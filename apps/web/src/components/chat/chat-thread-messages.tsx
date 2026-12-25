@@ -280,7 +280,7 @@ import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
-  CHAT_QUEUE_HOLD_NOTICE_KEYS,
+  chatQueueHoldNoticeKey,
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
@@ -2633,7 +2633,7 @@ const QueuedUserMessages = ({
         <p className="min-w-0 flex-1" role="status">
           {hold === null
             ? t("chat.queuedNotice")
-            : t(CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason])}
+            : t(chatQueueHoldNoticeKey(hold))}
         </p>
         <Button
           className="shrink-0"
