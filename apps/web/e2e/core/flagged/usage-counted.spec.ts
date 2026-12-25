@@ -48,7 +48,7 @@ const deliver = async ({ id, body }: ProviderEvent, secret: string) => {
 };
 
 test(
-  "an administrator sees what a chat used of the plan, and a member does not",
+  "an administrator sees what a chat used of the plan and when it ends, and a member does not",
   { tag: CORE_WORKFLOW.usageCounted },
   async ({
     browser,
@@ -90,82 +90,98 @@ test(
       current_period_end: today.add({ hours: 24 * 29 }).toString(),
       metadata: { organization_id: ownOrganization.organizationId },
     };
-    const event = (type: string): ProviderEvent => ({
+    const event = (type: string, change = {}): ProviderEvent => ({
       id: `event-${randomUUID()}`,
-      body: JSON.stringify({ type, data: subscription }),
+      body: JSON.stringify({ type, data: { ...subscription, ...change } }),
     });
     const created = event("entitlement.created");
     expect((await deliver(created, `${secret}-other`)).status).toBe(401);
     expect(await readUsage(), "a forged event brings no plan").toEqual({
       entitlement: null,
     });
-    // The provider repeats a delivery and later confirms the same period.
-    const updated = event("entitlement.updated");
-    for (const [delivery, answer] of [
-      [created, "Applied"],
-      [created, "Already processed"],
-      [updated, "Applied"],
-    ] as const) {
-      expect(await deliver(delivery, secret)).toEqual({
-        status: 200,
-        body: JSON.stringify({ message: answer }),
-      });
-    }
-    const allowance = plan.monthlyUsageUnits * SEATS;
-    expect(await readRemaining(), "the period is granted once").toBe(allowance);
-
-    const balance = (units: number) =>
-      page.getByText(`${units} units available`, { exact: true });
-    await page.reload({ waitUntil: "commit" });
-    await expect(page.getByText(plan.displayName, { exact: true })).toBeVisible(
-      ready,
-    );
-    await expect(balance(allowance)).toBeVisible(ready);
-
-    await converse(page, ["What does a notice period protect?"]);
-    await expect
-      .poll(readRemaining, { ...ready, message: "the chat uses the plan" })
-      .toBeLessThan(allowance);
-
-    // Naming the chat is charged on its own, so a charge may land between the
-    // page's read and this one; a page that counts wrong never agrees.
-    await expect(async () => {
-      await page.goto(USAGE_PAGE, { waitUntil: "commit" });
-      await expect(page.getByText(/ units available$/u)).toBeVisible();
-      const remaining = await readRemaining();
-      await expect(
-        balance(remaining),
-        "the page counts what the chat used",
-      ).toBeVisible();
-      const used = Math.round(((allowance - remaining) / allowance) * 100);
-      await expect(page.getByText(`${used}%`, { exact: true })).toBeVisible();
-    }).toPass(ready);
-    const settled = await readRemaining();
-    await page.reload({ waitUntil: "commit" });
-    await expect(balance(settled)).toBeVisible(ready);
-
-    const colleague = await openBrowserOf({
-      api: member.api,
-      browser,
-      browserErrors,
-    });
     try {
-      await colleague.page.goto(USAGE_PAGE, { waitUntil: "commit" });
-      await colleague.page.waitForURL("**/settings/account/profile", ready);
+      // The provider repeats a delivery and later confirms the same period.
+      const updated = event("entitlement.updated");
+      for (const [delivery, answer] of [
+        [created, "Applied"],
+        [created, "Already processed"],
+        [updated, "Applied"],
+      ] as const) {
+        expect(await deliver(delivery, secret)).toEqual({
+          status: 200,
+          body: JSON.stringify({ message: answer }),
+        });
+      }
+      const allowance = plan.monthlyUsageUnits * SEATS;
+      expect(await readRemaining(), "the period is granted once").toBe(
+        allowance,
+      );
+
+      const balance = (units: number) =>
+        page.getByText(`${units} units available`, { exact: true });
+      await page.reload({ waitUntil: "commit" });
       await expect(
-        colleague.page.getByRole("link", { name: "Plan and usage" }),
-      ).toBeHidden();
+        page.getByText(plan.displayName, { exact: true }),
+      ).toBeVisible(ready);
+      await expect(balance(allowance)).toBeVisible(ready);
+
+      await converse(page, ["What does a notice period protect?"]);
+      await expect
+        .poll(readRemaining, { ...ready, message: "the chat uses the plan" })
+        .toBeLessThan(allowance);
+
+      // Naming the chat is charged on its own, so a charge may land between the
+      // page's read and this one; a page that counts wrong never agrees.
+      await expect(async () => {
+        await page.goto(USAGE_PAGE, { waitUntil: "commit" });
+        await expect(page.getByText(/ units available$/u)).toBeVisible();
+        const remaining = await readRemaining();
+        await expect(
+          balance(remaining),
+          "the page counts what the chat used",
+        ).toBeVisible();
+        const used = Math.round(((allowance - remaining) / allowance) * 100);
+        await expect(page.getByText(`${used}%`, { exact: true })).toBeVisible();
+      }).toPass(ready);
+      const settled = await readRemaining();
+      await page.reload({ waitUntil: "commit" });
+      await expect(balance(settled)).toBeVisible(ready);
+
+      const colleague = await openBrowserOf({
+        api: member.api,
+        browser,
+        browserErrors,
+      });
+      try {
+        await colleague.page.goto(USAGE_PAGE, { waitUntil: "commit" });
+        await colleague.page.waitForURL("**/settings/account/profile", ready);
+        await expect(
+          colleague.page.getByRole("link", { name: "Plan and usage" }),
+        ).toBeHidden();
+      } finally {
+        await colleague.close();
+      }
+      expectRefused({
+        call: "the plan read by a member",
+        answer: await apiAnswer(member.api, {
+          method: "GET",
+          path: "/usage/entitlement",
+        }),
+        status: 403,
+        hides: [plan.displayName],
+      });
     } finally {
-      await colleague.close();
+      // The administrator cancels at the provider, which reports it. An
+      // organization whose plan renews cannot be deleted.
+      await deliver(
+        event("entitlement.updated", { cancel_at_period_end: true }),
+        secret,
+      );
     }
-    expectRefused({
-      call: "the plan read by a member",
-      answer: await apiAnswer(member.api, {
-        method: "GET",
-        path: "/usage/entitlement",
-      }),
-      status: 403,
-      hides: [plan.displayName],
-    });
+    await page.reload({ waitUntil: "commit" });
+    await expect(
+      page.getByText(/^Ends on /u),
+      "the page says that the plan ends",
+    ).toBeVisible(ready);
   },
 );
