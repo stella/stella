@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import type { DesktopTimeEntryBatch } from "@stll/api-contract/desktop-time-entries";
 import { createTestState } from "@stll/test-state";
@@ -125,8 +125,12 @@ const recover = async (session: Session) => {
   );
 };
 
-/** The day's minutes on the matter, and one audit row for each entry. */
-const recorded = async ({ db, workspaceId }: DesktopDayEntriesFixture) => {
+/** The day's minutes on the matter; each entry is audited, and nothing else. */
+const recorded = async ({
+  db,
+  organizationId,
+  workspaceId,
+}: DesktopDayEntriesFixture) => {
   const day = await db
     .select({
       id: timeEntries.id,
@@ -140,18 +144,10 @@ const recorded = async ({ db, workspaceId }: DesktopDayEntriesFixture) => {
         eq(timeEntries.dateWorked, DATE),
       ),
     );
-  const audited =
-    day.length === 0
-      ? []
-      : await db
-          .select({ id: auditLogs.resourceId })
-          .from(auditLogs)
-          .where(
-            inArray(
-              auditLogs.resourceId,
-              day.map(({ id }) => id),
-            ),
-          );
+  const audited = await db
+    .select({ id: auditLogs.resourceId })
+    .from(auditLogs)
+    .where(eq(auditLogs.organizationId, organizationId));
   expect(audited.map(({ id }) => id).toSorted()).toEqual(
     day.map(({ id }) => String(id)).toSorted(),
   );
@@ -280,6 +276,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             });
             expect(asked).toEqual({ type: "cancelled" });
             expect(late).toEqual({ refused: 409 });
+            expect(await recover({ fixture })).toEqual({ type: "cancelled" });
             expect(await send({ fixture }, body)).toEqual({ refused: 409 });
             expect(await recorded(fixture)).toEqual([]);
           } finally {
