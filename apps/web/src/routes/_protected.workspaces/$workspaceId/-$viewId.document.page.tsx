@@ -18,7 +18,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ScanSearchIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -92,6 +91,7 @@ import {
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import { DocxDocumentActions } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-actions";
 import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
@@ -102,6 +102,7 @@ import {
   DocumentPageFrame,
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
+import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -284,6 +285,7 @@ function RouteComponentInner({
 }) {
   const [activeFieldId, setActiveFieldId] = useState(initialFieldId);
   const fieldId = activeFieldId;
+  const panel = routeApi.useSearch({ select: (s) => s.panel });
   const t = useTranslations();
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const canCreateEntity = usePermissions({ entity: ["create"] });
@@ -757,23 +759,41 @@ function RouteComponentInner({
             <PdfSignRequiredDialog flow={editorPdfSignFlow} />
           )}
           {filePropertyId && activeMimeType !== undefined && (
-            <InspectorFileOpenLifecycle
-              entityId={entityId}
-              // In the swapped arrangement the inspector is where the document is
-              // read, so the tab opens on its preview rather than its metadata; in
-              // the margin arrangement it is where the findings are.
-              facet={inspectorFacet}
-              fieldId={fieldId}
-              fileLabel={activeFileLabel}
-              // No `pane` here: the arrangement decides which slot reads the
-              // document, never which document is open, and keying on it
-              // reopened the inspector tab (a fresh `renderId`) on every swap.
-              key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
-              mimeType={activeMimeType}
-              pdfFileId={activePdfFileId}
-              propertyId={filePropertyId}
-              workspaceId={workspaceId}
-            />
+            <>
+              <InspectorFileOpenLifecycle
+                entityId={entityId}
+                // In the swapped arrangement the inspector is where the document is
+                // read, so the tab opens on its preview rather than its metadata; in
+                // the margin arrangement it is where the findings are.
+                facet={inspectorFacet}
+                fieldId={fieldId}
+                fileLabel={activeFileLabel}
+                // No `pane` here: the arrangement decides which slot reads the
+                // document, never which document is open, and keying on it
+                // reopened the inspector tab (a fresh `renderId`) on every swap.
+                key={`${fieldId}:${filePropertyId}:${activeMimeType}:${activePdfFileId ?? "no-pdf"}:${activeFileLabel}`}
+                mimeType={activeMimeType}
+                pdfFileId={activePdfFileId}
+                propertyId={filePropertyId}
+                workspaceId={workspaceId}
+              />
+              {/* After the file is registered, which picks a panel of its own. */}
+              <DocumentPanelFacet
+                fieldId={fieldId}
+                onShown={() => {
+                  detached(
+                    navigate({
+                      // The page stays, and with it whatever is open on it.
+                      ignoreBlocker: true,
+                      replace: true,
+                      search: (prev) => ({ ...prev, panel: undefined }),
+                    }),
+                    "document.navigate",
+                  );
+                }}
+                panel={panel}
+              />
+            </>
           )}
           <Dialog
             onOpenChange={setDocxLatestVersionDialogOpen}
@@ -918,36 +938,16 @@ function RouteComponentInner({
                         in this subtree and are published into the hosted
                         editor's action bar. */}
                 <DocxEditorActionBar document={docxDocument}>
-                  <PdfViewerControls
+                  <DocxDocumentActions
+                    canCreateEntity={canCreateEntity}
                     currentPage={pageNumber}
                     downloadRenditions={downloadRenditions}
-                    extraControls={
-                      <>
-                        <TranslateDocumentDialog
-                          disabled={!canCreateEntity}
-                          entityId={entityId}
-                          entityVersionKey={entity.currentVersionId}
-                          fieldId={fieldId}
-                          isDocx
-                          viewId={viewId}
-                          workspaceId={workspaceId}
-                        />
-                        {!reviewOnScreen && (
-                          <Button
-                            className="ms-1"
-                            onClick={openReview}
-                            size="sm"
-                            variant="outline"
-                          >
-                            <ScanSearchIcon className="me-1 size-3.5" />
-                            {t("inspector.review.title")}
-                          </Button>
-                        )}
-                      </>
-                    }
+                    entityId={entityId}
+                    entityVersionKey={entity.currentVersionId}
                     fieldId={fieldId}
                     file={activeFile}
-                    variant="inline"
+                    onOpenReview={reviewOnScreen ? null : openReview}
+                    viewId={viewId}
                     workspaceId={workspaceId}
                   />
                 </DocxEditorActionBar>

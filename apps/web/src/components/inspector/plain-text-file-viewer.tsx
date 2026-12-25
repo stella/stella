@@ -57,7 +57,7 @@ const PlainTextBody = ({ tab }: PlainTextFileViewerProps) => {
  * retries and a failed read belong to the shared viewer boundary.
  */
 export const PlainTextFileViewer = ({ tab }: PlainTextFileViewerProps) => (
-  <div className="flex h-full min-h-0 flex-col">
+  <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
     <RecoverableViewerBoundary key={tab.id} surface="inspector-text">
       <Suspense fallback={<PlainTextLoading />}>
         <PlainTextBody tab={tab} />
