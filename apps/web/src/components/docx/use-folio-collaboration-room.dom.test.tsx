@@ -114,7 +114,8 @@ const openRoom = async () => {
       <RouterProvider router={router} />
     </IntlProvider>,
   );
-  // The page shows the state before the effect records it.
+  await screen.findByText("synced");
+  // The page shows a state before its effects have run.
   const room = await waitFor(
     () => seen.at(-1)?.room ?? panic("The document is not in its room"),
   );
