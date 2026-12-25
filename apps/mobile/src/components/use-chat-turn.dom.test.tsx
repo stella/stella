@@ -211,7 +211,9 @@ for (const reload of [
       expect(
         turn().send(
           { files: [], text: "Run later" },
-          (refusal) => refused.push(refusal),
+          (refusal) => {
+            refused.push(refusal);
+          },
           "as-thread",
         ),
       ).toBe("taken");

@@ -157,9 +157,10 @@ const newChat = async () => {
       })
       .from(chatQueuedMessages)
       .where(eq(chatQueuedMessages.id, id));
-    return row === undefined || row.ms === null
+    const waitedMs = row?.ms ?? null;
+    return waitedMs === null
       ? null
-      : Number((Number(row.ms) / DAY_IN_MS).toFixed(2));
+      : Number((Number(waitedMs) / DAY_IN_MS).toFixed(2));
   };
   /** What the drain does once the computer connected, before it sends. */
   const computerConnects = async (id: SafeId<"chatMessage">) =>

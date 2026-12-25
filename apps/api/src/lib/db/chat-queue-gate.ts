@@ -584,10 +584,10 @@ const readQueueHeadHoldAndActiveOnTx = async ({
 
 /**
  * The one gate of the queue: a queued message goes only when the thread has
- * no hold and no active turn, and its wait for the computer has not expired. A turn waiting on the member is active, so no
- * wait of any kind lets the queue go; Send now ends such a turn first. The
- * caller holds the thread lock and has ended a running turn whose lease
- * lapsed (`canAcceptChatTurnOnTx`).
+ * no hold and no active turn, and its wait for the computer has not expired.
+ * A turn waiting on the member is active, so no wait of any kind lets the
+ * queue go; Send now ends such a turn first. The caller holds the thread lock
+ * and has ended a running turn whose lease lapsed (`canAcceptChatTurnOnTx`).
  */
 export const readChatQueueGateOnTx = async ({
   threadId,
@@ -741,7 +741,8 @@ export const readDrainableChatQueueHeadOnTx = async ({
  * Release the `computer-away` hold of `threadId` only if `head` at its exact
  * revision is still the first queued message under a `computer-away` hold with
  * no active turn, and its wait has not expired. A concurrent release, pause,
- * edit, or turn leaves it alone and answers `not-due`. The caller holds the thread lock.
+ * edit, or turn leaves it alone and answers `not-due`. The caller holds the
+ * thread lock.
  */
 export const releaseComputerAwayHoldOfHeadOnTx = async ({
   head,

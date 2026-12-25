@@ -1270,7 +1270,9 @@ describe("a direct send bound for an offline computer", () => {
     await withComputerOffline(async () => {
       const threadId = newThreadId();
       const rung: SafeId<"chatThread">[] = [];
-      const stopBell = answerChatQueueDoorbell((id) => rung.push(id));
+      const stopBell = answerChatQueueDoorbell((id) => {
+        rung.push(id);
+      });
       try {
         const request = firstSend(threadId, CODEX);
         expect(await sendMessage.handler(request)).toBeInstanceOf(Response);
