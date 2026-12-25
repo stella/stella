@@ -8,6 +8,8 @@ import {
   documentFileName,
   documentNameForFile,
 } from "@/api/lib/entities/document-file-name";
+import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
+import { extensionOf } from "@/api/lib/uploads/document-naming/document-naming.logic";
 
 const API_SRC = path.resolve(import.meta.dir, "../..");
 
@@ -25,6 +27,35 @@ describe("documentFileName", () => {
     ["Lease/annex.pdf", ".pdf", "Lease_annex.pdf"],
   ])("%s with a %s file is stored as %s", (name, extension, expected) => {
     expect(String(documentFileName(name, extension))).toBe(expected);
+  });
+
+  test("a name cut to the longest stored length keeps its extension", () => {
+    const name = documentNameForFile({
+      name: `${"a".repeat(251)}.pdf`,
+      previousExtension: ".pdf",
+      extension: ".docx",
+    });
+    expect(String(documentFileName(name, ".docx"))).toBe(
+      `${"a".repeat(250)}.docx`,
+    );
+    assertProperty(
+      "document-file-name-keeps-its-extension",
+      fc.property(
+        fc.string({ maxLength: 2 * MAX_FILENAME_LENGTH, size: "max" }),
+        fc.constantFrom(".docx", ".pdf", ".txt", ".dwg"),
+        fc.boolean(),
+        (stem, extension, named) => {
+          const stored = String(
+            documentFileName(named ? `${stem}${extension}` : stem, extension),
+          );
+          expect(stored.length).toBeLessThanOrEqual(MAX_FILENAME_LENGTH);
+          expect(extensionOf(stored)).not.toBe("");
+          if (named) {
+            expect(stored.endsWith(extension)).toBe(true);
+          }
+        },
+      ),
+    );
   });
 });
 

@@ -107,6 +107,8 @@ const s3 = startFakeS3();
 
 const DRIVE_ID = "b!engagementLetters";
 const ITEM_ID = "01LETTER";
+/** What an automatic edit calls its file; the document has another name. */
+const SUBMITTED_FILE_NAME = "Automatic edit.txt";
 const TAGS = {
   original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
   edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
@@ -241,7 +243,7 @@ const writeVersion = async (
     userId: ids.userA1,
     recordAuditEvent,
     buffer: EDITED.slice().buffer,
-    fileName: `${ITEM_ID}.txt`,
+    fileName: SUBMITTED_FILE_NAME,
     mimeType: "text/plain",
     encryption: serverBuiltFileEncryption(),
     source: null,
@@ -458,10 +460,11 @@ describe("an automatic edit of a linked document", () => {
       where: { id: { eq: entityId } },
       columns: { name: true },
     });
+    const documentName =
+      document?.name ?? panic("The edited document is missing");
+    expect(documentName).not.toBe(SUBMITTED_FILE_NAME);
     expect(outcome).toMatchObject({
-      version: {
-        fileName: String(documentFileName(document?.name ?? "", ".txt")),
-      },
+      version: { fileName: String(documentFileName(documentName, ".txt")) },
     });
   });
 

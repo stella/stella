@@ -33,10 +33,14 @@ const isExtensionOfFormat = (
 export const documentFileName = (
   name: string,
   fileExtension: string,
-): SanitizedFileName =>
-  isExtensionOfFormat(extensionOf(name), fileExtension) || fileExtension === ""
+): SanitizedFileName => {
+  if (isExtensionOfFormat(extensionOf(name), fileExtension)) {
+    return sanitizeFilenamePreservingExtension(name);
+  }
+  return fileExtension === ""
     ? sanitizeFilename(name)
     : sanitizeFilenamePreservingExtension(`${name}${fileExtension}`);
+};
 
 type DocumentNameForFileOptions = {
   name: string;
@@ -87,7 +91,13 @@ export const readDocumentFile = async (
       content: fields.content,
     })
     .from(fields)
-    .innerJoin(properties, eq(properties.id, fields.propertyId))
+    .innerJoin(
+      properties,
+      and(
+        eq(properties.id, fields.propertyId),
+        eq(properties.workspaceId, fields.workspaceId),
+      ),
+    )
     .where(
       and(
         eq(fields.entityVersionId, entityVersionId),

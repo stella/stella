@@ -322,15 +322,18 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       const { base, target, workspaceId } = lease;
       const first = target.currentVersionId;
       const second = await lease.write({ fileName: "Upload.docx" });
-      const renamed = await Result.gen(() =>
-        renameEntityHandler({
-          safeDb: base.safeDb,
-          workspaceId,
-          recordAuditEvent: base.audit,
-          body: { entityId: target.id, name: "Sublease" },
-        }),
-      );
-      expect(Result.isOk(renamed)).toBe(true);
+      const rename = async (name: string) => {
+        const renamed = await Result.gen(() =>
+          renameEntityHandler({
+            safeDb: base.safeDb,
+            workspaceId,
+            recordAuditEvent: base.audit,
+            body: { entityId: target.id, name },
+          }),
+        );
+        expect(Result.isOk(renamed)).toBe(true);
+      };
+      await rename("Sublease");
       const named = {
         name: "Sublease",
         fileName: "Sublease.docx",
@@ -362,6 +365,11 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
         currentVersionId: first,
       });
 
+      // Renamed while another version is current, so the restored one still
+      // holds the earlier name.
+      const third = await lease.write({ fileName: "Third upload.docx" });
+      await rename("Sublease 2027");
+
       await restoreVersion.handler(
         createTestHandlerContext<Parameters<typeof restoreVersion.handler>[0]>({
           ...base,
@@ -369,8 +377,15 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
         }),
       );
       const restored = await lease.read();
-      expect(restored.currentVersionId).not.toBe(first);
-      expect(restored).toMatchObject({ ...named, uploadedFileName: null });
+      expect([first, third.entityVersionId]).not.toContain(
+        restored.currentVersionId,
+      );
+      expect(restored).toMatchObject({
+        name: "Sublease 2027",
+        fileName: "Sublease 2027.docx",
+        exhibitName: EXHIBIT_NAME,
+        uploadedFileName: null,
+      });
     });
   });
 
