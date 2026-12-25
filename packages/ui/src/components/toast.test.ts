@@ -16,6 +16,7 @@ const truncatingToastSurfaces = (source: string) =>
 
 describe("full toast error text", () => {
   test("every floating and anchored toast surface allows full text", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the toast surfaces; text is cut only once it is painted
     const source = await Bun.file(new URL("toast.tsx", import.meta.url)).text();
     const surfaces = [
       ...source.matchAll(/<Toast\.(Title|Description|Content)\b/gu),

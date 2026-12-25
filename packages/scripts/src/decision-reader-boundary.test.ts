@@ -613,6 +613,7 @@ test("copying the production renderer into an app entry violates source ownershi
     "utf-8",
   );
   expect(mcpReaderRequiresSharedPackage(entry, productionEntry)).toBe(false);
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the file is an input the ownership guard is tried on
   const copiedRenderer = readFileSync(
     path.join(packageRoot, "src/document-ast-text.tsx"),
     "utf-8",

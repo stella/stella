@@ -97,6 +97,7 @@ test("worktree Compose commands build that checkout's Postgres image", async () 
   }).cmd;
   expect(command).toContain(path.resolve(worktree, "docker-compose.yml"));
   expect(command).toContain("--build");
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the dev runner starts the Docker services
   const source = await Bun.file(
     new URL("dev-runner.ts", import.meta.url),
   ).text();

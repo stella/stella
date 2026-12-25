@@ -262,6 +262,7 @@ describe("skill package format", () => {
 
   test("api-contract holds the same path grammar for browsers", () => {
     // @stll/api-contract cannot import this package, so it carries a copy.
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the two packages cannot import each other, so each holds its own copy
     const source = readFileSync(
       nodePath.join(import.meta.dir, "../../api-contract/src/agent-skills.ts"),
       "utf-8",
