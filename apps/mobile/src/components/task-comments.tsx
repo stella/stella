@@ -220,10 +220,9 @@ const CommentRow = ({
             : `${written} · ${t("comments.edited")}`}
         </Text>
         <Text selectable>
-          {commentParts(comment).map((part, index) =>
+          {commentParts(comment).map((part) =>
             part.type === "person" ? (
-              // oxlint-disable-next-line react/no-array-index-key -- parts of one stored comment never move
-              <Text className="bg-muted font-medium" key={index}>
+              <Text className="bg-muted font-medium" key={part.start}>
                 {part.name}
               </Text>
             ) : (
@@ -320,8 +319,8 @@ const CommentForm = ({
         accessibilityLabel={label}
         autoFocus={onCancel !== undefined}
         editable={!saving}
-        onChangeText={(body) => {
-          setDraft((current) => withBody(current, body, caret));
+        onChange={({ nativeEvent: { selection, text } }) => {
+          setDraft((current) => withBody(current, text, selection?.end));
         }}
         onSelectionChange={({ nativeEvent }) => {
           setCaret(nativeEvent.selection.end);

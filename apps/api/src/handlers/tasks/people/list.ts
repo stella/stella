@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { readMentionablePeople } from "@/api/lib/comments/people";
+import { readMentionablePeople } from "@/api/lib/entities/comments/people";
 
 const listTaskPeople = createSafeHandler(
   {

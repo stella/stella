@@ -11,7 +11,7 @@ test("a written comment opens for editing and saves back unchanged", () => {
   for (const comment of [
     { body: "One line", mentions: [] },
     {
-      body: "@Eva first\n\nthen @Jan Novák",
+      body: "@Eva first\n\nthen @Jan Dvořák",
       mentions: [
         { userId: "eva", start: 0, end: 4 },
         { userId: "jan", start: 17, end: 27 },

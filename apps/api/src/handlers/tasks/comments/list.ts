@@ -3,12 +3,12 @@ import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { commentMentions, comments, entities } from "@/api/db/schema";
-import { readActivityActorIdentities } from "@/api/handlers/workspaces/read-overview-activity-actors.query";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { readAuthorIdentities } from "@/api/lib/workspaces/author-identities";
 
 const listTaskComments = createSafeHandler(
   {
@@ -96,7 +96,7 @@ const listTaskComments = createSafeHandler(
                 .limit(ids.length * LIMITS.mentionTargetsMax);
         // The ids come from this task's own comments, so an author keeps their
         // name after leaving the organization.
-        const authors = await readActivityActorIdentities(tx, [
+        const authors = await readAuthorIdentities(tx, [
           ...new Set(
             page.items.flatMap(({ authorId }) =>
               authorId === null ? [] : [authorId],
@@ -118,10 +118,6 @@ const listTaskComments = createSafeHandler(
     const authorById = new Map(
       loaded.authors.map((author) => [author.id, author]),
     );
-    const mentionsByComment = Map.groupBy(
-      loaded.mentions,
-      ({ commentId }) => commentId,
-    );
     return Result.ok({
       items: loaded.page.items.map((comment) => {
         const author =
@@ -132,8 +128,8 @@ const listTaskComments = createSafeHandler(
           ...comment,
           authorImage: author?.image ?? null,
           authorName: author?.name ?? null,
-          mentions: (mentionsByComment.get(comment.id) ?? []).map(
-            ({ commentId: _commentId, ...mention }) => mention,
+          mentions: loaded.mentions.flatMap(({ commentId, ...mention }) =>
+            commentId === comment.id ? [mention] : [],
           ),
           mine: comment.authorId === user.id,
         };

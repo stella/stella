@@ -17,11 +17,8 @@ const named = ({ body, mentions }: CommentContent) =>
 
 /** Types `@` and picks the person at the end of the draft. */
 const mention = (draft: CommentContent, person: typeof EVA) => {
-  const typed = withBody(
-    draft,
-    `${draft.body}@${person.name.slice(0, 1)}`,
-    draft.body.length,
-  );
+  const body = `${draft.body}@${person.name.slice(0, 1)}`;
+  const typed = withBody(draft, body, body.length);
   const query = personQuery(typed, typed.body.length);
   if (query === null) {
     throw new TypeError("the picker did not open");
@@ -54,7 +51,7 @@ describe("a comment being written on a phone", () => {
       both.body.replace(" @Jan", " and @Jan"),
       `${both.body}\n@later`,
     ]) {
-      const changed = withBody(both, body, both.body.length);
+      const changed = withBody(both, body, undefined);
       expect(changed.body).toBe(body);
       expect(named(changed)).toEqual(all);
     }
@@ -65,24 +62,29 @@ describe("a comment being written on a phone", () => {
     expect(named(withBody(both, both.body.replace("Nová", "Nov"), 8))).toEqual([
       ["jan", "@Jan"],
     ]);
-    expect(withBody(both, "", both.body.length).mentions).toEqual([]);
+    expect(withBody(both, "", 0).mentions).toEqual([]);
   });
 
   test("a draft is stored without the space around it", () => {
-    const draft = settledDraft(withBody(mention(EMPTY, JAN), "  @Jan ", 0));
+    const draft = settledDraft(withBody(mention(EMPTY, JAN), "  @Jan ", 2));
     expect(draft.body).toBe("@Jan");
   });
 
   test("deleting one of two people with the same name keeps the other", () => {
-    const first = { userId: "first", name: "Jan Novák" };
-    const second = { userId: "second", name: "Jan Novák" };
+    const first = { userId: "first", name: "Jan Dvořák" };
+    const second = { userId: "second", name: "Jan Dvořák" };
     const both = mention(mention(EMPTY, first), second);
-    const one = "@Jan Novák ";
+    const one = "@Jan Dvořák ";
+    expect(named(withBody(both, one, 0))).toEqual([["second", "@Jan Dvořák"]]);
     expect(named(withBody(both, one, one.length))).toEqual([
-      ["second", "@Jan Novák"],
+      ["first", "@Jan Dvořák"],
     ]);
-    expect(named(withBody(both, one, both.body.length))).toEqual([
-      ["first", "@Jan Novák"],
+  });
+
+  test("an @ typed in front of a name moves the name along", () => {
+    const one = mention(EMPTY, JAN);
+    expect(withBody(one, `@${one.body}`, 1).mentions).toEqual([
+      { userId: "jan", start: 1, end: 5 },
     ]);
   });
 

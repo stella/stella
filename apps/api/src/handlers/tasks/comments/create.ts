@@ -8,12 +8,12 @@ import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import {
   commentContentEntries,
   notifyMentioned,
   writeCommentMentions,
-} from "@/api/lib/comments/mentions";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+} from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const createTaskComment = createSafeHandler(

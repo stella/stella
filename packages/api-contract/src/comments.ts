@@ -19,23 +19,33 @@ export type CommentPart<TUserId extends string = string> =
   | { type: "text"; text: string }
   | { type: "person"; userId: TUserId; name: string };
 
+/** A part of a written comment, with where it starts in the body. */
+type WrittenCommentPart<TUserId extends string> = CommentPart<TUserId> & {
+  start: number;
+};
+
 export const commentParts = <TUserId extends string>({
   body,
   mentions,
-}: CommentContent<TUserId>): CommentPart<TUserId>[] => {
-  const parts: CommentPart<TUserId>[] = [];
+}: CommentContent<TUserId>): WrittenCommentPart<TUserId>[] => {
+  const parts: WrittenCommentPart<TUserId>[] = [];
   let read = 0;
   for (const { end, start, userId } of mentions.toSorted(
     (left, right) => left.start - right.start,
   )) {
     if (start > read) {
-      parts.push({ type: "text", text: body.slice(read, start) });
+      parts.push({ type: "text", start: read, text: body.slice(read, start) });
     }
-    parts.push({ type: "person", userId, name: body.slice(start + 1, end) });
+    parts.push({
+      type: "person",
+      start,
+      userId,
+      name: body.slice(start + 1, end),
+    });
     read = end;
   }
   if (read < body.length) {
-    parts.push({ type: "text", text: body.slice(read) });
+    parts.push({ type: "text", start: read, text: body.slice(read) });
   }
   return parts;
 };

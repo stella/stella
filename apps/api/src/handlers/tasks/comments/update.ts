@@ -7,12 +7,12 @@ import { comments } from "@/api/db/schema";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import {
   commentContentEntries,
   notifyMentioned,
   writeCommentMentions,
-} from "@/api/lib/comments/mentions";
-import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+} from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";

@@ -118,6 +118,17 @@ const TaskCommentRow = ({
   const update = useUpdateTaskComment({ workspaceId, taskId });
   const remove = useDeleteTaskComment({ workspaceId, taskId });
   const time = relativeTime(comment.createdAt);
+  const save = async (content: CommentContent) => {
+    const saved = await update({ commentId: comment.id, content });
+    if (Result.isOk(saved)) {
+      setState("shown");
+    }
+    return saved;
+  };
+  const confirmDelete = async () => {
+    await remove(comment.id);
+    return "done" as const;
+  };
 
   if (state === "editing") {
     return (
@@ -126,13 +137,7 @@ const TaskCommentRow = ({
           initial={{ body: comment.body, mentions: comment.mentions }}
           label={t("legalReader.annotations.editComment")}
           onCancel={() => setState("shown")}
-          onSubmit={async (content: CommentContent) => {
-            const saved = await update({ commentId: comment.id, content });
-            if (Result.isOk(saved)) {
-              setState("shown");
-            }
-            return saved;
-          }}
+          onSubmit={save}
           people={people}
           submitLabel={t("common.save")}
         />
@@ -149,12 +154,11 @@ const TaskCommentRow = ({
         }}
         body={
           <span className="leading-5 whitespace-pre-wrap">
-            {commentParts(comment).map((part, index) =>
+            {commentParts(comment).map((part) =>
               part.type === "person" ? (
                 <ReferenceChip
                   interactive={false}
-                  // oxlint-disable-next-line react/no-array-index-key -- parts of one stored comment never move
-                  key={index}
+                  key={part.start}
                   reference={{
                     type: "user",
                     userId: part.userId,
@@ -179,10 +183,7 @@ const TaskCommentRow = ({
       />
       <DeleteCommentConfirm
         failureFallback={t("tasks.commentDeleteFailed")}
-        onConfirm={async () => {
-          await remove(comment.id);
-          return "done";
-        }}
+        onConfirm={confirmDelete}
         onOpenChange={(open) => setState(open ? "deleting" : "shown")}
         open={state === "deleting"}
       />

@@ -45,21 +45,21 @@ const sharedEnd = (left: string, right: string, max: number) => {
 
 /**
  * The draft after its text became `body`: the field reports only the whole
- * text, so the change is what differs. `caret` is where the selection ended
- * before the change: what follows it stays, which tells two equal names apart.
+ * text, so the change is what differs. `caret` is where the change left the
+ * selection: what follows it was there before, which tells two equal names
+ * apart.
  * Mentions after the change move with their words; one it touched is plain
  * text from then on.
  */
 export const withBody = (
   draft: CommentContent,
   body: string,
-  caret: number,
+  caret: number | undefined,
 ): CommentContent => {
   const shorter = Math.min(draft.body.length, body.length);
-  const after = draft.body.slice(caret);
-  // A change made elsewhere, such as an autocorrection, is found by the
-  // difference alone.
-  const atCaret = after.length <= shorter && body.endsWith(after);
+  const after = caret === undefined ? "" : body.slice(caret);
+  // A change made elsewhere is found by the difference alone.
+  const atCaret = after.length <= shorter && draft.body.endsWith(after);
   const start = Math.min(
     sharedStart(draft.body, body),
     atCaret ? shorter - after.length : shorter,
@@ -98,7 +98,7 @@ export const withPerson = (
   const typed = withBody(
     draft,
     `${draft.body.slice(0, start)}${written} ${rest}`,
-    start + 1 + query.length,
+    start + written.length + 1,
   );
   const end = start + written.length;
   return {

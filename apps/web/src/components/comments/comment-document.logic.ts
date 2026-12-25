@@ -16,7 +16,10 @@ export const partsOfDocument = (content: JSONContent): CommentPart[] => {
       },
     ];
   }
-  return (content.content ?? []).flatMap((child, index) =>
+  if (content.content === undefined) {
+    return [];
+  }
+  return content.content.flatMap((child, index) =>
     child.type === "paragraph" && index > 0
       ? [{ type: "text" as const, text: "\n" }, ...partsOfDocument(child)]
       : partsOfDocument(child),

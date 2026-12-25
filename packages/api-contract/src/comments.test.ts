@@ -22,7 +22,7 @@ test("a stored comment reads back as the parts it was written in", () => {
       person("a", "Eva"),
     ],
   ]) {
-    expect(commentParts(commentContent(parts))).toEqual(parts);
+    expect(commentParts(commentContent(parts))).toMatchObject(parts);
   }
 });
 
