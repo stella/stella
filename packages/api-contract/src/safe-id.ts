@@ -206,6 +206,8 @@ export type SafeIdType =
   | "legalListGenerationCandidateSource"
   | "legalListGenerationRun"
   | "legalListGenerationSource"
+  | "comment"
+  | "commentMention"
   | "legalListItemComment"
   | "legalListItemReview"
   | "legalListItemSource"
