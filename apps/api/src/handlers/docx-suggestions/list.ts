@@ -60,6 +60,7 @@ const DOCX_SUGGESTION_LIST_COLUMNS = {
 
 const UNPROJECTED_DOCX_SUGGESTION_COLUMNS = [
   "entityFeatureGate", // RLS state is internal to the entity feature gate.
+  "entityFeatureWorkspaceIds", // RLS state, as above: the matters the gate asks for.
   "workspaceId", // The authorized route already identifies the matter.
   "entityId", // The route parameter already identifies the document.
   "originThreadId", // The response exposes only the user-facing origin kind.
