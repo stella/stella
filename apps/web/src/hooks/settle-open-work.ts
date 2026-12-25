@@ -27,9 +27,12 @@ export const SAVE_ANSWER_WAIT_MS = 10_000;
 export type LeaveAnswer = "leave" | "stay";
 
 export type OpenWork =
-  /** The editor has a dialog of its own; it answers at once when nothing is
-   *  unsaved. */
-  | { asks: "itself"; ask: () => Promise<LeaveAnswer> }
+  /** The editor has a dialog of its own. */
+  | {
+      asks: "itself";
+      isUnsaved: () => boolean;
+      ask: () => Promise<LeaveAnswer>;
+    }
   /** The editor saves without asking; true once nothing is left unsaved. */
   | {
       asks: "when-not-saved";
@@ -90,11 +93,14 @@ export type LeaveWait = {
 /** The root route mounts one. */
 let mounted: OpenWorkQuestion | null = null;
 
-/** Whether the question mounted here may have to ask about the work. */
-const isAskedForHere = ({ asks }: OpenWork): boolean =>
-  asks === "when-not-saved" || asks === "with-the-rest";
+type AskedWork = Exclude<OpenWork, { asks: "nothing" }>;
 
-/** Mounts the one question for all work that has no dialog of its own. */
+/** Whether the question mounted here may have to ask about the work. */
+const isAskedForHere = (work: OpenWork): work is AskedWork =>
+  work.asks !== "nothing";
+
+/** Mounts the one question for whatever the dialogs of the editors and their
+ *  saves have not settled. */
 export const registerOpenWorkQuestion = (
   question: OpenWorkQuestion,
 ): (() => void) => {
@@ -188,14 +194,20 @@ const waited = async <T>({
   }
 };
 
-/** Asks in the dialogs editors have of their own, one at a time. */
-const askEditors = async (): Promise<LeaveAnswer> => {
+/** Asks in the dialogs editors have of their own, one at a time. Returns the
+ *  work the person leaves. */
+const askEditors = async (): Promise<ReadonlySet<OpenWork> | "stay"> => {
+  const left = new Set<OpenWork>();
   for (const work of openWork) {
-    if (work.asks === "itself" && (await work.ask()) === "stay") {
+    if (work.asks !== "itself" || !work.isUnsaved()) {
+      continue;
+    }
+    if ((await work.ask()) === "stay") {
       return "stay";
     }
+    left.add(work);
   }
-  return "leave";
+  return left;
 };
 
 /** Has the editors that save without asking do so; "stay" once the person
@@ -220,17 +232,21 @@ const saveOpenWork = async (
     : { isAllSaved: !saved.value.includes(false) };
 };
 
+const flushTimedSaves = () => {
+  for (const work of openWork) {
+    if (work.asks === "nothing") {
+      work.flush();
+    }
+  }
+};
+
 /** Lets the saves and transfers of the page finish before its session goes. A
  *  file still being prepared for the person does not count as unfinished: it
  *  can be prepared again. */
 const waitForPageWork = async (
   change: SessionChangeKind,
 ): Promise<{ isUnfinished: () => boolean } | "stay"> => {
-  for (const work of openWork) {
-    if (work.asks === "nothing") {
-      work.flush();
-    }
-  }
+  flushTimedSaves();
   const [work] = pageWorkUnderWay();
   if (work === undefined) {
     return { isUnfinished: () => false };
@@ -240,15 +256,24 @@ const waitForPageWork = async (
     change,
     work,
     run: async (cancelled) => {
-      do {
-        // An upload goes on for as long as it has something to send.
+      let isGoingOn = true;
+      while (isGoingOn) {
         await pageWorkSettled(
           AbortSignal.any([
             cancelled,
             AbortSignal.timeout(SAVE_ANSWER_WAIT_MS),
           ]),
         );
-      } while (!cancelled.aborted && pageWorkUnderWay().has("upload"));
+        if (cancelled.aborted) {
+          return;
+        }
+        const isTimedOut = pageWorkUnderWay().size > 0;
+        // The person can type until the view of the wait covers the page.
+        flushTimedSaves();
+        const underWay = pageWorkUnderWay();
+        // An upload goes on for as long as it has something to send.
+        isGoingOn = isTimedOut ? underWay.has("upload") : underWay.size > 0;
+      }
     },
   });
   return ended === "stay"
@@ -261,11 +286,14 @@ const waitForPageWork = async (
 
 /**
  * Every answer comes before any effect of leaving. Editors with a dialog go
- * first, so staying in one leaves the others as they are. Whatever is still at
- * risk once the page's work has ended is one question, not one for each kind.
+ * first, so staying in one leaves the others as they are. Once the page's work
+ * has ended every editor is looked at again, since one can have been opened or
+ * typed in meanwhile. Whatever is at risk then is one question, not one for
+ * each kind.
  */
 const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
-  if ((await askEditors()) === "stay") {
+  const left = await askEditors();
+  if (left === "stay") {
     return "stay";
   }
   const saved = await saveOpenWork(change);
@@ -280,7 +308,9 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
   const isUnfinished = () => !saved.isAllSaved || pageWork.isUnfinished();
   const isAtRisk = () =>
     isUnfinished() ||
-    openWork.some((work) => work.asks === "with-the-rest" && work.isUnsaved());
+    openWork.some(
+      (work) => isAskedForHere(work) && !left.has(work) && work.isUnsaved(),
+    );
   return isAtRisk()
     ? await askAboutTheRest({
         risk: isUnfinished() ? "unfinished-work" : "unsaved-changes",
@@ -334,8 +364,9 @@ export type SessionChangeOutcome<T> =
   { type: "stayed" } | { type: "ran"; result: T };
 
 /**
- * Waits for what the page has on its way, asks about all open work, and runs
- * the change once nothing holds it back.
+ * Asks in the dialogs editors have of their own, waits for what the page has on
+ * its way, asks once about whatever is still at risk, and runs the change when
+ * nothing holds it back.
  * While one is asked about or runs, another one is not started.
  */
 export const settleBeforeSessionChange = async <T>(
