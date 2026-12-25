@@ -998,12 +998,18 @@ export const useChatSession = ({
       queryKey: chatQueueOptions(queueThread).queryKey,
     });
   }, [queryClient, queueThread]);
-  /** Read the queue now, also before the page has seen the thread stored. */
+  /**
+   * Read the queue now, also before the page has seen the thread stored. A
+   * read that fails stays the queue query's state, which the page shows.
+   */
   const readQueueAgain = useCallback(async () => {
-    await queryClient.prefetchQuery({
-      ...chatQueueOptions(queueThread),
-      staleTime: 0,
-    });
+    await Result.tryPromise(
+      async () =>
+        await queryClient.query({
+          ...chatQueueOptions(queueThread),
+          staleTime: 0,
+        }),
+    );
   }, [queryClient, queueThread]);
   const draftManager = useOptionalChatEditorManager();
   /** Queued messages this page removed (or handed to a turn): their leaving
