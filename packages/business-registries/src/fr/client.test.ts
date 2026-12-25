@@ -19,8 +19,8 @@ const stubFetch = (body: string, status = 200) => {
   );
 };
 
-const lookup = (siren: string) =>
-  lookupRegistrationChanges(siren, { observer: "unobserved" });
+const lookup = async (siren: string) =>
+  await lookupRegistrationChanges(siren, { observer: "unobserved" });
 
 describe("lookupRegistrationChanges", () => {
   afterEach(() => {
