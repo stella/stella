@@ -836,6 +836,28 @@ describe("saving a file the run delivered", () => {
     expect(cut).not.toContain("lease-20.pdf");
   });
 
+  test("lists a long name with its ending", () => {
+    const name = `${"lease ".repeat(35)}final.pdf`;
+    const section = buildDeliveredFilesSection({
+      files: [{ id: createSafeId<"userFile">(), name }],
+      maxChars: 10_000,
+      tools: SAVES,
+    });
+    expect(name.length).toBeGreaterThan(120);
+    expect(section).toContain(`"${name}": stella://chat-file/`);
+  });
+
+  test("says how to save a new document, and that a version takes only its document and the address", () => {
+    const section = buildDeliveredFilesSection({
+      files: [{ id: createSafeId<"userFile">(), name: "lease.pdf" }],
+      maxChars: 10_000,
+      tools: SAVES,
+    });
+    expect(section).toContain(
+      "To save it as a new version of a document, pass only that document's id as `document_id` and the address.",
+    );
+  });
+
   test("says nothing without the tool, and names no tool without a delivered file", () => {
     expect(
       buildDeliveredFilesSection({

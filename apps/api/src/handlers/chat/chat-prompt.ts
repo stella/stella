@@ -281,6 +281,7 @@ import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   promptJson,
+  promptJsonLists,
   quotedPromptName,
   sanitizeForPrompt,
   sanitizePromptJsonText,
@@ -2550,21 +2551,17 @@ const fitCitationBlocks = ({
   label,
   maxChars,
   rules,
-}: FitCitationBlocksOptions): string =>
-  fitUnits({
+}: FitCitationBlocksOptions): string => {
+  const listOf = promptJsonLists(blocks);
+  return fitUnits({
     maxChars,
     render: (shown) =>
       shown === 0
         ? ""
-        : [
-            ...rules,
-            `${label}:`,
-            "```json",
-            promptJson(blocks.slice(0, shown)),
-            "```",
-          ].join("\n"),
+        : [...rules, `${label}:`, "```json", listOf(shown), "```"].join("\n"),
     size: blocks.length,
   });
+};
 
 const buildActiveOfficeCitationPrompt = (
   activeFile: ActiveFilePromptContext,

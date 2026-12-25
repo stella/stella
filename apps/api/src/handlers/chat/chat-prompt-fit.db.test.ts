@@ -897,6 +897,43 @@ const sizes: fc.Arbitrary<Sizes> = fc.record({
   skillCount: upTo(LARGEST.skillCount),
 });
 
+/** One open document of any size, for any reader and with any stored content. */
+const instructionsFit = (open: OpenDocument) =>
+  fc.asyncProperty(
+    place,
+    sizes,
+    fc.nat({ max: REQUESTED_SKILLS_PRELOAD_MAX }),
+    fc.oneof(fc.constant([...STORED]), fc.subarray([...STORED])),
+    async (where, amounts, requested, stored) => {
+      const system = await systemPrompt({
+        open: [open],
+        place: where,
+        requested,
+        sizes: amounts,
+        stored,
+      });
+      expectTakenByTheReader(where, system);
+      expect(system.length).toBeLessThanOrEqual(roomOf(where));
+      expect(system.isWellFormed()).toBe(true);
+
+      const [listed = []] = listedParagraphs(system);
+      // The first paragraphs, whole and in order.
+      expect(listed).toEqual(listed.map((_, index) => index));
+      if (listed.length < amounts.blocks) {
+        expect(system).toContain(
+          cutSentence(where, open, {
+            listed: listed.length,
+            total: amounts.blocks,
+          }),
+        );
+      } else {
+        expect(system).not.toMatch(
+          /the list holds its first|only the first \d+ blocks|none of them fits/u,
+        );
+      }
+    },
+  );
+
 describe("the instructions of a run on the member's computer", () => {
   test.each(PLACES)(
     "every section is no longer than its stated least when it has no room: %o",
@@ -936,45 +973,27 @@ describe("the instructions of a run on the member's computer", () => {
     },
   );
 
-  test("a run's instructions fit and count the paragraphs they list", async () => {
+  test("a run's instructions fit and count the paragraphs they list of an open file", async () => {
     await assertProperty(
-      "a run's instructions fit and count the paragraphs they list",
-      fc.asyncProperty(
-        place,
-        fc.constantFrom<OpenDocument>("file", "draft", "template"),
-        sizes,
-        fc.nat({ max: REQUESTED_SKILLS_PRELOAD_MAX }),
-        fc.oneof(fc.constant([...STORED]), fc.subarray([...STORED])),
-        async (where, open, amounts, requested, stored) => {
-          const system = await systemPrompt({
-            open: [open],
-            place: where,
-            requested,
-            sizes: amounts,
-            stored,
-          });
-          expectTakenByTheReader(where, system);
-          expect(system.length).toBeLessThanOrEqual(roomOf(where));
-          expect(system.isWellFormed()).toBe(true);
+      "a run's instructions fit and count the paragraphs they list of an open file",
+      instructionsFit("file"),
+      { numRuns: 20 },
+    );
+  });
 
-          const [listed = []] = listedParagraphs(system);
-          // The first paragraphs, whole and in order.
-          expect(listed).toEqual(listed.map((_, index) => index));
-          if (listed.length < amounts.blocks) {
-            expect(system).toContain(
-              cutSentence(where, open, {
-                listed: listed.length,
-                total: amounts.blocks,
-              }),
-            );
-          } else {
-            expect(system).not.toMatch(
-              /the list holds its first|only the first \d+ blocks|none of them fits/u,
-            );
-          }
-        },
-      ),
-      { numRuns: 60 },
+  test("a run's instructions fit and count the paragraphs they list of an open draft", async () => {
+    await assertProperty(
+      "a run's instructions fit and count the paragraphs they list of an open draft",
+      instructionsFit("draft"),
+      { numRuns: 20 },
+    );
+  });
+
+  test("a run's instructions fit and count the paragraphs they list of an open template", async () => {
+    await assertProperty(
+      "a run's instructions fit and count the paragraphs they list of an open template",
+      instructionsFit("template"),
+      { numRuns: 20 },
     );
   });
 
