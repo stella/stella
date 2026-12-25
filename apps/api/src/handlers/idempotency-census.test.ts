@@ -1623,10 +1623,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "PUT /v1/template-recipes": {
     type: "replay",
   },
-  "PUT /v1/templates": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
+  "PUT /v1/templates": { type: "replay" },
   "PUT /v1/templates/:templateId/clauses": {
     type: "non-replay",
     reason: "lifecycle",
@@ -1726,10 +1723,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Stores generated style-package bytes through the durable upload lifecycle.",
   "src/handlers/template-packs/installs/create.ts":
     "Retains native install deduplication while storing templates through durable uploads.",
-  "src/handlers/templates/create.ts":
-    "Stores template bytes through the durable upload lifecycle.",
-  "src/handlers/templates/fills/create.ts":
-    "Creates filled document bytes through the durable upload lifecycle.",
   "src/handlers/templates/from-styles/create.ts":
     "Stores generated template bytes through the durable upload lifecycle.",
   "src/handlers/desktop-time-entries/create.ts":

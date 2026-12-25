@@ -1,5 +1,4 @@
-import { Result } from "better-result";
-import { TransactionRollbackError } from "drizzle-orm";
+import { Result, UnhandledException } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -22,7 +21,7 @@ import {
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-receipt";
 import { validateParentId } from "@/api/lib/entities/validate-parent-id";
 import { HandlerError, unreachable } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
@@ -30,7 +29,6 @@ import {
   OrganizationFileUsageError,
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
-import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -127,71 +125,44 @@ export const createBlankDocument = async ({
   if (Result.isError(authored)) {
     return Result.err(authored.error);
   }
-  const receipt: { refusal?: HandlerError } = {};
-  const created = await Result.tryPromise(
-    async () =>
-      await createEntityFromBuffer({
-        authority: CALLER_AUTHORIZED,
-        scopedDb,
+  const created = await createEntityWithReceipt({
+    authority: CALLER_AUTHORIZED,
+    scopedDb,
+    organizationId,
+    workspaceId,
+    userId,
+    recordAuditEvent,
+    buffer: authored.value,
+    fileName: `${name}.docx`,
+    mimeType: DOCX_MIME_TYPE,
+    encryption: serverBuiltFileEncryption(),
+    parentId,
+    requestReceipt,
+    record: async (tx, persisted) => {
+      await recordLibraryUses({
+        tx,
         organizationId,
-        workspaceId,
         userId,
-        recordAuditEvent,
-        buffer: authored.value,
-        fileName: `${name}.docx`,
-        mimeType: DOCX_MIME_TYPE,
-        encryption: serverBuiltFileEncryption(),
-        parentId,
-        afterCreate: async (tx, persisted) => {
-          await recordLibraryUses({
-            tx,
-            organizationId,
-            userId,
-            uses: [
-              {
-                item: style,
-                operationKey: libraryUseOperationKey(
-                  "entity",
-                  persisted.entityId,
-                ),
-              },
-            ],
-          });
-          const completed = await completeHandlerReceipt(tx, {
-            requestReceipt,
-            body: createdDocument(persisted),
-          });
-          if (completed.isErr()) {
-            receipt.refusal = completed.error;
-            // The document writer reclaims the rolled-back document's bytes.
-            tx.rollback();
-          }
-        },
-      }),
+        uses: [
+          {
+            item: style,
+            operationKey: libraryUseOperationKey("entity", persisted.entityId),
+          },
+        ],
+      });
+    },
+    answer: ({ entityId, fieldId, fileName }) => ({
+      entityId,
+      fieldId,
+      fileName,
+    }),
+  });
+  return created.mapError((error) =>
+    HandlerError.is(error) || UnhandledException.is(error)
+      ? error
+      : toHandlerError(error),
   );
-  if (created.isErr()) {
-    return Result.err(
-      receipt.refusal !== undefined &&
-        created.error.cause instanceof TransactionRollbackError
-        ? receipt.refusal
-        : created.error,
-    );
-  }
-  return created.value.map(createdDocument).mapError(toHandlerError);
 };
-
-type CreatedDocument = {
-  entityId: SafeId<"entity">;
-  fieldId: SafeId<"field">;
-  fileName: string;
-};
-
-/** The answer, which a repeated request reads back from its receipt. */
-const createdDocument = ({
-  entityId,
-  fieldId,
-  fileName,
-}: CreatedDocument): CreatedDocument => ({ entityId, fieldId, fileName });
 
 const toHandlerError = (
   error:

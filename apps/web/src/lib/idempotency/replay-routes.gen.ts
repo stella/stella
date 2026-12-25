@@ -72,6 +72,10 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/skills/save-draft" },
   { method: "POST", path: "/v1/skills/upload" },
   { method: "POST", path: "/v1/tasks/:workspaceId/links" },
+  {
+    method: "POST",
+    path: "/v1/templates/:templateId/fill-to/:workspaceId",
+  },
   { method: "POST", path: "/v1/templates/lookup-formats" },
   {
     method: "POST",
@@ -131,6 +135,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/tasks/:workspaceId" },
   { method: "PUT", path: "/v1/template-categories" },
   { method: "PUT", path: "/v1/template-recipes" },
+  { method: "PUT", path: "/v1/templates" },
   { method: "PUT", path: "/v1/templates/blank" },
   { method: "PUT", path: "/v1/templates/style-set" },
   { method: "PUT", path: "/v1/time-entries/:workspaceId" },

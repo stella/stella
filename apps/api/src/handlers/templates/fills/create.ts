@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -32,7 +32,7 @@ import {
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { createEntityWithReceipt } from "@/api/lib/entities/create-entity-with-receipt";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
@@ -93,6 +93,7 @@ const resolveDocumentFileName = (
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay", commit: "handler" },
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -133,6 +134,7 @@ const fillTemplateToWorkspace = createSafeHandler(
       body,
       getOrgAISettings,
       recordAuditEvent,
+      requestReceipt,
     } = snapshotOperationInput(context);
     const organizationId = session.activeOrganizationId;
     const { templateId } = params;
@@ -323,115 +325,98 @@ const fillTemplateToWorkspace = createSafeHandler(
       filled.fileName,
     );
 
-    const created = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await createEntityFromBuffer({
-            authority: CALLER_AUTHORIZED,
-            scopedDb,
-            organizationId,
-            workspaceId,
-            userId: user.id,
-            recordAuditEvent,
-            buffer: filled.file.bytes,
-            fileName,
-            mimeType: DOCX_MIME_TYPE,
-            encryption: serverBuiltFileEncryption(),
-            parentId,
-          }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Failed to store the filled document",
-            cause,
-          }),
-      }),
-    );
-
-    if (Result.isError(created)) {
-      return Result.err(
-        DocumentWriteRefusedError.is(created.error)
-          ? documentWriteRefusalHandlerError(created.error)
-          : new HandlerError({ status: 400, message: created.error.message }),
-      );
-    }
-
-    const entityId = created.value.entityId;
-
     const diagnostics = fillDiagnosticsOf(filled);
     // The completion decision over every diagnostic: a failed AI draft, an
     // undecided AI condition or an unresolved clause counts against the fill
     // the same way an unmatched placeholder does.
     const fillStatus = templateFillStatus(diagnostics);
 
-    yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await scopedDb(async (tx) => {
-            await recordTemplateFill({
-              tx,
-              templateId,
-              organizationId,
-              userId: user.id,
-              // The handler's own workspace, which its recorder is bound to.
-              workspaceId,
-              entityId,
-              format: "docx",
-              diagnostics,
-              recordAuditEvent,
-            });
-            // The stored document names the operation: a replay of this
-            // bookkeeping counts it once.
-            await recordLibraryUses({
-              tx,
-              organizationId,
-              userId: user.id,
-              uses: [
-                {
-                  item: { kind: "template", id: templateId },
-                  operationKey: libraryUseOperationKey("entity", entityId),
-                },
-              ],
-            });
+    const created = await createEntityWithReceipt({
+      authority: CALLER_AUTHORIZED,
+      scopedDb,
+      organizationId,
+      workspaceId,
+      userId: user.id,
+      recordAuditEvent,
+      buffer: filled.file.bytes,
+      fileName,
+      mimeType: DOCX_MIME_TYPE,
+      encryption: serverBuiltFileEncryption(),
+      parentId,
+      requestReceipt,
+      record: async (tx, { entityId }) => {
+        await recordTemplateFill({
+          tx,
+          templateId,
+          organizationId,
+          userId: user.id,
+          // The handler's own workspace, which its recorder is bound to.
+          workspaceId,
+          entityId,
+          format: "docx",
+          diagnostics,
+          recordAuditEvent,
+        });
+        await recordLibraryUses({
+          tx,
+          organizationId,
+          userId: user.id,
+          uses: [
+            {
+              item: { kind: "template", id: templateId },
+              operationKey: libraryUseOperationKey("entity", entityId),
+            },
+          ],
+        });
+      },
+      answer: (document) => ({
+        entityId: document.entityId,
+        fieldId: document.fieldId,
+        fileName: document.fileName,
+        // The recorded completion decision: `partial` when any diagnostic
+        // below is blocking, so the client reports the document as incomplete
+        // instead of as created.
+        completionStatus:
+          fillStatus === "success"
+            ? ("complete" as const)
+            : ("partial" as const),
+        unmatchedPlaceholders: filled.unmatchedPlaceholders,
+        unusedValues: filled.unusedValues,
+        clauseWarnings: filled.clauseWarnings,
+        // Fields whose AI draft failed: unfilled in the saved document, so the
+        // person who filled the template has to write them.
+        aiFieldErrors: filled.aiFieldErrors,
+        // AI-decided conditions nothing settled: their blocks were rendered as
+        // if false, so the person who filled the template has to decide them.
+        undecidedConditions: diagnostics.undecidedConditions.map(
+          ({ path, label, reason }) => ({ path, label, reason }),
+        ),
+        // Directives the renderer could not apply: the saved document renders
+        // them wrong, so the person who filled the template has to fix them.
+        structureErrors: diagnostics.structureErrors.map(
+          ({ directive, message, paragraphIndex }) => ({
+            directive,
+            message,
+            paragraphIndex,
           }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Template fill audit failed",
-            cause,
-          }),
+        ),
       }),
-    );
+    });
 
-    return Result.ok({
-      entityId,
-      fieldId: created.value.fieldId,
-      fileName: created.value.fileName,
-      // The recorded completion decision: `partial` when any diagnostic
-      // below is blocking, so the client reports the document as incomplete
-      // instead of as created.
-      completionStatus:
-        fillStatus === "success" ? ("complete" as const) : ("partial" as const),
-      unmatchedPlaceholders: filled.unmatchedPlaceholders,
-      unusedValues: filled.unusedValues,
-      clauseWarnings: filled.clauseWarnings,
-      // Fields whose AI draft failed: unfilled in the saved document, so the
-      // person who filled the template has to write them.
-      aiFieldErrors: filled.aiFieldErrors,
-      // AI-decided conditions nothing settled: their blocks were rendered as
-      // if false, so the person who filled the template has to decide them.
-      undecidedConditions: diagnostics.undecidedConditions.map(
-        ({ path, label, reason }) => ({ path, label, reason }),
-      ),
-      // Directives the renderer could not apply: the saved document renders
-      // them wrong, so the person who filled the template has to fix them.
-      structureErrors: diagnostics.structureErrors.map(
-        ({ directive, message, paragraphIndex }) => ({
-          directive,
-          message,
-          paragraphIndex,
-        }),
-      ),
+    return created.mapError((error) => {
+      if (HandlerError.is(error)) {
+        return error;
+      }
+      if (UnhandledException.is(error)) {
+        return new HandlerError({
+          status: 500,
+          message: "Failed to store the filled document",
+          cause: error.cause,
+        });
+      }
+      return DocumentWriteRefusedError.is(error)
+        ? documentWriteRefusalHandlerError(error)
+        : new HandlerError({ status: 400, message: error.message });
     });
   },
 );
