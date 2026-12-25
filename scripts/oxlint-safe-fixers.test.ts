@@ -137,14 +137,14 @@ describe.serial("custom oxlint safe fixers", () => {
       source: [
         'export const view = <p className="text-xs tracking-[0.2em] uppercase" />;',
         'export const wide = <p className="text-xs sm:tracking-wide tracking-wide sm:uppercase" />;',
-        `export const composed = cn(\`uppercase \${size} tracking-tight\`);`,
+        `export const composed = cn(\`text-xs uppercase \${size} tracking-tight\`);`,
         'const LABEL_CLASS = { note: "text-xs font-medium tracking-wider uppercase" };',
         "",
       ].join("\n"),
       expected: [
         'export const view = <p className="text-xs" />;',
         'export const wide = <p className="text-xs tracking-wide" />;',
-        `export const composed = cn(\`\${size} tracking-tight\`);`,
+        `export const composed = cn(\`text-xs \${size} tracking-tight\`);`,
         'const LABEL_CLASS = { note: "text-xs font-medium" };',
         "",
       ].join("\n"),
