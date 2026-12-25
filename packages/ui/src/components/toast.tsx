@@ -34,6 +34,18 @@ type ToastEvent = Parameters<ToastListener>[0];
 /** An application without a provider keeps no more than this. */
 const KEPT_TOAST_EVENTS = 20;
 
+type AnyToastEvent = { action: ToastEvent["action"]; options: unknown };
+
+/** A close that names no toast closes them all. */
+const closesEveryToast = ({ action, options }: AnyToastEvent) =>
+  action === "close" &&
+  !(
+    typeof options === "object" &&
+    options !== null &&
+    "id" in options &&
+    options.id !== undefined
+  );
+
 /**
  * A toast manager that keeps what happens before its first provider listens.
  * React runs the effects of a page before those of the provider around it, so
@@ -47,7 +59,7 @@ const createToastManager = (): ToastManager => {
   }
   const kept: ToastEvent[] = [];
   const stopKeeping = manager[" subscribe"]((event) => {
-    if (event.action === "close" && event.options.id === undefined) {
+    if (closesEveryToast(event)) {
       kept.length = 0;
       return;
     }
