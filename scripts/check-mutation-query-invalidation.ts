@@ -2797,10 +2797,9 @@ const showsAheadFindings = (
       continue;
     }
     const visit = (node: Node) => {
-      const member =
-        node.type === "ObjectExpression"
-          ? node.properties.find((item) => memberName(item) === "onMutate")
-          : undefined;
+      const properties =
+        node.type === "ObjectExpression" ? node.properties : [];
+      const member = properties.find((item) => memberName(item) === "onMutate");
       const reason =
         member &&
         showsAheadError({ module, options: node, onMutate: member, modules });
@@ -2815,7 +2814,7 @@ const showsAheadFindings = (
             guard: SHOWS_AHEAD_GUARD,
             lines: linesOf(
               module,
-              node.properties.filter((item) => {
+              properties.filter((item) => {
                 const name = memberName(item);
                 return name === "onMutate" || name === "meta";
               }),

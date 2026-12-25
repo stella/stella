@@ -298,7 +298,9 @@ const followSaves = (
     }
   };
   for (const save of mutationCache.getAll()) {
-    note(save);
+    if (save.state.status === "pending") {
+      note(save);
+    }
   }
   queryCache.subscribe((event) => {
     if (event.type !== "updated") {
