@@ -267,7 +267,7 @@ test("kanban keys its task create for replay and writes the subgroup field witho
   });
 });
 
-test("the organizer creates folders before move rename and delete without a replay header", async () => {
+test("the organizer keys its folder create for replay before it moves, renames and deletes", async () => {
   const requests = serveRequests((request) => {
     const path = new URL(request.url).pathname;
     if (path.endsWith("organize-suggestions")) {
@@ -345,7 +345,9 @@ test("the organizer creates folders before move rename and delete without a repl
     ["PATCH", `/v1/entities/${workspaceId}/rename`],
     ["DELETE", `/v1/entities/${workspaceId}`],
   ]);
-  expect(writes.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+  expect(
+    writes.map((request) => request.headers.get("Idempotency-Key")),
+  ).toEqual([expect.any(String), null, null, null]);
   expect(await writes.at(1)?.json()).toMatchObject({
     entityId,
     parentId: folderId,
