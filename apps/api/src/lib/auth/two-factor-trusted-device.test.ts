@@ -1,5 +1,7 @@
+import type { BetterAuthPlugin } from "better-auth";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
+import { createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -100,6 +102,53 @@ const createRollingDeployment = async () => {
     panic("The older instance did not trust the device");
   return { older, current, signIn, trustCookie };
 };
+
+/** The cookies the plugin's sign-in hook reads when a browser sends `cookie`. */
+const cookiesTheHookReads = async (cookie: string | undefined) => {
+  const read: (string | null)[] = [];
+  const observer = {
+    id: "cookie-observer",
+    hooks: {
+      after: [
+        {
+          matcher: () => true,
+          handler: createAuthMiddleware(async (ctx) => {
+            read.push(ctx.headers?.get("cookie") ?? null);
+            await Promise.resolve();
+          }),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin;
+  const auth = betterAuth({
+    baseURL: "http://localhost:3001",
+    secret,
+    database: memoryAdapter({ user: [], session: [], account: [] }),
+    plugins: [withoutTrustedDeviceBypass(observer)],
+  });
+  await sendAuthRequest(
+    auth,
+    new Request("http://localhost:3001/api/auth/ok", {
+      headers: cookie === undefined ? {} : { cookie },
+    }),
+  );
+  return read;
+};
+
+const TRUST_COOKIE = "better-auth.trust_device=granted";
+
+test.each([
+  { sent: `a=1; ${TRUST_COOKIE}; b=2`, read: "a=1; b=2" },
+  { sent: `${TRUST_COOKIE};;a=1`, read: "a=1" },
+  { sent: "a=better-auth.trust_device", read: "a=better-auth.trust_device" },
+  { sent: TRUST_COOKIE, read: null },
+  { sent: undefined, read: null },
+])(
+  "the hooks read every cookie but the trusted-device one: $sent",
+  async ({ sent, read }) => {
+    expect(await cookiesTheHookReads(sent)).toEqual([read]);
+  },
+);
 
 describe("trusted-device grants", () => {
   test("a grant an older instance issued still skips the factor there", async () => {
