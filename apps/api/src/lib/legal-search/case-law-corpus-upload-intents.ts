@@ -990,7 +990,7 @@ export const recordCorpusPackRefsTx = async (
   return { type: "refused", refused };
 };
 
-export type CaseLawCorpusUploadApplyResult =
+type CaseLawCorpusUploadApplyResult =
   { type: "applied" } | { type: "superseded" };
 
 /**
