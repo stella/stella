@@ -18,7 +18,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ScanSearchIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -92,6 +91,7 @@ import {
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
+import { DocxDocumentActions } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-actions";
 import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
@@ -938,36 +938,16 @@ function RouteComponentInner({
                         in this subtree and are published into the hosted
                         editor's action bar. */}
                 <DocxEditorActionBar document={docxDocument}>
-                  <PdfViewerControls
+                  <DocxDocumentActions
+                    canCreateEntity={canCreateEntity}
                     currentPage={pageNumber}
                     downloadRenditions={downloadRenditions}
-                    extraControls={
-                      <>
-                        <TranslateDocumentDialog
-                          disabled={!canCreateEntity}
-                          entityId={entityId}
-                          entityVersionKey={entity.currentVersionId}
-                          fieldId={fieldId}
-                          isDocx
-                          viewId={viewId}
-                          workspaceId={workspaceId}
-                        />
-                        {!reviewOnScreen && (
-                          <Button
-                            className="ms-1"
-                            onClick={openReview}
-                            size="sm"
-                            variant="outline"
-                          >
-                            <ScanSearchIcon className="me-1 size-3.5" />
-                            {t("inspector.review.title")}
-                          </Button>
-                        )}
-                      </>
-                    }
+                    entityId={entityId}
+                    entityVersionKey={entity.currentVersionId}
                     fieldId={fieldId}
                     file={activeFile}
-                    variant="inline"
+                    onOpenReview={reviewOnScreen ? null : openReview}
+                    viewId={viewId}
                     workspaceId={workspaceId}
                   />
                 </DocxEditorActionBar>
