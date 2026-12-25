@@ -163,7 +163,5 @@
   "write:time-entries.members.daily-target": "money",
   "write:time-entries.suggestions.decisions": "money",
   "write:time-timers.admin": "money",
-  "write:view-templates": "matters",
-  "write:work-obligations": "matters",
-  "write:work-obligations.acknowledgements": "matters"
+  "write:view-templates": "matters"
 }

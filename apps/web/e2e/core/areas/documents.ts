@@ -34,6 +34,7 @@ const tags = {
   playbookLibrary: "@core-playbook-library",
   newDocument: "@core-document-new",
   markdownSave: "@core-markdown-save",
+  editTogether: "@core-docx-together",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -208,6 +209,14 @@ export const documentsArea = {
       "marks",
       "download",
     ],
+    [tags.editTogether]: [
+      "publish-together",
+      "versions",
+      "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
     [tags.translateDocument]: [
       "translate",
       "translation",
@@ -326,6 +335,11 @@ export const documentsArea = {
     "mark-document": {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
+      domain: "entities",
+    },
+    "publish-together": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/folio-collab-rooms\/publish-version$/u,
       domain: "entities",
     },
     translate: {
