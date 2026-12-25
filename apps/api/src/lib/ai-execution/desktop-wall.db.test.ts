@@ -13,7 +13,10 @@ import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
-import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
+import {
+  CHAT_LOCAL_RUN_REFUSAL,
+  MEMBER_ACCESS_LOST_CODE,
+} from "@stll/api-contract/refusal-constants";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
@@ -109,8 +112,15 @@ import { openMemberAction } from "@/api/lib/ai-execution/member-action";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
-import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
-import { MAX_OPEN_COMPLETIONS_PER_MEMBER } from "@/api/lib/desktop-runner/store";
+import {
+  createLocalDoorbell,
+  createLocalRunBell,
+} from "@/api/lib/desktop-runner/doorbell";
+import { endRunsWithoutAccess } from "@/api/lib/desktop-runner/run-access";
+import {
+  type DesktopRunnerDb,
+  MAX_OPEN_COMPLETIONS_PER_MEMBER,
+} from "@/api/lib/desktop-runner/store";
 import * as documentProcessingEnqueue from "@/api/lib/document-processing-enqueue";
 import { processDocumentDescriptionRun } from "@/api/lib/document-understanding/description-processing";
 import {
@@ -1928,6 +1938,18 @@ const KINDS_WITHOUT_A_RESPONSE: ReadonlySet<ActionKind> = new Set<ActionKind>([
   "chat.generate-thread-title",
 ]);
 
+/** The member turns agents off, which ends the run their computer has begun. */
+const turnAgentsOffMidRun = async () => {
+  await setAgents("off");
+  await endRunsWithoutAccess({
+    db: asTestRaw<DesktopRunnerDb>(testDb),
+    doorbell: createLocalDoorbell(),
+    runBell: undefined,
+    owner: memberOwner(),
+    now: new Date(clock.now()),
+  });
+};
+
 /** Every state of the member's computer that answers no action, by name. */
 const COMPUTER_FAILURES: Record<
   string,
@@ -1983,6 +2005,14 @@ const COMPUTER_FAILURES: Record<
   "gone when its run is bound": {
     leavesAtStart: true,
     code: AI_FAILURE_CODES.local_runner_not_reached,
+  },
+  "switched off by the member while it works": {
+    behaviour: {
+      type: "answer",
+      text: "never read",
+      beforeAnswer: async () => await turnAgentsOffMidRun(),
+    },
+    code: AI_FAILURE_CODES.local_runner_turned_off,
   },
   "switched off by the organization": {
     policy: "off",
@@ -2539,7 +2569,7 @@ describe("an action a member waits for, answered from text", () => {
           body: { entityIds: JSON.stringify([ids.entityA1]) },
         }),
       ),
-    ).toMatchObject({ code: "not_found" });
+    ).toMatchObject({ code: MEMBER_ACCESS_LOST_CODE.matter });
     expect(await computer.runs()).toEqual([]);
     expect(computer.cloud.dispatches).toBe(0);
     expect(matter.hasLeft()).toBe(true);
@@ -2560,7 +2590,7 @@ describe("an action a member waits for, answered from text", () => {
           }),
         }),
       ),
-    ).toMatchObject({ code: "not_found" });
+    ).toMatchObject({ code: MEMBER_ACCESS_LOST_CODE.matter });
     expect(await computer.runs()).toEqual([]);
     expect(computer.cloud.dispatches).toBe(0);
     expect(matter.hasLeft()).toBe(true);

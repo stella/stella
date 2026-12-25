@@ -281,7 +281,7 @@ const isOpenRun = ({ state }: RunView) =>
 const LOST_RUN_GAP = {
   not_reached: { type: "not_reached" },
   computer_relinked: { type: "lost" },
-  turned_off_by_member: { type: "feature_off" },
+  turned_off_by_member: { type: "stopped_by_member" },
   access_removed: { type: "lost" },
   computer_unlinked: { type: "lost" },
 } as const satisfies Record<DesktopRunnerLostReason, ComputerGap>;
@@ -988,6 +988,7 @@ const GAP_STOPS_COMPUTER = {
   went_away: true,
   not_reached: true,
   lost: true,
+  stopped_by_member: true,
   failed: true,
   too_large: false,
   timed_out: true,

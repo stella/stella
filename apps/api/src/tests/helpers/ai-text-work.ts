@@ -134,6 +134,7 @@ export const codeOfMessage = (message: string): string | null => {
     { type: "went_away" },
     { type: "not_reached" },
     { type: "lost" },
+    { type: "stopped_by_member" },
     { type: "failed" },
     { type: "timed_out" },
     { type: "invalid_answer" },

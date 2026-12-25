@@ -5,6 +5,7 @@ import {
   type AIErrorKind,
 } from "@stll/api-contract/ai-errors";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
+import { SWITCHED_OFF_ON_COMPUTER } from "@stll/api-contract/report-export-error";
 import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -112,6 +113,11 @@ const COMPUTER_ANSWERS = {
     message:
       "Your computer started this and then stopped answering. Make sure it " +
       "is awake and stella desktop is open there, then try again.",
+  },
+  stopped_by_member: {
+    kind: "local_runner_turned_off",
+    status: 409,
+    message: SWITCHED_OFF_ON_COMPUTER[AI_FAILURE_CODES.local_runner_turned_off],
   },
   failed: {
     kind: "local_runner_failed",
@@ -234,6 +240,7 @@ export const refusedByComputer = (
     case "went_away":
     case "not_reached":
     case "lost":
+    case "stopped_by_member":
     case "failed":
     case "too_large":
     case "timed_out":

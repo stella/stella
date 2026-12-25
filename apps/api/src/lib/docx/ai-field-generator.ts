@@ -238,6 +238,7 @@ const undecidedReasonOf = ({
     case "went_away":
     case "not_reached":
     case "lost":
+    case "stopped_by_member":
     case "failed":
     case "too_large":
     case "timed_out":

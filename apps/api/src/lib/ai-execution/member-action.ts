@@ -532,22 +532,16 @@ const placesInOrder = (count: number) => {
 };
 
 /** What work that began on a computer says once it was switched off there. */
-const SWITCHED_OFF = {
-  feature_off: AI_FAILURE_CODES.local_runner_turned_off,
-  organization_off: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
-} as const;
-
-const switchedOffError = (reason: keyof typeof SWITCHED_OFF) => {
-  const code = SWITCHED_OFF[reason];
-  return new HandlerError({
+const switchedOffError = (code: keyof typeof SWITCHED_OFF_ON_COMPUTER) =>
+  new HandlerError({
     code,
     status: 409,
     message: SWITCHED_OFF_ON_COMPUTER[code],
   });
-};
 
 /** Why a call kept on the computer asks no cloud model that is there. */
-const keptOnComputer = () => switchedOffError("feature_off");
+const keptOnComputer = () =>
+  switchedOffError(AI_FAILURE_CODES.local_runner_turned_off);
 
 type CallsBeforeCloudOptions = {
   deps: MemberCall["deps"] & {
@@ -883,9 +877,41 @@ export const openMemberCalls = async ({
 const refusalOfStopped = (
   error: ActionUnavailableError,
   hasBegun: boolean,
-): ActionUnavailableError =>
-  hasBegun &&
-  (error.reason.type === "organization_off" ||
-    error.reason.type === "feature_off")
-    ? refusedByCloud(error.reason, switchedOffError(error.reason.type))
-    : error;
+): ActionUnavailableError => {
+  if (!hasBegun) {
+    return error;
+  }
+  const { reason } = error;
+  switch (reason.type) {
+    case "organization_off":
+      return refusedByCloud(
+        reason,
+        switchedOffError(CHAT_LOCAL_RUN_REFUSAL.organizationOff),
+      );
+    case "feature_off":
+      return refusedByComputer({ type: "stopped_by_member" }, error);
+    case "barred":
+    case "no_desktop_path":
+    case "no_acting_member":
+    case "not_text":
+    case "policy_unreadable":
+    case "computers_unreadable":
+    case "not_connected":
+    case "busy":
+    case "needs_login":
+    case "limited":
+    case "harness_unavailable":
+    case "went_away":
+    case "not_reached":
+    case "lost":
+    case "stopped_by_member":
+    case "failed":
+    case "too_large":
+    case "timed_out":
+    case "invalid_answer":
+      return error;
+    default:
+      reason satisfies never;
+      return panic("Unknown reason of a refused action");
+  }
+};

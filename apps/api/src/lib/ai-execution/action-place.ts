@@ -62,6 +62,7 @@ export type ComputerGap =
   | { type: "no_acting_member" }
   | { type: "not_text" }
   | { type: "organization_off" }
+  // The member keeps agents off: nothing was asked of a computer.
   | { type: "feature_off" }
   | { type: "policy_unreadable" }
   // What the member's computers report now.
@@ -76,6 +77,8 @@ export type ComputerGap =
   | { type: "went_away" }
   | { type: "not_reached" }
   | { type: "lost" }
+  // The member turned agents off after the computer was asked.
+  | { type: "stopped_by_member" }
   | { type: "failed" }
   | { type: "too_large" }
   | { type: "timed_out" }
@@ -98,6 +101,7 @@ const RECORDED_REASON = {
   went_away: "desktop_not_connected",
   not_reached: "desktop_refused",
   lost: "desktop_refused",
+  stopped_by_member: "member_disallows",
   failed: "desktop_refused",
   too_large: "desktop_refused",
   timed_out: "desktop_refused",
