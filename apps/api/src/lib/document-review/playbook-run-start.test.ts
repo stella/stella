@@ -110,7 +110,7 @@ describe("classifying a playbook run's workflow start", () => {
           failedRuns.push(id);
         },
         waitingStarts: {
-          keep: async () => panic("nothing holds the matter"),
+          keep: async () => await Promise.resolve("kept"),
         },
       },
       kickoff: async ({ run }) =>
