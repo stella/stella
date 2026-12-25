@@ -244,7 +244,7 @@ export const assembleLibraryBook = async <TStartError = never>({
   for (const part of orderedParts) {
     let cached = parseCache.get(part.sha256Hex);
     if (!cached) {
-      // db-await-in-loop: each file says when its own reading begins, which may be long after the one before it
+      // Each file says when its own reading begins, which may be long after the one before it
       const started = await startPart?.();
       if (started !== undefined && Result.isError(started)) {
         return started;
