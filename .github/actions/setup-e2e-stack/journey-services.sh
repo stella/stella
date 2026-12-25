@@ -121,6 +121,11 @@ for service in "$@"; do
       echo "STELLA_USAGE_POLICY_SEEDS=$(tr -d '\n' < "$usage_plans")"
       ;;
 
+    # Recordings and dictation. No speech model is reachable, so the API's
+    # preload answers in the provider's place; see the action's API step.
+    compose:speech | prepare:speech | start:speech) ;;
+    environment:speech) echo "OPENROUTER_API_KEY=test-transcription-key" ;;
+
     *)
       echo "::error::Unknown journey service or command: $command $service" >&2
       exit 1

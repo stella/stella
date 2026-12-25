@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ""
   journey-services:
-    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, features, legal, usage)
+    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, features, legal, usage, speech)
     required: false
     default: ""
 
@@ -190,6 +190,9 @@ runs:
         preloads=(--preload ./src/dev/register-mock-ai.ts)
         if [[ " $JOURNEY_SERVICES " == *" features "* ]]; then
           preloads+=(--preload ./scripts/grant-seeded-organization-features.ts)
+        fi
+        if [[ " $JOURNEY_SERVICES " == *" speech "* ]]; then
+          preloads+=(--preload ./scripts/answer-transcriptions.ts)
         fi
         # --preload registers the dev/test-only mock-AI generator; .env.example
         # sets USE_MOCK_AI=true, so e2e must route through the mock rather than

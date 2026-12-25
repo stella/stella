@@ -37,6 +37,7 @@ const tags = {
   skillNotes: "@core-skill-notes",
   skillFiles: "@core-skill-files",
   skillBlindTest: "@core-skill-blind-test",
+  recording: "@core-recording-transcript",
 } as const;
 
 /**
@@ -76,6 +77,13 @@ const skillAccess = v.object({
   ]),
 });
 
+const completedTranscription = v.object({
+  run: v.object({
+    status: v.literal("completed"),
+    outputEntityId: v.string(),
+  }),
+});
+
 export const chatArea = {
   tags,
   covers: {
@@ -103,8 +111,17 @@ export const chatArea = {
       queues: ["flow-run"],
     },
     [tags.chatHistory]: { screens: ["/chat/history"] },
+    [tags.recording]: { queues: ["recording-transcriptions"] },
   },
   required: {
+    [tags.recording]: [
+      "transcribe-recording",
+      "transcription-run",
+      "dictate",
+      "send",
+      "navigation",
+      "messages",
+    ],
     [tags.chatShare]: [
       "send",
       "share-chat",
@@ -300,6 +317,16 @@ export const chatArea = {
     ],
   },
   writes: {
+    "transcribe-recording": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/recording-transcriptions\/runs$/u,
+      domain: "recording-transcriptions",
+      creates: { target: "runId", id: responseId("runId") },
+    },
+    dictate: {
+      pattern: /^POST \/v1\/dictation\/transcribe$/u,
+      domain: "dictation",
+    },
     "update-skill": {
       pattern: /^PATCH \/v1\/skills\/(?<skillId>[^/]+)$/u,
       domain: "skills",
@@ -507,6 +534,12 @@ export const chatArea = {
   },
   asks: {},
   reads: {
+    // Counts only once the transcript is saved.
+    "transcription-run": {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/recording-transcriptions\/runs\/(?<runId>[^/]+)$/u,
+      accepts: ({ value }) => v.is(completedTranscription, value),
+    },
     skill: {
       pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)$/u,
       accepts: ({ value, targets }) => {
