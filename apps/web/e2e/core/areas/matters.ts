@@ -25,6 +25,7 @@ const tags = {
   boardPreset: "@core-board-preset",
   inboxViews: "@core-inbox-views",
   hiddenNames: "@core-hidden-names",
+  workflowLibrary: "@core-workflow-library",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -53,6 +54,16 @@ const listedMatters = v.object({
 export const mattersArea = {
   tags,
   required: {
+    // The reply to the first save is lost on purpose; the repeated one counts.
+    [tags.workflowLibrary]: [
+      "create-workflow",
+      "change-workflow",
+      "navigation",
+      "workflow",
+      "delete-workflow",
+      "navigation",
+      "workflows",
+    ],
     // The reply to the first term is lost on purpose; the repeated one counts.
     [tags.hiddenNames]: [
       "hide-name",
@@ -273,6 +284,7 @@ export const mattersArea = {
     ],
   },
   covers: {
+    [tags.workflowLibrary]: { screens: ["/knowledge/workflows"] },
     [tags.taskName]: {
       screens: ["/workspaces/$workspaceId", "/workspaces/$workspaceId/$viewId"],
     },
@@ -287,6 +299,22 @@ export const mattersArea = {
     [tags.inboxSignals]: { queues: ["document-deadline-scouts"] },
   },
   writes: {
+    "create-workflow": {
+      pattern: /^POST \/v1\/flows$/u,
+      domain: "flows",
+      creates: {
+        target: "flowId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/flows", "post">),
+      },
+    },
+    "change-workflow": {
+      pattern: /^PUT \/v1\/flows\/(?<flowId>[^/]+)$/u,
+      domain: "flows",
+    },
+    "delete-workflow": {
+      pattern: /^DELETE \/v1\/flows\/(?<flowId>[^/]+)$/u,
+      domain: "flows",
+    },
     "hide-name": {
       pattern:
         /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-terms$/u,
@@ -619,6 +647,8 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    workflows: { pattern: /^GET \/v1\/flows$/u },
+    workflow: { pattern: /^GET \/v1\/flows\/(?<flowId>[^/]+)$/u },
     "hidden-names": {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/anonymization-terms$/u,
