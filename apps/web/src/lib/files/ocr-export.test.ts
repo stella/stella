@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { fetchOcrExport } from "@/lib/files/ocr-export";
-import { fetchStoredFile } from "@/testing/storage-link.test-fixtures";
+import { serveStoredFile } from "@/testing/storage-link.test-fixtures";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -11,7 +13,10 @@ afterEach(() => {
 const SCAN = { fieldId: "field-scan", workspaceId: "matter-scan" };
 
 test("a searchable PDF is read from storage without the session", async () => {
-  const stored = fetchStoredFile(() => new Response("%PDF-1.7"));
+  await using stored = serveStoredFile({
+    body: "%PDF-1.7",
+    contentType: PDF_MIME_TYPE,
+  });
   globalThis.fetch = Object.assign(stored.answer, {
     preconnect: originalFetch.preconnect,
   });
@@ -19,10 +24,9 @@ test("a searchable PDF is read from storage without the session", async () => {
   const file = await fetchOcrExport({ ...SCAN, format: "searchable-pdf" });
 
   expect(await file.unwrap().text()).toBe("%PDF-1.7");
-  expect(stored.requests.map(({ credentials }) => credentials)).toEqual([
-    "include",
-    "same-origin",
-  ]);
+  expect(stored.requests).toHaveLength(2);
+  expect(stored.requests.at(0)).toMatchObject({ credentials: "include" });
+  expect(stored.requests.at(1)).toEqual(stored.storageRequest);
 });
 
 test("the recognised text comes from the API itself", async () => {

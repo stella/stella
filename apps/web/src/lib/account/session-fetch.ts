@@ -88,6 +88,7 @@ const readSignedInMember = async (): Promise<PageMember | null> => {
     `${sessionReadUrl(browserAuthBaseUrl())}?disableCookieCache=true`,
     {
       credentials: "include",
+      redirect: "error",
       timeout: { type: "total", ms: AUTH_REQUEST_TIMEOUT_MS },
     },
   );

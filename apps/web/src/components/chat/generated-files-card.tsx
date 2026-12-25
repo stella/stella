@@ -23,6 +23,7 @@ import {
   fileTypeLabelKey,
   GENERATED_FILES_COLLAPSE_LIMIT,
   parseDownloadFileName,
+  savedFileName,
   splitFileNameForTruncation,
 } from "@/components/chat/generated-files-card.logic";
 import { DocumentIcon } from "@/components/document-icon";
@@ -109,7 +110,10 @@ const downloadDataUrlFile = ({
     notifyUserError(decoded.error, errorTitle);
     return;
   }
-  downloadFile(new Blob([decoded.value], { type: mimeType }), fileName);
+  downloadFile(
+    new Blob([decoded.value], { type: mimeType }),
+    savedFileName(fileName, mimeType),
+  );
 };
 
 const downloadZip = async ({
@@ -155,7 +159,8 @@ const downloadSingleGeneratedFile = async ({
     notifyUserError(file.error, errorTitle);
     return;
   }
-  downloadFile(file.value, item.title);
+  // Storage answers no file name a page can read.
+  downloadFile(file.value, savedFileName(item.title, item.mimeType));
 };
 
 type SecondaryLineOptions = {
