@@ -118,7 +118,7 @@ const MakeSkillReviewBody = ({
           outcome: await submit.run({
             operation: "skills.save-draft",
             body: { draft: reviewed, approvedNames: approvedNow },
-            send: saveSkillDraft,
+            send: async (input, replay) => await saveSkillDraft(input, replay),
           }),
         };
       },
