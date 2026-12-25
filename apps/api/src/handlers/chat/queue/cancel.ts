@@ -29,6 +29,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { removeQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
 const config = {
   effect: "write",
@@ -69,6 +70,14 @@ const cancelQueuedChatMessage = createSafeRootHandler(
   }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
+        // Deleting files checks legal holds, whose fence goes before the
+        // thread's row.
+        if (files === QUEUED_MESSAGE_FILES_ON_REMOVE.delete) {
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [session.activeOrganizationId],
+          });
+        }
         const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
