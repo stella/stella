@@ -1,3 +1,5 @@
+// parser-output-unchanged: passes on the statute text gap, an inline no decision parser writes; every other inline is read as before.
+// parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 /**
  * Word's own hyphen codes, read once for every reader.
  *

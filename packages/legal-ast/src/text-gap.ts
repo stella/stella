@@ -1,3 +1,4 @@
+// parser-output-unchanged: reads the statute text gap, an inline no decision parser writes; a text without one is returned as it is.
 /**
  * Text that knows where words are missing.
  *
