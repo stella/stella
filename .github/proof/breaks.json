@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-document-new",
+    "file": "apps/web/src/features/style-sets/document-composer.tsx",
+    "search": "{ stationery, ...(starter === undefined ? {} : { starter }) },",
+    "replace": "{ stationery },",
+    "expect": "the document opens with its starting text"
+  }
+]
