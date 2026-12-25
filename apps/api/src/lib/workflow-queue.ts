@@ -690,7 +690,7 @@ const failPlannedRun = async ({
   PlanAndEnqueueWorkflowOptions,
   "extractionRunStore" | "runStateStore"
 > & { cause: unknown; runKey: ExtractionRunKey }): Promise<void> => {
-  const { workspaceId } = runKey;
+  const { id: requestId, workspaceId } = runKey;
   await extractionRunStore
     .fail({ ...runKey, errorCode: errorTag(cause) })
     .catch((runError: unknown) =>
@@ -701,7 +701,7 @@ const failPlannedRun = async ({
         }),
       ),
     );
-  await runStateStore.clear(workspaceId);
+  await runStateStore.endRun({ requestId, workspaceId });
   broadcastWorkflowStatus(workspaceId);
 };
 
@@ -788,7 +788,7 @@ const planAndEnqueueWorkflow = async (
           handlerErrorContext("workflowPlan.skipRun", { workspaceId }),
         ),
       );
-    await runStateStore.clear(workspaceId);
+    await runStateStore.endRun({ requestId, workspaceId });
     return { status: "skipped" };
   };
 

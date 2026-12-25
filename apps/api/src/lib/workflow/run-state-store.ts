@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { declareFingerprintFields } from "@stll/errors";
 import type { ValkeySend } from "@stll/redis-config/commands";
 import {
@@ -48,10 +49,14 @@ end
 return 0
 `;
 // Ends one run's state, and only that run's: whoever ends a run second must not
-// clear the state of the run that followed it. KEYS[1] = request-id, the rest
-// are every key of a run; ARGV[1] = requestId.
+// clear the state of the run that followed it. The lock names its run, except
+// one the preceding release took, which only `request-id` tells apart.
+// KEYS[1] = running, KEYS[2] = request-id, the rest are the other keys of a
+// run; ARGV[1] = requestId, ARGV[2] = transitional running-lock value.
 export const END_RUN_SCRIPT = `
-if redis.call("GET", KEYS[1]) == ARGV[1] then
+local running = redis.call("GET", KEYS[1])
+if running == ARGV[1] or
+  (running == ARGV[2] and redis.call("GET", KEYS[2]) == ARGV[1]) then
   redis.call("DEL", unpack(KEYS))
   return 1
 end
@@ -155,7 +160,7 @@ type WorkflowRunStateRedis = {
 
 type WorkflowRunStateField = (typeof WORKFLOW_RUN_STATE_FIELDS)[number];
 
-// The workspace is the colocation unit: `clear`, `initializeCompletion` and
+// The workspace is the colocation unit: `endRun`, `initializeCompletion` and
 // COMPLETE_ENTITY_SCRIPT each touch several of these keys in one command, and
 // a cluster rejects a multi-key command whose keys span slots. Hashtagging the
 // workspace id keeps every field of one run on one node while distinct
@@ -191,35 +196,40 @@ class WorkflowRunStateReplyError extends TaggedError(
   reply: unknown;
 }> {}
 
-const parseOptionalStringReply = (reply: unknown): string | null => {
-  if (reply === null || typeof reply === "string") {
-    return reply;
+type RedisReply = { command: string; reply: unknown };
+
+const parseReply = <T>(
+  schema: v.GenericSchema<unknown, T>,
+  { command, reply }: RedisReply,
+): T => {
+  const parsed = v.safeParse(schema, reply);
+  if (parsed.success) {
+    return parsed.output;
   }
   throw new WorkflowRunStateReplyError({
-    message: "Redis GET returned a non-string workflow value",
+    message: `Redis ${command} returned an unexpected workflow value`,
     reply,
   });
 };
+
+const optionalStringSchema = v.nullable(v.string());
+const stringSetSchema = v.array(v.string());
+const countSchema = v.pipe(v.number(), v.safeInteger());
 
 const isUnknownArray = (value: unknown): value is readonly unknown[] =>
   Array.isArray(value);
 
-const stringSetSchema = v.array(v.string());
-
 /** RESP3 answers a set as a `Set`, RESP2 as an array. */
-const parseStringSetReply = (reply: unknown): ReadonlySet<string> => {
-  const members = v.safeParse(
-    stringSetSchema,
-    reply instanceof Set ? [...reply] : reply,
+const parseStringSetReply = ({
+  command,
+  reply,
+}: RedisReply): ReadonlySet<string> =>
+  new Set(
+    parseReply(stringSetSchema, {
+      command,
+      reply: reply instanceof Set ? [...reply] : reply,
+    }),
   );
-  if (members.success) {
-    return new Set(members.output);
-  }
-  throw new WorkflowRunStateReplyError({
-    message: "Redis SMEMBERS returned a non-set workflow value",
-    reply,
-  });
-};
 
 export const parseWorkflowFinalizationManifest = ({
   expectedRequestId,
@@ -347,9 +357,10 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     workspaceId: SafeId<"workspace">,
     field: WorkflowRunStateField,
   ): Promise<string | null> =>
-    parseOptionalStringReply(
-      await redis.send("GET", [workflowKey(workspaceId, field)]),
-    );
+    parseReply(optionalStringSchema, {
+      command: "GET",
+      reply: await redis.send("GET", [workflowKey(workspaceId, field)]),
+    });
 
   const readFinalizationState = async ({
     requestId,
@@ -411,16 +422,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
   };
 
   return {
-    clear: async (workspaceId: SafeId<"workspace">): Promise<void> => {
-      await redis.send(
-        "DEL",
-        WORKFLOW_RUN_STATE_FIELDS.map((field) =>
-          workflowKey(workspaceId, field),
-        ),
-      );
-    },
-
-    /** Clear the run's state; false when it was ended before. */
+    /** Free the matter of this run; false when the run does not hold it. */
     endRun: async ({
       requestId,
       workspaceId,
@@ -429,19 +431,20 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       workspaceId: SafeId<"workspace">;
     }): Promise<boolean> => {
       const keys = [
+        "running" as const,
         "request-id" as const,
-        ...WORKFLOW_RUN_STATE_FIELDS.filter((field) => field !== "request-id"),
+        ...WORKFLOW_RUN_STATE_FIELDS.filter(
+          (field) => field !== "running" && field !== "request-id",
+        ),
       ].map((field) => workflowKey(workspaceId, field));
-      return (
-        Number(
-          await redis.send("EVAL", [
-            END_RUN_SCRIPT,
-            String(keys.length),
-            ...keys,
-            requestId,
-          ]),
-        ) === 1
-      );
+      const reply = await redis.send("EVAL", [
+        END_RUN_SCRIPT,
+        String(keys.length),
+        ...keys,
+        requestId,
+        TRANSITIONAL_RUNNING_LOCK_VALUE,
+      ]);
+      return parseReply(countSchema, { command: "EVAL", reply }) === 1;
     },
 
     extendPlanningLease: async ({
@@ -483,11 +486,12 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     readCompletedEntityIds: async (
       workspaceId: SafeId<"workspace">,
     ): Promise<ReadonlySet<string>> =>
-      parseStringSetReply(
-        await redis.send("SMEMBERS", [
+      parseStringSetReply({
+        command: "SMEMBERS",
+        reply: await redis.send("SMEMBERS", [
           workflowKey(workspaceId, "completed-entities"),
         ]),
-      ),
+      }),
 
     /** Whether the run this matter is held for has done this document. */
     hasCompletedEntity: async ({
@@ -497,12 +501,13 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       entityId: SafeId<"entity">;
       workspaceId: SafeId<"workspace">;
     }): Promise<boolean> =>
-      Number(
-        await redis.send("SISMEMBER", [
+      parseReply(countSchema, {
+        command: "SISMEMBER",
+        reply: await redis.send("SISMEMBER", [
           workflowKey(workspaceId, "completed-entities"),
           entityId,
         ]),
-      ) === 1,
+      }) === 1,
 
     /** Whether the run has done as many documents as it counts. */
     hasCompletedAll: async ({
@@ -512,15 +517,16 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
       requestId: string;
       workspaceId: SafeId<"workspace">;
     }): Promise<boolean> => {
-      const [currentRequestId, total, completed] = await Promise.all([
+      const [currentRequestId, totalToken, reply] = await Promise.all([
         getOptionalString(workspaceId, "request-id"),
         getOptionalString(workspaceId, "total"),
         redis.send("SCARD", [workflowKey(workspaceId, "completed-entities")]),
       ]);
+      const total = parseIntegerToken(totalToken, { min: 1, sign: "unsigned" });
       return (
         currentRequestId === requestId &&
-        total !== null &&
-        Number(completed) >= Number(total)
+        Result.isOk(total) &&
+        parseReply(countSchema, { command: "SCARD", reply }) >= total.value
       );
     },
 
@@ -707,7 +713,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
      * Give up a claim this request made and never got to use. Answers whether
      * the claim was still ours: `false` means the lock had already moved on
      * (its TTL lapsed, or a reconciler reserved it), which is why the delete
-     * is conditional rather than a `clear`.
+     * is conditional.
      *
      * Only the `running` key: a request that never started wrote nothing else,
      * and the request-id write it was attempting carries the same TTL.
