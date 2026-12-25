@@ -3,17 +3,10 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  memberAIAccessError,
-  storedAIConfigUnreadableError,
-} from "@/api/lib/ai-config-response";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import {
-  ACCOUNT_ACCESS,
-  authorizeHandlerUsage,
-  createSafeHandler,
-} from "@/api/lib/api-handlers";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
+import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
@@ -22,11 +15,6 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
-import {
-  buildAiConditionDecider,
-  buildAiFieldGenerator,
-  buildAiOccurrenceAdapter,
-} from "@/api/lib/docx/ai-field-generator";
 import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
@@ -37,15 +25,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
-  type AdmittedModelAction,
-  createModelActionAdmitter,
-} from "@/api/lib/rate-limit/model-action-admission";
-import {
   DOCX_EXT_RE,
   type SanitizedFileName,
   sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
-import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -57,11 +40,10 @@ import {
   templateFillStatus,
 } from "@/api/lib/templates/template-fill-completion";
 import {
-  type AiFillAdmission,
   fillTemplateDocx,
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
-import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
+import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 
 const fillToWorkspaceParamsSchema = workspaceParams({
   templateId: resourceIdSchema("template"),
@@ -120,9 +102,10 @@ const config = {
  * route). Workspace access is validated by the route macro; the template is
  * scoped to the caller's organization via RLS.
  */
-const fillTemplateToWorkspace = createSafeHandler(
-  config,
-  async function* (context) {
+export const createFillTemplateToWorkspace = (
+  completionDeps?: (safeDb: SafeDb) => MemberCallsDeps,
+) =>
+  createSafeHandler(config, async function* (context) {
     const {
       safeDb,
       scopedDb,
@@ -141,6 +124,7 @@ const fillTemplateToWorkspace = createSafeHandler(
       return Result.err(
         new HandlerError({
           status: 400,
+          code: "validation_error",
           message: "'values' must not contain null values.",
         }),
       );
@@ -165,97 +149,12 @@ const fillTemplateToWorkspace = createSafeHandler(
         return Result.err(
           new HandlerError({
             status: 400,
+            code: "validation_error",
             message: "Target folder not found in this workspace",
           }),
         );
       }
     }
-
-    // The fill draws one action after its preflight and holds it until the
-    // fill's last model call settles.
-    const admitModelAction = createModelActionAdmitter({
-      organizationId,
-      userId: user.id,
-      organizationStateDb: scopedDb,
-      actionKind: "templates.fill",
-    });
-
-    const aiFill: AiFillAdmission<HandlerError> = async (fill) => {
-      const { orgAIConfig, managedAIResidency, orgAIConfigStatus } =
-        await getOrgAISettings();
-      // The fill service invokes this only for AI fields, before any model
-      // call. Keep deterministic fills free of AI admission and usage checks.
-      const checkUsage =
-        orgAIConfig || hasTanStackInstanceProvider()
-          ? async () => {
-              const authorization = await authorizeHandlerUsage({
-                metering: { actionType: "chat", modelTask: "short-text" },
-                organizationId,
-                orgAIConfig,
-                workspaceId,
-                userId: user.id,
-                safeDb,
-              });
-              if (Result.isError(authorization)) {
-                return authorization.error;
-              }
-              return await authorization.value.execute(() => null);
-            }
-          : undefined;
-      const accessError = memberAIAccessError(orgAIConfigStatus);
-      if (managedAIResidency === null) {
-        return {
-          type: "refused",
-          rejection: storedAIConfigUnreadableError(),
-        };
-      }
-      // Constructed only for AI fields; deterministic fills need no provider.
-      const aiCollaborators = ({ signal, admission }: AdmittedModelAction) => {
-        const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-          dataClass: "customer",
-          usageMetering: {
-            actionType: "chat",
-            organizationId,
-            safeDb,
-            serviceTier: "standard",
-            userId: user.id,
-            workspaceId,
-          },
-          feature: "templates.fill",
-          modelTask: "short-text",
-          orgAIConfig,
-          modelTier: admission.modelTier,
-          properties: { organization_id: organizationId },
-          traceId: Bun.randomUUIDv7(),
-        });
-        const shared = {
-          admission,
-          operationSignal: signal,
-          orgAIConfig,
-          managedAIResidency,
-          organizationId,
-          skillContext: { organizationId, safeDb, userId: user.id },
-          aiAnalytics,
-          tenantWorkspaceIds: [workspaceId],
-        };
-        return {
-          generateAiValue: buildAiFieldGenerator(shared),
-          decideAiCondition: buildAiConditionDecider(shared),
-          adaptAiValue: buildAiOccurrenceAdapter(shared),
-        };
-      };
-      return await runAdmittedAiFill({
-        admitModelAction,
-        preflight: async () => {
-          if (accessError !== null) {
-            return accessError;
-          }
-          return checkUsage === undefined ? null : await checkUsage();
-        },
-        collaborators: aiCollaborators,
-        fill,
-      });
-    };
 
     // A missing template is a 404, and a stored file the scan refuses (or a
     // scanner outage) answers as it would for an upload: 422 or 503.
@@ -276,7 +175,16 @@ const fillTemplateToWorkspace = createSafeHandler(
             workspaceId,
             requiredFields: "enforce",
             clauseOverrides: body.clauseOverrides,
-            aiFill,
+            ...buildTemplateFillAiWiring({
+              organizationId,
+              userId: user.id,
+              safeDb,
+              scopedDb,
+              workspaceId,
+              feature: "templates.fill",
+              getOrgAISettings,
+              completionDeps,
+            }),
           }),
         catch: (cause) =>
           new HandlerError({
@@ -297,7 +205,11 @@ const fillTemplateToWorkspace = createSafeHandler(
     if ("error" in filled) {
       return Result.err(
         filled.storedTemplateError ??
-          new HandlerError({ status: 400, message: filled.error }),
+          new HandlerError({
+            status: 400,
+            code: "validation_error",
+            message: filled.error,
+          }),
       );
     }
 
@@ -308,6 +220,7 @@ const fillTemplateToWorkspace = createSafeHandler(
       return Result.err(
         new HandlerError({
           status: 400,
+          code: "validation_error",
           message: `Missing required template values: ${names.join(", ")}`,
           // The message alone loses each field's input type/options; carry
           // the full rejection so a client can render the right control per
@@ -352,7 +265,11 @@ const fillTemplateToWorkspace = createSafeHandler(
       return Result.err(
         DocumentWriteRefusedError.is(created.error)
           ? documentWriteRefusalHandlerError(created.error)
-          : new HandlerError({ status: 400, message: created.error.message }),
+          : new HandlerError({
+              status: 400,
+              code: "validation_error",
+              message: created.error.message,
+            }),
       );
     }
 
@@ -433,7 +350,6 @@ const fillTemplateToWorkspace = createSafeHandler(
         }),
       ),
     });
-  },
-);
+  });
 
-export default fillTemplateToWorkspace;
+export default createFillTemplateToWorkspace();

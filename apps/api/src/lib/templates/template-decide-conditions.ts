@@ -33,6 +33,7 @@ import {
 import {
   conditionSkillCapability,
   prepareConditionSkills,
+  promptWithLinkedSkills,
   SKILL_CATALOG_LOAD_SINK,
   type SkillToolsContext,
 } from "@/api/lib/docx/ai-skill-tools";
@@ -45,7 +46,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { loadStoredTemplateSource } from "@/api/lib/templates/template-fill-service";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 import type {
-  CloudOnlyDecisionGeneration,
+  CustomerDecisionGeneration,
   Decision,
   DecisionGenerator,
 } from "@/api/lib/workflow/decisions/decide";
@@ -141,7 +142,7 @@ const toConditionDecision = (
 
 type TemplateDecisionRuntime =
   | {
-      generation: CloudOnlyDecisionGeneration;
+      generation: CustomerDecisionGeneration;
       generator?: DecisionGenerator | undefined;
     }
   | { generation?: never; generator: DecisionGenerator };
@@ -151,6 +152,8 @@ export type DecideTemplateConditionsOptions = {
   values: Record<string, unknown>;
   orgAIConfig: OrgAIConfig | null;
   abortSignal?: AbortSignal | undefined;
+  /** The most the whole question may take. */
+  timeoutMs?: number | undefined;
   /** Injected by tests; the org's resolved decision model otherwise. */
   client?: DecisionModel | null | undefined;
   skillContext?: SkillToolsContext | undefined;
@@ -213,13 +216,15 @@ const planTemplateConditions = (
 /**
  * Every AI-decided condition of one manifest, in one call: they share a state
  * (the values), which is how the provider prices a batch and what keeps the
- * form's round trip single.
+ * form's round trip single. It throws the refusal of an owned question
+ * nothing can run.
  */
 export const decideTemplateConditions = async ({
   fields,
   values,
   orgAIConfig,
   abortSignal,
+  timeoutMs = DECIDE_CONDITIONS_TIMEOUT_MS,
   client,
   usageMetering,
   skillContext,
@@ -231,13 +236,11 @@ export const decideTemplateConditions = async ({
     return plan.value;
   }
   const { conditions, supplied, questions } = plan;
-  const skills = await prepareConditionSkills(
-    conditions
-      .filter(({ path }) => !supplied.has(path))
-      .map(({ prompt }) => prompt)
-      .join("\n"),
-    skillContext,
-  );
+  const linkedPrompts = conditions
+    .filter(({ path }) => !supplied.has(path))
+    .map(({ prompt }) => prompt)
+    .join("\n");
+  const skills = await prepareConditionSkills(linkedPrompts, skillContext);
   if (Result.isError(skills)) {
     observeFailure(skills.error, { sink: SKILL_CATALOG_LOAD_SINK });
     return {
@@ -256,22 +259,8 @@ export const decideTemplateConditions = async ({
     };
   }
 
-  const runtime =
-    generation === undefined
-      ? { generator }
-      : {
-          generation: {
-            ...generation,
-            ...skills.value.generation,
-            system: [generation.system, skills.value.generation.system]
-              .filter(Boolean)
-              .join("\n"),
-            deadlineMs: DECIDE_CONDITIONS_TIMEOUT_MS,
-          },
-          generator,
-        };
-  const { decisions, model } = await decideMany({
-    dataClass: "customer",
+  const question = {
+    dataClass: "customer" as const,
     id: CONDITION_DECISION_ID,
     orgAIConfig,
     // The fill hides source-bound values from the model (they are resolved
@@ -279,12 +268,54 @@ export const decideTemplateConditions = async ({
     // otherwise the form previews an answer to a different question.
     state: conditionsState(omitSourceBoundValues({ values, fields })),
     questions,
-    timeoutMs: DECIDE_CONDITIONS_TIMEOUT_MS,
+    timeoutMs,
     abortSignal,
     client,
     usageMetering,
-    ...runtime,
-  });
+  };
+  const ask = async () => {
+    if (generation === undefined) {
+      return await decideMany({ ...question, generator });
+    }
+    const withSkills = {
+      ...generation,
+      ...skills.value.generation,
+      system: [generation.system, skills.value.generation.system]
+        .filter(Boolean)
+        .join("\n"),
+      deadlineMs: timeoutMs,
+    };
+    const { completion } = generation;
+    if (typeof completion === "string") {
+      return await decideMany({
+        ...question,
+        generation: { ...withSkills, completion },
+        generator,
+      });
+    }
+    const decided = await decideMany({
+      ...question,
+      generation: {
+        ...withSkills,
+        completion: {
+          ...completion,
+          onComputer: async () =>
+            await promptWithLinkedSkills({
+              instruction: linkedPrompts,
+              prompt: generation.prompt ?? "",
+              skillContext,
+              system: generation.system,
+            }),
+        },
+      },
+      generator,
+    });
+    if (Result.isError(decided)) {
+      throw decided.error;
+    }
+    return decided.value;
+  };
+  const { decisions, model } = await ask();
 
   return {
     conditions: conditions.map(({ path, label }) => {
@@ -310,9 +341,7 @@ export const decideTemplateConditions = async ({
   };
 };
 
-type TemplatePreviewError = HandlerError<
-  402 | 403 | 404 | 422 | 429 | 500 | 503
->;
+type TemplatePreviewError = HandlerError;
 
 export type TemplateDecideConditionsProps = {
   scopedDb: ScopedDb;

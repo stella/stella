@@ -18,6 +18,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { reportExports } from "@/api/db/schema";
 import type { ReportExportFormat, ReportTemplateRef } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -33,11 +34,24 @@ import {
   renderReportSpec,
 } from "@/api/handlers/reports/spec/render-report-spec";
 import { REPORT_EXPORT_PERMISSIONS } from "@/api/handlers/reports/views/export-input";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import {
+  loadOrgSettingsForAuth,
+  type OrgSettingsForAuth,
+} from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
+import {
+  type MemberCalls,
+  type MemberCallsDeps,
+  openMemberCalls,
+} from "@/api/lib/ai-execution/member-action";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
+import {
+  authorizeHandlerUsage,
+  ownedActionMetering,
+} from "@/api/lib/api-handlers";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -50,7 +64,6 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -61,6 +74,7 @@ import {
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { errorTag } from "@/api/lib/errors/utils";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -92,7 +106,6 @@ import {
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -313,12 +326,28 @@ const notifyStatus = async (actor: ExportActor) =>
     workspaceId: actor.workspaceId,
   });
 
+type ReportAiDeps = {
+  completionDeps: (safeDb: SafeDb) => MemberCallsDeps;
+  loadSettings: (actor: ExportActor) => Promise<OrgSettingsForAuth>;
+};
+
+const REPORT_AI_DEPS: ReportAiDeps = {
+  completionDeps: customerCompletionDeps,
+  loadSettings: async ({ organizationId, userId, writeDb }: ExportActor) =>
+    await writeDb(
+      async (tx) =>
+        await loadOrgSettingsForAuth(tx, { organizationId, userId }),
+    ),
+};
+
 export const processReportExport = async (
   actor: ExportActor,
   data: Pick<ReportExportJobData, "aiNarrative" | "format"> & {
     admission: ModelDispatchAdmission;
     /** The job's execution signal; aborts when its background lease is lost. */
     signal: AbortSignal;
+    /** The AI work's collaborators; the running service's when omitted. */
+    ai?: ReportAiDeps;
   },
 ): Promise<void> => {
   const { exportId } = actor;
@@ -366,6 +395,7 @@ export const processReportExport = async (
         row,
         format: data.format,
         aiNarrative: data.aiNarrative ?? true,
+        aiDeps: data.ai ?? REPORT_AI_DEPS,
       }),
     catch: (cause) => cause,
   });
@@ -529,6 +559,7 @@ const runExport = async ({
   row,
   format,
   aiNarrative,
+  aiDeps,
 }: {
   actor: ExportActor;
   admission: ModelDispatchAdmission;
@@ -536,6 +567,7 @@ const runExport = async ({
   row: ExportRow;
   format: ReportExportFormat;
   aiNarrative: boolean;
+  aiDeps: ReportAiDeps;
 }): Promise<void> => {
   const layout = parseStoredViewLayout(row.layout);
   if (layout.type !== "table") {
@@ -582,29 +614,15 @@ const runExport = async ({
     return;
   }
 
-  // Deterministic export: skip loading the org AI config entirely; fillReport
-  // builds no generators and runs no usage preflight when aiNarrative is off.
-  const orgAIConfigResult = aiNarrative
-    ? await actor.writeDb(async (tx) => await loadOrgAISettings(tx, actor))
-    : Result.ok(null);
-  if (Result.isError(orgAIConfigResult)) {
-    await markExportFailedRow(actor, orgAIConfigResult.error.message);
-    return;
-  }
-  const generators =
-    orgAIConfigResult.value === null
-      ? {}
-      : buildReportAiGenerators({
-          actor,
-          admission,
-          signal,
-          ...orgAIConfigResult.value,
-        });
+  // A deterministic export passes no AI admission: its fill calls no model.
+  const ai = aiNarrative
+    ? buildReportAi({ actor, admission, aiDeps, signal })
+    : null;
   const filled = await fillReport({
     actor,
     templateRef: row.templateRef,
     report: dataResult.value,
-    generators,
+    generators: ai === null ? {} : { aiFill: ai.aiFill },
     aiNarrative,
     linkBase:
       row.viewId === null
@@ -619,12 +637,16 @@ const runExport = async ({
   if ("usageRejection" in filled) {
     await markExportFailedRow(
       actor,
-      "AI usage is unavailable for this organization.",
+      filled.usageRejection instanceof ActionUnavailableError
+        ? filled.usageRejection.message
+        : "AI usage is unavailable for this organization.",
     );
     return;
   }
   if ("error" in filled) {
-    await markExportFailedRow(actor, filled.error);
+    // Text that nothing could write is what left the report incomplete, and
+    // its reason says what to do before the next export.
+    await markExportFailedRow(actor, ai?.refusal()?.message ?? filled.error);
     return;
   }
   if ("requiredFieldsRejection" in filled) {
@@ -878,67 +900,94 @@ type ReportAiGenerators = {
   aiFill?: AiFillAdmission<unknown> | undefined;
 };
 
-/** Build the metered AI generators + usage preflight for a narrative export. */
-const buildReportAiGenerators = ({
+type ReportAi = {
+  aiFill: AiFillAdmission<unknown>;
+  /** Why the last text nothing could write was refused; null while none was. */
+  refusal: MemberCalls["refusal"];
+};
+
+/**
+ * The AI work of a narrative export, on the computer of the member who
+ * started it or in the cloud: opened only when the template calls a model, so
+ * one without AI fields needs neither.
+ */
+const buildReportAi = ({
   actor,
   admission,
+  aiDeps: { completionDeps, loadSettings },
   signal,
-  orgAIConfig,
-  managedAIResidency,
 }: {
   actor: ExportActor;
   admission: ModelDispatchAdmission;
+  aiDeps: ReportAiDeps;
   signal: AbortSignal;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-}): ReportAiGenerators => {
-  const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-    dataClass: "customer",
-    usageMetering: {
-      actionType: "chat",
-      organizationId: actor.organizationId,
-      safeDb: actor.writeSafeDb,
-      serviceTier: "standard",
-      userId: actor.userId,
-      workspaceId: actor.workspaceId,
-    },
-    feature: "templates.fill",
-    modelTask: "short-text",
-    orgAIConfig,
-    modelTier: admission.modelTier,
-    properties: { organization_id: actor.organizationId },
-    traceId: Bun.randomUUIDv7(),
-  });
-
-  const shared = {
-    admission,
-    operationSignal: signal,
-    orgAIConfig,
-    managedAIResidency,
-    organizationId: actor.organizationId,
-    skillContext: {
-      organizationId: actor.organizationId,
-      safeDb: actor.writeSafeDb,
-      userId: actor.userId,
-    },
-    aiAnalytics,
-    tenantWorkspaceIds: [actor.workspaceId],
-  };
+}): ReportAi => {
+  const { organizationId, userId, workspaceId } = actor;
+  const safeDb = actor.writeSafeDb;
+  const opened: { calls: MemberCalls | null } = { calls: null };
   return {
-    // The fill service runs this only when the manifest declares an AI field,
-    // so a deterministic export never reaches the model layer. The job's
-    // background admission already holds the whole export.
+    refusal: () => opened.calls?.refusal() ?? null,
+    // The job's background admission already holds the whole export.
     aiFill: async (fill) => {
-      const authorization = await authorizeHandlerUsage({
-        metering:
-          orgAIConfig || hasTanStackInstanceProvider()
-            ? { actionType: "chat", modelTask: "short-text" }
-            : null,
-        organizationId: actor.organizationId,
+      const settings = aiWorkSettings(await loadSettings(actor));
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } = settings;
+      const { calls, refusal } = await openMemberCalls({
+        actionKind: "report-export.background",
+        completionDeps,
+        mode: "background",
+        organizationId,
+        reads: {
+          workspaceIds: [workspaceId],
+          permissions: REPORT_EXPORT_PERMISSIONS,
+        },
+        safeDb,
+        settings,
+        task: "short-text",
+        userId,
+      });
+      if (refusal !== null && orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
+        return { type: "refused", rejection: refusal };
+      }
+      opened.calls = calls;
+      const shared = {
+        admission,
+        calls,
+        operationSignal: signal,
         orgAIConfig,
-        workspaceId: actor.workspaceId,
-        userId: actor.userId,
-        safeDb: actor.writeSafeDb,
+        managedAIResidency,
+        organizationId,
+        skillContext: { organizationId, safeDb, userId },
+        aiAnalytics: createTanStackAIAnalyticsCallbacks({
+          dataClass: "customer",
+          usageMetering: {
+            actionType: "chat",
+            organizationId,
+            safeDb,
+            serviceTier: "standard",
+            userId,
+            workspaceId,
+          },
+          feature: "templates.fill",
+          modelTask: "short-text",
+          orgAIConfig,
+          modelTier: admission.modelTier,
+          properties: { organization_id: organizationId },
+          traceId: Bun.randomUUIDv7(),
+        }),
+        tenantWorkspaceIds: [workspaceId],
+      };
+      const authorization = await authorizeHandlerUsage({
+        metering: ownedActionMetering({
+          metering: { actionType: "chat", modelTask: "short-text" },
+          orgAIConfig,
+          orgAIConfigStatus,
+          storedChat: null,
+        }),
+        organizationId,
+        orgAIConfig,
+        workspaceId,
+        userId,
+        safeDb,
         shared,
         fill,
       });

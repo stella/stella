@@ -252,6 +252,7 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
     const admission = requireChatToolModelAdmission(modelAdmission);
     const shared = {
       admission,
+      calls: null,
       orgAIConfig: orgAIConfig ?? null,
       managedAIResidency,
       organizationId,

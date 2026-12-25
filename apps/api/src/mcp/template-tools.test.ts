@@ -15,6 +15,7 @@ import { CONTACT_FIELDS } from "@stll/docx-engine/binding-sources";
 import type { TemplateStructureError } from "@stll/docx-engine/types";
 
 import type { Transaction } from "@/api/db/root";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -37,6 +38,8 @@ import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-referen
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -95,7 +98,7 @@ const invokePreviewDecisions = async ({
     values: body.values,
     abortSignal,
   });
-const loadOrgAIConfigMock = mock();
+const loadOrgSettingsMock = mock();
 const anonymizeTextFieldsMock = mock();
 /** Empty catalogs, one entry per requested id, like the real loaders. */
 const emptyCatalogsByWorkspace = async ({
@@ -338,8 +341,8 @@ const createContext = ({
       configureTemplateFields: configureTemplateFieldsMock,
       templateDecideConditionsLogic: templateDecideConditionsLogicMock,
       decideTemplateConditions: decideTemplateConditionsMock,
-      loadOrgAIConfig: loadOrgAIConfigMock,
-      loadManagedAIResidency: async () => "eu",
+      loadOrgSettingsForAuth: loadOrgSettingsMock,
+      completionDeps: cloudOnlyCompletionDeps,
       anonymizeTextFields: anonymizeTextFieldsMock,
       loadAnonymizationAllowlistCanonicalsByWorkspace: emptyCatalogsByWorkspace,
       loadAnonymizationGazetteerEntriesByWorkspace: emptyCatalogsByWorkspace,
@@ -540,8 +543,10 @@ describe("MCP template tools", () => {
     configureTemplateFieldsMock.mockReset();
     templateDecideConditionsLogicMock.mockReset();
     decideTemplateConditionsMock.mockReset();
-    loadOrgAIConfigMock.mockReset();
-    loadOrgAIConfigMock.mockResolvedValue(Result.ok(null));
+    loadOrgSettingsMock.mockReset();
+    loadOrgSettingsMock.mockImplementation(
+      createTestOrgAISettingsGetter({ managedAIResidency: "eu" }),
+    );
     anonymizeTextFieldsMock.mockReset();
   });
 
@@ -1877,7 +1882,7 @@ describe("MCP template tools", () => {
         }),
       }),
     );
-    expect(loadOrgAIConfigMock).toHaveBeenCalledWith({
+    expect(loadOrgSettingsMock).toHaveBeenCalledWith({
       organizationId: toSafeId<"organization">("org_1"),
       userId: toSafeId<"user">("user_1"),
     });
@@ -1958,30 +1963,40 @@ describe("MCP template tools", () => {
       error: { code: "permission_denied" },
     });
     expect(templateDecideConditionsLogicMock).not.toHaveBeenCalled();
-    expect(loadOrgAIConfigMock).not.toHaveBeenCalled();
+    expect(loadOrgSettingsMock).not.toHaveBeenCalled();
   });
 
   test("preview_template_conditions stops when organization AI configuration cannot be read", async () => {
     templateDecideConditionsLogicMock.mockImplementation(
       invokePreviewDecisions,
     );
-    loadOrgAIConfigMock.mockResolvedValue(
-      Result.err(
-        new HandlerError({
-          status: 503,
-          code: "internal_error",
-          message: "Organization AI configuration unavailable",
-        }),
-      ),
+    loadOrgSettingsMock.mockImplementation(
+      createTestOrgAISettingsGetter({
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+      }),
     );
+    const context = createContext();
+    if (context.testDependencies !== undefined) {
+      context.testDependencies.completionDeps = () => ({
+        ...cloudOnlyCompletionDeps(),
+        readCloud: () => ({
+          type: "no_model",
+          refusal: new HandlerError({
+            status: 503,
+            code: "internal_error",
+            message: "Organization AI configuration unavailable",
+          }),
+        }),
+      });
+    }
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID, values: {} },
-      context: createContext(),
+      context,
       toolName: "preview_template_conditions",
     });
     expect(result.isError).toBe(true);
     expect(validationEnvelope(result)).toMatchObject({
-      code: "internal_error",
+      code: "permission_denied",
     });
     expect(decideTemplateConditionsMock).not.toHaveBeenCalled();
   });
@@ -2018,7 +2033,7 @@ describe("MCP template tools", () => {
         toolName: "preview_template_conditions",
       });
       expect(result.isError).not.toBe(true);
-      expect(loadOrgAIConfigMock).not.toHaveBeenCalled();
+      expect(loadOrgSettingsMock).not.toHaveBeenCalled();
       expect(decideTemplateConditionsMock).not.toHaveBeenCalled();
     },
   );

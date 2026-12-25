@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
@@ -42,21 +44,34 @@ const config = {
   body: fillPreviewBodySchema,
 } satisfies HandlerConfig;
 
-const fillTemplatePreview = createSafeRootHandler(
-  config,
-  async function* ({ safeDb, scopedDb, session, user, params, body }) {
-    const preview = yield* Result.await(
-      fillPreviewLogic({
-        safeDb,
-        scopedDb,
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
-        templateId: params.templateId,
-        body,
-      }),
-    );
-    return Result.ok(preview);
-  },
-);
+export const createFillTemplatePreview = (
+  completionDeps?: (safeDb: SafeDb) => MemberCallsDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      safeDb,
+      scopedDb,
+      session,
+      user,
+      params,
+      body,
+      getOrgAISettings,
+    }) {
+      const preview = yield* Result.await(
+        fillPreviewLogic({
+          safeDb,
+          scopedDb,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          templateId: params.templateId,
+          body,
+          getOrgAISettings,
+          completionDeps,
+        }),
+      );
+      return Result.ok(preview);
+    },
+  );
 
-export default fillTemplatePreview;
+export default createFillTemplatePreview();

@@ -17,6 +17,12 @@ import type { AiConditionDecider } from "@stll/docx-engine/resolve-ai-conditions
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
+import {
+  type ComputerRequest,
+  generateCustomerObject,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
+import type { MemberCalls } from "@/api/lib/ai-execution/member-action";
 import type { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -41,6 +47,7 @@ import {
 import {
   maybeSkillTools,
   prepareConditionSkills,
+  promptWithLinkedSkills,
   SKILL_CATALOG_LOAD_SINK,
   SKILL_REF_GENERATOR_GUIDANCE,
   type SkillToolsContext,
@@ -50,6 +57,7 @@ import type {
   AiFieldDraft,
   AiFieldGenerator,
 } from "@/api/lib/docx/resolve-ai-fields";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
@@ -187,6 +195,62 @@ const boundedAiSignal = (
     : AbortSignal.any([operationSignal, perCallSignal]);
 };
 
+const requestForComputer = async (
+  options: Parameters<typeof promptWithLinkedSkills>[0],
+): Promise<ComputerRequest> => {
+  const { prompt, system } = await promptWithLinkedSkills(options);
+  return { system, messages: [{ role: "user", content: prompt }] };
+};
+
+/**
+ * Why a generation ended without a value, as the person who fills the
+ * document reads it. A refusal carries its own reason and what to do next;
+ * it is the expected answer of an action nothing can run, not a fault.
+ */
+const generationFailureMessage = (
+  error: unknown,
+  aiAnalytics: AiFieldAnalytics | undefined,
+): string | null => {
+  if (error instanceof ActionUnavailableError) {
+    return error.message;
+  }
+  aiAnalytics?.captureError(error);
+  return null;
+};
+
+/** Whether a refused condition found nothing to ask, or a computer that failed. */
+const undecidedReasonOf = ({
+  reason,
+}: ActionUnavailableError): "failed" | "no-backend" => {
+  switch (reason.type) {
+    case "barred":
+    case "no_desktop_path":
+    case "no_acting_member":
+    case "not_text":
+    case "organization_off":
+    case "feature_off":
+    case "not_connected":
+    case "needs_login":
+    case "harness_unavailable":
+      return "no-backend";
+    case "policy_unreadable":
+    case "computers_unreadable":
+    case "busy":
+    case "limited":
+    case "went_away":
+    case "not_reached":
+    case "lost":
+    case "failed":
+    case "too_large":
+    case "timed_out":
+    case "invalid_answer":
+      return "failed";
+    default:
+      reason satisfies never;
+      return panic("Unknown reason of a refused action");
+  }
+};
+
 /**
  * Shared TanStack `chat()` setup for the one-shot field generators: resolves the
  * fast-role model, disables prompt caching (these calls are not cache-shared),
@@ -221,6 +285,14 @@ type ResolvedFieldChat = {
   system: GuardedSystemPrompt | undefined;
 };
 
+/** These calls share no prefix worth keeping. */
+const fieldCaching = (organizationId: SafeId<"organization">) =>
+  resolveCaching({
+    promptCachingEnabled: false,
+    task: "short-text",
+    scopeKey: organizationId,
+  });
+
 const resolveFieldChat = async ({
   abortSignal,
   orgAIConfig,
@@ -233,11 +305,7 @@ const resolveFieldChat = async ({
   tenantWorkspaceIds,
 }: FieldChatInput): Promise<ResolvedFieldChat> => ({
   abortController: abortControllerFromSignal(abortSignal),
-  caching: resolveCaching({
-    promptCachingEnabled: false,
-    task: "short-text",
-    scopeKey: organizationId,
-  }),
+  caching: fieldCaching(organizationId),
   messages: guardModelMessages({
     messages: [{ role: "user", content: prompt }],
     workspaceIds: tenantWorkspaceIds,
@@ -334,7 +402,13 @@ export const buildAiFieldGenerator = ({
   aiAnalytics,
   operationSignal,
   resolveTextModel = resolveTanStackTextModel,
+  calls,
 }: {
+  /**
+   * The member's calls this generation is one of, on their computer or in the
+   * cloud; null for a chat turn's tool, which runs where its turn does.
+   */
+  calls: MemberCalls | null;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
@@ -350,13 +424,32 @@ export const buildAiFieldGenerator = ({
   /** External model-resolution boundary; supplied by focused integration tests. */
   resolveTextModel?: typeof resolveTanStackTextModel | undefined;
 }): AiFieldGenerator | undefined => {
-  // Resolve via org BYOK or the deployment's instance provider; skip (leave AI
-  // fields unfilled) only when neither can supply a model.
-  if (!orgAIConfig && !hasTanStackInstanceProvider()) {
+  // Resolve on the member's computer, via org BYOK or the deployment's
+  // instance provider; skip (leave AI fields unfilled) only when none can.
+  if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
   return async ({ prompt, values, documentText, item, maxLength }) => {
-    try {
+    // Injected only for fields that opted in via aiSeesDocument; omitted
+    // entirely otherwise so non-opted fields cost the same tokens as before.
+    const documentSection =
+      documentText !== undefined && documentText.trim() !== ""
+        ? `\nDocument:\n${documentText}\n`
+        : "";
+    // Per-item positional context for array-scoped fields; omitted entirely
+    // for top-level fields so their prompt is unchanged.
+    const itemSection =
+      item !== undefined
+        ? `\nThis is item ${String(item.index)} of ${String(item.count)}.\n`
+        : "";
+    const fieldPrompt = `You are drafting a single field of a legal document. Instruction: ${prompt}
+${itemSection}${documentSection}
+Known details (JSON):
+${JSON.stringify(values)}
+
+Reply with only the text for this field — no preamble, no quotes, no markdown.`;
+
+    const draftInCloud = async (): Promise<AiFieldDraft> => {
       const skillToolsResult = await maybeSkillTools(prompt, skillContext);
       if (Result.isError(skillToolsResult)) {
         observeFailure(skillToolsResult.error, {
@@ -369,30 +462,13 @@ export const buildAiFieldGenerator = ({
         };
       }
       const skillTools = skillToolsResult.value;
-      // Injected only for fields that opted in via aiSeesDocument; omitted
-      // entirely otherwise so non-opted fields cost the same tokens as before.
-      const documentSection =
-        documentText !== undefined && documentText.trim() !== ""
-          ? `\nDocument:\n${documentText}\n`
-          : "";
-      // Per-item positional context for array-scoped fields; omitted entirely
-      // for top-level fields so their prompt is unchanged.
-      const itemSection =
-        item !== undefined
-          ? `\nThis is item ${String(item.index)} of ${String(item.count)}.\n`
-          : "";
       const request = {
         aiAnalytics,
         orgAIConfig,
         managedAIResidency,
         organizationId,
         admission,
-        prompt: `You are drafting a single field of a legal document. Instruction: ${prompt}
-${itemSection}${documentSection}
-Known details (JSON):
-${JSON.stringify(values)}
-
-Reply with only the text for this field — no preamble, no quotes, no markdown.`,
+        prompt: fieldPrompt,
         skillTools,
         resolveTextModel,
         system: skillTools ? SKILL_REF_GENERATOR_GUIDANCE : undefined,
@@ -418,12 +494,68 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
           })
         : first;
       return draftFromRun(run);
+    };
+
+    try {
+      if (calls === null) {
+        return await draftInCloud();
+      }
+      // The cloud's own draft also says why it failed, which its text cannot.
+      const cloud: { draft: AiFieldDraft | null } = { draft: null };
+      const written = await calls.run(
+        async ({ deadlineMs, deps, place }) =>
+          await generateCustomerText(
+            {
+              ...place,
+              userId: admission.userId,
+              admission,
+              dataClass: "customer",
+              task: "short-text",
+              orgAIConfig,
+              managedAIResidency,
+              organizationId,
+              tenantWorkspaceIds,
+              analytics: aiAnalytics,
+              caching: fieldCaching(organizationId),
+              finishPolicy: "require-complete",
+              serviceTier: "standard",
+              abortSignal: operationSignal,
+              deadlineMs,
+              prompt: fieldPrompt,
+              onComputer: async () =>
+                await requestForComputer({
+                  instruction: prompt,
+                  prompt: fieldPrompt,
+                  skillContext,
+                  system: undefined,
+                }),
+            },
+            {
+              generateText: async () => {
+                cloud.draft = await draftInCloud();
+                return cloud.draft.type === "drafted" ? cloud.draft.value : "";
+              },
+              ...deps,
+            },
+          ),
+      );
+      if (Result.isError(written)) {
+        throw written.error;
+      }
+      return (
+        cloud.draft ??
+        draftFromRun({
+          text: written.value.text,
+          finish: { kind: "finished", reason: "stop" },
+        })
+      );
     } catch (error) {
-      aiAnalytics?.captureError(error);
       return {
         type: "failed",
         reason: "generation-failed",
-        message: AI_FIELD_GENERATION_FAILURE_MESSAGE,
+        message:
+          generationFailureMessage(error, aiAnalytics) ??
+          AI_FIELD_GENERATION_FAILURE_MESSAGE,
       };
     }
   };
@@ -453,7 +585,13 @@ export const buildAiConditionDecider = ({
   operationSignal,
   resolveTextModel = resolveTanStackTextModel,
   decisionModel,
+  calls,
 }: {
+  /**
+   * The member's calls this generation is one of, on their computer or in the
+   * cloud; null for a chat turn's tool, which runs where its turn does.
+   */
+  calls: MemberCalls | null;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
@@ -474,6 +612,7 @@ export const buildAiConditionDecider = ({
   // Resolve via org BYOK, an instance text provider, or the instance decision
   // model; skip only when none can supply the condition's model.
   if (
+    calls === null &&
     !orgAIConfig &&
     !hasTanStackInstanceProvider() &&
     !hasInstanceDecisionModel("customer")
@@ -493,8 +632,9 @@ export const buildAiConditionDecider = ({
         return { decidedBy: "undecided", reason: "failed" };
       }
       const skills = skillToolsResult.value;
-      const decided = await decide({
-        dataClass: "customer",
+      const conditionPrompt = `You are deciding one yes/no condition of a legal document. Question: ${prompt}\n\nKnown details (JSON):\n${JSON.stringify(values)}`;
+      const question = {
+        dataClass: "customer" as const,
         id: CONDITION_DECISION_ID,
         orgAIConfig,
         state: conditionState({ prompt, values }),
@@ -505,31 +645,71 @@ export const buildAiConditionDecider = ({
         usageMetering: aiAnalytics?.usageMetering
           ? { ...aiAnalytics.usageMetering, callId: Bun.randomUUIDv7() }
           : undefined,
-        generation: {
-          completion: CONDITION_DECISION_ID,
-          userId: admission.userId,
-          dataClass: "customer",
+      };
+      const generation = {
+        userId: admission.userId,
+        dataClass: "customer" as const,
+        task: "classify" as const,
+        serviceTier: "standard" as const,
+        orgAIConfig,
+        managedAIResidency,
+        organizationId,
+        admission,
+        tenantWorkspaceIds,
+        analytics: aiAnalytics,
+        maxOutputTokens: AI_CONDITION_MAX_TOKENS,
+        abortSignal: operationSignal,
+        deadlineMs: AI_CONDITION_TIMEOUT_MS,
+        caching: resolveCaching({
+          promptCachingEnabled: false,
           task: "classify",
-          serviceTier: "standard",
-          orgAIConfig,
-          managedAIResidency,
-          organizationId,
-          admission,
-          tenantWorkspaceIds,
-          analytics: aiAnalytics,
-          maxOutputTokens: AI_CONDITION_MAX_TOKENS,
-          abortSignal: operationSignal,
-          deadlineMs: AI_CONDITION_TIMEOUT_MS,
-          caching: resolveCaching({
-            promptCachingEnabled: false,
-            task: "classify",
-            scopeKey: organizationId,
-          }),
-          prompt: `You are deciding one yes/no condition of a legal document. Question: ${prompt}\n\nKnown details (JSON):\n${JSON.stringify(values)}`,
-          resolveTextModel,
-          ...skills.generation,
-        },
-      });
+          scopeKey: organizationId,
+        }),
+        prompt: conditionPrompt,
+        resolveTextModel,
+        ...skills.generation,
+      };
+      const answered =
+        calls === null
+          ? Result.ok(
+              await decide({
+                ...question,
+                generation: {
+                  ...generation,
+                  completion: CONDITION_DECISION_ID,
+                },
+              }),
+            )
+          : await calls.run(
+              async ({ cloudAnswers, deadlineMs, deps, place }) => {
+                const owned = await decide({
+                  ...question,
+                  generation: {
+                    ...generation,
+                    ...(cloudAnswers ? {} : { deadlineMs }),
+                    completion: {
+                      ...deps,
+                      ...place,
+                      onComputer: async () =>
+                        await promptWithLinkedSkills({
+                          instruction: prompt,
+                          prompt: conditionPrompt,
+                          skillContext,
+                          system: undefined,
+                        }),
+                    },
+                  },
+                });
+                if (Result.isError(owned)) {
+                  throw owned.error;
+                }
+                return owned.value;
+              },
+            );
+      if (Result.isError(answered)) {
+        throw answered.error;
+      }
+      const decided = answered.value;
       if (decided.state === "undecided") {
         return { decidedBy: "undecided", reason: decided.reason };
       }
@@ -542,6 +722,9 @@ export const buildAiConditionDecider = ({
           }
         : { decidedBy: "generative_model", value };
     } catch (error) {
+      if (error instanceof ActionUnavailableError) {
+        return { decidedBy: "undecided", reason: undecidedReasonOf(error) };
+      }
       aiAnalytics?.captureError(error);
       return { decidedBy: "undecided", reason: "failed" };
     }
@@ -636,7 +819,13 @@ export const buildAiOccurrenceAdapter = ({
   aiAnalytics,
   operationSignal,
   resolveTextModel = resolveTanStackTextModel,
+  calls,
 }: {
+  /**
+   * The member's calls this generation is one of, on their computer or in the
+   * cloud; null for a chat turn's tool, which runs where its turn does.
+   */
+  calls: MemberCalls | null;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
@@ -656,17 +845,16 @@ export const buildAiOccurrenceAdapter = ({
   /** External model-resolution boundary; supplied by focused integration tests. */
   resolveTextModel?: typeof resolveTanStackTextModel | undefined;
 }): AiOccurrenceAdapter | undefined => {
-  // Resolve via org BYOK or the deployment's instance provider; skip (leave AI
-  // fields unfilled) only when neither can supply a model.
-  if (!orgAIConfig && !hasTanStackInstanceProvider()) {
+  // Resolve on the member's computer, via org BYOK or the deployment's
+  // instance provider; skip (leave AI fields unfilled) only when none can.
+  if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
   return async (input) => {
+    const instruction = input.prompt ?? "";
+    const adaptPrompt = buildAdaptPrompt(input, documentLanguages);
     try {
-      const skillToolsResult = await maybeSkillTools(
-        input.prompt ?? "",
-        skillContext,
-      );
+      const skillToolsResult = await maybeSkillTools(instruction, skillContext);
       if (Result.isError(skillToolsResult)) {
         observeFailure(skillToolsResult.error, {
           sink: SKILL_CATALOG_LOAD_SINK,
@@ -674,26 +862,72 @@ export const buildAiOccurrenceAdapter = ({
         return { type: "failed" };
       }
       const skillTools = skillToolsResult.value;
-      const { renderings } = await generateFieldObject({
-        abortSignal: boundedAiSignal(AI_ADAPT_TIMEOUT_MS, operationSignal),
-        aiAnalytics,
-        maxOutputTokens: adaptTokenBudget({
-          occurrenceCount: input.occurrences.length,
-          stubLength: input.stub.length,
-        }),
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        outputSchema: occurrenceRenderingsSchema,
-        prompt: buildAdaptPrompt(input, documentLanguages),
-        skillTools,
-        resolveTextModel,
-        system: skillTools
-          ? `${ADAPT_SYSTEM_PROMPT} ${SKILL_REF_GENERATOR_GUIDANCE}`
-          : ADAPT_SYSTEM_PROMPT,
-        tenantWorkspaceIds,
-      });
+      const adaptInCloud = async () =>
+        await generateFieldObject({
+          abortSignal: boundedAiSignal(AI_ADAPT_TIMEOUT_MS, operationSignal),
+          aiAnalytics,
+          maxOutputTokens: adaptTokenBudget({
+            occurrenceCount: input.occurrences.length,
+            stubLength: input.stub.length,
+          }),
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          admission,
+          outputSchema: occurrenceRenderingsSchema,
+          prompt: adaptPrompt,
+          skillTools,
+          resolveTextModel,
+          system: skillTools
+            ? `${ADAPT_SYSTEM_PROMPT} ${SKILL_REF_GENERATOR_GUIDANCE}`
+            : ADAPT_SYSTEM_PROMPT,
+          tenantWorkspaceIds,
+        });
+      const adapted =
+        calls === null
+          ? Result.ok(await adaptInCloud())
+          : await calls.run(
+              async ({ deadlineMs, deps, place }) =>
+                (
+                  await generateCustomerObject(
+                    {
+                      ...place,
+                      userId: admission.userId,
+                      admission,
+                      dataClass: "customer",
+                      task: "short-text",
+                      orgAIConfig,
+                      managedAIResidency,
+                      organizationId,
+                      tenantWorkspaceIds,
+                      analytics: aiAnalytics,
+                      caching: fieldCaching(organizationId),
+                      serviceTier: "standard",
+                      abortSignal: operationSignal,
+                      deadlineMs,
+                      system: ADAPT_SYSTEM_PROMPT,
+                      prompt: adaptPrompt,
+                      outputSchema: occurrenceRenderingsSchema,
+                      onComputer: async () =>
+                        await requestForComputer({
+                          instruction,
+                          prompt: adaptPrompt,
+                          skillContext,
+                          system: ADAPT_SYSTEM_PROMPT,
+                        }),
+                    },
+                    {
+                      generateObject: async (options) =>
+                        v.parse(options.outputSchema, await adaptInCloud()),
+                      ...deps,
+                    },
+                  )
+                ).object,
+            );
+      if (Result.isError(adapted)) {
+        throw adapted.error;
+      }
+      const { renderings } = adapted.value;
       if (renderings.length !== input.occurrences.length) {
         return { type: "failed" };
       }
@@ -702,8 +936,10 @@ export const buildAiOccurrenceAdapter = ({
         ? { type: "failed" }
         : { type: "adapted", renderings: trimmed };
     } catch (error) {
-      aiAnalytics?.captureError(error);
-      return { type: "failed" };
+      const message = generationFailureMessage(error, aiAnalytics);
+      return message === null
+        ? { type: "failed" }
+        : { type: "failed", message };
     }
   };
 };

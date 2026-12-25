@@ -30,15 +30,11 @@ import {
   templateCursorCreatedAt,
   templateListCursorCondition,
 } from "@/api/handlers/templates/list-cursor";
-import { resolveCaching } from "@/api/lib/ai-config";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
-  loadManagedAIResidency,
-  loadOrgAIConfig,
+  loadOrgSettingsForAuth,
+  type OrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
 import { captureError } from "@/api/lib/analytics/capture";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -51,12 +47,6 @@ import {
 } from "@/api/lib/chat/projections";
 import { clauseDirectiveWarningSchema } from "@/api/lib/clauses/clause-directives";
 import { columnWidth } from "@/api/lib/db/column-width";
-import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
-import {
-  buildAiConditionDecider,
-  buildAiFieldGenerator,
-  buildAiOccurrenceAdapter,
-} from "@/api/lib/docx/ai-field-generator";
 import { extractTextForPreview } from "@/api/lib/docx/extract-text";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
@@ -87,16 +77,10 @@ import { createCursorPage } from "@/api/lib/pagination";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
-  type AdmittedModelAction,
-  createModelActionAdmitter,
-  modelActionRefusal,
-} from "@/api/lib/rate-limit/model-action-admission";
-import {
   brandPersistedEntityId,
   brandPersistedTemplateId,
 } from "@/api/lib/safe-id-boundaries";
 import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
 import type { FieldConfigurationIssue } from "@/api/lib/templates/configure-field-input";
 import {
   conditionReferencesOnlySelf,
@@ -109,6 +93,7 @@ import {
   recordLibraryUsesAfterCommit,
   templateUse,
 } from "@/api/lib/templates/library-usage/record";
+import { previewMemberConditions } from "@/api/lib/templates/member-condition-preview";
 import {
   recordTemplateExecution,
   recordTemplateFill,
@@ -116,7 +101,6 @@ import {
 import { renameStoredTemplate } from "@/api/lib/templates/rename-template";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {
-  decideTemplateConditions,
   templateConditionPreviewSchema,
   templateDecideConditionsLogic,
 } from "@/api/lib/templates/template-decide-conditions";
@@ -134,8 +118,6 @@ import {
   templateFillCompletionModeSchema,
 } from "@/api/lib/templates/template-fill-completion";
 import type {
-  AiFillAdmission,
-  AiFillCollaborators,
   FilledTemplateWithText,
   MissingRequiredField,
 } from "@/api/lib/templates/template-fill-service";
@@ -145,7 +127,7 @@ import {
   fillStoredTemplateWithText,
   fillStoredTemplateWithTextStrict,
 } from "@/api/lib/templates/template-fill-service";
-import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
+import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
@@ -244,7 +226,6 @@ import {
 /** Max assembled-text length returned inline; full bytes ride along as base64. */
 const TEMPLATE_FILL_TEXT_MAX_CHARS = 16_000;
 const SAVE_FILLED_TEMPLATE_RENDER_TIMEOUT_MS = 300_000;
-const PREVIEW_TEMPLATE_CONDITIONS_TIMEOUT_MS = 10_000;
 
 /**
  * What `fill_template` sends back. `text` is the rendered preview a caller
@@ -1070,123 +1051,17 @@ const persistedFillDiagnostics = (
   unrestoredFields: [...diagnostics.unrestoredFields],
 });
 
-type OrgAIConfigRead = Awaited<ReturnType<typeof loadOrgAIConfig>>;
-
-/**
- * Read the org AI config at most once, and only when the fill service actually
- * asks for a usage preflight or AI collaborators. A deterministic template
- * declares no AI field, so it must not pay for that read.
- */
-const deferOrgAIConfig = (context: AuthorizedMcpRequestContext) => {
-  let pending: Promise<OrgAIConfigRead> | undefined;
-  return async (): Promise<OrgAIConfigRead> => {
+/** Read only when a manifest declares an AI field. */
+const templateAISettings =
+  (context: AuthorizedMcpRequestContext) =>
+  async (): Promise<Readonly<OrgSettingsForAuth>> => {
     const reader = {
       organizationId: context.organizationId,
       userId: context.userId,
     };
-    pending ??= (
-      context.testDependencies?.loadOrgAIConfig?.(reader) ??
-      context.scopedDb(async (tx) => await loadOrgAIConfig(tx, reader))
-    ).then((result) => result.map((config) => snapshotOperationInput(config)));
-    return await pending;
+    return await (context.testDependencies?.loadOrgSettingsForAuth?.(reader) ??
+      context.scopedDb(async (tx) => await loadOrgSettingsForAuth(tx, reader)));
   };
-};
-
-/**
- * The config an AI collaborator builder runs on. The fill service builds
- * collaborators only after the preflight passed, and the preflight returns
- * this same refusal, so an error here is a broken call order.
- */
-const readConfigPastPreflight = async (
-  readOrgAIConfig: () => Promise<OrgAIConfigRead>,
-): Promise<OrgAIConfig | null> => {
-  const config = await readOrgAIConfig();
-  if (Result.isError(config)) {
-    return panic("template fill AI collaborators built past a refusal");
-  }
-  return config.value;
-};
-
-/**
- * Usage preflight for a template fill, invoked by the fill service only once
- * the manifest is known to declare an AI field, before any model call, so a
- * deterministic fill never spends quota. Skips only when no provider could run
- * a model at all: with an instance provider but no org BYOK the fill still
- * calls the fast model (the metering layer prices it at the non-BYOK rate), so
- * the quota check must still apply.
- */
-const assertTemplateFillUsage = async ({
-  context,
-  readOrgAIConfig,
-  workspaceId,
-}: {
-  context: AuthorizedMcpRequestContext;
-  readOrgAIConfig: () => Promise<OrgAIConfigRead>;
-  workspaceId: SafeId<"workspace"> | null;
-}) => {
-  const config = await readOrgAIConfig();
-  if (Result.isError(config)) {
-    return config.error;
-  }
-  const orgAIConfig = config.value;
-  if (!orgAIConfig && !hasTanStackInstanceProvider()) {
-    return null;
-  }
-  const authorization = await authorizeHandlerUsage({
-    metering: { actionType: "chat", modelTask: "short-text" },
-    organizationId: context.organizationId,
-    orgAIConfig,
-    workspaceId,
-    userId: context.userId,
-    safeDb: context.safeDb,
-  });
-  if (Result.isError(authorization)) {
-    return authorization.error;
-  }
-  return await authorization.value.execute(() => null);
-};
-
-/**
- * A fill's AI admission: the usage preflight, then the fill inside one
- * admitted action held until its last model call settles. The fill service
- * runs it only for a manifest with AI fields. Inside the tool call's own
- * admission it joins that action rather than drawing another.
- */
-const admitTemplateFillAi = ({
-  context,
-  readOrgAIConfig,
-  workspaceId,
-  collaborators,
-}: {
-  context: AuthorizedMcpRequestContext;
-  readOrgAIConfig: () => Promise<OrgAIConfigRead>;
-  workspaceId: SafeId<"workspace"> | null;
-  collaborators: (
-    admitted: AdmittedModelAction,
-  ) => Promise<AiFillCollaborators>;
-}): AiFillAdmission<
-  | NonNullable<Awaited<ReturnType<typeof assertTemplateFillUsage>>>
-  | HandlerError<403 | 429 | 503>
-> => {
-  const admitModelAction = createModelActionAdmitter({
-    organizationId: context.organizationId,
-    userId: context.userId,
-    organizationStateDb: context.scopedDb,
-    actionKind: "templates.fill",
-  });
-  return async (fill) =>
-    await runAdmittedAiFill({
-      admitModelAction,
-      preflight: async () =>
-        await assertTemplateFillUsage({
-          context,
-          readOrgAIConfig,
-          workspaceId,
-        }),
-      collaborators,
-      fill,
-    });
-};
 
 const deliverFilledTemplateDocx = async ({
   context,
@@ -1289,63 +1164,18 @@ const handleFillTemplateTool: McpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  // The org's AI config makes AI-fillable / aiAdapt fields behave exactly as
-  // they do in the chat tools and web fill routes; a missing config simply
-  // leaves those fields unfilled rather than erroring. Read lazily: the fill
-  // service asks for it only when the manifest declares an AI field.
-  const readOrgAIConfig = deferOrgAIConfig(context);
-  // Built only when the manifest declares an AI field, so a deterministic fill
-  // opens no metered trace. fill_template is org-scoped (no matter binding),
-  // so there is no workspace id to redact tenant ids against.
-  const aiCollaborators = async ({
-    signal,
-    admission,
-  }: AdmittedModelAction) => {
-    const orgAIConfig = await readConfigPastPreflight(readOrgAIConfig);
-    const shared = {
-      admission,
-      operationSignal: signal,
-      orgAIConfig,
-      managedAIResidency:
-        await (context.testDependencies?.loadManagedAIResidency?.(
-          context.organizationId,
-        ) ??
-          context.scopedDb(
-            async (tx) =>
-              await loadManagedAIResidency(tx, context.organizationId),
-          )),
-      organizationId: context.organizationId,
-      aiAnalytics: createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId: context.organizationId,
-          safeDb: context.safeDb,
-          serviceTier: "standard",
-          userId: context.userId,
-          workspaceId: null,
-        },
-        feature: "templates.fill",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: admission.modelTier,
-        properties: { organization_id: context.organizationId },
-        traceId: Bun.randomUUIDv7(),
-      }),
-      tenantWorkspaceIds: [],
-    };
-    return {
-      generateAiValue: buildAiFieldGenerator(shared),
-      decideAiCondition: buildAiConditionDecider(shared),
-      adaptAiValue: buildAiOccurrenceAdapter(shared),
-    };
-  };
-
-  const aiFill = admitTemplateFillAi({
-    context,
-    readOrgAIConfig,
-    workspaceId: null,
-    collaborators: aiCollaborators,
+  // AI fields behave here as in the web fill routes, except that a skill an
+  // instruction links stays plain text. fill_template is org-scoped (no matter
+  // binding), so there is no workspace id to redact tenant ids against.
+  const { aiFill } = buildTemplateFillAiWiring({
+    organizationId: context.organizationId,
+    userId: context.userId,
+    safeDb: context.safeDb,
+    scopedDb: context.scopedDb,
+    feature: "templates.fill",
+    linkedSkills: "plain-text",
+    getOrgAISettings: templateAISettings(context),
+    completionDeps: context.testDependencies?.completionDeps,
   });
 
   const fillStoredTemplate =
@@ -1766,8 +1596,6 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     return errorResult(destinationError);
   }
 
-  const readOrgAIConfig = deferOrgAIConfig(context);
-
   const renderDeadline = AbortSignal.timeout(
     SAVE_FILLED_TEMPLATE_RENDER_TIMEOUT_MS,
   );
@@ -1775,56 +1603,6 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     context.request === undefined
       ? renderDeadline
       : AbortSignal.any([context.request.signal, renderDeadline]);
-  // Built only when the manifest declares an AI field: the fill service defers
-  // this, so a deterministic fill opens no metered trace.
-  const aiCollaborators = async ({
-    signal,
-    admission,
-  }: AdmittedModelAction) => {
-    const orgAIConfig = await readConfigPastPreflight(readOrgAIConfig);
-    const shared = {
-      admission,
-      orgAIConfig,
-      managedAIResidency:
-        await (context.testDependencies?.loadManagedAIResidency?.(
-          context.organizationId,
-        ) ??
-          context.scopedDb(
-            async (tx) =>
-              await loadManagedAIResidency(tx, context.organizationId),
-          )),
-      organizationId: context.organizationId,
-      skillContext: {
-        organizationId: context.organizationId,
-        safeDb: context.safeDb,
-        userId: context.userId,
-      },
-      aiAnalytics: createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId: context.organizationId,
-          safeDb: context.safeDb,
-          serviceTier: "standard",
-          userId: context.userId,
-          workspaceId,
-        },
-        feature: "templates.fill",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: admission.modelTier,
-        properties: { organization_id: context.organizationId },
-        traceId: Bun.randomUUIDv7(),
-      }),
-      operationSignal: AbortSignal.any([operationSignal, signal]),
-      tenantWorkspaceIds: [workspaceId],
-    };
-    return {
-      generateAiValue: buildAiFieldGenerator(shared),
-      decideAiCondition: buildAiConditionDecider(shared),
-      adaptAiValue: buildAiOccurrenceAdapter(shared),
-    };
-  };
   const filledResult = await Result.tryPromise(
     async () =>
       await withTimeout(
@@ -1840,11 +1618,16 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
             workspaceId,
             requiredFields: "enforce",
-            aiFill: admitTemplateFillAi({
-              context,
-              readOrgAIConfig,
+            ...buildTemplateFillAiWiring({
+              organizationId: context.organizationId,
+              userId: context.userId,
+              safeDb: context.safeDb,
+              scopedDb: context.scopedDb,
               workspaceId,
-              collaborators: aiCollaborators,
+              feature: "templates.fill",
+              operationSignal,
+              getOrgAISettings: templateAISettings(context),
+              completionDeps: context.testDependencies?.completionDeps,
             }),
           }),
         {
@@ -3046,11 +2829,17 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
 
 /** Curated template failures and expected usage or admission refusals. */
 const templateFailureResult = (
-  error: HandlerError<402 | 403 | 404 | 422 | 428 | 429 | 500 | 503>,
+  error: HandlerError,
 ): InternalToolErrorResult => {
   switch (error.status) {
+    case 400:
+    case 401:
+    case 409:
+    case 413:
+    case 426:
     case 428:
-      // A register nobody configured: its own code and setup hint.
+      // Refusals with their own code and reason: a register nobody
+      // configured, AI on a computer that takes no work now.
       return structuredErrorResult(projectMcpRefusal(error));
     case 404:
       return notFoundResult(
@@ -3078,6 +2867,7 @@ const templateFailureResult = (
     case 403:
     case 429:
     case 500:
+    case 502:
       return internalFailureResult(error, "mcp.templateFailureResult.error");
     default:
       error.status satisfies never;
@@ -3115,95 +2905,20 @@ const handlePreviewTemplateConditionsTool: TypedMcpToolHandler<
     templateId: brandPersistedTemplateId(parsed.output.template_id),
     body: { values: parsed.output.values },
     abortSignal: context.request?.signal ?? new AbortController().signal,
-    runDecisions: async ({ fields, values, abortSignal }) => {
-      const readOrgAIConfig = deferOrgAIConfig(context);
-      const config = await readOrgAIConfig();
-      if (Result.isError(config)) {
-        return Result.err(config.error);
-      }
-      const orgAIConfig = config.value;
-      const usageError = await assertTemplateFillUsage({
-        context,
-        readOrgAIConfig,
-        workspaceId: null,
-      });
-      if (usageError !== null) {
-        return Result.err(usageError);
-      }
-      const admitModelAction = createModelActionAdmitter({
+    runDecisions: async ({ fields, values, abortSignal }) =>
+      await previewMemberConditions({
+        abortSignal,
+        completionDeps: context.testDependencies?.completionDeps,
+        decideConditions: context.testDependencies?.decideTemplateConditions,
+        fields,
+        getOrgAISettings: templateAISettings(context),
         organizationId: context.organizationId,
+        safeDb: context.safeDb,
+        scopedDb: context.scopedDb,
+        templateId: brandPersistedTemplateId(parsed.output.template_id),
         userId: context.userId,
-        organizationStateDb: context.scopedDb,
-        actionKind: "templates.fill",
-      });
-      const admitted = await admitModelAction(async ({ signal, admission }) => {
-        const usageMetering = {
-          actionType: "chat" as const,
-          organizationId: context.organizationId,
-          safeDb: context.safeDb,
-          serviceTier: "standard" as const,
-          userId: context.userId,
-          workspaceId: null,
-        };
-        return await (
-          context.testDependencies?.decideTemplateConditions ??
-          decideTemplateConditions
-        )({
-          fields,
-          values,
-          orgAIConfig,
-          skillContext: {
-            organizationId: context.organizationId,
-            userId: context.userId,
-            safeDb: context.safeDb,
-          },
-          abortSignal: AbortSignal.any([
-            signal,
-            abortSignal,
-            AbortSignal.timeout(PREVIEW_TEMPLATE_CONDITIONS_TIMEOUT_MS),
-          ]),
-          usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
-          generation: {
-            completion: CONDITION_DECISION_ID,
-            dataClass: "customer",
-            userId: context.userId,
-            managedAIResidency:
-              await (context.testDependencies?.loadManagedAIResidency?.(
-                context.organizationId,
-              ) ??
-                context.scopedDb(
-                  async (tx) =>
-                    await loadManagedAIResidency(tx, context.organizationId),
-                )),
-            orgAIConfig,
-            organizationId: context.organizationId,
-            admission,
-            tenantWorkspaceIds: [],
-            task: "classify",
-            serviceTier: "standard",
-            caching: resolveCaching({
-              promptCachingEnabled: false,
-              task: "classify",
-              scopeKey: parsed.output.template_id,
-            }),
-            prompt: "Decide the template conditions from the supplied values.",
-            analytics: createTanStackAIAnalyticsCallbacks({
-              dataClass: "customer",
-              feature: "templates.preview-conditions",
-              modelTask: "classify",
-              orgAIConfig,
-              modelTier: admission.modelTier,
-              organizationId: context.organizationId,
-              traceId: Bun.randomUUIDv7(),
-              usageMetering,
-            }),
-          },
-        });
-      });
-      return Result.isError(admitted)
-        ? Result.err(modelActionRefusal(admitted.error))
-        : Result.ok(admitted.value);
-    },
+        values,
+      }),
   });
   if (Result.isError(decided)) {
     if (isActionAdmissionCode(decided.error.code)) {
