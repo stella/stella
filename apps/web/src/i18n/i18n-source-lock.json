@@ -4679,7 +4679,7 @@
   "inspector.metadata.documentProperties.unusual.savedInFuture": "The file says it was saved in the future",
   "inspector.metadata.foldNotChecked": "Could not be checked",
   "inspector.metadata.foldNotCheckedYet": "Not checked yet",
-  "inspector.metadata.foldNotRead": "Cannot be read",
+  "inspector.metadata.foldNotRead": "Unreadable",
   "inspector.metadata.lastUpdatedBy": "Last updated by",
   "inspector.metadata.matterColumnsHeading": "Matter information",
   "inspector.metadata.similarDocuments.heading": "Similar documents",
