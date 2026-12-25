@@ -5,7 +5,7 @@ import { panic } from "better-result";
 // stays hoverable while its activation is blocked. A test that reads only one
 // of the two misses the other form, and a "not disabled" wait on it passes
 // before the control is usable.
-export const isDisabledControl = (control: HTMLElement): boolean =>
+export const isDisabledControl = (control: Element): boolean =>
   control.hasAttribute("disabled") ||
   control.getAttribute("aria-disabled") === "true";
 
