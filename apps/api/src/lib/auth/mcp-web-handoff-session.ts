@@ -1,5 +1,5 @@
 import type { GenericEndpointContext } from "@better-auth/core";
-import { runWithAdapter } from "@better-auth/core/context";
+import { getCurrentDBAdapterAsyncLocalStorage } from "@better-auth/core/context";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { setSessionCookie } from "better-auth/cookies";
 import { Result, TaggedError } from "better-result";
@@ -13,8 +13,44 @@ class HandoffCompletionError extends TaggedError("HandoffCompletionError")<{
   message: string;
 }> {}
 
+type AuthDatabaseStorage = Awaited<
+  ReturnType<typeof getCurrentDBAdapterAsyncLocalStorage>
+>;
+type AuthDatabaseContext = NonNullable<
+  ReturnType<AuthDatabaseStorage["getStore"]>
+>;
+
+/**
+ * Better Auth work on a transaction its caller commits. Better Auth queues the
+ * hooks that follow a write; the caller runs them after its commit, because
+ * they read and reference the written rows on other connections.
+ */
+export const createHandoffAuthTransaction = () => {
+  const pendingHooks: AuthDatabaseContext["pendingHooks"] = [];
+  return {
+    run: async <T>(
+      adapter: AuthDatabaseContext["adapter"],
+      work: () => Promise<T>,
+    ) => {
+      // A repeated transaction attempt queues its own hooks.
+      pendingHooks.length = 0;
+      const storage = await getCurrentDBAdapterAsyncLocalStorage();
+      return await storage.run(
+        { adapter, pendingHooks, isTransactionActive: true },
+        work,
+      );
+    },
+    runCommittedHooks: async () => {
+      for (const hook of pendingHooks) {
+        await (typeof hook === "function" ? hook() : hook.run());
+      }
+    },
+  };
+};
+
 type WebHandoffService = ReturnType<typeof createWebHandoffService>;
 type HandoffSessionCompletionOptions = {
+  authTransaction: ReturnType<typeof createHandoffAuthTransaction>;
   ctx: GenericEndpointContext;
   completionContext: Parameters<
     Parameters<WebHandoffService["consume"]>[0]["complete"]
@@ -26,6 +62,7 @@ type HandoffSessionCompletionOptions = {
 };
 
 export const completeHandoffSession = async ({
+  authTransaction,
   ctx,
   completionContext,
   existing,
@@ -41,7 +78,7 @@ export const completeHandoffSession = async ({
   })(ctx.context.options);
   const completion = await Result.tryPromise({
     try: async () =>
-      await runWithAdapter(adapter, async () => {
+      await authTransaction.run(adapter, async () => {
         if (
           existing?.user.id === completionContext.userId &&
           existing.session["originConsentId"] === null
