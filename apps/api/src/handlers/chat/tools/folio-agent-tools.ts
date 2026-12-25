@@ -193,17 +193,36 @@ const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
   "commentOnRange",
 ]);
 
-/** A surface's operations for a caller that has no `find_text`. */
-export const withoutTextRangeOperations = <TType extends string>(options: {
+type SurfaceOptions<TType extends string> = {
   operationTypes: readonly TType[];
   reviewMeta: "required" | "optional";
   maxOperations: number;
-}) => ({
+};
+
+/** A surface's operations for a caller that has no `find_text`. */
+export const withoutTextRangeOperations = <TType extends string>(
+  options: SurfaceOptions<TType>,
+) => ({
   ...options,
   operationTypes: options.operationTypes.filter(
     (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
   ),
 });
+
+const FILE_OVERLAY_OPTIONS =
+  DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[DOCX_SUGGESTION_SURFACE.fileOverlay];
+
+/**
+ * What a run on the member's computer may suggest. It has no `find_text`, and
+ * a merge names its last cell by an id alone, with no hash to say that this is
+ * still the cell the run read.
+ */
+export const LOCAL_RUN_SUGGEST_CHANGES_OPTIONS = {
+  ...FILE_OVERLAY_OPTIONS,
+  operationTypes: withoutTextRangeOperations(
+    FILE_OVERLAY_OPTIONS,
+  ).operationTypes.filter((type) => type !== "mergeTableCells"),
+};
 
 /**
  * The `suggest_changes` tool shaped for one review surface. Queue-only on
@@ -214,13 +233,10 @@ export const withoutTextRangeOperations = <TType extends string>(options: {
  */
 export const createSuggestChangesTools = (
   surface: DocxSuggestionSurface,
-  { textRanges = "offered" }: { textRanges?: "offered" | "withheld" } = {},
+  suggestChanges: SurfaceOptions<
+    (typeof DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE)[DocxSuggestionSurface]["operationTypes"][number]
+  > = DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface],
 ) => {
-  const surfaceOptions = DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface];
-  const suggestChanges =
-    textRanges === "offered"
-      ? surfaceOptions
-      : withoutTextRangeOperations(surfaceOptions);
   const definitions = getFolioToolDefinitions({ suggestChanges });
 
   const definition = requireFolioToolDefinition(
