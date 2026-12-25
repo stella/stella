@@ -98,11 +98,11 @@ describe("CappedItems", () => {
     expect(view.queryByRole("button")).toBeNull();
   });
 
-  test("moves focus to the first new row's own control", () => {
+  test("moves focus to the first new row, not to the link in it", () => {
     const view = render(<Matters count={LIMIT * 2} linked />);
     fireEvent.click(view.getByRole("button", { name: "Show 3 more" }));
     expect(document.activeElement).toBe(
-      view.getByRole("link", { name: "Matter 4" }),
+      view.getByRole("link", { name: "Matter 4" }).closest("li"),
     );
   });
 

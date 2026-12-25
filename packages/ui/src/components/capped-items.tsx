@@ -47,20 +47,15 @@ type CappedItemsProps<Item> = {
   children: (item: Item) => React.ReactNode;
 };
 
-const FOCUSABLE =
-  "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]";
-
-/** Hands focus to a row: its first control, or the row where it has none. */
+/**
+ * Hands focus to the row, not to the control in it: a link may open its
+ * preview on focus, over the rows just asked for. Tab goes on to the control.
+ */
 const focusRow = (row: HTMLElement) => {
-  const control = row.matches(FOCUSABLE)
-    ? row
-    : row.querySelector<HTMLElement>(FOCUSABLE);
-  if (control !== null) {
-    control.focus();
-    return;
+  if (row.tabIndex < 0) {
+    // Reachable from here only: the row stays out of the tab order.
+    row.tabIndex = -1;
   }
-  // Reachable from here only: the row stays out of the tab order.
-  row.tabIndex = -1;
   row.focus();
 };
 
