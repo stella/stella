@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Keine passenden Mitglieder"
     },
     "lists": {
-      "alreadyVerified": "Dieser Eintrag wurde bereits geprüft.",
-      "selectColumnToAdd": "Wählen Sie eine Spalte zum Hinzufügen aus."
+      "addColumn": "Spalte hinzufügen",
+      "addDate": "Datum hinzufügen",
+      "addDocument": "Dokument hinzufügen",
+      "addEntry": "Eintrag hinzufügen",
+      "addSection": "Abschnitt hinzufügen",
+      "archived": "Liste archiviert",
+      "changeFailed": "Die Liste konnte nicht geändert werden",
+      "checked": "Geprüft von",
+      "dates": {
+        "due": "Fällig am {date}",
+        "happened": "Datum: {date}",
+        "saveFailed": "Das Datum konnte nicht gespeichert werden"
+      },
+      "emptySection": "Hier gibt es noch keine Einträge",
+      "entries": "{count, plural, one {# Eintrag} other {# Einträge}}",
+      "entriesChecked": "{checked} von {count, number} geprüft",
+      "fillIn": "Aus Dokumenten ausfüllen",
+      "markChecked": "Als geprüft markieren",
+      "newList": "Neue Liste",
+      "otherEntries": "Weitere Einträge",
+      "proofAndHistory": "Belege und Verlauf",
+      "section": "Abschnitt auswählen",
+      "selectColumnToAdd": "Wählen Sie eine Spalte zum Hinzufügen aus.",
+      "start": {
+        "description": "Jeder Eintrag kann auf die Seite verweisen, die ihn belegt.",
+        "facts": {
+          "description": "stella kann sie in Ihren Dokumenten finden",
+          "name": "Tatsachen des Falls",
+          "title": "Tatsachen und ihre Belege"
+        },
+        "open": {
+          "description": "Eine leere Liste für beliebige Einträge",
+          "title": "Etwas anderes"
+        },
+        "questions": {
+          "description": "Was Sie noch herausfinden müssen",
+          "title": "Offene Fragen"
+        },
+        "requirements": {
+          "description": "Für eine Due Diligence oder ein Closing",
+          "name": "Anforderungen",
+          "title": "Zu prüfende Anforderungen"
+        },
+        "timeline": {
+          "description": "Der Fall als Zeitachse",
+          "name": "Zeitachse",
+          "title": "Was wann geschah"
+        },
+        "title": "Was möchten Sie im Blick behalten?"
+      }
     },
     "matterInfo": "Akteninformationen",
     "mattersCount": "{count, plural, one {# Akte} other {# Akten}}",

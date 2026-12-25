@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Sobivaid liikmeid pole"
     },
     "lists": {
-      "alreadyVerified": "See kirje on juba kontrollitud.",
-      "selectColumnToAdd": "Valige lisatav veerg."
+      "addColumn": "Lisa veerg",
+      "addDate": "Lisa kuupäev",
+      "addDocument": "Lisa dokument",
+      "addEntry": "Lisa kirje",
+      "addSection": "Lisa jaotis",
+      "archived": "Loend arhiveeritud",
+      "changeFailed": "Loendit ei õnnestunud muuta",
+      "checked": "Kontrollis",
+      "dates": {
+        "due": "Tähtaeg {date}",
+        "happened": "Kuupäev: {date}",
+        "saveFailed": "Kuupäeva ei õnnestunud salvestada"
+      },
+      "emptySection": "Siin pole veel ühtegi kirjet",
+      "entries": "{count, plural, one {# kirje} other {# kirjet}}",
+      "entriesChecked": "Kontrollitud {checked}/{count, number}",
+      "fillIn": "Täida dokumentide põhjal",
+      "markChecked": "Märgi kontrollituks",
+      "newList": "Uus loend",
+      "otherEntries": "Muud kirjed",
+      "proofAndHistory": "Tõendid ja ajalugu",
+      "section": "Vali jaotis",
+      "selectColumnToAdd": "Valige lisatav veerg.",
+      "start": {
+        "description": "Iga kirje võib viidata leheküljele, mis seda tõendab.",
+        "facts": {
+          "description": "stella leiab need teie dokumentidest",
+          "name": "Juhtumi faktid",
+          "title": "Faktid ja nende tõendid"
+        },
+        "open": {
+          "description": "Tühi loend mis tahes kirjete jaoks",
+          "title": "Midagi muud"
+        },
+        "questions": {
+          "description": "Mida on veel vaja välja selgitada",
+          "title": "Lahtised küsimused"
+        },
+        "requirements": {
+          "description": "Due diligence’i või tehingu lõpuleviimise jaoks",
+          "name": "Nõuded",
+          "title": "Kontrollitavad nõuded"
+        },
+        "timeline": {
+          "description": "Juhtum ajateljel",
+          "name": "Ajatelg",
+          "title": "Mis juhtus ja millal"
+        },
+        "title": "Mida soovite jälgida?"
+      }
     },
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",

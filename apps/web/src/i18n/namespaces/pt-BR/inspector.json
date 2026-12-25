@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Conclua primeiro a extração em andamento e a revisão dela.",
       "confirmStart": "{units, plural, one {Iniciar, # unidade} many {Iniciar, # unidades} other {Iniciar, # unidades}}",
-      "dialogDescription": "Você aceita ou recusa cada fato antes que ele entre no registro.",
-      "dialogTitle": "Extrair fatos de documentos",
+      "dialogDescription": "Você aceita ou recusa cada fato antes que ele entre na lista.",
       "documentsChosen": "{count, plural, one {# escolhido, até {max}} many {# escolhidos, até {max}} other {# escolhidos, até {max}}}",
       "documentsLabel": "Documentos a ler",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Um documento foi alterado ou removido depois do início da extração. Escolha os documentos novamente.",
         "unsupportedFormat": "Só é possível ler fatos de arquivos DOCX, PDFs e arquivos com uma versão em PDF."
       },
-      "extractFromDocuments": "Extrair de documentos",
       "failedTitle": "A extração de fatos falhou",
       "instructionLabel": "O que procurar (opcional)",
       "instructionPlaceholder": "Por exemplo: pagamentos entre as partes e quando foram feitos",
@@ -197,7 +195,7 @@
       "selectDocument": "Selecione pelo menos um documento.",
       "startFailed": "Não foi possível iniciar a extração de fatos",
       "starting": "Iniciando a extração de fatos…",
-      "submit": "{count, plural, =0 {Extrair fatos} one {Extrair fatos de # documento} many {Extrair fatos de # documentos} other {Extrair fatos de # documentos}}"
+      "submit": "{count, plural, =0 {Encontrar fatos} one {Encontrar fatos em # documento} many {Encontrar fatos em # de documentos} other {Encontrar fatos em # documentos}}"
     },
     "factTier": {
       "testimony": {

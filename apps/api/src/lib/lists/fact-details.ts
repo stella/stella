@@ -7,6 +7,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 /** How unambiguous a fact's meaning is. Interpretive, never derived from the
  *  carrier medium (a handwritten note can be `high`). */
@@ -52,6 +53,27 @@ export const canonicalFactDate = (
     }
   }
 };
+
+/** The item types with a time of their own; any other is only due. */
+export const DATED_LIST_ITEM_TYPES = [
+  LIST_ITEM_TYPE.FACT,
+  LIST_ITEM_TYPE.EVENT,
+] as const;
+
+export const occurredOnSchema = v.object({
+  date: apiDateSchema,
+  precision: v.picklist(FACT_DATE_PRECISIONS),
+});
+type OccurredOn = v.InferOutput<typeof occurredOnSchema>;
+
+/** The two columns that hold when an item happened; null clears both. */
+export const occurredOnColumns = (occurredOn: OccurredOn | null) =>
+  occurredOn === null
+    ? { occurredOn: null, occurredOnPrecision: null }
+    : {
+        occurredOn: canonicalFactDate(occurredOn.date, occurredOn.precision),
+        occurredOnPrecision: occurredOn.precision,
+      };
 
 const PARTIAL_DATE_SHAPE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/u;
 

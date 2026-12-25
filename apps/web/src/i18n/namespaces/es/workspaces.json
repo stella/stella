@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "No hay miembros coincidentes"
     },
     "lists": {
-      "alreadyVerified": "Este elemento ya está verificado.",
-      "selectColumnToAdd": "Seleccione una columna para añadirla."
+      "addColumn": "Añadir una columna",
+      "addDate": "Añadir una fecha",
+      "addDocument": "Añadir el documento",
+      "addEntry": "Añadir entrada",
+      "addSection": "Añadir una sección",
+      "archived": "Lista archivada",
+      "changeFailed": "No se ha podido cambiar la lista",
+      "checked": "Comprobado por",
+      "dates": {
+        "due": "Vence el {date}",
+        "happened": "Fecha: {date}",
+        "saveFailed": "No se ha podido guardar la fecha"
+      },
+      "emptySection": "Aquí aún no hay entradas",
+      "entries": "{count, plural, one {# entrada} many {# de entradas} other {# entradas}}",
+      "entriesChecked": "{checked} de {count, number} comprobadas",
+      "fillIn": "Rellenar a partir de documentos",
+      "markChecked": "Marcar como comprobado",
+      "newList": "Nueva lista",
+      "otherEntries": "Otras entradas",
+      "proofAndHistory": "Pruebas e historial",
+      "section": "Elegir una sección",
+      "selectColumnToAdd": "Seleccione una columna para añadirla.",
+      "start": {
+        "description": "Cada entrada puede remitir a la página que la acredita.",
+        "facts": {
+          "description": "stella puede encontrarlos en sus documentos",
+          "name": "Hechos del caso",
+          "title": "Los hechos y sus pruebas"
+        },
+        "open": {
+          "description": "Una lista vacía para cualquier tipo de entrada",
+          "title": "Otra cosa"
+        },
+        "questions": {
+          "description": "Lo que aún necesita averiguar",
+          "title": "Preguntas abiertas"
+        },
+        "requirements": {
+          "description": "Para una due diligence o un cierre",
+          "name": "Requisitos",
+          "title": "Requisitos por comprobar"
+        },
+        "timeline": {
+          "description": "El caso como cronología",
+          "name": "Cronología",
+          "title": "Qué ocurrió y cuándo"
+        },
+        "title": "¿De qué quiere llevar un seguimiento?"
+      }
     },
     "matterInfo": "Información del asunto",
     "mattersCount": "{count, plural, one {# asunto} other {# asuntos} many {# asuntos}}",

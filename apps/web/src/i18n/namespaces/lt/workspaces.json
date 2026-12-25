@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Atitinkančių narių nėra"
     },
     "lists": {
-      "alreadyVerified": "Šis elementas jau patikrintas.",
-      "selectColumnToAdd": "Pasirinkite norimą pridėti stulpelį."
+      "addColumn": "Pridėti stulpelį",
+      "addDate": "Pridėti datą",
+      "addDocument": "Pridėti dokumentą",
+      "addEntry": "Pridėti įrašą",
+      "addSection": "Pridėti skyrių",
+      "archived": "Sąrašas suarchyvuotas",
+      "changeFailed": "Nepavyko pakeisti sąrašo",
+      "checked": "Patikrino",
+      "dates": {
+        "due": "Terminas {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Nepavyko išsaugoti datos"
+      },
+      "emptySection": "Čia dar nėra įrašų",
+      "entries": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",
+      "entriesChecked": "Patikrinta {checked} iš {count, number}",
+      "fillIn": "Užpildyti iš dokumentų",
+      "markChecked": "Žymėti kaip patikrintą",
+      "newList": "Naujas sąrašas",
+      "otherEntries": "Kiti įrašai",
+      "proofAndHistory": "Įrodymai ir istorija",
+      "section": "Pasirinkite skyrių",
+      "selectColumnToAdd": "Pasirinkite norimą pridėti stulpelį.",
+      "start": {
+        "description": "Kiekvienas įrašas gali nurodyti jį patvirtinantį puslapį.",
+        "facts": {
+          "description": "stella gali juos rasti jūsų dokumentuose",
+          "name": "Bylos faktai",
+          "title": "Faktai ir jų įrodymai"
+        },
+        "open": {
+          "description": "Tuščias sąrašas bet kokiems įrašams",
+          "title": "Kas nors kita"
+        },
+        "questions": {
+          "description": "Ką dar reikia išsiaiškinti",
+          "title": "Atviri klausimai"
+        },
+        "requirements": {
+          "description": "Deramam patikrinimui arba sandorio užbaigimui",
+          "name": "Reikalavimai",
+          "title": "Tikrintini reikalavimai"
+        },
+        "timeline": {
+          "description": "Byla laiko juostoje",
+          "name": "Laiko juosta",
+          "title": "Kas ir kada įvyko"
+        },
+        "title": "Ką norite stebėti?"
+      }
     },
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",

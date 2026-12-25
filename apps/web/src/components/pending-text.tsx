@@ -648,6 +648,8 @@ type PendingTextMessageKey =
   | "webSearch.settings.searchTitle"
   | "webSearch.settings.title"
   | "workspaces.importOrganizer.action"
+  | "workspaces.lists.addEntry"
+  | "workspaces.lists.newList"
   | "workspaces.overview.askAboutMatter"
   | "workspaces.overview.nextDeadline"
   | "workspaces.overview.openTasks"

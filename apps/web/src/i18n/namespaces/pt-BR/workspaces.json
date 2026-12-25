@@ -1050,8 +1050,56 @@
       "noMatchingMembers": "Nenhum membro correspondente"
     },
     "lists": {
-      "alreadyVerified": "Este item já foi verificado.",
-      "selectColumnToAdd": "Selecione uma coluna para adicionar."
+      "addColumn": "Adicionar uma coluna",
+      "addDate": "Adicionar uma data",
+      "addDocument": "Adicionar o documento",
+      "addEntry": "Adicionar item",
+      "addSection": "Adicionar uma seção",
+      "archived": "Lista arquivada",
+      "changeFailed": "Não foi possível alterar a lista",
+      "checked": "Conferido por",
+      "dates": {
+        "due": "Vence em {date}",
+        "happened": "Data: {date}",
+        "saveFailed": "Não foi possível salvar a data"
+      },
+      "emptySection": "Ainda não há itens aqui",
+      "entries": "{count, plural, one {# item} many {# de itens} other {# itens}}",
+      "entriesChecked": "{checked} de {count, number} conferidos",
+      "fillIn": "Preencher com base em documentos",
+      "markChecked": "Marcar como conferido",
+      "newList": "Nova lista",
+      "otherEntries": "Outros itens",
+      "proofAndHistory": "Provas e histórico",
+      "section": "Escolher uma seção",
+      "selectColumnToAdd": "Selecione uma coluna para adicionar.",
+      "start": {
+        "description": "Cada item pode indicar a página que o comprova.",
+        "facts": {
+          "description": "A stella pode encontrá-los nos seus documentos",
+          "name": "Fatos do caso",
+          "title": "Os fatos e suas provas"
+        },
+        "open": {
+          "description": "Uma lista vazia para qualquer tipo de item",
+          "title": "Outra coisa"
+        },
+        "questions": {
+          "description": "O que você ainda precisa descobrir",
+          "title": "Perguntas em aberto"
+        },
+        "requirements": {
+          "description": "Para uma due diligence ou um fechamento",
+          "name": "Requisitos",
+          "title": "Requisitos a conferir"
+        },
+        "timeline": {
+          "description": "O caso em uma linha do tempo",
+          "name": "Linha do tempo",
+          "title": "O que aconteceu e quando"
+        },
+        "title": "O que você quer acompanhar?"
+      }
     },
     "matterInfo": "Informações do caso",
     "mattersCount": "{count, plural, one {# caso} many {# casos} other {# casos}}",

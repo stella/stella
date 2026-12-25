@@ -169,8 +169,7 @@
     "extraction": {
       "busy": "Terminez d’abord l’extraction en cours et sa relecture.",
       "confirmStart": "{units, plural, one {Lancer, # unité} many {Lancer, # unités} other {Lancer, # unités}}",
-      "dialogDescription": "Vous acceptez ou refusez chaque fait avant qu’il n’entre dans le dossier.",
-      "dialogTitle": "Extraire des faits de documents",
+      "dialogDescription": "Vous acceptez ou refusez chaque fait avant qu’il n’entre dans la liste.",
       "documentsChosen": "{count, plural, one {# choisi, jusqu’à {max}} many {# choisis, jusqu’à {max}} other {# choisis, jusqu’à {max}}}",
       "documentsLabel": "Documents à lire",
       "errors": {
@@ -184,7 +183,6 @@
         "sourceUnavailable": "Un document a été modifié ou supprimé après le début de l’extraction. Choisissez à nouveau les documents.",
         "unsupportedFormat": "Seuls les fichiers DOCX, les PDF et les fichiers disposant d’une version PDF peuvent être lus pour en extraire des faits."
       },
-      "extractFromDocuments": "Extraire des documents",
       "failedTitle": "Échec de l’extraction des faits",
       "instructionLabel": "Ce qu’il faut rechercher (facultatif)",
       "instructionPlaceholder": "Par exemple : les paiements entre les parties et leurs dates",
@@ -197,7 +195,7 @@
       "selectDocument": "Sélectionnez au moins un document.",
       "startFailed": "Impossible de lancer l’extraction des faits",
       "starting": "Lancement de l’extraction des faits…",
-      "submit": "{count, plural, =0 {Extraire des faits} one {Extraire des faits de # document} many {Extraire des faits de # documents} other {Extraire des faits de # documents}}"
+      "submit": "{count, plural, =0 {Trouver des faits} one {Trouver des faits dans # document} many {Trouver des faits dans # de documents} other {Trouver des faits dans # documents}}"
     },
     "factTier": {
       "testimony": {

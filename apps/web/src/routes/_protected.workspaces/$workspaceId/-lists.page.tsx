@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   useInfiniteQuery,
@@ -13,10 +14,27 @@ import { useTranslations } from "use-intl";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import type { ListPurpose } from "@stll/api-contract/list-purposes";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { Button } from "@stll/ui/button";
-import { CheckIcon, FileTextIcon, PlusIcon, XIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  FileSearchIcon,
+  PlusIcon,
+  XIcon,
+} from "@stll/ui/icons";
+import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { Input } from "@stll/ui/input";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
@@ -26,27 +44,24 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { Skeleton } from "@stll/ui/skeleton";
-import { TableCell } from "@stll/ui/table";
+import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import {
-  MEDIUM_DATE,
-  plainDateEpoch,
-} from "@/components/billing/format-plain-date";
 import { BlockingForm } from "@/components/blocking-form";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { FieldValue } from "@/components/workspaces/field-value";
 import { GenerationCandidatesReview } from "@/components/workspaces/generation-candidates-review";
 import { ListItemSources } from "@/components/workspaces/list-item-sources";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
-import {
-  isListItemType,
-  isTaskPriority,
-  isTaskStatus,
-  ITEM_TYPE_TRANSLATION_KEYS,
-} from "@/components/workspaces/tasks/task-detail-constants";
 import type { ListItemType } from "@/components/workspaces/tasks/task-detail-constants";
+import {
+  ExtractFactsDialog,
+  ProposedFacts,
+  useFactExtractionPhase,
+  useNothingFound,
+} from "@/features/avt/fact-extraction";
+import { isExtractionBusy } from "@/features/avt/fact-extraction.logic";
+import { useInlineRename } from "@/hooks/use-inline-rename";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -75,20 +90,34 @@ import {
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { ListSourceAction } from "@/routes/_protected.workspaces/$workspaceId/-components/list-source-action";
 import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
-
 import {
+  listItemHappens,
+  PURPOSE_ITEM_TYPE,
+  purposeOfEntries,
+} from "@/routes/_protected.workspaces/$workspaceId/-list-purposes.logic";
+
+import { ListEntries } from "./-list-entries";
+import { ListStart } from "./-list-start";
+import {
+  FirstListShell,
   ListDetailPending,
   ListDetailShell,
-  ListPropertyControlsPending,
+  ListEntriesPending,
+  ListsLabel,
   ListsPending,
   ListsShell,
-  ListTable,
-  ListTableRow,
-  ListTableRowsPending,
-  ListTableScroll,
 } from "./-lists.pending";
 
 const routeApi = getRouteApi("/_protected/workspaces/$workspaceId/lists");
+
+/** The name a new list starts with, by what it is for. */
+const NEW_LIST_NAME = {
+  timeline: "workspaces.lists.start.timeline.name",
+  facts: "workspaces.lists.start.facts.name",
+  questions: "workspaces.lists.start.questions.title",
+  requirements: "workspaces.lists.start.requirements.name",
+  open: "workspaces.lists.newList",
+} as const satisfies Record<ListPurpose, string>;
 
 const NO_SECTION_VALUE = "__none";
 const NO_COLUMN_VALUE = "__none";
@@ -123,25 +152,21 @@ function LegalListsPage() {
   });
   const { data } = useSuspenseQuery(legalListsOptions(workspaceId));
   const selectedListId = requestedListId ?? data.items.at(0)?.id ?? "";
-  const [newListName, setNewListName] = useState("");
-  const [creatingList, setCreatingList] = useState(false);
+  const [creating, setCreating] = useState<ListPurpose | null>(null);
+  const [startingNew, setStartingNew] = useState(false);
 
-  const createList = async () => {
-    const name = newListName.trim();
-    if (name.length === 0) {
-      return;
-    }
-    setCreatingList(true);
+  const createList = async (purpose: ListPurpose) => {
+    setCreating(purpose);
     const result = await Result.tryPromise(async () => {
       const response = await submit.run({
         operation: `lists.create:${workspaceId}`,
-        body: { name },
+        body: { name: t(NEW_LIST_NAME[purpose]), purpose },
         send: api.lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
           .put,
       });
       return unwrapApiResponse(response);
     });
-    setCreatingList(false);
+    setCreating(null);
     if (result.isErr()) {
       getAnalytics().captureError(result.error, {
         fingerprintKey: "LegalListsPage.createList:failure",
@@ -153,7 +178,7 @@ function LegalListsPage() {
       notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
-    setNewListName("");
+    setStartingNew(false);
     await queryClient.invalidateQueries({
       queryKey: legalListKeys.all(workspaceId),
     });
@@ -163,71 +188,178 @@ function LegalListsPage() {
     });
   };
 
+  const start = (
+    <ListStart
+      creating={creating}
+      onChoose={(purpose) => detached(createList(purpose), "lists.create")}
+    />
+  );
+
+  if (data.items.length === 0) {
+    return <FirstListShell>{start}</FirstListShell>;
+  }
+
+  const updateList = async ({
+    id,
+    ...changes
+  }: ListChange): Promise<"saved" | "refused"> => {
+    const response = await invokeCapability("lists.update", async (request) =>
+      api
+        .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
+        .patch({ id: toSafeId<"legalList">(id), ...changes }, request),
+    );
+    if (response.error) {
+      notifyUserError(
+        toAPIError(response.error),
+        t("workspaces.lists.changeFailed"),
+      );
+      return "refused";
+    }
+    await queryClient.invalidateQueries({
+      queryKey: legalListKeys.all(workspaceId),
+    });
+    return "saved";
+  };
+
+  const renameList = async (name: string) => {
+    await updateList({ id: selectedListId, name });
+  };
+
+  const restoreList = async (id: string) => {
+    if ((await updateList({ id, status: "active" })) === "saved") {
+      openList(id);
+    }
+  };
+
+  const archiveList = async (id: string) => {
+    if ((await updateList({ id, status: "archived" })) === "refused") {
+      return;
+    }
+    await navigate({ search: {}, replace: true });
+    stellaToast.add({
+      title: t("workspaces.lists.archived"),
+      type: "success",
+      action: {
+        label: t("common.undo"),
+        onClick: () => detached(restoreList(id), "lists.restore"),
+      },
+    });
+  };
+
+  const openList = (listId: string) => {
+    setStartingNew(false);
+    detached(navigate({ search: { list: listId } }), "lists.navigate");
+  };
+
   return (
     <ListsShell
-      lists={data.items.map((list) => (
-        <Button
-          className="w-full justify-start"
-          key={list.id}
-          onClick={() =>
-            detached(navigate({ search: { list: list.id } }), "lists.navigate")
-          }
-          variant={list.id === selectedListId ? "muted" : "ghost"}
-        >
-          <TruncatedText>{list.name}</TruncatedText>
-        </Button>
-      ))}
-      createList={
-        <BlockingForm density="compact" layout="inline" onSubmit={createList}>
-          <Input
-            aria-label={t("common.name")}
-            maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-            onChange={(event) => setNewListName(event.target.value)}
-            placeholder={t("common.name")}
-            value={newListName}
-          />
+      switcher={
+        <Menu>
+          <MenuTrigger render={<Button variant="ghost" />}>
+            <ListsLabel />
+            <ChevronDownIcon />
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuRadioGroup
+              onValueChange={openList}
+              value={startingNew ? "" : selectedListId}
+            >
+              {data.items.map((list) => (
+                <MenuRadioItem closeOnClick key={list.id} value={list.id}>
+                  {list.name}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+            <MenuSeparator />
+            <MenuItem onClick={() => setStartingNew(true)}>
+              <PlusIcon />
+              {t("workspaces.lists.newList")}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      }
+      lists={data.items.map((list) => {
+        const current = !startingNew && list.id === selectedListId;
+        return (
           <Button
-            aria-label={t("common.add")}
-            disabled={creatingList || newListName.trim().length === 0}
-            disabledReason={
-              creatingList ? t("common.creating") : t("common.enterName")
-            }
-            size="icon"
-            type="submit"
+            aria-current={current ? "page" : undefined}
+            className="w-full justify-start"
+            key={list.id}
+            onClick={() => openList(list.id)}
+            variant={current ? "secondary" : "ghost"}
           >
-            <PlusIcon />
+            <TruncatedText>{list.name}</TruncatedText>
           </Button>
-        </BlockingForm>
+        );
+      })}
+      createList={
+        <Button
+          aria-current={startingNew ? "page" : undefined}
+          className="w-full justify-start"
+          onClick={() => setStartingNew(true)}
+          variant={startingNew ? "secondary" : "ghost"}
+        >
+          <PlusIcon />
+          {t("workspaces.lists.newList")}
+        </Button>
       }
     >
-      {selectedListId ? (
+      {startingNew ? (
+        <ScrollArea axis="vertical" className="h-full">
+          {start}
+        </ScrollArea>
+      ) : (
         <LegalListDetail
           key={selectedListId}
           listId={selectedListId}
+          onArchive={() =>
+            detached(archiveList(selectedListId), "lists.archive")
+          }
+          onRename={renameList}
+          storedPurpose={
+            data.items.find((list) => list.id === selectedListId)?.purpose ??
+            null
+          }
           workspaceId={workspaceId}
         />
-      ) : (
-        <div className="text-muted-foreground grid h-full place-items-center text-sm">
-          {t("common.empty")}
-        </div>
       )}
     </ListsShell>
   );
 }
 
+type ListChange = { id: string } & (
+  { name: string } | { status: "active" | "archived" }
+);
+
 const listQueryFailure = <TData, TError>(view: QueryView<TData, TError>) =>
   queryViewError(view) === undefined ? null : <QueryViewFeedback view={view} />;
 
-type LegalListDetailProps = {
-  workspaceId: string;
-  listId: string;
+type CheckablePage = {
+  items: readonly { verified: object | null }[];
+  nextCursor: string | null;
 };
 
-const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
+/** How many entries are checked, or null while more can be loaded. */
+const countChecked = (pages: readonly CheckablePage[]): number | null =>
+  pages.at(-1)?.nextCursor
+    ? null
+    : pages
+        .flatMap((page) => page.items)
+        .filter((item) => item.verified !== null).length;
+
+type ListReadsArgs = {
+  workspaceId: string;
+  listId: string;
+  storedPurpose: ListPurpose | null;
+};
+
+/** Everything one list shows, and the first read of it that failed. */
+const useListReads = ({
+  workspaceId,
+  listId,
+  storedPurpose,
+}: ListReadsArgs) => {
   const user = useAuthenticatedUser();
-  const t = useTranslations();
-  const formatter = useFormatter();
-  const queryClient = useQueryClient();
   const list = useQuery(legalListOptions(workspaceId, listId));
   const listView = queryView(list);
   const listData = listView.type === "items" ? listView.items : undefined;
@@ -235,13 +367,13 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
     legalListItemsOptions({
       workspaceId,
       listId,
+      order: storedPurpose === "timeline" ? "date" : "position",
       viewer: { userId: user.id, organizationId: user.activeOrganizationId },
     }),
   );
   const itemsView = queryView(items);
   const itemsData = itemsView.type === "items" ? itemsView.items : undefined;
   const properties = useQuery(propertiesOptions(workspaceId));
-  const propertyName = usePropertyDisplayName();
   const propertiesView = queryView(properties, { isEmpty: () => false });
   const propertiesData =
     propertiesView.type === "items" ? propertiesView.items : undefined;
@@ -251,8 +383,11 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
   const generationsView = queryView(generations);
   const generationsData =
     generationsView.type === "items" ? generationsView.items : undefined;
+  // stella's own runs show where they stand in `ProposedFacts`.
   const reviewRun = generationsData?.items.find(
-    (run) => run.status === "review" || run.status === "running",
+    (run) =>
+      run.producer === "external" &&
+      (run.status === "review" || run.status === "running"),
   );
   const candidates = useQuery(
     legalListCandidatesOptions(workspaceId, listId, reviewRun?.id ?? ""),
@@ -260,10 +395,75 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
   const candidatesView = queryView(candidates);
   const candidatesData =
     candidatesView.type === "items" ? candidatesView.items : undefined;
-  const submit = useIdempotentSubmit();
-  const [sectionName, setSectionName] = useState("");
+  const feedback =
+    listQueryFailure(itemsView) ??
+    listQueryFailure(listView) ??
+    listQueryFailure(propertiesView) ??
+    listQueryFailure(generationsView) ??
+    (reviewRun && listQueryFailure(candidatesView));
+
+  return {
+    candidatesData,
+    feedback,
+    items,
+    itemsData,
+    itemsView,
+    listData,
+    listView,
+    propertiesData,
+    reviewRun,
+  };
+};
+
+type LegalListDetailProps = {
+  workspaceId: string;
+  listId: string;
+  onArchive: () => void;
+  onRename: (name: string) => Promise<void>;
+  /** What the list was made for, or null where nobody recorded it. */
+  storedPurpose: ListPurpose | null;
+};
+
+/** The one form open above the entries. */
+type OpenForm = "none" | "entry" | "section" | "column";
+
+const LegalListDetail = ({
+  workspaceId,
+  listId,
+  onArchive,
+  onRename,
+  storedPurpose,
+}: LegalListDetailProps) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const {
+    candidatesData,
+    feedback,
+    items,
+    itemsData,
+    itemsView,
+    listData,
+    listView,
+    propertiesData,
+    reviewRun,
+  } = useListReads({ listId, storedPurpose, workspaceId });
+  const rename = useInlineRename({
+    initial: listData?.name ?? "",
+    onCommit: onRename,
+  });
   const [sourceItemId, setSourceItemId] = useState("");
-  const [selectedPropertyId, setSelectedPropertyId] = useState(NO_COLUMN_VALUE);
+  const [openForm, setOpenForm] = useState<OpenForm>("none");
+  const [fillingIn, setFillingIn] = useState(false);
+  const [startedRunId, setStartedRunId] = useState<string | null>(null);
+  const canFillIn = useCallerFeatureEnabled(CALLER_FEATURE.verification);
+  const extraction = useFactExtractionPhase(workspaceId, listId);
+  const readingDocuments = isExtractionBusy(extraction);
+  const nothingFound = useNothingFound({
+    listId,
+    phase: extraction,
+    startedRunId,
+    workspaceId,
+  });
 
   const verifyItem = async (itemEntityId: string) => {
     const listsApi = api.lists({
@@ -291,6 +491,311 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
     });
   };
 
+  const saveDate = async (itemEntityId: string, day: string | null) => {
+    const response = await invokeCapability(
+      "lists.items.update",
+      async (request) =>
+        api
+          .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .items.patch(
+            {
+              listId: toSafeId<"legalList">(listId),
+              itemEntityId: toSafeId<"entity">(itemEntityId),
+              occurredOn: day === null ? null : { date: day, precision: "day" },
+            },
+            request,
+          ),
+    );
+    if (response.error) {
+      notifyUserError(
+        toAPIError(response.error),
+        t("workspaces.lists.dates.saveFailed"),
+      );
+      return;
+    }
+    await queryClient.invalidateQueries({
+      queryKey: legalListKeys.items(workspaceId, listId),
+    });
+  };
+
+  if (!listData) {
+    return listQueryFailure(listView) ?? <ListDetailPending />;
+  }
+  const listItems = itemsData?.pages.flatMap((page) => page.items);
+  const purpose =
+    storedPurpose ?? (listItems ? purposeOfEntries(listItems) : "open");
+  const checked = itemsData ? countChecked(itemsData.pages) : null;
+  const readsDocuments = purpose === "facts" && canFillIn;
+  const form =
+    listItems?.length === 0 && openForm === "none" && !readingDocuments
+      ? "entry"
+      : openForm;
+  const closeForm = () => setOpenForm("none");
+
+  return (
+    <ListDetailShell
+      heading={
+        <ListDetailHeading
+          checked={checked}
+          description={listData.description}
+          entries={listData.itemCount}
+          name={
+            rename.state.mode === "edit" ? (
+              <InlineRenameInput
+                aria-label={t("common.name")}
+                maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                onCancel={rename.cancel}
+                onCommit={() => detached(rename.commit(), "lists.rename")}
+                onValueChange={rename.setDraft}
+                value={rename.state.draft}
+              />
+            ) : (
+              <TruncatedText>{listData.name}</TruncatedText>
+            )
+          }
+        />
+      }
+      tools={
+        <ListTools
+          fillIn={
+            readsDocuments ? (
+              <Button
+                className="w-full @lg/list:w-auto"
+                disabled={readingDocuments}
+                disabledReason={t("avt.extraction.busy")}
+                onClick={() => setFillingIn(true)}
+              >
+                <FileSearchIcon />
+                {t("workspaces.lists.fillIn")}
+              </Button>
+            ) : null
+          }
+          addingEntry={form === "entry"}
+          onArchive={onArchive}
+          onOpenForm={setOpenForm}
+          onRename={() => rename.startEditing()}
+        />
+      }
+      panel={
+        sourceItemId === "" ? null : (
+          <ItemSourcesPanel
+            itemEntityId={sourceItemId}
+            listId={listId}
+            onClose={() => setSourceItemId("")}
+            workspaceId={workspaceId}
+          />
+        )
+      }
+    >
+      {feedback}
+      <ProposedFacts
+        canDecide
+        canExtract={readsDocuments}
+        listId={listId}
+        onExtract={() => setFillingIn(true)}
+        phase={extraction}
+        workspaceId={workspaceId}
+      />
+      {nothingFound && (
+        <p className="text-muted-foreground text-sm" role="status">
+          {t("avt.extraction.nothingFound")}
+        </p>
+      )}
+      {form === "entry" && (
+        <ListCreateItemForm
+          initialType={PURPOSE_ITEM_TYPE[purpose]}
+          key={purpose}
+          listId={listId}
+          onClose={openForm === "entry" ? closeForm : undefined}
+          onCreated={() => setOpenForm("entry")}
+          sections={listData.sections}
+          workspaceId={workspaceId}
+        />
+      )}
+      {form === "section" && (
+        <AddSectionForm
+          listId={listId}
+          onClose={closeForm}
+          workspaceId={workspaceId}
+        />
+      )}
+      {form === "column" && propertiesData && (
+        <AddColumnForm
+          columns={listData.columns}
+          listId={listId}
+          onClose={closeForm}
+          properties={propertiesData}
+          workspaceId={workspaceId}
+        />
+      )}
+      {reviewRun && candidatesData && (
+        <GenerationCandidatesReview
+          canDecide
+          candidates={candidatesData.items}
+          layout="strip"
+          listId={listId}
+          runId={reviewRun.id}
+          title={reviewRun.instruction}
+          workspaceId={workspaceId}
+        />
+      )}
+      {itemsView.type === "pending" && <ListEntriesPending />}
+      {listItems && (
+        <ListEntries
+          complete={!items.hasNextPage}
+          entries={listItems}
+          listData={listData}
+          openProof={(itemId) =>
+            setSourceItemId((current) => (current === itemId ? "" : itemId))
+          }
+          propertiesData={propertiesData}
+          purpose={purpose}
+          saveDate={saveDate}
+          verifyItem={verifyItem}
+          workspaceId={workspaceId}
+        />
+      )}
+      {items.hasNextPage && (
+        <Button
+          className="self-center"
+          disabled={items.isFetchingNextPage}
+          disabledReason={t("common.loading")}
+          onClick={() =>
+            detached(items.fetchNextPage(), "lists.fetch-next-page")
+          }
+          variant="outline"
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
+      {readsDocuments && (
+        <ExtractFactsDialog
+          listId={listId}
+          onOpenChange={setFillingIn}
+          onStarted={setStartedRunId}
+          open={fillingIn}
+          workspaceId={workspaceId}
+        />
+      )}
+    </ListDetailShell>
+  );
+};
+
+type ListToolsProps = {
+  /** The entry form is open, so its button would only repeat it. */
+  addingEntry: boolean;
+  /** Leads the tools where the list can be filled in from documents. */
+  fillIn: ReactNode;
+  onArchive: () => void;
+  onOpenForm: (form: OpenForm) => void;
+  onRename: () => void;
+};
+
+const ListTools = ({
+  addingEntry,
+  fillIn,
+  onArchive,
+  onOpenForm,
+  onRename,
+}: ListToolsProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      {fillIn}
+      {!addingEntry && (
+        <Button
+          onClick={() => onOpenForm("entry")}
+          variant={fillIn === null ? "default" : "outline"}
+        >
+          <PlusIcon />
+          {t("workspaces.lists.addEntry")}
+        </Button>
+      )}
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              size="icon"
+              variant="ghost"
+            />
+          }
+        >
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={onRename}>{t("common.rename")}</MenuItem>
+          <MenuItem onClick={() => onOpenForm("section")}>
+            {t("workspaces.lists.addSection")}
+          </MenuItem>
+          <MenuItem onClick={() => onOpenForm("column")}>
+            {t("workspaces.lists.addColumn")}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem onClick={onArchive}>{t("common.archive")}</MenuItem>
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+};
+
+type ListDetailData = InferDataFromTag<
+  unknown,
+  ReturnType<typeof legalListOptions>["queryKey"]
+>;
+
+type ListProperties = InferDataFromTag<
+  unknown,
+  ReturnType<typeof propertiesOptions>["queryKey"]
+>;
+
+type ListDetailHeadingProps = {
+  name: ReactNode;
+  description: string | null;
+  entries: number;
+  /** How many entries are checked, or null while more can be loaded. */
+  checked: number | null;
+};
+
+const ListDetailHeading = ({
+  name,
+  description,
+  entries,
+  checked,
+}: ListDetailHeadingProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      <h2 className="min-w-0 text-2xl font-light tracking-tight">{name}</h2>
+      <p className="text-muted-foreground text-sm">
+        {description ??
+          (checked === null || checked === 0
+            ? t("workspaces.lists.entries", { count: entries })
+            : t("workspaces.lists.entriesChecked", {
+                checked: String(checked),
+                count: entries,
+              }))}
+      </p>
+    </>
+  );
+};
+
+type AddSectionFormProps = {
+  workspaceId: string;
+  listId: string;
+  onClose: () => void;
+};
+
+const AddSectionForm = ({
+  workspaceId,
+  listId,
+  onClose,
+}: AddSectionFormProps) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit();
+  const [sectionName, setSectionName] = useState("");
+
   const createSection = async () => {
     const nextSectionName = sectionName.trim();
     if (nextSectionName.length === 0) {
@@ -312,11 +817,56 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
       notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
-    setSectionName("");
     await queryClient.invalidateQueries({
       queryKey: legalListKeys.detail(workspaceId, listId),
     });
+    onClose();
   };
+
+  return (
+    <BlockingForm density="compact" layout="inline" onSubmit={createSection}>
+      <Input
+        aria-label={t("workspaces.lists.addSection")}
+        autoFocus
+        maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+        onChange={(event) => setSectionName(event.target.value)}
+        placeholder={t("common.name")}
+        value={sectionName}
+      />
+      <Button
+        disabled={sectionName.trim().length === 0}
+        disabledReason={t("common.enterName")}
+        type="submit"
+      >
+        {t("workspaces.lists.addSection")}
+      </Button>
+      <Button onClick={onClose} type="button" variant="ghost">
+        {t("common.cancel")}
+      </Button>
+    </BlockingForm>
+  );
+};
+
+type AddColumnFormProps = {
+  workspaceId: string;
+  listId: string;
+  columns: ListDetailData["columns"];
+  onClose: () => void;
+  properties: ListProperties;
+};
+
+const AddColumnForm = ({
+  workspaceId,
+  listId,
+  columns,
+  onClose,
+  properties,
+}: AddColumnFormProps) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit();
+  const propertyName = usePropertyDisplayName();
+  const [selectedPropertyId, setSelectedPropertyId] = useState(NO_COLUMN_VALUE);
 
   const addColumn = async () => {
     if (selectedPropertyId === NO_COLUMN_VALUE) {
@@ -338,7 +888,6 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
       notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
-    setSelectedPropertyId(NO_COLUMN_VALUE);
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: legalListKeys.detail(workspaceId, listId),
@@ -347,353 +896,69 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
         queryKey: legalListKeys.items(workspaceId, listId),
       }),
     ]);
+    onClose();
   };
 
-  if (!listData) {
-    return listQueryFailure(listView) ?? <ListDetailPending />;
-  }
-  const listItems = itemsData?.pages.flatMap((page) => page.items);
-  const feedback =
-    listQueryFailure(itemsView) ??
-    listQueryFailure(listView) ??
-    listQueryFailure(propertiesView) ??
-    listQueryFailure(generationsView) ??
-    (reviewRun && listQueryFailure(candidatesView));
-
   return (
-    <ListDetailShell
-      heading={
-        <>
-          <h2 className="min-w-0 text-lg font-semibold">
-            <TruncatedText>{listData.name}</TruncatedText>
-          </h2>
-          {listData.description && (
-            <p className="text-muted-foreground mt-1 text-sm">
-              {listData.description}
-            </p>
-          )}
-        </>
-      }
-      tools={
-        <div className="flex items-center gap-2">
-          <BlockingForm
-            width="auto"
-            density="compact"
-            layout="inline"
-            onSubmit={createSection}
-          >
-            <Input
-              aria-label={t("common.category")}
-              className="w-44"
-              maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-              onChange={(event) => setSectionName(event.target.value)}
-              placeholder={t("common.category")}
-              value={sectionName}
-            />
-            <Button
-              disabled={sectionName.trim().length === 0}
-              disabledReason={t("common.enterName")}
-              size="sm"
-              type="submit"
-              variant="outline"
-            >
-              <PlusIcon />
-              {t("common.add")}
-            </Button>
-          </BlockingForm>
-          {propertiesView.type === "pending" && <ListPropertyControlsPending />}
-          {propertiesData && (
-            <BlockingForm
-              width="auto"
-              density="compact"
-              layout="inline"
-              onSubmit={addColumn}
-            >
-              <Select
-                onValueChange={(value) =>
-                  setSelectedPropertyId(value ?? NO_COLUMN_VALUE)
-                }
-                value={selectedPropertyId}
-              >
-                <SelectTrigger
-                  aria-label={t("common.columns")}
-                  className="w-44"
-                >
-                  <SelectValue>
-                    {(value) =>
-                      propertiesData.find((property) => property.id === value)
-                        ?.name ?? t("common.add")
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value={NO_COLUMN_VALUE}>
-                    {t("common.empty")}
-                  </SelectItem>
-                  {propertiesData
-                    .filter(
-                      (property) =>
-                        !listData.columns.some(
-                          (column) => column.propertyId === property.id,
-                        ),
-                    )
-                    .map((property) => (
-                      <SelectItem key={property.id} value={property.id}>
-                        {propertyName(property)}
-                      </SelectItem>
-                    ))}
-                </SelectPopup>
-              </Select>
-              <Button
-                disabled={selectedPropertyId === NO_COLUMN_VALUE}
-                disabledReason={t("workspaces.lists.selectColumnToAdd")}
-                size="sm"
-                type="submit"
-                variant="outline"
-              >
-                <PlusIcon />
-                {t("common.add")}
-              </Button>
-            </BlockingForm>
-          )}
-          <span className="text-muted-foreground rounded-md border px-2 py-1 text-xs">
-            {formatter.number(listData.itemCount)}
-          </span>
-        </div>
-      }
-      createItem={
-        <ListCreateItemForm
-          listId={listId}
-          sections={listData.sections}
-          workspaceId={workspaceId}
-        />
-      }
-    >
-      {feedback && <div className="px-6 py-2">{feedback}</div>}
-      {reviewRun && candidatesData && (
-        <div className="bg-muted/30 border-b px-6 py-3 empty:hidden">
-          <GenerationCandidatesReview
-            canDecide
-            candidates={candidatesData.items}
-            layout="strip"
-            listId={listId}
-            runId={reviewRun.id}
-            title={reviewRun.instruction}
-            workspaceId={workspaceId}
-          />
-        </div>
-      )}
-      <ListTableScroll>
-        <ListItemsTable
-          busy={itemsView.type === "pending"}
-          listData={listData}
-          listItems={listItems}
-          openSources={(itemId) =>
-            setSourceItemId((current) => (current === itemId ? "" : itemId))
-          }
-          propertiesData={propertiesData}
-          verifyItem={verifyItem}
-          workspaceId={workspaceId}
-        />
-        {listItems?.length === 0 && (
-          <div className="text-muted-foreground grid h-48 place-items-center text-sm">
-            {t("common.empty")}
-          </div>
-        )}
-        {items.hasNextPage && (
-          <div className="flex justify-center p-4">
-            <Button
-              disabled={items.isFetchingNextPage}
-              disabledReason={t("common.loading")}
-              onClick={() =>
-                detached(items.fetchNextPage(), "lists.fetch-next-page")
-              }
-              variant="outline"
-            >
-              {t("common.loadMore")}
-            </Button>
-          </div>
-        )}
-      </ListTableScroll>
-      {sourceItemId && (
-        <ItemSourcesPanel
-          itemEntityId={sourceItemId}
-          listId={listId}
-          onClose={() => setSourceItemId("")}
-          workspaceId={workspaceId}
-        />
-      )}
-    </ListDetailShell>
-  );
-};
-
-type ListDetailData = InferDataFromTag<
-  unknown,
-  ReturnType<typeof legalListOptions>["queryKey"]
->;
-type ListItemsData = InferDataFromTag<
-  unknown,
-  ReturnType<typeof legalListItemsOptions>["queryKey"]
->;
-type ListPropertiesData = InferDataFromTag<
-  unknown,
-  ReturnType<typeof propertiesOptions>["queryKey"]
->;
-
-type ListItemsTableProps = {
-  busy: boolean;
-  listData: ListDetailData;
-  listItems: ListItemsData["pages"][number]["items"] | undefined;
-  openSources: (itemId: string) => void;
-  propertiesData: ListPropertiesData | undefined;
-  verifyItem: (itemId: string) => Promise<void>;
-  workspaceId: string;
-};
-
-const ListItemsTable = ({
-  busy,
-  listData,
-  listItems,
-  openSources,
-  propertiesData,
-  verifyItem,
-  workspaceId,
-}: ListItemsTableProps) => {
-  const t = useTranslations();
-  const formatter = useFormatter();
-
-  return (
-    <ListTable busy={busy} columns={listData.columns}>
-      {busy && <ListTableRowsPending columns={listData.columns} />}
-      {listItems?.map((item) => (
-        <ListTableRow
-          key={item.id}
-          cells={{
-            name: (
-              <TableCell className="max-w-80">
-                <div className="flex items-center gap-2 whitespace-normal">
-                  {isListItemType(item.itemType) && (
-                    <span className="text-muted-foreground rounded-md border px-1.5 py-0.5 text-xs font-normal">
-                      <ListItemTypeLabel value={item.itemType} />
-                    </span>
-                  )}
-                  <Button
-                    className="min-w-0"
-                    onClick={() =>
-                      useInspectorTabsStore.getState().openTask({
-                        taskId: item.id,
-                        openedFrom: "list",
-                        workspaceId,
-                        isNew: false,
-                      })
-                    }
-                    size="inline"
-                  >
-                    <TruncatedText>{item.name}</TruncatedText>
-                  </Button>
-                </div>
-              </TableCell>
-            ),
-            description: (
-              <TableCell className="max-w-96" tone="muted" truncate>
-                {item.description ?? ""}
-              </TableCell>
-            ),
-            section: (
-              <TableCell tone="muted">
-                <span className="leading-5 whitespace-normal">
-                  {listData.sections.find(
-                    (section) => section.id === item.sectionId,
-                  )?.name ?? ""}
-                </span>
-              </TableCell>
-            ),
-            status: (
-              <TableCell>
-                {isTaskStatus(item.status)
-                  ? t(`tasks.statusValues.${item.status}`)
-                  : ""}
-              </TableCell>
-            ),
-            priority: (
-              <TableCell>
-                {isTaskPriority(item.priority)
-                  ? t(`tasks.priorityValues.${item.priority}`)
-                  : ""}
-              </TableCell>
-            ),
-            dueDate: (
-              <TableCell>
-                {item.dueDate
-                  ? formatter.dateTime(
-                      plainDateEpoch(item.dueDate),
-                      MEDIUM_DATE,
-                    )
-                  : ""}
-              </TableCell>
-            ),
-          }}
-          customCells={listData.columns.map((column) => {
-            const property = propertiesData?.find(
-              (candidate) => candidate.id === column.propertyId,
-            );
-            const field = item.customFields.find(
-              (candidate) => candidate.propertyId === column.propertyId,
-            );
-            return (
-              <TableCell key={column.id}>
-                {property && (
-                  <div className="whitespace-normal">
-                    <FieldValue
-                      content={field?.content}
-                      property={property}
-                      variant="table"
-                    />
-                  </div>
-                )}
-              </TableCell>
-            );
-          })}
-          actions={
-            <TableCell align="end">
-              <Button
-                aria-label={t("common.document")}
-                onClick={() => openSources(item.id)}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <FileTextIcon />
-              </Button>
-              <Button
-                aria-label={t("common.accept")}
-                disabled={item.reviewStatus === "verified"}
-                disabledReason={t("workspaces.lists.alreadyVerified")}
-                onClick={() =>
-                  detached(verifyItem(item.id), "lists.verify-item")
-                }
-                size="icon-sm"
-                variant="ghost"
-              >
-                <CheckIcon />
-              </Button>
-            </TableCell>
-          }
-        />
-      ))}
-    </ListTable>
+    <BlockingForm density="compact" layout="inline" onSubmit={addColumn}>
+      <Select
+        onValueChange={(value) =>
+          setSelectedPropertyId(value ?? NO_COLUMN_VALUE)
+        }
+        value={selectedPropertyId}
+      >
+        <SelectTrigger aria-label={t("common.columns")} className="w-64">
+          <SelectValue>
+            {(value) =>
+              properties.find((property) => property.id === value)?.name ??
+              t("workspaces.lists.selectColumnToAdd")
+            }
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          {properties
+            .filter(
+              (property) =>
+                !columns.some((column) => column.propertyId === property.id),
+            )
+            .map((property) => (
+              <SelectItem key={property.id} value={property.id}>
+                {propertyName(property)}
+              </SelectItem>
+            ))}
+        </SelectPopup>
+      </Select>
+      <Button
+        disabled={selectedPropertyId === NO_COLUMN_VALUE}
+        disabledReason={t("workspaces.lists.selectColumnToAdd")}
+        type="submit"
+      >
+        {t("workspaces.lists.addColumn")}
+      </Button>
+      <Button onClick={onClose} type="button" variant="ghost">
+        {t("common.cancel")}
+      </Button>
+    </BlockingForm>
   );
 };
 
 const TASK_NAME_MAX_LENGTH = 255;
 
 type ListCreateItemFormProps = {
+  initialType: ListItemType;
   listId: string;
+  /** Absent while the form stands in for an empty list's entries. */
+  onClose: (() => void) | undefined;
+  onCreated: () => void;
   sections: ListDetailData["sections"];
   workspaceId: string;
 };
 
 const ListCreateItemForm = ({
+  initialType,
   listId,
+  onClose,
+  onCreated,
   sections,
   workspaceId,
 }: ListCreateItemFormProps) => {
@@ -701,9 +966,12 @@ const ListCreateItemForm = ({
   const queryClient = useQueryClient();
   const submit = useIdempotentSubmit();
   const [name, setName] = useState("");
-  const [itemType, setItemType] = useState<ListItemType>("task");
+  const [itemType, setItemType] = useState<ListItemType>(initialType);
   const [selectedSectionId, setSelectedSectionId] = useState(NO_SECTION_VALUE);
   const [creating, setCreating] = useState(false);
+  const [day, setDay] = useState<string | null>(null);
+  const happens = listItemHappens(itemType);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const createItem = async () => {
     const itemName = name.trim();
@@ -718,6 +986,10 @@ const ListCreateItemForm = ({
           name: itemName,
           listId: toSafeId<"legalList">(listId),
           listItemType: itemType,
+          ...(happens &&
+            day !== null && {
+              occurredOn: { date: day, precision: "day" as const },
+            }),
           ...(selectedSectionId !== NO_SECTION_VALUE && {
             listSectionId: toSafeId<"legalListSection">(selectedSectionId),
           }),
@@ -750,6 +1022,9 @@ const ListCreateItemForm = ({
       return;
     }
     setName("");
+    setDay(null);
+    onCreated();
+    nameRef.current?.focus();
     await queryClient.invalidateQueries({
       queryKey: legalListKeys.items(workspaceId, listId),
     });
@@ -758,10 +1033,12 @@ const ListCreateItemForm = ({
   return (
     <BlockingForm density="compact" layout="inline" onSubmit={createItem}>
       <Input
-        aria-label={t("templates.addItem")}
+        aria-label={t("workspaces.lists.addEntry")}
+        autoFocus={onClose !== undefined}
         maxLength={TASK_NAME_MAX_LENGTH}
         onChange={(event) => setName(event.target.value)}
-        placeholder={t("templates.addItem")}
+        placeholder={t("workspaces.lists.addEntry")}
+        ref={nameRef}
         value={name}
       />
       <ItemTypeSelect
@@ -770,6 +1047,16 @@ const ListCreateItemForm = ({
         value={itemType}
         onChange={setItemType}
       />
+      {happens && (
+        <DatePickerPopover
+          className="w-44"
+          day="organization"
+          onChange={setDay}
+          placeholderLabel={t("workspaces.lists.addDate")}
+          value={day}
+          variant="field"
+        />
+      )}
       {sections.length > 0 && (
         <Select
           onValueChange={(value) =>
@@ -778,19 +1065,19 @@ const ListCreateItemForm = ({
           value={selectedSectionId}
         >
           <SelectTrigger
-            aria-label={t("workspaces.views.group")}
+            aria-label={t("workspaces.lists.section")}
             className="w-48"
           >
             <SelectValue>
               {(value) =>
                 sections.find((section) => section.id === value)?.name ??
-                t("common.category")
+                t("workspaces.lists.section")
               }
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
             <SelectItem value={NO_SECTION_VALUE}>
-              {t("common.empty")}
+              {t("workspaces.lists.otherEntries")}
             </SelectItem>
             {sections.map((section) => (
               <SelectItem key={section.id} value={section.id}>
@@ -808,6 +1095,11 @@ const ListCreateItemForm = ({
         <PlusIcon />
         {t("common.add")}
       </Button>
+      {onClose && (
+        <Button onClick={onClose} type="button" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+      )}
     </BlockingForm>
   );
 };
@@ -962,9 +1254,4 @@ const ActivityLabel = ({
     default:
       return t("common.history");
   }
-};
-
-const ListItemTypeLabel = ({ value }: { value: ListItemType }) => {
-  const t = useTranslations();
-  return t(ITEM_TYPE_TRANSLATION_KEYS[value]);
 };

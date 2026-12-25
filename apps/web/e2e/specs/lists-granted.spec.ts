@@ -89,9 +89,20 @@ test(
           listsPage.getByRole("heading", { name: "Lists", exact: true }),
         ).toBeVisible();
         await expect(page).toHaveURL(new RegExp(`${route}$`, "u"));
-        const listName = listsPage
-          .getByRole("complementary")
-          .getByRole("textbox", { name: "Name", exact: true });
+        await listsPage
+          .getByRole("button", { name: "Requirements to check", exact: true })
+          .click();
+        await expect(
+          listsPage.getByRole("heading", { name: "Requirements", exact: true }),
+        ).toBeVisible();
+        await listsPage
+          .getByRole("button", { name: "Actions", exact: true })
+          .click();
+        await page.getByRole("menuitem", { name: "Rename" }).click();
+        const listName = listsPage.getByRole("textbox", {
+          name: "Name",
+          exact: true,
+        });
         await listName.fill("Review checklist");
         await listName.press("Enter");
         await expect(
@@ -101,7 +112,7 @@ test(
           }),
         ).toBeVisible();
         const newItem = listsPage.getByRole("textbox", {
-          name: "Add item",
+          name: "Add an entry",
           exact: true,
         });
         await newItem.fill("Confirm signing date");
@@ -111,8 +122,8 @@ test(
           async () => await newItem.press("Enter"),
         );
         const savedItem = listsPage
-          .getByRole("table")
-          .getByRole("button", { name: "Confirm signing date", exact: true });
+          .getByRole("listitem")
+          .filter({ hasText: "Confirm signing date" });
         await expect(savedItem).toBeVisible();
         await page.reload({ waitUntil: "commit" });
         await expect(savedItem).toBeVisible();
@@ -125,8 +136,10 @@ test(
           `/lists/${workspace.id}`,
         );
         expect(lists.nextCursor).toBeNull();
-        expect(lists.items.map(({ id, name }) => ({ id, name }))).toEqual([
-          { id: listId, name: "Review checklist" },
+        expect(
+          lists.items.map(({ id, name, purpose }) => ({ id, name, purpose })),
+        ).toEqual([
+          { id: listId, name: "Review checklist", purpose: "requirements" },
         ]);
         const stored = await apiGet<
           ApiOk<"v1/lists/:workspaceId/:listId/items", "get">
@@ -135,6 +148,23 @@ test(
         expect(stored.items.map(({ id, name }) => ({ id, name }))).toEqual([
           { id: entityId, name: "Confirm signing date" },
         ]);
+        const activeListIds = async () =>
+          (
+            await apiGet<ApiOk<"v1/lists/:workspaceId", "get">>(
+              api,
+              `/lists/${workspace.id}`,
+            )
+          ).items.map(({ id }) => id);
+        await listsPage
+          .getByRole("button", { name: "Actions", exact: true })
+          .click();
+        await page.getByRole("menuitem", { name: "Archive" }).click();
+        const undo = page.getByRole("button", { name: "Undo", exact: true });
+        await expect(undo).toBeVisible();
+        expect(await activeListIds()).toEqual([]);
+        await undo.click();
+        await expect(savedItem).toBeVisible();
+        expect(await activeListIds()).toEqual([listId]);
       } finally {
         await deleteTestWorkspace(api, workspace.id);
       }
