@@ -235,22 +235,32 @@ export const dataBoxPreviewOptions = (props: FileOptionsProps) =>
 export const emailHtmlPreviewOptions = (
   props: FileOptionsProps & { part?: string | undefined },
 ) =>
-  queryOptions({
-    queryKey: filesKeys.emailHtmlByFieldId(props),
-    queryFn: async ({ signal }) => {
-      const fileRoutes = api.files({ workspaceId: props.workspaceId });
-      const response = await fileRoutes["email-html"]({
-        fieldId: props.fieldId,
-      }).get({
-        query: props.part === undefined ? {} : { part: props.part },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: filesKeys.emailHtmlByFieldId(props),
+      queryFn: async ({ signal }) => {
+        const fileRoutes = api.files({ workspaceId: props.workspaceId });
+        const response = await fileRoutes["email-html"]({
+          fieldId: props.fieldId,
+        }).get({
+          query: props.part === undefined ? {} : { part: props.part },
+          fetch: { signal },
+        });
 
-      // The answer is the preview and its source, field for field.
-      const data: EmailHtmlPreviewData = unwrapApiResponse(response);
-      return data;
+        // The answer is the preview and its source, field for field.
+        const data: EmailHtmlPreviewData = unwrapApiResponse(response);
+        return data;
+      },
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.FIELD,
+        RESOURCE_TYPE.USER_FILE,
+      ],
+      scope: { type: "workspace", workspaceId: props.workspaceId },
     },
-  });
+  );
 
 export const officeCitationOptions = ({
   blockId,
@@ -263,26 +273,36 @@ export const officeCitationOptions = ({
   fieldId: string;
   workspaceId: string;
 }) =>
-  queryOptions({
-    queryKey: filesKeys.officeCitation({
-      blockId,
-      entityId,
-      fieldId,
-      workspaceId,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: filesKeys.officeCitation({
+        blockId,
+        entityId,
+        fieldId,
+        workspaceId,
+      }),
+      queryFn: async ({ signal }) => {
+        const fileRoutes = api.files({
+          workspaceId: toSafeId<"workspace">(workspaceId),
+        });
+        const response = await fileRoutes["office-citation"]({
+          entityId: toSafeId<"entity">(entityId),
+        })({
+          fieldId: toSafeId<"field">(fieldId),
+        })({ blockId }).get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      retry: shouldRetryAPIRequest,
     }),
-    queryFn: async ({ signal }) => {
-      const fileRoutes = api.files({
-        workspaceId: toSafeId<"workspace">(workspaceId),
-      });
-      const response = await fileRoutes["office-citation"]({
-        entityId: toSafeId<"entity">(entityId),
-      })({
-        fieldId: toSafeId<"field">(fieldId),
-      })({ blockId }).get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
     },
-    retry: shouldRetryAPIRequest,
-  });
+  );
 
 type UpdateDocumentPropertyInput = FileOptionsProps & {
   propertyKey: AuthoredDocumentPropertyKey;
@@ -343,13 +363,23 @@ export const documentPropertiesOptions = ({
   workspaceId,
   fieldId,
 }: FileOptionsProps) =>
-  queryOptions({
-    gcTime: Number.POSITIVE_INFINITY,
-    queryKey: documentPropertiesQueryKey({ workspaceId, fieldId }),
-    queryFn: async ({ signal }) =>
-      await readDocumentProperties({ fieldId, signal, workspaceId }),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      gcTime: Number.POSITIVE_INFINITY,
+      queryKey: documentPropertiesQueryKey({ workspaceId, fieldId }),
+      queryFn: async ({ signal }) =>
+        await readDocumentProperties({ fieldId, signal, workspaceId }),
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
 
 export const textFileOptions = (props: FileOptionsProps) =>
   resourceQueryOptions(
