@@ -290,7 +290,9 @@ export const storageLinkOptions = ({
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     }),
-    { type: "independent" },
+    // An element keeps the link it plays or shows until that link fails; a
+    // save elsewhere swaps nothing under it, and a new link is a new read.
+    { type: "no-live-refresh" },
   );
 
 /**

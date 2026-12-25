@@ -26,6 +26,7 @@ import { BASELINE_PATHS } from "./baseline-paths";
 import { guardEnforcesLine } from "./guard-rollouts.ts";
 import {
   createHandlerTableReads,
+  type NamesTaken,
   type SchemaTables,
 } from "./handler-table-reads.ts";
 import {
@@ -79,9 +80,6 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set([
   // The tools by name, scope and schema. Chat reads offer them and count
   // their size; a tool reads when a turn runs it.
   "apps/api/src/mcp/static-tool-definitions.ts#DEFAULT_MCP_TOOL_DEFINITIONS",
-  // The same tools for a chat turn, built from data they are given. A read
-  // builds them for their names and never runs one.
-  "apps/api/src/handlers/chat/tools/chat-tools.ts#buildChatTools",
   // Every operation on a computer's runner in one object. A read asks it for
   // the state of a run, which no resource type stands for.
   "apps/api/src/lib/desktop-runner/runtime.ts#getDesktopRunnerControl",
@@ -105,6 +103,23 @@ const PEOPLE_CHECKS: ReadonlySet<`${string}#${string}`> = new Set([
   "apps/api/src/lib/billing/invoice-send-sender.ts#readInvoiceEmailSender",
   "apps/api/src/lib/entities/query-entities.ts#organizationMemberIdsSubquery",
   "apps/api/src/lib/entity-filters.ts#createdByNameSortExpr",
+]);
+/** The tools of a chat turn, built for their names and never run. A result
+ *  that holds more than names is followed into every tool again. */
+const NAMES_TAKEN: readonly NamesTaken[] = [
+  {
+    by: "apps/api/src/handlers/chat/tools/skill-tool-availability.ts#chatToolNames",
+    from: "apps/api/src/handlers/chat/tools/chat-tools.ts#getChatTools",
+  },
+];
+/** A file is served while its version is not deleted. Of a version these
+ *  reads use no more than that, and its reference for a stamped download; a
+ *  deletion is announced for the document. */
+const READ_AS = new Map([
+  [
+    "apps/api/src/lib/files/live-version-field.ts",
+    new Map([["entityVersions", "entities"]]),
+  ],
 ]);
 /** Loaded on a developer's machine only, where nobody else saves. */
 const LOCAL_DEVELOPMENT_ROUTE = / \/dev\//u;
@@ -3769,6 +3784,8 @@ const readBindingFindings = async (
     schema,
     passedThrough: PASSED_THROUGH,
     peopleChecks: PEOPLE_CHECKS,
+    namesTaken: NAMES_TAKEN,
+    readAs: READ_AS,
   });
   const undeclared = walker.undeclared();
   if (undeclared.length > 0) {

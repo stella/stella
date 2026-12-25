@@ -175,6 +175,28 @@ const sqlCall =
 const rawSql = sqlCall("raw");
 const identifierSql = sqlCall("identifier");
 
+/**
+ * What a declaration takes from another one that reads more than it asks for.
+ * It stands only while the first returns a set of names and nothing else.
+ */
+export type NamesTaken = { by: SymbolId; from: SymbolId };
+
+/** `ReadonlySet<string>`, and no promise of it: nothing in it was read. */
+const returnsNames = (node: Node | undefined): boolean => {
+  const value = node && unwrap(node);
+  const type =
+    value?.type === "ArrowFunctionExpression"
+      ? value.returnType?.typeAnnotation
+      : undefined;
+  return (
+    type?.type === "TSTypeReference" &&
+    type.typeName.type === "Identifier" &&
+    type.typeName.name === "ReadonlySet" &&
+    type.typeArguments?.params.length === 1 &&
+    type.typeArguments.params[0]?.type === "TSStringKeyword"
+  );
+};
+
 type ReaderContext = {
   api: ApiModules;
   schema: SchemaTables;
@@ -182,6 +204,8 @@ type ReaderContext = {
   exportNames: ReadonlyMap<string, string>;
   passedThrough: ReadonlySet<string>;
   peopleChecks: ReadonlySet<SymbolId>;
+  namesTaken: readonly NamesTaken[];
+  readAs: TablesReadAs;
 };
 
 type InsertedTextOptions = {
@@ -196,6 +220,9 @@ type ReadsOptions = {
   people?: "attributed" | "listed";
 };
 
+/** By module, the table that stands for another one it reads. */
+type TablesReadAs = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
 /** What one declaration reads itself, and which others it refers to. */
 class DeclarationReader {
   readonly facts: Facts = { tables: [], unreadable: [], uses: new Set() };
@@ -205,6 +232,8 @@ class DeclarationReader {
   private readonly module: Module;
   /** Reads of people by a relational query that lists them. */
   private readonly listed = new Set<TableRead>();
+  /** The declaration whose names are all this one takes. */
+  private namesFrom: SymbolId | undefined;
 
   constructor(context: ReaderContext, file: string) {
     this.context = context;
@@ -217,6 +246,9 @@ class DeclarationReader {
 
   /** Reads the declaration `id`, or a handler, which has no name to know. */
   readonly read = (root: Node, id?: SymbolId): Facts => {
+    this.namesFrom = returnsNames(root)
+      ? this.context.namesTaken.find(({ by }) => by === id)?.from
+      : undefined;
     walk(root, (node, ancestors) => {
       const parent = ancestors.at(-1);
       if (isTypeSyntax(node, parent)) {
@@ -297,7 +329,11 @@ class DeclarationReader {
     if (people === "attributed") {
       return;
     }
-    const read = { table, file: this.file, line: this.lineOf(node) };
+    const read = {
+      table: this.context.readAs.get(this.file)?.get(table) ?? table,
+      file: this.file,
+      line: this.lineOf(node),
+    };
     this.facts.tables.push(read);
     if (people === "listed") {
       this.listed.add(read);
@@ -307,6 +343,7 @@ class DeclarationReader {
     const file = id.slice(0, id.indexOf("#"));
     const { passedThrough } = this.context;
     if (
+      id !== this.namesFrom &&
       file.startsWith(API) &&
       !passedThrough.has(file) &&
       !passedThrough.has(id)
@@ -757,6 +794,8 @@ type HandlerTableReadsOptions = {
    * Any other table they read counts.
    */
   peopleChecks: ReadonlySet<SymbolId>;
+  namesTaken: readonly NamesTaken[];
+  readAs: TablesReadAs;
 };
 
 export const createHandlerTableReads = ({
@@ -764,6 +803,8 @@ export const createHandlerTableReads = ({
   schema,
   passedThrough,
   peopleChecks,
+  namesTaken,
+  readAs,
 }: HandlerTableReadsOptions) => {
   const api = new ApiModules(source);
   const context: ReaderContext = {
@@ -771,6 +812,8 @@ export const createHandlerTableReads = ({
     schema,
     passedThrough,
     peopleChecks,
+    namesTaken,
+    readAs,
     exportNames: new Map(
       [...schema.names].map(([exported, name]) => [name, exported]),
     ),
@@ -823,7 +866,12 @@ export const createHandlerTableReads = ({
 
   /** Names given above that no module declares any more. */
   const undeclared = (): string[] =>
-    [...passedThrough, ...peopleChecks].filter((id) => {
+    [
+      ...passedThrough,
+      ...peopleChecks,
+      ...namesTaken.flatMap(({ by, from }) => [by, from]),
+      ...readAs.keys(),
+    ].filter((id) => {
       const [file = "", name] = id.split("#");
       const declarations = api.moduleOf(file)?.declarations;
       return (

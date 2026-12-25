@@ -62,14 +62,19 @@ export const mattersRoute = routes(
 type WalkerNames = Partial<
   Pick<
     Parameters<typeof createHandlerTableReads>[0],
-    "passedThrough" | "peopleChecks"
+    "passedThrough" | "peopleChecks" | "namesTaken" | "readAs"
   >
 >;
 
 /** What the handler of `GET /v1/matters/:matterId` reads. */
 const readsOf = (
   files: Readonly<Record<string, string>>,
-  { passedThrough = new Set(), peopleChecks = new Set() }: WalkerNames = {},
+  {
+    passedThrough = new Set(),
+    peopleChecks = new Set(),
+    namesTaken = [],
+    readAs = new Map(),
+  }: WalkerNames = {},
 ) => {
   const all = { ...BASE_FILES, ...files };
   const walker = createHandlerTableReads({
@@ -77,6 +82,8 @@ const readsOf = (
     schema,
     passedThrough,
     peopleChecks,
+    namesTaken,
+    readAs,
   });
   const handler =
     walker.routeHandlers().at(0) ?? panic("The fixture serves no route");
@@ -355,6 +362,41 @@ export default listMatter;
     expect(
       readsOf(files, { peopleChecks: new Set([`${LIST}#mayOpen`]) }).tables,
     ).toEqual(["contacts"]);
+  });
+
+  test.each([
+    ["names alone", "ReadonlySet<string>", []],
+    ["more than names", "ReadonlyMap<string, Tool>", ["contacts"]],
+    ["names it waited for", "Promise<ReadonlySet<string>>", ["contacts"]],
+  ])("a read that takes %s from the tools", (_, returned, expected) => {
+    const files = {
+      [LIST]: `
+import { contacts } from "@/api/db/schema";
+const buildTools = () => ({ find: (tx) => tx.select().from(contacts) });
+const toolNames = (): ${returned} => new Set(Object.keys(buildTools()));
+const listMatter = createSafeHandler({}, async () => toolNames());
+export default listMatter;
+`,
+    };
+    expect(
+      readsOf(files, {
+        namesTaken: [{ by: `${LIST}#toolNames`, from: `${LIST}#buildTools` }],
+      }).tables,
+    ).toEqual(expected);
+  });
+
+  test("a table that stands for another one is read in its place", () => {
+    const files = {
+      [LIST]: `
+import { contacts, fields } from "@/api/db/schema";
+export default createSafeHandler({}, async ({ tx }) => tx.select().from(fields).innerJoin(contacts, on));
+`,
+    };
+    expect(
+      readsOf(files, {
+        readAs: new Map([[LIST, new Map([["contacts", "entities"]])]]),
+      }).tables,
+    ).toEqual(["entities", "fields"]);
   });
 
   test("a stop names one declaration, and must exist", () => {
