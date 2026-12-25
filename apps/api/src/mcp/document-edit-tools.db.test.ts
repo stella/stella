@@ -686,6 +686,34 @@ describe("a change a run asks for in the open document", () => {
     expect(await suggestionsOf(chat)).toEqual([]);
   });
 
+  test("is refused with an operation the run is not offered", async () => {
+    const chat = await openChat();
+    const { tools = [] } = await rpc(chat, "tools/list", {});
+    const offered = JSON.stringify(tools.find(({ name }) => name === TOOL));
+    expect(offered).toContain('"splitTableCell"');
+    const [change] = DEFAULT_ARGS.operations;
+    const withheld = [
+      { type: "mergeTableCells", blockId: "1A2B3C4D", endBlockId: "5E6F7A8B" },
+      { type: "replaceRange", range: { blockId: "1A2B3C4D" }, replace: "x" },
+      { type: "commentOnRange", range: { blockId: "1A2B3C4D" }, comment: "x" },
+    ];
+    for (const operation of withheld) {
+      expect(offered).not.toContain(`"${operation.type}"`);
+      // A batch is refused whole: no page is asked for the rest of it.
+      const { isError, text } = await call(chat, {
+        operations: [change, { ...operation, severity: "low", area: "Table" }],
+      });
+      expect(isError).toBe(true);
+      expect(text).toContain("operations.1.type: The allowed values are");
+    }
+    expect(
+      await testDb
+        .select({ id: desktopRunnerDocumentCalls.id })
+        .from(desktopRunnerDocumentCalls)
+        .where(eq(desktopRunnerDocumentCalls.runId, chat.runId)),
+    ).toEqual([]);
+  });
+
   test("is offered only to a run with an open document", async () => {
     const offered = async (chat: OpenChat) =>
       ((await rpc(chat, "tools/list", {})).tools ?? []).map(({ name }) => name);

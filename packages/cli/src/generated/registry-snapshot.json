@@ -15174,7 +15174,7 @@
       "scope": "documents_write"
     },
     "name": "suggest_changes",
-    "description": "Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.\nSupported operations: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); mergeTableCells (merge table cells from a cell block to `endBlockId`, or `rowCount` rows downward); splitTableCell (split a previously merged table cell).\nStructural edits: set `pageBreakBefore: true` on an insert to start it on a new page; set `styleId` on an insert or replaceBlock to apply a paragraph style such as a clause heading. Inserts also accept direct `alignment` and `spacing`, with null restoring style inheritance. Never emit directive markers or markdown syntax as paragraph text.\nSignature blocks: use insertSignatureTable with `parties`, naming each party once and listing everyone who signs for it under its `signatories`; never draw one out of paragraphs.\nThis surface cannot change run formatting (fonts, bold/italic/underline, size, or colour); do not promise run-formatting changes.\nLimits: at most 200 operations per call (batch larger edits across calls); each text field at most 100,000 characters.\nEvery operation must set `severity` (low, medium, or high) and a short `area` label; the review queue sorts and groups by them.\nAn insert with `hardPageBreak` still needs `text`, set to \"\".",
+    "description": "Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.\nSupported operations: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); splitTableCell (split a previously merged table cell).\nStructural edits: set `pageBreakBefore: true` on an insert to start it on a new page; set `styleId` on an insert or replaceBlock to apply a paragraph style such as a clause heading. Inserts also accept direct `alignment` and `spacing`, with null restoring style inheritance. Never emit directive markers or markdown syntax as paragraph text.\nSignature blocks: use insertSignatureTable with `parties`, naming each party once and listing everyone who signs for it under its `signatories`; never draw one out of paragraphs.\nThis surface cannot change run formatting (fonts, bold/italic/underline, size, or colour); do not promise run-formatting changes.\nLimits: at most 200 operations per call (batch larger edits across calls); each text field at most 100,000 characters.\nEvery operation must set `severity` (low, medium, or high) and a short `area` label; the review queue sorts and groups by them.\nAn insert with `hardPageBreak` still needs `text`, set to \"\".",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15200,10 +15200,9 @@
                   "deleteTableRow",
                   "insertTableColumn",
                   "deleteTableColumn",
-                  "mergeTableCells",
                   "splitTableCell"
                 ],
-                "description": "The kind of edit: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); mergeTableCells (merge table cells from a cell block to `endBlockId`, or `rowCount` rows downward); splitTableCell (split a previously merged table cell)."
+                "description": "The kind of edit: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); splitTableCell (split a previously merged table cell)."
               },
               "id": {
                 "type": "string",
@@ -15235,22 +15234,11 @@
                 "required": ["blockContentHash"],
                 "additionalProperties": false
               },
-              "endBlockId": {
-                "type": "string",
-                "minLength": 1,
-                "description": "For cell merging, a block in the opposite corner cell."
-              },
               "columnCount": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 63,
                 "description": "For column insertion, how many adjacent columns to insert (default 1); they are one change, accepted or rejected together."
-              },
-              "rowCount": {
-                "type": "integer",
-                "minimum": 2,
-                "maximum": 9007199254740991,
-                "description": "For vertical cell merging, the number of grid rows to merge downward."
               },
               "find": {
                 "type": "string",

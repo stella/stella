@@ -4,7 +4,6 @@ import * as v from "valibot";
 
 import {
   DOCX_REVIEW_OPERATIONS_KEY,
-  DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
   docxReviewScopeError,
 } from "@stll/api-contract/chat-docx-suggestions";
@@ -17,6 +16,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { docxSuggestions } from "@/api/db/schema";
 import {
   createSuggestChangesTools,
+  LOCAL_RUN_SUGGEST_CHANGES_OPTIONS,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { readRunDocumentAccess } from "@/api/lib/desktop-runner/run-document-access";
@@ -52,11 +52,10 @@ import {
 
 const cloudTool = createSuggestChangesTools(
   DOCX_SUGGESTION_SURFACE.fileOverlay,
-  { textRanges: "withheld" },
+  LOCAL_RUN_SUGGEST_CHANGES_OPTIONS,
 )[SUGGEST_CHANGES_TOOL_NAME];
 
-const { maxOperations } =
-  DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[DOCX_SUGGESTION_SURFACE.fileOverlay];
+const { maxOperations } = LOCAL_RUN_SUGGEST_CHANGES_OPTIONS;
 
 const argsSchema = nullAsAbsent(
   v.strictObject({
