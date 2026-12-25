@@ -430,7 +430,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
-- `DropdownMenuTrigger`, `MenuTrigger`, `PopoverTrigger` `appearance`: `caption`, `default`
+- `DropdownMenuTrigger`, `MenuTrigger` `appearance`: `caption`, `default`
 - `Field`, `FieldFace` `density`: `default`, `snug`
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
@@ -475,6 +475,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
 - `PanelTrigger`, `Sidebar` `side`: `left`, `right`
 - `PopoverContent`, `PopoverPopup` `padding`: `default`, `md`, `none`, `sm`, `xs`
+- `PopoverTrigger` `appearance`: `caption`, `default`, `field`
 - `PreviewPane` `overflow`: `clip`, `scroll`
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
@@ -495,6 +496,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SelectTrigger` `align`: `center`, `start`
 - `SelectTrigger` `variant`: `field`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
+- `SettingsRow` `control`: `end`, `fill`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
 - `SetupActionButton` `kind`: `back`, `primary`, `secondary`
