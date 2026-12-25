@@ -5,7 +5,7 @@
  * The document reader and the model are fakes, so nothing leaves the test.
  */
 
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -40,6 +40,7 @@ import {
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import type { ListGenerationProducer } from "@/api/lib/lists/generation/contract";
+import * as runPersistence from "@/api/lib/lists/generation/run-persistence";
 import { processFactExtractionRun } from "@/api/lib/lists/generation/run-queue";
 import type { FactExtractionExecutionBoundaries } from "@/api/lib/lists/generation/run-queue";
 import type { VerificationBlock } from "@/api/lib/lists/verification/document-text";
@@ -398,6 +399,25 @@ test("a queued run stella produces leaves its facts as candidates with located s
         ),
       );
     expect(audits).toHaveLength(1);
+  }));
+
+test("a run the worker cannot find is not taken for lost access", async () =>
+  await withProductionPrerequisites(async () => {
+    const runId = createSafeId<"legalListGenerationRun">();
+    const fail = spyOn(runPersistence, "failGenerationRun");
+    try {
+      await processFactExtractionRun({
+        data: { runId, organizationId, workspaceId, userId },
+        admission: testModelAdmission(organizationId),
+        actor: actorFor(runId),
+        grants,
+        execution: fakeExecution([], []),
+      });
+
+      expect(fail).not.toHaveBeenCalled();
+    } finally {
+      fail.mockRestore();
+    }
   }));
 
 test("the worker never claims a run an external client produces", async () =>

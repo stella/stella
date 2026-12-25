@@ -5,7 +5,7 @@
  * verifications, so a full budget refuses the start without queuing a run.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -31,6 +31,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import * as runQueue from "@/api/lib/lists/generation/run-queue";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -226,6 +227,33 @@ const runsOfList = async () =>
   );
 
 describe("starting a fact extraction", () => {
+  test("a run the queue does not answer for stays queued for the sweep", async () =>
+    await withListVerification(async () => {
+      const enqueue = spyOn(
+        runQueue,
+        "enqueueFactExtractionRun",
+      ).mockRejectedValue(new DOMException("No answer", "TimeoutError"));
+      const ofList = eq(legalListGenerationRuns.listId, listId);
+      try {
+        const answer = await start({ entityIds: [documentId] });
+        const runs = await testDb
+          .select({
+            runId: legalListGenerationRuns.id,
+            status: legalListGenerationRuns.status,
+          })
+          .from(legalListGenerationRuns)
+          .where(ofList);
+
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        expect(runs).toHaveLength(1);
+        expect(runs).toMatchObject([{ status: "queued" }]);
+        expect(answer).toEqual(runs.at(0));
+      } finally {
+        enqueue.mockRestore();
+        await testDb.delete(legalListGenerationRuns).where(ofList);
+      }
+    }));
+
   test("an organization that must bring its own key is refused before any document is read", async () =>
     await withListVerification(async () => {
       let transactions = 0;
