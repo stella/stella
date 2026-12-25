@@ -68,7 +68,7 @@ let store: ReturnType<typeof startScopedOnlyS3>;
 const seed = async () => {
   await testDb.insert(organization).values({
     id: organizationId,
-    name: "Advokátní kancelář Jelínek Souček",
+    name: "Ukázková kancelář",
     slug: organizationId,
     createdAt: new Date("2026-11-01T00:00:00Z"),
   });

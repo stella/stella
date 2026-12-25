@@ -103,7 +103,7 @@ testState.beforeAll(async () => {
   database = executeRowsDatabase(testDb);
   await testDb.insert(organization).values({
     id: organizationId,
-    name: "Advokátní kancelář Havránek Polák",
+    name: "Ukázková kancelář",
     slug: organizationId,
     createdAt: new Date("2026-11-01T00:00:00Z"),
   });
