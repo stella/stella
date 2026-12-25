@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -15,6 +17,7 @@ const SKILL_NAME = "Indemnity Review Checklist";
 const INITIAL_BODY = "Check indemnity caps and survival clauses.";
 const BASE_EDIT_BODY =
   "Check indemnity caps, survival clauses, and consequential loss exclusions.";
+const NEWER_EDIT = "consequential loss exclusions";
 const PROPOSED_RULE = "Always flag VERIFY-PROPOSED-RULE-V2.";
 const PROPOSAL_SUMMARY = "Add cap threshold rule";
 
@@ -80,19 +83,54 @@ test(
       body: { expectedCopyVersion: patchedDraft.copyVersion },
     });
 
+    const openProposal = async () => {
+      await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
+      await page.getByText(PROPOSAL_SUMMARY, { exact: true }).click(ready);
+    };
+    const instructions = page.getByRole("region", { name: "Markdown source" });
     await page.goto(`/knowledge/tools/skills/${created.id}`, {
       waitUntil: "commit",
     });
-    await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
-    await page.getByText(PROPOSAL_SUMMARY, { exact: true }).click(ready);
+    await openProposal();
 
-    // Update to current base before publishing.
+    // Update to current base before publishing. The proposal keeps its own
+    // text, so the comparison now shows the newer edit it would take out.
     const updateBase = page.getByRole("button", {
       name: "Update to current version",
       exact: true,
     });
     await expect(updateBase).toBeVisible(ready);
+    await expect(instructions).toContainText("VERIFY-PROPOSED-RULE-V2", ready);
+    await expect(instructions).not.toContainText(NEWER_EDIT);
     await updateBase.click(ready);
+    await expect(
+      instructions,
+      "the review shows the newer edit the proposal would take out",
+    ).toContainText(NEWER_EDIT, ready);
+
+    // The author adds the newer edit; the reviewer comes back to the revision.
+    const { items: proposals } = await apiGet<
+      ApiOk<"v1/skills/:skillId/proposals", "get">
+    >(request, `/skills/${created.id}/proposals`);
+    const proposalId =
+      proposals.at(0)?.id ?? panic("The submitted proposal is not listed");
+    const inReview = await apiGet<
+      ApiOk<"v1/skills/:skillId/proposals/:proposalId", "get">
+    >(colleague.api, `/skills/${created.id}/proposals/${proposalId}`);
+    expect(inReview.baseBody).toContain(NEWER_EDIT);
+    await apiWrite(colleague.api, {
+      method: "patch",
+      path: "v1/skills/:skillId/proposals/:proposalId",
+      params: { skillId: created.id, proposalId },
+      body: {
+        body: `${BASE_EDIT_BODY}\n\n${PROPOSED_RULE}\n`,
+        expectedUpdatedAt: inReview.updatedAt,
+      },
+    });
+    await page.reload({ waitUntil: "commit" });
+    await openProposal();
+    await expect(instructions).toContainText(NEWER_EDIT, ready);
+    await expect(updateBase).toHaveCount(0);
 
     const accept = page.getByRole("button", {
       name: "Accept",
@@ -115,9 +153,10 @@ test(
     // Accepting closes the proposal view and loads the published body into the editor.
     await expect(accept).toBeHidden(ready);
     await expect(
-      page.getByRole("region", { name: "Markdown source" }),
+      instructions,
       "accepted skill proposal must be published into the skill body",
     ).toContainText("VERIFY-PROPOSED-RULE-V2", ready);
+    await expect(instructions).toContainText(NEWER_EDIT);
 
     const stored = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
       request,
@@ -127,6 +166,9 @@ test(
       stored.body,
       "accepted skill proposal must be published into the skill body",
     ).toContain("VERIFY-PROPOSED-RULE-V2");
+    expect(stored.body, "the newer edit stays in the skill").toContain(
+      NEWER_EDIT,
+    );
 
     // Next chat uses the newly published skill version.
     await page.goto("/chat", { waitUntil: "commit" });
