@@ -361,7 +361,7 @@ const openRoute = async (
   { pageScope = scope, root = "mounted" }: OpenRouteOptions = {},
 ) => {
   const { enter, guard, path, visit } = pageStates[state];
-  const page = bringsItsMain(pageScope, () => marked(Plain));
+  const Page = bringsItsMain(pageScope, () => marked(Plain));
   const loading = framePendingView(bringsItsMain(pageScope, Loading));
   const rootRoute = createRootRoute({
     beforeLoad: root === "pending" ? never : () => undefined,
@@ -388,7 +388,7 @@ const openRoute = async (
     beforeLoad: enter,
     component: () => {
       visit();
-      return page({});
+      return <Page />;
     },
     getParentRoute: () => layout,
     path: "/page",
