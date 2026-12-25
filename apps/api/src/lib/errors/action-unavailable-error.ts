@@ -203,7 +203,7 @@ export const refusedByComputer = (
     case "feature_off":
       return classifyFailure(
         new ActionUnavailableError(gap, {
-          code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+          code: AI_FAILURE_CODES.local_runner_turned_off,
           status: 403,
           message:
             "Agents on your computer is off, and your organization has no " +

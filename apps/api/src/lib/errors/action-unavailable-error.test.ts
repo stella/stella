@@ -113,7 +113,7 @@ describe("what a member reads when nothing can run an AI action", () => {
       refusedByComputer(COMPUTER_GAPS.feature_off, CLOUD_REFUSAL, NOW),
     ).toMatchObject({
       status: 403,
-      code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+      code: AI_FAILURE_CODES.local_runner_turned_off,
       message: expect.stringContaining("Turn it on in Settings"),
     });
   });

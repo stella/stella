@@ -175,7 +175,7 @@ export const readableMattersOfMember = async ({
   );
 };
 
-class CurrentWorkspaceMemberPermissionError extends TaggedError(
+export class CurrentWorkspaceMemberPermissionError extends TaggedError(
   "CurrentWorkspaceMemberPermissionError",
 )<{ message: string }> {}
 

@@ -13,10 +13,12 @@ import type { ModelMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import type { AiConditionDecider } from "@stll/docx-engine/resolve-ai-conditions";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
+import { recordedReason } from "@/api/lib/ai-execution/action-place";
 import {
   type ComputerRequest,
   generateCustomerObject,
@@ -210,6 +212,7 @@ const FIELD_NOT_REACHED = {
   type: "failed",
   reason: "interrupted",
   message: AI_FIELD_GENERATION_FAILURE_MESSAGE,
+  code: AI_FAILURE_CODES.deadline_exceeded,
 } as const satisfies AiFieldDraft;
 
 /** Whether a refused condition found nothing to ask, or a computer that failed. */
@@ -698,12 +701,23 @@ export const buildAiConditionDecider = ({
             )
           : await calls.run({
               signal: operationSignal,
-              call: async ({ cloudAnswers, deadlineMs, deps, place }) =>
-                await decide({
+              call: async ({
+                cloudAnswers,
+                computerSide,
+                deadlineMs,
+                deps,
+                place,
+              }) => {
+                const side = await computerSide();
+                const onComputer = side.type === "computer";
+                const decision = await decide({
                   ...question,
+                  // The decision model is a cloud service as well: it is asked
+                  // only once no computer takes the condition.
+                  client: onComputer ? null : decisionModel,
                   generation: {
                     ...generation,
-                    ...(cloudAnswers ? {} : { deadlineMs }),
+                    ...(cloudAnswers && !onComputer ? {} : { deadlineMs }),
                     completion: {
                       ...deps,
                       ...place,
@@ -716,7 +730,25 @@ export const buildAiConditionDecider = ({
                         }),
                     },
                   },
-                }),
+                });
+                if (
+                  side.type === "gap" &&
+                  Result.isOk(decision) &&
+                  decision.value.state === "decided" &&
+                  decision.value.source === "decision-model"
+                ) {
+                  // The owner records its own answers; this one came first.
+                  deps.session.record({
+                    target: "cloud",
+                    actionKind: admission.actionKind,
+                    model:
+                      decision.value.model ??
+                      panic("A decided condition names its model"),
+                    fallbackReason: recordedReason(side.gap),
+                  });
+                }
+                return decision;
+              },
             });
       if (Result.isError(answered)) {
         return {

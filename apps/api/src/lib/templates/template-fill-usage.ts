@@ -17,6 +17,7 @@ import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import {
+  type MemberCalls,
   type MemberCallsDeps,
   openMemberCalls,
 } from "@/api/lib/ai-execution/member-action";
@@ -135,6 +136,8 @@ type TemplateFillAiWiringArgs = {
 
 type TemplateFillAiWiring = {
   aiFill: AiFillAdmission<HandlerError>;
+  /** Where the fill's AI work ran; null before any of it, or with none. */
+  ranOn: MemberCalls["ranOn"];
 };
 
 /**
@@ -148,10 +151,14 @@ export const WEB_FILL_MS = 48_000;
 /**
  * The `operationSignal` of a fill that answers one web request. What is not
  * written when it ends is named in the result; a client that has gone ends it
- * at once.
+ * at once. A tool called outside a request has the same time.
  */
-export const webFillSignal = ({ signal }: Pick<Request, "signal">) =>
-  AbortSignal.any([signal, AbortSignal.timeout(WEB_FILL_MS)]);
+export const webFillSignal = (request: Pick<Request, "signal"> | undefined) => {
+  const limit = AbortSignal.timeout(WEB_FILL_MS);
+  return request === undefined
+    ? limit
+    : AbortSignal.any([request.signal, limit]);
+};
 
 /** What a member needs in a matter whose data a fill reads for a model. */
 const FILL_READS_PERMISSIONS = {
@@ -192,7 +199,9 @@ export const buildTemplateFillAiWiring = (
     }),
     completionDeps = customerCompletionDeps,
   } = snapshotOperationInput(options);
+  const opened: { calls: MemberCalls | null } = { calls: null };
   return {
+    ranOn: () => opened.calls?.ranOn() ?? null,
     aiFill: async (fill) => {
       const settings = snapshotOperationInput(
         aiWorkSettings(await getOrgAISettings()),
@@ -215,6 +224,7 @@ export const buildTemplateFillAiWiring = (
         task: "short-text",
         userId,
       });
+      opened.calls = calls;
       // A deployment that runs without AI still fills everything else: each
       // AI field is then named with this reason.
       if (refusal !== null && orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {

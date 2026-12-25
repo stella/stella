@@ -51,7 +51,6 @@ import {
 import { clauseDirectiveWarningSchema } from "@/api/lib/clauses/clause-directives";
 import { columnWidth } from "@/api/lib/db/column-width";
 import { extractTextForPreview } from "@/api/lib/docx/extract-text";
-import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { DocxValidationFailure } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -90,6 +89,10 @@ import {
   fieldConfigurationIssuePath,
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
+import {
+  filledDocumentAuthority,
+  lostDocumentAuthority,
+} from "@/api/lib/templates/filled-document-authority";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -130,7 +133,10 @@ import {
   fillStoredTemplateWithText,
   fillStoredTemplateWithTextStrict,
 } from "@/api/lib/templates/template-fill-service";
-import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
+import {
+  buildTemplateFillAiWiring,
+  webFillSignal,
+} from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -1180,6 +1186,7 @@ const handleFillTemplateTool: McpToolHandler<
     scopedDb: context.scopedDb,
     feature: "templates.fill",
     linkedSkills: "plain-text",
+    operationSignal: webFillSignal(context.request),
     getOrgAISettings: templateAISettings(context),
     completionDeps: context.testDependencies?.completionDeps,
   });
@@ -1609,6 +1616,17 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     context.request === undefined
       ? renderDeadline
       : AbortSignal.any([context.request.signal, renderDeadline]);
+  const { aiFill } = buildTemplateFillAiWiring({
+    organizationId: context.organizationId,
+    userId: context.userId,
+    safeDb: context.safeDb,
+    scopedDb: context.scopedDb,
+    workspaceId,
+    feature: "templates.fill",
+    operationSignal,
+    getOrgAISettings: templateAISettings(context),
+    completionDeps: context.testDependencies?.completionDeps,
+  });
   const filledResult = await Result.tryPromise(
     async () =>
       await withTimeout(
@@ -1624,17 +1642,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
             workspaceId,
             requiredFields: "enforce",
-            ...buildTemplateFillAiWiring({
-              organizationId: context.organizationId,
-              userId: context.userId,
-              safeDb: context.safeDb,
-              scopedDb: context.scopedDb,
-              workspaceId,
-              feature: "templates.fill",
-              operationSignal,
-              getOrgAISettings: templateAISettings(context),
-              completionDeps: context.testDependencies?.completionDeps,
-            }),
+            aiFill,
           }),
         {
           label: "save filled template render",
@@ -1746,7 +1754,12 @@ const handleSaveFilledTemplateTool: McpToolHandler<
           context.testDependencies?.persistFilledTemplateDocument ??
           persistFilledTemplateDocument
         )({
-          authority: CALLER_AUTHORIZED,
+          authority: filledDocumentAuthority({
+            organizationId: context.organizationId,
+            userId: context.userId,
+            workspaceId,
+            writes: "create",
+          }),
           scopedDb: context.scopedDb,
           organizationId: context.organizationId,
           workspaceId,
@@ -1789,7 +1802,12 @@ const handleSaveFilledTemplateTool: McpToolHandler<
         context.testDependencies?.persistFilledTemplateVersion ??
         persistFilledTemplateVersion
       )({
-        authority: CALLER_AUTHORIZED,
+        authority: filledDocumentAuthority({
+          organizationId: context.organizationId,
+          userId: context.userId,
+          workspaceId,
+          writes: "update",
+        }),
         safeDb: context.safeDb,
         organizationId: context.organizationId,
         workspaceId,
@@ -1827,6 +1845,9 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   });
   if (Result.isError(persistence)) {
     await releaseClaim();
+    if (lostDocumentAuthority(persistence.error)) {
+      return notFoundResult("Matter not found or not accessible");
+    }
     return internalFailureResult(
       persistence.error,
       "mcp.handleSaveFilledTemplateTool.persistence_error",

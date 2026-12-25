@@ -17,10 +17,47 @@ describe("notices for a fill saved into a matter", () => {
     aiFieldErrors: [],
     undecidedConditions: [],
     structureErrors: [],
+    ranOn: null,
   };
 
   test("a complete fill reports the document as created and nothing else", () => {
-    expect(savedFillNotices(complete)).toEqual([{ kind: "created" }]);
+    expect(savedFillNotices(complete)).toEqual([
+      { kind: "created", ranOn: null },
+    ]);
+  });
+
+  test("a document whose texts a computer wrote says so, whole or in part", () => {
+    const desktop = { target: "desktop", harness: "claude-code" } as const;
+    expect(savedFillNotices({ ...complete, ranOn: desktop })).toEqual([
+      {
+        kind: "created",
+        ranOn: {
+          key: "ai.ranOnYourComputer",
+          values: { harness: "Claude Code" },
+        },
+      },
+    ]);
+    expect(
+      savedFillNotices({
+        ...complete,
+        ranOn: {
+          target: "mixed",
+          places: [desktop, { target: "cloud" }],
+          calls: { desktop: 2, cloud: 3 },
+        },
+      }),
+    ).toEqual([
+      {
+        kind: "created",
+        ranOn: {
+          key: "ai.ranPartlyOnYourComputer",
+          values: { harness: "Claude Code", desktop: "2", total: "5" },
+        },
+      },
+    ]);
+    expect(
+      savedFillNotices({ ...complete, ranOn: { target: "cloud" } }),
+    ).toEqual([{ kind: "created", ranOn: null }]);
   });
 
   test("a partial fill is reported incomplete, never created, with every reason", () => {
@@ -37,9 +74,10 @@ describe("notices for a fill saved into a matter", () => {
           { path: "has_penalty", label: "" },
         ],
         structureErrors: [{}, {}],
+        ranOn: null,
       }),
     ).toEqual([
-      { kind: "createdIncomplete" },
+      { kind: "createdIncomplete", ranOn: null },
       { kind: "unmatchedPlaceholders", list: "signature, date" },
       {
         kind: "aiFieldsNotDrafted",
@@ -60,7 +98,7 @@ describe("notices for a fill saved into a matter", () => {
         structureErrors: [{}],
       }),
     ).toEqual([
-      { kind: "createdIncomplete" },
+      { kind: "createdIncomplete", ranOn: null },
       { kind: "structureErrors", count: 1 },
     ]);
   });

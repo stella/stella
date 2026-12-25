@@ -5,7 +5,10 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
+import {
+  matterAccessLostError,
+  type MemberCallsDeps,
+} from "@/api/lib/ai-execution/member-action";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -21,7 +24,6 @@ import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
-import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
@@ -31,6 +33,10 @@ import {
   type SanitizedFileName,
   sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
+import {
+  filledDocumentAuthority,
+  lostDocumentAuthority,
+} from "@/api/lib/templates/filled-document-authority";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
@@ -287,6 +293,17 @@ export const createFillTemplateToWorkspace = (
       loadStoredTemplateSource({ templateId, organizationId, scopedDb }),
     );
 
+    const { aiFill, ranOn } = buildTemplateFillAiWiring({
+      organizationId,
+      userId: user.id,
+      safeDb,
+      scopedDb,
+      workspaceId,
+      feature: "templates.fill",
+      operationSignal,
+      getOrgAISettings,
+      completionDeps,
+    });
     const outcome = yield* Result.await(
       Result.tryPromise({
         try: async () =>
@@ -300,17 +317,7 @@ export const createFillTemplateToWorkspace = (
             workspaceId,
             requiredFields: "enforce",
             clauseOverrides: body.clauseOverrides,
-            ...buildTemplateFillAiWiring({
-              organizationId,
-              userId: user.id,
-              safeDb,
-              scopedDb,
-              workspaceId,
-              feature: "templates.fill",
-              operationSignal,
-              getOrgAISettings,
-              completionDeps,
-            }),
+            aiFill,
           }),
         catch: (cause) =>
           new HandlerError({
@@ -344,7 +351,12 @@ export const createFillTemplateToWorkspace = (
       Result.tryPromise({
         try: async () =>
           await createEntityFromBuffer({
-            authority: CALLER_AUTHORIZED,
+            authority: filledDocumentAuthority({
+              organizationId,
+              userId: user.id,
+              workspaceId,
+              writes: "create",
+            }),
             scopedDb,
             organizationId,
             workspaceId,
@@ -357,11 +369,13 @@ export const createFillTemplateToWorkspace = (
             parentId,
           }),
         catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Failed to store the filled document",
-            cause,
-          }),
+          lostDocumentAuthority(cause)
+            ? matterAccessLostError()
+            : new HandlerError({
+                status: 500,
+                message: "Failed to store the filled document",
+                cause,
+              }),
       }),
     );
 
@@ -399,6 +413,7 @@ export const createFillTemplateToWorkspace = (
       fieldId: created.value.fieldId,
       fileName: created.value.fileName,
       ...reportOfFill(filled, diagnostics),
+      ranOn: ranOn(),
     });
   });
 

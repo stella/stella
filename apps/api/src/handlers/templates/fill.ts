@@ -164,6 +164,14 @@ export const fillHandler = async ({
   }
   const sourceName = sanitizeFilenamePreservingExtension(file.name);
 
+  const { aiFill, ranOn } = buildTemplateFillAiWiring({
+    organizationId,
+    userId,
+    safeDb,
+    scopedDb,
+    feature: "templates.fill",
+    operationSignal,
+  });
   const result = await fillTemplateDocx({
     source: { name: sourceName, fileName: sourceName, file: scanned.value },
     values: parsed,
@@ -174,14 +182,7 @@ export const fillHandler = async ({
     // A required, user-entered field left absent or empty must never download
     // as an invented value or a raw `{{marker}}`.
     requiredFields: "enforce",
-    ...buildTemplateFillAiWiring({
-      organizationId,
-      userId,
-      safeDb,
-      scopedDb,
-      feature: "templates.fill",
-      operationSignal,
-    }),
+    aiFill,
   });
 
   if ("requiredFieldsRejection" in result) {
@@ -281,6 +282,7 @@ export const fillHandler = async ({
       contentType: PDF_MIME_TYPE,
       diagnostics,
       fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
+      ranOn: ranOn(),
     };
   }
 
@@ -289,6 +291,7 @@ export const fillHandler = async ({
     contentType: DOCX_MIME_TYPE,
     diagnostics,
     fileName: sanitizeFilenamePreservingExtension(`filled-${sourceName}`),
+    ranOn: ranOn(),
   };
 };
 

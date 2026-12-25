@@ -82,6 +82,15 @@ export const fillByIdLogic = async function* ({
     loadStoredTemplateSource({ templateId, organizationId, scopedDb }),
   );
 
+  const { aiFill, ranOn } = buildTemplateFillAiWiring({
+    organizationId,
+    userId,
+    safeDb,
+    scopedDb,
+    feature: "templates.fill",
+    operationSignal,
+    documentLanguages: source.documentLanguages,
+  });
   const result = await fillTemplateDocx({
     source,
     values,
@@ -93,15 +102,7 @@ export const fillByIdLogic = async function* ({
     // A required, user-entered field left absent or empty must never download
     // as an invented value or a raw `{{marker}}`.
     requiredFields: "enforce",
-    ...buildTemplateFillAiWiring({
-      organizationId,
-      userId,
-      safeDb,
-      scopedDb,
-      feature: "templates.fill",
-      operationSignal,
-      documentLanguages: source.documentLanguages,
-    }),
+    aiFill,
   });
 
   if ("requiredFieldsRejection" in result) {
@@ -218,6 +219,7 @@ export const fillByIdLogic = async function* ({
       contentType: PDF_MIME_TYPE,
       diagnostics,
       fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
+      ranOn: ranOn(),
     } satisfies RenderedTemplateFill);
   }
 
@@ -226,5 +228,6 @@ export const fillByIdLogic = async function* ({
     contentType: DOCX_MIME_TYPE,
     diagnostics,
     fileName: sanitizeFilenamePreservingExtension(`filled-${baseName}`),
+    ranOn: ranOn(),
   } satisfies RenderedTemplateFill);
 };

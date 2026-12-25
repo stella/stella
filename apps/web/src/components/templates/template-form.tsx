@@ -97,6 +97,7 @@ import {
   aiFieldsFailureCode,
   arrayIndexKey,
   buildInitialValues,
+  fillRanOnLine,
   getDefaultValue,
   groupFieldsByPrefix,
   isFieldVisible,
@@ -107,6 +108,7 @@ import {
 import type { FormValues } from "@/components/templates/template-form.logic";
 import Tooltip from "@/components/tooltip";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import type { RanOnLine } from "@/lib/ai-execution/ran-on-line";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
@@ -1476,6 +1478,19 @@ const templateSubmissionState = ({
   };
 };
 
+/** The line under a filled document its texts came from a computer for. */
+const ranOnText = (
+  t: ReturnType<typeof useTranslations<"ai">>,
+  line: RanOnLine | null,
+): string | undefined => {
+  if (line === null) {
+    return undefined;
+  }
+  return line.key === "ai.ranOnYourComputer"
+    ? t("ranOnYourComputer", line.values)
+    : t("ranPartlyOnYourComputer", line.values);
+};
+
 /** What the notice of undrafted AI fields says about the reason, if known. */
 const aiFieldsReason = (code: string | null): string | undefined =>
   code === null ? undefined : apiCodeMessage(code);
@@ -1498,6 +1513,7 @@ export const TemplateForm = ({
   const idempotentSubmit = useIdempotentSubmit();
   const validationToastId = `template-form-validation-errors:${useId()}`;
   const t = useTranslations();
+  const tAi = useTranslations("ai");
   const queryClient = useQueryClient();
   // Fields whose marker appears nowhere (count 0) are asked only
   // when something still consumes the answer: condition questions
@@ -2032,7 +2048,7 @@ export const TemplateForm = ({
         return;
       }
 
-      const { download, diagnostics } = response.data;
+      const { download, diagnostics, ranOn } = response.data;
       const bytes = await fetchStorageArrayBuffer(download.downloadUrl, {
         signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
         purpose: "download",
@@ -2042,6 +2058,10 @@ export const TemplateForm = ({
         download.fileName,
       );
 
+      const ranOnTitle = ranOnText(tAi, fillRanOnLine(ranOn));
+      if (ranOnTitle !== undefined) {
+        stellaToast.add({ type: "info", title: ranOnTitle });
+      }
       if (diagnostics.aiFieldErrors.length > 0) {
         stellaToast.add({
           type: "warning",
@@ -2085,6 +2105,7 @@ export const TemplateForm = ({
       file,
       templateId,
       t,
+      tAi,
       onDone,
       validateAll,
       confirmEmptyFields,
@@ -2207,12 +2228,14 @@ export const TemplateForm = ({
           stellaToast.add({
             type: "success",
             title: t("success.documentCreated"),
+            description: ranOnText(tAi, notice.ranOn),
           });
           break;
         case "createdIncomplete":
           stellaToast.add({
             type: "warning",
             title: t("templates.documentCreatedIncomplete"),
+            description: ranOnText(tAi, notice.ranOn),
           });
           break;
         case "unmatchedPlaceholders":

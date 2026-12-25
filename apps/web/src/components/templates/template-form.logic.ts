@@ -1,3 +1,4 @@
+import type { AIRanOnAcrossCalls } from "@stll/api-contract/ai-execution";
 import { isTemplateFormInput } from "@stll/api-contract/template-recipe";
 import { evaluateCondition } from "@stll/template-conditions";
 
@@ -5,6 +6,7 @@ import type {
   NamedCondition,
   ResolvedField,
 } from "@/components/templates/template-discover-types";
+import { type RanOnLine, ranOnLine } from "@/lib/ai-execution/ran-on-line";
 import { optionalArray } from "@/lib/arrays";
 
 /** How a warning names an undecided condition: its label, or its path when
@@ -28,6 +30,11 @@ export const aiFieldsFailureCode = (
 ): string | null =>
   failures.find(({ code }) => code !== undefined)?.code ?? null;
 
+/** The line that says a fill's texts came from the member's computer. */
+export const fillRanOnLine = (
+  ranOn: AIRanOnAcrossCalls | null,
+): RanOnLine | null => (ranOn === null ? null : ranOnLine(ranOn));
+
 /** What a fill saved into a matter reports back, as far as the notices read
  *  it. */
 type SavedFill = {
@@ -36,12 +43,13 @@ type SavedFill = {
   aiFieldErrors: readonly AiFieldFailure[];
   undecidedConditions: readonly { label: string; path: string }[];
   structureErrors: readonly unknown[];
+  ranOn: AIRanOnAcrossCalls | null;
 };
 
 /** One notice the save-to-matter flow shows, in display order. */
 export type SavedFillNotice =
-  | { kind: "created" }
-  | { kind: "createdIncomplete" }
+  | { kind: "created"; ranOn: RanOnLine | null }
+  | { kind: "createdIncomplete"; ranOn: RanOnLine | null }
   | { kind: "unmatchedPlaceholders"; list: string }
   | { kind: "aiFieldsNotDrafted"; list: string; code: string | null }
   | { kind: "aiConditionsUndecided"; list: string }
@@ -53,9 +61,11 @@ export type SavedFillNotice =
  * reported as incomplete, followed by every reason it fell short.
  */
 export const savedFillNotices = (created: SavedFill): SavedFillNotice[] => [
-  created.completionStatus === "complete"
-    ? { kind: "created" }
-    : { kind: "createdIncomplete" },
+  {
+    kind:
+      created.completionStatus === "complete" ? "created" : "createdIncomplete",
+    ranOn: fillRanOnLine(created.ranOn),
+  },
   ...(created.unmatchedPlaceholders.length === 0
     ? []
     : [
