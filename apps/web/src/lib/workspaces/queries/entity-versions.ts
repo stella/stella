@@ -192,36 +192,39 @@ export const fieldFileOptions = ({
   fieldId,
   enabled = true,
 }: EntityVersionsKey & { fieldId: string; enabled?: boolean }) =>
-  ({
-    queryKey: [
-      ...entityVersionsKeys.all({ workspaceId, entityId }),
-      "field-file",
-      fieldId,
-    ],
-    enabled,
-    retry: shouldRetryAPIRequest,
-    queryFn: async ({
-      signal,
-    }: {
-      signal: AbortSignal;
-    }): Promise<FieldFileData> => {
-      const response = await api
-        .entities({ workspaceId })
-        .entity({ entityId })
-        .field({ fieldId })
-        .file.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...entityVersionsKeys.all({ workspaceId, entityId }),
+        "field-file",
+        fieldId,
+      ],
+      enabled,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }): Promise<FieldFileData> => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .field({ fieldId })
+          .file.get({ fetch: { signal } });
 
-      const { file } = unwrapApiResponse(response);
-      if (file === null) {
-        return { file: null };
-      }
+        const { file } = unwrapApiResponse(response);
+        if (file === null) {
+          return { file: null };
+        }
 
-      return {
-        file: {
-          propertyId: file.propertyId,
-          fileName: file.fileName,
-          mimeType: file.mimeType,
-        },
-      };
+        return {
+          file: {
+            propertyId: file.propertyId,
+            fileName: file.fileName,
+            mimeType: file.mimeType,
+          },
+        };
+      },
+    }),
+    {
+      // A deleted version takes its file with it.
+      resources: [RESOURCE_TYPE.ENTITY_VERSION, RESOURCE_TYPE.FIELD],
+      scope: { type: "workspace", workspaceId },
     },
-  }) as const;
+  );

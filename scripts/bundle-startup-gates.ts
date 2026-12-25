@@ -428,6 +428,12 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   /** Modules under the segment that hold only what startup reads. */
   readonly leaves?: readonly string[];
 }[] = [
+  // The index brings every contract with it; startup code imports the subpath
+  // that holds what it needs.
+  {
+    target: "packages/api-contract/src/index.ts",
+    segment: "packages/api-contract/src/index.ts",
+  },
   {
     target: "@stll/legal-ast",
     segment: "packages/legal-ast/src/",
@@ -493,8 +499,8 @@ export type StartupDeferredOffender = {
 /**
  * Deferred modules and vendor chunks that must stay out of `__root__` preloads.
  * Keeping these modules and `vendor-base-ui-deferred-*` out of `initialChunks`
- * prevents Better Auth, hotkeys, tooltip/floating-ui, runtime ICU parsing, and
- * lazy Base UI primitives from being pulled back into every cold page load.
+ * prevents Better Auth, hotkeys, tooltip/floating-ui, runtime ICU parsing,
+ * the whole API contract and lazy Base UI primitives from being pulled back into every cold page load.
  */
 export const startupDeferredModules = (
   graph: StartupGraph,
@@ -720,7 +726,7 @@ export const evaluateStartup = (
       title: `Deferred boot target at startup: ${offender.target}`,
       message:
         offender.kind === "deferred-module"
-          ? `${offender.target} puts ${kib(offender.bytes)} minified into the initial chunks. Import it dynamically inside async operations, or move the constant or function startup needs into a leaf module of its owner.`
+          ? `${offender.target} puts ${kib(offender.bytes)} minified into the initial chunks. Import it dynamically inside async operations, import the subpath that holds what startup needs, or move the constant or function startup needs into a leaf module of its owner.`
           : `${offender.target} (${kib(offender.bytes)} minified) entered the initial chunks. Remove the eager startup import pulling a deferred Base UI primitive into __root__ preloads.`,
     });
   }
