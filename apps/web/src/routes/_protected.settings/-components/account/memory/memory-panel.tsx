@@ -173,6 +173,8 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
   );
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 
+  // A read again that fails leaves the matters, and the open form, in place.
+  const isUnread = isError && data === undefined;
   const workspaces = data ? data.pages.flatMap((page) => page.items) : [];
   const selectedWorkspace = workspaces.find(
     (workspace) => workspace.id === workspaceId,
@@ -182,7 +184,7 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
     status: selectedWorkspace?.status,
   });
 
-  if (isError) {
+  if (isUnread) {
     return (
       <RowsSection>
         <ItemRow
