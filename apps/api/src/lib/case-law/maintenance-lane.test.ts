@@ -463,10 +463,12 @@ describe("case-law maintenance lane", () => {
   // grep in disguise: a script that writes only through an imported helper
   // is still a case-law script.
   test("the census follows helper imports, not only the script body", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the census is checked on a script it finds only through a helper import
     const source = readSource("case-law-source-total.ts");
     expect(
       CASE_LAW_TABLE_MARKERS.some((marker) => source.includes(marker)),
     ).toBe(false);
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the census is checked on a script it finds only through a helper import
     expect(isCaseLawScript("case-law-source-total.ts")).toBe(true);
   });
 
