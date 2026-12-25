@@ -22,6 +22,7 @@ import {
 import { styleSetEditorSettingsSchema } from "@/api/lib/style-set-editor-contract";
 import * as cleanup from "@/api/lib/style-set-package-cleanup-queue";
 import { buildStyleSetKey } from "@/api/lib/style-sets";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -79,10 +80,18 @@ testPostgresWriteWorkflow(
             }),
           });
         const storage = startFakeS3();
+        const accepted: Parameters<
+          typeof cleanup.enqueueStyleSetPackageCleanup
+        >[0][] = [];
         const enqueue = spyOn(
           cleanup,
           "enqueueStyleSetPackageCleanup",
-        ).mockResolvedValue(undefined);
+        ).mockImplementation(
+          committedEnqueue("enqueueStyleSetPackageCleanup", async (job) => {
+            accepted.push(job);
+            await Promise.resolve();
+          }),
+        );
         const event = {
           userId: actorUserId,
           action: AUDIT_ACTION.UPDATE,
@@ -196,6 +205,12 @@ testPostgresWriteWorkflow(
               editor: { name, updatedAt: saved, fontSizePt: 17 },
             },
           });
+          // Every handoff the writes attempted came after their commit.
+          deepStrictEqual(
+            enqueue.mock.calls.map(([job]) => job),
+            accepted,
+          );
+          deepStrictEqual(accepted.length > 0, true);
           // A cleanup worker clearing the old package must not invalidate the receipt.
           const [cleaned] = await db
             .update(styleSets)
