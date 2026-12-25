@@ -2,15 +2,17 @@ import { convertMessagesToModelMessages, EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { readFailureBrand } from "@stll/errors";
-import { assertProperty, fc } from "@stll/property-testing";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   compactionBudgetForRun,
@@ -22,7 +24,6 @@ import {
 } from "@/api/lib/chat/compaction-summary";
 import {
   compactionGenerationRequest,
-  estimateTextTokens,
   resolveCompactionTriggerTokens,
   resolvePreserveTokensForTrigger,
 } from "@/api/lib/chat/compaction-tokens";
@@ -1743,7 +1744,7 @@ describe("historyWithoutSummary", () => {
     expect(trimmed.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
   });
 
-  test("keeps all messages on a computer turn whenever text plus file path lines fit", () => {
+  test("chat.history-without-summary.folder-path-fits", () => {
     const turnArb = fc.record({
       files: fc.array(
         fc.stringMatching(/^[a-z0-9_-]{1,24}\.(pdf|docx|png)$/u),

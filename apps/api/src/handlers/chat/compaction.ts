@@ -15,7 +15,11 @@ import {
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { prepareTextForThirdParty } from "@/api/handlers/chat/third-party-boundary";
 import { supersededToolResultParts } from "@/api/handlers/chat/tool-result-retention";
-import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
+import type {
+  ChatAttachmentPart,
+  ChatMessage,
+  ChatPart,
+} from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -1058,7 +1062,7 @@ const FILE_PATH_LINE_MID =
   '" is in your folder at attachments/00000000-0000-0000-0000-000000000000/';
 
 export const estimateAttachmentPathLineTokens = (
-  part: ChatMessage["parts"][number],
+  part: ChatAttachmentPart,
 ): number => {
   const filename = getChatAttachmentFilename(part) ?? "unnamed";
   return estimateTextTokens(
