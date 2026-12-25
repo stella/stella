@@ -182,6 +182,22 @@ first level they take in at a glance, and it is short.
   that changes the decision (an expired certificate, a cost, a wrong
   recipient, where speech is processed) moves up to level one when it
   applies. [review]
+- **A dotted underline means "more here", and nothing else.** Pointing at the
+  words, tapping them or pressing Enter opens a small card: one bold line and
+  at most two short ones (`DottedDetail`). The fact a reader decides by (who
+  wrote it, a cost, a risk) always stands in the words, "written by AI"; only
+  the detail waits in the card. At most one or two in a view, never on a link,
+  a button or a whole sentence. [lint: dotted-detail-owner; test:
+  packages/ui/src/components/dotted-detail.dom.test.tsx]
+- **A complete list is not a useful list to pick from.** Order it by what this
+  person will probably pick: what is chosen first, then a handful of likely
+  ones (countries: the neighbours of the firm's own; languages: the ones in
+  use, then English), and everything else only through search. A Czech firm
+  sees Slovakia, Poland, Germany and Austria, not Afghanistan and Åland
+  Islands. The alphabet is right when people look up a name they know in a
+  list of their own things (members, contacts). [review]
+- **The same place has one name.** The breadcrumb, the menu entry and the page
+  title use the same word. [review]
 
 ## Screens that feel finished
 

@@ -2639,6 +2639,7 @@ const config = {
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/heading-owner.ts",
     "./.oxlint-plugins/no-css-capitals.ts",
+    "./.oxlint-plugins/dotted-detail-owner.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -5067,6 +5068,23 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
       rules: {
         "no-css-capitals/no-css-capitals": "error",
+      },
+    },
+    {
+      // A dotted underline means "more here": DottedDetail draws it, and
+      // TextMark for a mark on a document's text.
+      files: [
+        "apps/**/*.{ts,tsx}",
+        "packages/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/dotted-detail-owner.fixture.tsx",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "packages/ui/src/components/dotted-detail.tsx",
+        "packages/ui/src/review/text-mark.tsx",
+      ],
+      rules: {
+        "dotted-detail-owner/dotted-detail-owner": "error",
       },
     },
     {
