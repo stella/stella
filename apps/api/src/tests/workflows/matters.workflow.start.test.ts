@@ -9,7 +9,10 @@ import startExtraction from "@/api/handlers/workspaces/workflow/start";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { memberAssignmentRequiredError } from "@/api/lib/ai-config-response";
-import { withExtraction } from "@/api/tests/helpers/extraction-run-workflow";
+import {
+  OWN_SERVER_ONLY,
+  withExtraction,
+} from "@/api/tests/helpers/extraction-run-workflow";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   expectNoChange,
@@ -19,31 +22,6 @@ import {
   rlsActors,
 } from "@/api/tests/helpers/rls-actors";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
-
-const chatOnly = {
-  provider: "openai_compatible",
-  modelId: "org-llama-70b",
-} as const;
-
-/** The organization's own server serves chat; no model of it reads PDFs. */
-const OWN_SERVER_ONLY: OrgAIConfig = {
-  providers: [
-    {
-      provider: "openai_compatible",
-      baseURL: "https://models.example.test/v1",
-      models: [
-        {
-          id: chatOnly.modelId,
-          toolCalling: "supported",
-          replyStart: "answer",
-          contextWindowTokens: 32_768,
-        },
-      ],
-    },
-  ],
-  overrideModels: { chat: chatOnly, fast: chatOnly, reasoning: chatOnly },
-  decision: null,
-};
 
 testRlsWriteWorkflow(
   startExtraction,

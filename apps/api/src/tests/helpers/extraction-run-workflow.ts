@@ -12,6 +12,7 @@ import {
   propertyDependencies,
   workspaceMembers,
 } from "@/api/db/schema";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import * as runStateStore from "@/api/lib/workflow/root-run-state-store";
 import {
@@ -60,6 +61,31 @@ const heldRunStates = () => {
     initializeCompletion: nothing,
   });
   return { running, store };
+};
+
+const chatOnly = {
+  provider: "openai_compatible",
+  modelId: "org-llama-70b",
+} as const;
+
+/** The organization's own server serves chat; no model of it reads PDFs. */
+export const OWN_SERVER_ONLY: OrgAIConfig = {
+  providers: [
+    {
+      provider: "openai_compatible",
+      baseURL: "https://models.example.test/v1",
+      models: [
+        {
+          id: chatOnly.modelId,
+          toolCalling: "supported",
+          replyStart: "answer",
+          contextWindowTokens: 32_768,
+        },
+      ],
+    },
+  ],
+  overrideModels: { chat: chatOnly, fast: chatOnly, reasoning: chatOnly },
+  decision: null,
 };
 
 /**
