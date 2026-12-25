@@ -252,6 +252,7 @@
     "showVersionList": "Zobrazit historii verzí",
     "uploadDate": "Datum nahrání",
     "uploadNewVersion": "Nahrát novou verzi",
+    "uploadedAs": "Nahráno jako {name}",
     "uploadedBy": "Nahrál/a",
     "versionHistory": "Historie verzí",
     "viewVersionHistory": "Zobrazit detail a historii",

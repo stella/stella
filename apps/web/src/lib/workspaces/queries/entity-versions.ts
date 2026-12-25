@@ -44,6 +44,8 @@ export type EntityVersion = {
     fieldId: string;
     propertyId: string;
     fileName: string;
+    /** What the file was called on upload, where that differs. */
+    uploadedFileName: string | null;
     mimeType: string;
     sizeBytes: number;
   } | null;

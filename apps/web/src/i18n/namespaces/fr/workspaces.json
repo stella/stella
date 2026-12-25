@@ -252,6 +252,7 @@
     "showVersionList": "Afficher l’historique des versions",
     "uploadDate": "Date d’import",
     "uploadNewVersion": "Téléverser une nouvelle version",
+    "uploadedAs": "Importé sous le nom {name}",
     "uploadedBy": "Importé par",
     "versionHistory": "Historique des versions",
     "viewVersionHistory": "Afficher les détails et l’historique",

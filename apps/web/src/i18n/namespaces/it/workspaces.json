@@ -252,6 +252,7 @@
     "showVersionList": "Mostra cronologia versioni",
     "uploadDate": "Data di caricamento",
     "uploadNewVersion": "Carica nuova versione",
+    "uploadedAs": "Caricato come {name}",
     "uploadedBy": "Caricato da",
     "versionHistory": "Cronologia versioni",
     "viewVersionHistory": "Mostra dettagli e cronologia",
