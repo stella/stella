@@ -62,6 +62,8 @@ type ResolveTemplatePropertiesOptions = {
 type ResolveTemplatePropertiesResult = {
   layout: ViewLayout;
   propertyIds: string[];
+  /** The created columns a run computes. */
+  createdAiPropertyIds: SafeId<"property">[];
 };
 
 export const collectTemplateProperties = ({
@@ -237,13 +239,7 @@ export const resolveTemplateProperties = async ({
   Result<ResolveTemplatePropertiesResult, HandlerError>
 > => {
   if (!templateProperties || templateProperties.length === 0) {
-    const existing = await readExistingProperties(tx, workspaceId);
-    const systemFile = findSystemFileProperty(existing);
-    prependSystemFileToColumnOrder(layout, systemFile);
-    return Result.ok({
-      layout,
-      propertyIds: existing.map((property) => property.id),
-    });
+    return Result.ok(await layoutOverExisting({ tx, workspaceId, layout }));
   }
 
   const roleResolution = getTemplateRoleResolution(templateProperties);
@@ -388,7 +384,9 @@ export const resolveTemplateProperties = async ({
   }
 
   const auditEvents: AuditEvent[] = [];
-  const propertyRows: (typeof properties.$inferInsert)[] = [];
+  const propertyRows: (typeof properties.$inferInsert & {
+    id: SafeId<"property">;
+  })[] = [];
 
   // Ids are minted here rather than read back from `returning`: the source-id
   // mapping and the audit rows then need nothing from the database, so the
@@ -454,7 +452,36 @@ export const resolveTemplateProperties = async ({
   remapLayoutPropertyIds(layout, propertyIdBySourceId);
   prependSystemFileToColumnOrder(layout, systemFileProperty);
 
-  return Result.ok({ layout, propertyIds: nextPropertyIds });
+  return Result.ok({
+    layout,
+    propertyIds: nextPropertyIds,
+    createdAiPropertyIds: aiPropertyIds(propertyRows),
+  });
+};
+
+const aiPropertyIds = (
+  rows: readonly {
+    id: SafeId<"property">;
+    tool: typeof properties.$inferSelect.tool;
+  }[],
+) => rows.flatMap(({ id, tool }) => (tool.type === "ai-model" ? [id] : []));
+
+/** A layout that brings no columns of its own. */
+const layoutOverExisting = async ({
+  tx,
+  workspaceId,
+  layout,
+}: Pick<
+  ResolveTemplatePropertiesOptions,
+  "layout" | "tx" | "workspaceId"
+>): Promise<ResolveTemplatePropertiesResult> => {
+  const existing = await readExistingProperties(tx, workspaceId);
+  prependSystemFileToColumnOrder(layout, findSystemFileProperty(existing));
+  return {
+    layout,
+    propertyIds: existing.map((property) => property.id),
+    createdAiPropertyIds: [],
+  };
 };
 
 const readExistingProperties = (

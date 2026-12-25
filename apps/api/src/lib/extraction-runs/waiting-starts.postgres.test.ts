@@ -13,12 +13,18 @@ import { dbClock } from "@stll/test-kit/db";
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
 import {
+  auditLogs,
   extractionRuns,
+  ORGANIZATION_ACCESS_STATE,
+  organizationAccessStates,
   waitingExtractionStarts,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { markRlsDatabase } from "@/api/db/scoped";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
@@ -30,6 +36,8 @@ import {
 import type { WaitingStart } from "@/api/lib/extraction-runs/waiting-starts";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedExtractionRunId } from "@/api/lib/safe-id-boundaries";
+import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
+import { EXTRACTION_START_REFUSAL } from "@/api/lib/workflow/extraction-start-authority";
 import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
@@ -76,6 +84,10 @@ const withMatter = async (run: (scene: Scene) => Promise<void>) => {
         slug: organizationId,
         createdAt: dbClock.now(),
       });
+      await db.insert(organizationAccessStates).values({
+        organizationId,
+        state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
+      });
       try {
         for (const userId of userIds) {
           await db.insert(user).values({
@@ -111,10 +123,30 @@ const withMatter = async (run: (scene: Scene) => Promise<void>) => {
   );
 };
 
-const asked = ({ organizationId, userIds, workspaceId }: Scene) => ({
+const auditOf = ({
   organizationId,
+  userIds,
   workspaceId,
-  userId: userIds[0],
+}: Pick<Scene, "organizationId" | "userIds" | "workspaceId">) =>
+  createBackgroundAuditRecorder({
+    organizationId,
+    workspaceId,
+    userId: userIds[0],
+    execution: {
+      performer: { type: "user", id: userIds[0] },
+      trigger: {
+        type: "user_dispatch",
+        source: "action",
+        userId: userIds[0],
+      },
+    },
+  });
+
+const asked = (scene: Scene) => ({
+  organizationId: scene.organizationId,
+  workspaceId: scene.workspaceId,
+  userId: scene.userIds[0],
+  recordAuditEvent: auditOf(scene),
   serviceTier: "standard" as const,
   entityIds: [createSafeId<"entity">(), createSafeId<"entity">()],
   propertyIds: [createSafeId<"property">()],
@@ -133,10 +165,57 @@ const makeDue = async ({ client, workspaceId }: Scene) => {
     .where(eq(waitingExtractionStarts.workspaceId, workspaceId));
 };
 
-const runnerOf = (client: Client, { workspaceId }: Scene) => ({
+const settingsWithPdfModel: OrgSettingsForAuth = {
+  orgAIConfig: {
+    providers: [{ provider: "openai", apiKey: "test-openai-org-key" }],
+    overrideModels: { pdf: { provider: "openai", modelId: "gpt-5.4" } },
+    decision: null,
+  },
+  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+  promptCachingEnabled: null,
+  managedAIResidency: null,
+  desktopAIActions: null,
+};
+
+const eventsOf = async ({ client, workspaceId }: Scene) =>
+  await client.db
+    .select({
+      action: auditLogs.action,
+      metadata: auditLogs.metadata,
+      resourceId: auditLogs.resourceId,
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.workspaceId, workspaceId))
+    .orderBy(auditLogs.createdAt);
+
+const runsOf = async ({ client, workspaceId }: Scene) =>
+  await client.db
+    .select({
+      errorCode: extractionRuns.errorCode,
+      status: extractionRuns.status,
+    })
+    .from(extractionRuns)
+    .where(eq(extractionRuns.workspaceId, workspaceId));
+
+/** Takes the scene's only start, as the process that then dies does. */
+const takeOnly = async (scene: Scene) => {
+  const taken = await storeOf(scene.client).waitingStarts.take(scene);
+  return taken.type === "taken" ? taken.start : panic("Nothing was taken");
+};
+
+const runnerOf = (
+  client: Client,
+  {
+    organizationId,
+    workspaceId,
+  }: Pick<Scene, "organizationId" | "workspaceId">,
+) => ({
+  organizationId,
   workspaceId,
-  extractionRuns: storeOf(client),
-  requesterOf: ({ id, organizationId, userId }: WaitingStart) =>
+  waitingStarts: storeOf(client).waitingStarts,
+  aiSettingsOf: async () => await Promise.resolve(settingsWithPdfModel),
+  announce: () => undefined,
+  requesterOf: ({ id, userId }: WaitingStart) =>
     createRootRunActor(
       { organizationId, workspaceId, userId, runId: id },
       brandPersistedExtractionRunId,
@@ -147,14 +226,17 @@ const runnerOf = (client: Client, { workspaceId }: Scene) => ({
 /** Records the run the way `startWorkflow` does, on the given connection. */
 const beginRun =
   (store: ReturnType<typeof storeOf>, started: WaitingStart[]) =>
-  async (start: WaitingStart) => {
-    await store.create({
+  async (start: WaitingStart): Promise<WorkflowStartStatus> => {
+    const phase = await store.create({
       id: start.id,
       organizationId: start.organizationId,
       workspaceId: start.workspaceId,
       requestedBy: start.userId,
       scope: "cells",
     });
+    if (phase !== "planning") {
+      return phase === "begun" ? "started" : "failed";
+    }
     await store.start({
       id: start.id,
       organizationId: start.organizationId,
@@ -162,7 +244,7 @@ const beginRun =
       total: 1,
     });
     started.push(start);
-    return "started" as const;
+    return "started";
   };
 
 describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
@@ -189,7 +271,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
       expect(started.at(0)).toMatchObject({
         userId: request.userId,
         serviceTier: request.serviceTier,
-        entityIds: request.entityIds.toSorted(),
+        entityIds: request.entityIds,
         propertyIds: request.propertyIds,
       });
       expect(await waitingOf(scene)).toEqual([]);
@@ -248,13 +330,11 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
     await withMatter(async (scene) => {
       const store = storeOf(scene.client);
       await store.waitingStarts.keep(asked(scene));
-      const taken = await store.waitingStarts.take(scene.workspaceId);
-      const { start } =
-        taken.type === "taken" ? taken : panic("Nothing was taken");
+      const start = await takeOnly(scene);
       const started: WaitingStart[] = [];
       await beginRun(store, started)(start);
       // It died here: the start is still kept, and leased until later.
-      expect(await store.waitingStarts.take(scene.workspaceId)).toEqual({
+      expect(await store.waitingStarts.take(scene)).toEqual({
         type: "none",
       });
       await makeDue(scene);
@@ -273,9 +353,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
     await withMatter(async (scene) => {
       const store = storeOf(scene.client);
       await store.waitingStarts.keep(asked(scene));
-      const taken = await store.waitingStarts.take(scene.workspaceId);
-      const { start } =
-        taken.type === "taken" ? taken : panic("Nothing was taken");
+      const start = await takeOnly(scene);
       await store.create({
         id: start.id,
         organizationId: start.organizationId,
@@ -291,7 +369,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
         start: beginRun(store, started),
       });
 
-      expect(started).toEqual([start]);
+      expect(started.map(({ id }) => id)).toEqual([start.id]);
       expect(
         await scene.client.db.$count(
           extractionRuns,
@@ -305,9 +383,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
     await withMatter(async (scene) => {
       const store = storeOf(scene.client);
       await store.waitingStarts.keep(asked(scene));
-      const taken = await store.waitingStarts.take(scene.workspaceId);
-      const { start } =
-        taken.type === "taken" ? taken : panic("Nothing was taken");
+      const start = await takeOnly(scene);
       const runKey = {
         id: start.id,
         organizationId: start.organizationId,
@@ -318,14 +394,23 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
         requestedBy: start.userId,
         scope: "cells",
       });
-      await store.fail({ ...runKey, errorCode: "PlanningFailed" });
+      await store.fail({
+        ...runKey,
+        by: "starter",
+        errorCode: "PlanningFailed",
+      });
       await makeDue(scene);
       const started: WaitingStart[] = [];
 
-      await runWaitingStarts({
-        ...runnerOf(scene.client, scene),
-        start: beginRun(store, started),
-      });
+      const run = async () =>
+        await runWaitingStarts({
+          ...runnerOf(scene.client, scene),
+          start: beginRun(store, started),
+        });
+      await run();
+      expect(started, "the ended run is not begun").toEqual([]);
+      await makeDue(scene);
+      await run();
 
       expect(started).toHaveLength(1);
       expect(started[0]?.id).not.toBe(start.id);
@@ -361,6 +446,10 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
 
       expect(started.map(({ userId }) => userId)).toEqual([scene.userIds[1]]);
       expect(await waitingOf(scene)).toEqual([]);
+      expect(await runsOf(scene)).toContainEqual({
+        errorCode: EXTRACTION_START_REFUSAL.matterAccess,
+        status: "failed",
+      });
     });
   });
 
@@ -381,6 +470,9 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
 
       expect(started).toEqual([]);
       expect(await waitingOf(scene)).toEqual([]);
+      expect(await runsOf(scene)).toEqual([
+        { errorCode: EXTRACTION_START_REFUSAL.matterAccess, status: "failed" },
+      ]);
     });
   });
 
@@ -401,6 +493,9 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
 
       expect(started).toEqual([]);
       expect(await waitingOf(scene)).toEqual([]);
+      expect(await runsOf(scene)).toEqual([
+        { errorCode: EXTRACTION_START_REFUSAL.matterAccess, status: "failed" },
+      ]);
     });
   });
 
@@ -417,16 +512,20 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
       };
       await run("refused");
       expect((await waitingOf(scene)).at(0)?.attempts).toBe(0);
-      expect(await store.waitingStarts.listDueWorkspaceIds(100)).toContain(
-        scene.workspaceId,
-      );
+      expect(await store.waitingStarts.listDueMatters(100)).toContainEqual({
+        organizationId: scene.organizationId,
+        workspaceId: scene.workspaceId,
+      });
 
       for (let tries = 0; tries < MAX_WAITING_START_ATTEMPTS; tries += 1) {
         await run("failed");
         expect(await waitingOf(scene)).toHaveLength(1);
         expect(
-          await store.waitingStarts.listDueWorkspaceIds(100),
-        ).not.toContain(scene.workspaceId);
+          await store.waitingStarts.listDueMatters(100),
+        ).not.toContainEqual({
+          organizationId: scene.organizationId,
+          workspaceId: scene.workspaceId,
+        });
       }
       await run("failed");
 
@@ -452,6 +551,141 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
     });
   });
 
+  test("a run that began is never begun again, however far it got", async () => {
+    for (const end of ["running", "completed", "failed"] as const) {
+      await withMatter(async (scene) => {
+        const store = storeOf(scene.client);
+        await store.waitingStarts.keep(asked(scene));
+        const start = await takeOnly(scene);
+        const started: WaitingStart[] = [];
+        await beginRun(store, started)(start);
+        const runKey = {
+          id: start.id,
+          organizationId: start.organizationId,
+          workspaceId: start.workspaceId,
+        };
+        if (end === "completed") {
+          await store.complete(runKey);
+        }
+        if (end === "failed") {
+          await store.fail({ ...runKey, by: "worker" });
+        }
+        await makeDue(scene);
+
+        await runWaitingStarts({
+          ...runnerOf(scene.client, scene),
+          start: beginRun(store, started),
+        });
+
+        expect(started, end).toEqual([start]);
+        expect(await waitingOf(scene), end).toEqual([]);
+        expect((await runsOf(scene)).map(({ status }) => status)).toEqual([
+          end,
+        ]);
+      });
+    }
+  });
+
+  test("a holder whose lease passed on changes nothing", async () => {
+    await withMatter(async (scene) => {
+      const { waitingStarts } = storeOf(scene.client);
+      await waitingStarts.keep(asked(scene));
+      const late = await takeOnly(scene);
+      await makeDue(scene);
+      const holder = await takeOnly(scene);
+      expect(holder.leaseId).not.toBe(late.leaseId);
+      const held = await waitingOf(scene);
+
+      await waitingStarts.postpone(late);
+      await waitingStarts.retryLater(late);
+      expect(await waitingStarts.settle(late, { type: "started" })).toBe(
+        "lost",
+      );
+
+      expect(await waitingOf(scene)).toEqual(held);
+      expect(await waitingStarts.settle(holder, { type: "started" })).toBe(
+        "started",
+      );
+    });
+  });
+
+  test("one matter's end leaves another matter's waiting starts alone", async () => {
+    await withMatter(async (scene) => {
+      await withMatter(async (other) => {
+        const store = storeOf(scene.client);
+        await store.waitingStarts.keep(asked(scene));
+        await store.waitingStarts.keep(asked(other));
+        const untouched = await waitingOf(other);
+        const started: WaitingStart[] = [];
+
+        await runWaitingStarts({
+          ...runnerOf(scene.client, scene),
+          start: beginRun(store, started),
+        });
+
+        expect(started.map(({ workspaceId }) => workspaceId)).toEqual([
+          scene.workspaceId,
+        ]);
+        expect(await waitingOf(other)).toEqual(untouched);
+        // Neither does a start name the wrong organization's matter.
+        expect(
+          await store.waitingStarts.take({
+            organizationId: scene.organizationId,
+            workspaceId: other.workspaceId,
+          }),
+        ).toEqual({ type: "none" });
+      });
+    });
+  });
+
+  test("who asked and what came of it is recorded", async () => {
+    await withMatter(async (scene) => {
+      const store = storeOf(scene.client);
+      const request = asked(scene);
+      await store.waitingStarts.keep(request);
+      await store.waitingStarts.keep(request);
+      let announced = 0;
+      const refuse = {
+        ...runnerOf(scene.client, scene),
+        aiSettingsOf: async () =>
+          await Promise.resolve({
+            ...settingsWithPdfModel,
+            orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+          }),
+        announce: () => {
+          announced += 1;
+        },
+        start: async () =>
+          await Promise.reject(new Error("a refused start must not start")),
+      };
+
+      await runWaitingStarts(refuse);
+
+      const [run] = await scene.client.db
+        .select({ id: extractionRuns.id, errorCode: extractionRuns.errorCode })
+        .from(extractionRuns)
+        .where(eq(extractionRuns.workspaceId, scene.workspaceId));
+      expect(run?.errorCode).toBe(EXTRACTION_START_REFUSAL.aiAccess);
+      expect(announced).toBe(1);
+      expect(await eventsOf(scene)).toEqual([
+        {
+          action: "create",
+          metadata: null,
+          resourceId: run?.id ?? panic("No run"),
+        },
+        {
+          action: "cancel",
+          metadata: {
+            askedAt: expect.any(String),
+            errorCode: EXTRACTION_START_REFUSAL.aiAccess,
+            waitingStart: "failed",
+          },
+          resourceId: run?.id ?? panic("No run"),
+        },
+      ]);
+    });
+  });
+
   test("a deleted matter takes its waiting starts with it", async () => {
     await withMatter(async (scene) => {
       const { waitingStarts } = storeOf(scene.client);
@@ -459,7 +693,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
       await scene.client.db
         .delete(workspaces)
         .where(eq(workspaces.id, scene.workspaceId));
-      expect(await waitingStarts.take(scene.workspaceId)).toEqual({
+      expect(await waitingStarts.take(scene)).toEqual({
         type: "none",
       });
       const late = await Result.tryPromise(
