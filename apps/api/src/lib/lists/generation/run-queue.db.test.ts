@@ -286,8 +286,21 @@ const readRun = async (runId: SafeId<"legalListGenerationRun">) =>
       .where(eq(legalListGenerationRuns.id, runId))
   ).at(0);
 
+/** The organization's counter; other runs in this file are counted in it too. */
+const readRunCounter = async () =>
+  (
+    await db
+      .select({
+        active: modelRunBudgets.activeRuns,
+        starts: modelRunBudgets.startsToday,
+      })
+      .from(modelRunBudgets)
+      .where(eq(modelRunBudgets.organizationId, organizationId))
+  ).at(0) ?? { active: 0, starts: 0 };
+
 test("a queued run stella produces leaves its facts as candidates with located sources, once", async () =>
   await withProductionPrerequisites(async () => {
+    const counted = await readRunCounter();
     const { runId, document } = await seedRun("stella");
     const reads: string[] = [];
     const dispatches: unknown[] = [];
@@ -308,17 +321,10 @@ test("a queued run stella produces leaves its facts as candidates with located s
     expect(await readRun(runId)).toEqual({ status: "review", errorCode: null });
     // The run counted against the shared list AI budget while it ran and
     // released its slot once it went to review.
-    expect(
-      (
-        await db
-          .select({
-            active: modelRunBudgets.activeRuns,
-            starts: modelRunBudgets.startsToday,
-          })
-          .from(modelRunBudgets)
-          .where(eq(modelRunBudgets.organizationId, organizationId))
-      ).at(0),
-    ).toEqual({ active: 0, starts: 1 });
+    expect(await readRunCounter()).toEqual({
+      active: counted.active,
+      starts: counted.starts + 1,
+    });
     const candidates = await db
       .select({
         id: legalListGenerationCandidates.id,
