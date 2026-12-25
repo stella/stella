@@ -36,6 +36,7 @@ const tags = {
   chatHistory: "@core-chat-history",
   skillNotes: "@core-skill-notes",
   skillFiles: "@core-skill-files",
+  skillBlindTest: "@core-skill-blind-test",
 } as const;
 
 /**
@@ -88,6 +89,7 @@ export const chatArea = {
         "/knowledge/tools/skills/$skillId/changes",
       ],
     },
+    [tags.skillBlindTest]: { queues: ["skill-blind-tests"] },
     [tags.clauseToTemplate]: {
       screens: ["/knowledge/clauses", "/knowledge/templates"],
     },
@@ -228,6 +230,17 @@ export const chatArea = {
       "discard-skill-draft",
       "navigation",
       "skill",
+    ],
+    [tags.skillBlindTest]: [
+      "start-skill-blind-test",
+      "skill-blind-test",
+      "navigation",
+      "skill-blind-test",
+      "judge-skill-blind-test",
+      "navigation",
+      "skill-blind-test",
+      "delete-skill-blind-test",
+      "navigation",
     ],
     [tags.templateFill]: [
       "fill-template",
@@ -378,6 +391,21 @@ export const chatArea = {
       pattern: /^DELETE \/v1\/skills\/(?<skillId>[^/]+)\/draft$/u,
       domain: "skills",
     },
+    // A test is private to its author and belongs to no capability domain.
+    "start-skill-blind-test": {
+      pattern: /^POST \/v1\/skill-blind-tests$/u,
+      domain: null,
+      // A refused start answers without an id and binds nothing.
+      creates: { target: "testId", id: responseId("id") },
+    },
+    "judge-skill-blind-test": {
+      pattern: /^POST \/v1\/skill-blind-tests\/(?<testId>[^/]+)\/decisions$/u,
+      domain: null,
+    },
+    "delete-skill-blind-test": {
+      pattern: /^DELETE \/v1\/skill-blind-tests\/(?<testId>[^/]+)$/u,
+      domain: null,
+    },
     "note-skill": {
       pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/comments$/u,
       domain: "skills",
@@ -481,6 +509,9 @@ export const chatArea = {
         const skill = v.safeParse(storedTeamSkill, value);
         return skill.success && skill.output.id === targets.get("skillId");
       },
+    },
+    "skill-blind-test": {
+      pattern: /^GET \/v1\/skill-blind-tests\/(?<testId>[^/]+)$/u,
     },
     "skill-notes": {
       pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)\/comments$/u,

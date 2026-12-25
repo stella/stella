@@ -6,7 +6,6 @@
   "queue:document-naming": "documents",
   "queue:push-notifications": "access",
   "queue:recording-transcriptions": "chat",
-  "queue:skill-blind-tests": "chat",
   "queue:style-set-package-cleanup": "documents",
   "queue:timer-activity-updates": "money",
   "queue:workflow-flex": "matters",
