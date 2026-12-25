@@ -352,7 +352,6 @@
     "apps/api/src/handlers/case-law/withdraw-document.ts": 1,
     "apps/api/src/handlers/chat/chat-turn-persistence.ts": 6,
     "apps/api/src/handlers/contacts/extract-procuracao.ts": 3,
-    "apps/api/src/handlers/document-reviews/create-run.ts": 1,
     "apps/api/src/handlers/document-reviews/decide-finding.ts": 1,
     "apps/api/src/handlers/docx-suggestions/reject-pending.ts": 1,
     "apps/api/src/handlers/docx-suggestions/resolve.ts": 1,
