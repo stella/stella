@@ -355,7 +355,7 @@ export const createEntityVersionFromBuffer = async ({
             entityVersionId,
             versionNumber: result.versionNumber,
             fileId,
-            fileName,
+            fileName: result.fileName,
           };
           // audit: skip — intent bookkeeping is atomic with the audited entity
           // and version mutations performed by writeFileVersion.
@@ -562,7 +562,7 @@ export const createEntityVersionFromBuffer = async ({
     entityId,
     entityVersionId,
     fieldId,
-    fileName,
+    fileName: written.fileName,
     versionNumber: written.versionNumber,
   });
 };

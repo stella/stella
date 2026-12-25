@@ -343,6 +343,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -401,6 +402,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -439,6 +441,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -555,6 +558,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);
@@ -602,6 +606,7 @@ describe("createEntityVersionFromBuffer", () => {
         entityVersionId: input.entityVersionId,
         fieldId: input.fieldId,
         filePropertyId: toSafeId<"property">("property_1"),
+        fileName: input.fileName,
         versionNumber: 2,
       };
       await input.afterWrite?.(result);

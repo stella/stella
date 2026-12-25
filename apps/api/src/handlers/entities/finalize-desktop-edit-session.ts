@@ -61,6 +61,7 @@ import {
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -950,6 +951,12 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
             },
           },
         ]);
+        await keepDocumentName(auditTx, {
+          workspaceId: authorizedSession.value.workspaceId,
+          entityId: editSession.entityId,
+          previousVersionId: editSession.baseVersionId,
+          recordAuditEvent,
+        });
 
         return (
           nextField?.id ??

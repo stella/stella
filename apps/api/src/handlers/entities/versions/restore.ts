@@ -17,6 +17,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -220,6 +221,13 @@ export default createSafeHandler(
             },
           },
         ]);
+
+        await keepDocumentName(tx, {
+          workspaceId,
+          entityId: params.entityId,
+          previousVersionId: previousCurrentVersionId,
+          recordAuditEvent,
+        });
 
         return {
           status: "restored" as const,
