@@ -857,9 +857,7 @@ describe("a column", () => {
         ...matter,
         userId: ids.userA1,
       }),
-      scopedDb: executeRowsScopedDb(
-        asTestRaw<Parameters<typeof executeRowsScopedDb>[0]>(actor.inputDb),
-      ),
+      scopedDb: executeRowsScopedDb(actor.inputDb),
       ...(entityIds && { entityIds }),
       ...(propertyIds && { propertyIds }),
       extractionRunStore: extractionRuns,
