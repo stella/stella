@@ -191,19 +191,15 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIAvailabilityProvider, useAIKeyGate } =
   await import("./require-ai-key");
-const {
-  CHAT_PINNED_TO_CLOUD,
-  ChatSendGateNotice,
-  useChatKeyPrompt,
-  useChatSendGate,
-} = await import("./chat/chat-send-gate");
+const { ChatSendGateNotice, pinnedToCloud, useChatKeyPrompt, useChatSendGate } =
+  await import("./chat/chat-send-gate");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 
 /** The notice above a chat whose turns need a cloud model. */
 const CloudChatNotice = () => (
-  <ChatSendGateNotice sendGate={useChatSendGate(CHAT_PINNED_TO_CLOUD)} />
+  <ChatSendGateNotice sendGate={useChatSendGate(pinnedToCloud())} />
 );
 
 afterEach(() => {
@@ -830,7 +826,7 @@ test.each(unavailableSurfaceCases)(
 
 test("a chat asks for a provider once when it opens, and again only after it could send", async () => {
   const OpenChat = () => {
-    const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
+    const sendGate = useChatSendGate(pinnedToCloud());
     useChatKeyPrompt(sendGate);
     return <ChatSendGateNotice sendGate={sendGate} />;
   };
@@ -1181,7 +1177,7 @@ const canaryThread = {
 
 /** Where the composer's next turn runs. */
 const TURN_TARGETS = {
-  cloud: CHAT_PINNED_TO_CLOUD,
+  cloud: pinnedToCloud(),
   computer: {
     models: { state: { type: "ready" } },
     runTarget: CODEX_TARGET,
@@ -1190,7 +1186,7 @@ const TURN_TARGETS = {
     ) => ((await isAvailable(CODEX_TARGET)) ? CODEX_TARGET : null),
   },
   /** The chat's stored choice is not read yet. */
-  notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: { type: "loading" } } },
+  notRead: { ...pinnedToCloud(), models: { state: { type: "loading" } } },
 } as const;
 
 type CanaryComposerProps = {

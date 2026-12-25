@@ -1,21 +1,21 @@
-import { CHAT_PINNED_TO_CLOUD } from "@/components/chat/chat-send-gate";
-import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+
+import { pinnedToCloud } from "@/components/chat/chat-send-gate";
+import type {
+  ChatSurfaceContext,
+  ChatThreadOptionsContext,
+} from "@/features/chat/chat-query-contract";
 import { CHAT_EDIT_APPLY_MODE } from "@/lib/chat-edit-mode";
 
-/** Where the studio's turns run, for its send gate and for every request: they
- *  drive the template open in the page, also in a chat that runs on the
- *  member's computer elsewhere. */
-export const TEMPLATE_STUDIO_TURNS = CHAT_PINNED_TO_CLOUD;
-
-type TemplateStudioChatContextOptions = Required<
+type TemplateStudioThreadContextOptions = Required<
   Pick<
-    ChatSurfaceContext,
+    ChatThreadOptionsContext,
     "getActiveTemplate" | "getSendMode" | "getUserContext"
   >
 >;
 
 /**
- * What the studio's chat gives its runtime.
+ * What the studio reads its thread with.
  *
  * No `handleActiveDocxEditToolCall`: the transport never invokes it (the
  * approve path client-executes the tool), and `getActiveTemplate` already
@@ -29,16 +29,35 @@ type TemplateStudioChatContextOptions = Required<
  * "auto"`. The surface renders no edit-mode selector, so this is the only
  * place that value is decided.
  */
-export const templateStudioChatContext = ({
+export const templateStudioThreadContext = ({
   getActiveTemplate,
   getSendMode,
   getUserContext,
-}: TemplateStudioChatContextOptions) =>
+}: TemplateStudioThreadContextOptions) =>
   ({
     allowMissingThread: true,
     getUserContext,
     getSendMode,
     getActiveTemplate,
     getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.manual,
-    getRunTarget: () => TEMPLATE_STUDIO_TURNS.runTarget,
+  }) satisfies ChatThreadOptionsContext;
+
+type TemplateStudioChatContextOptions = {
+  threadContext: ReturnType<typeof templateStudioThreadContext>;
+  /** Where the thread runs, as the page last read it. */
+  getThreadRunTarget: () => ChatRunTarget | undefined;
+};
+
+/**
+ * What the studio's chat gives its runtime. Its turns drive the template open
+ * in the page, so they run on stella, also in a chat that runs on the member's
+ * computer elsewhere.
+ */
+export const templateStudioChatContext = ({
+  threadContext,
+  getThreadRunTarget,
+}: TemplateStudioChatContextOptions) =>
+  ({
+    ...threadContext,
+    getRunTarget: () => pinnedToCloud(getThreadRunTarget()).runTarget,
   }) satisfies ChatSurfaceContext;

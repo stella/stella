@@ -103,8 +103,13 @@ const readGlyphGroups = <Group>(
   groupOf: (glyph: HeldGlyph) => Group | null,
 ): Result<GlyphGroups<Group>, PdfEngineError> => {
   using page = document.styledPage(index);
-  const read = lettersOnPage(document, index, page);
-  if (read.status === "tooComplex") {
+  const read = lettersOnPage({
+    pdf: document,
+    index,
+    page,
+    mostWork: Number.POSITIVE_INFINITY,
+  });
+  if (read.status !== "read") {
     return Result.err(
       new PdfEngineError({
         message: "The page holds more letters than one check may read",

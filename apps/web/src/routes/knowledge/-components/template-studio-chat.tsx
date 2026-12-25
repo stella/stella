@@ -81,6 +81,7 @@ import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import {
+  pinnedToCloud,
   useChatKeyPrompt,
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
@@ -131,8 +132,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
 import {
-  TEMPLATE_STUDIO_TURNS,
   templateStudioChatContext,
+  templateStudioThreadContext,
 } from "@/routes/knowledge/-components/template-studio-chat-context";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
 import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
@@ -741,7 +742,7 @@ const TemplateStudioChatInner = ({
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
 
-  const chatThreadContext = templateStudioChatContext({
+  const threadContext = templateStudioThreadContext({
     getActiveTemplate,
     getSendMode,
     getUserContext,
@@ -750,12 +751,13 @@ const TemplateStudioChatInner = ({
     chatThreadOptions({
       activeOrganizationId,
       key: threadRef,
-      context: chatThreadContext,
+      context: threadContext,
     }),
   );
+  const getThreadRunTarget = useLatestCallback(() => data.runTarget);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
-    context: chatThreadContext,
+    context: templateStudioChatContext({ threadContext, getThreadRunTarget }),
     data,
     key: threadRef,
   });
@@ -767,7 +769,7 @@ const TemplateStudioChatInner = ({
     turnRef.current = turn;
   }, [chat]);
   // Its turns drive the template open in this page.
-  const sendGate = useChatSendGate(TEMPLATE_STUDIO_TURNS);
+  const sendGate = useChatSendGate(pinnedToCloud(data.runTarget));
 
   const {
     activitySession,

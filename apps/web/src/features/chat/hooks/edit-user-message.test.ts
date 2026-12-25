@@ -7,7 +7,6 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
@@ -21,7 +20,6 @@ import {
   buildEditedUserMessage,
   createUserMessageEditDraft,
 } from "@/components/chat/user-message-edit.logic";
-import { OWN_THREAD_ACCESS } from "@/features/chat/chat-query-contract";
 import { snapshotChatRequestOptions } from "@/features/chat/chat-queue.logic";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
@@ -359,7 +357,7 @@ describe("a turn that failed before its stream, once the server had stored what 
   const openPage = async (
     messages: PersistedChatMessage[],
     surface: Partial<
-      Pick<Parameters<typeof createChatRuntime>[0], "readAccess">
+      Pick<Parameters<typeof createChatRuntime>[0], "isCoworked">
     > = {},
   ) => {
     installServer();
@@ -471,29 +469,22 @@ describe("a turn that failed before its stream, once the server had stored what 
     approvals: "ask",
     reasoningEffort: null,
   };
-  const CO_WORKER_ACCESS: ChatThreadAccess = {
-    type: "participant",
-    role: "cowork",
-    owner: { type: "former_member", id: "owner" },
-    via: "member",
-  };
-
   test.each([
     {
-      access: OWN_THREAD_ACCESS,
+      coworked: false,
       kind: "computer_cannot_take",
-      reader: "the member's own computer",
+      chat: "the member's own chat",
     },
     {
-      access: CO_WORKER_ACCESS,
+      coworked: true,
       kind: "shared_chat_on_computer",
-      reader: "a co-worker",
+      chat: "a co-worked chat",
     },
   ] as const)(
-    "an answer given again bound for a computer is held before the page rewinds: $reader",
-    async ({ access, kind }) => {
+    "an answer given again bound for a computer is held before the page rewinds: $chat",
+    async ({ coworked, kind }) => {
       const page = await openPage([userMessage(FIRST), answeredQuestion()], {
-        readAccess: () => access,
+        isCoworked: () => coworked,
       });
       const { messages } = page.runtime.getSnapshot();
       const { posts, reloads } = page.seen;

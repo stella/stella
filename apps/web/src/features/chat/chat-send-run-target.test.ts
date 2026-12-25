@@ -3,21 +3,95 @@ import fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,
   type ChatRunTarget,
   isApprovalModeWithin,
+  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
+import { pinnedToCloud } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { buildSendRequestBody } from "@/features/chat/chat-runtime";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
-import { templateStudioChatContext } from "@/routes/knowledge/-components/template-studio-chat-context";
+import {
+  templateStudioChatContext,
+  templateStudioThreadContext,
+} from "@/routes/knowledge/-components/template-studio-chat-context";
+
+/** What the studio's page gives its runtime for a chat stored at `thread`. */
+const studioAt = (thread: ChatRunTarget | undefined) =>
+  templateStudioChatContext({
+    threadContext: templateStudioThreadContext({
+      getActiveTemplate: () => undefined,
+      getSendMode: () => CHAT_SEND_MODE.anonymized,
+      getUserContext: () => ({
+        locale: "en",
+        timezone: "UTC",
+        userName: "",
+        wordEditAuthorName: "",
+        wordEditShortcut: "",
+      }),
+    }),
+    getThreadRunTarget: () => thread,
+  });
+
+const level = fc.constantFrom(...DESKTOP_RUNNER_APPROVAL_MODES);
+const place: fc.Arbitrary<ChatRunTarget> = fc.oneof(
+  level.map(chatCloudRunTarget),
+  fc.record({
+    kind: fc.constant("local" as const),
+    harness: fc.constantFrom("codex" as const, "claude-code" as const),
+    model: fc.constant("model"),
+    approvals: level,
+    reasoningEffort: fc.constant(null),
+  }),
+);
+
+test("a message from a surface without a Run on choice runs on stella and leaves the chat's place and level", () => {
+  const threadId = toChatThreadId("thread-A");
+  const sent = (context: ChatSurfaceContext) =>
+    buildSendRequestBody({
+      context,
+      key: { scope: "global", threadId },
+      messages: [
+        {
+          id: "message-A",
+          role: "user",
+          parts: [{ type: "text", content: "Hello" }],
+        },
+      ],
+      run: { runId: "run-A", threadId },
+    }).runTarget;
+  assertProperty(
+    "a message from a surface without a Run on choice runs on stella and leaves the chat's place and level",
+    fc.property(fc.option(place, { nil: undefined }), (stored) => {
+      const thread = stored ?? CHAT_CLOUD_RUN_TARGET;
+      const requested = sent(studioAt(stored));
+      expect(requested?.kind).toBe("cloud");
+      if (thread.kind === "cloud") {
+        expect(requested).toEqual(thread);
+      }
+      expect(
+        threadRunTargetToStore({ requested, resumed: false, thread }),
+      ).toBeNull();
+    }),
+  );
+  // A chat started from search stores no level yet.
+  expect(
+    threadRunTargetToStore({
+      requested: sent(pinnedToCloud()),
+      resumed: false,
+      thread: CHAT_CLOUD_RUN_TARGET,
+    }),
+  ).toBeNull();
+});
 
 test("every turn names a place: a new one the place shown, one that starts from an answer no higher level", () => {
   const threadId = toChatThreadId("thread-A");
@@ -75,34 +149,11 @@ test("every turn names a place: a new one the place shown, one that starts from 
       run,
     },
   } as const;
-  const level = fc.constantFrom(...DESKTOP_RUNNER_APPROVAL_MODES);
-  const place: fc.Arbitrary<ChatRunTarget> = fc.oneof(
-    level.map(chatCloudRunTarget),
-    fc.record({
-      kind: fc.constant("local" as const),
-      harness: fc.constantFrom("codex" as const, "claude-code" as const),
-      model: fc.constant("model"),
-      approvals: level,
-      reasoningEffort: fc.constant(null),
-    }),
-  );
   // A composer with a Run on choice, a surface without one, and the studio.
   const surface: fc.Arbitrary<ChatSurfaceContext> = fc.oneof(
     place.map((picked) => ({ getRunTarget: () => picked })),
     fc.constant(CLOUD_CHAT_SURFACE),
-    fc.constant(
-      templateStudioChatContext({
-        getActiveTemplate: () => undefined,
-        getSendMode: () => CHAT_SEND_MODE.anonymized,
-        getUserContext: () => ({
-          locale: "en",
-          timezone: "UTC",
-          userName: "",
-          wordEditAuthorName: "",
-          wordEditShortcut: "",
-        }),
-      }),
-    ),
+    place.map((thread) => studioAt(thread)),
   );
   assertProperty(
     "every turn names a place: a new one the place shown, one that starts from an answer no higher level",

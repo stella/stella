@@ -648,8 +648,7 @@ describe("the runtime a surface shows now", () => {
 
   test.each([
     ["cloud to local", cloudComposer, localComposer],
-    ["implicit to local", context, localComposer],
-    ["local to implicit", localComposer, context],
+    ["local to cloud", localComposer, cloudComposer],
   ] as const)(
     "a reused runtime follows the submitting composer after moving from %s",
     async (_name, from, to) => {
@@ -686,21 +685,19 @@ describe("the runtime a surface shows now", () => {
       try {
         const busy = acquireFor(queryClient, data, to);
         expect(busy).toBe(original);
-        if ("getRunTarget" in to) {
-          const target = to.getRunTarget();
-          expect(
-            queuedChatSendOf(
-              busy,
-              {
-                content: "When this turn ends, explain the operative part.",
-                id: toSafeId<"chatMessage">(
-                  "22222222-2222-4222-8222-2222222222d4",
-                ),
-              },
-              { body: { runTarget: target } },
-            ),
-          ).toMatchObject({ runTarget: target });
-        }
+        const target = to.getRunTarget();
+        expect(
+          queuedChatSendOf(
+            busy,
+            {
+              content: "When this turn ends, explain the operative part.",
+              id: toSafeId<"chatMessage">(
+                "22222222-2222-4222-8222-2222222222d4",
+              ),
+            },
+            { body: { runTarget: target } },
+          ),
+        ).toMatchObject({ runTarget: target });
       } finally {
         const events = [
           { type: "RUN_STARTED", threadId, runId: RUN_ID },
@@ -737,13 +734,9 @@ describe("the runtime a surface shows now", () => {
         [posted.at(0), from],
         [posted.at(1), to],
       ] as const) {
-        if ("getRunTarget" in surface) {
-          expect(body).toMatchObject({
-            forwardedProps: { runTarget: surface.getRunTarget() },
-          });
-        } else {
-          expect(body).not.toHaveProperty("forwardedProps.runTarget");
-        }
+        expect(body).toMatchObject({
+          forwardedProps: { runTarget: surface.getRunTarget() },
+        });
       }
       queryClient.clear();
     },

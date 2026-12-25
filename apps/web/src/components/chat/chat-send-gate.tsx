@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_KIND,
+  cloudRunTargetWithinThread,
 } from "@stll/api-contract/chat-run-target";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { AI_PROVIDER_CONFIGURATION } from "@stll/api-contract/organization-ai-availability";
@@ -30,13 +31,23 @@ type ChatTurnTarget = Pick<
   models: Pick<ChatComposerModels["models"], "state"> | null;
 };
 
-/** For a chat whose turns need tools only stella's own models drive. */
-export const CHAT_PINNED_TO_CLOUD = {
-  models: null,
-  runTarget: CHAT_CLOUD_RUN_TARGET,
-  awaitRunTarget: async (isAvailable) =>
-    (await isAvailable(CHAT_CLOUD_RUN_TARGET)) ? CHAT_CLOUD_RUN_TARGET : null,
-} as const satisfies ChatTurnTarget;
+/**
+ * For a surface with no Run on choice, whose turns only stella's own models
+ * drive: stella, within the level of the chat at `thread` (a chat that stores
+ * none runs at the default one), so a turn sent from it leaves that level as
+ * it is.
+ */
+export const pinnedToCloud = (
+  thread: ChatRunTarget = CHAT_CLOUD_RUN_TARGET,
+) => {
+  const runTarget = cloudRunTargetWithinThread(thread);
+  return {
+    models: null,
+    runTarget,
+    awaitRunTarget: async (isAvailable) =>
+      (await isAvailable(runTarget)) ? runTarget : null,
+  } satisfies ChatTurnTarget;
+};
 
 /** Where a turn runs, or why it is held back; the member was told why. */
 export type ChatSendPlace =

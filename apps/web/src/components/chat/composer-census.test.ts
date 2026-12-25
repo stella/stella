@@ -93,15 +93,18 @@ const sendEntryPoints = {
 const runOnPatterns = {
   cloudOnly: /\brunOn: "cloud_only"|\bconst runOn\s*=[^;]+:\s*"cloud_only";/gu,
   noModels: /\bmodels=\{null\}/gu,
-  // A `/new` handoff that starts its thread on stella.
-  newThreadOnStella: /\brunTarget: undefined\b/gu,
+  // A `/new` handoff that starts its thread where the server starts new chats.
+  newThreadByServer: /\brunTarget: undefined\b/gu,
+  // A surface that names stella for its turns: `pinnedToCloud` is the one way
+  // to say so. (Test pages name a place through fixtures of their own.)
+  pinnedToCloud: /\bpinnedToCloud\(/gu,
 };
 const runOnDeclines = {
   // File editing needs the page's review queue. Decision and statute readers
   // use the same overlay but can also choose a computer.
   "components/ai-suggestions/file-chat-overlay.tsx": { cloudOnly: 1 },
   // Ask AI from search has no composer to choose in.
-  "components/search-dialog.tsx": { newThreadOnStella: 1 },
+  "components/search-dialog.tsx": { newThreadByServer: 1 },
   // The placeholder shown until the live panel has read its thread.
   "components/inspector/chat-tab-panel.tsx": { noModels: 1 },
   "routes/dev/-components/chat-composer-reference-playground.tsx": {
@@ -109,7 +112,13 @@ const runOnDeclines = {
   },
   "routes/dev/-components/chat-long-paste-playground.tsx": { noModels: 1 },
   // The Studio places fields through its own editor bridge.
-  "routes/knowledge/-components/template-studio-chat.tsx": { noModels: 2 },
+  "routes/knowledge/-components/template-studio-chat.tsx": {
+    noModels: 2,
+    pinnedToCloud: 1,
+  },
+  "routes/knowledge/-components/template-studio-chat-context.ts": {
+    pinnedToCloud: 1,
+  },
 } satisfies Record<string, Partial<Record<keyof typeof runOnPatterns, number>>>;
 
 const followupSurfaces = `components/ai-suggestions/file-chat-overlay.tsx
