@@ -7,6 +7,7 @@ import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type {
   ClientInvoicePrefill,
   InvoicePrefill,
@@ -17,7 +18,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/contacts/client" });
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -207,6 +208,8 @@ let servedAfterSave: ClientInvoicePrefill | null = null;
 let prefillReads = 0;
 /** Whether the next prefill reads fail. */
 let prefillFails = false;
+/** Holds the reply to a save until the test lets it go. */
+let holdSave: Promise<null> | undefined;
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
 globalThis.fetch = Object.assign(
@@ -239,6 +242,7 @@ globalThis.fetch = Object.assign(
         await request.json(),
       );
       requests.push(body);
+      await holdSave;
       served = servedAfterSave ?? served;
       return Response.json({
         id: INVOICE_ID,
@@ -283,6 +287,8 @@ afterEach(async () => {
   servedAfterSave = null;
   prefillReads = 0;
   prefillFails = false;
+  holdSave = undefined;
+  onlineManager.setOnline(true);
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -290,8 +296,8 @@ afterAll(async () => {
 });
 
 const MEMBER = {
-  id: "billing-member",
-  activeOrganizationId: "organization-1",
+  id: MEMBER_SESSION.user.id,
+  activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
   email: "member@example.test",
   image: null,
   name: "Member",
@@ -351,10 +357,7 @@ const newClient = () => {
 };
 
 const mount = async (client = newClient()) => {
-  client.setQueryData(sessionOptions.queryKey, {
-    user: { id: MEMBER.id },
-    session: { activeOrganizationId: MEMBER.activeOrganizationId },
-  });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   client.setQueryData(
     organizationSettingsKeys.byCaller({
       organizationId: MEMBER.activeOrganizationId,
@@ -736,14 +739,33 @@ test("the currency and the details typed stay when other work grows larger", asy
   expect(requests.at(0)).toMatchObject({
     currency: "EUR",
     invoiceDate: "2025-02-12",
+    // Two hours at 100.00 plus 23 % VAT.
+    expectedTotalAmount: 24_600,
+    matters: [
+      {
+        workspaceId: FIRST_MATTER_ID,
+        timeEntryIds: [FIRST_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
   });
 });
+
+/** Closes the sheet; what it had read is dropped with it. */
+const closeSheet = async (client: InstanceType<typeof QueryClient>) => {
+  await act(async () => cleanup());
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().findAll({ queryKey: ["client-invoices"] }),
+    ).toHaveLength(0),
+  );
+};
 
 test("reopening bills the work recorded while the sheet was closed", async () => {
   const client = newClient();
   await mount(client);
   await screen.findByRole("heading", { name: FIRST_NAME });
-  await act(async () => cleanup());
+  await closeSheet(client);
   const [first, ...others] = data.matters;
   const entry = first?.prefill.timeEntries.at(0) ?? panic("Missing entry");
   served = {
@@ -762,4 +784,70 @@ test("reopening bills the work recorded while the sheet was closed", async () =>
   await mount(client);
   await waitFor(() => expect(includeBoxes()).toHaveLength(3));
   expect(includeBoxes()).toEqual(["true", "true", "true"]);
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  // Three hours at 100.00 plus the combined supply date's 23 % VAT.
+  expect(requests.at(0)).toMatchObject({
+    expectedTotalAmount: 36_900,
+    matters: [
+      {
+        workspaceId: FIRST_MATTER_ID,
+        timeEntryIds: [FIRST_ENTRY_ID, ADDED_ENTRY_ID],
+        expenseIds: [],
+      },
+      {
+        workspaceId: LATER_MATTER_ID,
+        timeEntryIds: [LATER_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
+  });
+});
+
+test("reopening offline says so and shows nothing read before", async () => {
+  served = mixedCurrencyData;
+  const client = newClient();
+  await mount(client);
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await closeSheet(client);
+  onlineManager.setOnline(false);
+  await mount(client);
+  await screen.findByText(messages.common.networkError);
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.currency }),
+  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: FIRST_NAME })).toBeNull();
+  await act(async () => onlineManager.setOnline(true));
+  await screen.findByRole("heading", { name: FIRST_NAME });
+});
+
+test("an invoice being saved stays on screen when its work is refreshed away", async () => {
+  const reply = Promise.withResolvers<null>();
+  holdSave = reply.promise;
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  servedAfterSave = allBilledData;
+  await saveElsewhere(SAVE_TIME);
+  await waitFor(() => expect(prefillReads).toBe(2));
+  await waitFor(() => expect(clients.at(0)?.isFetching()).toBe(0));
+  expect(
+    screen.queryByText(messages.billing.invoiceComposer.nothingToBill),
+  ).toBeNull();
+  expect(
+    screen.getByText(
+      (text) =>
+        text.startsWith("Excl. VAT") &&
+        text.endsWith(`Total ${formatCurrencyAmount(24_600, "EUR")}`),
+    ),
+  ).toBeDefined();
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
 });

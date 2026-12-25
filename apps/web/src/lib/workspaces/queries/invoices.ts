@@ -177,6 +177,8 @@ export const invoiceSendsInfiniteOptions = ({
     },
   );
 
+const OPENING_READ_FRESH_MS = 30_000;
+
 type InvoicePrefillOptions = {
   workspaceId: string;
 };
@@ -184,7 +186,8 @@ type InvoicePrefillOptions = {
 /**
  * What a new invoice in the matter starts from: unbilled entries and
  * expenses, the seller, buyer, VAT and payment term with their sources.
- * Always refetched on open, since billing elsewhere changes what is unbilled.
+ * Billing elsewhere changes what is unbilled, so an answer serves the opening
+ * it was read for (its preload, loader and page) and hardly longer.
  */
 export const invoicePrefillOptions = (
   grant: InvoicePrefillGrant,
@@ -193,7 +196,7 @@ export const invoicePrefillOptions = (
   resourceQueryOptions(
     queryOptions({
       queryKey: [...invoicesKeys.all(workspaceId), "prefill"],
-      staleTime: 0,
+      staleTime: OPENING_READ_FRESH_MS,
       queryFn: async ({ signal }) => {
         const response = await api
           .invoices({ workspaceId })
@@ -222,7 +225,7 @@ export type InvoicePrefill = Awaited<
 
 export type { InvoiceStatus };
 
-export const clientInvoicesKeys = {
+const clientInvoicesKeys = {
   prefill: (
     clientId: string,
     period: { periodStart: string | null; periodEnd: string | null },
@@ -244,6 +247,9 @@ export const clientInvoicePrefillOptions = (
     queryOptions({
       queryKey: clientInvoicesKeys.prefill(clientId, period),
       staleTime: 0,
+      // An answer kept after the sheet closed would show on reopening, before
+      // the current one lands.
+      gcTime: 0,
       refetchOnWindowFocus: false,
       queryFn: async ({ signal }) =>
         unwrapApiResponse(

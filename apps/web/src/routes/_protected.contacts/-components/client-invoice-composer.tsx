@@ -27,16 +27,16 @@ import { Skeleton } from "@stll/ui/skeleton";
 import {
   InvoiceComposer,
   IssuedState,
+  PrefillReadProblem,
+  useWorkBeingSaved,
 } from "@/components/billing/invoice-composer";
 import type { SavedInvoice } from "@/components/billing/invoice-composer";
 import {
   billableCurrencies,
   heldCurrency,
 } from "@/components/billing/invoice-composer.logic";
-import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { detached } from "@/lib/detached";
 import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { clientInvoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 
@@ -134,13 +134,13 @@ const ClientInvoiceSelection = ({
     }),
   );
   const period = `${periodStart ?? ""}:${periodEnd ?? ""}`;
-  const matters = query.data?.matters.filter(
+  const { work, onSavingChange } = useWorkBeingSaved(query.data);
+  const matters = work?.matters.filter(
     (matter) => matter.prefill.billingMode !== "flat_fee",
   );
   const hasFlatFeeMatters =
-    query.data?.matters.some(
-      (matter) => matter.prefill.billingMode === "flat_fee",
-    ) ?? false;
+    work?.matters.some((matter) => matter.prefill.billingMode === "flat_fee") ??
+    false;
   const currencies =
     matters === undefined
       ? []
@@ -155,14 +155,10 @@ const ClientInvoiceSelection = ({
   const first = currencyMatters?.at(0);
   const validPeriod =
     periodStart === null || periodEnd === null || periodStart <= periodEnd;
-  const readError = query.isError ? (
-    <ContactReadError
-      error={query.error}
-      onRetry={() =>
-        detached(query.refetch(), "client-invoice-composer.refetch")
-      }
-    />
-  ) : null;
+  const readProblem =
+    query.isError || (query.isPending && query.fetchStatus === "paused") ? (
+      <PrefillReadProblem query={query} />
+    ) : null;
   let content: ReactNode;
   if (!validPeriod) {
     content = (
@@ -170,17 +166,15 @@ const ClientInvoiceSelection = ({
         {t("billing.clientComposer.invalidPeriod")}
       </p>
     );
-  } else if (!query.isFetchedAfterMount) {
-    // A cached answer is not the work to open on: the read under way may add
-    // to it, and that would count as work that arrived later.
+  } else if (query.isPending && readProblem === null) {
     content = (
       <div className="flex flex-col gap-4 p-6">
         <Skeleton className="h-10 w-64" />
         <Skeleton className="h-64 w-full" />
       </div>
     );
-  } else if (query.data === undefined) {
-    content = readError;
+  } else if (work === undefined) {
+    content = readProblem;
   } else if (
     first === undefined ||
     currency === undefined ||
@@ -198,6 +192,7 @@ const ClientInvoiceSelection = ({
         onOpen={() => open(currency)}
         key={`${clientId}:${period}:${currency}`}
         onSaved={setSaved}
+        onSavingChange={onSavingChange}
         // Approvals are per matter; the client view has no single matter to
         // send an approver to, so it shows no pending-approval hint.
         pendingApprovalCount={0}
@@ -292,7 +287,7 @@ const ClientInvoiceSelection = ({
         </p>
       )}
       {/* A refresh that failed leaves the invoice being prepared in place. */}
-      {query.data !== undefined && readError}
+      {work !== undefined && readProblem}
       {content}
     </div>
   );

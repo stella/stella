@@ -1,0 +1,315 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import { cents } from "@stll/money";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
+import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+
+const { act } = await import("react");
+const { cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { onlineManager, QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} = await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { rootKeys } = await import("@/lib/auth-query-options");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { INVOICE_PREFILL_PERMISSION } =
+  await import("@/lib/organization/permissions/permission-grant");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
+const { toSafeId } = await import("@/lib/safe-id");
+const { invoicePrefillOptions } =
+  await import("@/lib/workspaces/queries/invoices");
+const { RouteErrorLifecycleProvider } =
+  await import("@/lib/analytics/route-error-lifecycle-context");
+const { DefaultErrorComponent } = await import("@/components/route-components");
+const { NewInvoicePage } = await import("./-new.page");
+const { NewInvoicePending } = await import("./-new.pending");
+const { Route } = await import("./new");
+
+const WORKSPACE_ID = toSafeId<"workspace">(
+  "00000000-0000-4000-8000-000000000041",
+);
+const MEMBER = {
+  id: "billing-member",
+  activeOrganizationId: "organization-1",
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+const PREFILL = invoicePrefillOptions(ownerGrant(INVOICE_PREFILL_PERMISSION), {
+  workspaceId: WORKSPACE_ID,
+});
+
+/** A matter with this many unbilled hours, one entry each. */
+const prefillOf = (entryCount: number) =>
+  ({
+    currency: "EUR",
+    language: "en",
+    invoiceDate: "2026-10-30",
+    taxableSupplyDate: "2026-10-28",
+    dueDays: 14,
+    dueDaysSource: "default",
+    seller: null,
+    sellerSource: "default",
+    issueBlockers: [],
+    clientId: null,
+    buyer: {
+      buyerName: "Northwind Shipping",
+      buyerRegistrationId: null,
+      buyerTaxId: null,
+      buyerVatId: null,
+      buyerAddressLine1: null,
+      buyerAddressLine2: null,
+      buyerCity: null,
+      buyerPostalCode: null,
+      buyerCountry: "DE",
+    },
+    buyerSource: "client",
+    vat: {
+      vatTreatment: "not_vat_payer",
+      vatRateBps: 0,
+      reason: "seller_not_vat_payer",
+    },
+    vatRatePeriods: [],
+    billingMode: "hourly",
+    flatFeeAmount: null,
+    timeEntries: Array.from({ length: entryCount }, (_, index) => ({
+      id: toSafeId<"timeEntry">(`00000000-0000-4000-8000-00000000005${index}`),
+      userId: null,
+      dateWorked: "2026-10-28",
+      durationMinutes: 60,
+      billedMinutes: 60,
+      rateAtEntry: cents(20_000),
+      currency: "EUR",
+      narrative: "Review of the charter party",
+      invoiceNarrative: null,
+      noCharge: false,
+      taskCode: null,
+      activityCode: null,
+      timekeeperName: null,
+    })),
+    expenses: [],
+  }) satisfies InvoicePrefill;
+
+let served = 1;
+let reads = 0;
+let readFails = false;
+const originalFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const { pathname } = new URL(request.url);
+    if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/prefill`)) {
+      reads += 1;
+      return readFails
+        ? Response.json({ message: "Unavailable" }, { status: 500 })
+        : Response.json(prefillOf(served));
+    }
+    if (
+      pathname.includes("/time-entries/") ||
+      pathname.includes("/expenses/")
+    ) {
+      return Response.json({ items: [], nextCursor: null });
+    }
+    return panic("Unexpected new invoice request", {
+      method: request.method,
+      pathname,
+    });
+  },
+  { preconnect: () => undefined },
+);
+
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(async () => {
+  await act(async () => cleanup());
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+  served = 1;
+  reads = 0;
+  readFails = false;
+  onlineManager.setOnline(true);
+});
+afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  await unregisterDomEnvironment();
+});
+
+const routeErrors = {
+  caught: () => undefined,
+  routeResolved: () => undefined,
+  retryStarted: async () => undefined,
+  shown: () => undefined,
+  updateInspectorState: () => undefined,
+} satisfies RouteErrorLifecycleController;
+
+const HOME = "matter home";
+
+const openMatter = async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  client.setQueryData(rootKeys.role, "owner");
+  const root = createRootRoute({ component: Outlet });
+  const protectedRoute = createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+    beforeLoad: () => ({ queryClient: client, user: { id: MEMBER.id } }),
+  });
+  const home = createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/",
+    component: () => <p>{HOME}</p>,
+  });
+  const newInvoice = createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/workspaces/$workspaceId/invoices/new",
+    loader: async ({ context, params }) => {
+      const { loader } = Route.options;
+      if (typeof loader !== "function") {
+        return panic("The new invoice route declares a loader");
+      }
+      await Reflect.apply(loader, undefined, [{ context, params }]);
+      return undefined;
+    },
+    component: NewInvoicePage,
+    pendingComponent: NewInvoicePending,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      protectedRoute.addChildren([home, newInvoice]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    defaultErrorComponent: DefaultErrorComponent,
+    isServer: false,
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider user={MEMBER}>
+            <RouteErrorLifecycleProvider controller={routeErrors}>
+              <RouterProvider router={router} />
+            </RouteErrorLifecycleProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  const go = async (path: string) => {
+    await act(async () => {
+      await router.navigate({ href: path });
+    });
+  };
+  return {
+    client,
+    router,
+    openInvoice: async () =>
+      await go(`/workspaces/${WORKSPACE_ID}/invoices/new`),
+    leave: async () => {
+      await go("/");
+      await screen.findByText(HOME);
+    },
+  };
+};
+
+/** Ages the answer the page read before, as a later visit finds it. */
+const ageBy = (client: InstanceType<typeof QueryClient>, ms: number) => {
+  const read =
+    client.getQueryState(PREFILL.queryKey) ?? panic("Nothing was read before");
+  client.setQueryData(PREFILL.queryKey, prefillOf(1), {
+    updatedAt: read.dataUpdatedAt - ms,
+  });
+};
+
+const includeBoxes = () =>
+  screen
+    .queryAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .map((box) => box.getAttribute("aria-checked"));
+
+test("opening reads the unbilled work once, also some seconds after a preload", async () => {
+  const { client, router, openInvoice } = await openMatter();
+  await act(async () => {
+    await router.preloadRoute({
+      to: "/workspaces/$workspaceId/invoices/new",
+      params: { workspaceId: WORKSPACE_ID },
+    });
+  });
+  expect(reads).toBe(1);
+  ageBy(client, 5000);
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(reads).toBe(1);
+});
+
+test("a later visit opens on one new read with all its work ticked", async () => {
+  const { client, openInvoice, leave } = await openMatter();
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+  await leave();
+  ageBy(client, 60_000);
+  served = 2;
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(reads).toBe(2);
+});
+
+test("a later visit whose read fails says so and opens after a retry", async () => {
+  const { client, openInvoice, leave } = await openMatter();
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+  await leave();
+  ageBy(client, 60_000);
+  readFails = true;
+  await openInvoice();
+  const retry = await screen.findByRole("button", {
+    name: messages.common.tryAgain,
+  });
+  expect(includeBoxes()).toEqual([]);
+  readFails = false;
+  served = 2;
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+});
+
+test("a later visit offline says so and opens once back online", async () => {
+  const { client, openInvoice, leave } = await openMatter();
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+  await leave();
+  ageBy(client, 60_000);
+  onlineManager.setOnline(false);
+  await openInvoice();
+  await screen.findByText(messages.common.networkError);
+  expect(includeBoxes()).toEqual([]);
+  await act(async () => onlineManager.setOnline(true));
+  await waitFor(() => expect(includeBoxes()).toEqual(["true"]));
+});

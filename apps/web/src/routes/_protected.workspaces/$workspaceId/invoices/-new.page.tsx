@@ -7,7 +7,11 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
-import { InvoiceComposer } from "@/components/billing/invoice-composer";
+import {
+  InvoiceComposer,
+  PrefillReadProblem,
+  useWorkBeingSaved,
+} from "@/components/billing/invoice-composer";
 import { InvoiceComposerSkeleton } from "@/components/billing/invoice-composer.pending";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
@@ -52,10 +56,17 @@ const NewInvoice = ({
 }) => {
   const t = useTranslations();
   const query = useSuspenseQuery(invoicePrefillOptions(grant, { workspaceId }));
-  // A cached answer is not the work to open on: the read under way may add to
-  // it, and that would count as work that arrived later.
-  const [openedOnCache] = useState(query.isFetching);
-  const opening = openedOnCache && !query.isFetchedAfterMount;
+  // An answer from an earlier visit is not the work to open on: the read under
+  // way may add to it, and that would count as work that arrived later.
+  const [earlierReadAt] = useState(() =>
+    query.isStale ? query.dataUpdatedAt : null,
+  );
+  const opening = query.dataUpdatedAt === earlierReadAt;
+  const { work, onSavingChange } = useWorkBeingSaved(query.data);
+  const readProblem =
+    query.isError || (opening && query.fetchStatus === "paused") ? (
+      <PrefillReadProblem query={query} />
+    ) : null;
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);
   return (
     <NewInvoiceShell
@@ -76,12 +87,13 @@ const NewInvoice = ({
       }
     >
       <ScrollArea className="flex-1">
-        {opening ? (
-          <InvoiceComposerSkeleton />
-        ) : (
+        {readProblem}
+        {opening && readProblem === null && <InvoiceComposerSkeleton />}
+        {!opening && (
           <InvoiceComposer
             grant={grant}
-            prefill={query.data}
+            onSavingChange={onSavingChange}
+            prefill={work}
             pendingApprovalCount={pendingApprovalCount}
             workspaceId={workspaceId}
           />
