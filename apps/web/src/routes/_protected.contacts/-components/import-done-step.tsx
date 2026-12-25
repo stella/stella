@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { ImportUndoContacts } from "@/routes/_protected.contacts/-components/bulk-delete";
 import { ImportResultsList } from "@/routes/_protected.contacts/-import-review";
@@ -40,13 +41,9 @@ export const ImportDoneStep = ({
   return (
     <section className="space-y-4">
       <div>
-        <h2
-          className="text-lg font-semibold outline-none"
-          ref={stepHeadingRef}
-          tabIndex={-1}
-        >
+        <Heading level={2} variant="section" ref={stepHeadingRef} tabIndex={-1}>
           {t("common.done")}
-        </h2>
+        </Heading>
         <p className="text-muted-foreground text-sm">
           {t("contacts.import.resultsSummary", {
             created: createdIds.length,

@@ -6,6 +6,10 @@ import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playb
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import {
+  allowExtractionStart,
+  refuseExtractionStart,
+} from "@/api/tests/helpers/extraction-start-authority";
+import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
@@ -14,9 +18,11 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 const loadLatestApprovedVersionMock = mock();
 const openPlaybookRunMock = mock();
 const startWorkflowMock = mock();
+const authorizeExtractionStartMock = mock(allowExtractionStart);
 
 const { createRunPlaybook } = await import("./run");
 const runPlaybook = createRunPlaybook({
+  authorizeExtractionStart: authorizeExtractionStartMock,
   loadLatestApprovedVersion: loadLatestApprovedVersionMock,
   openPlaybookRun: openPlaybookRunMock,
   startWorkflow: startWorkflowMock,
@@ -94,10 +100,20 @@ describe("run playbook handler", () => {
     openPlaybookRunMock.mockReset();
     openPlaybookRunMock.mockResolvedValue(opened);
     startWorkflowMock.mockReset();
+    authorizeExtractionStartMock.mockReset();
+    authorizeExtractionStartMock.mockImplementation(allowExtractionStart);
   });
 
   afterAll(() => {
     mock.restore();
+  });
+
+  test("a person who may not start an extraction opens no column", async () => {
+    authorizeExtractionStartMock.mockImplementation(refuseExtractionStart);
+
+    expect(await runColumnsProjection()).toMatchObject({ code: 403 });
+    expect(openPlaybookRunMock).not.toHaveBeenCalled();
+    expect(startWorkflowMock).not.toHaveBeenCalled();
   });
 
   const refusals = {
@@ -173,9 +189,8 @@ describe("run playbook handler", () => {
   });
 
   test("a deferred enqueue still reports the run it opened", async () => {
-    // A concurrent run holds the workspace. The columns this run materialized
-    // are stale ai-model columns that the in-flight run's catch-up still
-    // grades, so the review did start.
+    // A concurrent run holds the workspace. This start is recorded and runs
+    // once that run has ended, so the review did start.
     startWorkflowMock.mockResolvedValue({ status: "already-running" });
 
     expect(await runColumnsProjection()).toEqual(successPayload);

@@ -647,14 +647,16 @@ describe("the app wires the guard in", () => {
   test("the router installs it on the client it creates", () => {
     const router = webSource("router.tsx");
     expect(router).toContain("installSessionCacheGuard(queryClient, {");
-    expect(router).toContain("reloadDocumentAt: (href) => {");
-    expect(router).toContain("window.history.replaceState(");
+    expect(router).toContain("reloadDocumentAt: startDocument,");
+    expect(webSource("lib/account/document-load.ts")).toContain(
+      "window.history.replaceState(",
+    );
   });
 
   test("the root route checks every navigation", () => {
     const root = webSource("routes/__root.tsx");
-    expect(root).toContain(
-      "await requireFreshDocument({ queryClient: context.queryClient, location });",
-    );
+    expect(root).toContain("await requireFreshDocument({");
+    // Warming a link never loads a document.
+    expect(root).toContain("if (!preload) {");
   });
 });

@@ -56,6 +56,7 @@ import {
   SUGGESTION_LABEL_KEY,
 } from "@/features/inbox/signal-presentation";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -94,6 +95,8 @@ type RunSignalOptions = {
   invalidateMyWork?: boolean;
 };
 
+type ReadBackOptions = { invalidateMyWork: boolean };
+
 const ASK_ACTION = {
   capability: "ai",
   actionKind: "chat.send",
@@ -105,7 +108,6 @@ export const SignalCard = ({
   presentation = "card",
   onChanged,
 }: SignalCardProps) => {
-  const signalActions = useIdempotentSignalActions();
   const t = useTranslations();
   const format = useFormatter();
   const analytics = useAnalytics();
@@ -113,26 +115,19 @@ export const SignalCard = ({
   const canChat = usePermissions({ chat: ["create"] });
   const queryClient = useQueryClient();
   const userId = useAuthenticatedUser().id;
-  const [busy, setBusy] = useState(false);
+  // A list drops and mounts its cards again while a decision is on its way.
+  const decisionKey = [
+    ...inboxKeys.all(organizationId, userId),
+    "decideSignal",
+    signal.id,
+  ];
+  const signalActions = useIdempotentSignalActions(decisionKey);
+  const { run: decideOnce, pending: busy } = useSharedFlight(decisionKey);
   const isOpen =
     signal.status === SIGNAL_STATUS.NEW ||
     signal.status === SIGNAL_STATUS.SNOOZED;
 
-  const run = async (
-    operation: () => Promise<Result<unknown, unknown>>,
-    { scope, successMessage, invalidateMyWork = false }: RunSignalOptions,
-  ) => {
-    setBusy(true);
-    const result = await operation();
-    if (Result.isError(result)) {
-      setBusy(false);
-      analytics.captureError(result.error, { ...ERROR_CAPTURE.run, scope });
-      notifyUserError(result.error, t("common.unexpectedError"));
-      return false;
-    }
-    if (successMessage !== null) {
-      stellaToast.add({ title: successMessage, type: "success" });
-    }
+  const readSignalsBack = async ({ invalidateMyWork }: ReadBackOptions) => {
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: inboxKeys.all(organizationId, userId),
@@ -146,9 +141,30 @@ export const SignalCard = ({
         : []),
     ]);
     await onChanged?.();
-    setBusy(false);
+  };
+
+  const decide = async (
+    operation: () => Promise<Result<unknown, unknown>>,
+    { scope, successMessage, invalidateMyWork = false }: RunSignalOptions,
+  ) => {
+    const result = await operation();
+    if (Result.isError(result)) {
+      analytics.captureError(result.error, { ...ERROR_CAPTURE.run, scope });
+      notifyUserError(result.error, t("common.unexpectedError"));
+      // A refusal can mean that the signal moved on, a lost reply that it was
+      // decided, and a decision of two steps can have stored its first.
+      await readSignalsBack({ invalidateMyWork });
+      return false;
+    }
+    if (successMessage !== null) {
+      stellaToast.add({ title: successMessage, type: "success" });
+    }
+    await readSignalsBack({ invalidateMyWork });
     return true;
   };
+
+  const run = async (...decision: Parameters<typeof decide>) =>
+    (await decideOnce(async () => await decide(...decision))) ?? false;
 
   const mutationArgs = { signalId: signal.id };
 
@@ -181,19 +197,11 @@ export const SignalCard = ({
 
   const assign = async (assigneeUserId: string) =>
     await run(
-      async () => {
-        const assigned = await signalActions.assignSignal({
+      async () =>
+        await signalActions.assignAndAcceptSignal({
           ...mutationArgs,
           assigneeUserId,
-        });
-        if (Result.isError(assigned)) {
-          return assigned;
-        }
-        return signalActions.acceptSignal({
-          ...mutationArgs,
-          suggestionKind: SUGGESTION_KIND.ASSIGN,
-        });
-      },
+        }),
       {
         scope: { type: "handler", handlerId: "inbox.assign" },
         successMessage: t("inspector.review.decisions.accepted"),

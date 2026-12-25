@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -28,10 +28,9 @@ const second = {
 
 for (const target of [second, null]) {
   test(`a dirty time entry keeps its original matter until a ${target === null ? "clear" : "switch"} is confirmed`, () => {
-    const changed = mock(() => {});
     const { result, rerender } = renderHook(
       ({ dirty }) => {
-        const selection = useQuickEntryMatter(changed);
+        const selection = useQuickEntryMatter();
         useImperativeHandle(selection.dirtyRef, () => dirty, [dirty]);
         return selection;
       },
@@ -48,11 +47,9 @@ for (const target of [second, null]) {
     act(() => result.current.cancel());
     expect(result.current.matter).toEqual(first);
     expect(result.current.confirmation).toBeNull();
-    expect(changed).toHaveBeenCalledTimes(1);
     act(() => result.current.request(target));
     act(() => result.current.confirmation?.discard());
     expect(result.current.matter).toEqual(target);
     expect(result.current.confirmation).toBeNull();
-    expect(changed).toHaveBeenCalledTimes(2);
   });
 }

@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
@@ -41,15 +41,9 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import { pendingDeletionTasksOptions } from "@/lib/account/queries";
-import { hideSessionDocument } from "@/lib/account/session-document";
-import {
-  SESSION_CHANGE,
-  signalSessionChange,
-} from "@/lib/account/session-signal";
+import { endDeletedAccountSession } from "@/lib/account/session-change";
 import { createUserUpdateMutation } from "@/lib/account/update-user";
-import { forgetUserStorage } from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -253,16 +247,7 @@ function ProfilePageBody() {
         title: t("settings.account.deleteAccountSuccess"),
         type: "success",
       });
-      const signedOut = await Result.tryPromise(
-        async () => await authClient.signOut(),
-      );
-      if (Result.isError(signedOut)) {
-        // Expected: the server may already have ended the session with the
-        // account. The page leaves for sign-in either way.
-      }
-      forgetUserStorage(deletedUserId);
-      signalSessionChange(SESSION_CHANGE.signedOut);
-      hideSessionDocument();
+      await endDeletedAccountSession(deletedUserId);
       window.location.href = "/auth";
     },
     onError: (err: unknown) => {

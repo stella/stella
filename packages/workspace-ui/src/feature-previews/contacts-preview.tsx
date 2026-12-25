@@ -1,4 +1,5 @@
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { Heading } from "@stll/ui/heading";
 import { BuildingIcon, ShieldCheckIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -55,13 +56,18 @@ export const ContactsPreview = ({
         </span>
       </div>
       <section className="flex min-w-0 flex-col gap-2">
-        <h3 className="text-muted-foreground flex items-center gap-1.5 font-medium">
+        <Heading
+          className="flex items-center gap-1.5"
+          level={3}
+          tone="muted"
+          variant="label"
+        >
           <ShieldCheckIcon className="size-3.5 shrink-0" />
           {labels.businessRegistry}
           <span className="text-muted-foreground font-normal">
             · {company.registry}
           </span>
-        </h3>
+        </Heading>
         <DetailsGrid density="compact">
           {company.details.map((detail) => (
             <DetailsItem key={detail.label} label={detail.label}>
@@ -78,7 +84,9 @@ export const ContactsPreview = ({
         </DetailsGrid>
       </section>
       <section className="flex min-w-0 flex-col gap-1.5">
-        <h3 className="text-muted-foreground font-medium">{labels.matters}</h3>
+        <Heading level={3} tone="muted" variant="label">
+          {labels.matters}
+        </Heading>
         <ul className="flex flex-col gap-1">
           {linkedMatters.map((matter) => (
             <li className="flex min-w-0 items-center gap-2" key={matter.id}>

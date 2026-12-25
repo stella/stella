@@ -655,6 +655,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   user: { type: "exported" },
   user_files: { type: "exported" },
   user_professional_use_acceptances: { type: "exported" },
+  waiting_extraction_starts: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.noUserContent,
+  },
   work_obligation_events: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,

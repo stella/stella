@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { panic, Result } from "better-result";
+import { isPanic, panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
@@ -361,10 +361,10 @@ export const MyWeek = ({
         if (isTimeEntryRateRequired(saved.error)) {
           return Result.err(saved.error);
         }
-        // The create mutation reports its own failures.
-        if (dialog.type !== "create") {
-          actions.reportFailure(saved.error);
+        if (isPanic(saved.error)) {
+          return panic("The week dialog could not submit", saved.error);
         }
+        // Every time write reports its own failure.
         return Result.ok(undefined);
       }
       setDialog({ type: "closed" });

@@ -22,10 +22,12 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
+import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { getS3 } from "@/api/lib/s3";
 import {
@@ -109,6 +111,243 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies HandlerConfig;
 
+type UploadClaim = {
+  safeDb: SafeDb;
+  uploader: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
+  uploadId: SafeId<"contactExtractionUpload">;
+  claimToken: string;
+};
+
+/** Leases the member's upload, or null when there is none left to read. */
+const claimUpload = async ({
+  safeDb,
+  uploader,
+  uploadId,
+  claimToken,
+}: UploadClaim) =>
+  await safeDb(async (tx) => {
+    // audit: skip — this row is an ephemeral upload-processing lease
+    const [claimed] = await tx
+      .update(contactExtractionUploads)
+      .set({
+        status: "processing",
+        claimToken,
+        processingStartedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(contactExtractionUploads.id, uploadId),
+          eq(contactExtractionUploads.organizationId, uploader.organizationId),
+          eq(contactExtractionUploads.userId, uploader.userId),
+          gt(contactExtractionUploads.expiresAt, new Date()),
+          or(
+            eq(contactExtractionUploads.status, "pending"),
+            and(
+              eq(contactExtractionUploads.status, "processing"),
+              lt(
+                contactExtractionUploads.processingStartedAt,
+                new Date(
+                  Temporal.Now.instant().epochMilliseconds -
+                    PROCESSING_LEASE_MS,
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+      .returning({
+        id: contactExtractionUploads.id,
+        declaredMime: contactExtractionUploads.declaredMime,
+        declaredName: contactExtractionUploads.declaredName,
+        declaredSha256: contactExtractionUploads.declaredSha256,
+        declaredSize: contactExtractionUploads.declaredSize,
+      });
+    return claimed ?? null;
+  });
+
+const releaseUpload = async ({
+  safeDb,
+  uploader,
+  uploadId,
+  claimToken,
+}: UploadClaim) =>
+  await safeDb(async (tx) => {
+    // audit: skip — releasing ephemeral upload-processing coordination
+    await tx
+      .update(contactExtractionUploads)
+      .set({
+        status: "pending",
+        claimToken: null,
+        processingStartedAt: null,
+      })
+      .where(
+        and(
+          eq(contactExtractionUploads.id, uploadId),
+          eq(contactExtractionUploads.organizationId, uploader.organizationId),
+          eq(contactExtractionUploads.userId, uploader.userId),
+          eq(contactExtractionUploads.status, "processing"),
+          eq(contactExtractionUploads.claimToken, claimToken),
+        ),
+      );
+  });
+
+/** Marks the upload used, or null when its lease has passed to another. */
+const finalizeUpload = async ({
+  safeDb,
+  uploader,
+  uploadId,
+  claimToken,
+}: UploadClaim) =>
+  await safeDb(async (tx) => {
+    // audit: skip — terminal upload bookkeeping, not a domain mutation
+    const [row] = await tx
+      .update(contactExtractionUploads)
+      .set({
+        status: "used",
+        claimToken: null,
+        processingStartedAt: null,
+        usedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(contactExtractionUploads.id, uploadId),
+          eq(contactExtractionUploads.organizationId, uploader.organizationId),
+          eq(contactExtractionUploads.userId, uploader.userId),
+          eq(contactExtractionUploads.status, "processing"),
+          eq(contactExtractionUploads.claimToken, claimToken),
+        ),
+      )
+      .returning({ id: contactExtractionUploads.id });
+    return row ?? null;
+  });
+
+type ReadUploadTextOptions = {
+  /** What the member's client declared, which the stored bytes must match. */
+  upload: {
+    declaredMime: string;
+    declaredName: string;
+    declaredSha256: string;
+    declaredSize: number;
+  };
+  key: string;
+  organizationId: SafeId<"organization">;
+  zipNameCodePage: ZipNameCodePage;
+};
+
+const readUploadText = async ({
+  upload,
+  key,
+  organizationId,
+  zipNameCodePage,
+}: ReadUploadTextOptions): Promise<Result<string, HandlerError>> => {
+  const mimeType = resolveExtractionMimeType({
+    fileName: upload.declaredName,
+    mimeType: upload.declaredMime,
+  });
+  if (mimeType !== DOCX_MIME_TYPE) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: "document_format_unsupported",
+        message: "The source file must be a DOCX document.",
+      }),
+    );
+  }
+
+  const objectHead = await headObject(key);
+  if (Result.isError(objectHead)) {
+    return Result.err(
+      S3ObjectMissingError.is(objectHead.error)
+        ? new HandlerError({
+            status: 422,
+            code: "upload_not_found",
+            message: "The source upload is incomplete",
+            cause: objectHead.error,
+          })
+        : classifyFailure(
+            new HandlerError({
+              status: 500,
+              message: "Failed to read the source upload",
+              cause: objectHead.error,
+            }),
+            "upstream_unavailable",
+          ),
+    );
+  }
+  if (
+    objectHead.value.contentLength !== upload.declaredSize ||
+    objectHead.value.checksumSHA256 === null ||
+    sha256Base64ToHex(objectHead.value.checksumSHA256) !== upload.declaredSha256
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 422,
+        code: "file_corrupted",
+        message: "The source upload failed its integrity check",
+      }),
+    );
+  }
+
+  const fileBufferResult = await Result.tryPromise({
+    try: async () =>
+      await readTenantS3ArrayBuffer({
+        key,
+        scope: { organizationId, workspaceId: null },
+        signal: AbortSignal.timeout(30_000),
+      }),
+    catch: (cause) =>
+      new HandlerError({
+        status: 500,
+        message: "Failed to read the source upload",
+        cause,
+      }),
+  });
+  if (Result.isError(fileBufferResult)) {
+    return fileBufferResult;
+  }
+
+  // The presigned extraction upload was never scanned: its key is a
+  // staging key, not a file key, so it cannot be read as a stored file.
+  const scanned = await scanUploadForHandler({
+    bytes: fileBufferResult.value,
+    declaredMimeType: mimeType,
+    fileName: upload.declaredName,
+  });
+  if (Result.isError(scanned)) {
+    return scanned;
+  }
+
+  const textResult = await Result.tryPromise({
+    try: async () =>
+      await extractFileText(
+        scanned.value,
+        { source: "contacts-extract-procuracao" },
+        { zipNameCodePage },
+      ),
+    catch: (cause) =>
+      new HandlerError({
+        status: 500,
+        message: "Failed to read the source document",
+        cause,
+      }),
+  });
+  if (Result.isError(textResult)) {
+    return textResult;
+  }
+
+  const text = textResult.value;
+  if (text === null || text.trim() === "") {
+    return Result.err(
+      new HandlerError({
+        status: 422,
+        code: "file_unreadable",
+        message: "No text could be extracted from the source document.",
+      }),
+    );
+  }
+  return Result.ok(text);
+};
+
 /**
  * AI extraction for the "Extrair de procuração" contact-intake flow: read
  * one uploaded DOCX power-of-attorney, identify every outorgante (grantor)
@@ -149,40 +388,13 @@ export const createExtractProcuracao = (
         safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
       );
       const claimToken = Bun.randomUUIDv7();
-      const processingStartedAt = new Date();
+      const uploader = { organizationId, userId: user.id };
       const upload = yield* Result.await(
-        safeDb(async (tx) => {
-          // audit: skip — this row is an ephemeral upload-processing lease
-          const [claimed] = await tx
-            .update(contactExtractionUploads)
-            .set({
-              status: "processing",
-              claimToken,
-              processingStartedAt,
-            })
-            .where(
-              and(
-                eq(contactExtractionUploads.id, body.uploadId),
-                eq(contactExtractionUploads.organizationId, organizationId),
-                eq(contactExtractionUploads.userId, user.id),
-                gt(contactExtractionUploads.expiresAt, new Date()),
-                or(
-                  eq(contactExtractionUploads.status, "pending"),
-                  and(
-                    eq(contactExtractionUploads.status, "processing"),
-                    lt(
-                      contactExtractionUploads.processingStartedAt,
-                      new Date(
-                        Temporal.Now.instant().epochMilliseconds -
-                          PROCESSING_LEASE_MS,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            )
-            .returning();
-          return claimed ?? null;
+        claimUpload({
+          safeDb,
+          uploader,
+          uploadId: body.uploadId,
+          claimToken,
         }),
       );
       if (!upload) {
@@ -202,114 +414,17 @@ export const createExtractProcuracao = (
       const extractionResult = await (async (): Promise<
         Result<ProcuracaoExtraction, HandlerError | SafeDbError>
       > => {
-        const mimeType = resolveExtractionMimeType({
-          fileName: upload.declaredName,
-          mimeType: upload.declaredMime,
+        const text = await readUploadText({
+          upload,
+          key,
+          organizationId,
+          zipNameCodePage,
         });
-        if (mimeType !== DOCX_MIME_TYPE) {
-          return Result.err(
-            new HandlerError({
-              status: 400,
-              code: "document_format_unsupported",
-              message: "The source file must be a DOCX document.",
-            }),
-          );
+        if (Result.isError(text)) {
+          return text;
         }
 
-        const objectHead = await headObject(key);
-        if (Result.isError(objectHead)) {
-          return Result.err(
-            S3ObjectMissingError.is(objectHead.error)
-              ? new HandlerError({
-                  status: 422,
-                  code: "upload_not_found",
-                  message: "The source upload is incomplete",
-                  cause: objectHead.error,
-                })
-              : classifyFailure(
-                  new HandlerError({
-                    status: 500,
-                    message: "Failed to read the source upload",
-                    cause: objectHead.error,
-                  }),
-                  "upstream_unavailable",
-                ),
-          );
-        }
-        if (
-          objectHead.value.contentLength !== upload.declaredSize ||
-          objectHead.value.checksumSHA256 === null ||
-          sha256Base64ToHex(objectHead.value.checksumSHA256) !==
-            upload.declaredSha256
-        ) {
-          return Result.err(
-            new HandlerError({
-              status: 422,
-              code: "file_corrupted",
-              message: "The source upload failed its integrity check",
-            }),
-          );
-        }
-
-        const fileBufferResult = await Result.tryPromise({
-          try: async () =>
-            await readTenantS3ArrayBuffer({
-              key,
-              scope: { organizationId, workspaceId: null },
-              signal: AbortSignal.timeout(30_000),
-            }),
-          catch: (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Failed to read the source upload",
-              cause,
-            }),
-        });
-        if (Result.isError(fileBufferResult)) {
-          return fileBufferResult;
-        }
-
-        // The presigned extraction upload was never scanned: its key is a
-        // staging key, not a file key, so it cannot be read as a stored file.
-        const scanned = await scanUploadForHandler({
-          bytes: fileBufferResult.value,
-          declaredMimeType: mimeType,
-          fileName: upload.declaredName,
-        });
-        if (Result.isError(scanned)) {
-          return scanned;
-        }
-
-        const textResult = await Result.tryPromise({
-          try: async () =>
-            await extractFileText(
-              scanned.value,
-              { source: "contacts-extract-procuracao" },
-              { zipNameCodePage },
-            ),
-          catch: (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Failed to read the source document",
-              cause,
-            }),
-        });
-        if (Result.isError(textResult)) {
-          return textResult;
-        }
-
-        const text = textResult.value;
-        if (text === null || text.trim() === "") {
-          return Result.err(
-            new HandlerError({
-              status: 422,
-              code: "file_unreadable",
-              message: "No text could be extracted from the source document.",
-            }),
-          );
-        }
-
-        const normalizedText = text.trim();
+        const normalizedText = text.value.trim();
         const truncated = normalizedText.length > MAX_SOURCE_CHARS;
         const generated = await action.generateObject({
           admission: configuredModelAdmission({ modelAdmission }),
@@ -335,52 +450,13 @@ export const createExtractProcuracao = (
 
       if (Result.isError(extractionResult)) {
         yield* Result.await(
-          safeDb(async (tx) => {
-            // audit: skip — releasing ephemeral upload-processing coordination
-            await tx
-              .update(contactExtractionUploads)
-              .set({
-                status: "pending",
-                claimToken: null,
-                processingStartedAt: null,
-              })
-              .where(
-                and(
-                  eq(contactExtractionUploads.id, upload.id),
-                  eq(contactExtractionUploads.organizationId, organizationId),
-                  eq(contactExtractionUploads.userId, user.id),
-                  eq(contactExtractionUploads.status, "processing"),
-                  eq(contactExtractionUploads.claimToken, claimToken),
-                ),
-              );
-          }),
+          releaseUpload({ safeDb, uploader, uploadId: upload.id, claimToken }),
         );
         return Result.err(extractionResult.error);
       }
 
       const finalized = yield* Result.await(
-        safeDb(async (tx) => {
-          // audit: skip — terminal upload bookkeeping, not a domain mutation
-          const [row] = await tx
-            .update(contactExtractionUploads)
-            .set({
-              status: "used",
-              claimToken: null,
-              processingStartedAt: null,
-              usedAt: new Date(),
-            })
-            .where(
-              and(
-                eq(contactExtractionUploads.id, upload.id),
-                eq(contactExtractionUploads.organizationId, organizationId),
-                eq(contactExtractionUploads.userId, user.id),
-                eq(contactExtractionUploads.status, "processing"),
-                eq(contactExtractionUploads.claimToken, claimToken),
-              ),
-            )
-            .returning({ id: contactExtractionUploads.id });
-          return row ?? null;
-        }),
+        finalizeUpload({ safeDb, uploader, uploadId: upload.id, claimToken }),
       );
       if (!finalized) {
         return Result.err(

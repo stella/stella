@@ -54,7 +54,7 @@ export default {
           "Reader answers come from the research run, which is on the local-run backlog.",
       },
       {
-        path: "apps/api/src/handlers/workspaces/workflow/start.ts",
+        path: "apps/api/src/lib/workflow/extraction-start-authority.ts",
         reason:
           "Table workflows run on a cloud model only; their kinds are on the local-run backlog.",
       },

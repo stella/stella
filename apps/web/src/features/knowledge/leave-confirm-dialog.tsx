@@ -17,6 +17,7 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 
+import { SAVE_ANSWER_WAIT_MS } from "@/hooks/open-work";
 import type { UnsavedWorkBlocker } from "@/hooks/use-unsaved-work";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -33,9 +34,12 @@ type LeaveConfirmDialogProps = {
 
 type AskedNavigation = Extract<UnsavedWorkBlocker, { status: "blocked" }>;
 
+/** While a save runs no other choice is taken, unless its answer is late: a
+ *  save that hangs must not keep the person in. */
+type SaveState = "idle" | "saving" | "late";
+
 /** Asks what becomes of an editor's unsaved work before a navigation leaves
- *  it: save and go, drop it and go, or stay. While the save runs, no other
- *  choice is taken. */
+ *  it: save and go, drop it and go, or stay. */
 export const LeaveConfirmDialog = ({
   blocker,
   discardLabel,
@@ -43,7 +47,8 @@ export const LeaveConfirmDialog = ({
   saveFailedTitle,
 }: LeaveConfirmDialogProps) => {
   const t = useTranslations();
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const mustWait = saveState === "saving";
 
   // Another navigation can take the place of the one asked about while the
   // save runs. It has a question of its own.
@@ -53,12 +58,17 @@ export const LeaveConfirmDialog = ({
   );
 
   const saveAndLeave = async (asked: AskedNavigation) => {
-    setSaving(true);
+    setSaveState("saving");
+    const lateTimer = setTimeout(
+      () => setSaveState("late"),
+      SAVE_ANSWER_WAIT_MS,
+    );
     const saved = await Result.tryPromise({
       try: async () => await save(),
       catch: (error) => error,
     });
-    setSaving(false);
+    clearTimeout(lateTimer);
+    setSaveState("idle");
     if (saved.isErr()) {
       notifyUserError(saved.error, saveFailedTitle);
     }
@@ -73,7 +83,7 @@ export const LeaveConfirmDialog = ({
   };
 
   const chooseFor = (choice: (asked: AskedNavigation) => void) => {
-    if (blocker.status === "blocked" && !saving) {
+    if (blocker.status === "blocked" && !mustWait) {
       choice(blocker);
     }
   };
@@ -98,7 +108,7 @@ export const LeaveConfirmDialog = ({
           <AlertDialogClose
             render={
               <Button
-                disabled={saving}
+                disabled={mustWait}
                 disabledReason={t("common.saving")}
                 variant="ghost"
               />
@@ -109,7 +119,7 @@ export const LeaveConfirmDialog = ({
           </AlertDialogClose>
           <div className="flex items-center gap-2">
             <Button
-              disabled={saving}
+              disabled={mustWait}
               disabledReason={t("common.saving")}
               onClick={() => {
                 chooseFor(({ proceed }) => proceed());
@@ -119,7 +129,7 @@ export const LeaveConfirmDialog = ({
               {discardLabel}
             </Button>
             <Button
-              loading={saving}
+              loading={saveState !== "idle"}
               onClick={() => {
                 chooseFor((asked) => {
                   detached(

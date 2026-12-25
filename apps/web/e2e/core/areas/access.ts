@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
-import { identifier, type WorkflowArea } from "./area";
+import type { ApiOk } from "../../helpers/route-mock";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   organizationLogin: "@core-organization-login",
@@ -14,6 +15,18 @@ const tags = {
   twoFactor: "@core-two-factor",
   dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
+  twoTabs: "@core-organization-two-tabs",
+  twoTabsPhone: "@core-organization-two-tabs-phone",
+  switchDuringUpload: "@core-organization-switch-upload",
+  switchElsewhereDuringUpload: "@core-organization-upload-elsewhere",
+  formerPage: "@core-organization-former-page",
+  switchWithMarkdownText: "@core-organization-markdown-text",
+  billingVisibility: "@core-billing-visibility",
+  firmIdentity: "@core-firm-identity",
+  dictationWords: "@core-dictation-words",
+  notifications: "@core-notifications",
+  ownAccount: "@core-own-account",
+  matterNumbers: "@core-matter-numbers",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -37,7 +50,26 @@ export const accessArea = {
       queues: ["account-exports", "organization-data-exports"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
+    [tags.firmIdentity]: { screens: ["/settings/organization/audit-logs"] },
+    [tags.dictationWords]: { screens: ["/settings/organization/dictation"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
+    [tags.notifications]: {
+      screens: ["/settings/account/notifications"],
+      queues: ["notification-emails"],
+    },
+    [tags.ownAccount]: {
+      screens: [
+        "/settings/account/profile",
+        "/settings/account/desktop",
+        "/settings/account/beta",
+      ],
+    },
+    [tags.matterNumbers]: {
+      screens: [
+        "/admin/matter-numbering",
+        "/settings/organization/matter-numbering",
+      ],
+    },
   },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
@@ -116,6 +148,112 @@ export const accessArea = {
       "matters",
       "matter-list",
     ],
+    [tags.twoTabs]: [
+      "activate",
+      "session",
+      "update-org-settings",
+      "org-settings",
+      "navigation",
+    ],
+    [tags.twoTabsPhone]: [
+      "activate",
+      "session",
+      "update-org-settings",
+      "org-settings",
+      "navigation",
+    ],
+    [tags.switchDuringUpload]: ["upload", "activate", "navigation", "tree"],
+    [tags.switchElsewhereDuringUpload]: ["activate", "upload", "tree"],
+    [tags.formerPage]: ["activate", "navigation", "session"],
+    [tags.switchWithMarkdownText]: [
+      "save-text",
+      "activate",
+      "navigation",
+      "versions",
+      "download",
+    ],
+    [tags.billingVisibility]: [
+      "set-billing-access",
+      "navigation",
+      "invoice",
+      "create-group",
+      "add-group-member",
+      "groups",
+      "navigation",
+      "delete-group",
+      "groups",
+      "navigation",
+      "set-billing-access",
+      "organization-members",
+      "navigation",
+    ],
+    [tags.dictationWords]: [
+      "add-dictation-words",
+      "navigation",
+      "dictation-words",
+      "add-dictation-words",
+      "navigation",
+      "dictation-words",
+      "remove-dictation-words",
+      "navigation",
+      "remove-dictation-words",
+      "navigation",
+      "dictation-words",
+    ],
+    [tags.notifications]: [
+      "read-notification",
+      "matter-list",
+      "notifications",
+      "read-all-notifications",
+      "notifications",
+      "set-notification-channel",
+      "navigation",
+      "notifications",
+      "set-notification-channel",
+      "matter-list",
+      "notifications",
+    ],
+    [tags.ownAccount]: [
+      "update-own-account",
+      "update-own-account",
+      "update-own-account",
+      "update-own-account",
+      "navigation",
+      "session",
+      "navigation",
+      "enrol-feature",
+      "navigation",
+      "feature-enrolments",
+      "leave-feature",
+      "navigation",
+      "feature-enrolments",
+    ],
+    [tags.matterNumbers]: [
+      "update-org-settings",
+      "navigation",
+      "matter",
+      "navigation",
+      "update-org-settings",
+      "navigation",
+      "update-org-settings",
+      "navigation",
+      "org-settings",
+    ],
+    [tags.firmIdentity]: [
+      "set-handle",
+      "set-jurisdictions",
+      "navigation",
+      "org-settings",
+      "set-letterhead",
+      "create-blank-document",
+      "entity",
+      "download",
+      "remove-letterhead",
+      "navigation",
+      "entity",
+      "download",
+      "navigation",
+    ],
   },
   writes: {
     activate: {
@@ -185,6 +323,92 @@ export const accessArea = {
         v.transform(({ sessionId }) => ({ deviceId: sessionId })),
       ),
     },
+    "update-own-account": {
+      pattern: /^POST \/api\/auth\/update-user$/u,
+      domain: null,
+    },
+    "enrol-feature": {
+      pattern: /^PUT \/v1\/organization-settings\/feature-enrolments\/[^/]+$/u,
+      domain: "organization-settings",
+    },
+    "leave-feature": {
+      pattern:
+        /^DELETE \/v1\/organization-settings\/feature-enrolments\/[^/]+$/u,
+      domain: "organization-settings",
+    },
+    "set-billing-access": {
+      pattern: /^PUT \/v1\/organization-settings\/members\/[^/]+\/billing$/u,
+      domain: "organization-settings",
+    },
+    "read-notification": {
+      pattern: /^PATCH \/v1\/notifications\/[^/]+\/read$/u,
+      domain: "notifications",
+    },
+    "read-all-notifications": {
+      pattern: /^POST \/v1\/notifications\/read-all$/u,
+      domain: "notifications",
+    },
+    "set-notification-channel": {
+      pattern: /^PATCH \/v1\/me\/notification-preferences$/u,
+      domain: null,
+    },
+    "add-dictation-words": {
+      pattern: /^POST \/v1\/organization-settings\/dictation-vocabulary$/u,
+      domain: "organization-settings",
+    },
+    "remove-dictation-words": {
+      pattern: /^DELETE \/v1\/organization-settings\/dictation-vocabulary$/u,
+      domain: "organization-settings",
+    },
+    "set-handle": {
+      pattern: /^POST \/v1\/organizations\/slug$/u,
+      domain: "organizations",
+    },
+    "set-jurisdictions": {
+      pattern: /^POST \/v1\/organization-settings\/practice-jurisdictions$/u,
+      domain: "organization-settings",
+    },
+    "set-letterhead": {
+      pattern: /^POST \/v1\/organization-settings\/letterhead$/u,
+      domain: "organization-settings",
+    },
+    "remove-letterhead": {
+      pattern: /^DELETE \/v1\/organization-settings\/letterhead$/u,
+      domain: "organization-settings",
+    },
+    "create-blank-document": {
+      pattern: /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/blank-document$/u,
+      domain: "entities",
+      creates: {
+        target: "entityId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/blank-document",
+            "put"
+          >,
+        ),
+      },
+    },
+    "create-group": {
+      pattern: /^POST \/v1\/organization-settings\/groups$/u,
+      domain: "organization-settings",
+      creates: {
+        target: "groupId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/organization-settings/groups", "post">,
+        ),
+      },
+    },
+    "add-group-member": {
+      pattern:
+        /^PUT \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)\/members\/[^/]+$/u,
+      domain: "organization-settings",
+    },
+    "delete-group": {
+      pattern:
+        /^DELETE \/v1\/organization-settings\/groups\/(?<groupId>[^/]+)$/u,
+      domain: "organization-settings",
+    },
   },
   asks: {},
   reads: {
@@ -207,6 +431,13 @@ export const accessArea = {
     },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
+    },
+    "dictation-words": {
+      pattern: /^GET \/v1\/organization-settings\/dictation-vocabulary$/u,
+    },
+    groups: { pattern: /^GET \/v1\/organization-settings\/groups$/u },
+    "feature-enrolments": {
+      pattern: /^GET \/v1\/organization-settings\/feature-enrolments$/u,
     },
     // Counts only when the device that was signed out is no longer listed.
     devices: {

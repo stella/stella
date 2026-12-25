@@ -4,7 +4,7 @@ import type { MatterOption } from "@/components/workspaces/matter-combobox";
 
 /** Changing the keyed form retires its draft. Keep its original matter
  * selected until discard is explicit, including when clearing the picker. */
-export const useQuickEntryMatter = (onChange: () => void) => {
+export const useQuickEntryMatter = () => {
   const dirtyRef = useRef<boolean | null>(null);
   const [matter, setMatter] = useState<MatterOption | null>(null);
   const [pending, setPending] = useState<{
@@ -13,7 +13,6 @@ export const useQuickEntryMatter = (onChange: () => void) => {
   const discardTo = (next: MatterOption | null) => {
     setPending(null);
     setMatter(next);
-    onChange();
   };
   const request = (next: MatterOption | null) => {
     if (next?.id === matter?.id) {

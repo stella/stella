@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Keeping a start and its end are recorded. The one skipped write is the lease on a waiting start: it says which process tries it next and when, every few minutes at most, and changes nothing a person asked for."
+}

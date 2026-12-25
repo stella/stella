@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { CpuIcon, XIcon } from "@stll/ui/icons";
 
 import { InviteMemberDialog } from "@/components/organization/invite-member-dialog";
@@ -50,9 +51,9 @@ export const OrganizationSetupNudge = () => {
       className="bg-background flex flex-col gap-3 rounded-lg border p-4 text-sm"
     >
       <div className="flex items-start justify-between gap-2">
-        <h2 className="font-medium" id="organization-setup-title">
+        <Heading level={2} variant="label" id="organization-setup-title">
           {t("organizationSetup.title")}
-        </h2>
+        </Heading>
         <Button
           aria-label={t("common.dismiss")}
           className="-me-2 -mt-2"

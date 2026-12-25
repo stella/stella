@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon, FileTextIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
@@ -202,9 +203,9 @@ const RunDetailContent = ({
       </div>
 
       <div className="flex items-center gap-3">
-        <h1 className="text-lg font-semibold" dir="auto">
+        <Heading level={1} variant="title" dir="auto">
           {run.name}
-        </h1>
+        </Heading>
         <FlowStatusBadge status={run.status} />
       </div>
 
@@ -423,9 +424,9 @@ const ReviewGateCard = ({
   return (
     <div className="space-y-3 rounded-lg border border-[var(--option-amber-fg)]/40 bg-[var(--option-amber-bg)]/40 p-4">
       <div>
-        <h2 className="text-sm font-semibold">
+        <Heading level={2} variant="label">
           {t("flows.runs.review.title")}
-        </h2>
+        </Heading>
         {instructions && (
           <p className="text-muted-foreground mt-1 text-sm whitespace-pre-wrap">
             {instructions}

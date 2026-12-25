@@ -29,6 +29,7 @@ import type {
   DayCalendarRange,
 } from "@stll/ui/day-calendar.logic";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import {
   Select,
@@ -1123,9 +1124,9 @@ const BriefTouches = ({
       aria-labelledby="activity-brief-touches"
       className="flex flex-col gap-1.5 text-xs"
     >
-      <h3 className="font-medium" id="activity-brief-touches">
+      <Heading level={3} variant="note" id="activity-brief-touches">
         {t("briefTouches")}
-      </h3>
+      </Heading>
       <p className="text-muted-foreground text-pretty">
         {t("briefTouchesHint", {
           duration: minutesLabel(BRIEF_MS / MINUTE_MS),

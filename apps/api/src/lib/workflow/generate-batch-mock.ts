@@ -59,6 +59,31 @@ const randomElements = <T>(values: readonly T[]): T[] => {
   return selected;
 };
 
+const SCRIPTED_BATCH_ANSWERS = [
+  {
+    marker: "journey:table-review",
+    answer: "Thirty days written notice required.",
+  },
+] as const;
+
+type ScriptedBatchAnswerOptions = {
+  fieldId: string;
+  prompt: string | null | undefined;
+};
+
+/** Names the answer's own field, so a rerun never repeats the earlier text. */
+const scriptedBatchAnswer = ({
+  fieldId,
+  prompt,
+}: ScriptedBatchAnswerOptions): string | null => {
+  const scripted = SCRIPTED_BATCH_ANSWERS.find(({ marker }) =>
+    prompt?.includes(marker),
+  );
+  return scripted === undefined
+    ? null
+    : `${scripted.answer} Reading ${fieldId}.`;
+};
+
 const randomSentence = (): string =>
   `${Array.from({ length: 6 }, () => randomElement(MOCK_WORDS)).join(" ")}.`;
 
@@ -165,7 +190,12 @@ export const generateBatchMock = async ({
       // and file properties are never scheduled.
       switch (content.type) {
         case "text": {
-          const value = `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
+          const value =
+            scriptedBatchAnswer({
+              fieldId,
+              prompt:
+                property.tool.type === "ai-model" ? property.tool.prompt : null,
+            }) ?? `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
           await onPartialAnswer?.({ propertyId: property.id, answer: value });
           aiResults.push({
             fieldId,

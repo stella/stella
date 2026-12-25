@@ -26,6 +26,7 @@ const { cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { entitySummariesOptions } =
   await import("@/lib/workspaces/queries/entities");
@@ -261,12 +262,73 @@ test("creating an expense refreshes an observed filtered list without a live eve
   };
   render(
     <QueryClientProvider client={client}>
-      <Reader />
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Reader />
+      </IntlProvider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByText(SUBMIT_LABEL));
   expect(await screen.findByText("Courier receipt")).toBeTruthy();
   expect(methods).toEqual(["PUT", "GET"]);
+  client.clear();
+});
+
+test("a refused expense says why once", async () => {
+  const client = new QueryClient();
+  const refused: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname.startsWith("/api/auth/")) {
+          return Response.json(null);
+        }
+        refused.push(request.method);
+        return Response.json(
+          { code: "time_period_locked", message: "Period locked" },
+          { status: 409 },
+        );
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const toasts = spyOn(stellaToast, "add");
+  const Writer = () => {
+    const create = useCreateExpense();
+    return (
+      <button
+        disabled={create.isPending}
+        onClick={() =>
+          create.mutate({
+            workspaceId: WORKSPACE_ID,
+            matterId: "0199a3c4-5b6d-7e8f-9a0b-000000009099",
+            amount: 4120,
+            description: "Courier",
+            currency: "EUR",
+            category: "other",
+            dateIncurred: "2026-03-04",
+            timezoneId: "UTC",
+          })
+        }
+        type="button"
+      >
+        {create.isError ? "Refused" : SUBMIT_LABEL}
+      </button>
+    );
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Writer />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByText(SUBMIT_LABEL));
+  expect(await screen.findByText("Refused")).toBeTruthy();
+  expect(refused).toEqual(["PUT"]);
+  expect(toasts.mock.calls).toMatchObject([
+    [{ title: messages.billing.quickEntry.periodLocked }],
+  ]);
   client.clear();
 });
 

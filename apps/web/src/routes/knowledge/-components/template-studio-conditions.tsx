@@ -11,6 +11,7 @@ import type { DirectiveRange } from "@stll/folio-react";
 import { serializeCondition } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   ArrowLeftIcon,
@@ -739,10 +740,12 @@ const ConditionReusePicker = ({
   if (!open) {
     return (
       <section className="flex flex-col gap-2">
-        <h4 className="flex items-center gap-1.5 text-sm font-medium">
+        <div className="flex items-center gap-1.5">
           <DuplicateIcon className="text-muted-foreground size-4 shrink-0" />
-          {t("templates.studio.conditionReuse")}
-        </h4>
+          <Heading level={4} variant="label">
+            {t("templates.studio.conditionReuse")}
+          </Heading>
+        </div>
         <Button
           className="self-start"
           onClick={() => setOpen(true)}
@@ -756,10 +759,12 @@ const ConditionReusePicker = ({
   }
   return (
     <section className="flex flex-col gap-2">
-      <h4 className="flex items-center gap-1.5 text-sm font-medium">
+      <div className="flex items-center gap-1.5">
         <DuplicateIcon className="text-muted-foreground size-4 shrink-0" />
-        {t("templates.studio.conditionReuse")}
-      </h4>
+        <Heading level={4} variant="label">
+          {t("templates.studio.conditionReuse")}
+        </Heading>
+      </div>
       <ul className="flex flex-col">
         {options.map((option) => (
           <li key={option.ref}>
