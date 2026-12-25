@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { installCatalogueEntry } from "@/lib/catalogue-install";
 import { detached } from "@/lib/detached";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { CatalogueDisplayEntry } from "@/lib/knowledge/catalogue-types";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import {
@@ -17,6 +18,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
  */
 export const useInstallEntry = (organizationId: string) => {
   const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit();
 
   return useMutation({
     mutationFn: resourceMutation({
@@ -24,7 +26,12 @@ export const useInstallEntry = (organizationId: string) => {
       queryClient,
       scope: { type: "organization" },
       mutationFn: async (entry: CatalogueDisplayEntry) =>
-        await installCatalogueEntry(entry),
+        await submit.run({
+          operation: "catalogue.install",
+          body: { kind: entry.kind, slug: entry.slug },
+          send: async (_body, replay) =>
+            await installCatalogueEntry(entry, replay),
+        }),
     }),
     onSuccess: () => {
       detached(
