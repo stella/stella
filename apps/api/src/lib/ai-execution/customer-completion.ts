@@ -74,11 +74,12 @@ import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
 const COMPLETION_ANSWER_MS = 90_000;
 
 /**
- * The same with no cloud model behind the computer, for a caller that set no
- * deadline. Such a caller answers one HTTP request, which the load balancer
- * ends after 60 s without a byte: the computer's own reason still gets out.
+ * The most an answer takes that one HTTP request waits for: the load balancer
+ * ends a request after 60 s without a byte, and a refusal's own reason still
+ * gets out. It also bounds a computer with no cloud model behind it for a
+ * caller that set no deadline.
  */
-const COMPUTER_ONLY_ANSWER_MS = 55_000;
+export const REQUEST_ANSWER_MS = 55_000;
 
 const MIN_DESKTOP_REMAINING_MS = 2000;
 const CANCEL_BUDGET_MS = 250;
@@ -710,7 +711,7 @@ const completionBudget = (
     start +
     (cloudAnswers
       ? Math.min(deps.answerMs, (deadlineMs ?? Infinity) / 2)
-      : (deadlineMs ?? COMPUTER_ONLY_ANSWER_MS));
+      : (deadlineMs ?? REQUEST_ANSWER_MS));
   return {
     desktopDeadline,
     // What the stop takes, the caller waits longer or the cloud has less.
