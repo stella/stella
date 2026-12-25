@@ -17,6 +17,10 @@ import {
 } from "@stll/api-contract";
 import type { ChatLocalFilesUndoRead } from "@stll/api-contract/chat-local-files-undo";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  chatCloudRunTarget,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -606,6 +610,79 @@ describe("a new answer to a question that is not sent", () => {
       expect(server.unexpected).toEqual([]);
     },
   );
+});
+
+describe("a new answer to a question, in the place the composer shows", () => {
+  const answerSellerOn = async (runTarget: ChatRunTarget) => {
+    const told = spyOn(stellaToast, "add").mockReturnValue("notice");
+    // The question was asked and answered on stella's own models.
+    let shown: ChatRunTarget = chatCloudRunTarget("ask");
+    const server = createServer({
+      answer: { type: "accepted" },
+      initial: [
+        { id: FIRST, role: "user", text: "Draft the NDA" },
+        {
+          answered: "Buyer",
+          id: SECOND,
+          role: "assistant",
+          text: "Here is the draft.",
+        },
+      ],
+    });
+    routeRequest = server.fetch;
+    const page = await openChatThreadDomPage({
+      getRunTarget: () => shown,
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+    });
+    const card = testing.within(page.view.container);
+    const copy = translations.chat.askUser;
+    testing.fireEvent.click(
+      await card.findByRole("button", { name: copy.edit }),
+    );
+    shown = runTarget;
+    const field = () => card.getByPlaceholderText(copy.placeholder);
+    testing.fireEvent.change(field(), { target: { value: "Seller" } });
+    testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));
+    return { card, field, page, server, told };
+  };
+
+  test("a computer takes no turn that starts from an answer: nothing is posted and the words stay", async () => {
+    const { card, field, page, server, told } = await answerSellerOn({
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    });
+    await testing.waitFor(() => {
+      expect(told).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: translations.chat.localRun.refusalHarnessUnavailable,
+        }),
+      );
+    });
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(server.posted).toEqual([]);
+    expect(field()).toHaveProperty("value", "Seller");
+    expect(shownMessages(page).map(({ id }) => id)).toEqual([FIRST, SECOND]);
+    testing.fireEvent.click(
+      card.getByRole("button", { name: translations.common.cancel }),
+    );
+    await testing.waitFor(() => {
+      expect(card.getByText("Buyer")).toBeDefined();
+    });
+  });
+
+  test("stella runs it at the level shown", async () => {
+    const { server } = await answerSellerOn(chatCloudRunTarget("auto"));
+    await testing.waitFor(() => {
+      expect(server.posted).toHaveLength(1);
+    });
+    expect(server.posted[0]).toMatchObject({
+      forwardedProps: { runTarget: chatCloudRunTarget("auto") },
+    });
+  });
 });
 
 describe("a chat that moves on while the send gate is asked", () => {
