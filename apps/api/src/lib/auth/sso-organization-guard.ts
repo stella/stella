@@ -98,6 +98,16 @@ export const ORGANIZATION_ENDPOINT_SSO = {
 const ENDPOINT_SSO_BY_PATH: ReadonlyMap<string, OrganizationEndpointSso> =
   new Map(Object.entries(ORGANIZATION_ENDPOINT_SSO));
 
+type EndpointSsoByPath = typeof ORGANIZATION_ENDPOINT_SSO;
+
+/** The endpoints that read or change one organization; the recovery ones
+ *  choose among the caller's. */
+export type ActingOrganizationEndpointPath = {
+  [
+    TPath in keyof EndpointSsoByPath
+  ]: EndpointSsoByPath[TPath] extends "recovery" ? never : TPath;
+}[keyof EndpointSsoByPath];
+
 const stringField = (source: unknown, field: string): string | undefined => {
   const value = isRecord(source) ? source[field] : undefined;
   return typeof value === "string" && value !== "" ? value : undefined;
