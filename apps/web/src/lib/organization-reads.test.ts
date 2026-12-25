@@ -11,11 +11,21 @@ import {
   questionAnswersOptions,
   questionColumnsOptions,
 } from "@/features/case-law/research/queries";
+import { browserSiteGrantsOptions } from "@/features/chat/browser-control/browser-site-grants";
+import {
+  chatDraftMetaOptions,
+  chatThreadOptions,
+  chatThreadRecapOptions,
+  chatThreadSuggestedPromptsOptions,
+  decisionChatThreadOptions,
+  templateChatThreadOptions,
+} from "@/features/chat/queries";
 import { accountDataExportLatestOptions } from "@/lib/account/account-data-export-queries";
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { pendingDeletionTasksOptions } from "@/lib/account/queries";
 import { sessionOptions } from "@/lib/auth-query-options";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 import {
   flowDetailOptions,
   playbooksOptions,
@@ -24,6 +34,7 @@ import {
 } from "@/lib/knowledge/queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
+import { toSafeId } from "@/lib/safe-id";
 import {
   caseLawSectionInfiniteOptions,
   searchPreviewOptions,
@@ -46,6 +57,8 @@ const organizationId = MEMBER_SESSION.session.activeOrganizationId;
 const userId = MEMBER_SESSION.user.id;
 const caller = { organizationId, userId };
 const ITEM = "00000000-0000-7000-8000-000000000061";
+const threadId = toChatThreadId(ITEM);
+const chat = { activeOrganizationId: organizationId };
 
 type Read = { queryKey: QueryKey; meta?: ResourceQueryMeta };
 
@@ -160,6 +173,52 @@ const READS = [
       RESOURCE_TYPE.CHAT_MESSAGE,
     ],
   ],
+  [
+    "a chat outside a matter",
+    chatThreadOptions({
+      ...chat,
+      key: { scope: "global", threadId },
+      context: {},
+    }),
+    [
+      RESOURCE_TYPE.CHAT_THREAD,
+      RESOURCE_TYPE.CHAT_MESSAGE,
+      RESOURCE_TYPE.USER,
+      RESOURCE_TYPE.ORGANIZATION,
+    ],
+  ],
+  [
+    "a chat in a matter",
+    chatThreadOptions({
+      ...chat,
+      key: { scope: "workspace", threadId, workspaceId: ITEM },
+      context: {},
+    }),
+    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+  ],
+  [
+    "a new chat's settings",
+    chatDraftMetaOptions({ ...chat, threadRef: { scope: "global", threadId } }),
+    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
+  ],
+  [
+    "the chat of a template",
+    templateChatThreadOptions({ ...chat, key: { templateId: ITEM, userId } }),
+    [RESOURCE_TYPE.CHAT_THREAD],
+  ],
+  [
+    "the chat about a decision",
+    decisionChatThreadOptions({
+      ...chat,
+      key: { decisionId: toSafeId<"caseLawDecision">(ITEM), userId },
+    }),
+    [RESOURCE_TYPE.CHAT_THREAD],
+  ],
+  [
+    "the websites a chat may use",
+    browserSiteGrantsOptions({ ...chat, userId }),
+    [RESOURCE_TYPE.USER],
+  ],
 ] satisfies readonly (readonly [string, Read, readonly ResourceType[]])[];
 
 const cleanups: (() => void)[] = [];
@@ -229,3 +288,29 @@ test.each(
     expect(other.reads()).toBe(0);
   },
 );
+
+const written = {
+  ...chat,
+  enabled: true,
+  lastMessageId: "message-1",
+  threadRef: { scope: "global", threadId },
+} as const;
+
+test.each([
+  { name: "a chat's recap", options: chatThreadRecapOptions(written) },
+  {
+    name: "a chat's suggested prompts",
+    options: chatThreadSuggestedPromptsOptions(written),
+  },
+])("$name waits for the next message", async ({ options }) => {
+  const kept = openRead(options);
+  const read = openRead(
+    chatThreadOptions({ ...chat, key: written.threadRef, context: {} }),
+  );
+  kept.change(RESOURCE_TYPE.CHAT_THREAD);
+  read.change(RESOURCE_TYPE.CHAT_THREAD);
+  await waitFor(() => (read.reads() === 0 ? undefined : read.reads()), {
+    description: "the read after the change",
+  });
+  expect(kept.reads()).toBe(0);
+});
