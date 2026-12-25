@@ -371,12 +371,14 @@ export const mattersArea = {
       pattern: /^POST \/v1\/entity-views\/reorder$/u,
       domain: "entity-views",
     },
+    // The board's matter; the preset then opens in another one, which the
+    // view made there names for the reads that follow.
     "place-card": {
-      pattern: /^PATCH \/v1\/fields\/(?<workspaceId>[^/]+)\/kanban-placement$/u,
+      pattern: /^PATCH \/v1\/fields\/[^/]+\/kanban-placement$/u,
       domain: "fields",
     },
     "save-view-preset": {
-      pattern: /^PUT \/v1\/view-templates\/(?<workspaceId>[^/]+)$/u,
+      pattern: /^PUT \/v1\/view-templates\/[^/]+$/u,
       domain: "view-templates",
     },
     "snooze-signal": {
