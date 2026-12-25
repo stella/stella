@@ -354,8 +354,10 @@ const answeredChat = async (page: Page) => {
   await expectTurnsFinished(page, 1);
 };
 
+/** The answers alone: the stand-in words a suggested next step, a button, the
+ * same way. */
 const answers = (page: Page) =>
-  transcript(page).getByText(TEXT_ANSWER, { exact: true });
+  transcript(page).getByRole("paragraph").filter({ hasText: TEXT_ANSWER });
 
 /**
  * A chat whose latest turn just failed: the page had last read the computer
