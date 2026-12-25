@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -77,6 +76,10 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
 import {
   legalListActivityOptions,
@@ -215,25 +218,36 @@ function LegalListsPage() {
     return <FirstListShell>{start}</FirstListShell>;
   }
 
-  const updateList = async ({
-    id,
-    ...changes
-  }: ListChange): Promise<"saved" | "refused"> => {
-    const response = await invokeCapability("lists.update", async (request) =>
-      api
-        .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .patch({ id: toSafeId<"legalList">(id), ...changes }, request),
+  const saveList = resourceMutation({
+    mutation: "updateList",
+    queryClient,
+    mutationFn: async ({
+      workspaceId: matterId,
+      id,
+      ...changes
+    }: ListChange & { workspaceId: string }) =>
+      await invokeCapability("lists.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .lists({ workspaceId: toSafeId<"workspace">(matterId) })
+            .patch({ id: toSafeId<"legalList">(id), ...changes }, request),
+        ),
+      ),
+  });
+
+  const updateList = async (
+    change: ListChange,
+  ): Promise<"saved" | "refused"> => {
+    const saved = await Result.tryPromise(
+      async () => await saveList({ workspaceId, ...change }),
     );
-    if (response.error) {
+    if (saved.isErr()) {
       notifyUserError(
-        toAPIError(response.error),
+        rejectionCause(saved.error),
         t("workspaces.lists.changeFailed"),
       );
       return "refused";
     }
-    await queryClient.invalidateQueries({
-      queryKey: legalListKeys.all(workspaceId),
-    });
     return "saved";
   };
 
@@ -478,7 +492,11 @@ type LegalListDetailProps = {
   storedPurpose: ListPurpose | null;
 };
 
-type EntryDay = { itemEntityId: string; day: string | null };
+type EntryDay = {
+  workspaceId: string;
+  itemEntityId: string;
+  day: string | null;
+};
 
 /** The one form open above the entries. */
 type OpenForm = "none" | "entry" | "section" | "column";
@@ -554,35 +572,41 @@ const LegalListDetail = ({
   };
 
   // One scope per list, so the day picked last is the day that is stored.
-  const { mutateAsync: writeDate } = useMutation({
+  const { mutateAsync: writeDate } = useResourceMutation({
+    resource: { mutation: "updateListItem" },
     scope: { id: `lists.item-date:${listId}` },
-    mutationFn: async ({ itemEntityId, day }: EntryDay) =>
+    mutationFn: async ({
+      workspaceId: matterId,
+      itemEntityId,
+      day,
+    }: EntryDay) =>
       await invokeCapability("lists.items.update", async (request) =>
-        api
-          .lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .items.patch(
-            {
-              listId: toSafeId<"legalList">(listId),
-              itemEntityId: toSafeId<"entity">(itemEntityId),
-              occurredOn: day === null ? null : { date: day, precision: "day" },
-            },
-            request,
-          ),
+        unwrapApiResponse(
+          await api
+            .lists({ workspaceId: toSafeId<"workspace">(matterId) })
+            .items.patch(
+              {
+                listId: toSafeId<"legalList">(listId),
+                itemEntityId: toSafeId<"entity">(itemEntityId),
+                occurredOn:
+                  day === null ? null : { date: day, precision: "day" },
+              },
+              request,
+            ),
+        ),
       ),
   });
 
   const saveDate = async (itemEntityId: string, day: string | null) => {
-    const response = await writeDate({ itemEntityId, day });
-    if (response.error) {
+    const saved = await Result.tryPromise(
+      async () => await writeDate({ workspaceId, itemEntityId, day }),
+    );
+    if (saved.isErr()) {
       notifyUserError(
-        toAPIError(response.error),
+        rejectionCause(saved.error),
         t("workspaces.lists.dates.saveFailed"),
       );
-      return;
     }
-    await queryClient.invalidateQueries({
-      queryKey: legalListKeys.items(workspaceId, listId),
-    });
   };
 
   if (!listData) {

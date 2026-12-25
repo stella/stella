@@ -53,6 +53,7 @@ import {
 import { useFactDateText } from "@/features/avt/fact-date";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
 import type {
   legalListItemsOptions,
   legalListOptions,
@@ -75,7 +76,7 @@ type ListPropertiesData = InferDataFromTag<
   unknown,
   ReturnType<typeof propertiesOptions>["queryKey"]
 >;
-export type ListEntry = ListItemsData["pages"][number]["items"][number];
+type ListEntry = ListItemsData["pages"][number]["items"][number];
 
 type EntriesContext = {
   listData: ListDetailData;
@@ -389,6 +390,7 @@ const EntryDetail = ({
 }: EntryDetailProps) => {
   const t = useTranslations();
   const openSourceDocument = useOpenSourceDocument(workspaceId);
+  const propertyName = usePropertyDisplayName();
   const { firstSource } = entry;
   const values = listData.columns.flatMap((column) => {
     const property = propertiesData?.find(({ id }) => id === column.propertyId);
@@ -397,7 +399,7 @@ const EntryDetail = ({
     )?.content;
     return property === undefined || content === undefined
       ? []
-      : [{ content, id: column.id, property }];
+      : [{ content, id: column.id, name: column.name, property }];
   });
   const facts = [
     date && t(`workspaces.lists.dates.${date.kind}`, { date: date.text }),
@@ -450,8 +452,9 @@ const EntryDetail = ({
       {facts.map((text) => (
         <ListItemDescription key={text}>{text}</ListItemDescription>
       ))}
-      {values.map(({ content, id, property }) => (
-        <span className="min-w-0" key={id}>
+      {values.map(({ content, id, name, property }) => (
+        <span className="flex min-w-0 items-center gap-1.5" key={id}>
+          <span>{propertyName({ ...property, name })}</span>
           <FieldValue content={content} property={property} variant="table" />
         </span>
       ))}
