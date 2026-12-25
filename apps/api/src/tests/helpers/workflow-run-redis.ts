@@ -104,10 +104,16 @@ export const createWorkflowRunRedis = (state: WorkflowRunRedisState) => {
               : 0;
           }
           if (key === END_RUN_SCRIPT) {
-            if (state.strings.get(arg(args, 2)) !== args.at(-1)) {
+            const running = state.strings.get(arg(args, 2));
+            const requestId = args.at(-2);
+            if (
+              running !== requestId &&
+              (running !== args.at(-1) ||
+                state.strings.get(arg(args, 3)) !== requestId)
+            ) {
               return 0;
             }
-            remove(args.slice(2, -1));
+            remove(args.slice(2, -2));
             return 1;
           }
           return panic("Unexpected Redis script");

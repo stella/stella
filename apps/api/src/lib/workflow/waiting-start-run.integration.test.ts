@@ -39,10 +39,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
-import type { ExtractionRunDb } from "@/api/lib/extraction-runs/store";
 import { LIMITS } from "@/api/lib/limits";
 import * as rootScopedDb from "@/api/lib/root-scoped-db";
 import {
+  brandPersistedEntityId,
   brandPersistedExtractionRunId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
@@ -60,6 +60,7 @@ import {
   testExtractionStartAuthority,
 } from "@/api/tests/helpers/extraction-start-authority";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { createWorkflowRunRedis } from "@/api/tests/helpers/workflow-run-redis";
@@ -73,9 +74,7 @@ setDefaultTimeout(180_000);
 
 const { testDb, ids } = await getRlsFixture();
 const database = applicationRoleDatabase(testDb);
-const extractionRuns = createExtractionRunStore(
-  asTestRaw<ExtractionRunDb>(testDb),
-);
+const extractionRuns = createExtractionRunStore(executeRowsDatabase(testDb));
 const matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 };
 const propertyId = createSafeId<"property">();
 const createRootRunActor = rootScopedDb.createRootRunActor;
@@ -338,6 +337,11 @@ const startWaitingNow = async () => {
   await startWaiting();
 };
 
+const holderOfMatter = async () =>
+  await rootRunStateStore
+    .getRootWorkflowRunStateStore()
+    .getRunningValue(matter.workspaceId);
+
 const endedAlive = () => panic("The try ended without dying");
 
 /** The queue, which may fail or never answer at one of its batches. */
@@ -353,7 +357,7 @@ const queueJobs = ({
     calls += 1;
     if (calls === dieAt) {
       died.resolve(undefined);
-      return await never;
+      await never;
     }
     if (calls === failAt) {
       throw new TestQueueError({ message: "The queue did not answer" });
@@ -583,7 +587,7 @@ describe("a start kept behind a run", () => {
       await work(first ?? panic("No job was queued"));
       await rootRunStateStore
         .getRootWorkflowRunStateStore()
-        .clear(matter.workspaceId);
+        .endRun({ requestId: lostRunId, workspaceId: matter.workspaceId });
       queued = new Map();
 
       queueJobs();
@@ -607,6 +611,56 @@ describe("a start kept behind a run", () => {
         },
       ]);
     });
+  });
+
+  test("whose documents were all deleted ends with what it has done", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH + 1, async (documents) => {
+      const added = documents.filter((id) => id !== ids.entityA1);
+      const runId = await keepStart(added);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first] = queued.values();
+      await work(first ?? panic("No job was queued"));
+      await testDb.delete(entities).where(inArray(entities.id, added));
+
+      const { batches } = queueJobs();
+      await startWaitingNow();
+
+      expect(batches).toEqual([]);
+      expect(await waitingStarts()).toEqual([]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "completed", total: 1 }),
+      ]);
+      expect(await holderOfMatter()).toBeNull();
+    });
+  });
+
+  test("that has nothing to do leaves the matter to a run that took it meanwhile", async () => {
+    const other = createSafeId<"extractionRun">();
+    const runId = await keepStart([createSafeId<"entity">()]);
+    const runState = rootRunStateStore.getRootWorkflowRunStateStore();
+    const { workspaceId } = matter;
+    await runState.tryClaim({
+      requestId: runId,
+      runLockTtlSec: 60,
+      workspaceId,
+    });
+    const skip = extractionRuns.skip;
+    spyOn(extractionRuns, "skip").mockImplementationOnce(async (run) => {
+      // The hold ran out while the start was planned.
+      await runState.endRun({ requestId: runId, workspaceId });
+      await runState.tryClaim({
+        requestId: other,
+        runLockTtlSec: 60,
+        workspaceId,
+      });
+      await skip(run);
+    });
+
+    await startWaiting();
+
+    expect(await waitingStarts()).toEqual([]);
+    expect(await holderOfMatter()).toBe(other);
   });
 
   test("whose missing documents were deleted ends with what it has done", async () => {
@@ -642,6 +696,32 @@ describe("a start kept behind a run", () => {
           .isRunning(matter.workspaceId),
       ).toBe(false);
     });
+  });
+});
+
+test("the last job of a run ends it, also when an earlier try only recorded the document", async () => {
+  await withDocuments(1, async (documents) => {
+    const runId = await keepStart(documents);
+    queueJobs();
+    await startWaiting();
+    const [first, last] = queued.values();
+    await work(first ?? panic("No job was queued"));
+    const lastJob = last ?? panic("The second document has no job");
+    await rootRunStateStore
+      .getRootWorkflowRunStateStore()
+      .recordEntityCompletion({
+        entityId: brandPersistedEntityId(lastJob.data.entityId),
+        requestId: runId,
+        runLockTtlSec: 60,
+        workspaceId: matter.workspaceId,
+      });
+
+    await work(lastJob);
+
+    expect(asked, "the recorded document is not read again").toHaveLength(1);
+    expect(await runsOfMatter()).toEqual([
+      expect.objectContaining({ id: runId, status: "completed" }),
+    ]);
   });
 });
 

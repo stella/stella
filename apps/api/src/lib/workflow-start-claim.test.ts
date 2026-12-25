@@ -39,7 +39,7 @@ import {
 const state = createTestState({ file: import.meta.path, config: env });
 
 beforeEach(() => {
-  clearMock.mockClear();
+  endRunMock.mockClear();
   releaseClaimMock.mockClear();
   setRequestIdMock.mockClear();
   tryClaimMock.mockClear();
@@ -62,7 +62,7 @@ const releaseClaimMock = mock(
     return await Promise.resolve(true);
   },
 );
-const clearMock = mock(async () => undefined);
+const endRunMock = mock(async () => await Promise.resolve(true));
 
 const runStateStore = asTestRaw<
   NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
@@ -70,7 +70,7 @@ const runStateStore = asTestRaw<
   tryClaim: tryClaimMock,
   setRequestId: setRequestIdMock,
   releaseClaim: releaseClaimMock,
-  clear: clearMock,
+  endRun: endRunMock,
 });
 
 const WORKSPACE_ID = toSafeId<"workspace">(
@@ -119,7 +119,7 @@ describe("startWorkflow when the run state write fails after the claim", () => {
     expect(releasedClaims.at(0)?.workspaceId).toBe(WORKSPACE_ID);
     // Never the blanket delete: it would take whatever holds the workspace at
     // the time, not what this attempt claimed.
-    expect(clearMock).not.toHaveBeenCalled();
+    expect(endRunMock).not.toHaveBeenCalled();
   });
 
   test("releases only the claim it made, never a replacement's", async () => {
@@ -141,7 +141,7 @@ describe("startWorkflow when the run state write fails after the claim", () => {
 describe("startWorkflow when its run cannot be recorded", () => {
   const claimed: string[] = [];
   const released: { requestId: string; workspaceId: string }[] = [];
-  const clearAfterCreate = mock(async () => undefined);
+  const endAfterCreate = mock(async () => await Promise.resolve(true));
   const leaseAfterCreate = mock(async () => undefined);
   const claimingStore = asTestRaw<
     NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
@@ -158,7 +158,7 @@ describe("startWorkflow when its run cannot be recorded", () => {
       released.push(release);
       return await Promise.resolve(true);
     },
-    clear: clearAfterCreate,
+    endRun: endAfterCreate,
     extendPlanningLease: leaseAfterCreate,
     initializeCompletion: leaseAfterCreate,
   });
@@ -200,7 +200,7 @@ describe("startWorkflow when its run cannot be recorded", () => {
     expect(released).toEqual([
       { requestId: claimed.at(0) ?? "", workspaceId: WORKSPACE_ID },
     ]);
-    expect(clearAfterCreate).not.toHaveBeenCalled();
+    expect(endAfterCreate).not.toHaveBeenCalled();
   });
 });
 
@@ -316,8 +316,9 @@ describe("accepted extraction kickoff", () => {
         setRequestId: async () => undefined,
         extendPlanningLease: async () => undefined,
         initializeCompletion: async () => undefined,
-        clear: async () => {
+        endRun: async () => {
           claim = undefined;
+          return true;
         },
         releaseClaim: async () => {
           releases += 1;
@@ -422,7 +423,7 @@ describe("accepted extraction kickoff", () => {
 describe("startWorkflow without a granted authority", () => {
   test("takes nothing and claims nothing", async () => {
     const lookAlikes: unknown[] = [
-      { ...authority },
+      Object.fromEntries(Object.entries(authority)),
       Object.create(authority),
       {
         organizationId: ORGANIZATION_ID,

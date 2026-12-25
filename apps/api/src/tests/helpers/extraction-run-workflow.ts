@@ -54,9 +54,7 @@ const heldRunStates = () => {
     isRunning: async (workspaceId: string) =>
       await Promise.resolve(running.has(workspaceId)),
     releaseClaim: release,
-    clear: async (workspaceId: string) => {
-      await release({ workspaceId });
-    },
+    endRun: release,
     setRequestId: nothing,
     extendPlanningLease: nothing,
     initializeCompletion: nothing,
