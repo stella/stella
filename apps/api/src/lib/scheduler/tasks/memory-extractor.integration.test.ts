@@ -899,4 +899,58 @@ describe("memory extraction for a compaction's owner", () => {
     expect(generateSpy).toHaveBeenCalledTimes(2);
     expect(await readScheduled()).toBeNull();
   });
+
+  test("a cloud-return wakeup on an already-due queue still updates the settings row to preserve row-lock ordering", async () => {
+    const computerTarget: ChatLocalRunTarget = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    };
+    const readRowState = async () => {
+      const result = await testDb.execute<{
+        ctid: string;
+        scheduledAt: Date | string | null;
+      }>(sql`
+        SELECT
+          ctid::text AS ctid,
+          memory_extraction_scheduled_at AS "scheduledAt"
+        FROM organization_settings
+        WHERE organization_id = ${ids.orgA}
+        LIMIT 1
+      `);
+      const row = result.rows.at(0);
+      if (!row) {
+        return panic("organization_settings row missing");
+      }
+      let scheduledAt: Date | null = null;
+      if (row.scheduledAt instanceof Date) {
+        scheduledAt = row.scheduledAt;
+      } else if (row.scheduledAt !== null) {
+        scheduledAt = new Date(row.scheduledAt);
+      }
+      return {
+        ctid: row.ctid,
+        scheduledAt,
+      };
+    };
+
+    await testDb
+      .update(chatThreads)
+      .set({ chatLocalRunTarget: computerTarget })
+      .where(eq(chatThreads.id, userThreadId));
+
+    const before = await readRowState();
+    expect(before.scheduledAt).not.toBeNull();
+
+    await testDb
+      .update(chatThreads)
+      .set({ chatLocalRunTarget: null })
+      .where(eq(chatThreads.id, userThreadId));
+
+    const after = await readRowState();
+    expect(after.scheduledAt?.getTime()).toBe(before.scheduledAt?.getTime());
+    expect(after.ctid).not.toBe(before.ctid);
+  });
 });

@@ -16,15 +16,18 @@ BEGIN
 		AND NEW.used_anonymization = false
 		AND NEW.chat_local_run_target IS NULL
 	THEN
+		-- Always take the settings row so a wake-up waits for a running settlement
+		-- and a claim skips the organization until the wake-up commits.
 		UPDATE public.organization_settings AS settings
-		SET memory_extraction_scheduled_at = pg_catalog.now()
+		SET memory_extraction_scheduled_at = CASE
+			WHEN settings.memory_extraction_scheduled_at IS NULL
+				OR settings.memory_extraction_scheduled_at > pg_catalog.now()
+			THEN pg_catalog.now()
+			ELSE settings.memory_extraction_scheduled_at
+		END
 		WHERE settings.organization_id = NEW.organization_id
 			AND settings.memory_extraction_enabled = true
 			AND settings.memory_extraction_enabled_at IS NOT NULL
-			AND (
-				settings.memory_extraction_scheduled_at IS NULL
-				OR settings.memory_extraction_scheduled_at > pg_catalog.now()
-			)
 			AND EXISTS (
 				SELECT 1
 				FROM public.chat_thread_compactions AS compaction
