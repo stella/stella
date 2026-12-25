@@ -45,6 +45,8 @@ const harness = () => {
     reads: "answered",
   };
   let refetches = 0;
+  /** What the reads after a failed one wait for. */
+  let readable: Promise<unknown> = Promise.resolve();
   const owner = createComposerChoice<WriteRefused>({
     write: async (choice) => {
       const answer = Promise.withResolvers<Result<void, WriteRefused>>();
@@ -64,6 +66,7 @@ const harness = () => {
       if (server.reads === "failed") {
         return await Promise.resolve(refused());
       }
+      await readable;
       stored.push(server.choice);
       return await Promise.resolve(ok());
     },
@@ -89,6 +92,13 @@ const harness = () => {
     server,
     write,
     refetches: () => refetches,
+    holdReads: () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      readable = promise;
+      return () => {
+        resolve(undefined);
+      };
+    },
   };
 };
 
@@ -237,4 +247,33 @@ test("a send whose stored choice turns out to be another one than was shown does
     expect(await owner.settled()).toEqual(ok());
     expect(failures).toHaveLength(2);
   }
+});
+
+test("a pick made while a send reads the stored choice again stands, and the send goes on to it", async () => {
+  const { owner, write, failures, server, holdReads } = harness();
+  server.reads = "failed";
+  owner.pick(STORED, { model: CLOUD_MODEL });
+  (await write(0)).answer.resolve(refused());
+  await owner.settled();
+  expect(failures).toHaveLength(1);
+
+  // Another device stored a choice meanwhile, and the member picks their own
+  // before it is read.
+  const elsewhere = { ...STORED, model: "openai::gpt-5-mini" };
+  server.choice = elsewhere;
+  server.reads = "answered";
+  const release = holdReads();
+  const send = owner.settled();
+  owner.pick(STORED, { runTarget: CODEX });
+  release();
+
+  expect(await send).toEqual(ok());
+  expect(failures).toHaveLength(1);
+  expect(owner.desired()?.runTarget).toEqual(CODEX);
+  // The send asks again, and waits for the pick's own write.
+  const goesOn = owner.settled();
+  (await write(1)).answer.resolve(ok());
+  expect(await goesOn).toEqual(ok());
+  expect(owner.desired()).toBeNull();
+  expect(server.choice.runTarget).toEqual(CODEX);
 });
