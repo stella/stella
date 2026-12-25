@@ -170,7 +170,10 @@ import { sanitizeErrorForOutput } from "@stll/errors";
 import { load } from "@stll/html";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import {
   type Block,
   type DocumentAst,
@@ -858,14 +861,23 @@ export const ecjCaseNumber = (
 };
 
 /**
+ * A statement that is a list of dockets and nothing else with a number in it,
+ * in any of the publisher's languages: `Joined Cases C-584/10 P, C-593/10 P
+ * and C-595/10 P`, `C-615/20. és C-671/20. sz. egyesített ügyek`. One comma or
+ * one word stands between two dockets, and a procedure's capitals may follow
+ * one. A date, a law's number or a second case named in passing ("C-1/20,
+ * formerly C-2/19") leaves the statement unread.
+ */
+const DOCKET_LIST =
+  /^\D*?(?<![\p{L}\d‑–-])(?<list>(?:[A-Z]\s*[-‑–]\s*)?\d{1,4}\s*[/‑–-]\s*\d{2}(?!\d)(?:(?:\s\p{Lu}[\p{Lu}-]*)*\.?(?:\s*[,;]\s*|\s+\p{L}+\s+)(?:[A-Z]\s*[-‑–]\s*)?\d{1,4}\s*[/‑–-]\s*\d{2}(?!\d))*)\D*$/u;
+
+/**
  * The other case numbers one decision settles, as the publisher states them.
  *
- * Joined cases end in one document, filed under the first case's CELEX. The
- * publisher names them all beside each other (`Joined Cases C-6/90 and
- * C-9/90`), and a citation may print any of them, so each is an identifier of
- * the decision. Only a statement naming the decision's own docket speaks of
- * it, and only dockets of the same court are read: an appeal's wording can
- * also name the case it was brought against. A span ("3/57 to 7/57") gives
+ * Joined cases end in one document, filed under the first case's CELEX, and a
+ * citation may print any of their numbers, so each is an identifier of the
+ * decision. Only a statement naming the decision's own docket speaks of it,
+ * and only dockets of the same court are read. A span ("3/57 to 7/57") gives
  * the two dockets it prints, never the ones between them.
  */
 export const ecjJoinedCaseNumbers = (
@@ -876,16 +888,15 @@ export const ecjJoinedCaseNumbers = (
   const courtOf = (docket: string): string =>
     /^[A-Z]-/u.exec(docket)?.[0] ?? "";
   for (const statement of statements) {
-    const dockets = [...statement.matchAll(STATED_DOCKET)].flatMap(
-      ({ groups }) => {
-        const { letter, number, year } = groups ?? {};
-        return number === undefined || year === undefined
-          ? []
-          : [
-              `${letter === undefined ? "" : `${letter}-`}${withoutLeadingZeros(number)}/${year}`,
-            ];
-      },
-    );
+    const list = DOCKET_LIST.exec(statement)?.groups?.["list"] ?? "";
+    const dockets = [...list.matchAll(STATED_DOCKET)].flatMap(({ groups }) => {
+      const { letter, number, year } = groups ?? {};
+      return number === undefined || year === undefined
+        ? []
+        : [
+            `${letter === undefined ? "" : `${letter}-`}${withoutLeadingZeros(number)}/${year}`,
+          ];
+    });
     if (!dockets.includes(caseNumber)) {
       continue;
     }
@@ -895,7 +906,8 @@ export const ecjJoinedCaseNumbers = (
       }
     }
   }
-  return [...joined];
+  // Beside the case number and the ECLI, as many as a decision can store.
+  return [...joined].slice(0, DECISION_IDENTIFIER_STORED_MAX_COUNT - 2);
 };
 
 /** One language variant of one decision, as Cellar lists it. */

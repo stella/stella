@@ -221,6 +221,51 @@ describe("ecjJoinedCaseNumbers", () => {
       expect(ecjJoinedCaseNumbers(caseNumber, statements)).toEqual(expected);
     },
   );
+
+  // The publisher's own wording of one joined judgment, in its languages.
+  test.each([
+    "Joined Cases C-615/20 and C-671/20",
+    "Verbundene Rechtssachen C-615/20 und C-671/20",
+    "Spojené věci C-615/20 a C-671/20",
+    "C-615/20. és C-671/20. sz. egyesített ügyek",
+    "Sprawy połączone C-615/20 i C-671/20",
+    "Συνεκδικασθείσες υποθέσεις C-615/20 και C-671/20",
+    "Съединени дела C-615/20 и C-671/20",
+    "Cauze conexate C-615/20 și C-671/20",
+    "Kawżi magħquda C-615/20 u C-671/20",
+    "Joined Cases C‑615/20 P, C‑671/20 P-RENV",
+  ])("%s", (statement) => {
+    expect(ecjJoinedCaseNumbers("C-615/20", [statement])).toEqual(["C-671/20"]);
+  });
+
+  test("reads every case of a list with procedure letters", () => {
+    expect(
+      ecjJoinedCaseNumbers("C-584/10", [
+        "Joined Cases C‑584/10 P, C‑593/10 P and C‑595/10 P",
+      ]),
+    ).toEqual(["C-593/10", "C-595/10"]);
+  });
+
+  test.each([
+    ["7/56", "Case 7/56 (1957-07-12)"],
+    ["7/56", "Case 7/56, 12-07-57"],
+    ["7/56", "Case 7/56 (no. 12345/57)"],
+    ["1/17", "Opinion 1/17 of 30/04/19"],
+    ["1/17", "Opinion 1/17 (Directive 95/46)"],
+    ["C-12/20", "Case C-12/20 (EEC-1/90)"],
+    ["T-123/20", "Case T-123/20, formerly T-45/19."],
+    ["C-185/95", "Case C-185/95 P, related to C-100/95."],
+  ])("%s has no joined case in: %s", (caseNumber, statement) => {
+    expect(ecjJoinedCaseNumbers(caseNumber, [statement])).toEqual([]);
+  });
+
+  test("stays within what a decision can store", () => {
+    const list = Array.from(
+      { length: 600 },
+      (_, index) => `T-${String(index + 1)}/16`,
+    ).join(", ");
+    expect(ecjJoinedCaseNumbers("T-1/16", [list])).toHaveLength(510);
+  });
 });
 
 // -- celexToCaseNumber --

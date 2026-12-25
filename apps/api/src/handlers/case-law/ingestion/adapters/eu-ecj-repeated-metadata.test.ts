@@ -80,6 +80,9 @@ test("every archive member survives stored replay and repeated bibliography stay
       "C-2/26",
     ]),
   ).toBe(true);
+  expect(outcome.result.identifiers).toEqual([
+    { type: "case-number", value: "C-2/26" },
+  ]);
   expect(
     Bun.deepEquals(outcome.result.metadata["formexCelex"], [
       "62026CJ0001",

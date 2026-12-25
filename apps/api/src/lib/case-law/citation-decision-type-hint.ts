@@ -17,6 +17,7 @@
  * stored values and which kind each stands for.
  */
 
+// parser-output-unchanged: the families name more stored types for the resolver; the hint each word yields is identical.
 // parser-output-unchanged: the kind words moved to the contract verbatim; the hint each Czech, Slovak and Hungarian form yields is identical, and the Polish forms are not read here.
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import {
