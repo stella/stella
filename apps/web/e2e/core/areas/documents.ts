@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import type { ApiOk } from "../../helpers/route-mock";
 import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
@@ -30,6 +31,7 @@ const tags = {
   scanToText: "@core-scan-to-text",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
+  newDocument: "@core-document-new",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -195,8 +197,29 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    [tags.newDocument]: [
+      "create-document",
+      "navigation",
+      "tree",
+      "entity",
+      "versions",
+      "download",
+    ],
   },
   writes: {
+    "create-document": {
+      pattern: /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/blank-document$/u,
+      domain: "entities",
+      creates: {
+        target: "entityId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/blank-document",
+            "put"
+          >,
+        ),
+      },
+    },
     propose: {
       pattern:
         /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
