@@ -14,7 +14,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { COURT_WEIGHT_SEED } from "@/api/handlers/case-law/court-weight-seed";
-import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -484,8 +484,7 @@ export const openCzechSlovakDecisions = async (
     DECISIONS.map(({ id, entry }) => ({
       id,
       sourceId: sourceOf(entry),
-      caseNumber: entry.caseNumber,
-      citationKey: decisionCitationKeyOf({
+      ...decisionDocketColumns({
         caseNumber: entry.caseNumber,
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: entry.country,
