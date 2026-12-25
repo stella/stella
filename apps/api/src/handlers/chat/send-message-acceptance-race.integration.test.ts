@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
@@ -18,6 +18,7 @@ import {
 import {
   CHAT_MESSAGE_REWRITE_KIND,
   CHAT_THREAD_CONTEXT_MODE,
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
 } from "@stll/api-contract/chat-thread-shares";
 import {
   CHAT_RUN_MODE,
@@ -51,6 +52,8 @@ import {
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import { enqueueChatMessageOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
+import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
+import { unwrapStatus } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { storedChatRunTarget, turnRunTarget } from "@/api/lib/chat/run-target";
@@ -58,6 +61,7 @@ import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -536,7 +540,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       });
       expect(placed.isOk()).toBe(true);
       if (placed.isErr()) {
-        return;
+        return panic("turnRunTarget failed in test");
       }
 
       // Member moves the chat before acceptance acquires the thread lock.
@@ -888,7 +892,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       });
       expect(placed.isOk()).toBe(true);
       if (placed.isErr()) {
-        return;
+        return panic("turnRunTarget failed in test");
       }
 
       let placeChangedCalls = 0;
@@ -960,5 +964,101 @@ describe("queued message acceptance follows the chat's current place", () => {
     } finally {
       await harness.close();
     }
+  });
+
+  test("shared chat: enqueueing under another member's waiting message id is refused with notQueuedMessageSender and leaves their row unchanged", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      title: "shared queue id collision",
+      userId: ids.userA1,
+      workspaceId: null,
+      ...storedChatRunTarget(CHAT_CLOUD_RUN_TARGET),
+    });
+    await testDb.insert(chatThreadShares).values({
+      invitedByUserId: ids.userA1,
+      organizationId: ids.orgA,
+      role: "cowork",
+      targetKind: "member",
+      threadId,
+      userId: ids.userA2,
+    });
+    const safeDbB = toSafeDbMock(
+      driverScopedDb(
+        createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA2),
+      ),
+    );
+    const sharedId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const memberBSend = {
+      sendMode: CHAT_SEND_MODE.rawOverride,
+      message: {
+        id: sharedId,
+        role: "user" as const,
+        parts: [{ type: "text" as const, content: "member B waiting text" }],
+      },
+    };
+    const queuedByB = await safeDbB(
+      async (tx) =>
+        await enqueueChatMessageOnTx({
+          id: sharedId,
+          send: memberBSend,
+          senderUserId: ids.userA2,
+          threadId,
+          tx,
+          uploadedFileIds: [],
+        }),
+    );
+    expect(queuedByB.isOk() && queuedByB.value.type === "queued").toBe(true);
+
+    // Member A tries to queue under member B's waiting message id via the route handler.
+    const answer = await enqueueChatMessage.handler(
+      createTestHandlerContext({
+        body: {
+          send: {
+            sendMode: CHAT_SEND_MODE.rawOverride,
+            message: {
+              id: sharedId,
+              role: "user",
+              parts: [{ type: "text", content: "member A colliding text" }],
+            },
+          },
+        },
+        params: { threadId },
+        recordAuditEvent: async () => await Promise.resolve(),
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1, email: "a1@example.test" },
+      }),
+    );
+    const unwrapped = unwrapStatus(answer);
+    expect(unwrapped.code).toBe(403);
+    expect(unwrapped.value).toMatchObject({
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender,
+    });
+    expect(JSON.stringify(unwrapped.value)).not.toContain(
+      "member B waiting text",
+    );
+    expect(unwrapped.value).not.toHaveProperty("item");
+
+    const rows = await testDb
+      .select({
+        id: chatQueuedMessages.id,
+        userId: chatQueuedMessages.userId,
+        position: chatQueuedMessages.position,
+        revision: chatQueuedMessages.revision,
+        request: chatQueuedMessages.request,
+      })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId));
+    expect(rows).toEqual([
+      {
+        id: sharedId,
+        userId: ids.userA2,
+        position: 1,
+        revision: 0,
+        request: memberBSend,
+      },
+    ]);
   });
 });

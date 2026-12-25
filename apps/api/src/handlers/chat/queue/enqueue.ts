@@ -24,6 +24,7 @@ import {
 import {
   chatQueueThreadParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageInvalid,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
@@ -252,6 +253,8 @@ const enqueueChatMessage = createSafeRootHandler(
     switch (outcome.type) {
       case "already-queued":
         return Result.ok({ item: outcome.item });
+      case "not-sender":
+        return Result.err(notQueuedMessageSender());
       case "queued":
         await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
