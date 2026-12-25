@@ -19,6 +19,7 @@ const tags = {
   switchDuringUpload: "@core-organization-switch-upload",
   switchElsewhereDuringUpload: "@core-organization-upload-elsewhere",
   formerPage: "@core-organization-former-page",
+  switchWithMarkdownText: "@core-organization-markdown-text",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -138,6 +139,13 @@ export const accessArea = {
     [tags.switchDuringUpload]: ["upload", "activate", "navigation", "tree"],
     [tags.switchElsewhereDuringUpload]: ["activate", "upload", "tree"],
     [tags.formerPage]: ["activate", "navigation", "session"],
+    [tags.switchWithMarkdownText]: [
+      "upload-version",
+      "activate",
+      "navigation",
+      "versions",
+      "download",
+    ],
   },
   writes: {
     activate: {
