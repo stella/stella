@@ -46,12 +46,18 @@ type ReferenceConfirmation =
       status: "confirming";
       newReference: string;
       setError: ShowReferenceError;
-      workspaceId: string;
     };
 
+type WorkspaceBreadcrumbProps = ResolveParams<"/workspaces/$workspaceId">;
+
+/** One per matter: an edit, and what a refusal shows of it, stays with its own. */
 export const WorkspaceBreadcrumb = ({
   workspaceId,
-}: ResolveParams<"/workspaces/$workspaceId">) => {
+}: WorkspaceBreadcrumbProps) => (
+  <MatterBreadcrumb key={workspaceId} workspaceId={workspaceId} />
+);
+
+const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
   const t = useTranslations();
   const match = useMatch({
     from: "/_protected/workspaces/$workspaceId/",
@@ -129,7 +135,6 @@ export const WorkspaceBreadcrumb = ({
             status: "confirming",
             newReference: edit.reference,
             setError,
-            workspaceId,
           });
           return;
         case "save":
@@ -148,10 +153,7 @@ export const WorkspaceBreadcrumb = ({
   };
 
   const confirmReferenceChange = () => {
-    if (
-      referenceConfirmation.status !== "confirming" ||
-      referenceConfirmation.workspaceId !== workspaceId
-    ) {
+    if (referenceConfirmation.status !== "confirming") {
       return;
     }
     const { newReference, setError } = referenceConfirmation;
@@ -278,8 +280,7 @@ export const WorkspaceBreadcrumb = ({
     />
   );
   const referenceConfirmationDialog =
-    referenceConfirmation.status === "confirming" &&
-    referenceConfirmation.workspaceId === workspaceId ? (
+    referenceConfirmation.status === "confirming" ? (
       <ReferenceChangeConfirmation
         newReference={referenceConfirmation.newReference}
         oldReference={workspace.reference}

@@ -7,6 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import type { ViewLayout } from "@/lib/types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
+const { useState } = await import("react");
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -50,13 +51,52 @@ afterEach(() => {
 });
 afterAll(unregisterDomEnvironment);
 
+const PresetDialog = () => {
+  const [open, setOpen] = useState(true);
+  return (
+    <SaveAsTemplateDialog
+      defaultName="Contract board"
+      layout={layout}
+      onOpenChange={setOpen}
+      open={open}
+      workspaceId={workspaceId}
+    />
+  );
+};
+
+const nameTooLong = () =>
+  Response.json(
+    {
+      message: "Invalid request",
+      code: "validation",
+      issues: [
+        {
+          field: "name",
+          constraint: "maxLength",
+          limit: DEFAULT_VARCHAR_MAX_LENGTH,
+        },
+      ],
+    },
+    { status: 422 },
+  );
+const NAME_TOO_LONG = messages.errors.apiCodes.validationTooLong.replace(
+  "{limit, number}",
+  () => String(DEFAULT_VARCHAR_MAX_LENGTH),
+);
+
 /** Saves a preset in the real dialog and returns the notices it showed. */
-const saveRefused = async (answer: () => Response) => {
+const saveRefused = async (
+  answer: () => Response,
+  dialog: "stays" | "closes" = "stays",
+) => {
+  const { promise: answerable, resolve: letAnswer } =
+    Promise.withResolvers<null>();
   const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
   let answered = 0;
   globalThis.fetch = Object.assign(
     async () => {
       answered += 1;
+      await answerable;
       return answer();
     },
     { preconnect: originalFetch.preconnect },
@@ -73,15 +113,7 @@ const saveRefused = async (answer: () => Response) => {
   const page = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/views",
-    component: () => (
-      <SaveAsTemplateDialog
-        defaultName="Contract board"
-        layout={layout}
-        onOpenChange={() => undefined}
-        open
-        workspaceId={workspaceId}
-      />
-    ),
+    component: PresetDialog,
   });
   const appRouter = router.createRouter({
     routeTree: root.addChildren([protectedRoute.addChildren([page])]),
@@ -104,8 +136,15 @@ const saveRefused = async (answer: () => Response) => {
   fireEvent.click(save);
   // The button is free again once the refusal was handled.
   await waitFor(() => expect(answered).toBe(1));
+  if (dialog === "closes") {
+    fireEvent.click(view.getByRole("button", { name: messages.common.cancel }));
+    await waitFor(() => expect(view.queryAllByRole("dialog").length).toBe(0));
+  }
+  letAnswer(null);
   await waitFor(() => expect(client.isMutating()).toBe(0));
-  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  if (dialog === "stays") {
+    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  }
   client.clear();
   return { notices: toasts.mock.calls, view };
 };
@@ -120,29 +159,12 @@ test("a preset that was not saved says so once", async () => {
 });
 
 test("a refused preset name is said under the name alone", async () => {
-  const { notices, view } = await saveRefused(() =>
-    Response.json(
-      {
-        message: "Invalid request",
-        code: "validation",
-        issues: [
-          {
-            field: "name",
-            constraint: "maxLength",
-            limit: DEFAULT_VARCHAR_MAX_LENGTH,
-          },
-        ],
-      },
-      { status: 422 },
-    ),
-  );
+  const { notices, view } = await saveRefused(nameTooLong);
   expect(notices).toEqual([]);
-  expect(
-    view.getByText(
-      messages.errors.apiCodes.validationTooLong.replace(
-        "{limit, number}",
-        () => String(DEFAULT_VARCHAR_MAX_LENGTH),
-      ),
-    ),
-  ).toBeTruthy();
+  expect(view.getByText(NAME_TOO_LONG)).toBeTruthy();
+});
+
+test("a preset name refused after its dialog closed is a notice", async () => {
+  const { notices } = await saveRefused(nameTooLong, "closes");
+  expect(notices).toMatchObject([[{ title: NAME_TOO_LONG }]]);
 });

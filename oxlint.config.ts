@@ -796,6 +796,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
+  fixtureRuleOverride("one-notice-per-write.fixture.ts", [
+    "one-notice-per-write/one-notice-per-write",
+  ]),
   fixtureRuleOverride("no-stale-form-reset.fixture.tsx", [
     "no-stale-form-reset/no-stale-form-reset",
   ]),

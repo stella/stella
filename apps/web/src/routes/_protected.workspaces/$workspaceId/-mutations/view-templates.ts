@@ -18,7 +18,10 @@ type CreateViewTemplateVars = {
   layout: ViewLayout;
 };
 
-export const useCreateViewTemplate = () => {
+/** `showNameIssue` puts a refused name in its field; false once that is gone. */
+export const useCreateViewTemplate = (
+  showNameIssue: (issue: string) => boolean,
+) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const organizationId = useRouteContext({
@@ -53,13 +56,15 @@ export const useCreateViewTemplate = () => {
         fingerprintKey: "useCreateViewTemplate:failure",
         scope: { type: "handler", handlerId: "useCreateViewTemplate:failure" },
       });
-      // A refused name is said under the name's field.
-      if (apiFieldIssueMessage(error, "name") === undefined) {
-        notifyUserError(
-          error,
-          getCoreTranslator()("errors.failedToSaveTemplate"),
-        );
-      }
+      const nameIssue = apiFieldIssueMessage(error, "name");
+      notifyUserError(
+        error,
+        getCoreTranslator()("errors.failedToSaveTemplate"),
+        {
+          showInPlace: () =>
+            nameIssue !== undefined && showNameIssue(nameIssue),
+        },
+      );
     },
   });
 };
