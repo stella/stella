@@ -8,6 +8,7 @@ import {
   CHAT_RUN_TARGET_SOURCE,
   type ChatContextEstimate,
   type ChatContextUsage,
+  type ChatLastRunOn,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -58,6 +59,7 @@ import {
 } from "@/api/lib/chat-model-selection";
 import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
+import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
 import {
   type ChatPlacement,
   type NewChatStart,
@@ -280,10 +282,11 @@ const getMessages = createSafeRootHandler(
 
     const settings = await getOrgAISettings();
     const { orgAIConfig } = settings;
-    const readStart = async () =>
+    const readStart = async (lastRunOn: ChatLastRunOn | null) =>
       await readNewChatStart({
         safeDb,
         owner: reader,
+        lastRunOn,
         settings,
         featureAccessSnapshot,
         placeChoice,
@@ -422,6 +425,10 @@ const getMessages = createSafeRootHandler(
         if (!thread) {
           return {
             kind: "not-found" as const,
+            draftLastRunOn:
+              allowMissingThread === true
+                ? await readChatLastRunOn(tx, reader)
+                : null,
             webSearchAvailable,
             modelTier,
           };
@@ -466,6 +473,15 @@ const getMessages = createSafeRootHandler(
           threadId,
           tx,
         });
+        const access = chatThreadAccessOf(thread, user.id);
+        // Nothing decided yet where the chat runs, and it is its owner's alone.
+        const unplaced =
+          page.messages.length === 0 &&
+          !hasStoredRunTarget(thread) &&
+          access.type === CHAT_THREAD_ACCESS_TYPE.owner &&
+          access.sharing === CHAT_THREAD_SHARING.private
+            ? { lastRunOn: await readChatLastRunOn(tx, reader) }
+            : null;
 
         // Estimate the model context the next send would carry, mirroring the
         // send path: the active compaction summary plus the same windowed
@@ -533,6 +549,8 @@ const getMessages = createSafeRootHandler(
               };
         return {
           kind: "ok" as const,
+          access,
+          unplaced,
           attachedFiles,
           authorship,
           webSearchAvailable,
@@ -573,7 +591,7 @@ const getMessages = createSafeRootHandler(
           webSearchEnabled: false,
           model: null,
           reasoningEffort: null,
-          ...(yield* Result.await(readStart())),
+          ...(await readStart(reads.draftLastRunOn)),
           // A not-yet-created draft still carries the cache-stable floor its
           // first send will pay. Web search is off (`webSearchEnabled: false`)
           // and the model defaults (`threadChatModel: null`) until the draft
@@ -611,6 +629,8 @@ const getMessages = createSafeRootHandler(
     }
 
     const {
+      access,
+      unplaced,
       attachedFiles,
       authorship,
       thread,
@@ -663,16 +683,11 @@ const getMessages = createSafeRootHandler(
         modelTier,
       });
 
-    const access = chatThreadAccessOf(thread, user.id);
     const runTarget = chatRunTargetOf(thread);
-    // Nothing decided yet where the chat runs, and it is its owner's alone.
     const placement: ChatPlacement & Partial<NewChatStart> =
-      page.messages.length === 0 &&
-      !hasStoredRunTarget(thread) &&
-      access.type === CHAT_THREAD_ACCESS_TYPE.owner &&
-      access.sharing === CHAT_THREAD_SHARING.private
-        ? yield* Result.await(readStart())
-        : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat };
+      unplaced === null
+        ? { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat }
+        : await readStart(unplaced.lastRunOn);
     // A reader only follows the thread: no turn of it is theirs to steer, and
     // which folder of the owner's computer it runs in stays the owner's.
     const readerView = access.type === CHAT_THREAD_ACCESS_TYPE.participant;

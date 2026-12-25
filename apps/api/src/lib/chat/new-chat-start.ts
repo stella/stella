@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -19,7 +19,7 @@ import {
   type DesktopRunnerHarnessReport,
 } from "@stll/api-contract/desktop-runner";
 
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import {
   type ActionPlaceDeps,
@@ -33,7 +33,6 @@ import {
   type ReportedComputersDeps,
 } from "@/api/lib/ai-execution/computer-availability";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
-import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
 import type { AgentOnComputer } from "@/api/lib/chat/run-target";
 import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -239,6 +238,8 @@ const chooseOnComputer = ({
 type ReadNewChatStartOptions = {
   safeDb: SafeDb;
   owner: RunOwner;
+  /** The stored choice, read by the caller in a transaction it has open. */
+  lastRunOn: ChatLastRunOn | null;
   settings: Readonly<OrgSettingsForAuth>;
   /** The member's feature decisions, as their request read them. */
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
@@ -268,31 +269,25 @@ export type NewChatStart = ChatPlacement & {
  * This is the one place that decides it, and it is advice: a client shows it
  * and sends it with the first message, whose turn is then held to what the
  * place needs (`decideChatTurnPlace`, `routeLocalRun`), never moved.
+ *
+ * Called outside a transaction: the computers are read on another connection.
  */
 export const readNewChatStart = async (
   options: ReadNewChatStartOptions,
-): Promise<Result<NewChatStart, SafeDbError>> =>
-  await Result.gen(async function* () {
-    const lastRunOn = yield* Result.await(
-      options.safeDb(async (tx) => await readChatLastRunOn(tx, options.owner)),
-    );
-    return Result.ok({
-      ...(await placeNewChat(options, lastRunOn)),
-      lastRunOn,
-    });
-  });
+): Promise<NewChatStart> => ({
+  ...(await placeNewChat(options)),
+  lastRunOn: options.lastRunOn,
+});
 
-const placeNewChat = async (
-  {
-    safeDb,
-    owner,
-    settings,
-    featureAccessSnapshot,
-    placeChoice,
-    placeDeps = actionPlaceDeps,
-  }: ReadNewChatStartOptions,
-  lastChoice: ChatLastRunOn | null,
-): Promise<ChatPlacement> => {
+const placeNewChat = async ({
+  safeDb,
+  owner,
+  lastRunOn: lastChoice,
+  settings,
+  featureAccessSnapshot,
+  placeChoice,
+  placeDeps = actionPlaceDeps,
+}: ReadNewChatStartOptions): Promise<ChatPlacement> => {
   const deps = placeDeps(safeDb);
   const cloud = await settleCloudSide(deps, chatCloudSide(settings), owner);
   if (cloud.type === "barred") {

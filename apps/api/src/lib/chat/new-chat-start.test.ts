@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import "@/api/tests/setup-env";
@@ -111,10 +111,9 @@ const startOf = async ({
 }: StartOptions) => {
   const reads: string[] = [];
   const read = await readNewChatStart({
-    // Its own read is of the stored choice alone; the rest goes through deps.
-    safeDb: asTestRaw<SafeDb>(
-      async () => await Promise.resolve(Result.ok(lastChoice)),
-    ),
+    // Opens no transaction of its own; what it reads goes through deps.
+    safeDb: asTestRaw<SafeDb>(() => panic("A transaction was opened")),
+    lastRunOn: lastChoice,
     owner: {
       userId: mintAuthProviderId<"user">(),
       organizationId: mintAuthProviderId<"organization">(),
@@ -146,7 +145,7 @@ const startOf = async ({
       },
     }),
   });
-  return { start: read.unwrap(), reads };
+  return { start: read, reads };
 };
 
 const on = (
@@ -430,26 +429,6 @@ describe("where a new chat starts", () => {
       runTargetSource: source,
       lastRunOn: options.lastChoice ?? null,
     });
-  });
-
-  test("a last choice that cannot be read is a failure, not a start", async () => {
-    const failure = new DatabaseError({ message: "Down" });
-    const read = await readNewChatStart({
-      safeDb: asTestRaw<SafeDb>(
-        async () => await Promise.resolve(Result.err(failure)),
-      ),
-      owner: {
-        userId: mintAuthProviderId<"user">(),
-        organizationId: mintAuthProviderId<"organization">(),
-      },
-      settings: await createTestOrgAISettingsGetter({
-        orgAIConfig: CLOUD.usable.orgAIConfig,
-        orgAIConfigStatus: CLOUD.usable.status,
-      })(),
-      featureAccessSnapshot: undefined,
-      placeChoice: "offered",
-    });
-    expect(read).toEqual(Result.err(failure));
   });
 
   test("reads no computer for a chosen cloud, a switch that is off or a member without a seat", async () => {
