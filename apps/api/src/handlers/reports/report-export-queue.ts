@@ -81,6 +81,7 @@ import {
 } from "@/api/lib/docx/ai-field-generator";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -686,18 +687,26 @@ const runExport = async ({
   });
 
   if ("usageRejection" in filled) {
+    if (filled.usageRejection instanceof ActionUnavailableError) {
+      const { code, message } = filled.usageRejection;
+      await markExportFailedRow(actor, message, code);
+      return;
+    }
     await markExportFailedRow(
       actor,
-      filled.usageRejection instanceof ActionUnavailableError
-        ? filled.usageRejection.message
-        : "AI usage is unavailable for this organization.",
+      "AI usage is unavailable for this organization.",
     );
     return;
   }
   if ("error" in filled) {
     // Text that nothing could write is what left the report incomplete, and
     // its reason says what to do before the next export.
-    await markExportFailedRow(actor, ai?.refusal()?.message ?? filled.error);
+    const refusal = ai?.refusal() ?? null;
+    await markExportFailedRow(
+      actor,
+      refusal?.message ?? filled.error,
+      refusal?.code,
+    );
     return;
   }
   if ("requiredFieldsRejection" in filled) {
@@ -958,15 +967,14 @@ type ReportAi = {
 };
 
 /**
- * Whether a refusal under usable settings means that this deployment has no AI
- * for the member: neither a cloud model nor a computer. Their reports are then
- * written without the narrative; a computer that is there but cannot answer
- * now fails the export with its reason.
+ * Whether a refusal under usable settings means that the member works without
+ * AI: this deployment has no cloud model, and computers are switched off. Their
+ * reports are then written without the narrative; a computer that could write
+ * it but cannot answer now, or is not connected, fails the export with its
+ * reason.
  */
 const hasNoAI = ({ reason }: ActionUnavailableError): boolean =>
-  reason.type === "not_connected" ||
-  reason.type === "organization_off" ||
-  reason.type === "feature_off";
+  reason.type === "organization_off" || reason.type === "feature_off";
 
 /**
  * The AI work of a narrative export, on the computer of the member who
@@ -1197,6 +1205,7 @@ const recordCompletedExport = async (
     .set({
       status: "completed",
       error: null,
+      errorCode: null,
       ...completedExportValues(result),
     })
     .where(
@@ -1281,6 +1290,7 @@ const completeExport = async (
 const markExportFailedRow = async (
   actor: ExportActor,
   message: string,
+  code?: HandlerErrorCode,
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
     // audit: skip — failure bookkeeping on the already-audited export row.
@@ -1289,6 +1299,7 @@ const markExportFailedRow = async (
       .set({
         status: "failed",
         error: message.slice(0, ERROR_MESSAGE_MAX_CHARS),
+        errorCode: code ?? null,
       })
       .where(
         and(

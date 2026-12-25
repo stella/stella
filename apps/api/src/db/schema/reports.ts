@@ -115,6 +115,9 @@ export const reportExports = p.pgTable(
     format: p.text("format", { enum: REPORT_EXPORT_FORMATS }),
     aiNarrative: p.boolean("ai_narrative"),
     error: p.text("error"),
+    // The refusal code of a failed export's AI texts, by which the client
+    // names the reason in the member's language; null for any other failure.
+    errorCode: p.text("error_code"),
     resultEntityId: safeUuid<"entity">("result_entity_id").references(
       (): AnyPgColumn => entities.id,
       { onDelete: "set null" },

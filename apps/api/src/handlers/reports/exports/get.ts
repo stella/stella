@@ -79,6 +79,7 @@ const readReportExport = createSafeHandler(
           .select({
             status: reportExports.status,
             error: reportExports.error,
+            errorCode: reportExports.errorCode,
             mode: reportExports.mode,
             resultEntityId: reportExports.resultEntityId,
             resultFieldId: resolvedReportResultFieldId.as(
@@ -202,6 +203,7 @@ const readReportExport = createSafeHandler(
     return Result.ok({
       status: row.status,
       error: row.error,
+      errorCode: row.errorCode,
       resultEntityId: row.resultEntityId,
       resultFieldId: row.resultFieldId,
       download,

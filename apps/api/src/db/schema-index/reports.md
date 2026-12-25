@@ -20,12 +20,13 @@ report_exports.mode                                      text             not nu
 report_exports.format                                    text             null              reports.ts:115  The request the job was built from.
 report_exports.ai_narrative                              boolean          null              reports.ts:116
 report_exports.error                                     text             null              reports.ts:117
-report_exports.result_entity_id                          safeUuid         fk,null           reports.ts:118
-report_exports.result_field_id                           safeUuid         fk,null           reports.ts:124  The exact file field created with a workspace-mode export.
-report_exports.result_s3_key                             varchar          null              reports.ts:128
-report_exports.notification_status                       text             default,not null  reports.ts:129
-report_exports.notification_lang                         varchar          default,not null  reports.ts:135
-report_exports.notification_attempted_at                 timestamptz      null              reports.ts:139
-report_exports.created_at                                timestamptz      default,not null  reports.ts:140
-report_exports.updated_at                                timestamptz      default,not null  reports.ts:141
+report_exports.error_code                                text             null              reports.ts:120  The refusal code of a failed export's AI texts, by which the client names the reason in the member's language; null for any other failure.
+report_exports.result_entity_id                          safeUuid         fk,null           reports.ts:121
+report_exports.result_field_id                           safeUuid         fk,null           reports.ts:127  The exact file field created with a workspace-mode export.
+report_exports.result_s3_key                             varchar          null              reports.ts:131
+report_exports.notification_status                       text             default,not null  reports.ts:132
+report_exports.notification_lang                         varchar          default,not null  reports.ts:138
+report_exports.notification_attempted_at                 timestamptz      null              reports.ts:142
+report_exports.created_at                                timestamptz      default,not null  reports.ts:143
+report_exports.updated_at                                timestamptz      default,not null  reports.ts:144
 ```
