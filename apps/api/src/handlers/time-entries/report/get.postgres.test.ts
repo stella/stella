@@ -97,9 +97,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 .recordedMinutes,
             ).toBe(300);
             // An approver sees the colleague's time whoever approves it.
-            expect((await read(fixture)).summary.current.recordedMinutes).toBe(
-              399,
-            );
+            const owner = (await read(fixture)).summary.current;
+            expect(owner.recordedMinutes).toBe(399);
+            // The colleague's entry waits, but for its own approver.
+            expect(owner.pendingEntries).toBe(11);
+            expect(owner.reviewableEntries).toBe(10);
             const inaccessible = {
               ...fixture,
               context: {
@@ -169,6 +171,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               organizationId: fixture.organizationId,
               clientId: secondClientId,
               name: "Second report matter",
+              color: "violet",
               reference: secondMatterId,
             });
             await fixture.db.insert(workspaceMembers).values([
@@ -282,7 +285,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             expect(member.summary.current).toMatchObject({
               recordedMinutes: 415,
               billableMinutes: 395,
-              pendingEntries: 12,
+              pendingEntries: 11,
+              reviewableEntries: 11,
               activeMembers: 2,
             });
             expect(member.summary.current.unbilledValues).toEqual(
@@ -296,6 +300,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               recordedMinutes: 75,
               billableMinutes: 75,
               pendingEntries: 1,
+              reviewableEntries: 1,
               activeMembers: 2,
               unbilledValues: [{ currency: "USD", value: 750 }],
             });
@@ -369,6 +374,14 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 ]),
               );
               expect(response.rows).toHaveLength(2);
+              // What the row is drawn as: the matter's tile, the client's mark.
+              expect(
+                response.rows.find((row) => row.minutes === 75),
+              ).toMatchObject(
+                groupBy === "matter"
+                  ? { matterColor: "violet", clientType: null }
+                  : { matterColor: null, clientType: "person" },
+              );
               expect(
                 response.rows.reduce((sum, row) => sum + row.minutes, 0),
               ).toBe(415);

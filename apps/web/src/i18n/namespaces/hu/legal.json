@@ -1969,6 +1969,7 @@
     "diffRemoved": "Törölve:",
     "emptyDocument": "Ehhez a változathoz nem érhető el szöveg.",
     "emptyState": "Nem található jogszabály.",
+    "endNotStated": "záró dátum nincs megadva",
     "expression": {
       "invalidWindow": "A kiadó dátumai ellentmondásosak",
       "promulgated": "Kihirdetett szöveg",
@@ -1981,7 +1982,6 @@
     "leadingDecision": "Irányadó határozat",
     "leadingDecisionsExplanation": "Az első említés minden határozatban, hivatkozási tekintély szerint rangsorolva: súlyozott bejövő hivatkozások, a bíróság rangjához, a hivatkozás előjeléhez és korához igazítva.",
     "noVersionInForce": "A kiválasztott napon a jogszabály egyetlen változata sem volt hatályban.",
-    "endNotStated": "záró dátum nincs megadva",
     "openEnded": "jelenleg is",
     "outline": "Tartalom",
     "outlineJumpLabel": "Ugrás rendelkezéshez",

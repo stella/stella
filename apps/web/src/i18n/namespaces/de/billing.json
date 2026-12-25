@@ -598,22 +598,37 @@
       "checkRate": "Prüfen Sie den Stundensatz und die Währung."
     },
     "timeReport": {
-      "billableHours": "Abrechenbare Stunden",
-      "billableShare": "Anteil abrechenbarer Stunden",
-      "change": "Änderung: {value}",
-      "changePoints": "Änderung in Prozentpunkten: {value}",
+      "billableShare": "{share} abrechenbar",
+      "buckets": {
+        "month": "Monate",
+        "week": "Wochen"
+      },
       "collapse": "{name} einklappen",
-      "empty": "Erfassen Sie Zeit, damit dieser Bericht ausgefüllt wird.",
+      "columns": "Zeit anzeigen nach",
+      "comparison": {
+        "custom": {
+          "less": "{duration} weniger als in den Tagen davor",
+          "more": "{duration} mehr als in den Tagen davor"
+        },
+        "week": {
+          "less": "{duration} weniger als in der Vorwoche",
+          "more": "{duration} mehr als in der Vorwoche"
+        }
+      },
+      "empty": "In diesem Zeitraum hat niemand Zeit erfasst.",
       "expand": "{name} ausklappen",
+      "groupBy": "Zeit gruppieren nach",
       "internal": "Intern",
-      "pendingEntries": "Wartet auf Freigabe",
+      "notInvoiced": "noch nicht in Rechnung gestellt",
       "period": "Zeitraum",
-      "privacy": "Dieser Bericht enthält nur erfasste Zeiteinträge. Desktop-Aktivitäten bleiben auf dem jeweiligen Gerät.",
+      "privacy": "Angezeigt wird nur erfasste Zeit. Aktivitäten aus der Desktop-App bleiben auf dem Computer der jeweiligen Person.",
+      "recordedBy": "{count, plural, one {erfasst von # Person} other {erfasst von # Personen}}",
+      "review": "{count, plural, one {# wartenden Eintrag prüfen} other {# wartende Einträge prüfen}}",
       "title": "Team-Zeitbericht",
       "tooLargeToLoad": "Dieser Bericht ist zu groß zum Laden. Verkürzen Sie den Zeitraum oder zeigen Sie Wochen oder Monate als Spalten an.",
       "tooManyCells": "Dieser Bericht ist zu groß für diese Ansicht. Verkürzen Sie den Zeitraum, zeigen Sie Wochen oder Monate als Spalten an oder exportieren Sie ihn als CSV.",
       "total": "Gesamt",
-      "unbilledValue": "Nicht abgerechneter abrechenbarer Wert"
+      "waiting": "{count, plural, one {# Eintrag wartet auf Freigabe} other {# Einträge warten auf Freigabe}}"
     },
     "timerActive": "Timer läuft",
     "timesheets": "Zeiterfassung",

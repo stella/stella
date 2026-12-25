@@ -598,22 +598,37 @@
       "checkRate": "Compruebe la tarifa por hora y la moneda."
     },
     "timeReport": {
-      "billableHours": "Horas facturables",
-      "billableShare": "Porcentaje facturable",
-      "change": "Cambio: {value}",
-      "changePoints": "Cambio en puntos porcentuales: {value}",
+      "billableShare": "{share} facturable",
+      "buckets": {
+        "month": "Meses",
+        "week": "Semanas"
+      },
       "collapse": "Contraer {name}",
-      "empty": "Registra tiempo para completar este informe.",
+      "columns": "Mostrar el tiempo por",
+      "comparison": {
+        "custom": {
+          "less": "{duration} menos que en los días anteriores",
+          "more": "{duration} más que en los días anteriores"
+        },
+        "week": {
+          "less": "{duration} menos que la semana anterior",
+          "more": "{duration} más que la semana anterior"
+        }
+      },
+      "empty": "Nadie ha registrado tiempo en este periodo.",
       "expand": "Expandir {name}",
+      "groupBy": "Agrupar el tiempo por",
       "internal": "Interno",
-      "pendingEntries": "Pendiente de aprobación",
+      "notInvoiced": "aún sin facturar",
       "period": "Periodo",
-      "privacy": "Este informe solo utiliza registros de tiempo guardados. La actividad del escritorio permanece en cada dispositivo.",
+      "privacy": "Solo se muestra el tiempo registrado. La actividad de la aplicación de escritorio permanece en el ordenador de cada persona.",
+      "recordedBy": "{count, plural, one {registrado por # persona} many {registrado por # personas} other {registrado por # personas}}",
+      "review": "{count, plural, one {Revisar # registro pendiente} many {Revisar # registros pendientes} other {Revisar # registros pendientes}}",
       "title": "Informe de tiempo del equipo",
       "tooLargeToLoad": "Este informe es demasiado grande para cargarlo. Acorta el intervalo o muestra semanas o meses como columnas.",
       "tooManyCells": "Este informe es demasiado grande para mostrarlo aquí. Acorta el intervalo, muestra semanas o meses como columnas o expórtalo como CSV.",
       "total": "Total general",
-      "unbilledValue": "Valor facturable sin facturar"
+      "waiting": "{count, plural, one {# registro espera aprobación} many {# registros esperan aprobación} other {# registros esperan aprobación}}"
     },
     "timerActive": "Temporizador en marcha",
     "timesheets": "Hojas de horas",

@@ -1969,6 +1969,7 @@
     "diffRemoved": "Soppresso:",
     "emptyDocument": "Per questa versione non è disponibile alcun testo.",
     "emptyState": "Nessuna norma trovata.",
+    "endNotStated": "data di fine non indicata",
     "expression": {
       "invalidWindow": "Date dell’editore incoerenti",
       "promulgated": "Testo come promulgato",
@@ -1981,7 +1982,6 @@
     "leadingDecision": "Decisione di riferimento",
     "leadingDecisionsExplanation": "La prima menzione in ciascuna decisione, ordinata per autorevolezza della citazione: citazioni ricevute ponderate, corrette in base al grado dell’autorità giudiziaria, alla polarità della citazione e all’anzianità.",
     "noVersionInForce": "Alla data selezionata non era in vigore alcuna versione di questo atto.",
-    "endNotStated": "data di fine non indicata",
     "openEnded": "oggi",
     "outline": "Indice",
     "outlineJumpLabel": "Vai a una disposizione",

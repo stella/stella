@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import {
+  TIME_ENTRY_REPORT_GROUPS,
   TIME_ENTRY_REPORT_INTERNAL_ROW_ID,
   TIME_ENTRY_REPORT_PERIODS,
 } from "@stll/api-contract/time-entry-report";
@@ -11,9 +12,14 @@ import type {
 } from "@stll/api-contract/time-entry-report";
 import { Temporal } from "@stll/time";
 
+import { MEDIUM_DATE } from "@/components/billing/format-plain-date";
+
 import type { ReportSearch } from "./report-search.logic";
 
 export const REPORT_PERIODS = TIME_ENTRY_REPORT_PERIODS;
+export const REPORT_GROUPS = TIME_ENTRY_REPORT_GROUPS;
+/** Each end of a custom range, as its date picker shows it. */
+export const REPORT_CUSTOM_DATE = MEDIUM_DATE;
 export type ReportPeriod = (typeof REPORT_PERIODS)[number];
 export type ReportRange = { from: string; to: string };
 type ReportGrid = ReportRange & {
@@ -145,6 +151,46 @@ export const reportColumns = (
   return [...columns];
 };
 
+/**
+ * The days a column adds up. The first and the last week of a period reach
+ * past it, but only the days inside it are counted.
+ */
+export const columnRange = (
+  column: string,
+  { bucket, ...range }: ReportRange & { bucket: TimeEntryReportBucket },
+): ReportRange => {
+  const start = Temporal.PlainDate.from(column);
+  const last = {
+    day: start,
+    week: start.add({ days: 6 }),
+    month: start.add({ months: 1 }).subtract({ days: 1 }),
+  }[bucket].toString();
+  // Plain dates of one length sort as text.
+  return {
+    from: column < range.from ? range.from : column,
+    to: last > range.to ? range.to : last,
+  };
+};
+
+/**
+ * The days worth a column: every working day, and a free day only when someone
+ * worked on it. `weekend` holds the reader's free weekdays, 0 for Sunday.
+ */
+export const withoutFreeDays = ({
+  columns,
+  totals,
+  weekend,
+}: {
+  columns: readonly string[];
+  totals: ReadonlyMap<string, number>;
+  weekend: ReadonlySet<number>;
+}): string[] =>
+  columns.filter(
+    (day) =>
+      (totals.get(day) ?? 0) > 0 ||
+      !weekend.has(Temporal.PlainDate.from(day).dayOfWeek % 7),
+  );
+
 type PivotRow = {
   row: TimeEntryReportRow;
   cells: Map<string, number>;
@@ -160,7 +206,7 @@ type PivotRow = {
 export const buildPivot = (
   rows: readonly TimeEntryReportRow[],
   columns: readonly string[],
-  order: (a: TimeEntryReportRow, b: TimeEntryReportRow) => number,
+  order: (a: PivotRow, b: PivotRow) => number,
 ) => {
   const byId = new Map<string, PivotRow>();
   const totals = new Map(columns.map((column) => [column, 0]));
@@ -198,15 +244,15 @@ export const buildPivot = (
       siblings.push(pivot);
     }
   }
-  const byOrder = (a: PivotRow, b: PivotRow) => order(a.row, b.row);
   return {
-    rows: parents.toSorted(byOrder).flatMap((parent) => {
+    rows: parents.toSorted(order).flatMap((parent) => {
       const children = childrenOf.get(parent.row.rowId);
       return children === undefined
         ? [parent]
-        : [parent, ...children.toSorted(byOrder)];
+        : [parent, ...children.toSorted(order)];
     }),
     byId,
+    childCount: byId.size - parents.length,
     parentIds: new Set(childrenOf.keys()),
     totals,
     total,
@@ -233,7 +279,7 @@ export const approvalCellSearch = (
   if (filter.bucket === "month") {
     return null;
   }
-  const date = column < filter.from ? filter.from : column;
+  const { from: date } = columnRange(column, filter);
   if (row.parentId !== null) {
     return row.memberId === null || row.matterId === null
       ? null

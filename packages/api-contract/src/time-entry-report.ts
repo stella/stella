@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { apiDateSchema } from "./api-date";
+import { CONTACT_TYPES } from "./workspace-contacts";
 
 export { TIME_ENTRY_REPORT_TOO_LARGE_CODE } from "./time-entry-report-codes";
 
@@ -26,7 +27,10 @@ const nonnegativeInteger = v.pipe(v.number(), v.integer(), v.minValue(0));
 export const TIME_ENTRY_REPORT_METRICS_SCHEMA = v.object({
   recordedMinutes: nonnegativeInteger,
   billableMinutes: nonnegativeInteger,
+  /** Submitted and not decided yet, whoever decides. */
   pendingEntries: nonnegativeInteger,
+  /** The pending entries the viewer's own approval queue lists. */
+  reviewableEntries: nonnegativeInteger,
   activeMembers: nonnegativeInteger,
   unbilledValues: v.nullable(
     v.array(v.object({ currency: v.string(), value: v.number() })),
@@ -38,6 +42,10 @@ export const TIME_ENTRY_REPORT_ROW_SCHEMA = v.object({
   rowName: v.nullable(v.string()),
   memberId: v.nullable(v.string()),
   matterId: v.nullable(v.string()),
+  /** The matter's own colour; null when it has none or the row is no matter. */
+  matterColor: v.nullable(v.string()),
+  /** Set on a client's row, which is drawn as that client's mark. */
+  clientType: v.nullable(v.picklist(CONTACT_TYPES)),
   parentId: v.nullable(v.string()),
   bucket: apiDateSchema,
   minutes: nonnegativeInteger,

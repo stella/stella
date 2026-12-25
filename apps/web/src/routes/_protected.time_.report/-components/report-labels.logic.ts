@@ -7,35 +7,38 @@ import type { TranslationKey } from "@/i18n/types";
 
 import type { ReportPeriod } from "./report.logic";
 
-const REPORT_AXIS_LABELS = {
+export const PERIOD_LABELS = {
   week: "workspaces.views.calendar.week",
   month: "workspaces.views.calendar.month",
   custom: "search.timeFilterCustom",
-  day: "workspaces.views.timeline.day",
-  member: "organization.roles.member",
-  matter: "common.matter",
-  client: "workspaces.parties.client",
-} as const satisfies Record<
-  ReportPeriod | TimeEntryReportBucket | TimeEntryReportGroupBy,
-  TranslationKey
->;
+} as const satisfies Record<ReportPeriod, TranslationKey>;
+
+/** What a row of the table stands for. */
+export const GROUP_LABELS = {
+  member: "settings.organization.auditLogsPerformerPeople",
+  matter: "common.matters",
+  client: "contacts.title",
+} as const satisfies Record<TimeEntryReportGroupBy, TranslationKey>;
+
+export const BUCKET_LABELS = {
+  day: "caseLaw.browse.days",
+  week: "billing.timeReport.buckets.week",
+  month: "billing.timeReport.buckets.month",
+} as const satisfies Record<TimeEntryReportBucket, TranslationKey>;
 
 export const REPORT_LABELS = {
   title: "billing.timeReport.title",
   period: "billing.timeReport.period",
-  ...REPORT_AXIS_LABELS,
-  rows: "bilingualTranslate.rows.title",
-  columns: "common.columns",
+  groupBy: "billing.timeReport.groupBy",
+  columns: "billing.timeReport.columns",
   from: "search.dateFrom",
   to: "search.dateTo",
   total: "billing.timeReport.total",
-  billableHours: "billing.timeReport.billableHours",
+  recordedBy: "billing.timeReport.recordedBy",
   billableShare: "billing.timeReport.billableShare",
-  pendingEntries: "billing.timeReport.pendingEntries",
-  unbilledValue: "billing.timeReport.unbilledValue",
-  activeMembers: "settings.organization.activeMembers",
-  change: "billing.timeReport.change",
-  changePoints: "billing.timeReport.changePoints",
+  notInvoiced: "billing.timeReport.notInvoiced",
+  review: "billing.timeReport.review",
+  waiting: "billing.timeReport.waiting",
   privacy: "billing.timeReport.privacy",
   empty: "billing.timeReport.empty",
   tooManyCells: "billing.timeReport.tooManyCells",
@@ -46,3 +49,23 @@ export const REPORT_LABELS = {
   expand: "billing.timeReport.expand",
   collapse: "billing.timeReport.collapse",
 } as const;
+
+/** How a finished period compares with as many days right before it: for a
+ *  month those are not the calendar month before. */
+export const COMPARISON_LABELS = {
+  week: {
+    more: "billing.timeReport.comparison.week.more",
+    less: "billing.timeReport.comparison.week.less",
+  },
+  month: {
+    more: "billing.timeReport.comparison.custom.more",
+    less: "billing.timeReport.comparison.custom.less",
+  },
+  custom: {
+    more: "billing.timeReport.comparison.custom.more",
+    less: "billing.timeReport.comparison.custom.less",
+  },
+} as const satisfies Record<
+  ReportPeriod,
+  Record<"less" | "more", TranslationKey>
+>;

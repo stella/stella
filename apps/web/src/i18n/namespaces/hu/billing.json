@@ -598,22 +598,37 @@
       "checkRate": "Ellenőrizze az óradíjat és a pénznemet."
     },
     "timeReport": {
-      "billableHours": "Számlázható órák",
-      "billableShare": "Számlázható arány",
-      "change": "Változás: {value}",
-      "changePoints": "Változás százalékpontban: {value}",
+      "billableShare": "{share} számlázható",
+      "buckets": {
+        "month": "Hónapok",
+        "week": "Hetek"
+      },
       "collapse": "{name} összecsukása",
-      "empty": "Rögzítsen időt a jelentés kitöltéséhez.",
+      "columns": "Idő megjelenítése",
+      "comparison": {
+        "custom": {
+          "less": "{duration} elmaradás a megelőző napokhoz képest",
+          "more": "{duration} többlet a megelőző napokhoz képest"
+        },
+        "week": {
+          "less": "{duration} elmaradás az előző héthez képest",
+          "more": "{duration} többlet az előző héthez képest"
+        }
+      },
+      "empty": "Ebben az időszakban senki sem rögzített időt.",
       "expand": "{name} kibontása",
+      "groupBy": "Idő csoportosítása",
       "internal": "Belső",
-      "pendingEntries": "Jóváhagyásra vár",
+      "notInvoiced": "még nincs kiszámlázva",
       "period": "Időszak",
-      "privacy": "Ez a jelentés csak a rögzített időbejegyzéseket használja. Az asztali tevékenység minden eszközön helyben marad.",
+      "privacy": "Csak a rögzített idő látható. Az asztali alkalmazás tevékenységi adatai mindenkinek a saját számítógépén maradnak.",
+      "recordedBy": "{count, plural, one {# személy rögzítette} other {# személy rögzítette}}",
+      "review": "{count, plural, one {# várakozó bejegyzés áttekintése} other {# várakozó bejegyzés áttekintése}}",
       "title": "Csapatmunkaidő-jelentés",
       "tooLargeToLoad": "A jelentés túl nagy a betöltéshez. Rövidítse le az időszakot, vagy jelenítsen meg heteket vagy hónapokat oszlopként.",
       "tooManyCells": "A jelentés túl nagy ahhoz, hogy itt megjelenjen. Rövidítse le az időszakot, jelenítsen meg heteket vagy hónapokat oszlopként, vagy exportálja CSV-be.",
       "total": "Összesen",
-      "unbilledValue": "Ki nem számlázott számlázható érték"
+      "waiting": "{count, plural, one {# bejegyzés vár jóváhagyásra} other {# bejegyzés vár jóváhagyásra}}"
     },
     "timerActive": "Időmérő fut",
     "timesheets": "Munkaidő-nyilvántartás",

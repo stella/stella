@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, eq, gt, gte, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lte, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
@@ -12,7 +12,7 @@ import { BILLING_STATUS, timeEntries, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { timeEntryPageMoneyResponse } from "@/api/lib/billing/response-schemas";
-import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
+import { timeEntryAwaitsDecisionOf } from "@/api/lib/billing/time-entry-authorization";
 import {
   selectTimekeeperNames,
   timekeeperIdsOf,
@@ -142,12 +142,7 @@ const queueScope = ({
         visibleWorkspaceSql(),
       ),
     ),
-    canApproveTimeEntries(memberRole)
-      ? or(
-          eq(timeEntries.approverUserId, userId),
-          isNull(timeEntries.approverUserId),
-        )
-      : eq(timeEntries.approverUserId, userId),
+    timeEntryAwaitsDecisionOf({ memberRole, userId }),
     from ? gte(timeEntries.dateWorked, from) : undefined,
     to ? lte(timeEntries.dateWorked, to) : undefined,
     member ? eq(timeEntries.userId, member) : undefined,

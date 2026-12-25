@@ -1,5 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 
 import type { TimeEntryReport } from "@stll/api-contract/time-entry-report";
 import { TIME_ENTRY_REPORT_INTERNAL_ROW_ID } from "@stll/api-contract/time-entry-report";
@@ -9,6 +16,7 @@ import arabic from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 
 import type { ReportFilter } from "./report-query";
+import type { ReportPeriod } from "./report.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/time/report" });
 const { act } = await import("react");
@@ -23,30 +31,39 @@ const {
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { useI18nStore } = await import("@/i18n/i18n-store");
+const { formatMinutesCompact } =
+  await import("@/lib/workspaces/format-duration");
 const { ReportLayout } = await import("./report.page");
 const metrics = {
   recordedMinutes: 180,
   billableMinutes: 120,
   pendingEntries: 2,
+  reviewableEntries: 2,
   activeMembers: 1,
   unbilledValues: [{ currency: "EUR", value: 24_000 }],
 };
+const annaMonday = {
+  rowId: "anna",
+  rowName: "Anna",
+  memberId: "anna",
+  matterId: null,
+  matterColor: null,
+  clientType: null,
+  parentId: null,
+  bucket: "2026-10-26",
+  minutes: 180,
+};
 const data = {
   rows: [
-    {
-      rowId: "anna",
-      rowName: "Anna",
-      memberId: "anna",
-      matterId: null,
-      parentId: null,
-      bucket: "2026-10-26",
-      minutes: 180,
-    },
+    annaMonday,
     {
       rowId: "anna:matter",
       rowName: "Harbour lease",
       memberId: "anna",
       matterId: "00000000-0000-4000-8000-000000000001",
+      matterColor: null,
+      clientType: null,
       parentId: "anna",
       bucket: "2026-10-26",
       minutes: 180,
@@ -61,6 +78,10 @@ const data = {
     },
   },
 } satisfies TimeEntryReport;
+// The week on show is over.
+beforeEach(() => {
+  setSystemTime(new Date("2026-12-24T12:00:00Z"));
+});
 afterEach(async () => {
   setSystemTime();
   await act(async () => cleanup());
@@ -79,7 +100,10 @@ const mount = async (
   locale: "en" | "ar" = "en",
   value: TimeEntryReport | "too-large" = data,
   filter: ReportFilter = WEEK,
-  timezoneId = "UTC",
+  {
+    period = "week",
+    timezoneId = "UTC",
+  }: { period?: ReportPeriod; timezoneId?: string } = {},
 ) => {
   const result =
     value === "too-large"
@@ -103,7 +127,7 @@ const mount = async (
             data={result}
             filter={filter}
             timezoneId={timezoneId}
-            period="week"
+            period={period}
             onChange={() => undefined}
           />
         </FormattingProvider>
@@ -125,30 +149,19 @@ const mount = async (
   });
 };
 
-test("shows summary tiles, totals and member/matter cell links without counting expanded time twice", async () => {
+const text = () => document.body.textContent;
+
+test("leads with the recorded time and links each cell to the entries behind it", async () => {
   await mount();
   expect(
     screen.getByRole("heading", { name: "Team time report" }),
   ).toBeTruthy();
-  expect(
-    within(screen.getByRole("region", { name: "Billable hours" })).getByText(
-      "2",
-    ),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("region", { name: "Billable share" }).textContent,
-  ).toContain("66.7%");
+  expect(text()).toContain("recorded by 1 person · 67% billable");
   const table = screen.getByRole("table");
-  expect(
-    within(table).getByRole("row", { name: /^Total/u }).textContent,
-  ).toContain("3");
   const anna = within(table).getByRole("row", { name: /Anna/u });
-  expect(
-    within(anna).getAllByRole("link").at(0)?.getAttribute("href"),
-  ).toContain("date=2026-10-26");
-  expect(
-    within(anna).getAllByRole("link").at(0)?.getAttribute("href"),
-  ).toContain("member=anna");
+  const link = within(anna).getAllByRole("link").at(0)?.getAttribute("href");
+  expect(link).toContain("date=2026-10-26");
+  expect(link).toContain("member=anna");
   await act(async () =>
     fireEvent.click(screen.getByRole("button", { name: "Expand Anna" })),
   );
@@ -156,12 +169,47 @@ test("shows summary tiles, totals and member/matter cell links without counting 
   expect(
     within(matter).getAllByRole("link").at(0)?.getAttribute("href"),
   ).toContain("matter=00000000-0000-4000-8000-000000000001");
-  expect(
-    within(table).getByRole("row", { name: /^Total/u }).textContent,
-  ).toContain("3");
+});
+
+test("one row is its own total; several add up once, however many are open", async () => {
+  await mount();
+  expect(screen.queryByRole("row", { name: /^Total/u })).toBeNull();
+  await act(async () => cleanup());
+  const ben = { rowId: "ben", rowName: "Ben", memberId: "ben" };
+  await mount("en", {
+    ...data,
+    rows: [...data.rows, { ...annaMonday, ...ben, minutes: 60 }],
+  });
+  const total = () => screen.getByRole("row", { name: /^Total/u }).textContent;
+  const closed = total();
+  expect(closed).toContain("4:00");
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Expand Anna" })),
+  );
+  expect(total()).toBe(closed);
+});
+
+test("leaves out the weekend until someone works on it", async () => {
+  await mount();
+  const days = () =>
+    screen
+      .getAllByRole("columnheader")
+      .slice(1, -1)
+      .map((cell) => cell.textContent);
+  expect(days()).toHaveLength(5);
+  await act(async () => cleanup());
+  await mount("en", {
+    ...data,
+    rows: [...data.rows, { ...annaMonday, bucket: "2026-10-31" }],
+  });
+  expect(days()).toHaveLength(6);
+  expect(days().at(-1)).toContain("31");
 });
 
 test("does not render amounts when billing visibility hides them", async () => {
+  await mount();
+  expect(text()).toContain(messages.billing.timeReport.notInvoiced);
+  await act(async () => cleanup());
   await mount("en", {
     ...data,
     summary: {
@@ -169,28 +217,98 @@ test("does not render amounts when billing visibility hides them", async () => {
       previous: { ...metrics, unbilledValues: null },
     },
   });
-  expect(
-    screen.queryByRole("region", { name: "Unbilled billable value" }),
-  ).toBeNull();
-  expect(screen.getByRole("region", { name: "Billable hours" })).toBeTruthy();
+  expect(text()).not.toContain(messages.billing.timeReport.notInvoiced);
 });
 
 test("renders the Arabic catalog and localized numeric cells", async () => {
-  await mount("ar");
-  expect(
-    screen.getByRole("heading", { name: arabic.billing.timeReport.title }),
-  ).toBeTruthy();
-  expect(screen.getByRole("table").textContent).toContain("٣");
+  const { numberingSystem } = useI18nStore.getState();
+  useI18nStore.getState().setNumberingSystem("arab");
+  try {
+    const time = formatMinutesCompact(180);
+    expect(time).toContain("٣");
+    await mount("ar");
+    expect(
+      screen.getByRole("heading", { name: arabic.billing.timeReport.title }),
+    ).toBeTruthy();
+    expect(screen.getByRole("table").textContent).toContain(time);
+  } finally {
+    useI18nStore.getState().setNumberingSystem(numberingSystem);
+  }
 });
 
-test("labels the billable share change in percentage points", async () => {
+test("compares a finished period only, and only when it changed", async () => {
+  const less = {
+    ...data,
+    summary: {
+      current: metrics,
+      previous: { ...metrics, recordedMinutes: 240 },
+    },
+  };
+  await mount("en", less);
+  expect(text()).toContain("less than the week before");
+  await act(async () => cleanup());
+  setSystemTime(new Date(`${WEEK.from}T12:00:00Z`));
+  await mount("en", less);
+  expect(text()).not.toContain("the week before");
+  await act(async () => cleanup());
+  await mount("en", {
+    ...data,
+    summary: { current: metrics, previous: metrics },
+  });
+  expect(text()).not.toContain("the week before");
+});
+
+test("one press leads from the waiting entries to that week's approvals", async () => {
   await mount();
   expect(
-    screen.getByRole("region", { name: "Billable share" }).textContent,
-  ).toContain("Change in percentage points: 33.33");
-  expect(
-    screen.getByRole("region", { name: "Billable hours" }).textContent,
-  ).toContain("Change: 1");
+    screen
+      .getByRole("link", { name: "Review 2 waiting entries" })
+      .getAttribute("href"),
+  ).toContain("date=2026-10-26");
+  await act(async () => cleanup());
+  await mount("en", {
+    ...data,
+    summary: {
+      ...data.summary,
+      current: { ...metrics, pendingEntries: 0, reviewableEntries: 0 },
+    },
+  });
+  expect(screen.queryByRole("link", { name: /waiting/u })).toBeNull();
+});
+
+test("offers no review of entries that wait for someone else", async () => {
+  await mount("en", {
+    ...data,
+    summary: {
+      ...data.summary,
+      current: { ...metrics, reviewableEntries: 0 },
+    },
+  });
+  expect(text()).toContain("2 entries wait for approval");
+  expect(screen.queryByRole("link", { name: /waiting/u })).toBeNull();
+});
+
+test("a finished month is compared with as many days before it", async () => {
+  await mount(
+    "en",
+    {
+      ...data,
+      summary: {
+        current: metrics,
+        previous: { ...metrics, recordedMinutes: 240 },
+      },
+    },
+    { ...WEEK, from: "2026-10-01", to: "2026-10-31", bucket: "week" },
+    { period: "month" },
+  );
+  expect(text()).toContain("less than in the days before");
+});
+
+test("a period without recorded time is one line, not a report of zeros", async () => {
+  await mount("en", { ...data, rows: [] });
+  expect(screen.getByText(messages.billing.timeReport.empty)).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(text()).not.toContain("recorded by");
 });
 
 test("names internal work and links only cells the approvals week can scope", async () => {
@@ -199,6 +317,8 @@ test("names internal work and links only cells the approvals week can scope", as
     rowName: null,
     memberId: null,
     matterId: null,
+    matterColor: null,
+    clientType: null,
     parentId: null,
     bucket: "2026-10-01",
     minutes: 60,
@@ -222,12 +342,75 @@ test("names internal work and links only cells the approvals week can scope", as
   expect(within(table).queryAllByRole("link")).toEqual([]);
 });
 
+test("a phone shows each total beside the name, and the days under it", async () => {
+  const matchMedia = window.matchMedia.bind(window);
+  window.matchMedia = () => matchMedia("(max-width: 1px)");
+  try {
+    await mount("en");
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
+    const row = within(table).getByRole("row", { name: /Anna/u });
+    expect(within(row).getAllByRole("cell")).toHaveLength(2);
+    // Only the day that has time, and the total.
+    expect(within(row).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(row).getAllByText("3:00")).toHaveLength(2);
+  } finally {
+    window.matchMedia = matchMedia;
+  }
+});
+
+test("matters come by size, people by name", async () => {
+  const matter = {
+    ...annaMonday,
+    rowId: "00000000-0000-4000-8000-00000000000a",
+    rowName: "Air rights",
+    memberId: null,
+    matterId: "00000000-0000-4000-8000-00000000000a",
+    minutes: 30,
+  };
+  const larger = {
+    ...matter,
+    rowId: "00000000-0000-4000-8000-00000000000b",
+    rowName: "Zoning",
+    matterId: "00000000-0000-4000-8000-00000000000b",
+    minutes: 90,
+  };
+  const names = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1, 3)
+      .map((row) => row.textContent);
+  await mount(
+    "en",
+    { ...data, rows: [matter, larger] },
+    { ...WEEK, groupBy: "matter", bucket: "day" },
+  );
+  expect(names().at(0)).toContain("Zoning");
+  await act(async () => cleanup());
+  await mount("en", {
+    ...data,
+    rows: [
+      {
+        ...annaMonday,
+        rowId: "ben",
+        rowName: "Ben",
+        memberId: "ben",
+        minutes: 600,
+      },
+      annaMonday,
+    ],
+  });
+  expect(names().at(0)).toContain("Anna");
+});
+
 test("offers the CSV instead of a grid too large to render", async () => {
-  const rows = Array.from({ length: 2900 }, (_, index) => ({
+  const rows = Array.from({ length: 4100 }, (_, index) => ({
     rowId: `member-${index}`,
     rowName: `Member ${index}`,
     memberId: `member-${index}`,
     matterId: null,
+    matterColor: null,
+    clientType: null,
     parentId: null,
     bucket: "2026-10-26",
     minutes: 60,
@@ -236,8 +419,15 @@ test("offers the CSV instead of a grid too large to render", async () => {
   const table = screen.getByRole("table");
   expect(table.textContent).toContain(messages.billing.timeReport.tooManyCells);
   expect(within(table).queryByRole("row", { name: /Member 1/u })).toBeNull();
+  await act(async () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.actions }),
+    ),
+  );
   expect(
-    screen.getByRole("button", { name: messages.workspaces.views.exportCsv }),
+    await screen.findByRole("menuitem", {
+      name: messages.workspaces.views.exportCsv,
+    }),
   ).toBeTruthy();
 });
 
@@ -247,6 +437,8 @@ test("lists an expanded member's matters right under that member", async () => {
     rowName: name,
     memberId: id,
     matterId: null,
+    matterColor: null,
+    clientType: null,
     parentId: null,
     bucket: "2026-10-26",
     minutes: 60,
@@ -256,6 +448,8 @@ test("lists an expanded member's matters right under that member", async () => {
     rowName: name,
     memberId: parent,
     matterId,
+    matterColor: null,
+    clientType: null,
     parentId: parent,
     bucket: "2026-10-26",
     minutes: 60,
@@ -301,7 +495,7 @@ test.each([
   "both range calendars mark today in $timezoneId, the page's zone",
   async ({ timezoneId, today }) => {
     setSystemTime(new Date("2026-10-28T10:30:00.000Z"));
-    await mount("en", data, WEEK, timezoneId);
+    await mount("en", data, WEEK, { period: "custom", timezoneId });
     for (const label of [messages.search.dateFrom, messages.search.dateTo]) {
       const trigger = screen.getByRole("button", {
         name: new RegExp(`^${label}\\b`, "u"),

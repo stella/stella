@@ -8,6 +8,7 @@ import {
   TIME_ENTRY_REPORT_QUERY_SCHEMA,
   TIME_ENTRY_REPORT_TOO_LARGE_CODE,
   type TimeEntryReport,
+  type TimeEntryReportGroupBy,
   type TimeEntryReportMetrics,
 } from "@stll/api-contract/time-entry-report";
 import { parsePlainDate } from "@stll/time";
@@ -15,7 +16,10 @@ import { parsePlainDate } from "@stll/time";
 import { member, user as authUser } from "@/api/db/auth-schema";
 import { contacts, timeEntries, workspaces } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
+import {
+  canApproveTimeEntries,
+  timeEntryAwaitsDecisionOf,
+} from "@/api/lib/billing/time-entry-authorization";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
@@ -42,8 +46,32 @@ const childColumns = [
   matterId,
   timeEntries.workspaceId,
   workspaces.name,
+  workspaces.color,
 ];
 const clientId = sql<string>`case when ${timeEntries.workspaceId} is null then ${INTERNAL_ROW} else coalesce(${workspaces.clientId}::text, ${NO_CLIENT_ROW}) end`;
+/** What one row stands for: its id, its name and what identifies it. */
+const GROUPS = {
+  member: {
+    id: memberId,
+    name: authUser.name,
+    columns: [memberId, timeEntries.userId, authUser.name],
+  },
+  matter: {
+    id: matterId,
+    name: workspaces.name,
+    columns: [
+      matterId,
+      timeEntries.workspaceId,
+      workspaces.name,
+      workspaces.color,
+    ],
+  },
+  client: {
+    id: clientId,
+    name: contacts.displayName,
+    columns: [clientId, contacts.displayName, contacts.type],
+  },
+} satisfies Record<TimeEntryReportGroupBy, object>;
 
 const getTimeReport = createSafeRootHandler(
   {
@@ -117,12 +145,17 @@ const getTimeReport = createSafeRootHandler(
           eq(timeEntries.billable, true),
           eq(timeEntries.noCharge, false),
         );
+        const reviewable = and(
+          eq(timeEntries.status, BILLING_STATUS.SUBMITTED),
+          timeEntryAwaitsDecisionOf({ memberRole, userId: user.id }),
+        );
         const summaries = await tx
           .select({
             current,
             recordedMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}), 0)::float8`,
             billableMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}) filter (where ${billable}), 0)::float8`,
-            pendingEntries: sql<number>`count(*) filter (where ${timeEntries.status} in (${BILLING_STATUS.DRAFT}, ${BILLING_STATUS.SUBMITTED}))::int`,
+            pendingEntries: sql<number>`count(*) filter (where ${timeEntries.status} = ${BILLING_STATUS.SUBMITTED})::int`,
+            reviewableEntries: sql<number>`count(*) filter (where ${reviewable})::int`,
             activeMembers: sql<number>`count(distinct ${timeEntries.userId})::int`,
           })
           .from(timeEntries)
@@ -154,6 +187,7 @@ const getTimeReport = createSafeRootHandler(
             recordedMinutes: summary?.recordedMinutes ?? 0,
             billableMinutes: summary?.billableMinutes ?? 0,
             pendingEntries: summary?.pendingEntries ?? 0,
+            reviewableEntries: summary?.reviewableEntries ?? 0,
             activeMembers: summary?.activeMembers ?? 0,
             unbilledValues: showAmounts
               ? amounts
@@ -163,24 +197,7 @@ const getTimeReport = createSafeRootHandler(
           };
         };
         const bucket = BUCKETS[query.bucket];
-        const groups = {
-          member: {
-            id: memberId,
-            name: authUser.name,
-            columns: [memberId, timeEntries.userId, authUser.name],
-          },
-          matter: {
-            id: matterId,
-            name: workspaces.name,
-            columns: [matterId, timeEntries.workspaceId, workspaces.name],
-          },
-          client: {
-            id: clientId,
-            name: contacts.displayName,
-            columns: [clientId, contacts.displayName],
-          },
-        };
-        const group = groups[query.groupBy];
+        const group = GROUPS[query.groupBy];
         const readRows = async (children: boolean, cap: number) =>
           readBounded(
             tx
@@ -197,6 +214,12 @@ const getTimeReport = createSafeRootHandler(
                   children || query.groupBy === "matter"
                     ? timeEntries.workspaceId
                     : sql<null>`null`,
+                matterColor:
+                  children || query.groupBy === "matter"
+                    ? workspaces.color
+                    : sql<null>`null`,
+                clientType:
+                  query.groupBy === "client" ? contacts.type : sql<null>`null`,
                 parentId: children ? memberId : sql<null>`null`,
                 bucket,
                 minutes: sql<number>`sum(${timeEntries.durationMinutes})::float8`,
