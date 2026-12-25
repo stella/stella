@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-model-visible-tokens",
+  "delta": 29,
+  "reason": "resolve_law_citation and resolve_case_law_decision state the countries they read in their input schema, so a refused country is answered with the accepted ones."
+}

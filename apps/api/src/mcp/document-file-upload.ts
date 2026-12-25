@@ -22,6 +22,7 @@ import { nullAsAbsent, uuidInputSchema } from "@/api/mcp/input-schemas";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type {
   InternalToolErrorResult,
+  InternalToolUnwordedValidationResult,
   TypedMcpToolResponse,
 } from "@/api/mcp/tool-types";
 import {
@@ -111,7 +112,10 @@ export type UploadDocumentVersionInput = v.InferOutput<
 
 type CapabilityResult =
   | { status: "ok"; payload: unknown }
-  | { status: "error"; result: InternalToolErrorResult };
+  | {
+      status: "error";
+      result: InternalToolErrorResult | InternalToolUnwordedValidationResult;
+    };
 
 const invokeCapability = async ({
   args,

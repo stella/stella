@@ -4,7 +4,10 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateTransaction,
+  withExecutorSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import {
   afterCommit,
   withDeferredCommitEffects,
@@ -46,6 +49,23 @@ describe("execute-only savepoints", () => {
     expect(events.at(1)).toBe("callback");
     expect(events.at(2)).toStartWith("RELEASE SAVEPOINT ");
     expect(namesOf(events).at(0)).toBe(namesOf(events).at(2));
+  });
+
+  test("a rollback leaves an executor without a lock history without one", async () => {
+    const { tx } = journal();
+    const database = {
+      ...tx,
+      transaction: async <Value>(run: (child: object) => Promise<Value>) =>
+        await run({}),
+    };
+    await withExecutorSavepoint(database, async () => ({
+      type: "rollback",
+      value: "pending",
+    }));
+    // An executor with a history is refused here as a nested transaction.
+    expect(await withAggregateTransaction(database, async () => "opened")).toBe(
+      "opened",
+    );
   });
 
   test("typed rollback rolls back before releasing and preserves the result", async () => {
