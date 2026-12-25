@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { vatRates } from "@/api/db/schema";
+import { vatRateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { vatRateParams } from "@/api/handlers/vat-rates/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -15,6 +16,7 @@ const config = {
   description: "Archive a VAT rate period in the active organization.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
+  realtime: vatRateRealtimeUpdates,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   params: vatRateParams,
