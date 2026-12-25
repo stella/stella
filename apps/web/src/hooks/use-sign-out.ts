@@ -14,7 +14,14 @@ type SignOutOf =
   /** A page the server no longer answers: the session is over already. */
   | "ended-session";
 
-const useSignOutOf = (session: SignOutOf) => {
+const loadOpenWorkOwner = async () => await import("@/hooks/settle-open-work");
+
+type SignOutOptions = { loadOwner?: typeof loadOpenWorkOwner };
+
+const useSignOutOf = (
+  session: SignOutOf,
+  { loadOwner = loadOpenWorkOwner }: SignOutOptions = {},
+) => {
   const analytics = useAnalytics();
   const routeLocation = useLocation();
   const navigate = useNavigate();
@@ -48,8 +55,8 @@ const useSignOutOf = (session: SignOutOf) => {
 
   return useMutation({
     mutationFn: async () => {
-      const { leaveOpenWork, settleBeforeSessionChange } =
-        await import("@/hooks/settle-open-work");
+      // Nobody is signed out unasked: without this module nothing changes.
+      const { leaveOpenWork, settleBeforeSessionChange } = await loadOwner();
       return session === "ended-session"
         ? await leaveOpenWork(signOut)
         : await settleBeforeSessionChange(signOut, "sign-out");
@@ -63,6 +70,7 @@ const useSignOutOf = (session: SignOutOf) => {
   });
 };
 
-export const useSignOut = () => useSignOutOf("open-session");
+export const useSignOut = (options?: SignOutOptions) =>
+  useSignOutOf("open-session", options);
 
 export const useEndedSessionSignOut = () => useSignOutOf("ended-session");

@@ -39,7 +39,8 @@ const { endPageHoldOnNavigation, installPageDocument } =
   await import("@/lib/account/page-document-install");
 const { leaveOrganizationPage, MEMBER_HOME } =
   await import("@/lib/account/session-change");
-const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
+const { OpenWorkQuestionHost } =
+  await import("@/routes/-open-work-question-host");
 
 const STAY = messages.common.goBackToEditing;
 const LEAVE = messages.common.confirm;
@@ -76,10 +77,13 @@ const Editor = () => {
   return <UnsavedWorkDialog blocker={blocker} />;
 };
 
-type OpenPageOptions = { hasEditor?: boolean };
+type OpenPageOptions = {
+  hasEditor?: boolean;
+  leave?: Parameters<typeof endPageHoldOnNavigation>[1];
+};
 
 /** A page of the first organization with a link to another page. */
-const openPage = async ({ hasEditor = false }: OpenPageOptions = {}) => {
+const openPage = async ({ hasEditor = false, leave }: OpenPageOptions = {}) => {
   const root = createRootRoute({
     component: () => (
       <>
@@ -88,7 +92,7 @@ const openPage = async ({ hasEditor = false }: OpenPageOptions = {}) => {
         </Link>
         <Outlet />
         {hasEditor && <Editor />}
-        <OpenWorkQuestion />
+        <OpenWorkQuestionHost />
       </>
     ),
   });
@@ -111,7 +115,7 @@ const openPage = async ({ hasEditor = false }: OpenPageOptions = {}) => {
         },
       }),
     ),
-    endPageHoldOnNavigation(router),
+    endPageHoldOnNavigation(router, leave),
     subscribeToPageHold(({ type }) => {
       changes.push(type);
     }),
@@ -166,6 +170,30 @@ test("whoever stays on a held page has it as it was, and leaving asks once", asy
   expect(changes).toEqual(["held", "left"]);
   // The browser does not ask a second time.
   expect(leavesPageUnasked()).toBe(true);
+});
+
+test("typed text keeps a held page while nothing can ask about it", async () => {
+  let isConnected = false;
+  const view = await openPage({
+    leave: {
+      loadLeave: async () =>
+        isConnected
+          ? await import("@/lib/account/session-change")
+          : await Promise.reject(new TypeError("The connection was lost")),
+    },
+  });
+  act(() => keepMarkdownDraft(DRAFT, TYPED));
+  await readSessionIn("org_2");
+
+  await act(async () => view.follow());
+  expect(window.location.pathname).toBe("/shown");
+  expect(isPageHeld()).toBe(true);
+  expect(markdownDraft(DRAFT)).toBe(TYPED);
+
+  isConnected = true;
+  view.follow();
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  await waitFor(() => expect(window.location.pathname).toBe("/other"));
 });
 
 test("an editor with a question of its own is asked about once on a held page", async () => {

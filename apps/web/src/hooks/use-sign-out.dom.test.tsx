@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic, Result } from "better-result";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
@@ -33,6 +35,9 @@ const { useSignOut } = await import("@/hooks/use-sign-out");
 const { useUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { leaveOpenWork, settleBeforeSessionChange } =
   await import("@/hooks/settle-open-work");
+const { registerOpenWork } = await import("@/hooks/open-work");
+const { OpenWorkQuestionHost } =
+  await import("@/routes/-open-work-question-host");
 const { signOutAndRelease } = await import("@/lib/account/session-change");
 const { releaseUserStorage, storageOwner } =
   await import("@/lib/account/user-scoped-storage");
@@ -83,6 +88,16 @@ test("an answer about open work holds for one session change", async () => {
 const SIGN_OUT = "Sign out";
 const STAY = "Stay";
 
+const withProviders = (page: ReactNode) => (
+  <AnalyticsContext value={noopAnalytics}>
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        {page}
+      </IntlProvider>
+    </QueryClientProvider>
+  </AnalyticsContext>
+);
+
 /** An open editor on a page that can sign out. */
 const EditorPage = () => {
   const { mutate } = useSignOut();
@@ -111,15 +126,7 @@ test("signing out asks the open editor first, and staying sends nothing", async 
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await router.load();
-  render(
-    <AnalyticsContext value={noopAnalytics}>
-      <QueryClientProvider client={new QueryClient()}>
-        <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <RouterProvider router={router} />
-        </IntlProvider>
-      </QueryClientProvider>
-    </AnalyticsContext>,
-  );
+  render(withProviders(<RouterProvider router={router} />));
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
   });
@@ -132,4 +139,54 @@ test("signing out asks the open editor first, and staying sends nothing", async 
   expect(screen.queryByRole("button", { name: STAY })).toBeNull();
   expect(requestCount).toBe(0);
   expect(document.documentElement.hidden).toBe(false);
+});
+
+test("typed text is asked about at sign-out after the first load failed", async () => {
+  let loads = 0;
+  const loadOwner = async () => {
+    loads += 1;
+    return loads === 1
+      ? await Promise.reject(new TypeError("The connection was lost"))
+      : await import("@/hooks/settle-open-work");
+  };
+  const TypedTextPage = () => {
+    const { mutate } = useSignOut({ loadOwner });
+    return (
+      <>
+        <button onClick={() => mutate()} type="button">
+          {SIGN_OUT}
+        </button>
+        <OpenWorkQuestionHost />
+      </>
+    );
+  };
+  const release = registerOpenWork({
+    asks: "with-the-rest",
+    isUnsaved: () => true,
+  });
+  const router = createRouter({
+    routeTree: createRootRoute({ component: TypedTextPage }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  render(withProviders(<RouterProvider router={router} />));
+  const signOut = async () =>
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
+    });
+
+  await signOut();
+  expect(loads).toBe(1);
+  expect(requestCount).toBe(0);
+
+  await signOut();
+  const stay = await screen.findByRole("button", {
+    name: messages.common.goBackToEditing,
+  });
+  expect(requestCount).toBe(0);
+  await act(async () => {
+    fireEvent.click(stay);
+  });
+  expect(requestCount).toBe(0);
+  release();
 });

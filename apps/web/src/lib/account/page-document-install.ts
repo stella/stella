@@ -4,6 +4,7 @@ import type { AnyRouter, RouterHistory } from "@tanstack/react-router";
 import { Result } from "better-result";
 
 import { isTypedTextHeld } from "@/hooks/typed-text";
+import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
 import {
   claimPage,
   isLeavingHeldPage,
@@ -81,6 +82,11 @@ export const claimPageForSession = (queryClient: QueryClient) => {
   claimPage(session ? memberOfSession(session) : null);
 };
 
+const loadSessionChange = async () =>
+  await import("@/lib/account/session-change");
+
+type EndPageHoldOptions = { loadLeave?: typeof loadSessionChange };
+
 /**
  * Whoever goes on to another page leaves the held one: that page loads as a
  * new document (`requireFreshDocument`). The open work is asked about before
@@ -88,8 +94,8 @@ export const claimPageForSession = (queryClient: QueryClient) => {
  */
 export const endPageHoldOnNavigation = (
   router: Pick<AnyRouter, "subscribe"> & { history: RouterHistory },
+  { loadLeave = loadSessionChange }: EndPageHoldOptions = {},
 ) => {
-  const loadLeave = async () => await import("@/lib/account/session-change");
   let unblock: (() => void) | null = null;
   const stopListening = subscribeToPageHold(({ type }) => {
     if (type !== "held") {
@@ -107,8 +113,8 @@ export const endPageHoldOnNavigation = (
         }
         const leave = await Result.tryPromise(loadLeave);
         if (Result.isError(leave)) {
-          // Nobody can be asked: text the person typed keeps the page.
-          return isTypedTextHeld();
+          // Nobody can be asked: unsaved work keeps the page.
+          return hasUnsavedWork() || isTypedTextHeld();
         }
         const { type: outcome } = await leave.value.leaveHeldPageWithWork();
         return outcome === "stayed";
