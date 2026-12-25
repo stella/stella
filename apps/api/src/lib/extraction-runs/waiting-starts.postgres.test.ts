@@ -22,7 +22,6 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { markRlsDatabase } from "@/api/db/scoped";
-import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -42,6 +41,7 @@ import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { extractionOrgSettings } from "@/api/tests/helpers/extraction-start-authority";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -165,18 +165,6 @@ const makeDue = async ({ client, workspaceId }: Scene) => {
     .where(eq(waitingExtractionStarts.workspaceId, workspaceId));
 };
 
-const settingsWithPdfModel: OrgSettingsForAuth = {
-  orgAIConfig: {
-    providers: [{ provider: "openai", apiKey: "test-openai-org-key" }],
-    overrideModels: { pdf: { provider: "openai", modelId: "gpt-5.4" } },
-    decision: null,
-  },
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  promptCachingEnabled: null,
-  managedAIResidency: null,
-  desktopAIActions: null,
-};
-
 const eventsOf = async ({ client, workspaceId }: Scene) =>
   await client.db
     .select({
@@ -213,7 +201,7 @@ const runnerOf = (
   organizationId,
   workspaceId,
   waitingStarts: storeOf(client).waitingStarts,
-  aiSettingsOf: async () => await Promise.resolve(settingsWithPdfModel),
+  aiSettingsOf: async () => await Promise.resolve(extractionOrgSettings),
   announce: () => undefined,
   requesterOf: ({ id, userId }: WaitingStart) =>
     createRootRunActor(
@@ -396,7 +384,6 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
       });
       await store.fail({
         ...runKey,
-        by: "starter",
         errorCode: "PlanningFailed",
       });
       await makeDue(scene);
@@ -568,7 +555,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
           await store.complete(runKey);
         }
         if (end === "failed") {
-          await store.fail({ ...runKey, by: "worker" });
+          await store.fail(runKey);
         }
         await makeDue(scene);
 
@@ -649,7 +636,7 @@ describe.skipIf(!runPostgresTests)("starts waiting behind a run", () => {
         ...runnerOf(scene.client, scene),
         aiSettingsOf: async () =>
           await Promise.resolve({
-            ...settingsWithPdfModel,
+            ...extractionOrgSettings,
             orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
           }),
         announce: () => {

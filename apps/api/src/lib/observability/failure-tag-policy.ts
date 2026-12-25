@@ -308,6 +308,7 @@ export const TAGGED_FAILURE_REASON = {
   EuCompletionStop: "tagged_failure",
   ExecutorSavepointError: "tagged_failure",
   ExportCorpusSliceArgumentsError: "tagged_failure",
+  ExtractionStartRefusedError: "access_denied",
   ExtractionWorkerError: "tagged_failure",
   FactExtractionReconcileError: "tagged_failure",
   FeedbackIntakeRedisReplyError: "tagged_failure",

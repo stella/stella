@@ -46,9 +46,7 @@ const refused = (
     }),
   );
 
-type ExtractionStartAuthorityOptions = {
-  db: ScopedDb;
-  getOrgAISettings: () => Promise<OrgSettingsForAuth>;
+type ExtractionStartIdentity = {
   organizationId: SafeId<"organization">;
   serviceTier: AIRequestServiceTier;
   userId: SafeId<"user">;
@@ -56,9 +54,41 @@ type ExtractionStartAuthorityOptions = {
 };
 
 /**
+ * Proof that one person may start an extraction in one matter. Its protected
+ * member and its unexported class leave `authorizeExtractionStart` as the only
+ * source, so no caller can start a workflow without having asked.
+ */
+class GrantedExtractionStart {
+  protected readonly granted = true;
+  readonly organizationId: SafeId<"organization">;
+  readonly serviceTier: AIRequestServiceTier;
+  readonly userId: SafeId<"user">;
+  readonly workspaceId: SafeId<"workspace">;
+
+  constructor({
+    organizationId,
+    serviceTier,
+    userId,
+    workspaceId,
+  }: ExtractionStartIdentity) {
+    this.organizationId = organizationId;
+    this.serviceTier = serviceTier;
+    this.userId = userId;
+    this.workspaceId = workspaceId;
+  }
+}
+
+export type ExtractionStartAuthority = GrantedExtractionStart;
+
+type AuthorizeExtractionStartOptions = ExtractionStartIdentity & {
+  db: ScopedDb;
+  getOrgAISettings: () => Promise<OrgSettingsForAuth>;
+};
+
+/**
  * Whether this person may start an extraction in this matter now. The request
- * that starts one and the start that waited behind another run both ask here,
- * so a start gains nothing by waiting.
+ * that starts one, the start that waited behind another run and the starts the
+ * workers make themselves all ask here, before they write anything.
  */
 export const authorizeExtractionStart = async (
   {
@@ -68,13 +98,13 @@ export const authorizeExtractionStart = async (
     serviceTier,
     userId,
     workspaceId,
-  }: ExtractionStartAuthorityOptions,
+  }: AuthorizeExtractionStartOptions,
   {
     mayChangeMatter = hasCurrentActiveWorkspaceMemberPermission,
   }: {
     mayChangeMatter?: typeof hasCurrentActiveWorkspaceMemberPermission;
   } = {},
-): Promise<Result<void, ExtractionStartRefusedError>> => {
+): Promise<Result<ExtractionStartAuthority, ExtractionStartRefusedError>> => {
   // The organization's access state and the matter's status are part of it.
   const allowed = await db(
     async (tx) =>
@@ -122,5 +152,12 @@ export const authorizeExtractionStart = async (
       }),
     );
   }
-  return Result.ok(undefined);
+  return Result.ok(
+    new GrantedExtractionStart({
+      organizationId,
+      serviceTier,
+      userId,
+      workspaceId,
+    }),
+  );
 };

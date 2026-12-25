@@ -12,6 +12,10 @@ import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
+  allowExtractionStart,
+  refuseExtractionStart,
+} from "@/api/tests/helpers/extraction-start-authority";
+import {
   mcpToolHandler,
   uncheckedMcpToolName,
 } from "@/api/tests/helpers/mcp-tool-args";
@@ -289,9 +293,11 @@ const createClauseDetailScopedDb =
     );
 
 const createContext = ({
+  authorizeStart = allowExtractionStart,
   memberRole = "owner",
   scopedDb = createClauseScopedDb([]),
 }: {
+  authorizeStart?: typeof allowExtractionStart;
   memberRole?: AuthorizedMcpRequestContext["memberRole"];
   scopedDb?: AuthorizedMcpRequestContext["scopedDb"];
 } = {}): AuthorizedMcpRequestContext =>
@@ -306,6 +312,7 @@ const createContext = ({
     recordAuditEvent: mock<AuditRecorder>(async () => undefined),
     testDependencies: {
       materializePlaybookRun: materializePlaybookRunMock,
+      authorizeExtractionStart: authorizeStart,
       startWorkflow: startWorkflowMock,
       loadLatestApprovedVersion: loadLatestApprovedVersionMock,
       createPlaybookTableRuns: createPlaybookTableRunsMock,
@@ -1350,8 +1357,8 @@ describe("MCP knowledge tools", () => {
 
     expect(startWorkflowMock).toHaveBeenCalledTimes(1);
     expect(startWorkflowMock.mock.calls.at(0)?.[0]).toMatchObject({
+      authority: { workspaceId: MATTER_ID },
       propertyIds: [toSafeId<"property">("p1"), toSafeId<"property">("p2")],
-      workspaceId: MATTER_ID,
     });
   });
 
@@ -1421,6 +1428,26 @@ describe("MCP knowledge tools", () => {
       expect(startWorkflowMock).not.toHaveBeenCalled();
     },
   );
+
+  test("run_playbook opens no column for a person who may not start an extraction", async () => {
+    const result = await handleMcpToolCall({
+      args: { matter_id: MATTER_ID, playbook_id: PLAYBOOK_ID },
+      context: createContext({
+        authorizeStart: refuseExtractionStart,
+        scopedDb: createPlaybookScopedDb({
+          id: PLAYBOOK_ID,
+          name: "Playbook",
+          positions: positionsSaying("Any content"),
+          scope: null,
+        }),
+      }),
+      toolName: "run_playbook",
+    });
+    expect(result.isError).toBe(true);
+    expect(materializePlaybookRunMock).not.toHaveBeenCalled();
+    expect(createPlaybookTableRunsMock).not.toHaveBeenCalled();
+    expect(startWorkflowMock).not.toHaveBeenCalled();
+  });
 
   test("run_playbook forwards the real unresolved-scope refusal before materialization", async () => {
     loadLatestApprovedVersionMock.mockResolvedValue(null);

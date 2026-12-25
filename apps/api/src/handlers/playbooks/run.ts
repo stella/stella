@@ -27,6 +27,7 @@ import {
 } from "@/api/lib/rate-limit/model-action-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 
 const runPlaybookBodySchema = v.object({
@@ -76,12 +77,14 @@ type RunSuccess = {
 };
 
 type RunDependencies = {
+  authorizeExtractionStart: typeof authorizeExtractionStart;
   loadLatestApprovedVersion: typeof loadLatestApprovedVersion;
   openPlaybookRun: typeof openPlaybookRun;
   startWorkflow: typeof startWorkflow;
 };
 
 const DEFAULT_RUN_DEPENDENCIES: RunDependencies = {
+  authorizeExtractionStart,
   loadLatestApprovedVersion,
   openPlaybookRun,
   startWorkflow,
@@ -100,6 +103,7 @@ export const createRunPlaybook = (
       params,
       session,
       user,
+      getOrgAISettings,
       recordAuditEvent,
     }) {
       const organizationId = session.activeOrganizationId;
@@ -118,6 +122,23 @@ export const createRunPlaybook = (
         if (Result.isError(admitted)) {
           return Result.err(modelActionRefusal(admitted.error));
         }
+      }
+
+      // The columns of a projected run are filled by an extraction, so the
+      // right to start one comes before the first column.
+      const authorized =
+        projection === PLAYBOOK_RUN_PROJECTION.NONE
+          ? null
+          : await dependencies.authorizeExtractionStart({
+              db: scopedDb,
+              getOrgAISettings,
+              organizationId,
+              serviceTier: "standard",
+              userId: user.id,
+              workspaceId,
+            });
+      if (authorized !== null && Result.isError(authorized)) {
+        return Result.err(authorized.error.answer);
       }
 
       const txResult = yield* Result.await(
@@ -193,7 +214,7 @@ export const createRunPlaybook = (
         );
       }
 
-      if (projection === PLAYBOOK_RUN_PROJECTION.NONE) {
+      if (authorized === null) {
         yield* Result.await(
           Result.tryPromise({
             try: async () =>
@@ -229,9 +250,7 @@ export const createRunPlaybook = (
           Result.tryPromise({
             try: async () =>
               await dependencies.startWorkflow({
-                workspaceId,
-                organizationId,
-                userId: user.id,
+                authority: authorized.value,
                 scopedDb,
                 propertyIds: txResult.materializedPropertyIds,
                 extractionRunStore: requestExtractionRunStore,
