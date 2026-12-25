@@ -21,6 +21,7 @@ import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 import {
@@ -36,16 +37,20 @@ import type {
 } from "./action-capabilities.logic";
 
 const documentOcrAvailabilityOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: ["document-ocr-availability", organizationId],
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["document-ocr-availability"].get({
-          fetch: { signal },
-        }),
-      ),
-    staleTime: 30_000,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["document-ocr-availability", organizationId],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["document-ocr-availability"].get({
+            fetch: { signal },
+          }),
+        ),
+      staleTime: 30_000,
+    }),
+    // Whether this deployment's workers take requests; no save changes it.
+    { type: "independent" },
+  );
 
 const ActionCapabilitiesContext = createContext<ActionCapabilities | null>(
   null,
