@@ -1218,7 +1218,7 @@ export const createPostHogAnalytics = ({
       // The slim SDK carries only the extensions this configuration uses:
       // exception capture and web vitals. Page views are captured
       // manually, so history autocapture stays out.
-      __extensionClasses: {
+      extensionClasses: {
         ...ErrorTrackingExtensions,
         webVitalsAutocapture: AnalyticsExtensions.webVitalsAutocapture,
       },

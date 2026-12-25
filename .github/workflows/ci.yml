@@ -2442,7 +2442,7 @@ jobs:
       # An undeclared import resolves inside this workspace and fails in an
       # isolated install of the published package.
       - name: Published files declare their imports
-        if: ${{ !cancelled() && steps.npm_tarballs.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') && steps.npm_tarballs.outcome == 'success' }}
         uses: stella/.github/.github/actions/npm-declared-imports@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           packages: ${{ steps.npm_tarballs.outputs.paths }}
