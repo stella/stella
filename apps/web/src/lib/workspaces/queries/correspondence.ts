@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type {
   CorrespondenceAddress,
   CorrespondenceAddressResponse,
@@ -14,6 +15,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { correspondenceQueryRoot } from "@/lib/resource-query-roots.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const getInitialCorrespondencePageParam = (): string | undefined => undefined;
 
@@ -61,42 +63,54 @@ export const correspondenceInfiniteOptions = (
   workspaceId: string,
   limit: number,
 ) =>
-  infiniteQueryOptions({
-    queryKey: correspondenceKeys.infinite(workspaceId, limit),
-    queryFn: async ({
-      pageParam,
-      signal,
-    }): Promise<CorrespondenceListResponse> => {
-      const response = await api
-        .workspaces({ workspaceId })
-        .correspondence.get({
-          query: {
-            limit,
-            ...(pageParam === undefined ? {} : { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: correspondenceKeys.infinite(workspaceId, limit),
+      queryFn: async ({
+        pageParam,
+        signal,
+      }): Promise<CorrespondenceListResponse> => {
+        const response = await api
+          .workspaces({ workspaceId })
+          .correspondence.get({
+            query: {
+              limit,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: getInitialCorrespondencePageParam(),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CORRESPONDENCE],
+      scope: { type: "workspace", workspaceId },
     },
-    initialPageParam: getInitialCorrespondencePageParam(),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  );
 
 export const correspondenceByIdOptions = (
   workspaceId: string,
   correspondenceId: string,
 ) =>
-  queryOptions({
-    queryKey: correspondenceKeys.byId(workspaceId, correspondenceId),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    queryFn: async ({ signal }): Promise<CorrespondenceDetailResponse> => {
-      const response = await api
-        .workspaces({ workspaceId })
-        .correspondence({ correspondenceId })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: correspondenceKeys.byId(workspaceId, correspondenceId),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      queryFn: async ({ signal }): Promise<CorrespondenceDetailResponse> => {
+        const response = await api
+          .workspaces({ workspaceId })
+          .correspondence({ correspondenceId })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.CORRESPONDENCE],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export const correspondenceAddressState = (
   data: CorrespondenceAddressResponse,
@@ -108,13 +122,19 @@ export const correspondenceAddressState = (
 };
 
 export const correspondenceAddressOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: correspondenceKeys.address(workspaceId),
-    select: correspondenceAddressState,
-    queryFn: async ({ signal }): Promise<CorrespondenceAddressResponse> => {
-      const response = await api
-        .workspaces({ workspaceId })
-        .correspondence.address.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: correspondenceKeys.address(workspaceId),
+      select: correspondenceAddressState,
+      queryFn: async ({ signal }): Promise<CorrespondenceAddressResponse> => {
+        const response = await api
+          .workspaces({ workspaceId })
+          .correspondence.address.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.CORRESPONDENCE],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );

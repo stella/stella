@@ -8,6 +8,7 @@ type ResourceAuthorizationOwner =
   | "chat"
   | "clauses"
   | "contacts"
+  | "correspondence"
   | "document_types"
   | "entities"
   | "expenses"
@@ -86,6 +87,10 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
     owner: "clauses",
   },
   [RESOURCE_TYPE.CONTACT]: { type: "domain_policy", owner: "contacts" },
+  [RESOURCE_TYPE.CORRESPONDENCE]: {
+    type: "domain_policy",
+    owner: "correspondence",
+  },
   [RESOURCE_TYPE.DOCUMENT_TYPE]: {
     type: "domain_policy",
     owner: "document_types",

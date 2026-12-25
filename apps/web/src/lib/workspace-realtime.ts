@@ -1491,6 +1491,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: [],
   [RESOURCE_TYPE.CLAUSE_VERSION]: [],
   [RESOURCE_TYPE.CONTACT]: [RESOURCE_QUERY_SCOPE.CONTACTS],
+  [RESOURCE_TYPE.CORRESPONDENCE]: [RESOURCE_QUERY_SCOPE.CORRESPONDENCE],
   [RESOURCE_TYPE.DOCUMENT_TYPE]: [],
   [RESOURCE_TYPE.ENTITY]: [
     RESOURCE_QUERY_SCOPE.ENTITIES,
@@ -2084,14 +2085,6 @@ const getResourceEventQueryActions = (
   workspaceId: string,
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
-      return getResourceQueryScopeKeys(
-        RESOURCE_QUERY_SCOPE.CORRESPONDENCE,
-        workspaceId,
-      ).map((queryKey) => ({
-        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-        queryKey,
-      }));
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {
@@ -2152,7 +2145,6 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
     case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:
