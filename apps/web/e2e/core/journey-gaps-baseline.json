@@ -1,5 +1,4 @@
 {
-  "queue:account-deletion-cleanup": "access",
   "queue:bilingual-translation-runs": "documents",
   "queue:document-deadline-scouts": "matters",
   "queue:document-descriptions": "documents",
@@ -82,7 +81,6 @@
   "screen:/settings/account/desktop": "access",
   "screen:/settings/account/memory": "access",
   "screen:/settings/account/notifications": "access",
-  "screen:/settings/account/profile": "access",
   "screen:/settings/organization": "access",
   "screen:/settings/organization/ai": "access",
   "screen:/settings/organization/anonymization": "access",
