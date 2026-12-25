@@ -888,3 +888,112 @@ test("one reconnect after another does not extend the wait", async () => {
   await harness.saving;
   harness.close();
 });
+
+test("a read for one save that lands during the next is repeated after it", async () => {
+  const harness = createHarness();
+  harness.requests[0]?.resolve(1);
+  await settle();
+  const answers = [deferred<undefined>(), deferred<undefined>()] as const;
+  const save = async (index: 0 | 1) =>
+    await new MutationObserver(harness.client, {
+      // Two quick picks are stored one after the other.
+      scope: { id: "realtime-refresh-test" },
+      meta: { showsAhead: [{ queryKey: QUERY_KEY }] },
+      onMutate: () => {
+        harness.client.setQueryData(QUERY_KEY, index + 2);
+      },
+      mutationFn: async () => await answers[index].promise,
+      onError: async () => {
+        await harness.client.invalidateQueries({ queryKey: QUERY_KEY });
+      },
+    }).mutate();
+  const first = Promise.allSettled([save(0)]);
+  await settle();
+  const second = save(1);
+  await settle();
+  answers[0].reject(new TypeError("refused"));
+  await settle();
+  expect(harness.requests).toHaveLength(2);
+  // The second pick is not stored yet.
+  harness.requests[1]?.resolve(1);
+  await first;
+  await settle();
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(1);
+
+  answers[1].resolve(undefined);
+  await second;
+  harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+  await settle();
+  harness.requests.at(-1)?.resolve(3);
+  await settle();
+  expect(harness.client.getQueryData<number>(QUERY_KEY)).toBe(3);
+  expect(harness.requests).toHaveLength(3);
+  harness.close();
+});
+
+test.each([
+  { name: "landed", isLanded: true },
+  { name: "is under way", isLanded: false },
+])(
+  "a read begun before the answer is repeated once the save ends: it $name",
+  async ({ isLanded }) => {
+    const harness = await createUnansweredSave();
+    detached(
+      harness.client.invalidateQueries({ queryKey: QUERY_KEY }),
+      "realtime-refresh.test",
+    );
+    await settle();
+    if (isLanded) {
+      harness.requests[1]?.resolve(1);
+      await settle();
+    }
+    harness.answer.resolve(undefined);
+    await harness.saving;
+    harness.requests[1]?.resolve(1);
+    await settle();
+    harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+    await settle();
+    expect(harness.requests).toHaveLength(3);
+    harness.close();
+  },
+);
+
+test.each([
+  { name: "stored", isAwaited: true, isStored: true },
+  { name: "stored", isAwaited: false, isStored: true },
+  { name: "refused", isAwaited: true, isStored: false },
+  { name: "refused", isAwaited: false, isStored: false },
+])(
+  "a $name save whose component reads its list again causes no other read (awaited: $isAwaited)",
+  async ({ isAwaited, isStored }) => {
+    const harness = await createUnansweredSave();
+    // The list was read past the save as well.
+    harness.scheduler.refresh(QUERY_KEY);
+    harness.clock.advance(SHOWN_AHEAD_LIMIT_MS);
+    harness.requests[1]?.resolve(1);
+    await settle();
+    harness.save.setOptions({
+      ...harness.save.options,
+      onSettled: async () => {
+        const read = harness.client.invalidateQueries({ queryKey: QUERY_KEY });
+        if (isAwaited) {
+          await read;
+        } else {
+          detached(read, "realtime-refresh.test");
+        }
+      },
+    });
+    if (isStored) {
+      harness.answer.resolve(undefined);
+    } else {
+      harness.answer.reject(new TypeError("refused"));
+    }
+    await settle();
+    harness.requests[2]?.resolve(2);
+    await harness.saving;
+    harness.clock.advance(LIVE_REFRESH_INTERVAL_MS);
+    await settle();
+    expect(harness.requests).toHaveLength(3);
+    harness.close();
+  },
+);
