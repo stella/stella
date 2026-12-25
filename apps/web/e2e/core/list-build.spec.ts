@@ -41,7 +41,7 @@ const loseFirstReply = async (page: Page, address: string) => {
 };
 
 test(
-  "a list built by hand keeps its category, its column and a fact with the passage that proves it, each reviewed once",
+  "a list of facts built by hand keeps its section, its column and a fact with the passage that proves it, each reviewed once",
   { tag: CORE_WORKFLOW.listBuild },
   async ({ page }, testInfo) => {
     // timeout: a list, its parts, a source and two reviews are saved in turn
@@ -77,75 +77,81 @@ test(
           waitUntil: "commit",
         });
         const main = page.getByRole("main");
-        const formWith = (field: "textbox" | "combobox", name: string) =>
-          main
-            .locator("form")
-            .filter({ has: page.getByRole(field, { name, exact: true }) });
-        const add = async (form: ReturnType<typeof formWith>) =>
-          await form
-            .getByRole("button", { name: "Add", exact: true })
-            .click(ready);
         const replyLost = page.getByRole("heading", {
           name: /^Network error\./u,
         });
+        // An empty list has no entries yet, so the only menu is the list's.
+        const listAction = async (name: string) => {
+          await main
+            .getByRole("button", { name: "Actions", exact: true })
+            .click(ready);
+          await page.getByRole("menuitem", { name, exact: true }).click(ready);
+        };
 
-        const newList = formWith("textbox", "Name");
-        await newList
-          .getByRole("textbox", { name: "Name", exact: true })
-          .fill(LIST_NAME, ready);
-        await add(newList);
+        await main
+          .getByRole("button", { name: "Facts and their proof", exact: true })
+          .click(ready);
+        await listAction("Rename");
+        const listName = main.getByRole("textbox", {
+          name: "Name",
+          exact: true,
+        });
+        await listName.fill(LIST_NAME, ready);
+        await listName.press("Enter");
         const listHeading = main.getByRole("heading", {
           name: LIST_NAME,
           exact: true,
         });
         await expect(listHeading).toBeVisible(ready);
 
-        const newSection = formWith("textbox", "Category");
-        await newSection
-          .getByRole("textbox", { name: "Category", exact: true })
-          .fill(SECTION, ready);
+        await listAction("Add a section");
+        const sectionName = main.getByRole("textbox", {
+          name: "Add a section",
+          exact: true,
+        });
+        const addSection = main.getByRole("button", {
+          name: "Add a section",
+          exact: true,
+        });
+        await sectionName.fill(SECTION, ready);
         await loseFirstReply(page, `/v1/lists/${matter.id}/sections`);
-        await add(newSection);
+        await addSection.click(ready);
         await expect(replyLost).toBeVisible(ready);
-        await add(newSection);
-        await expect(
-          newSection.getByRole("textbox", { name: "Category", exact: true }),
-        ).toHaveValue("", ready);
+        await addSection.click(ready);
+        await expect(sectionName).toHaveCount(0, ready);
         // The notice leaves by itself, so the next lost reply shows its own.
         await expect(replyLost).toHaveCount(0, ready);
 
-        const newColumn = formWith("combobox", "Columns");
-        await newColumn
-          .getByRole("combobox", { name: "Columns", exact: true })
-          .click(ready);
+        await listAction("Add a column");
+        const columns = main.getByRole("combobox", {
+          name: "Columns",
+          exact: true,
+        });
+        await columns.click(ready);
         await page
           .getByRole("option", { name: COLUMN, exact: true })
           .click(ready);
-        await add(newColumn);
-        const columnHead = main.getByRole("columnheader", {
-          name: COLUMN,
-          exact: true,
-        });
-        await expect(columnHead).toBeVisible(ready);
-
-        const newItem = formWith("textbox", "Add item");
-        await newItem.getByRole("button", { name: /^Kind,/u }).click(ready);
-        await page
-          .getByRole("button", { name: "More entries", exact: true })
+        await main
+          .getByRole("button", { name: "Add a column", exact: true })
           .click(ready);
-        await page.getByRole("button", { name: /^What we know/u }).click(ready);
-        await newItem
-          .getByRole("combobox", { name: "Group", exact: true })
+        await expect(columns).toHaveCount(0, ready);
+
+        await main
+          .getByRole("combobox", { name: "Choose a section", exact: true })
           .click(ready);
         await page
           .getByRole("option", { name: SECTION, exact: true })
           .click(ready);
-        await newItem
-          .getByRole("textbox", { name: "Add item", exact: true })
-          .fill(FACT);
-        await add(newItem);
-        const row = main.getByRole("row").filter({ hasText: FACT });
-        await expect(row).toContainText(SECTION, ready);
+        await main
+          .getByRole("textbox", { name: "Add an entry", exact: true })
+          .fill(FACT, ready);
+        await main
+          .getByRole("button", { name: "Add", exact: true })
+          .click(ready);
+        const row = main.getByRole("listitem").filter({
+          has: page.getByRole("button", { name: FACT, exact: true }),
+        });
+        await expect(row).toBeVisible(ready);
 
         const listId =
           new URL(page.url()).searchParams.get("list") ??
@@ -165,7 +171,7 @@ test(
         });
 
         await row
-          .getByRole("button", { name: "Document", exact: true })
+          .getByRole("button", { name: "Add the document", exact: true })
           .click(ready);
         const panel = main.getByRole("complementary").filter({
           has: page.getByRole("heading", { name: "Document", exact: true }),
@@ -200,8 +206,8 @@ test(
           name: "Accept",
           exact: true,
         });
-        const acceptFact = row.getByRole("button", {
-          name: "Accept",
+        const checkFact = row.getByRole("button", {
+          name: "Mark as checked",
           exact: true,
         });
         await acceptSource.click(ready);
@@ -209,21 +215,35 @@ test(
           acceptSource,
           "the passage is marked as reviewed",
         ).toBeDisabled(ready);
-        await acceptFact.click(ready);
-        await expect(acceptFact, "the fact is marked as reviewed").toBeDisabled(
+        await checkFact.click(ready);
+        await expect(row, "the fact is marked as checked").toContainText(
+          "Checked by",
           ready,
         );
+        await expect(checkFact).toHaveCount(0);
 
         await page.reload({ waitUntil: "commit" });
         await expect(listHeading).toBeVisible(ready);
-        await expect(columnHead).toBeVisible(ready);
         await expect(row).toHaveCount(1, ready);
-        await expect(row).toContainText("What we know");
-        await expect(row).toContainText(SECTION);
+        await expect(
+          main
+            .locator('[data-slot="list-group"]')
+            .filter({ has: page.getByText(SECTION, { exact: true }) })
+            .getByRole("listitem")
+            .filter({ hasText: FACT }),
+          "the fact stands in its section",
+        ).toBeVisible(ready);
+        await expect(row).toContainText(COLUMN);
         await expect(row).toContainText(RAISED_BY);
-        await expect(acceptFact).toBeDisabled();
+        await expect(row).toContainText(DOCUMENT_NAME);
+        await expect(row).toContainText("Checked by");
+        // The row's menu bears the entry's name, like the entry itself.
         await row
-          .getByRole("button", { name: "Document", exact: true })
+          .getByRole("button", { name: FACT, exact: true })
+          .and(page.locator('[aria-haspopup="menu"]'))
+          .click(ready);
+        await page
+          .getByRole("menuitem", { name: "Proof and history", exact: true })
           .click(ready);
         await expect(source).toContainText(QUOTE, ready);
         await expect(source).toHaveCount(1);
