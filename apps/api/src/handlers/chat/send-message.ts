@@ -216,6 +216,7 @@ import {
   resolveMentionedEntities,
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
+import { maybeHoldDirectSendOffline } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
@@ -2512,6 +2513,7 @@ const prepareValidatedIncomingMessage = async ({
       answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
+      uploadedFiles: uploadResult.value.uploadedFiles,
       uploadedMessage: uploadResult.value.message,
       webSearchProviders,
     });
@@ -2859,6 +2861,25 @@ const refreshAutomaticEditTarget = async ({
     });
   }
 };
+
+const sendThreadSettingsOf = ({
+  matters,
+  requestedRunTarget,
+  resumed,
+  thread,
+}: {
+  matters: SendThreadSettings["matters"];
+  requestedRunTarget: ChatSendRequest["runTarget"];
+  resumed: boolean;
+  thread: AcceptIncomingTurnOptions["thread"];
+}): SendThreadSettings => ({
+  adoption: thread.type === "existing" ? thread.adoption : null,
+  matters,
+  runTarget: {
+    requested: requestedRunTarget,
+    resumed,
+  },
+});
 
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
@@ -3301,6 +3322,7 @@ export const createSendMessage = (
           answeredInterrupts,
           thirdPartyBoundary,
           thread,
+          uploadedFiles,
           uploadedMessage,
           webSearchProviders,
         } = preparedIncomingMessage;
@@ -3375,6 +3397,38 @@ export const createSendMessage = (
               : { runtime: dependencies.localRunRuntime }),
           }),
         );
+        const threadSettings = sendThreadSettingsOf({
+          matters: sendMatters,
+          requestedRunTarget: requestedBody.runTarget,
+          resumed: resume !== undefined,
+          thread,
+        });
+        const heldOfflineResponse = yield* Result.await(
+          maybeHoldDirectSendOffline({
+            answerAgain,
+            body,
+            hasLocalRun: localRun !== undefined,
+            localRunRuntime: dependencies.localRunRuntime,
+            onHeld: () => {
+              lifecycle.releaseSideEffects();
+            },
+            organizationId: session.activeOrganizationId,
+            recordAuditEvent,
+            resume,
+            safeDb,
+            serverStartedTurn: session.serverStartedTurn,
+            threadSettings,
+            uploadedFiles,
+            uploadedMessage,
+            userId: user.id,
+            workspaceId,
+          }).then((res) =>
+            res.mapError((error) => answeredSendRefusal(error, set.headers)),
+          ),
+        );
+        if (heldOfflineResponse !== null) {
+          return Result.ok(heldOfflineResponse);
+        }
         // One decision for the turn: the prompt's browser line and the
         // browser tool offer both read it, so they cannot disagree.
         const turnBrowserExtension = resolveTurnBrowserExtension({
@@ -3413,14 +3467,7 @@ export const createSendMessage = (
           safeDb,
           answeredInterrupts,
           thread,
-          threadSettings: {
-            adoption: thread.type === "existing" ? thread.adoption : null,
-            matters: sendMatters,
-            runTarget: {
-              requested: requestedBody.runTarget,
-              resumed: resume !== undefined,
-            },
-          },
+          threadSettings,
           uploadedMessage,
           userId: user.id,
           validationThreadState,

@@ -8,9 +8,15 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
+import {
+  CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_SEND_QUEUES_INSTEAD_CODE,
+} from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunTarget,
@@ -28,12 +34,15 @@ import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   chatMessages,
+  chatQueuedMessages,
+  chatQueueHolds,
   chatThreads,
   chatTurns,
   entities,
   entityVersions,
   featureEnrolments,
   fields,
+  organizationSettings,
   properties,
   userFiles,
 } from "@/api/db/schema";
@@ -142,20 +151,20 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const streamChatMock = createChatStreamMock();
 const picks: { harness: string; userId: string }[] = [];
 const starts: StartLocalRunInput[] = [];
+let nextPickedDesktop: PickedDesktop = {
+  type: "available",
+  desktopId: DESKTOP_ID,
+  harness: CODEX_READY,
+  linkedFolders: [],
+  approvedFolderIds: [],
+};
 const control = asTestRaw<DesktopRunnerControl>({
   pickDesktop: async ({
     owner,
     harness,
   }: Parameters<DesktopRunnerControl["pickDesktop"]>[0]) => {
     picks.push({ harness, userId: owner.userId });
-    const picked: PickedDesktop = {
-      type: "available",
-      desktopId: DESKTOP_ID,
-      harness: CODEX_READY,
-      linkedFolders: [],
-      approvedFolderIds: [],
-    };
-    return await Promise.resolve(Result.ok(picked));
+    return await Promise.resolve(Result.ok(nextPickedDesktop));
   },
   readChatRunSession: async () =>
     await Promise.resolve(Result.ok({ type: "fresh" })),
@@ -399,8 +408,8 @@ describe("a new chat's first send bound for the member's computer", () => {
     const result = await sendMessage.handler(firstSend(threadId, CODEX));
 
     expect(result).toBeInstanceOf(Response);
-    // The send picks no computer: the turn's run does, once it is stored.
-    expect(picks).toEqual([]);
+    // Direct send checks routing once before acceptance so offline sends wait.
+    expect(picks).toEqual([{ harness: "codex", userId: ids.userA1 }]);
     expect(handedOff()?.harness).toBe("codex");
     expect(await storedRunTarget(threadId)).toEqual(CODEX);
   });
@@ -425,8 +434,8 @@ describe("a new chat's first send bound for the member's computer", () => {
     const result = await sendMessage.handler(firstSend(threadId, CODEX));
 
     expect(result).toBeInstanceOf(Response);
-    // The send picks no computer: the turn's run does, once it is stored.
-    expect(picks).toEqual([]);
+    // Direct send checks routing once before acceptance so offline sends wait.
+    expect(picks).toEqual([{ harness: "codex", userId: ids.userA1 }]);
     expect(handedOff()?.harness).toBe("codex");
     expect(await storedRunTarget(threadId)).toEqual(CODEX);
   });
@@ -1086,5 +1095,167 @@ describe("a send to a thread that runs on the member's computer", () => {
     expect(result).toBeInstanceOf(Response);
     expect(handedOff()).toBeUndefined();
     expect(await storedRunTarget(threadId)).toEqual(CODEX);
+  });
+});
+
+describe("a direct send bound for an offline computer", () => {
+  const withComputerOffline = async <T>(run: () => Promise<T>): Promise<T> => {
+    const previous = nextPickedDesktop;
+    nextPickedDesktop = { type: "no_computer" };
+    try {
+      return await run();
+    } finally {
+      nextPickedDesktop = previous;
+    }
+  };
+
+  test("holds the first message of a new chat with 202, persists thread target, and starts no turn", async () => {
+    await withComputerOffline(async () => {
+      const threadId = newThreadId();
+      streamChatMock.mockClear();
+      const firstRequest = firstSend(threadId, CODEX);
+
+      const result = await sendMessage.handler(firstRequest);
+
+      expect(result).toBeInstanceOf(Response);
+      if (!(result instanceof Response)) {
+        return;
+      }
+      expect(result.status).toBe(202);
+      const payload: unknown = await result.json();
+      expect(payload).toMatchObject({
+        queued: true,
+        item: { position: 1 },
+        hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+      });
+      expect(handedOff()).toBeUndefined();
+
+      expect(await storedRunTarget(threadId)).toEqual(CODEX);
+      const threadRow = (
+        await testDb
+          .select({ title: chatThreads.title })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, threadId))
+      ).at(0);
+      expect(threadRow?.title).toBe("Run the tests");
+
+      const turns = await testDb
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(eq(chatTurns.threadId, threadId));
+      expect(turns).toHaveLength(0);
+
+      const queuedRow = (
+        await testDb
+          .select({ createdAt: chatQueuedMessages.createdAt })
+          .from(chatQueuedMessages)
+          .where(eq(chatQueuedMessages.threadId, threadId))
+      ).at(0);
+      const holdRow = (
+        await testDb
+          .select({
+            reason: chatQueueHolds.reason,
+            holdExpiresAt: chatQueueHolds.holdExpiresAt,
+          })
+          .from(chatQueueHolds)
+          .where(eq(chatQueueHolds.threadId, threadId))
+      ).at(0);
+      expect(holdRow?.reason).toBe(CHAT_QUEUE_HOLD_REASON.computerAway);
+      expect(holdRow?.holdExpiresAt?.getTime()).toBe(
+        (queuedRow?.createdAt.getTime() ?? 0) +
+          CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
+      );
+
+      // Retrying the same message while queued returns 202 with the same single row.
+      const retry = await sendMessage.handler(firstRequest);
+      expect(retry).toBeInstanceOf(Response);
+      if (retry instanceof Response) {
+        expect(retry.status).toBe(202);
+      }
+      const queuedRows = await testDb
+        .select({ id: chatQueuedMessages.id })
+        .from(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId));
+      expect(queuedRows).toHaveLength(1);
+
+      // Sending a second message while held appends at position 2 and keeps the hold.
+      const second = await sendMessage.handler(firstSend(threadId, CODEX));
+      expect(second).toBeInstanceOf(Response);
+      if (second instanceof Response) {
+        expect(second.status).toBe(202);
+        expect(await second.json()).toMatchObject({
+          queued: true,
+          item: { position: 2 },
+        });
+      }
+    });
+  });
+
+  test("refuses with 403 when desktop AI actions are off instead of holding", async () => {
+    await withComputerOffline(async () => {
+      await testDb
+        .update(organizationSettings)
+        .set({ desktopAIActions: "off" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      try {
+        const threadId = newThreadId();
+        const result = await sendMessage.handler(firstSend(threadId, CODEX));
+        expect(result).not.toBeInstanceOf(Response);
+        expect(result).toMatchObject({
+          code: 403,
+          response: { code: CHAT_LOCAL_RUN_REFUSAL.organizationOff },
+        });
+        const queuedRows = await testDb
+          .select({ id: chatQueuedMessages.id })
+          .from(chatQueuedMessages)
+          .where(eq(chatQueuedMessages.threadId, threadId));
+        expect(queuedRows).toHaveLength(0);
+      } finally {
+        await testDb
+          .update(organizationSettings)
+          .set({ desktopAIActions: "preferred" })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      }
+    });
+  });
+
+  test("refuses with 409 chat_queued_ahead when unheld messages already wait", async () => {
+    await withComputerOffline(async () => {
+      const threadId = newThreadId();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: "Existing chat",
+        workspaceId: null,
+        contextMatterIds: [],
+        dataWorkspaceIds: [],
+        chatLocalRunTarget: CODEX,
+      });
+      await testDb.insert(chatQueuedMessages).values({
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        position: 1,
+        request: {
+          sendMode: CHAT_SEND_MODE.rawOverride,
+          message: {
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            role: "user",
+            parts: [{ type: "text", content: "ahead" }],
+          },
+          runTarget: CODEX,
+        },
+        uploadedFileIds: [],
+      });
+
+      const result = await sendMessage.handler(firstSend(threadId, CODEX));
+      expect(result).not.toBeInstanceOf(Response);
+      expect(result).toMatchObject({
+        code: 409,
+        response: { code: CHAT_SEND_QUEUES_INSTEAD_CODE.queuedAhead },
+      });
+    });
   });
 });

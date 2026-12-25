@@ -108,6 +108,10 @@ const refuse = (
   message: string,
 ) => Result.err(new HandlerError({ status, code, message }));
 
+export const resolveLocalRunControl = (
+  runtime?: Pick<DesktopRunnerRuntime, "control">,
+): DesktopRunnerControl => (runtime ?? getDesktopRunnerControl()).control;
+
 /**
  * Check that a turn bound for the member's computer may be asked for at all,
  * before anything about it is stored: the request does not also ask for the
