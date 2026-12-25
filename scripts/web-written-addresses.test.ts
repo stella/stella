@@ -91,10 +91,9 @@ test.each<[string, string, string?]>([
     "a base handed to one of the receivers",
     'import { sessionReadUrl } from "@/boot-prefetch"; send(sessionReadUrl(browserApiBaseUrl()));',
   ],
-  [
-    "a URL object given its query",
-    'const url = new URL(apiUrl("/labels?")); url.searchParams.set("a", b); send(url.href);',
-  ],
+  ["a URL object sent at once", 'fetch(new URL(apiUrl("/labels?")));'],
+  ["a URL object read at once", 'send(new URL(apiUrl("/labels?")).href);'],
+  ["its text", 'send(new URL(apiUrl("/labels?")).toString());'],
   ["a name that only looks like the mount", 'open("/apiary/" + path);'],
 ])("%s does not reach it", (...[, text, route]) => {
   expect(reaches(text, route)).toBe(false);
@@ -122,6 +121,7 @@ test.each([
   ["from a setting before a path", `send(\`\${env.VITE_API_URL}\${path}\`);`],
   ["from a setting taken out", "const { VITE_API_URL } = env;"],
   ["from a setting taken out anew", "const { VITE_API_URL: at } = env;"],
+  ["into a key", "send(clients[browserApiBaseUrl()]);"],
   ["by its mount", 'send("/api/" + path);'],
 ])("a base that goes %s may reach every route", (_, text) => {
   expect(reaches(text)).toBe(true);
@@ -133,6 +133,24 @@ test.each([
   ["whole", 'const u = new URL(apiUrl("/labels")); u.href = path;'],
   ["path by a function", 'send(new URL(apiUrl("/labels")));'],
   ["path from outside", 'export const at = new URL(apiUrl("/labels"));'],
+  ["query alone", 'const u = new URL(apiUrl("/labels")); u.search = "?a";'],
+  ["path in brackets", 'send((new URL(apiUrl("/labels"))));'],
+  [
+    "path on either branch",
+    'const u = a ? new URL(apiUrl("/labels")) : new URL(apiUrl("/tags")); send(u);',
+  ],
+  [
+    "path of its type",
+    'export const at = new URL(apiUrl("/a")) satisfies URL;',
+  ],
+  [
+    "path by a fetch of its own",
+    'const fetch = f; fetch(new URL(apiUrl("/a")));',
+  ],
+  ["path by another", 'send(new URL("/v1/notes/1", apiUrl("/labels")).href);'],
+  ["path by a computed one", 'send(new URL(path, apiUrl("/labels")).href);'],
+  ["path by a step back", 'send(new URL("../a", apiUrl("/labels/1")).href);'],
+  ["path by a step back in it", 'send(apiUrl("/labels/../notes/1"));'],
   ["text", 'send(apiUrl("/labels").replace("labels", area));'],
   ["text later", 'const u = apiUrl("/labels"); send(u.replace("labels", a));'],
 ])("an address whose %s may change reaches every route", (_, text) => {

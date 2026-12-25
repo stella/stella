@@ -115,13 +115,11 @@ export const ReviewExportMenu = ({
   const handleInternalExport = async (format: ReviewExportFormat) => {
     setPending({ audience: EXPORT_AUDIENCE.INTERNAL, format });
     const result = await Result.tryPromise(async () => {
-      const url = new URL(
-        apiUrl(
-          `/workspaces/${workspaceId}/document-reviews/runs/${runId}/export`,
-        ),
+      const url = apiUrl(
+        `/workspaces/${workspaceId}/document-reviews/runs/${runId}/export`,
       );
-      url.searchParams.set("format", format);
-      const response = await sessionFetch(url.href, {
+      const query = new URLSearchParams({ format });
+      const response = await sessionFetch(`${url}?${query}`, {
         timeoutMs: EXPORT_TIMEOUT_MS,
       });
       if (!response.ok) {
