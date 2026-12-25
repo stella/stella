@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { createDatabasePasswordSource } from "@/api/db/database-password";
 import { attemptDatabaseLogin } from "@/api/db/sql-client";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -47,11 +48,11 @@ if (!databaseUrl || !runPostgresTests) {
               Result.ok(stage === "AWSCURRENT" ? stored : undefined),
             );
           },
-          logIn: async (password, timeoutMs) =>
+          logIn: async (password) =>
             await attemptDatabaseLogin({
               url: url.toString(),
               password,
-              timeoutMs,
+              timeoutMs: HAPPY_PATH_TIMEOUT_MS,
             }),
           now: () => time,
           sleep: async (milliseconds) => {
