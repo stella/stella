@@ -45,7 +45,13 @@ export const inboxCountOptions = (organizationId: string, userId: string) =>
       refetchInterval: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.SIGNAL],
+      // A deleted matter or skill takes its signals along.
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.SIGNAL,
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.AGENT_SKILL,
+      ],
       scope: { type: "organization", organizationId, userId },
     },
   );
@@ -71,6 +77,7 @@ export const inboxSignalOptions = (
         RESOURCE_TYPE.SIGNAL,
         RESOURCE_TYPE.ENTITY,
         RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.AGENT_SKILL,
       ],
       scope: { type: "organization", organizationId, userId },
     },
