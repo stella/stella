@@ -7,15 +7,13 @@ import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -50,13 +48,16 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const memberScopedDb = () =>
+  driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
 const memberSafeDb = (): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
 
 const upload = async (file: File) =>
   await uploadSkill.handler(
     createTestHandlerContext<Parameters<typeof uploadSkill.handler>[0]>({
-      scopedDb: NO_DB,
+      scopedDb: memberScopedDb(),
       audit: auditRecorderDouble(),
       memberRole: sessionMemberRole("member"),
       session: { activeOrganizationId: ids.orgA },
