@@ -273,6 +273,32 @@ describe("issuing a link", () => {
   });
 });
 
+test("a link of our own that describes a file gets a grant like any other", async () => {
+  const owner = { organizationId: "org", userId: "user" };
+  const url = new URL("/v1/exports/example", apiBaseUrl()).href;
+  const { downloadUrl } = (
+    await issueFileDeliveryLink({
+      url,
+      expiresAt: FAR_EXPIRY,
+      ownedFile: {
+        ...owner,
+        source: {
+          type: "temporary",
+          uploadId: "00000000-0000-4000-8000-000000000001",
+        },
+        fileName: "example.txt",
+        contentType: "text/plain",
+        sizeBytes: 3,
+        sha256: "0".repeat(64),
+      },
+    })
+  ).unwrap();
+  expect(await redeemFileDeliveryLink(tokenOf(downloadUrl))).toBe(url);
+  expect(
+    (await ownedDeliveryFileFromUrl(downloadUrl, owner)).unwrap(),
+  ).toMatchObject({ fileName: "example.txt" });
+});
+
 test("only our own delivery link names a stored file", async () => {
   const owner = { organizationId: "org", userId: "user" };
   const { downloadUrl } = (
