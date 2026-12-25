@@ -272,14 +272,17 @@ export type MemberMessageAdmission =
   "admitted" | "turn-awaiting-member" | "queued-ahead";
 
 /**
- * Admit a member's new message, releasing a held queue in the same statement
- * when it is admitted. The caller holds the thread lock and has refused a
- * running turn; a refusal changes nothing.
+ * Admit a member's new message, releasing a held queue and removing any
+ * queued row with the same message id in the same transaction when admitted.
+ * The caller holds the thread lock and has refused a running turn; a refusal
+ * changes nothing.
  */
 export const admitMemberMessageOnTx = async ({
+  messageId,
   threadId,
   tx,
 }: {
+  messageId?: SafeId<"chatMessage"> | undefined;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<MemberMessageAdmission> => {
@@ -316,9 +319,25 @@ export const admitMemberMessageOnTx = async ({
   if (row["awaiting"] === true) {
     return "turn-awaiting-member";
   }
-  return row["queued"] === true && row["released"] !== true
-    ? "queued-ahead"
-    : "admitted";
+  if (row["queued"] === true && row["released"] !== true) {
+    return "queued-ahead";
+  }
+  if (messageId !== undefined && row["queued"] === true) {
+    // audit: skip — the direct send storing this message id in this transaction supersedes its queued copy
+    const [removed] = await tx
+      .delete(chatQueuedMessages)
+      .where(
+        and(
+          eq(chatQueuedMessages.id, messageId),
+          eq(chatQueuedMessages.threadId, threadId),
+        ),
+      )
+      .returning({ position: chatQueuedMessages.position });
+    if (removed !== undefined) {
+      await closePositionGapOnTx({ position: removed.position, threadId, tx });
+    }
+  }
+  return "admitted";
 };
 
 /** The next queued message, as stored. */

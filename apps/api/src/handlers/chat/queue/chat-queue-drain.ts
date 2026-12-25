@@ -15,6 +15,7 @@ import {
   sweepComputerAwayThreads,
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
+import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -83,7 +84,9 @@ export type ChatQueueDrainDependencies = {
 /** What one attempt to send a thread's next queued message did. */
 export type ChatQueueSendOutcome =
   | { type: "started" }
-  | { type: "not-due"; ringAgain?: true }
+  | { type: "not-due" }
+  | { type: "head-changed" }
+  | { type: "place-changed" }
   | { type: "held"; reason: string }
   | { type: "retry-later" };
 
@@ -92,6 +95,7 @@ export const queueDispositionOfRefusal = (
   answer: unknown,
 ):
   | { type: "not-due" }
+  | { type: "place-changed" }
   | { type: "retry-later" }
   | { type: "hold-usage" }
   | { type: "hold-refused"; code: string } => {
@@ -103,6 +107,9 @@ export const queueDispositionOfRefusal = (
     typeof value.code === "string"
       ? value.code
       : undefined;
+  if (code === SERVER_STARTED_TURN_PLACE_CHANGED_CODE) {
+    return { type: "place-changed" };
+  }
   if (code === CHAT_QUEUE_ERROR_CODE.notDue) {
     return { type: "not-due" };
   }
@@ -337,7 +344,7 @@ const sendNextQueuedChatMessage = async ({
     case "not-due":
       return { type: "not-due" };
     case "head-changed":
-      return { type: "not-due", ringAgain: true };
+      return { type: "head-changed" };
     case "ready":
       break;
     default:
@@ -458,7 +465,9 @@ const sendNextQueuedChatMessage = async ({
   const refusal = queueDispositionOfRefusal(answer);
   switch (refusal.type) {
     case "not-due":
-      return { type: "not-due", ringAgain: true };
+      return { type: "not-due" };
+    case "place-changed":
+      return { type: "place-changed" };
     case "retry-later":
       return { type: "retry-later" };
     case "hold-usage":
@@ -504,8 +513,8 @@ export const createChatQueueDrainer = (
     }
     if (
       !dependencies.signal.aborted &&
-      sent.value.type === "not-due" &&
-      sent.value.ringAgain === true
+      (sent.value.type === "head-changed" ||
+        sent.value.type === "place-changed")
     ) {
       ringChatQueue(threadId);
     }

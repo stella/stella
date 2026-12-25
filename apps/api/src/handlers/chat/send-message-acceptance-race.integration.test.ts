@@ -4,7 +4,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract";
-import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,
@@ -38,6 +38,7 @@ import {
 import {
   CHAT_MEMBER_MESSAGE_PLACEMENT,
   persistAcceptedMessageWithClaim,
+  SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
 } from "@/api/handlers/chat/chat-message-persistence";
 import { createChatTurnAcceptance } from "@/api/handlers/chat/chat-turn-persistence";
 import {
@@ -48,6 +49,7 @@ import { enqueueChatMessageOnTx } from "@/api/handlers/chat/queue/chat-queue-sto
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { storedChatRunTarget, turnRunTarget } from "@/api/lib/chat/run-target";
+import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
@@ -598,7 +600,7 @@ describe("queued message acceptance follows the chat's current place", () => {
         if (accepted.isErr()) {
           expect(
             "code" in accepted.error ? accepted.error.code : undefined,
-          ).toBe(CHAT_QUEUE_ERROR_CODE.notDue);
+          ).toBe(SERVER_STARTED_TURN_PLACE_CHANGED_CODE);
         }
         expect(remainingQueued.map(({ id }) => id)).toEqual([messageId]);
         expect(await storedThread(threadId)).toEqual([]);
@@ -606,4 +608,95 @@ describe("queued message acceptance follows the chat's current place", () => {
       }
     },
   );
+
+  test("direct member send with a queued message's id while held removes the queued row in the same transaction", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      title: "same id direct send while held",
+      userId: ids.userA1,
+      workspaceId: null,
+      ...storedChatRunTarget(CHAT_CLOUD_RUN_TARGET),
+    });
+    const firstId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const secondId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const enqueueId = async (id: SafeId<"chatMessage">) => {
+      const queued = await safeDb(
+        async (tx) =>
+          await enqueueChatMessageOnTx({
+            id,
+            send: {
+              sendMode: CHAT_SEND_MODE.rawOverride,
+              message: {
+                id,
+                role: "user",
+                parts: [{ type: "text", content: "queued" }],
+              },
+            },
+            senderUserId: ids.userA1,
+            threadId,
+            tx,
+            uploadedFileIds: [],
+          }),
+      );
+      expect(queued.isOk() && queued.value.type === "queued").toBe(true);
+    };
+    await enqueueId(firstId);
+    await enqueueId(secondId);
+    const held = await safeDb(async (tx) => {
+      await holdChatQueueOnTx({
+        hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+        threadId,
+        tx,
+      });
+    });
+    expect(held.isOk()).toBe(true);
+
+    const accepted = await persistAcceptedMessageWithClaim({
+      flushSearchRepairs: async () => await Promise.resolve(undefined),
+      persistencePlan: {
+        message: toPersistableChatMessage({
+          id: firstId,
+          parts: [{ content: "direct send same id", type: "text" }],
+          role: "user",
+        }),
+        type: "insert",
+      },
+      placement: { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append },
+      plannedContextMode: CHAT_THREAD_CONTEXT_MODE.private,
+      plannedOnHistory: EMPTY_CHAT_HISTORY_SNAPSHOT,
+      recordAuditEvent: async () => await Promise.resolve(),
+      safeDb,
+      threadId,
+      threadSettings: {
+        adoption: null,
+        matters: { type: "created" },
+        runTarget: { requested: undefined, resumed: false },
+      },
+      turnAcceptance: createChatTurnAcceptance({
+        source: { type: "member" },
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        userMessageId: firstId,
+        workspaceId: null,
+      }),
+      userId: ids.userA1,
+      workspaceId: null,
+    });
+    expect(accepted.isOk()).toBe(true);
+    expect((await storedThread(threadId)).map(({ id }) => id)).toEqual([
+      firstId,
+    ]);
+    const remainingQueued = await testDb
+      .select({
+        id: chatQueuedMessages.id,
+        position: chatQueuedMessages.position,
+      })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId))
+      .orderBy(asc(chatQueuedMessages.position));
+    expect(remainingQueued).toEqual([{ id: secondId, position: 1 }]);
+  });
 });

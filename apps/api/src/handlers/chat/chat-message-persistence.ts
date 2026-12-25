@@ -1598,12 +1598,27 @@ const MEMBER_MESSAGE_REFUSAL = {
   { code: string; message: string }
 >;
 
+/**
+ * Internal refusal code when a server-started turn's thread moved to a
+ * different run target between preparation and lock-time acceptance.
+ */
+export const SERVER_STARTED_TURN_PLACE_CHANGED_CODE =
+  "server_started_turn_place_changed" as const;
+
 /** What a server-started turn names is no longer the server's to send. */
 const serverStartedTurnNotDue = (): HandlerError<409> =>
   new HandlerError({
     status: 409,
     code: CHAT_QUEUE_ERROR_CODE.notDue,
     message: "The turn the server would start is no longer due",
+  });
+
+/** The thread moved to a different place since the server-started turn was prepared. */
+const serverStartedTurnPlaceChanged = (): HandlerError<409> =>
+  new HandlerError({
+    status: 409,
+    code: SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
+    message: "The chat moved to a different place before the turn was accepted",
   });
 
 /**
@@ -1618,11 +1633,13 @@ const takeTurnSourceOnTx = async ({
   source,
   threadId,
   tx,
+  userMessageId,
 }: {
   placement: ChatMemberMessagePlacement;
   source: ChatTurnSource;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
+  userMessageId: SafeId<"chatMessage">;
 }): Promise<
   "taken" | "not-due" | Exclude<MemberMessageAdmission, "admitted">
 > => {
@@ -1632,7 +1649,11 @@ const takeTurnSourceOnTx = async ({
         await releaseChatQueueOnTx({ threadId, tx });
         return "taken";
       }
-      const admission = await admitMemberMessageOnTx({ threadId, tx });
+      const admission = await admitMemberMessageOnTx({
+        messageId: userMessageId,
+        threadId,
+        tx,
+      });
       return admission === "admitted" ? "taken" : admission;
     }
     case "queue":
@@ -1778,7 +1799,7 @@ export const persistAcceptedMessageWithClaim = async ({
               chatRunTargetOf(lockedThread),
             )
           ) {
-            return Result.err(serverStartedTurnNotDue());
+            return Result.err(serverStartedTurnPlaceChanged());
           }
         }
         const taken = await takeTurnSourceOnTx({
@@ -1786,6 +1807,7 @@ export const persistAcceptedMessageWithClaim = async ({
           source: turnAcceptance.source,
           threadId: turnAcceptance.threadId,
           tx,
+          userMessageId: turnAcceptance.userMessageId,
         });
         if (taken !== "taken") {
           const replayed = await receipted();

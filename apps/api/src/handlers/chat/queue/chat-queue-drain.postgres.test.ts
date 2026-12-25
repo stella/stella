@@ -43,6 +43,7 @@ import {
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { SERVER_STARTED_TURN_PLACE_CHANGED_CODE } from "@/api/handlers/chat/chat-message-persistence";
 import type { QueuedChatSend } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -801,7 +802,11 @@ if (!databaseUrl || !enabled) {
           signal: new AbortController().signal,
         });
         expect(resolved.isOk()).toBe(true);
-        if (resolved.isErr() || resolved.value.type !== "member") {
+        if (resolved.isErr()) {
+          return;
+        }
+        expect(resolved.value.type).toBe("member");
+        if (resolved.value.type !== "member") {
           return;
         }
         const paused = await resolved.value.caller.safeDb(async (tx) => {
@@ -841,6 +846,116 @@ if (!databaseUrl || !enabled) {
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
       } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a send that keeps answering not-due is tried once per sweep, never in a loop", async () => {
+      const fixture = await seedThread(CHAT_CLOUD_RUN_TARGET);
+      const rung: SafeId<"chatThread">[] = [];
+      let sendCalls = 0;
+      let redrain: Promise<void> | undefined;
+      const drainer = createChatQueueDrainer({
+        send: asTestRaw<ChatQueueDrainDependencies["send"]>(async () => {
+          sendCalls += 1;
+          return await Promise.resolve(
+            status(409, {
+              code: CHAT_QUEUE_ERROR_CODE.notDue,
+              message: "not due",
+            }),
+          );
+        }),
+        routeLocalRun: async () => await Promise.resolve(Result.ok(ROUTED)),
+        signal: new AbortController().signal,
+      });
+      const stopBell = answerChatQueueDoorbell((threadId) => {
+        rung.push(threadId);
+        // If a bug ringed on not-due, this would immediately re-enter drain.
+        redrain = drainer.drain(threadId);
+      });
+      try {
+        await enqueue(fixture, undefined);
+        await drainer.sweep();
+        await redrain;
+        expect(sendCalls).toBe(1);
+        expect(rung).toEqual([]);
+      } finally {
+        await redrain;
+        stopBell();
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a moved chat rings exactly once and then sends in its new place", async () => {
+      const fixture = await seedThread(CHAT_CLOUD_RUN_TARGET);
+      const rung: SafeId<"chatThread">[] = [];
+      const placedTargets: ChatRunTarget[] = [];
+      let redrain: Promise<void> | undefined;
+      const drainer = createChatQueueDrainer({
+        send: asTestRaw<ChatQueueDrainDependencies["send"]>(
+          async (context: {
+            body: { threadId: SafeId<"chatThread"> };
+            session: {
+              serverStartedTurn?: {
+                type: "queue";
+                queuedMessageId: SafeId<"chatMessage">;
+                revision: number;
+                placement: { runTarget: ChatRunTarget };
+              };
+            };
+          }) => {
+            const queued = context.session.serverStartedTurn;
+            if (queued?.type !== "queue") {
+              return new Response(null);
+            }
+            placedTargets.push(queued.placement.runTarget);
+            if (placedTargets.length === 1) {
+              // Simulate the thread moving to CODEX before acceptance.
+              await db
+                .update(chatThreads)
+                .set(storedChatRunTarget(CODEX))
+                .where(eq(chatThreads.id, fixture.threadId));
+              return status(409, {
+                code: SERVER_STARTED_TURN_PLACE_CHANGED_CODE,
+                message: "moved",
+              });
+            }
+            const taken = await withAggregateTransaction(db, async (tx) => {
+              if (
+                !(await lockChatThreadForTurnOnTx({
+                  threadId: context.body.threadId,
+                  tx,
+                }))
+              ) {
+                return "not-due" as const;
+              }
+              return await takeQueuedChatMessageOnTx({
+                id: queued.queuedMessageId,
+                revision: queued.revision,
+                threadId: context.body.threadId,
+                tx,
+              });
+            });
+            expect(taken).toBe("taken");
+            return new Response(null);
+          },
+        ),
+        routeLocalRun: async () => await Promise.resolve(Result.ok(ROUTED)),
+        signal: new AbortController().signal,
+      });
+      const stopBell = answerChatQueueDoorbell((threadId) => {
+        rung.push(threadId);
+        redrain = drainer.drain(threadId);
+      });
+      try {
+        await enqueue(fixture, undefined);
+        await drainer.drain(fixture.threadId);
+        await redrain;
+        expect(rung).toEqual([fixture.threadId]);
+        expect(placedTargets).toEqual([CHAT_CLOUD_RUN_TARGET, CODEX]);
+      } finally {
+        await redrain;
+        stopBell();
         await fixture.cleanUp();
       }
     });
